@@ -25,7 +25,6 @@ vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', () => ({
 
 vi.mock('./AutomationJobCriticDisclosure', () => ({
   default: () => null,
-  automationJobCriticDigestLoadedNotifier: () => undefined,
   useAutomationJobTerminalCriticSummary: () => null,
 }));
 
@@ -168,7 +167,7 @@ async function mountFailedOpeningRefresh(extra: ReactNode = null) {
     useAutomationJobsStore.setState({ error: 'opening refresh failed' });
     openingRefresh.reject(new Error('opening refresh failed'));
   });
-  const retry = await screen.findByRole('button', { name: 'Retry Loading Jobs' });
+  const retry = await screen.findByRole('button', { name: 'Retry Loading Activity' });
   return { onExactTargetResolved, refresh, retry, retryRefresh };
 }
 

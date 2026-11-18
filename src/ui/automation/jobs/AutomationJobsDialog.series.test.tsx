@@ -12,7 +12,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectSeriesReviewProps } from '@/ui/automation/agentRun/project/ProjectSeriesReview';
 
 vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', () => ({ useAutomationJobCoordinator: () => ({ markJobReviewed: vi.fn(), requestJobControl: vi.fn(), setJobNotBefore: vi.fn(), setJobPinned: vi.fn() }) }));
-vi.mock('./AutomationJobCriticDisclosure', () => ({ default: () => null, automationJobCriticDigestLoadedNotifier: () => undefined, useAutomationJobTerminalCriticSummary: () => null }));
+vi.mock('./AutomationJobCriticDisclosure', () => ({ default: () => null, useAutomationJobTerminalCriticSummary: () => null }));
 vi.mock('@/ui/automation/agentRun/project/ProjectSeriesReview', () => ({
   ProjectSeriesReview: ({ jobId, loadItems }: ProjectSeriesReviewProps) => {
     useEffect(() => { void loadItems(); }, [loadItems]);

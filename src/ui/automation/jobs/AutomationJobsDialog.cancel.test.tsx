@@ -40,7 +40,6 @@ vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', () => ({
 }));
 vi.mock('./AutomationJobCriticDisclosure', () => ({
   default: () => null,
-  automationJobCriticDigestLoadedNotifier: () => undefined,
   useAutomationJobTerminalCriticSummary: () => null,
 }));
 

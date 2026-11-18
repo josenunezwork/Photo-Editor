@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { collectBrowserErrors, openFreshEditor } from './helpers';
+import { collectBrowserErrors, openFreshEditor, openLayeredSample } from './helpers';
 
 /** Pixel proof for the real production adapter; the rollout spec owns its reachable UI mount. */
 test('actual-recipe rehearsal renders both saved sources through GL and releases every preview', async ({ page }) => {
@@ -131,6 +131,7 @@ test('mounted Jobs series review restores the exact saved version and refuses la
     await useAutomationJobsStore.getState().refresh();
     return { projectId: project.id, before: tiles[0], after: tiles[1], manual: tiles[2] };
   });
+  await openLayeredSample(page);
   await page.getByRole('button', { name: /Open automation jobs/ }).click();
   await page.getByRole('button', { name: AUTOMATION_JOB_SERIES_COPY.review, exact: true }).click();
   const review = page.getByTestId('project-series-review');

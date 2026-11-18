@@ -2,7 +2,6 @@ import { AUTOMATION_CURRENT_RUN_TITLE } from '@/ui/automation/jobs/automationCur
 import { PROJECT_AUTOMATION_LOCAL_COPY as RECIPE_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { automationJobPhotoCountsLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
 import { automationJobBatchProgressLabel } from '@/ui/automation/jobs/automationJobsViewModel';
 import { automationJobControlReturnedText } from '@/ui/automation/jobs/automationJobControlOutcomeCopy';
 
@@ -11,6 +10,7 @@ import {
   dropImagePngsOnto,
   libraryApi,
   openFreshEditor,
+  openLayeredSample,
 } from './helpers';
 
 type LocalJobInvariants = {
@@ -923,8 +923,8 @@ async function bumpPersistedProjectUpdatedAt(
 }
 
 async function openJobs(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: /Open automation jobs/ }).click();
-  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await page.getByRole('button', { name: /Open activity|Open automation jobs/ }).click();
+  const jobs = page.getByRole('dialog', { name: 'Activity' });
   await expect(jobs).toBeVisible();
   return jobs;
 }
@@ -1088,13 +1088,13 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
   ).toBeVisible({ timeout: 15_000 });
   expect(Date.now() - enqueueStartedAt).toBeLessThan(15_000);
   await expect(planner).toContainText(RECIPE_COPY.submitted);
-  await expect(planner).toContainText('Job ID');
+  await expect(planner).toContainText('Activity ID');
   await expect(
     planner.getByRole('heading', { name: AUTOMATION_CURRENT_RUN_TITLE }),
   ).toBeVisible();
 
-  await planner.getByRole('button', { name: 'View Jobs' }).click();
-  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await planner.getByRole('button', { name: RECIPE_COPY.viewActivity }).click();
+  const jobs = page.getByRole('dialog', { name: 'Activity' });
   await expect(jobs).toBeVisible();
   const job = jobs
     .getByRole('article')
@@ -1109,7 +1109,7 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
   ).toContainText(/not source or output bytes/i);
   await expect(
     jobs.getByRole('region', { name: 'Planning Receipts' }),
-  ).toContainText('0 retained planning receipts');
+  ).toHaveCount(0);
   const progress = job.getByRole('progressbar');
   await expect(progress).toHaveAccessibleName(
     /^\d+ of \d+ targets? settled: \d+ processed targets? · \d+ skipped targets?$/u,
@@ -1156,9 +1156,10 @@ test('opens the global Jobs launcher with Space inside the automation keyboard b
   page,
 }) => {
   await openFreshEditor(page);
+  await openLayeredSample(page);
   await seedV3Jobs(page);
 
-  const launcher = page.getByRole('button', { name: /Open automation jobs/ });
+  const launcher = page.getByRole('button', { name: /Open activity|Open automation jobs/ });
   const canvasWorkspace = page.locator('#canvas-workspace');
   await expect(launcher).toBeVisible();
 
@@ -1173,7 +1174,7 @@ test('opens the global Jobs launcher with Space inside the automation keyboard b
   await page.keyboard.up('Space');
   await expect(canvasWorkspace).not.toHaveClass(/cursor-grab/);
   await expect(
-    page.getByRole('dialog', { name: 'Automation Jobs' }),
+    page.getByRole('dialog', { name: 'Activity' }),
   ).toHaveCount(0);
 
   await launcher.focus();
@@ -1181,12 +1182,12 @@ test('opens the global Jobs launcher with Space inside the automation keyboard b
   await page.keyboard.down('Space');
   await expect(canvasWorkspace).not.toHaveClass(/cursor-grab/);
   await expect(
-    page.getByRole('dialog', { name: 'Automation Jobs' }),
+    page.getByRole('dialog', { name: 'Activity' }),
   ).toHaveCount(0);
   await page.keyboard.up('Space');
 
   await expect(
-    page.getByRole('dialog', { name: 'Automation Jobs' }),
+    page.getByRole('dialog', { name: 'Activity' }),
   ).toBeVisible();
 });
 
@@ -1196,130 +1197,7 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
   await openFreshEditor(page);
   await seedV3Jobs(page);
   const jobs = await openJobs(page);
-  const planningReceipts = jobs.getByRole('region', {
-    name: 'Planning Receipts',
-  });
-  await expect(planningReceipts).toContainText(
-    '1 retained reviewed planning receipt',
-  );
-  await expect(planningReceipts).toContainText(
-    '2/3 observed/configured planning rounds',
-  );
-  await expect(planningReceipts).toContainText(
-    'Unverified Reported Planner: Gemini · gemini-3.5-flash-lite · Fast Plan (1)',
-  );
-  await expect(planningReceipts).toContainText(
-    'Observed/configured planning activity only—not billing or exact token usage. Configured output token caps are per provider round; actual usage is unavailable.',
-  );
-  await expect(planningReceipts).toContainText(
-    'replay remains local; it makes no per-target provider calls.',
-  );
-  await expect(planningReceipts).not.toContainText('Imported archive');
-
-  // An eligible local planning record exports only its bounded, unverified
-  // planning metadata. The generic filename must not leak a job, project, or
-  // target identity into a browser download shelf.
-  const copyReceipt = jobs.getByRole('button', {
-    name: 'Copy Planning Receipt',
-  });
-  const downloadReceipt = jobs.getByRole('button', {
-    name: 'Download Planning Receipt',
-  });
-  await expect(
-    jobs.getByRole('button', { name: 'Copy Planning Receipt' }),
-  ).toHaveCount(1);
-  await expect(
-    jobs.getByRole('button', { name: 'Download Planning Receipt' }),
-  ).toHaveCount(1);
-  await expect(copyReceipt).toBeVisible();
-  await expect(downloadReceipt).toBeVisible();
-  await copyReceipt.focus();
-  await expect(copyReceipt).toBeFocused();
-  expect(
-    await copyReceipt.evaluate(
-      (element) => element.getBoundingClientRect().height,
-    ),
-  ).toBeGreaterThanOrEqual(44);
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await copyReceipt.click();
-  await expect(planningReceipts).toContainText(
-    'Planning receipt from a reviewed plan copied. Planner metadata is unverified; actual usage is unavailable.',
-  );
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    JSON.stringify({
-      schemaVersion: 1,
-      kind: 'gimpshop-planning-receipt',
-      verification: 'unverified-reported-planner',
-      source: 'local-companion',
-      planner: {
-        providerLabel: 'Gemini',
-        modelLabel: 'gemini-3.5-flash-lite',
-        plannerRole: 'fast',
-        intentMode: 'teach-by-example',
-      },
-      activity: {
-        thinkingLevel: 'minimal',
-        // Must match the LIVE fast-profile budget (3 rounds / 2,048 tokens
-        // since the ADR 0025 raise) or the bounded reader drops the receipt.
-        maxRounds: 3,
-        observedRound: 2,
-        maxOutputTokens: 2048,
-        finalStage: 'plan-validated',
-      },
-      semantics: {
-        actualUsage: 'unavailable',
-        notRecordedOrRetained: [
-          'raw-provider-output',
-          'hidden-reasoning',
-          'provider-response-ids',
-          'image-data',
-          'goal',
-          'tool-arguments',
-          'credentials',
-        ],
-      },
-    }),
-  );
-  const planningReceiptDownload = page.waitForEvent('download');
-  await downloadReceipt.click();
-  const downloadedReceipt = await planningReceiptDownload;
-  expect(downloadedReceipt.suggestedFilename()).toBe(
-    'gimpshop-planning-receipt.json',
-  );
-  expect(await downloadedReceipt.failure()).toBeNull();
-  await expect(planningReceipts).toContainText(
-    'Planning receipt from a reviewed plan download requested. Confirm it saved. Planner metadata is unverified; actual usage is unavailable.',
-  );
-  const downloadedReceiptPath = await downloadedReceipt.path();
-  expect(downloadedReceiptPath).not.toBeNull();
-  const receiptText = await readFile(downloadedReceiptPath!, 'utf8');
-  const receipt = JSON.parse(receiptText) as Record<string, unknown>;
-  expect(Object.keys(receipt)).toEqual([
-    'schemaVersion',
-    'kind',
-    'verification',
-    'source',
-    'planner',
-    'activity',
-    'semantics',
-  ]);
-  expect(receipt).toMatchObject({
-    kind: 'gimpshop-planning-receipt',
-    verification: 'unverified-reported-planner',
-    source: 'local-companion',
-  });
-  for (const forbidden of [
-    'running-batch',
-    'e2e-project-running-batch',
-    'target-1.png',
-    'raw-provider-output-sentinel',
-    'user-goal-sentinel',
-    'dedupeKey',
-    'fnv1a64:',
-    '2026-07-27T12:00:00.000Z',
-  ]) {
-    expect(receiptText).not.toContain(forbidden);
-  }
+  await expect(jobs.getByRole('region', { name: 'Planning Receipts' })).toHaveCount(0);
 
   // Exercise both queued-copy variants before mutating the synthetic running
   // record. Once that blocker is cancelled, the real foreground coordinator is
@@ -1802,12 +1680,12 @@ test('acknowledges unresolved Jobs attention without changing its durable review
   await seedV3Jobs(page);
 
   const launcher = page.getByRole('button', {
-    name: 'Open automation jobs, 3 need attention',
+    name: 'Open activity',
   });
   await expect(launcher).toBeVisible();
   await launcher.click();
 
-  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  const jobs = page.getByRole('dialog', { name: 'Activity' });
   const attention = jobs.getByRole('region', { name: 'Needs Attention' });
   const attentionHeading = attention.getByRole('heading', {
     name: 'Needs Attention',
@@ -1841,7 +1719,7 @@ test('acknowledges unresolved Jobs attention without changing its durable review
     /\d+ running, \d+ queued, and 2 needing attention\./,
     { timeout: 5_000 },
   );
-  await expect(jobs.getByRole('region', { name: 'Job summary' })).toContainText(
+  await expect(jobs.getByRole('region', { name: 'Activity summary' })).toContainText(
     '2 need attention',
   );
 
@@ -1864,10 +1742,10 @@ test('acknowledges unresolved Jobs attention without changing its durable review
     'gimpshop-job-interrupted-uncertain-target-results.csv',
   );
 
-  await jobs.getByRole('button', { name: 'Close', exact: true }).click();
+  await jobs.getByRole('button', { name: 'Close activity', exact: true }).click();
   await expect(
     page.getByRole('button', {
-      name: 'Open automation jobs, 2 need attention',
+      name: 'Open activity',
     }),
   ).toBeVisible();
 });
@@ -1991,7 +1869,7 @@ test('renders durable Batch Treatment Scope Jobs disclosure as current provenanc
   // Simulate another tab changing only durable Library state. The automation
   // bridge confirms this tab's Zustand cache remains at its old version; Jobs
   // must use its fresh per-opening strict snapshot instead of that stale cache.
-  await jobs.getByRole('button', { name: 'Close', exact: true }).click();
+  await jobs.getByRole('button', { name: 'Close activity', exact: true }).click();
   const persistedUpdatedAt = await bumpPersistedProjectUpdatedAt(
     page,
     project.id,
@@ -2055,11 +1933,11 @@ test('discloses local pixel checks lazily, unsure first, without touching the jo
   // durable photo counts; the adjacent-sibling selector is what proves the
   // ordering, so a disclosure that floated above the sentence would go red.
   await expect(large).toContainText(
-    automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, true),
+    automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, 'changed'),
   );
   await expect(
     large.locator(
-      `p:has-text("${automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, true)}") + details > summary`,
+      `p:has-text("${automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, 'changed')}") + details > summary`,
     ),
   ).toHaveText('Pixel checks');
 

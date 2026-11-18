@@ -463,7 +463,7 @@ export function ProjectAutomationWorkspace({
                       Technical Details
                     </summary>
                     <dl className="mt-3 grid gap-2 sm:grid-cols-[120px_1fr]">
-                      <dt className="text-muted">Job ID</dt>
+                      <dt className="text-muted">Activity ID</dt>
                       <dd className="break-all text-secondary">
                         {receipt.jobId}
                       </dd>
@@ -776,7 +776,7 @@ export function ProjectAutomationWorkspace({
                       onClick={onOpenJobs}
                       type="button"
                     >
-                      View Jobs
+                      {PROJECT_AUTOMATION_LOCAL_COPY.viewActivity}
                     </button>
                   ) : null}
                 </>

@@ -22,7 +22,7 @@ const coordinator = vi.hoisted(() => ({
   setJobPinned: vi.fn<(id: string, pinned: boolean) => Promise<AutomationJobMutationResult>>(),
 }));
 vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', () => ({ useAutomationJobCoordinator: () => coordinator }));
-vi.mock('./AutomationJobCriticDisclosure', () => ({ default: () => null, automationJobCriticDigestLoadedNotifier: () => undefined, useAutomationJobTerminalCriticSummary: () => null }));
+vi.mock('./AutomationJobCriticDisclosure', () => ({ default: () => null, useAutomationJobTerminalCriticSummary: () => null }));
 
 const initialJobs = useAutomationJobsStore.getState();
 const initialLibrary = useLibraryStore.getState();

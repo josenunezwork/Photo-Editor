@@ -38,8 +38,6 @@ export interface AutomationJobCriticDisclosureProps {
   readonly job: Pick<AutomationJobRecord, 'id' | 'status' | 'updatedAt' | 'plan' | 'batchSummary'>;
   /** Test seam. Production reads the shared local Jobs database. */
   readonly listItems?: typeof automationJobsDatabase.listItems;
-  /** Emitted once per loaded digest that is not clear. Session-only. */
-  readonly onDigestLoaded?: (digest: AutomationJobCriticDigestV1) => void;
 }
 
 type LoadState =
@@ -133,12 +131,10 @@ export function automationJobCriticRowSummary(row: AutomationJobCriticDigestRowV
 export default function AutomationJobCriticDisclosure({
   job,
   listItems,
-  onDigestLoaded,
 }: AutomationJobCriticDisclosureProps) {
   const [state, setState] = useState<LoadState>({ kind: 'idle' });
   const [open, setOpen] = useState(false);
   const loadedKeyRef = useRef<string | null>(null);
-  const notifiedKeyRef = useRef<string | null>(null);
   const pendingKeyRef = useRef<string | null>(null);
   const loadGenerationRef = useRef(0);
   const detailsRef = useRef<HTMLDetailsElement>(null);
@@ -179,17 +175,13 @@ export default function AutomationJobCriticDisclosure({
       });
       pendingKeyRef.current = null;
       setState({ kind: 'ready', key, digest });
-      if (digest && !digest.clear && notifiedKeyRef.current !== key) {
-        notifiedKeyRef.current = key;
-        onDigestLoaded?.(digest);
-      }
     } catch {
       if (!isCurrent()) return;
       loadedKeyRef.current = null;
       pendingKeyRef.current = null;
       setState({ kind: 'failed', key });
     }
-  }, [job.id, listItems, onDigestLoaded, readKey, terminal]);
+  }, [job.id, listItems, readKey, terminal]);
 
   useEffect(() => {
     if (eligible) return;

@@ -440,11 +440,11 @@ describe('Jobs degraded-health presentation', () => {
       'web-locks-rejected',
     );
     expect(presentation).toEqual({
-      heading: 'Jobs Need Attention',
+      heading: 'Activity Needs Attention',
       bodies: [
-        'The last Jobs change was not confirmed. Do not assume it took effect; review the saved job before trying again.',
-        'The local runner is unavailable because this browser rejected the Web Locks request. Keep Jobs open and reload in a secure browser context before resuming queued work.',
-        'Jobs could not refresh. This view shows the last saved local snapshot and may be out of date.',
+        'Could not confirm the last change. Check the saved entry before trying again.',
+        'The browser blocked coordination between tabs. Reload in a secure browser context to resume queued work.',
+        'Could not refresh activity. You’re seeing the last saved status.',
       ],
     });
     expect(JSON.stringify(presentation)).not.toContain(
@@ -459,7 +459,7 @@ describe('Jobs degraded-health presentation', () => {
         true,
       ),
     ).toBe(
-      'Jobs are degraded. Review the notices above before relying on the current view or runner.',
+      'Check the notices above before continuing.',
     );
     expect(
       automationJobsDialogFooter(
@@ -467,7 +467,7 @@ describe('Jobs degraded-health presentation', () => {
         true,
       ),
     ).toBe(
-      'Job status is unavailable. Retry before relying on the current view or runner.',
+      'Retry loading activity to check the current status.',
     );
   });
 
@@ -553,7 +553,7 @@ describe('Jobs degraded-health presentation', () => {
           snapshotStale: true,
         }),
       ),
-    ).toBe('Retry Loading Jobs');
+    ).toBe('Retry Loading Activity');
     expect(
       automationJobsHealthActionLabel(
         automationJobsHealth({ ...clear, snapshotStale: true }),

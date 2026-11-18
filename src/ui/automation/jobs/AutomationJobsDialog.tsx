@@ -433,14 +433,14 @@ export function automationJobsDialogHealthPresentation(
   runnerReason:
     'insecure-context' | 'web-locks-missing' | 'web-locks-rejected' | null,
 ): {
-  heading: 'Jobs Could Not Be Loaded' | 'Jobs Need Attention';
+  heading: 'Could Not Load Activity' | 'Activity Needs Attention';
   bodies: readonly string[];
 } | null {
   if (health.issues.length === 0) return null;
   return {
     heading: health.isFatal
-      ? 'Jobs Could Not Be Loaded'
-      : 'Jobs Need Attention',
+      ? 'Could Not Load Activity'
+      : 'Activity Needs Attention',
     bodies: health.issues.map((issue) =>
       issue === 'runner-unavailable'
         ? automationJobsRunnerUnavailableBody(runnerReason)
@@ -454,12 +454,12 @@ export function automationJobsDialogFooter(
   runnerAvailable: boolean,
 ): string {
   if (health.isFatal)
-    return 'Job status is unavailable. Retry before relying on the current view or runner.';
+    return 'Retry loading activity to check the current status.';
   if (health.issues.length > 0)
-    return 'Jobs are degraded. Review the notices above before relying on the current view or runner.';
+    return 'Check the notices above before continuing.';
   return runnerAvailable
     ? AUTOMATION_JOBS_RUNNER_AVAILABLE_FOOTER_COPY
-    : 'Runner unavailable. Queued Jobs are saved locally and will not run until Web Locks are available.';
+    : 'Queued recipes are saved on this device. They can start when browser coordination is available.';
 }
 
 export interface AutomationJobResumeAvailability {
@@ -491,8 +491,8 @@ export function automationJobResumeAvailability(
 
 export function automationJobsHealthActionLabel(
   health: AutomationJobsHealth,
-): 'Retry Loading Jobs' | typeof AUTOMATION_JOBS_REFRESH_LABEL | null {
-  if (health.isFatal) return 'Retry Loading Jobs';
+): 'Retry Loading Activity' | typeof AUTOMATION_JOBS_REFRESH_LABEL | null {
+  if (health.isFatal) return 'Retry Loading Activity';
   return health.issues.includes('mutation-unconfirmed') ||
     health.issues.includes('snapshot-stale')
     ? AUTOMATION_JOBS_REFRESH_LABEL
@@ -1157,7 +1157,7 @@ function JobRow({
         status={job.status}
         total={displayedProgress.total}
       />
-      {outcomeSummary && job.status !== 'succeeded' ? (
+      {outcomeSummary && (!isLook || job.status !== 'succeeded') ? (
         <p
           className={
             'mt-3 text-[12px] leading-4 ' +
@@ -1189,14 +1189,16 @@ function JobRow({
       <div className="mt-3">
         <div className="flex justify-between gap-3 text-[11px] text-secondary">
           <span>
-            {isLook ? 'Photos prepared' : batchProgress
+            {isLook || batchProgress
               ? 'Photo progress'
               : currentStep
                 ? currentStep.label
                 : 'Step progress'}
           </span>
           <span className="shrink-0 numeric">
-            {displayedProgress.completed} of {displayedProgress.total}{isLook ? '' : ' settled'}
+            {isLook
+              ? `${displayedProgress.completed} of ${displayedProgress.total}`
+              : `${displayedProgress.completed}/${displayedProgress.total} settled`}
           </span>
         </div>
         <div
@@ -1286,7 +1288,7 @@ function JobRow({
       ) : null}
       {requiresReview && project ? (
         <p className="mt-3 text-[11px] leading-4 text-secondary">
-          Review Before Running Again
+          Review Before Trying Again
           {project.available ? ' in the project.' : ': project is unavailable.'}
         </p>
       ) : null}

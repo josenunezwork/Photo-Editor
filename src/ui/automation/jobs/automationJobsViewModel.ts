@@ -4,7 +4,6 @@ import {
   DEFAULT_AUTOMATION_JOBS_POLICY,
   PROJECT_LOOK_ROLLOUT_JOB_KIND,
   automationJobNeedsAttention,
-  automationPlanningReceiptIdentity,
   buildAutomationPlanningReceipt,
   type AutomationJobArtifact,
   type AutomationJobRecord,
@@ -87,17 +86,6 @@ export interface AutomationJobModelActivity {
   recipeSummary: string;
   replaySummary: string;
   safetyNotice: string;
-}
-
-/**
- * Metadata-only rollup of locally retained, reviewed planning passes. This is
- * intentionally an activity receipt, not a provider invoice or token ledger.
- */
-export interface AutomationJobPlanningReceiptsSummary {
-  configuredRoundCaps: number;
-  observedRounds: number;
-  receiptCount: number;
-  providerGroups: readonly string[];
 }
 
 export interface AutomationJobOutcomeSummary {
@@ -805,58 +793,6 @@ export function automationJobModelActivityHandoffText(
     `Recipe: ${activity.recipeSummary}`,
     `Replay and safety: ${activity.replaySummary} ${activity.safetyNotice} This local brief is descriptive only; it does not approve, queue, rerun, or change the job.`,
   ].join('\n');
-}
-
-/**
- * Summarize only final, local provider-planning receipts retained on durable
- * jobs. Imported plans and older plans without a receipt are deliberately
- * excluded: neither is evidence of an observed provider planning pass.
- */
-export function automationJobPlanningReceiptsSummary(
-  jobs: readonly Pick<AutomationJobRecord, 'plan'>[],
-): AutomationJobPlanningReceiptsSummary | null {
-  const groups = new Map<string, { count: number; label: string }>();
-  const receiptKeys = new Set<string>();
-  let configuredRoundCaps = 0;
-  let observedRounds = 0;
-  let receiptCount = 0;
-
-  for (const job of jobs) {
-    const receipt = buildAutomationPlanningReceipt(job);
-    const receiptKey = automationPlanningReceiptIdentity(job);
-    if (!receipt || !receiptKey) continue;
-    const provenance = job.plan.plannerProvenance!;
-    const activity = provenance.planningActivity!;
-    // This aggregate never renders the serialized composite key. Individual
-    // bounded correlation fields intentionally remain in per-job Technical
-    // Details and report provenance for local, unverified auditability.
-    // Include the bounded receipt fields in the in-memory equality key so
-    // malformed or conflicting local records cannot silently collapse activity.
-    if (receiptKeys.has(receiptKey)) continue;
-    receiptKeys.add(receiptKey);
-
-    receiptCount += 1;
-    observedRounds += activity.observedRound;
-    configuredRoundCaps += activity.maxRounds;
-    const role =
-      provenance.plannerRole === 'fast'
-        ? 'Fast Plan'
-        : provenance.plannerRole === 'reasoning'
-          ? 'Detailed Plan'
-          : 'Unknown Role';
-    const label = `${provenance.providerLabel} · ${provenance.modelLabel} · ${role}`;
-    const existing = groups.get(label);
-    groups.set(label, { count: (existing?.count ?? 0) + 1, label });
-  }
-
-  if (receiptCount === 0) return null;
-  const providerGroups = [...groups.values()]
-    .sort(
-      (left, right) =>
-        right.count - left.count || left.label.localeCompare(right.label),
-    )
-    .map(({ count, label }) => `${label} (${count})`);
-  return { configuredRoundCaps, observedRounds, receiptCount, providerGroups };
 }
 
 /**

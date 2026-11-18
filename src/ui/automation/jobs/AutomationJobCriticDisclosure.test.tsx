@@ -167,11 +167,9 @@ describe('AutomationJobCriticDisclosure', () => {
     const listItems = vi.fn((jobId: string) => jobId === 'job-1'
       ? new Promise<{ items: AutomationJobItem[]; corruptCount: number }>((resolve) => { resolveOld = resolve; })
       : Promise.resolve({ items: [succeeded(0)], corruptCount: 0 }));
-    const onDigestLoaded = vi.fn();
     const { rerender } = render(<AutomationJobCriticDisclosure
       job={job()}
       listItems={listItems}
-      onDigestLoaded={onDigestLoaded}
     />);
     await openDisclosure();
     expect(listItems).toHaveBeenCalledExactlyOnceWith('job-1');
@@ -179,7 +177,6 @@ describe('AutomationJobCriticDisclosure', () => {
     rerender(<AutomationJobCriticDisclosure
       job={job({ id: 'job-2', updatedAt: 200 })}
       listItems={listItems}
-      onDigestLoaded={onDigestLoaded}
     />);
     await act(async () => { await Promise.resolve(); });
     expect(listItems).toHaveBeenCalledWith('job-2');
@@ -189,7 +186,6 @@ describe('AutomationJobCriticDisclosure', () => {
     });
     expect(screen.getByText(/all 1 processed target completed the eight local checks/)).toBeTruthy();
     expect(screen.queryByText(/1 had measured findings/)).toBeNull();
-    expect(onDigestLoaded).not.toHaveBeenCalled();
   });
 
   it('drops a pending read on close and starts a fresh read on reopen', async () => {
@@ -199,8 +195,7 @@ describe('AutomationJobCriticDisclosure', () => {
         resolveFirst = resolve;
       }))
       .mockResolvedValueOnce({ items: [succeeded(0)], corruptCount: 0 });
-    const onDigestLoaded = vi.fn();
-    render(<AutomationJobCriticDisclosure job={job()} listItems={listItems} onDigestLoaded={onDigestLoaded} />);
+    render(<AutomationJobCriticDisclosure job={job()} listItems={listItems} />);
     await openDisclosure();
     const details = document.querySelector('details');
     if (!details) throw new Error('expected the disclosure element');
@@ -214,35 +209,6 @@ describe('AutomationJobCriticDisclosure', () => {
     await openDisclosure();
     expect(listItems).toHaveBeenCalledTimes(2);
     expect(screen.getByText(/all 1 processed target completed the eight local checks/)).toBeTruthy();
-    expect(onDigestLoaded).not.toHaveBeenCalled();
-  });
-
-  it('notifies once per loaded non-clear digest and never for a clear one', async () => {
-    const onDigestLoaded = vi.fn();
-    const { rerender, unmount } = render(<AutomationJobCriticDisclosure
-      job={job()}
-      listItems={vi.fn(async () => ({ items: [succeeded(0, [['white-balance-drifted', 400]])], corruptCount: 0 }))}
-      onDigestLoaded={onDigestLoaded}
-    />);
-    await openDisclosure();
-    expect(onDigestLoaded).toHaveBeenCalledTimes(1);
-    rerender(<AutomationJobCriticDisclosure
-      job={job()}
-      listItems={vi.fn(async () => ({ items: [succeeded(0, [['white-balance-drifted', 400]])], corruptCount: 0 }))}
-      onDigestLoaded={onDigestLoaded}
-    />);
-    await act(async () => undefined);
-    expect(onDigestLoaded).toHaveBeenCalledTimes(1);
-    unmount();
-
-    const clearNotify = vi.fn();
-    render(<AutomationJobCriticDisclosure
-      job={job()}
-      listItems={vi.fn(async () => ({ items: [succeeded(0)], corruptCount: 0 }))}
-      onDigestLoaded={clearNotify}
-    />);
-    await openDisclosure();
-    expect(clearNotify).not.toHaveBeenCalled();
   });
 
   it('surfaces a read failure as recoverable copy rather than a broken job card', async () => {

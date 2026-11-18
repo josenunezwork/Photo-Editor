@@ -22,9 +22,9 @@ describe('automationJobsHealth', () => {
   });
 
   it('uses fixed safe copy without diagnostic input', () => {
-    expect(automationJobsHealthBody('mutation-unconfirmed')).toBe('The last Jobs change was not confirmed. Do not assume it took effect; review the saved job before trying again.');
-    expect(automationJobsHealthBody('snapshot-stale')).toBe('Jobs could not refresh. This view shows the last saved local snapshot and may be out of date.');
-    expect(automationJobsHealthBody('runner-stopped')).toBe('The local runner stopped unexpectedly. Queued Jobs remain saved locally; this tab will retry automatically while it stays open.');
+    expect(automationJobsHealthBody('mutation-unconfirmed')).toBe('Could not confirm the last change. Check the saved entry before trying again.');
+    expect(automationJobsHealthBody('snapshot-stale')).toBe('Could not refresh activity. You’re seeing the last saved status.');
+    expect(automationJobsHealthBody('runner-stopped')).toBe('Work stopped unexpectedly. Queued recipes are saved on this device. This tab will retry while it stays open.');
     expect(automationJobsRunnerUnavailableBody('web-locks-rejected')).not.toContain('diagnostic input');
   });
 });
