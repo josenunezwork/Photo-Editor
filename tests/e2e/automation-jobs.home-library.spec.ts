@@ -2055,11 +2055,11 @@ test('discloses local pixel checks lazily, unsure first, without touching the jo
   // durable photo counts; the adjacent-sibling selector is what proves the
   // ordering, so a disclosure that floated above the sentence would go red.
   await expect(large).toContainText(
-    automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, true),
+    automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, 'changed'),
   );
   await expect(
     large.locator(
-      `p:has-text("${automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, true)}") + details > summary`,
+      `p:has-text("${automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, 'changed')}") + details > summary`,
     ),
   ).toHaveText('Pixel checks');
 

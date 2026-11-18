@@ -1406,7 +1406,6 @@ test('CP3 §12 Jobs control in the agentic artifact: a real Batch Treatment paus
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(photos.length);
 
   const planner = await openAgenticRunRecipe(page, detail);
-  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
   await planner.locator('#project-automation-recipe').selectOption('product-cleanup-white-bg');
   const queue = planner.getByRole('button', { name: RECIPE_COPY.queue });
   await expect(queue).toBeEnabled();

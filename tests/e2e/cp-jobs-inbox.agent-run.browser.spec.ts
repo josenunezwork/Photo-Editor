@@ -233,7 +233,7 @@ test('UX12 Review: View in Jobs focuses the exact non-first History card and pre
   await expect(jobs).toBeVisible();
   await expect(target).toBeFocused();
   await expect(target).toBeInViewport();
-  await expect(target).toContainText(automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, true));
+  await expect(target).toContainText(automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, 'changed'));
   await expect(target.getByRole('button', { name: /Keep|Put Back|Retry/ })).toHaveCount(0);
   await jobs.getByRole('button', { name: 'Close automation jobs' }).click();
   await expect(view).toHaveCount(0);

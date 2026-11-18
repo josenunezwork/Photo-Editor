@@ -1074,7 +1074,6 @@ test('ships pause, resume and stop for a real Batch Treatment, and returns to th
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(photos.length);
 
   const planner = await openRunRecipe(page, detail);
-  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
   await planner.locator('#project-automation-recipe').selectOption('product-cleanup-white-bg');
   const queue = planner.getByRole('button', { name: RECIPE_COPY.queue });
   await expect(queue).toBeEnabled();
@@ -1233,7 +1232,6 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(photos.length);
 
   const planner = await openRunRecipe(page, detail);
-  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
   await planner.locator('#project-automation-recipe').selectOption('product-cleanup-white-bg');
   const queue = planner.getByRole('button', { name: RECIPE_COPY.queue });
   await expect(queue).toBeEnabled();
@@ -1308,7 +1306,7 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
   // import): a red run has to say what the record actually holds, not only what
   // the row failed to show.
   const durable = await page.evaluate(async () => {
-    const open = indexedDB.open('gimpshop-automation-jobs', 5);
+    const open = indexedDB.open('gimpshop-automation-jobs');
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       open.onsuccess = () => resolve(open.result);
       open.onerror = () => reject(open.error ?? new Error('open failed'));
@@ -1364,7 +1362,6 @@ test('reports an opaque stamp as needing a check without exporting it, then expo
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(2);
 
   const planner = await openRunRecipe(page, detail);
-  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
   await planner.locator('#project-automation-recipe').selectOption('product-cleanup-white-bg');
   await planner.getByRole('button', { name: RECIPE_COPY.queue }).click();
   const results = page.getByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title, exact: true });
@@ -1382,7 +1379,7 @@ test('reports an opaque stamp as needing a check without exporting it, then expo
     '2 of 2 targets settled: 1 processed target · 1 skipped target',
   );
   await expect(row).toContainText('2 browser download requests initiated');
-  await expect(row).toContainText(automationJobPhotoCountsLabel({ processed: 1, skipped: 1, needsCheck: 1 }, true));
+  await expect(row).toContainText(automationJobPhotoCountsLabel({ processed: 1, skipped: 1, needsCheck: 1 }, 'changed'));
   await expect.poll(() => [...downloads].sort()).toEqual([
     'cutout-product-marketplace-white.jpg',
     'cutout-product-transparent-source.png',
