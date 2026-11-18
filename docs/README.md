@@ -67,11 +67,13 @@ for current work. The tables below identify each document's purpose and audience
   [AUTOMATION.md](AUTOMATION.md).
 - To trace **module ownership and runtime flow**, read
   [ARCHITECTURE.md § Automation Architecture](ARCHITECTURE.md#automation-architecture).
-- To use the **project-first AI Treatment and Local Region Treatment lanes**, read
-  [manual/ai-and-automation.md](manual/ai-and-automation.md).
 - To **describe a change in plain words and review the draft before keeping it**, read
   [manual/ask.md](manual/ask.md).
-The recipe workflow has its own manual chapter, [manual/automation-recipes.md](manual/automation-recipes.md). The former reviewed-run and procedure workspace is retired; its [reference](manual/agent-run.md) records that boundary.
+- To **run a recipe from a project and track it in Jobs**, read
+  [manual/automation-recipes.md](manual/automation-recipes.md).
+
+The retired treatment screens and reviewed-run workspace have historical references in
+[manual/ai-and-automation.md](manual/ai-and-automation.md) and [manual/agent-run.md](manual/agent-run.md).
 
 ## Which hosting document do I read?
 

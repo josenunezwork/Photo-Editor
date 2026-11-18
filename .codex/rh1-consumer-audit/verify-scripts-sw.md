@@ -28,8 +28,8 @@ The table preserves the original audit locations so the reconciliation can ident
 | `scripts/check-command-palette-boundary.ts:4` | `resolve(process.cwd(), 'dist')` | `audit_scripts` | Confirmed | Deploy-artifact default; follows the `dist` verdict |
 | `scripts/check-command-palette-boundary.ts:10` | `resolve(distPath, 'manifest.webmanifest')` | `audit_scripts` | Confirmed | Relative to caller-supplied artifact root |
 | `scripts/check-command-palette-boundary.ts:13-15,19` | `assets`, `precache-manifest.json`, and `dist/assets` / `dist/precache-manifest.json` diagnostics | `audit_scripts` | Confirmed | Relative readers and diagnostics; follow artifact-root decision |
-| `scripts/check-project-mission-boundary.ts:4` | `resolve(process.cwd(), 'dist')` | `audit_scripts` | Confirmed | Deploy-artifact default; follows the `dist` verdict |
-| `scripts/check-project-mission-boundary.ts:19-20,43,45` | `project-mission-lazy`, `assets`, `index.html`, and `precache-manifest.json` beneath `distPath` | `audit_scripts` | Confirmed | Relative readers |
+| [`scripts/check-project-mission-boundary.ts` (lines 4)](https://github.com/josenunezwork/Photo-Editor/blob/ff15e7f8495b51830dce60f4eca5f9363a45720a/scripts/check-project-mission-boundary.ts#L4) | `resolve(process.cwd(), 'dist')` | `audit_scripts` | Confirmed | Deploy-artifact default; follows the `dist` verdict |
+| [`scripts/check-project-mission-boundary.ts` (lines 19-20,43,45)](https://github.com/josenunezwork/Photo-Editor/blob/ff15e7f8495b51830dce60f4eca5f9363a45720a/scripts/check-project-mission-boundary.ts#L19-L20) | `project-mission-lazy`, `assets`, `index.html`, and `precache-manifest.json` beneath `distPath` | `audit_scripts` | Confirmed | Relative readers |
 | `scripts/check-segmentation-lazy-boundary.ts:4` | `resolve(process.cwd(), 'dist')` | `audit_scripts` | Confirmed | Deploy-artifact default; follows the `dist` verdict |
 | `scripts/check-segmentation-lazy-boundary.ts:7,45-46,92,96` | `segmentation-lazy`, `assets`, `index.html`, and `precache-manifest.json` beneath `distPath` | `audit_scripts` | Confirmed | Relative readers |
 | `scripts/inspect-hosted-dist.ts:7` | `resolve(root, 'dist')` | `audit_scripts` | Confirmed | Hosted artifact default |
@@ -51,7 +51,7 @@ The table preserves the original audit locations so the reconciliation can ident
 | `tests/e2e/library-offline.agent-run.shipped.browser.spec.ts:272-273` | `GIMPSHOP_BUILD_OUT_DIR ?? 'dist'` plus `precache-manifest.json` | `audit_sw` | Confirmed | Outside this verifier's scripts scope; requires the tests-lane reconciliation |
 | `scripts/check-bundle-budget.ts:1402-1409,1523-1535,1989-2004,2164-2169` | Artifact mode, manifest, and `dist/` diagnostics | `audit_sw` | Confirmed (overlaps rows above) | Follows bundle-gate default |
 | `scripts/check-command-palette-boundary.ts:10-19` | Manifest and `assets` beneath a supplied artifact path | `audit_sw` | Confirmed (overlaps rows above) | Relative fixture/reader boundary |
-| `scripts/check-project-mission-boundary.ts:45` | `precache-manifest.json` beneath a supplied artifact path | `audit_sw` | Confirmed (overlaps rows above) | Relative fixture/reader boundary |
+| [`scripts/check-project-mission-boundary.ts` (lines 45)](https://github.com/josenunezwork/Photo-Editor/blob/ff15e7f8495b51830dce60f4eca5f9363a45720a/scripts/check-project-mission-boundary.ts#L45) | `precache-manifest.json` beneath a supplied artifact path | `audit_sw` | Confirmed (overlaps rows above) | Relative fixture/reader boundary |
 | `scripts/check-segmentation-lazy-boundary.ts:96` | `precache-manifest.json` beneath a supplied artifact path | `audit_sw` | Confirmed (overlaps rows above) | Relative fixture/reader boundary |
 
 ## Additions found only by `verify_scripts_sw`

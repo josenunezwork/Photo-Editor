@@ -46,8 +46,6 @@ src/
         generalImage/ # on-demand paired image-task setup, activity, and review
         workspace/    # shell, composer, cards, copy, types, and focus pieces extracted around the workspace
         provider/     # browser-provider controls and bounded transport selection
-        autopilot/    # retained shared regional review controls
-          regions/    # local marking, suggestions, and segmentation review
         creative/     # continuous asking, regional correction, and explicit candidate review
           instruments/ # bounded live treatment controls and retained directions
           references/ # explicit local references and inspectable project examples
@@ -61,10 +59,10 @@ src/
             demonstration/ # explicit manual-edit interpretation review
             host/     # stable Ask subscription and private canvas-session entry
       agentShift/     # scheduled browser-shift status and operator controls
-      aiTreatment/    # AI Treatment planning, preview, and canary review
+      aiTreatment/    # editor overlay for CLI treatment runs
       jobs/           # durable automation-job and current-run surfaces
       projectFanOut/  # reviewed project fan-out controls and status
-      projectMission/ # project mission, intent, and full-request workspaces
+      projectMission/ # project recipe runner and batch model
       shared/         # cross-lane registries, navigation, and presentation helpers
     creativeStudio/  # lazy zero-authority creative planning surface
     dialogs/         # shared editor dialogs
