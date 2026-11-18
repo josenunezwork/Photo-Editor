@@ -193,7 +193,7 @@ import { commandPublishedForDocument, commandPublishedForWitness, hasPendingRast
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useLibraryStore } from '@/state/libraryStore';
+import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import {
@@ -2103,6 +2103,7 @@ export function CanvasView() {
   // leaves the localStorage MRU (name/kind/time) rendering without thumbnails.
   useEffect(() => {
     void useLibraryStore.getState().hydrateLibrary();
+    return subscribeLibraryProjectRefresh();
   }, []);
 
   useEffect(() => {

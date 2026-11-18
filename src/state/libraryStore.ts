@@ -29,6 +29,7 @@ import {
   readProjectSubsetDestination,
   isLibraryStorageUnavailableError,
   LIBRARY_DB_MESSAGES,
+  loadProjectStrict,
   loadProjectsStrict,
   loadPendingProjectSeriesCleanupV1,
   ProjectDeletionCleanupPendingError,
@@ -53,6 +54,7 @@ import {
   type ProjectMutationResult,
   type VersionSaveEvictionOptionsV1,
 } from '@/lib/library/libraryDb';
+import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { markedProject, unmarkedProject, type ReviewMark, type ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
 import type { ProjectNameReservation } from '@/lib/library/projectNames';
@@ -638,6 +640,56 @@ function applyProjectMutation(
 // Prevent a read begun before a committed deletion from resurrecting its cache row.
 let projectDeletionRevision = 0;
 
+/** Refresh only the project cache. Editor tabs and Hub interaction state have their own owners. */
+export function subscribeLibraryProjectRefresh(): () => void {
+  const pending = new Set<string>();
+  let refreshAll = false;
+  let active = true;
+  let reading = false;
+  let timer: number | undefined;
+
+  const schedule = () => {
+    if (!active || reading || timer !== undefined || (!refreshAll && !pending.size)) return;
+    timer = window.setTimeout(() => { timer = undefined; void refresh(); }, 100);
+  };
+  const refresh = async () => {
+    reading = true;
+    const all = refreshAll || !useLibraryStore.getState().hydrated;
+    const ids = [...pending];
+    refreshAll = false;
+    pending.clear();
+    const before = useLibraryStore.getState().projects;
+    try {
+      const projects = all ? await loadProjectsStrict() : [
+        ...before.filter(project => !ids.includes(project.id)),
+        ...(await Promise.all(ids.map(loadProjectStrict))).filter(project => project !== null),
+      ];
+      if (!active) return;
+      if (useLibraryStore.getState().projects === before) {
+        useLibraryStore.setState({ projects: sortByUpdatedDesc(projects) });
+      } else {
+        // A local write or hydration won the race. Read again from the new cache baseline.
+        refreshAll ||= all;
+        for (const id of ids) pending.add(id);
+      }
+    } catch { /* Leave the last usable cache in place for a later hint or return to the tab. */ }
+    finally {
+      reading = false;
+      schedule();
+    }
+  };
+  const unsubscribe = subscribeLibraryChanges(change => {
+    if (!change) refreshAll = true;
+    else if (change.kind === 'project-changed' || change.kind === 'photo-head-changed') pending.add(change.projectId);
+    schedule();
+  });
+  return () => {
+    active = false;
+    if (timer !== undefined) window.clearTimeout(timer);
+    unsubscribe();
+  };
+}
+
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrated: false,
   hubAdaptiveLandingPending: true,
@@ -667,6 +719,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       return { projects: new WeakRef(state.projects), recentAssets: new WeakRef(state.recentAssets) };
     })() : null;
     const cleanupAtStart = get().pendingProjectCleanup;
+    const projectsAtStart = get().projects;
     const deletionsAtStart = projectDeletionRevision;
     if (!isCurrent) set({ hydrationStatus: 'loading', hydrationFailure: null });
     try {
@@ -686,7 +739,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           hydrated: true,
           hydrationStatus: 'ready',
           hydrationFailure: null,
-          projects: projectDeletionRevision === deletionsAtStart ? sortByUpdatedDesc(projects) : state.projects,
+          projects: projectDeletionRevision === deletionsAtStart && state.projects === projectsAtStart
+            ? sortByUpdatedDesc(projects) : state.projects,
           recentAssets: byId,
           // A deletion/retry can settle while hydration reads an older journal.
           pendingProjectCleanup: state.pendingProjectCleanup === cleanupAtStart
@@ -829,7 +883,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   setProjectEditingSession: async (id, session) => {
-    const result = await mutateProject(id, project => ({ ...project, editingSession: session }));
+    const result = await mutateProject(id, project => ({ ...project, editingSession: session }), undefined, false);
     set(state => ({ projects: applyProjectMutation(state.projects, id, result, true) }));
   },
 

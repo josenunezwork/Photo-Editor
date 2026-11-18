@@ -27,6 +27,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { SHARED_IMAGE_QUOTA_STORE, deleteProjectImageSetRows } from './sharedImageQuota';
 import { IMAGE_COLLECTION_STORE_NAMES, deleteProjectImageCollectionRows, type ImageCollectionRows, type ImageCollectionStores } from './imageCollectionSchema';
 import { collectionRows, collectionStores, type ImageCollectionTransaction } from './imageCollectionTransactions';
+import { publishLibraryChangeOnCommit } from './libraryNotifications';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
 import {
   DOCUMENT_THUMBNAILS_PROJECT_INDEX,
@@ -555,13 +556,18 @@ function deleteProjectCompanionRows(
  * has its thumbnails moved to their own store first, and removing a project
  * row removes its thumbnails. Every other record passes straight through.
  */
-function projectRowStore(tx: IDBTransaction, store: IDBObjectStore): IDBObjectStore {
+function projectRowStore(tx: IDBTransaction, store: IDBObjectStore, projects: readonly LibraryProject[]): IDBObjectStore {
   const write = (method: 'put' | 'add') => (value: unknown, key?: IDBValidKey): IDBRequest<IDBValidKey> => {
     if (!isLibraryProject(value)) return key === undefined ? store[method](value) : store[method](value, key);
-    return store[method](splitProjectRow(tx, value));
+    const request = store[method](splitProjectRow(tx, value));
+    notifyProjectWrite(tx, value, projects.find(project => project.id === value.id));
+    return request;
   };
   const remove = (key: IDBValidKey | IDBKeyRange): IDBRequest<undefined> => {
-    if (typeof key === 'string' && !isReservedLibraryProjectId(key)) deleteProjectThumbnails(tx, key);
+    if (typeof key === 'string' && !isReservedLibraryProjectId(key)) {
+      deleteProjectThumbnails(tx, key);
+      publishLibraryChangeOnCommit(tx, { kind: 'project-changed', projectId: key });
+    }
     return store.delete(key);
   };
   return new Proxy(store, {
@@ -573,6 +579,14 @@ function projectRowStore(tx: IDBTransaction, store: IDBObjectStore): IDBObjectSt
       return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
   });
+}
+
+function notifyProjectWrite(tx: IDBTransaction, project: LibraryProject, previous?: LibraryProject): void {
+  const sources = previous && new Map(previous.documents.map(ref => [ref.id, ref.source]));
+  const moved = sources && project.documents.find(ref => sources.has(ref.id) && sources.get(ref.id) !== ref.source);
+  publishLibraryChangeOnCommit(tx, moved
+    ? { kind: 'photo-head-changed', projectId: project.id, photoId: moved.id }
+    : { kind: 'project-changed', projectId: project.id });
 }
 
 /**
@@ -591,8 +605,9 @@ function splitProjectRow(tx: IDBTransaction, project: LibraryProject): LibraryPr
 }
 
 /** Writes one project row through the thumbnail split. */
-function putProjectRow(tx: IDBTransaction, store: IDBObjectStore, project: LibraryProject): void {
+function putProjectRow(tx: IDBTransaction, store: IDBObjectStore, project: LibraryProject, notifyPeers = true): void {
   store.put(splitProjectRow(tx, project));
+  if (notifyPeers) notifyProjectWrite(tx, project);
 }
 
 /** Runs one authoritative read-all/write transaction against the v2 projects store. */
@@ -663,7 +678,7 @@ async function transactProjectRows<T>(
       rows.creativeExamples = creativeValues;
       rows.creativeContinuity = continuityValues;
     }
-    const result = work(rows, projectRowStore(tx, store), tx);
+    const result = work(rows, projectRowStore(tx, store, rows.projects), tx);
     if (deleteCreativeProjectId !== undefined && companions && continuity) {
       companions.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(),
         ...(isRecord(priorLifecycle) && priorLifecycle.memoryClosed === true ? { memoryClosed: true } : {}) });
@@ -1009,6 +1024,7 @@ export async function mutateProject(
   id: string,
   transform: (project: LibraryProject) => LibraryProject | null,
   expectedIncarnation?: string,
+  notifyPeers = true,
 ): Promise<ProjectMutationResult> {
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; cannot mutate library project.');
@@ -1044,7 +1060,7 @@ export async function mutateProject(
     if (!sameTileIdSet(collectProjectTileIds(value), collectProjectTileIds(next))) {
       throw new Error('Generic project mutation cannot change tile references; use an integrity-aware operation.');
     }
-    putProjectRow(tx, store, next);
+    putProjectRow(tx, store, next, notifyPeers);
     return { status: 'changed', project: referencedAsWritten(tx, next) };
   });
 }
