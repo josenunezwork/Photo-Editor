@@ -1395,13 +1395,12 @@ export class AutomationJobsDatabase {
   }
 
   /** Withdraws an intent that published nothing; see the storage method for the receipt rule. */
-  async releaseMethodKeepIntent(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal, confirmedNoOp = false,
-    previous: ProjectMethodKeepJournal | null = null): Promise<AutomationJobMutationResult> {
-    if (expected.state !== 'intent' || expected.publication) return { status: 'invalid-transition' };
-    const restored = previous && decodeProjectMethodKeep(previous);
-    if (previous && (restored?.state !== 'undone' || restored.operationId === expected.operationId)) return { status: 'invalid-transition' };
-    const captured = restored && structuredClone(restored);
-    return (await this.loadMethodStorage()).releaseMethodKeepIntent(jobId, ordinal, canonicalJson(expected), expected.operationId, confirmedNoOp, captured);
+  async releaseMethodKeepIntent(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal, confirmedNoOp = false): Promise<AutomationJobMutationResult> {
+    const intent = decodeProjectMethodKeep(expected);
+    if (!intent || intent.retryFrom === undefined || intent.publication
+      || intent.state !== 'intent' && (intent.state !== 'uncertain' || confirmedNoOp)) return { status: 'invalid-transition' };
+    const previous = intent.retryFrom && { state: 'undone' as const, operationId: intent.retryFrom.operationId, publication: intent.retryFrom };
+    return (await this.loadMethodStorage()).releaseMethodKeepIntent(jobId, ordinal, canonicalJson(intent), intent.operationId, confirmedNoOp, previous);
   }
 
   async writeMethodKeepJournal(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal | null, journal: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {

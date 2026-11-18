@@ -131,8 +131,10 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const jobs = store(AUTOMATION_JOBS_STORE), items = store(AUTOMATION_JOB_ITEMS_STORE), publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
         const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
         const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
-        if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || item?.methodKeep?.state !== 'intent' || item.methodKeep.publication
-          || item.methodKeep.operationId !== operationId || canonicalJson(item.methodKeep) !== expectedJson) return { status: 'invalid-transition' };
+        const intent = item?.methodKeep;
+        if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || !item || !intent
+          || (intent.state !== 'intent' && intent.state !== 'uncertain') || intent.publication
+          || intent.operationId !== operationId || canonicalJson(intent) !== expectedJson) return { status: 'invalid-transition' };
         const marker = await requestResult(publications.index('byOperationId').get(operationId)) as ProjectMethodPublicationData | undefined;
         if (marker && (!confirmedNoOp || marker.jobId !== jobId || marker.ordinal !== ordinal || marker.operationId !== operationId)) return { status: 'invalid-transition' };
         if (marker) await requestResult(publications.delete(marker.id));
@@ -155,9 +157,13 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           || !item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== expectedJson) return { status: 'invalid-transition' };
         if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).getKey(item.methodResult.candidateId))) return { status: 'invalid-transition' };
         const from = item.methodKeep;
-        const startsKeep = captured.state === 'intent' && (!from || from.state === 'undone' && from.operationId !== captured.operationId);
+        const startsKeep = captured.state === 'intent' && captured.retryFrom !== undefined
+          && (!from || from.state === 'undone' && from.operationId !== captured.operationId)
+          && canonicalJson(captured.retryFrom) === canonicalJson(from?.publication ?? null);
+        const sameRetryBase = captured.retryFrom === from?.retryFrom || captured.retryFrom != null && from?.retryFrom != null
+          && canonicalJson(captured.retryFrom) === canonicalJson(from.retryFrom);
         const continuesAttempt = from && from.operationId === captured.operationId && (
-          from.state === 'intent' && ['kept', 'uncertain'].includes(captured.state)
+          from.state === 'intent' && (captured.state === 'kept' || captured.state === 'uncertain' && sameRetryBase)
           || from.state === 'uncertain' && !from.publication && captured.state === 'kept'
           || from.state === 'kept' && captured.state === 'undo-intent'
           || from.state === 'undo-intent' && ['kept', 'undone', 'uncertain'].includes(captured.state));

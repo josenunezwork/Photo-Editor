@@ -4,7 +4,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationJobsDatabase } from './database';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
-import type { ProjectMethodCandidateRecord, ProjectMethodKeepJournal, ProjectMethodPublicationReceipt, ProjectMethodScope, ProjectMethodTarget } from './projectMethodTypes';
+import type { ProjectMethodCandidateRecord, ProjectMethodKeepJournal, ProjectMethodPublicationReceipt, ProjectMethodRekeepEditorRefusal, ProjectMethodScope, ProjectMethodTarget } from './projectMethodTypes';
 import { decodeProjectMethodKeep, ProjectMethodNotPublishedError } from './projectMethodTypes';
 import { methodJobJson, projectMethodTargetCurrent, readProjectMethodPlan } from './projectMethodPlan';
 import type { AutomationJobItem } from './types';
@@ -42,7 +42,7 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
     profile: GeneralImageMethodRecipeArtifact['targetProfile'], requireKnownCapacity: boolean) => Promise<ProjectMethodKeepRefusal | null>;
 }
 export type ProjectMethodKeepRefusal = 'cannot-open' | 'keep-storage' | 'versions-full' | 'keep-check-unavailable';
-export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | 'editor-busy';
+export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | ProjectMethodRekeepEditorRefusal | 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | 'editor-busy';
 
 export async function projectMethodSourceMatches(project: LibraryProject, target: ProjectMethodTarget,
   readSource: ProjectMethodExecutionPorts['readSource']): Promise<boolean> {
@@ -59,18 +59,19 @@ export async function checkUndoneProjectMethodSource(project: LibraryProject | n
 
 /** Called only by the person's Keep action; a run or sample approval never calls this function. */
 export async function keepProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts,
-  onResult?: (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>): Promise<ProjectMethodKeepOutcome[]> {
+  onResult?: (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>,
+  mode: 'card' | 'ready-only' = 'card'): Promise<ProjectMethodKeepOutcome[]> {
   const selected = [...ordinals];
   if (!selected.length || selected.length > 256 || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
   const outcomes: ProjectMethodKeepOutcome[] = [];
   for (const ordinal of selected) {
-    const outcome = await keepOne(jobId, ordinal, ports);
+    const outcome = await keepOne(jobId, ordinal, ports, mode === 'ready-only');
     outcomes.push(outcome);
     await onResult?.(ordinal, outcome, outcomes.length);
   }
   return outcomes;
 }
-async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts): Promise<ProjectMethodKeepOutcome> {
+async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts, readyOnly: boolean): Promise<ProjectMethodKeepOutcome> {
   let attempt: ProjectMethodKeepJournal | null = null;
   let previous: ProjectMethodKeepJournal | null = null;
   let startAttempted = false;
@@ -85,6 +86,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
     if (!item || item.status !== 'succeeded' || !item.methodResult || !target || item.documentRefId !== target.documentRefId) return 'unavailable';
     previous = item.methodKeep ?? null;
     if (previous && previous.state !== 'undone') return previous.state === 'kept' ? 'already-kept' : 'uncertain';
+    if (previous && readyOnly) return 'unavailable';
     const project = await ports.getProject(projectId);
     if (!projectMethodTargetCurrent(project, scope, target)) return 'stale-source';
     if (version.definition.schema !== 'general-image-method-v6') return 'unavailable';
@@ -95,7 +97,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
     if (!await projectMethodSourceMatches(project!, target, ports.readSource)) return 'stale-source';
     const latest = await ports.getProject(projectId);
     if (!projectMethodTargetCurrent(latest, scope, target)) return 'stale-source';
-    const journalIntent = { operationId: crypto.randomUUID(), state: 'intent' } as const;
+    const journalIntent = { operationId: crypto.randomUUID(), state: 'intent', retryFrom: previous?.publication ?? null } as const;
     attempt = journalIntent;
     activeKeeps.add(journalIntent.operationId);
     const publication = await ports.publish({ projectId, projectCreatedAt: scope.projectCreatedAt, target, candidate, operationId: journalIntent.operationId,
@@ -107,7 +109,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
         return started;
       });
     if (!started) return 'uncertain';
-    const journal: ProjectMethodKeepJournal = { ...attempt, state: 'kept', publication };
+    const journal: ProjectMethodKeepJournal = { operationId: attempt.operationId, state: 'kept', publication };
     const after = await ports.getProject(projectId);
     const ref = after?.documents.find(row => row.id === target.documentRefId);
     if (!decodeProjectMethodKeep(journal) || publication.operationId !== attempt.operationId || target.headTileDocumentId !== null && publication.priorHeadTileDocumentId !== target.headTileDocumentId
@@ -119,8 +121,8 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
   } catch (error) {
     if (attempt && error instanceof ProjectMethodNotPublishedError) {
       try {
-        if (!startAttempted || started && (await ports.database.releaseMethodKeepIntent(jobId, ordinal, attempt, error.markerWritten, previous)).status === 'updated') {
-          return error.staleSource ? 'stale-source' : error.editorBusy ? 'editor-busy' : error.storageFull ? 'keep-storage' : 'not-kept';
+        if (!startAttempted || started && (await ports.database.releaseMethodKeepIntent(jobId, ordinal, attempt, error.markerWritten)).status === 'updated') {
+          return error.rekeepRefusal ?? (error.staleSource ? 'stale-source' : error.editorBusy ? 'editor-busy' : error.storageFull ? 'keep-storage' : 'not-kept');
         }
       } catch { /* A failed withdrawal leaves the intent fenced. */ }
     }
@@ -206,9 +208,11 @@ export async function reconcileProjectMethodUndo(jobId: string, item: Automation
   finally { activeUndos.delete(key); }
 }
 
-/** Read-only reconciliation of a lost Keep acknowledgement; this never dispatches publication again. */
+export type ProjectMethodKeepReconciliation = 'kept' | 'prepared' | 'uncertain' | 'unavailable' | { readonly undoneOperationId: string };
+
+/** A lost Keep acknowledgement can settle the journal without replaying History or writing a photo. */
 export async function reconcileProjectMethodKeep(jobId: string, ordinal: number,
-  ports: Pick<ProjectMethodKeepPorts, 'database' | 'getProject'>): Promise<'kept' | 'uncertain' | 'unavailable'> {
+  ports: Pick<ProjectMethodKeepPorts, 'database' | 'getProject'>): Promise<ProjectMethodKeepReconciliation> {
   try {
     const job = (await ports.database.load(jobId)).job;
     if (!job || job.lease) return 'unavailable';
@@ -218,6 +222,11 @@ export async function reconcileProjectMethodKeep(jobId: string, ordinal: number,
     if (!journal || !item.methodResult) return 'unavailable';
     if (journal.state === 'kept') return 'kept';
     if (!['intent', 'uncertain'].includes(journal.state) || journal.publication || activeKeeps.has(journal.operationId)) return 'uncertain';
+    // Check raw receipt absence and withdraw in one Jobs transaction. A concurrent publisher
+    // either records its receipt first or loses the intent required to record it.
+    if (journal.retryFrom !== undefined && (await ports.database.releaseMethodKeepIntent(jobId, ordinal, journal)).status === 'updated') {
+      return journal.retryFrom ? { undoneOperationId: journal.retryFrom.operationId } : 'prepared';
+    }
     const data = await ports.database.readMethodPublicationData(journal.operationId);
     if (!data) return 'uncertain';
     const candidate = await ports.database.readMethodCandidate(jobId, ordinal);
