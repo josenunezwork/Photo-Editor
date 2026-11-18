@@ -3,7 +3,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCollectionSampleModelRequest } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
-import { createGeminiGeneralImageProviderBackend, geminiResponseSchema, geminiResponseSchemaFor } from './geminiProvider';
+import { createGeminiGeneralImageProviderBackend, geminiResponseSchema, geminiResponseSchemaFor, type GeminiResponseSchemaMode } from './geminiProvider';
 import { prepareGeneralImageModelContract } from './modelContract';
 import { createGeminiRoutingPolicy } from './geminiProviderRouting';
 
@@ -46,6 +46,27 @@ describe('Gemini planner transport', () => {
     expect(call?.[1]?.redirect).toBe('error');
     expect(String(call?.[0])).not.toContain('test-key');
   });
+  it('uses a schema small enough for the live Carbon v1 planner and settles its reported standard-tier usage', async () => {
+    const proposal = { kind: 'image-edit', prompt: 'Warm the paper.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Warm the paper.', requirementIds: ['req-1'] };
+    const { provider, fetcher } = backend(payload({
+      candidates: [{ index: 0, finishReason: 'STOP', content: { role: 'model', parts: [{ text: JSON.stringify({ proposal }), thoughtSignature: 'fixture-signature' }] } }],
+      usageMetadata: {
+        promptTokenCount: 10835, candidatesTokenCount: 189, totalTokenCount: 11024, serviceTier: 'standard',
+        promptTokensDetails: [{ modality: 'TEXT', tokenCount: 10835 }], candidatesTokensDetails: [{ modality: 'TEXT', tokenCount: 189 }],
+      },
+    }), 4800);
+    const imageService = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-v4' };
+    const result = await provider.propose({ ...request, shareEvidence: true, imageServicesAllowed: true, imageService, maxImageCostMicros: 1_500_000 }, signal);
+    const countCall = fetcher.mock.calls.find(([url]) => String(url).endsWith(':countTokens'));
+    const generation = fetcher.mock.calls.find(([url]) => String(url).endsWith(':generateContent'));
+    expect(String(generation?.[0])).toBe('https://generativelanguage.googleapis.com/v1/models/gemini-4-carbon:generateContent');
+    const schema = JSON.parse(String(generation?.[1]?.body)).generationConfig.responseFormat.text.schema;
+    expect(JSON.parse(String(countCall?.[1]?.body)).generateContentRequest.generationConfig.responseFormat.text.schema).toEqual(schema);
+    // The live provider refused the bounded schema even though countTokens accepted it.
+    expect(JSON.stringify(schema)).not.toMatch(/"minItems"|"maxItems"|"minimum"|"maximum"|"exclusiveMinimum"|"exclusiveMaximum"/);
+    expect(result.proposal.kind).toBe('image-edit');
+    expect(result.receipt).toMatchObject({ reservedMicros: 420_000, usage: { inputTokens: 10835, outputTokens: 189, estimatedCostMicros: 47120 } });
+  });
   it('sends LOW thinking on routine, critic and repair and MEDIUM on expert-critic (HIGH filled the output on real argon turns)', async () => {
     const bodies: Record<string, unknown>[] = [];
     const fetcher = vi.fn<typeof fetch>(async (url, init) => {
@@ -76,7 +97,7 @@ describe('Gemini planner transport', () => {
     expect(urls.some(url => url.endsWith('gemini-4-argon:generateContent'))).toBe(true);
     expect(urls.some(url => url.includes('gemini-4-carbon:'))).toBe(false);
   });
-  it('offers opt-in planner schema dialects without changing the default body', async () => {
+  it('defaults to OpenAPI and keeps the other planner schema dialects available for explicit callers', async () => {
     const schema = prepareGeneralImageModelContract(request).schema;
     const text = (value: unknown) => JSON.stringify(value);
     expect(geminiResponseSchemaFor(schema)).toEqual(geminiResponseSchema(schema));
@@ -94,14 +115,14 @@ describe('Gemini planner transport', () => {
     expect(() => geminiResponseSchemaFor({ $defs: { a: { $ref: '#/$defs/a' } }, properties: { x: { $ref: '#/$defs/a' } } }, 'inline-refs')).toThrow();
     expect(() => geminiResponseSchemaFor({ properties: { x: { $ref: 'https://example.com/schema' } } }, 'inline-refs')).toThrow();
     expect(() => geminiResponseSchemaFor(schema, 'bogus' as never)).toThrow();
-    const sent = async (mode?: 'openapi') => {
+    const sent = async (mode?: GeminiResponseSchemaMode) => {
       const { fetcher } = backend();
       const provider = createGeminiGeneralImageProviderBackend({ environment: { GEMINI_API_KEY: 'test-key' }, workerId: 'worker', fetcher, ...(mode ? { responseSchemaMode: mode } : {}) });
       await provider.propose(request, signal);
       return JSON.parse(String(fetcher.mock.calls.find(([url]) => String(url).endsWith(':generateContent'))?.[1]?.body)).generationConfig.responseFormat.text.schema;
     };
-    expect(await sent()).toEqual(geminiResponseSchema(schema));
-    expect(await sent('openapi')).toEqual(openapi);
+    expect(await sent()).toEqual(openapi);
+    expect(await sent('as-is')).toEqual(geminiResponseSchema(schema));
     expect(() => createGeminiGeneralImageProviderBackend({ environment: {}, workerId: 'worker', responseSchemaMode: 'bogus' as never })).toThrow();
   });
   it('bounds the model turn by the task deadline and falls back to taskTimeoutMs while keeping preflight at 60s', async () => {

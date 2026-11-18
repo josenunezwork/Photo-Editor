@@ -36,12 +36,22 @@ describe('Gemini image service', () => {
   it('resolves the catalog once, binds the selected model, and preserves protected pixels and alpha', async () => {
     let body: Record<string, unknown> | null = null;
     let headers: HeadersInit | undefined;
-    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
       if (init?.method !== 'POST') return catalog();
+      expect(String(url)).toBe('https://generativelanguage.googleapis.com/v1beta/interactions');
       body = JSON.parse(String(init.body)) as Record<string, unknown>;
       headers = init.headers;
       expect(init.redirect).toBe('error');
-      return output(image);
+      return output(image, {
+        object: 'interaction', service_tier: 'standard',
+        usage: {
+          total_tokens: 2501, total_input_tokens: 1161, initial_input_tokens: 1161, total_cached_tokens: 0,
+          input_tokens_by_modality: [{ modality: 'text', tokens: 41 }, { modality: 'image', tokens: 1120 }],
+          total_output_tokens: 1340, output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }],
+          total_tool_use_tokens: 0, total_thought_tokens: 0,
+        },
+        steps: [{ type: 'thought', signature: 'fixture-signature' }, { type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: image }] }],
+      });
     });
     const adapter = service(fetcher);
     const [first, second] = await Promise.all([adapter.status(signal()), adapter.status(signal())]);
@@ -50,10 +60,10 @@ describe('Gemini image service', () => {
     const result = await adapter.imageEdit(request, signal());
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([10, 20, 30, 42, 200, 200, 200, 255, 0, 0, 0, 0, 200, 200, 200, 4]));
-    expect(result).toMatchObject({ chargedMicros: 795_456, costStatus: 'upper-bound' });
+    expect(result).toMatchObject({ chargedMicros: 795_456, costStatus: 'upper-bound', usageStatus: 'unavailable' });
     expect(result.measurements).toEqual({ sourceWidth: 2, sourceHeight: 2, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 511, carrierSourceY: 511, carrierSourceAreaFraction: 4 / (1024 * 1024), providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 2, detailSourceFraction: 0, detailCandidateFraction: 1 });
     expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
-    expect(headers).toEqual({ 'x-goog-api-key': 'local-test-key', 'Content-Type': 'application/json' });
+    expect(headers).toEqual({ 'x-goog-api-key': 'local-test-key', 'Content-Type': 'application/json', 'Api-Revision': '2026-05-20' });
     expect(body).toMatchObject({ model, store: false, tools: [], generation_config: { max_output_tokens: 4096, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: '1:1', image_size: '1K' } });
     expect((body as unknown as { response_format: unknown }).response_format).toEqual({ type: 'image', mime_type: 'image/jpeg', aspect_ratio: '1:1', image_size: '1K' });
     const input = (body as unknown as { input: Array<{ type: string; data?: string }> }).input;
