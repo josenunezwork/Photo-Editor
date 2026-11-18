@@ -986,7 +986,7 @@ describe('photo manager grid', () => {
     fireEvent.click(tile('ref-1'));
     if (count > 1) fireEvent.click(tile(`ref-${count}`), { shiftKey: true });
     const bar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
-    fireEvent.click(within(bar).getByRole('button', { name: ASK_ENTRY_COPY.label, exact: true }));
+    fireEvent.click(within(bar).getByRole('button', { name: ASK_ENTRY_COPY.label }));
 
     expect(useEditorStore.getState()).toMatchObject({ hubOpen: true, document: null });
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', hubAskProjectId: shown.id, projectScopeId: shown.id });
