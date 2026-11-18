@@ -515,7 +515,7 @@ describe('ProjectPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Open Hero retouch.psd' }));
 
     await waitFor(() => expect(actions.openLibrarySnapshotInTab).toHaveBeenCalledWith('tiles/snapshot-ref', 'Hero retouch.psd'));
-    expect(mocks.rememberLink).toHaveBeenCalledWith(openedDocument.id, { projectId: 'project-1', refId: 'snapshot-ref', revisionAtOpen: openedDocument.revision });
+    expect(mocks.rememberLink).toHaveBeenCalledWith(openedDocument.id, { projectId: 'project-1', refId: 'snapshot-ref', revisionAtOpen: openedDocument.revision, tileDocumentIdAtOpen: 'tiles/snapshot-ref' });
     expect(touchProjectOpened).toHaveBeenCalledWith('project-1', 'snapshot-ref');
 
     const saveVersion = await screen.findByRole('button', { name: 'Save a new version of Hero retouch.psd' });
