@@ -25,14 +25,16 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
   const [progress, setProgress] = useState(0);
   const [running, setRunning] = useState(true);
   const [attempt, setAttempt] = useState(0);
-  const [results, setResults] = useState<ReadonlyMap<string, CatalogueLookResult>>(new Map());
+  const [{ results, previews }, setLookResults] = useState<{
+    results: ReadonlyMap<string, CatalogueLookResult>;
+    previews: CataloguePreviewCache;
+  }>(() => ({ results: new Map(), previews: new Map() }));
   const checkController = useRef<AbortController | null>(null);
   const progressButton = useRef<HTMLButtonElement>(null);
   const initialFocus = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const jobs = useAutomationJobsStore(state => state.jobs);
   const [previewWorker, setPreviewWorker] = useState<ReturnType<typeof createCatalogueWorker> | null>(null);
-  const previews = useMemo<CataloguePreviewCache>(() => new Map(), [results]);
   const photos = useMemo(() => new Map(project.documents.map(photo => [photo.id, photo])), [project.documents]);
 
   useEffect(() => {
@@ -67,8 +69,10 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
     // Store updates refresh newly prepared results while the dialog remains open.
     const controller = new AbortController();
     void readCatalogueLookResults(project, jobs, automationJobsDatabase, controller.signal).then(value => {
-      if (!controller.signal.aborted) setResults(value);
-    }).catch(() => { if (!controller.signal.aborted) setResults(new Map()); });
+      if (!controller.signal.aborted) setLookResults({ results: value, previews: new Map() });
+    }).catch(() => {
+      if (!controller.signal.aborted) setLookResults({ results: new Map(), previews: new Map() });
+    });
     return () => controller.abort();
   }, [jobs, project]);
 
