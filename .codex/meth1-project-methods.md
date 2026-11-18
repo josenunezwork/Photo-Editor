@@ -295,3 +295,7 @@ Saved-method sample trials and project jobs can use IS-Net without the engine. T
 configured native SAM 3.1 runner first when the method names a subject. IS-Net can answer only an eligible
 classical refusal and must pass the same photographic admission checks, the bundled person check and a
 decisiveness threshold of 0.9.
+
+On the current 71-photo corpus, IS-Net added zero passes after the clear-glass merge. The existing CLI SAM box
+route still admits one busy scene with a visually incomplete cutout. The control run on `main` produced the same
+matte and PNG bytes.

@@ -44,8 +44,19 @@ leaves the photo in the local review queue when its earlier routes refuse it.
 
 For the same 71 photographs and a white-background method with the `glass bottle` subject
 prompt, the CLI passed 4 without glass or models, 5 with classical glass, 5 with glass and
-IS-Net, and 5 with glass, native SAM 3.1, and IS-Net. Every previous pass kept identical
-matte and PNG bytes. Every portrait, group, pet, and photo classified as busy remained
-in review. The current clear-glass route takes the bottle that IS-Net had rescued on
-the older branch. The owner's decision makes the fallback available for eligible photos
-outside this corpus.
+IS-Net, and 6 with glass, native SAM 3.1, and IS-Net. All 29 portraits, groups, and pets
+remained in review. All 60 busy photos refused with SAM off. With SAM on, the existing
+SAM box route admitted one busy product photo. Its matte and PNG match the output from
+`main` byte for byte. The cutout preserves the visible part of an occluded bottle, so
+it passes the numeric checks but is visually incomplete.
+
+Every earlier pass kept identical matte and PNG bytes. IS-Net attempted two photos and
+admitted neither. The current clear-glass route takes the bottle that IS-Net had rescued
+on the older branch. The owner's decision makes the fallback available for eligible
+photos outside this corpus.
+
+In Chromium at 1440 × 900, the saved-method sample proof for the 17.98 MP glass bottle
+used the classical route without a model download. A separate inference probe on that
+same file used the production standalone CSP and downloaded the pinned file on first
+use. A fresh page reused the verified Cache Storage entry and reproduced the same matte
+without a second request.
