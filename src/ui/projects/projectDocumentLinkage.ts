@@ -1,4 +1,7 @@
 import { observeProjectAskPhotoMemory } from './projectAskPhotoHistory';
+import { projectPhotoLockKey, syncOpenProjectPhotoLocks } from '@/lib/library/projectPhotoOpenLock';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
 
 /**
  * In-memory linkage from a live editor {@link Document} back to the project
@@ -10,7 +13,7 @@ import { observeProjectAskPhotoMemory } from './projectAskPhotoHistory';
  * in-memory `Document.id` (a fresh `createId` per open) and is only meaningful
  * for the current session. Ids are unique, so a stale entry left behind after a
  * tab closes can never be re-matched by a different document — the worst case is
- * a handful of dead keys, cleared on `forget` at tab close where wiring exists.
+ * a handful of dead keys. Photo presence follows the resident editor tabs.
  */
 
 /** The project + document-ref a live editor document was opened from. */
@@ -24,6 +27,20 @@ export interface ProjectDocumentLink {
 const links = new Map<string, ProjectDocumentLink>();
 let observingPhotoHistory = false;
 
+function syncPhotoPresence(): void {
+  const { tabs, activeTabId, transitioning, automationIsolation, automationLease } = useDocumentTabsStore.getState();
+  // Keep the user's existing locks while automation borrows and restores the editor.
+  if (transitioning || automationIsolation || automationLease) return;
+  const liveId = useEditorStore.getState().document?.id;
+  const keys = new Set<string>();
+  for (const tab of tabs) {
+    const documentId = tab.id === activeTabId ? liveId : tab.session?.document?.id;
+    const link = documentId === undefined ? undefined : links.get(documentId);
+    if (link) keys.add(projectPhotoLockKey(link.projectId, link.refId));
+  }
+  syncOpenProjectPhotoLocks(keys);
+}
+
 /**
  * Records that the live document `documentId` was opened from `link` (a
  * `{ projectId, refId }` pair). Overwrites any prior entry for the same id.
@@ -32,8 +49,16 @@ export function rememberProjectDocumentLink(documentId: string, link: ProjectDoc
   links.set(documentId, { ...link });
   if (!observingPhotoHistory) {
     observeProjectAskPhotoMemory(id => links.has(id));
+    useDocumentTabsStore.subscribe((state, previous) => {
+      if (state.tabs !== previous.tabs || state.activeTabId !== previous.activeTabId || state.transitioning !== previous.transitioning
+        || state.automationIsolation !== previous.automationIsolation || state.automationLease !== previous.automationLease) syncPhotoPresence();
+    });
+    useEditorStore.subscribe((state, previous) => {
+      if (state.document?.id !== previous.document?.id) syncPhotoPresence();
+    });
     observingPhotoHistory = true;
   }
+  syncPhotoPresence();
 }
 
 /**
@@ -48,9 +73,11 @@ export function getProjectDocumentLink(documentId: string): ProjectDocumentLink 
 /** Drops the linkage for `documentId` (e.g. when its tab closes). */
 export function forgetProjectDocumentLink(documentId: string): void {
   links.delete(documentId);
+  syncPhotoPresence();
 }
 
 /** Test-only: clears every recorded linkage. */
 export function clearProjectDocumentLinks(): void {
   links.clear();
+  syncOpenProjectPhotoLocks(new Set());
 }

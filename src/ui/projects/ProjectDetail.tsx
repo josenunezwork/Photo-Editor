@@ -158,6 +158,7 @@ import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResul
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
   editProjectNotesDraft,
@@ -1118,9 +1119,15 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     if (!request) return { status: 'busy' };
     const projectId = target.projectId;
     try {
-      const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id);
+      const outcome = await withProjectPhotoWrite<ProjectVersionRestoreOutcome>(projectId, target.ref.id, async () => {
+        if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };
+        if (visit.reviewTarget && !versionReview.isSourceCurrent(visit.reviewTarget)) return { status: 'not-restored' };
+        const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id);
+        return { status: result.status === 'changed' ? 'changed' : 'not-restored' };
+      });
       if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };
-      return { status: result.status === 'changed' ? 'changed' : 'not-restored' };
+      if (typeof outcome === 'string') return { status: outcome === 'editor-busy' ? 'busy' : outcome };
+      return outcome;
     } catch (error) {
       if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };
       return { status: 'unconfirmed', ...(error instanceof Error ? { reason: error.message.slice(0, 1024) } : {}) };
