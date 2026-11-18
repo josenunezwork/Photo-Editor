@@ -14,7 +14,7 @@ import {
   filterProjectsByColor,
   projectLocalStorageBytes,
   orderCullDocuments,
-  pickCoverThumbnail,
+  pickCoverThumbnails,
   sortDocuments,
   sortProjects,
 } from './browserModel';
@@ -214,34 +214,26 @@ describe('filterProjects', () => {
   });
 });
 
-describe('pickCoverThumbnail', () => {
-  it('returns null for an empty project', () => {
-    expect(pickCoverThumbnail(makeProject())).toBeNull();
+describe('pickCoverThumbnails', () => {
+  it('leaves the cover empty when no stored preview is usable', () => {
+    expect(pickCoverThumbnails([])).toEqual([]);
+    expect(pickCoverThumbnails([
+      makeDoc(),
+      makeDoc({ thumbnail: 'https://example.invalid/preview.jpg' }),
+    ])).toEqual([]);
   });
 
-  it('returns null when no document has a thumbnail', () => {
-    const project = makeProject({
-      documents: [makeDoc({ addedAt: 1 }), makeDoc({ addedAt: 2 })],
-    });
-    expect(pickCoverThumbnail(project)).toBeNull();
-  });
-
-  it('picks the most-recently-added document that has a thumbnail', () => {
-    const project = makeProject({
-      documents: [
-        makeDoc({ addedAt: 10, thumbnail: 'data:old' }),
-        makeDoc({ addedAt: 30, thumbnail: null }),
-        makeDoc({ addedAt: 20, thumbnail: 'data:new' }),
-      ],
-    });
-    expect(pickCoverThumbnail(project)).toBe('data:new');
-  });
-
-  it('does not depend on document array order', () => {
-    const newest = makeDoc({ addedAt: 50, thumbnail: 'data:newest' });
-    const older = makeDoc({ addedAt: 5, thumbnail: 'data:older' });
-    expect(pickCoverThumbnail(makeProject({ documents: [newest, older] }))).toBe('data:newest');
-    expect(pickCoverThumbnail(makeProject({ documents: [older, newest] }))).toBe('data:newest');
+  it('takes only the newest four usable previews, with stable ties and no mutation', () => {
+    const thumbnail = 'data:image/webp;base64,AA==';
+    const oldest = makeDoc({ addedAt: 1, thumbnail });
+    const older = makeDoc({ addedAt: 2, thumbnail });
+    const tiedFirst = makeDoc({ addedAt: 3, thumbnail });
+    const tiedSecond = makeDoc({ addedAt: 3, thumbnail });
+    const newest = makeDoc({ addedAt: 5, thumbnail });
+    const missing = makeDoc({ addedAt: 6 });
+    const unsafe = makeDoc({ addedAt: 7, thumbnail: 'https://example.invalid/preview.jpg' });
+    const documents = [older, tiedFirst, missing, oldest, unsafe, tiedSecond, newest];
+    expect(pickCoverThumbnails(Object.freeze(documents))).toEqual([newest, tiedFirst, tiedSecond, older]);
   });
 });
 

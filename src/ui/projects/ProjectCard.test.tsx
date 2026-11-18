@@ -10,7 +10,7 @@ vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
   useCanvasActions: () => mocks.actions.current,
 }));
 
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { ProjectCard } from './ProjectCard';
@@ -24,6 +24,49 @@ afterEach(() => {
 const project: LibraryProject = {
   id: 'project-1', name: 'Summer campaign', createdAt: 1, updatedAt: 1, documents: [],
 };
+
+const photo = (index: number): LibraryDocumentRef => ({
+  id: `photo-${index}`, title: `Photo ${index}`, width: 4000, height: 3000, layerCount: 1,
+  thumbnail: 'data:image/webp;base64,AA==', addedAt: index,
+  source: { kind: 'snapshot', tileDocumentId: `tile-${index}` },
+});
+
+function renderCard(documents: LibraryDocumentRef[]) {
+  return render(
+    <CanvasActionsProvider>
+      <HostedAccessGate>
+        <ProjectCard onDuplicate={() => false} onOpen={() => undefined} project={{ ...project, documents }} />
+      </HostedAccessGate>
+    </CanvasActionsProvider>,
+  );
+}
+
+describe('ProjectCard cover', () => {
+  it.each([
+    { count: 1, tiles: 1, columns: 'grid-cols-1', rows: 'grid-rows-1' },
+    { count: 2, tiles: 2, columns: 'grid-cols-2', rows: 'grid-rows-1' },
+    { count: 3, tiles: 3, columns: 'grid-cols-[2fr_1fr]', rows: 'grid-rows-2' },
+    { count: 4, tiles: 4, columns: 'grid-cols-2', rows: 'grid-rows-2' },
+    { count: 8, tiles: 4, columns: 'grid-cols-2', rows: 'grid-rows-2' },
+  ])('fills the cover with $tiles tiles for $count stored photos', ({ count, tiles, columns, rows }) => {
+    const { container } = renderCard(Array.from({ length: count }, (_, index) => photo(index)));
+    const mosaic = container.querySelector('[data-project-card-mosaic]')!;
+    expect(mosaic.getAttribute('data-project-card-mosaic')).toBe(String(tiles));
+    expect(mosaic.classList.contains(columns)).toBe(true);
+    expect(mosaic.classList.contains(rows)).toBe(true);
+    expect(mosaic.children).toHaveLength(tiles);
+    expect(mosaic.querySelectorAll('.row-span-2')).toHaveLength(count === 3 ? 1 : 0);
+    expect(mosaic.querySelectorAll('img.object-cover')).toHaveLength(tiles);
+    expect(mosaic.querySelectorAll(`[data-project-card-cover="${project.id}"]`)).toHaveLength(1);
+    if (count === 3) expect(mosaic.firstElementChild?.classList.contains('row-span-2')).toBe(true);
+  });
+
+  it('shows an empty cover when there are no stored thumbnails', () => {
+    const { container } = renderCard([{ ...photo(0), thumbnail: null }]);
+    expect(container.querySelector('[data-project-card-mosaic]')).toBeNull();
+    expect(container.querySelector('[data-project-card-cover]')).toBeNull();
+  });
+});
 
 describe('ProjectCard ingest progress', () => {
   it('reports processed files with the project name without claiming they were added', () => {

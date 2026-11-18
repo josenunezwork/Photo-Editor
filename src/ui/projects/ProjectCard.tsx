@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useMemo, useRef, useState, type DragEvent } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { FolderKanban, MoreHorizontal, Pencil } from 'lucide-react';
@@ -11,11 +11,9 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
-import { pickCoverDocument, pickCoverThumbnail } from './browserModel';
-import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
+import { pickCoverThumbnails } from './browserModel';
+import { LibraryThumbnailImage } from './LibraryThumbnailImage';
 import { projectIngestScanning } from './folderScanCopy';
-import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
 import { PROJECT_COLOR_HEX } from './projectColor';
@@ -36,6 +34,14 @@ export type CardIngestPhase = 'preparing' | 'adding' | 'stopping';
 /** Sentence case, no terminal period — the export-batch Stop idiom (`exportBatchCopy.ts`). */
 export const INGEST_STOP_LABEL = 'Stop';
 export const INGEST_STOP_TOOLTIP = 'Stop after the file being added now';
+
+const COVER_LAYOUTS = [
+  '',
+  'grid-cols-1 grid-rows-1',
+  'grid-cols-2 grid-rows-1',
+  'grid-cols-[2fr_1fr] grid-rows-2',
+  'grid-cols-2 grid-rows-2',
+] as const;
 
 interface ProjectCardProps {
   project: LibraryProject;
@@ -91,10 +97,7 @@ export function ProjectCard({
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const duplicateHandoff = useRef(false);
 
-  const coverDocument = pickCoverDocument(project);
-  const cover = useLibraryThumbnailSource(pickCoverThumbnail(project));
-  const useGridCover = coverDocument !== null
-    && (coverDocument.source.kind !== 'placeholder' || hasLibraryThumbnail(coverDocument.thumbnail));
+  const cover = useMemo(() => pickCoverThumbnails(project.documents), [project.documents]);
   const documentLabel = countNoun(project.documents.length, 'document');
 
   const handleDuplicate = () => {
@@ -144,10 +147,20 @@ export function ProjectCard({
         type="button"
       >
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-border bg-inset">
-          {useGridCover ? (
-            <ProjectGridThumbnail coverProjectId={project.id} photo={coverDocument} projectId={project.id} square={false} />
-          ) : cover ? (
-            <img alt="" className="h-full w-full object-contain" data-project-card-cover={project.id} src={cover} />
+          {cover.length > 0 ? (
+            <div className={`absolute inset-0 grid gap-px bg-border ${COVER_LAYOUTS[cover.length]}`} data-project-card-mosaic={cover.length}>
+              {cover.map((document, index) => (
+                <LibraryThumbnailImage
+                  className="block h-full w-full object-cover"
+                  data-project-card-cover={index === 0 ? project.id : undefined}
+                  decoding="async"
+                  fallback={null}
+                  key={document.id}
+                  value={document.thumbnail}
+                  wrapperClassName={`block min-h-0 min-w-0 overflow-hidden bg-inset ${cover.length === 3 && index === 0 ? 'row-span-2' : ''}`}
+                />
+              ))}
+            </div>
           ) : (
             <div className="grid h-full w-full place-items-center text-muted">
               <FolderKanban aria-hidden="true" className="h-8 w-8" />

@@ -50,13 +50,11 @@ export function ProjectGridThumbnail({
   photo,
   square,
   preview = null,
-  coverProjectId,
 }: {
   projectId: string;
   photo: LibraryDocumentRef;
   square: boolean;
   preview?: string | null;
-  coverProjectId?: string;
 }) {
   const cacheKey = projectThumbnailCacheKey(photo);
   const [sharp, setSharp] = useState<{ key: string; url: string } | null>(null);
@@ -125,8 +123,7 @@ export function ProjectGridThumbnail({
           decoding="async"
           loading="lazy"
           className={'h-full w-full ' + (square ? 'object-cover' : 'object-contain')}
-          data-project-card-cover={coverProjectId}
-          data-project-doc-thumbnail={coverProjectId ? undefined : photo.id}
+          data-project-doc-thumbnail={photo.id}
           onLoad={event => {
             const loadedImage = event.currentTarget;
             // Other project refs can share this immutable source but hold an older durable derivative.
