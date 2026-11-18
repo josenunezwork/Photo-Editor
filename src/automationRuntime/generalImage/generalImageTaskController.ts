@@ -4,6 +4,7 @@ import { generalImageSpendCopy } from '@/lib/automation/generalImage/imageSpend'
 import { canPreparePixelsInWorker, preparePixelsInWorker } from '@/lib/automation/generalImage/pixelPreparationClient';
 import { GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
+import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
 import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 import { GeneralImageImageVariantsReviewHolds, createGeneralImageVariantsBatch, createGeneralImageVariantsRevocation, generalImageVariantsCapacity, generalImageVariantsRevokeRelease, runGeneralImageVariants, type GeneralImageVariantsBatchState, type GeneralImageVariantsRevocation } from './generalImageVariants';
 import { GENERAL_IMAGE_VARIANTS_COPY as VARIANTS_COPY } from './generalImageVariantsCopy';
@@ -2991,10 +2992,11 @@ export function createGeneralImageTaskController(
           if (repairSelection && !repairSelection.isCurrent()) { feedback = REPAIR_COPY.stale; continue; }
           if (proposal.reference && !originalReferenceCapability()) { feedback = GENERAL_IMAGE_ORIGINAL_REFERENCE_COPY.unavailable; continue; }
           if (workingBase && !preservesGeneralImageWorkingInput(source, workingBase, service.pixels, mask, repairSelection ? repairSelection.footprint : mask)) { const detail = repairSelection ? REPAIR_COPY.protection : WORKING_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, detail); journal('failure', detail); feedback = detail; continue; }
-          // A defect no prompt intends (a painted checkerboard, a blank frame) is refused here on the worker's measurements, so
-          // it never buys a paid review; every other result still goes to the critic exactly as before.
-          if (service.localCritic?.verdict === 'broken' && service.localCritic.defects.some(defect => defect === 'checkerboard' || defect === 'blank')) {
-            const detail = `${LOCAL_CRITIC_REFUSED} ${service.localCritic.summary}`;
+          // An older worker can mark every flat result broken. Check the current request before refusing a blank.
+          const localCritic = service.localCritic;
+          if (localCritic?.verdict === 'broken' && (localCritic.defects.includes('checkerboard')
+            || (localCritic.defects.includes('blank') && generalImageFlatFillIntentOf(proposal.prompt, view.goal, ...directionsFor('critic')) === 'not-intended'))) {
+            const detail = `${LOCAL_CRITIC_REFUSED} ${localCritic.summary}`;
             if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'failed-here', { reason: 'hard-check-failed', summary: detail }); pendingMethod = null; syncMethods(); }
             recordAttempt(attemptKind, 'invalid', claimed, null, detail); journal('failure', detail); feedback = detail; continue;
           }

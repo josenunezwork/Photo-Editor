@@ -10,22 +10,22 @@ const report = (verdict: GeneralImageLocalCriticReport['verdict']): GeneralImage
   ? { verdict, defects: ['checkerboard'], repairs: [], measurements: { checkerFraction: 0.25 }, summary: '25.0% of the result is a painted transparency checkerboard.' }
   : { verdict, defects: [], repairs: [], measurements: { checkerFraction: 0 }, summary: 'The local check found no frame, checkerboard, transparency or outside-region defect.' };
 
-function fixture() {
+function fixture(goal = 'Tint the photo', prompt = goal) {
   const worker: GeneralImageWorkerPort = {
     status: vi.fn<GeneralImageWorkerPort['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'planner', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' }, workingInput: { version: 'general-image-working-input-v1', ready: true }, generativeReview: { version: 'general-image-generative-review-v1', executionRevision: 'direct-expert-generative-review-v1', ready: true } })),
-    propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => generalImageTestTurn(request, request.role === 'planner' ? { kind: 'image-edit', prompt: 'A bounded edit', sourceAssetId: 'source', maskAssetId: null, explanation: 'Generate one result' } : { kind: 'critique', verdict: 'accept', summary: 'Checked', issues: [] })),
+    propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => generalImageTestTurn(request, request.role === 'planner' ? { kind: 'image-edit', prompt, sourceAssetId: 'source', maskAssetId: null, explanation: 'Generate one result' } : { kind: 'critique', verdict: 'accept', summary: 'Checked', issues: [] })),
     experiment: vi.fn(), imageEdit: vi.fn<GeneralImageWorkerPort['imageEdit']>(async () => result), cancel: vi.fn(async () => undefined),
   };
   const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { createTaskId: () => 'task', createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }) });
-  const input = { goal: 'A bounded edit', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 20, maxModelCostMicros: 5_000_000 };
+  const input = { goal, assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 20, maxModelCostMicros: 5_000_000 };
   return { worker, controller, input };
 }
 const critics = (worker: GeneralImageWorkerPort) => vi.mocked(worker.propose).mock.calls.map(([request]) => request).filter(request => request.role === 'critic');
 const planners = (worker: GeneralImageWorkerPort) => vi.mocked(worker.propose).mock.calls.map(([request]) => request).filter(request => request.role === 'planner');
 
 describe('the worker\'s local critic before the paid review', () => {
-  it('refuses a broken result without buying a review and hands the measured defect to the planner', async () => {
-    const { worker, controller, input } = fixture();
+  it.each(['Tint the photo', 'Fill it with white', 'Haz el fondo blanco'])('refuses a painted checkerboard before review for %s', async goal => {
+    const { worker, controller, input } = fixture(goal);
     vi.mocked(worker.imageEdit).mockResolvedValueOnce({ ...result, localCritic: report('broken') });
     await controller.start(input);
     expect(worker.imageEdit).toHaveBeenCalledTimes(2);
@@ -34,6 +34,34 @@ describe('the worker\'s local critic before the paid review', () => {
     expect(planners(worker)[1]!.feedback).toContain('painted transparency checkerboard');
     expect(controller.getSnapshot().attempts.some(attempt => attempt.outcome === 'invalid')).toBe(true);
     expect(controller.getSnapshot().phase).toBe('ready');
+    controller.dispose();
+  });
+
+  it.each([
+    ['Replace the photo with a solid colour', 'Sharpen the photo'],
+    ['Make it warmer', 'Fill it with white'],
+    ['Haz el fondo blanco', 'Sharpen the photo'],
+    ['Make it warmer', '背景を白くして'],
+  ])('can use a flat result from an older worker for goal %s and image prompt %s', async (goal, prompt) => {
+    const { worker, controller, input } = fixture(goal, prompt);
+    vi.mocked(worker.imageEdit).mockResolvedValueOnce({ ...result, localCritic: { ...report('broken'), defects: ['blank'], summary: 'The result is a single flat colour.' } });
+    await controller.start(input);
+    expect(worker.imageEdit).toHaveBeenCalledOnce();
+    expect(critics(worker)).toHaveLength(1);
+    expect(controller.getSnapshot().attempts.some(attempt => attempt.outcome === 'invalid')).toBe(false);
+    expect(controller.getSnapshot().phase).toBe('ready');
+    controller.dispose();
+  });
+
+  it('still refuses an accidental blank before review', async () => {
+    const { worker, controller, input } = fixture('Make it warmer');
+    const blank = { ...report('broken'), defects: ['blank'] as const, summary: 'The result is a single flat colour.' };
+    vi.mocked(worker.imageEdit).mockResolvedValueOnce({ ...result, localCritic: blank });
+    await controller.start(input);
+    expect(worker.imageEdit).toHaveBeenCalledTimes(2);
+    expect(critics(worker)).toHaveLength(1);
+    expect(planners(worker)[1]!.feedback).toContain(blank.summary);
+    expect(controller.getSnapshot().attempts.some(attempt => attempt.outcome === 'invalid')).toBe(true);
     controller.dispose();
   });
 
