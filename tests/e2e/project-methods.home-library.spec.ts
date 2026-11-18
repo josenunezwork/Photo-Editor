@@ -55,6 +55,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await page.locator(`[data-project-card="${project.id}"]`).click();
   const detail = page.locator(`[data-project-detail="${project.id}"]`);
   await expect(detail).toBeVisible();
+  await expect(detail.locator('[data-engine-status-badge]')).toHaveCount(0);
   await dropPhotos(page, detail, photos.slice(0, 8));
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(8, { timeout: 180_000 });
 
@@ -82,11 +83,9 @@ test('samples → proof → saved method → run → review → Keep → Undo �
       await tryNew.click();
     } else {
       await dialog.getByRole('button', { name: COPY.continue }).click();
-      // With no engine connected the choice is one line: no cost sheet, and nothing that could confirm a send.
-      const engine = dialog.locator('[data-project-method-engine-choice]');
-      await expect(engine).toContainText(COPY.engineTitle);
-      await expect(engine).not.toContainText(COPY.engineCap);
-      await expect(engine.getByRole('button', { name: COPY.engineConfirm })).toHaveCount(0);
+      // Standalone keeps the on-device form and exposes no engine choice or send control.
+      await expect(dialog.locator('[data-project-method-engine-choice], [data-engine-status-badge]')).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: COPY.engineConfirm })).toHaveCount(0);
       if (round === 0) {
         await dialog.getByRole('textbox', { name: COPY.nameLabel }).fill('White Catalogue');
       }

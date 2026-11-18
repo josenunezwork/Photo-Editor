@@ -246,7 +246,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   return <Dialog open title={COPY.title} description={COPY.description} surfaceWidthClass="w-[min(1080px,calc(100vw-32px))]"
     dismissable={!engineBusy} showCloseButton={!engineBusy} onOpenChange={open => { if (!open && !engineBusy) { sampleTrial.current?.abort(); onClose(); } }}>
     <div className="grid max-h-[calc(100vh-180px)] gap-3 overflow-y-auto py-3 pr-1" data-project-methods-view={view}>
-      {lastEngineRun ? <ProjectMethodRecoveredReceipt run={lastEngineRun} /> : null}
+      {__AGENTIC_PROVIDERS__ && lastEngineRun ? <ProjectMethodRecoveredReceipt run={lastEngineRun} offerConnection={view !== 'request'} /> : null}
       {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || trialProgress !== null} onClick={() => { setMessage(null); setReplacing(false); setView(back); }} type="button">{COPY.back}</button> : null}
 
       {view === 'list' ? <section aria-labelledby="project-methods-saved" className={SECTION}>

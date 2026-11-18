@@ -5,6 +5,7 @@ import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/worke
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { BUTTON } from './projectMethodsStyles';
 
 const key = (projectId: string) => `gimpshop.projectMethodAuthoring.v1:${projectId}`;
@@ -81,7 +82,7 @@ export function ProjectMethodRecoveredReceipt({ run, offerConnection = true }: {
   const connected = connection.phase === 'connected';
   const interruption = calls ? COPY.engineInterruptedCharge(calls, upperMicros) : COPY.engineInterrupted;
   const showInterruption = !nothingSent && !run.spend && !receipt?.active && (calls > 0 || !connected || lookupIssue === 'failed' || !!receipt);
-  const canConnect = __AGENTIC_PROVIDERS__ && offerConnection && pendingReceipt && !connected && connection.phase !== 'checking';
+  const canConnect = __AGENTIC_PROVIDERS__ && offerConnection && pendingReceipt && !connected;
   return <div className="grid gap-1 rounded border border-border bg-panel-raised p-2 text-[11px] text-primary" data-project-method-recovered-receipt>
     <div role="status">
       <p className="font-medium">{COPY.engineLastRun}</p>
@@ -91,7 +92,7 @@ export function ProjectMethodRecoveredReceipt({ run, offerConnection = true }: {
       {spend && !receipt?.active && !nothingSent ? <p>{COPY.engineSpend(spend)}</p> : null}
       {!spend && connected && lookupIssue && !nothingSent ? <p>{COPY.engineReceiptUnavailable}</p> : null}
     </div>
-    {canConnect ? <button className={`${BUTTON} w-fit`} onClick={() => void generalImageConnection.connect()} type="button">{connection.phase === 'found' ? COPY.engineConnect : COPY.engineCheck}</button> : null}
+    {canConnect ? <ProjectEngineStatusLazy /> : null}
     {connected && lookupIssue && pendingReceipt ? <button className={`${BUTTON} w-fit`} onClick={() => { setLookupIssue(null); setAttempt(attempt + 1); }} type="button">{COPY.engineReceiptRetry}</button> : null}
   </div>;
 }
