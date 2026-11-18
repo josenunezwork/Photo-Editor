@@ -20,7 +20,7 @@ export const CATALOGUE_CHECK_COPY = {
   match: 'These photos already look like a set.',
   summary: (matched: number, checked: number, different: number) =>
     `${matched} of ${countNoun(checked, 'photo')} already match each other. ${different} stand out.`,
-  unavailable: (count: number) => count === 1 ? '1 photo could not be checked.' : `${count} photos could not be checked.`,
+  unavailable: (count: number) => `${countNoun(count, 'photo')} could not be checked.`,
   noResultPreview: 'Preview unavailable',
   groups: {
     background: 'Background is not plain white',
