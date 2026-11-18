@@ -13,9 +13,11 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog, type ProjectMethodsDialogProps } from './ProjectMethodsDialog';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
-const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn(), repeatState: vi.fn() }));
+const ports = vi.hoisted(() => ({ saved: vi.fn(), saveLook: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn(), repeatState: vi.fn() }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
-  ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: ports.saved,
+  ...await importOriginal<typeof import('./projectMethodFlow')>(),
+  readSavedProjectMethods: ports.saved,
+  saveProvenProjectMethod: ports.saveLook,
 }));
 vi.mock('@/ui/projects/useProjectMethodCoverage', () => ({ useProjectMethodCoverage: ports.coverage }));
 vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', () => ({ readProjectMethodSource: ports.readSource }));
@@ -23,8 +25,18 @@ vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomat
 vi.mock('./projectMethodKeepHost', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodKeepHost')>(), projectMethodRepeatEditorState: ports.repeatState,
 }));
-vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApplyAgain }: { jobId: string; onApplyAgain?: (id: string, undoneOperationId: string) => void }) =>
-  <div data-review-job={jobId}>{onApplyAgain ? <button onClick={() => onApplyAgain('photo-3', 'undone-operation')} type="button">{COPY.applyAgain}</button> : null}</div> }));
+vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApplyAgain, onTryGroupAgain, onSelectInProject }: {
+  jobId: string;
+  onApplyAgain?: (id: string, undoneOperationId: string) => void;
+  onTryGroupAgain?: (photoIds: readonly string[]) => void;
+  onSelectInProject?: (photoIds: readonly string[]) => void;
+}) => (
+  <div data-review-job={jobId}>
+    {onApplyAgain ? <button onClick={() => onApplyAgain('photo-3', 'undone-operation')} type="button">{COPY.applyAgain}</button> : null}
+    {onTryGroupAgain ? <button onClick={() => onTryGroupAgain(['photo-1', 'photo-2', 'photo-3'])} type="button">{COPY.tryGroupAgain(3)}</button> : null}
+    {onSelectInProject ? <button onClick={() => onSelectInProject(['photo-2', 'photo-4'])} type="button">{COPY.selectGroupInProject(2)}</button> : null}
+  </div>
+) }));
 
 beforeEach(() => { vi.stubGlobal('crypto', webcrypto); });
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); useAutomationJobsStore.setState({ jobs: [] }); });
@@ -39,6 +51,7 @@ async function catalogue() {
   const ids = sources.map(source => source.identity);
   const method = { methodId: version.methodId, name: version.definition.name, versions: [{ version, proof, stale: false }] };
   ports.saved.mockResolvedValue({ methods: [method] });
+  ports.saveLook.mockResolvedValue('saved');
   ports.readSource.mockImplementation(async (_project, id) => sources.find(source => source.identity === id));
   ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 2, prepared: 1, total: 5, newPhotoIds: ids.slice(3) }]]));
   ports.submit.mockResolvedValue({ status: 'created', job: { id: 'scoped-review' } });
@@ -243,4 +256,82 @@ it('exports kept photos for a saved look from the list using the coverage model'
   await waitFor(() => expect(readKept).toHaveBeenCalledWith(project, method.methodId, expect.anything()));
   await waitFor(() => expect(onExportKept).toHaveBeenCalledWith(ids.slice(0, 2), method.name, false));
   readKept.mockRestore();
+});
+
+it('scopes Try Again from a need-check group to just those photos through proof, run, and return to review', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const { ids, project, sources, version, proof } = await catalogue();
+  const groupIds = ids.slice(1, 4);
+  const targetWitnesses = await Promise.all(ids.map(async (id, i) => ({
+    documentRefId: id,
+    source: (await methodSampleWitness(id, sources[i]!))!,
+  })));
+  const reviewed = await createProjectMethodSubmission({
+    project, version, proof, dedupeKey: 'reviewed-all', targets: targetWitnesses, browserOnly: true,
+  });
+  useAutomationJobsStore.setState({ jobs: [{ id: 'reviewed-all', plan: reviewed.plan } as AutomationJobRecord] });
+
+  const onReviewJob = vi.fn();
+  const { container } = render(
+    <TooltipProvider>
+      <ProjectMethodsDialog actions={null} onClose={vi.fn()} onReviewJob={onReviewJob} project={project} reviewJobId="reviewed-all" selectedIds={[]} />
+    </TooltipProvider>,
+  );
+
+  fireEvent.click(await screen.findByRole('button', { name: COPY.tryGroupAgain(3) }));
+  await screen.findByRole('heading', { name: COPY.requestTitle });
+  expect(onReviewJob).toHaveBeenCalledWith(null, groupIds);
+  expect(screen.queryByRole('heading', { name: COPY.engineTitle })).toBeNull();
+
+  fireEvent.change(screen.getByRole('combobox', { name: COPY.resultSizeLabel }), { target: { value: 'custom' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: COPY.sizeWidth }), { target: { value: '32' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: COPY.sizeHeight }), { target: { value: '32' } });
+
+  fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+  await waitFor(() => {
+    expect(container.ownerDocument.querySelectorAll('[data-project-method-sample]')).toHaveLength(3);
+    expect(container.ownerDocument.querySelector('[data-project-method-sample-progress]')).toBeNull();
+  });
+  const acceptAll = await screen.findByRole('button', { name: COPY.acceptRemaining });
+  await waitFor(() => expect((acceptAll as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(acceptAll);
+
+  const saveButton = await screen.findByRole('button', { name: COPY.saveLook });
+  await waitFor(() => expect((saveButton as HTMLButtonElement).disabled).toBe(false));
+  ports.readSource.mockClear();
+  fireEvent.click(saveButton);
+
+  await screen.findByRole('heading', { name: COPY.runTitle });
+  expect(screen.getByText(COPY.runSelection(3))).toBeTruthy();
+  expect(screen.queryByRole('radio')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+
+  await waitFor(() => expect(container.ownerDocument.querySelector('[data-review-job="scoped-review"]')).not.toBeNull());
+  const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
+  expect(submission.plan.projectMethod).toMatchObject({
+    browserOnly: true,
+    offlineOnly: true,
+    targets: groupIds.map(documentRefId => ({ documentRefId })),
+  });
+  expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual(groupIds);
+});
+
+it('selects just a need-check group’s photos in the project and closes without starting a job', async () => {
+  const { project } = await catalogue();
+  const close = vi.fn();
+  const select = vi.fn();
+  const unsubscribe = subscribeProjectReviewPhotos(select);
+  try {
+    render(
+      <TooltipProvider>
+        <ProjectMethodsDialog actions={null} onClose={close} project={project} reviewJobId="reviewed-all" selectedIds={[]} />
+      </TooltipProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: COPY.selectGroupInProject(2) }));
+    expect(select).toHaveBeenCalledExactlyOnceWith(project.id, ['photo-2', 'photo-4']);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(ports.submit).not.toHaveBeenCalled();
+  } finally {
+    unsubscribe();
+  }
 });

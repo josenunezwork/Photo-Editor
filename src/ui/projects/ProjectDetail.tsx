@@ -1741,7 +1741,20 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         setMethodsOpen(null);
       }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds}
         onLooksChanged={onLooksChanged}
-        onReviewJob={jobId => setMethodsOpen({ reviewJobId: jobId, targetPhotoIds: methodsOpen.targetPhotoIds })}
+        onReviewJob={(jobId, nextTargets) => setMethodsOpen({
+          reviewJobId: jobId,
+          targetPhotoIds: nextTargets === null ? undefined : nextTargets ?? methodsOpen.targetPhotoIds,
+        })}
+        onSelectPhotos={ids => {
+          tileCull.cancelFocus();
+          photoQuery.clear();
+          if (triageResult) clearProjectTriage();
+          selectProjectReviewPhotos(project.id, ids);
+          if (ids[0]) revealGridPhoto(ids[0], 'nearest', { afterCommit: true, minReset: photoQueryResetRef.current + 1 });
+          const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
+          if (active) rememberClosedProjectMethodRun(project.id, active.id);
+          setMethodsOpen(null);
+        }}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
         onOpenInEditor={actions && !openSessionBlocked ? (refId, opener) => {
           const ref = project.documents.find(photo => photo.id === refId);

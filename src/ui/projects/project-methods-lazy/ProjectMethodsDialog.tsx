@@ -59,8 +59,9 @@ export interface ProjectMethodsDialogProps {
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onExportKept?: (photoIds: readonly string[], lookName: string, hasTransparency: boolean) => void;
+  readonly onSelectPhotos?: (photoIds: readonly string[]) => void;
   /** Records the reviewed run so a remounted project page reopens it. */
-  readonly onReviewJob?: (jobId: string | null) => void;
+  readonly onReviewJob?: (jobId: string | null, nextTargetPhotoIds?: readonly string[] | null) => void;
   readonly onClose: () => void;
 }
 type View = 'list' | 'other-projects' | 'samples' | 'request' | 'proof' | 'run' | 'review';
@@ -124,15 +125,39 @@ function withAuthoredSettings(current: HandBuiltMethodSettings, authored: Genera
   return mapped ? { ...mapped, name: current.name, request: current.request } : current;
 }
 
-export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, reviewSection, newPhotos, staleLookId, targetPhotoIds, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onReviewJob, onClose }: ProjectMethodsDialogProps) {
+function pickGroupSamples(ids: readonly string[]): readonly string[] {
+  const count = Math.min(ids.length, Math.min(5, 3 + Math.floor(ids.length / 8)));
+  if (ids.length <= count) return ids;
+  const picked: string[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < count; i++) {
+    const id = ids[Math.floor((i * (ids.length - 1)) / Math.max(1, count - 1))]!;
+    if (!seen.has(id)) {
+      seen.add(id);
+      picked.push(id);
+    }
+  }
+  for (const id of ids) {
+    if (picked.length >= count) break;
+    if (!seen.has(id)) {
+      seen.add(id);
+      picked.push(id);
+    }
+  }
+  return picked;
+}
+
+export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, reviewSection, newPhotos, staleLookId, targetPhotoIds, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onSelectPhotos, onReviewJob, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const [reproof, setReproof] = useState<NonNullable<Awaited<ReturnType<typeof prepareProjectLookReproof>>> | null>(null);
+  const [groupTargetIds, setGroupTargetIds] = useState<readonly string[] | null>(null);
+  const effectiveTargetIds = groupTargetIds ?? targetPhotoIds;
   const documentById = useMemo(() => new Map(project.documents.map(ref => [ref.id, ref])), [project.documents]);
   const fixedScope = useMemo(() => {
-    if (!targetPhotoIds) return null;
-    const requested = new Set(targetPhotoIds);
+    if (!effectiveTargetIds) return null;
+    const requested = new Set(effectiveTargetIds);
     return projectMethodPhotos(project).filter(ref => requested.has(ref.id)).map(ref => ref.id);
-  }, [project, targetPhotoIds]);
+  }, [project, effectiveTargetIds]);
   const scopeIds = useMemo(() => {
     if (fixedScope) return fixedScope;
     if (reproof) return projectMethodPhotos(project).map(ref => ref.id);
@@ -354,7 +379,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const pickerSmaller = view === 'samples' ? smallerProjectMethodPhotos(sourcePhotos, pickerSize).map(photo => photo.id) : [];
   const runSize = methodSize(runTarget?.version);
   const runSmaller = view === 'run' && runSize ? smallerProjectMethodPhotos(runIds.flatMap(id => documentById.get(id) ?? []), runSize).map(photo => photo.id) : [];
-  const selectSmaller = (ids: readonly string[]) => { selectProjectReviewPhotos(project.id, ids); onClose(); };
+  const selectSmaller = (ids: readonly string[]) => {
+    if (onSelectPhotos) onSelectPhotos(ids);
+    else { selectProjectReviewPhotos(project.id, ids); onClose(); }
+  };
   const alternative = manualSamples && (replacing || assessedOptions?.some(option => option.subjectRefusal && samples.includes(option.sample.id)))
     && suggested.every(id => samples.includes(id))
     ? findableOptions.find(option => !samples.includes(option.sample.id))?.sample.id : undefined;
@@ -696,6 +724,38 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setManualSamples(ids.length ? ids : null); setInventory(null);
     setView(ids.length >= 3 ? 'request' : 'samples');
   };
+  const tryGroupWithOtherSettings = (ids: readonly string[]) => {
+    const requested = new Set(ids);
+    const validIds = projectMethodPhotos(project).filter(ref => requested.has(ref.id)).map(ref => ref.id);
+    if (validIds.length < 3) return;
+    const previous = reviewedVersion ? handBuiltSettingsOf(reviewedVersion.version) : null;
+    resetProof();
+    setReproof(null);
+    setImportedLook(null);
+    setBase(null);
+    setVersion(null);
+    setAuthoredSettings(null);
+    handSettingsEdited.current = false;
+    setMarginEdited(false);
+    setSettings({
+      ...NEW_LOOK_SETTINGS,
+      ...(previous ? {
+        request: previous.request,
+        background: previous.background,
+        shadow: previous.shadow,
+        margin: previous.margin,
+        ...(previous.anchorClipped ? { anchorClipped: true } : {}),
+      } : {}),
+      name: '',
+      size: undefined,
+    });
+    setGroupTargetIds(validIds);
+    setManualSamples(pickGroupSamples(validIds));
+    setInventory(null);
+    setRenaming(null);
+    onReviewJob?.(null, validIds);
+    setView('request');
+  };
   const startRename = async () => {
     if (!renaming) return;
     const latest = renaming.method.versions.at(-1)!;
@@ -768,7 +828,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         showSettled={view === 'request'} onRecovered={setLastEngineRun} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
       <input accept=".json,application/json" className="sr-only" data-project-method-file-input="true"
         onChange={event => void handleLookFilePicked(event.currentTarget.files?.[0])} ref={fileInputRef} tabIndex={-1} type="file" />
-      {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} onClick={() => { sampleTrial.current?.abort(); setMessage(null); setReplacing(false); if (view === 'review') onReviewJob?.(null); if (view === 'samples' && importedLook) setImportedLook(null); if (back === 'list') { setReproof(null); setImportedLook(null); setRunTarget(null); } setView(back); }} type="button">{COPY.back}</button> : null}
+      {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} onClick={() => { sampleTrial.current?.abort(); setMessage(null); setReplacing(false); if (view === 'review') onReviewJob?.(null); if (view === 'samples' && importedLook) setImportedLook(null); if (back === 'list') { setReproof(null); setImportedLook(null); setRunTarget(null); if (groupTargetIds) { setGroupTargetIds(null); onReviewJob?.(null, null); } } setView(back); }} type="button">{COPY.back}</button> : null}
 
       {view === 'list' ? <section aria-labelledby="project-methods-saved" className={SECTION}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -992,6 +1052,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
         onRetryStaleLook={!fixedScope && !reviewedPlan?.projectMethod?.offlineOnly && reviewedMethod && reviewedVersion ? () => void retryStale(reviewedMethod, reviewedVersion) : undefined}
         staleLookUnavailable={saved !== null && !reviewedVersion}
+        onSelectInProject={selectSmaller}
+        onTryGroupAgain={!newPhotos ? tryGroupWithOtherSettings : undefined}
         onChangeSettings={!newPhotos && !scopedRunIds && (!scoped || reviewedVersion?.version.provenance.model === 'on-device') && reviewedVersion && handBuiltSettingsOf(reviewedVersion.version) ? editReviewedSettings : undefined} /> : null}
 
       {message && view !== 'proof' ? <p aria-live="polite" className="text-[12px] text-primary" data-project-methods-message="true" role="status">{message}</p> : null}

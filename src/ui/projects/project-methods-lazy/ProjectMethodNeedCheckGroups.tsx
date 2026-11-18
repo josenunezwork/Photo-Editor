@@ -15,7 +15,7 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
-import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
@@ -33,7 +33,7 @@ const defaultReadSource: ProjectMethodSourceReader = (project, id) =>
 
 function OriginalThumbnail({ title, value }: {
   readonly title: string;
-  readonly value: LibraryDocumentRef['thumbnail'];
+  readonly value: string | null | undefined;
 }) {
   const { host, near } = useLibraryThumbnailVisibility<HTMLSpanElement>();
   const { source, pending } = useLibraryThumbnail(near ? value : null);
