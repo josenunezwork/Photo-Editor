@@ -185,7 +185,12 @@ function focusReviewReturnTarget(opener: HTMLElement | null): boolean {
   return true;
 }
 
-function focusProjectOptions(projectId: string): void {
+function returnToProjectOptions(projectId: string): void {
+  const { hubSection, hubProjectId } = useLibraryStore.getState();
+  if (!useEditorStore.getState().hubOpen || hubSection !== 'projects' || hubProjectId !== projectId) {
+    openProjectHub({ section: 'projects', projectId });
+  }
+  // Resolve the live trigger after the dialog releases focus and any route change commits.
   window.requestAnimationFrame(() => {
     document.querySelector<HTMLButtonElement>(`[data-project-detail="${CSS.escape(projectId)}"] [data-project-options-trigger]`)?.focus({ preventScroll: true });
   });
@@ -241,8 +246,7 @@ export function AutomationWorkspaceHost() {
     const returnProjectId = projectId;
     closeProjectAutomation();
     if (returnProjectId) {
-      openProjectHub({ section: 'projects', projectId: returnProjectId });
-      focusProjectOptions(returnProjectId);
+      returnToProjectOptions(returnProjectId);
     }
   }, [closeProjectAutomation, projectId]);
 
@@ -288,8 +292,7 @@ export function AutomationWorkspaceHost() {
       jobsFocusReturnRef.current = null;
       window.requestAnimationFrame(() => {
         if (returnTarget?.kind === 'project') {
-          openProjectHub({ section: 'projects', projectId: returnTarget.projectId });
-          focusProjectOptions(returnTarget.projectId);
+          returnToProjectOptions(returnTarget.projectId);
           return;
         }
         if (returnTarget?.kind === 'project-l') {

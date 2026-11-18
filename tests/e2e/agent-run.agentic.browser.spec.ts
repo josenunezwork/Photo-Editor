@@ -867,6 +867,7 @@ test('CP3 §12 Creative Studio in the agentic artifact: three local previews, th
 
 test('the agentic artifact queues a recipe without provider traffic', async ({ page }) => {
   test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
   const errors = collectBrowserErrors(page);
   const provider = await recordAndBlockProviderTraffic(page);
   await openAgenticEditor(page);

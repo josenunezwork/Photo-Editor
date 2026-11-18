@@ -103,6 +103,7 @@ describe('project batch executor', () => {
     const result = await executeProjectBatchTarget(prepareProjectBatchExecution(raw, current), 'a', {
       runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') },
     });
+    expect(open).toHaveBeenCalledWith(native ? { tileDocumentId: 'tile-a', title: 'a.png' } : expect.any(File), expect.any(Function), { isolateDocument: true, preserveHubOnOpen: true });
     expect(result.run.result.files[0]?.result.needsCheck).toBe('Needs a check');
     expect(exportComposite).not.toHaveBeenCalled();
     expect(retainProjectResult).not.toHaveBeenCalled();
@@ -150,7 +151,7 @@ describe('project batch executor', () => {
       editor: { getDocumentName: () => 'a.png', hasDocument: () => true },
     } as unknown as AutomationRuntime;
     await executeProjectBatchTarget(prepareProjectBatchExecution(plan(['a']), project()), 'a', { runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') } });
-    expect(native).toHaveBeenCalledWith({ tileDocumentId: 'tile-a', title: 'a.png' }, expect.any(Function), { isolateDocument: true });
+    expect(native).toHaveBeenCalledWith({ tileDocumentId: 'tile-a', title: 'a.png' }, expect.any(Function), { isolateDocument: true, preserveHubOnOpen: true });
     expect(flat).not.toHaveBeenCalled();
   });
   it('rejects a stale, missing, or reordered selected ref at strict execution preflight', () => {

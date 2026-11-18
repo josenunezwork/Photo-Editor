@@ -120,7 +120,10 @@ async function seedReviewToJobsSnapshot(page: Page): Promise<void> {
 test('CP15 Jobs inbox: the header Close control dismisses the inbox opened by the planner deep link and returns to the project', async ({ page }) => {
   test.setTimeout(180_000);
   const errors = collectBrowserErrors(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
   const detail = await prepareProject(page, 'Jobs inbox deep link');
+  const options = detail.getByRole('button', { name: 'Project options' });
+  const originalOptions = await options.elementHandle();
   const planner = await queueBatchTreatment(page, detail);
 
   const viewJobs = planner.getByRole('button', { name: 'View Jobs' });
@@ -140,7 +143,8 @@ test('CP15 Jobs inbox: the header Close control dismisses the inbox opened by th
   await expect(jobs).toHaveCount(0);
   await expect(planner).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Project title' })).toHaveValue('Jobs inbox deep link');
-  await expect(detail.getByRole('button', { name: 'Project options' })).toBeFocused();
+  await expect(options).toBeFocused();
+  expect(await options.evaluate((element, original) => element === original, originalOptions)).toBe(true);
   errors.assertClean();
 });
 

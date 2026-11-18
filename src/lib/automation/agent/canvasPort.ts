@@ -267,7 +267,7 @@ export interface AutomationCanvasActions extends Partial<AutomationPhotoActionPo
   resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;
   showToast?: (message: string, tone?: 'info' | 'success' | 'error', action?: { label: string; run: () => void }) => void;
   withRevertedDocumentState?: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
-  withTransientImageDocument?: <T>(file: File, callback: (lease: AutomationTransientDocumentLease) => Promise<T>, options?: { isolateDocument?: boolean; allowTextureLimitResize?: boolean }) => Promise<T>;
+  withTransientImageDocument?: <T>(file: File, callback: (lease: AutomationTransientDocumentLease) => Promise<T>, options?: { isolateDocument?: boolean; allowTextureLimitResize?: boolean; preserveHubOnOpen?: boolean }) => Promise<T>;
   /**
    * Reopens one exact editable Library snapshot in an automation-owned
    * transient tab. The durable capture capability remains Canvas-only.
@@ -275,7 +275,7 @@ export interface AutomationCanvasActions extends Partial<AutomationPhotoActionPo
   withTransientLibrarySnapshotDocument?: <T>(
     request: { readonly tileDocumentId: string; readonly title: string },
     callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
-    options?: { isolateDocument?: boolean },
+    options?: { isolateDocument?: boolean; preserveHubOnOpen?: boolean },
   ) => Promise<T>;
   snapshotComposite: (request?: CompositeSnapshotRequest) => Promise<CompositeSnapshot | null>;
   inspectImage: (request: AgentImageInspectionRequest) => Promise<AgentImageInspectionV1 | null>;

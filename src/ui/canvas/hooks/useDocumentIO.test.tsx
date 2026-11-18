@@ -807,6 +807,37 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
   });
 
+  it('keeps the Hub open through a transient recipe photo and restores the exact source session', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = createBlankDocument(8, 8, 'Recipe photo');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useEditorStore.getState().setHubOpen(true);
+    const session = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', session)], 'source');
+    const ports = lifecyclePorts(source);
+    ports.compositorRef.current = {
+      caps: { maxTextureSize: 8192 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn(),
+    } as never;
+    vi.mocked(decodeToDocument).mockResolvedValueOnce({ document: opened, warning: null });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    const hubDepartures: boolean[] = [];
+    const stop = useEditorStore.subscribe(state => { if (!state.hubOpen) hubDepartures.push(state.hubOpen); });
+    try {
+      const photo = new File(['image'], 'recipe.png', { type: 'image/png' });
+      await expect(result.current.withTransientImageDocument(photo, async lease => {
+        expect(lease.documentId).toBe(opened.id);
+        expect(useEditorStore.getState().hubOpen).toBe(true);
+        return 'finished';
+      }, { isolateDocument: true, preserveHubOnOpen: true })).resolves.toBe('finished');
+
+      expect(hubDepartures).toEqual([]);
+      expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), session)).toBe(true);
+      expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
+    } finally {
+      stop();
+    }
+  });
+
   it('flushes the actual image-loader Recent token and warning only after the tab publishes', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
