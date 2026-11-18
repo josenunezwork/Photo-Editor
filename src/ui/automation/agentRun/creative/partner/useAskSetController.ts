@@ -666,7 +666,7 @@ export function useAskSetController(options: {
         if (!doc) throw new Error('Photo unavailable.');
         return {
           kind: 'document',
-          stamp: `doc:${doc.id}:${doc.revision}:${doc.width}x${doc.height}`,
+          stamp: `doc:${doc.id}:${doc.revision}:${doc.width}:${doc.height}`,
           doc,
         };
       }
@@ -685,7 +685,7 @@ export function useAskSetController(options: {
             const doc = openSession.document;
             return {
               kind: 'document',
-              stamp: `doc:${doc.id}:${doc.revision}:${doc.width}x${doc.height}`,
+              stamp: `doc:${doc.id}:${doc.revision}:${doc.width}:${doc.height}`,
               doc,
             };
           }
