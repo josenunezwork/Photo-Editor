@@ -1,4 +1,4 @@
-import { geminiImageCostBound, IMAGE_PRICES } from './imagePrices';
+import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound } from './imagePrices';
 import { createHash, randomBytes } from 'node:crypto';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, type GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type OriginalReferenceCall } from './originalReferenceBinding';
@@ -18,7 +18,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { decodeGeminiJpeg, readGeminiJpegGeometry, GeminiJpegDecodeFailure } from './geminiJpegDecode';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageImageReceipt, type GeneralImageInspectionRect, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 
 const CATALOG = 'https://generativelanguage.googleapis.com/v1/models';
 // Stable Interactions rejects image input. The beta endpoint supports the inline image and the steps response.
@@ -29,15 +29,6 @@ const REVIEWED_MODEL = 'gemini-nano-banana-2.1';
 export const GEMINI_IMAGE_LITE_MODEL = 'gemini-3.1-flash-lite-image';
 export type GeminiImageModel = typeof REVIEWED_MODEL | typeof GEMINI_IMAGE_LITE_MODEL;
 export const GEMINI_IMAGE_LITE_REVISION_SUFFIX = '-lite-v1';
-// Standard paid tier, https://ai.google.dev/gemini-api/docs/pricing (now aistudio.google.com/docs/pricing), verified 2026-11-04:
-// $0.25 per 1M input tokens, $1.50 per 1M text-and-thinking output tokens, $30 per 1M image output tokens (1K image = 1,120 tokens).
-// Micros per token.
-export const GEMINI_IMAGE_LITE_RATES = IMAGE_PRICES['gemini-3.1-flash-lite-image'];
-// Admitted usage: 65,536 input tokens (model page and catalog), 4,096 output tokens (model page and the body's max_output_tokens),
-// 65,536 thought tokens (catalog outputTokenLimit). Input counted twice (total + initial), output all at the image rate, thought
-// at the text rate: 0.25 * 131,072 + 30 * 4,096 + 1.5 * 65,536 = 253,952, held as $0.30.
-// https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite-image
-export const GEMINI_IMAGE_LITE_USAGE_BOUNDS = Object.freeze({ input: 65_536, output: 4_096, thought: 65_536 });
 export const GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS = 300_000;
 const LITE_RATIOS = new Set(['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']);
 export const GEMINI_IMAGE_EXECUTION_REVISION = 'gemini-image-jpeg-v4';
@@ -59,22 +50,6 @@ export const GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES = 48 * 1024 * 1024;
 // https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-2.1
 // https://ai.google.dev/gemini-api/docs/pricing
 export const GEMINI_IMAGE_MIN_RESERVATION_MICROS = 1_500_000;
-/**
- * Lite cost of one Interactions usage block, rounded up: input (total + initial) at the input rate, image output tokens at the
- * image rate, other output and thought tokens at the text rate. A missing or inconsistent image breakdown prices all output as
- * image. Null when the block is outside GEMINI_IMAGE_LITE_USAGE_BOUNDS, so the full hold stays the bound.
- */
-export function geminiLiteImageUsageMicros(usage: unknown): number | null {
-  const bounds = GEMINI_IMAGE_LITE_USAGE_BOUNDS, within = (value: unknown, max: number): value is number => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= max;
-  if (!isRecord(usage) || !within(usage.total_input_tokens, bounds.input) || !within(usage.total_output_tokens, bounds.output) || !within(usage.total_thought_tokens ?? 0, bounds.thought)) return null;
-  const initial = usage.initial_input_tokens === undefined ? usage.total_input_tokens : usage.initial_input_tokens;
-  if (!within(initial, bounds.input)) return null;
-  const output = usage.total_output_tokens, thought = (usage.total_thought_tokens ?? 0) as number;
-  const listed = Array.isArray(usage.output_tokens_by_modality) ? usage.output_tokens_by_modality.filter(item => isRecord(item) && item.modality === 'image') : [];
-  const image = listed.length === 1 && isRecord(listed[0]) && within(listed[0].tokens, output) ? listed[0].tokens : output;
-  const rates = GEMINI_IMAGE_LITE_RATES;
-  return Math.ceil((usage.total_input_tokens + initial) * rates.input + image * rates.imageOutput + (output - image + thought) * rates.textOutput);
-}
 const MAX_CATALOG_BYTES = 2 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
@@ -235,28 +210,30 @@ export function geminiFullFrameInstruction(carrierWidth: number, carrierHeight: 
     ? `Edit the first image as requested while preserving its exact framing, object positions, scale and perspective. The entire first image is the edit target, with no padding to remove. It is a magnified crop of a larger photo that continues past every edge: do not invent new framing, scene edges, borders or vignettes, and do not reframe, zoom, crop or resize the returned image. Return exactly ${carrierWidth} by ${carrierHeight} pixels. ${prompt}`
     : `Edit the first image as requested while preserving its exact framing, object positions, scale and perspective. The entire first image is the edit target, with no padding to remove. It is a fixed full-frame rendering of the source, not a crop or reference. Do not reframe, zoom, crop, add borders or resize the returned image. Return exactly ${carrierWidth} by ${carrierHeight} pixels. ${prompt}`;
 }
-function responseFailure(reason: Exclude<GeneralImageImageResponseDiagnostic['reason'], 'image-geometry'>): ImageServiceFailure {
-  return new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.', { revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason });
+function responseFailure(reason: GeneralImageResponseFailureReason, receipt?: GeneralImageImageReceipt): ImageServiceFailure {
+  return new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.', { revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason }, undefined, receipt);
 }
-function imageBytes(payload: unknown, model: string, canvas: Canvas): Uint8Array {
-  if (!isRecord(payload) || payload.status !== 'completed' || payload.model !== model || !Array.isArray(payload.steps)) throw responseFailure('response-envelope');
+type GeneralImageResponseFailureReason = Exclude<GeneralImageImageResponseDiagnostic['reason'], 'image-geometry'>;
+function imageBytes(payload: unknown, model: string, canvas: Canvas, receipt?: GeneralImageImageReceipt): Uint8Array {
+  const invalid = (reason: GeneralImageResponseFailureReason) => responseFailure(reason, receipt);
+  if (!isRecord(payload) || payload.status !== 'completed' || payload.model !== model || !Array.isArray(payload.steps)) throw invalid('response-envelope');
   const images: unknown[] = [];
   for (const step of payload.steps) {
-    if (!isRecord(step) || typeof step.type !== 'string') throw responseFailure('response-envelope');
+    if (!isRecord(step) || typeof step.type !== 'string') throw invalid('response-envelope');
     if (step.type === 'thought') continue;
-    if (step.type !== 'model_output' || !Array.isArray(step.content)) throw responseFailure('response-envelope');
+    if (step.type !== 'model_output' || !Array.isArray(step.content)) throw invalid('response-envelope');
     for (const item of step.content) if (isRecord(item) && item.type === 'image') images.push(item);
   }
-  if (images.length !== 1 || !isRecord(images[0])) throw responseFailure('image-count');
+  if (images.length !== 1 || !isRecord(images[0])) throw invalid('image-count');
   const image = images[0];
-  if (image.thought === true || image.uri !== undefined) throw responseFailure('response-envelope');
-  if (image.mime_type !== 'image/jpeg') throw responseFailure('image-mime');
-  if (typeof image.data !== 'string' || image.data.length > MAX_RESPONSE_BYTES || image.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) throw responseFailure('image-encoding');
+  if (image.thought === true || image.uri !== undefined) throw invalid('response-envelope');
+  if (image.mime_type !== 'image/jpeg') throw invalid('image-mime');
+  if (typeof image.data !== 'string' || image.data.length > MAX_RESPONSE_BYTES || image.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) throw invalid('image-encoding');
   const bytes = Buffer.from(image.data, 'base64');
-  if (bytes.toString('base64') !== image.data) throw responseFailure('image-encoding');
+  if (bytes.toString('base64') !== image.data) throw invalid('image-encoding');
   const frame = readGeminiJpegGeometry(bytes);
-  if (!frame) throw responseFailure('jpeg-profile');
-  if (frame.width !== canvas.width || frame.height !== canvas.height) throw new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.', { revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason: 'image-geometry', expectedWidth: canvas.width, expectedHeight: canvas.height, observedWidth: frame.width, observedHeight: frame.height });
+  if (!frame) throw invalid('jpeg-profile');
+  if (frame.width !== canvas.width || frame.height !== canvas.height) throw new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.', { revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason: 'image-geometry', expectedWidth: canvas.width, expectedHeight: canvas.height, observedWidth: frame.width, observedHeight: frame.height }, undefined, receipt);
   return bytes;
 }
 
@@ -454,8 +431,9 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       const callReference = referenceCall && recipientDigest ? resolveOriginalReferenceCall(referenceCall, request, recipientDigest, signal) : null;
       if (referenceCall ? !originalReferenceEnabled || !callReference || request.reference?.source !== 'ORIGINAL' : request.reference !== undefined) throw new ImageServiceFailure('input', 'notSent', 'Original reference execution is not admitted.');
       if (!Number.isSafeInteger(request.maxCostMicros) || request.maxCostMicros < 1 || typeof request.prompt !== 'string' || !request.prompt.trim() || request.prompt.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) throw new ImageServiceFailure('input', 'notSent', 'Gemini image request is not admitted.');
-      const reservedMicros = geminiImageCostBound(imageModel, imageSize);
-      if (reservedMicros === null || reservedMicros > cap || reservedMicros > request.maxCostMicros) throw new ImageServiceFailure('billing', 'notSent', reservedMicros === null ? 'This image model has no reviewed price bound.' : `This image request needs ${String(reservedMicros)} micro-dollars; the remaining allowance is ${String(Math.min(cap, request.maxCostMicros))}.`);
+      const reservedMicros = Math.min(cap, request.maxCostMicros);
+      const boundMicros = geminiImageCostBound(imageModel, imageSize);
+      if (boundMicros === null || boundMicros > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', boundMicros === null ? 'This image model has no reviewed price bound.' : `This image request needs ${String(boundMicros)} micro-dollars; the remaining allowance is ${String(reservedMicros)}.`);
       if ((originalDetail || fullFrame || originalReferenceEnabled) && (!request.imageService || request.imageService.provider !== 'gemini' || request.imageService.model !== imageModel || request.imageService.executionRevision !== executionRevision || request.imageService.maxCostMicrosPerCall !== cap)) throw new ImageServiceFailure('input', 'notSent', 'Gemini execution identity is not admitted.');
       const source = decodeGeneralImagePixels(request.source);
       const mask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
@@ -495,7 +473,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       if (mask) input.push({ type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' }, { type: 'image', mime_type: 'image/png', data: Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: mapping ? prepareGeminiFullFrameMask(target.mask!, mapping) : maskGuide(mask, width, height, canvas, x, y) })).toString('base64') });
       input.push(...detailParts, ...selectedReferenceParts);
       abortIfNeeded(signal);
-      const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: imageSize } });
+      const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: GEMINI_IMAGE_MAX_OUTPUT_TOKENS, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: imageSize } });
       if ((selectedReference || originalReferenceEnabled) && Buffer.byteLength(body, 'utf8') > GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES) throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference request exceeded its byte limit.');
       abortIfNeeded(signal);
       if (referenceCall && (!recipientDigest || !consumeOriginalReferenceSend(referenceCall, request, recipientDigest, body, GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES, signal))) throw new ImageServiceFailure('input', 'notSent', 'Original reference disclosure is no longer current.');
@@ -505,12 +483,15 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       catch { throw new ImageServiceFailure('unknown', 'unknown'); }
       if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
       const payload = await boundedJson(response, MAX_RESPONSE_BYTES, true, signal);
-      if (!stillBound()) throw new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.');
+      const actual = isRecord(payload) && payload.model === model ? geminiImageActualCost(model, payload.usage, imageSize) : null;
+      const receipt = actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : undefined;
+      const bindingFailure = () => new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.', undefined, undefined, receipt);
+      if (!stillBound()) throw bindingFailure();
       abortIfNeeded(signal);
-      const bytes = imageBytes(payload, model, canvas);
+      const bytes = imageBytes(payload, model, canvas, receipt);
       let decoded: Uint8Array;
       try { decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal, imageSize); }
-      catch (error) { if (!signal.aborted && error instanceof GeminiJpegDecodeFailure) throw responseFailure('image-decode'); throw error; }
+      catch (error) { if (!signal.aborted && error instanceof GeminiJpegDecodeFailure) throw responseFailure('image-decode', receipt); throw error; }
       abortIfNeeded(signal);
       // Every carrier re-renders through the model and JPEG: colour drift is calibrated outside the mask (and removed under
       // it only in 'apply' mode), then structurally unedited areas regain source detail.
@@ -518,10 +499,10 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       const frame = mapping ? mapGeminiFullFrame(decoded, mapping) : carrierWindow(decoded, width, height, canvas, x, y);
       const targetRects = gateMode === 'report' ? requestTargetRects(request) : null;
       const composed = composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt,
-        checkpoint: () => { abortIfNeeded(signal); if (!stillBound()) throw new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.'); } });
+        checkpoint: () => { abortIfNeeded(signal); if (!stillBound()) throw bindingFailure(); } });
       const output = composed.pixels;
       const pixels = encodeGeneralImagePixels(width, height, output);
-      if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.');
+      if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.', undefined, undefined, receipt);
       // Carrier coverage describes the input transport, never proof that the model preserves registration.
       // The result protocol admits 32 measurements (best-of then keeps its own only while they fit); the provenance and the
       // gate's verdict and strong tier are reserved, and the gate's other metrics come last, so its evidence-tier ones drop first.
@@ -529,7 +510,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
         providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
         ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements });
-      return { pixels, summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.', measurements, chargedMicros: reservedMicros, costStatus: 'upper-bound', usageStatus: 'unavailable' };
+      return { pixels, summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.', measurements,
+        ...(receipt ?? { chargedMicros: boundMicros, costStatus: 'upper-bound' }) };
   }
   return Object.freeze({
     status,
