@@ -1,3 +1,5 @@
+import { STALE_PROJECT_LOOK_MESSAGE } from './projectMethodStaleResult';
+
 export const PROJECT_METHOD_COPY = Object.freeze({
   staleSource: 'The source photo changed. Run the method again on this photo.',
   unavailableSource: 'This photo could not be read on the device.',
@@ -24,6 +26,8 @@ export const PROJECT_METHOD_COPY = Object.freeze({
   summaryUnavailable: 'The job progress could not be read safely.',
   invalidJob: 'This saved method job cannot be opened safely.',
   staleProof: 'The sample proof no longer matches this method version.',
+  staleLook: STALE_PROJECT_LOOK_MESSAGE,
+  retryStaleLook: 'Try Again on Samples',
   snapshotRequired: 'Save this photo to the project before running a method.',
   notLocal: 'This method cannot run on the device.',
   invalidSelection: 'The selected photos could not be added to this job.',

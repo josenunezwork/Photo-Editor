@@ -4,9 +4,10 @@ import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
+import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
 import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
-import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission } from './methodSubjectAdmission';
+import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, REQUALIFY_METHOD } from './methodSubjectAdmission';
 import { createMethodWorker, executeMethodWork, methodWorkerCount, type MethodWork, type MethodWorkResult } from './methodWorker';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -186,7 +187,10 @@ export async function runMethodFiles(options: MethodRunOptions) {
   await subject?.close();
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
-  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters);
+  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
+    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(REQUALIFY_METHOD);
+    throw error;
+  });
   const entries = await sourceEntries(input);
   const subjects = options.subjectMap
     ? await readSubjectMap(options.subjectMap, input, options.input, entries, invocation.method.artifact.limits.bytes) : undefined;

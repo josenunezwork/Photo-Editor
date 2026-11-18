@@ -1,7 +1,6 @@
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 
-export const GENERAL_IMAGE_METHOD_LOCAL_REVISION = 'project-method-local-v1' as const;
-export const GENERAL_IMAGE_METHOD_RECIPE_LIMITS = Object.freeze({ steps: 64, helpers: 16, checks: 32, pixels: 268435456, bytes: 1073741824, memoryBytes: 8589934592, milliseconds: 1200000 });
+export { GENERAL_IMAGE_METHOD_LOCAL_REVISION, GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from './methodLocalCatalog';
 export type GeneralImageMethodNumberBinding = number | Readonly<{ parameter: string }>;
 export type GeneralImageMethodBooleanBinding = boolean | Readonly<{ parameter: string }>;
 /** Revision IDs and digests identify required implementations; only a runner's exact catalog match can admit them. */

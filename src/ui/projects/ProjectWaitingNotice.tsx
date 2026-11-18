@@ -13,9 +13,10 @@ export function ProjectWaitingNotice({ waiting, onOpen, onDismissNewPhotos }: {
   const isNew = destination.kind === 'new-photos';
   const isReview = destination.kind === 'review';
   const section = isReview ? destination.section : null;
-  const tone = section === 'checks' || section === 'stopped' ? 'bg-warn' : isReview ? 'bg-ask' : 'bg-muted';
+  const isStale = destination.kind === 'stale-look';
+  const tone = isStale || section === 'checks' || section === 'stopped' ? 'bg-warn' : isReview ? 'bg-ask' : 'bg-muted';
   const action = isNew ? COPY.applyToPhotos(destination.photoIds.length)
-    : section === 'progress' ? COPY.viewWaiting : COPY.reviewWaiting;
+    : isStale ? COPY.retryStaleLook : section === 'progress' ? COPY.viewWaiting : COPY.reviewWaiting;
   return <div aria-labelledby={labelId} className="mt-1 flex items-center gap-1.5 text-[12px] text-secondary"
     data-project-waiting data-project-new-photos={isNew ? '' : undefined} data-project-job-outcome={isReview ? '' : undefined} role="group">
     <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${tone}`} />

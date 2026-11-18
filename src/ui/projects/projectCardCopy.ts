@@ -12,6 +12,8 @@ export const PROJECT_CARD_COPY = {
   ready: (count: number) => `${count} ready to keep`,
   stopped: (done: number, total: number) => `Stopped at ${done} of ${total}`,
   checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} a check`,
+  staleLook: (name: string) => `“${name}” was made with an earlier version of the editor`,
+  retryStaleLook: 'Try Again on Samples',
   newPhotos: (count: number, name?: string) => name
     ? `${countNoun(count, 'new photo')} ${count === 1 ? 'doesn’t' : 'don’t'} have “${name}” yet`
     : `${countNoun(count, 'new photo')} without a saved look`,

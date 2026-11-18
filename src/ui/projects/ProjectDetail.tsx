@@ -1658,7 +1658,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId}
         onLooksChanged={onLooksChanged}
         onReviewJob={jobId => setMethodsOpen({ reviewJobId: jobId })}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}

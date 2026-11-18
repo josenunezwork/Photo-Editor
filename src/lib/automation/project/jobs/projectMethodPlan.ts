@@ -1,6 +1,7 @@
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
+import { installedLocalMethodCatalog, localMethodCapabilitiesMatch } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { parseStoredMethodSampleProof, parseMethodSampleWitness, verifyMethodSampleProof, type MethodSampleProof, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
@@ -33,6 +34,11 @@ export async function readProjectMethodPlan(plan: AutomationJobPlan) {
     || scope.targets.some(target => !parseMethodSampleWitness(JSON.parse(target.sourceJson))) || !await verifyMethodSampleProof(version, proof)) throw new Error(COPY.staleProof);
   return { scope, version, proof, projectId: plan.target.projectId };
 }
+export async function requireCurrentProjectLook(version: GeneralImageMethodVersion): Promise<void> {
+  if (version.definition.schema !== 'general-image-method-v6') throw new Error(COPY.notLocal);
+  if (!localMethodCapabilitiesMatch(version.definition.artifact, await installedLocalMethodCatalog())) throw new Error(COPY.staleLook);
+}
+
 export async function createProjectMethodSubmission(request: ProjectMethodEnqueueRequest): Promise<AutomationJobSubmission> {
   // Capture before any digest yields: later catalog or selection edits cannot change this invocation.
   const versionJson = methodJobJson(request.version), proofJson = methodJobJson(request.proof);
@@ -45,6 +51,7 @@ export async function createProjectMethodSubmission(request: ProjectMethodEnqueu
   });
   const version = parseStoredGeneralImageMethodVersion(JSON.parse(versionJson));
   if (!version || version.definition.schema !== 'general-image-method-v6') throw new Error(COPY.notLocal);
+  await requireCurrentProjectLook(version);
   const plan = decodeAutomationJobPlan({ schemaVersion: 1, kind: PROJECT_METHOD_JOB_KIND, recipeId: version.methodId,
     recipeVersion: String(version.version), recipeSnapshot: { id: version.methodId, name: version.definition.name,
       description: version.definition.purpose, loop: 'product-cleanup', tags: ['project-method'], steps: [{ type: 'fit-to-window' }] },

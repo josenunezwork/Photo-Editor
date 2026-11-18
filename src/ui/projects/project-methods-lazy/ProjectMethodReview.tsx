@@ -33,13 +33,15 @@ interface ProjectMethodReviewProps {
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onChangeSettings?: () => void;
+  readonly onRetryStaleLook?: () => void;
+  readonly staleLookUnavailable?: boolean;
 }
 
 export function ProjectMethodReview(props: ProjectMethodReviewProps) {
   return <ReviewJob key={props.jobId} {...props} />;
 }
 
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onRetryStaleLook, staleLookUnavailable }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
@@ -200,12 +202,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       remainingBytes -= estimate;
     }
   }
-  const remaining = rows.filter(row => !isPrepared(row));
+  const blockedByStaleLook = job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleLook;
+  const staleLook = blockedByStaleLook || rows.some(row => row.staleLook);
+  const remaining = rows.filter(row => !isPrepared(row) && !row.staleLook && !(blockedByStaleLook && (row.state === 'pending' || row.state === 'running')));
   const checks = terminal ? remaining : remaining.filter(row => row.state === 'needs-check' || row.state === 'uncertain');
   const pending = terminal ? [] : remaining.filter(row => row.state === 'pending' || row.state === 'running');
   const done = rows.filter(row => !row.missing && row.state !== 'pending' && row.state !== 'running').length;
   const total = job?.plan.projectMethod?.targets.length || rows.length;
-  const stopped = job && projectMethodReviewStopped(job, done, total);
+  const stopped = !staleLook && job && projectMethodReviewStopped(job, done, total);
   const refs = new Map(project.documents.map(ref => [ref.id, ref]));
   const openEditor = (row: ProjectMethodResultRow) => <button className={BUTTON}
     disabled={busy || !onOpenInEditor || !refs.has(row.documentRefId) || refs.get(row.documentRefId)?.source.kind === 'placeholder'}
@@ -242,6 +246,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       {!terminal ? <p className="text-[12px] text-secondary" role="status">{total ? COPY.preparing(done, total) : COPY.starting}</p> : null}
     </div>
     {profile ? <p className="text-[12px] text-secondary">{COPY.resultSize(profile.width, profile.height)}</p> : null}
+    {staleLook ? <div className="flex flex-wrap items-center gap-2" ref={initialSection === 'checks' && !checks.length ? setSectionTarget : undefined} tabIndex={-1}>
+      <p className="text-[12px] text-secondary" role="status">{COPY.staleLook}</p>
+      {onRetryStaleLook ? <button className={PRIMARY} disabled={busy} onClick={onRetryStaleLook} type="button">{COPY.retryStaleLook}</button>
+        : staleLookUnavailable ? <p className="text-[12px] text-secondary">{COPY.retryUnavailable}</p> : null}
+    </div> : null}
     {stopped ? <p className="text-[12px] text-secondary" ref={initialSection === 'stopped' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.runStopped(done, total)}</p> : null}
     {terminal && !actions && (changed.length > 0 || kept > 0) ? <p className="text-[12px] text-secondary">{COPY.keepUnavailable}</p> : null}
     {prepared.length ? <section aria-labelledby="method-review-prepared" className="grid gap-2">
@@ -288,7 +297,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     {pending.length ? <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{pending.map(checkCard)}</ul> : null}
     {footerHost ? createPortal(<div className="flex w-full flex-wrap items-center justify-between gap-3" data-project-method-review-footer="true">
       <div className="flex flex-wrap items-center gap-3">
-        {terminal && onChangeSettings ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {terminal && !staleLook && onChangeSettings ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <button aria-describedby="method-review-rerun-help" className="focus-ring min-h-8 rounded px-1 text-[12px] text-secondary underline underline-offset-2 hover:text-primary disabled:opacity-50"
             disabled={busy} onClick={onChangeSettings} type="button">{COPY.changeSettings}</button>
           <span className="text-[11px] text-secondary" id="method-review-rerun-help">{COPY.changeSettingsHelp}</span>

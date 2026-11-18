@@ -1096,7 +1096,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodSourceReader.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodAutomation.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodInvocation.ts' },
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCatalog.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalRunner.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSubject.ts' },
   // The object fallback reads saved-method matte checks. Warming selection must not load that graph.
@@ -1104,6 +1103,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleProof.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleSelection.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodVersionModel.ts' },
+  // The Hub compares saved look identities without loading the pixel runner or the image task.
+  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCatalog.ts' },
+  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCompatibility.ts' },
   // The agentic image engine reads this grammar with its other protocols. In the local builds,
   // keep it independent of Ask's pixel code and the method executor.
   ...([

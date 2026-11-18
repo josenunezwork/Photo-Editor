@@ -8,7 +8,7 @@ import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from '@/
 import { ENGINE_CONNECTION_COPY as ENGINE, ENGINE_CONNECTION_STATES } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GeneralImageWorkerHttpError } from '@/lib/automation/generalImage/errors';
-import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
 import { ProjectMethodRecoveredReceipt, readLastProjectMethodRun, rememberProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
@@ -78,6 +78,32 @@ beforeEach(() => {
   });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear(); vi.resetAllMocks(); });
+
+it('opens mapped controls for an unsupported stale engine look without contacting the paired engine', async () => {
+  vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+  const settings = { name: 'Grey Catalogue', request, margin: 0.15, background: '#f2f2f2', shadow: 'remove' } as const;
+  const version = await handBuiltMethodVersion(settings);
+  const { proof } = await sampleTestProof(await sampleTestVersion());
+  const stale = await staleSampleTestLook(version, proof);
+  const definition = stale.version.definition;
+  if (definition.schema !== 'general-image-method-v6') throw new Error('Expected a local fixture');
+  const entry = { stale: true, version: { ...stale.version, provenance: { model: 'engine', route: 'routine' },
+    definition: { ...definition, artifact: { ...definition.artifact, capabilityRevision: 'retired' } } },
+  proof: { ...stale.proof, parameters: { margin: settings.margin },
+    trials: proof.trials.map((trial, index) => ({ ...trial, sample: { ...trial.sample, id: ids[index]! } })) } };
+  mocks.readSaved.mockResolvedValue({ methods: [{ methodId: version.methodId, name: settings.name, versions: [entry] }] });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.retryStaleLook }));
+  await screen.findByText(COPY.retryNeedsSetup);
+  const setup = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.retrySetUp });
+  await waitFor(() => expect(setup.disabled).toBe(false));
+  fireEvent.click(setup);
+  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '15');
+  expect(screen.getByRole('radio', { name: COPY.lightGrey })).toHaveProperty('checked', true);
+  expect(screen.getByRole('radio', { name: COPY.removeShadow })).toHaveProperty('checked', true);
+  expect(screen.queryByRole('button', { name: COPY.engineReviewShare })).toBeNull();
+  for (const call of [mocks.ready, mocks.discover, mocks.prepare, mocks.author]) expect(call).not.toHaveBeenCalled();
+});
 
 it('sends nothing on opening or reviewing and sends exactly the displayed copies once on confirmation', async () => {
   const onAuthored = vi.fn();
