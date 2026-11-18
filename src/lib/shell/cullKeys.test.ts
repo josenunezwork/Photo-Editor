@@ -63,6 +63,11 @@ describe('cullActionAdvances', () => {
     expect(cullActionAdvances({ type: 'flag', flag: 'pick' })).toBe(true);
   });
 
+  it('keeps both photos in place when rating or flagging in Compare', () => {
+    expect(cullActionAdvances({ type: 'rate', rating: 4 }, true)).toBe(false);
+    expect(cullActionAdvances({ type: 'flag', flag: 'pick' }, true)).toBe(false);
+  });
+
   it('does not advance after clearing, navigating, or closing', () => {
     const stay: CullAction[] = [
       { type: 'clear-rating' },
@@ -88,6 +93,12 @@ it('maps L to zoom lock without advancing', () => {
   expect(cullKeyAction('l')).toEqual({ type: 'lock-zoom' });
   expect(cullKeyAction('L')).toEqual({ type: 'lock-zoom' });
   expect(cullActionAdvances({ type: 'lock-zoom' })).toBe(false);
+});
+
+it('maps C to Compare without advancing', () => {
+  expect(cullKeyAction('c')).toEqual({ type: 'compare' });
+  expect(cullKeyAction('C')).toEqual({ type: 'compare' });
+  expect(cullActionAdvances({ type: 'compare' })).toBe(false);
 });
 
 it('documents the next-photo step for every advancing rating and flag shortcut', () => {

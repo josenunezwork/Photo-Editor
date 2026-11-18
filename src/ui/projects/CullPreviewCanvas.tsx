@@ -105,7 +105,9 @@ export function CullPreviewCanvas({
   viewportRef,
   position,
   zoomed,
+  onSelect,
   onToggleZoom,
+  selectLabel,
 }: {
   documentId: string;
   pixels: PixelBuffer;
@@ -113,7 +115,9 @@ export function CullPreviewCanvas({
   viewportRef: RefObject<HTMLDivElement>;
   position: CullZoomPosition | null;
   zoomed: boolean;
+  onSelect?: () => void;
   onToggleZoom: () => void;
+  selectLabel?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const anchorRef = useRef<CullZoomAnchor | null>(null);
@@ -154,11 +158,12 @@ export function CullPreviewCanvas({
     const rect = viewport.getBoundingClientRect();
     const vw = viewport.clientWidth || rect.width;
     const vh = viewport.clientHeight || rect.height;
+    const carriedAnchor = position ? { ...position, viewOffsetX: vw / 2, viewOffsetY: vh / 2 } : null;
 
     if (!prev.zoomed || !sameDoc) {
       const clickPointer = pointerRef.current?.click ?? null;
       if (pointerRef.current) pointerRef.current.click = null;
-      const anchor = position ? { ...position, viewOffsetX: vw / 2, viewOffsetY: vh / 2 } : computeCullZoomAnchor({
+      const anchor = carriedAnchor ?? computeCullZoomAnchor({
         viewportWidth: vw,
         viewportHeight: vh,
         viewportLeft: rect.left,
@@ -185,7 +190,7 @@ export function CullPreviewCanvas({
               viewOffsetX: vw / 2,
               viewOffsetY: vh / 2,
             }
-          : anchorRef.current ?? { normX: 0.5, normY: 0.5, viewOffsetX: vw / 2, viewOffsetY: vh / 2 };
+          : carriedAnchor ?? anchorRef.current ?? { normX: 0.5, normY: 0.5, viewOffsetX: vw / 2, viewOffsetY: vh / 2 };
       anchorRef.current = anchor;
       const next = computeCullZoomScroll(anchor, pixels.width, pixels.height, vw, vh);
       viewport.scrollLeft = next.scrollLeft;
@@ -203,6 +208,10 @@ export function CullPreviewCanvas({
       event.preventDefault();
       return;
     }
+    if (onSelect) {
+      onSelect();
+      return;
+    }
     if (!zoomed && event.detail > 0 && pointerRef.current) {
       pointerRef.current.click = { clientX: event.clientX, clientY: event.clientY };
     }
@@ -211,10 +220,11 @@ export function CullPreviewCanvas({
 
   return (
     <div className={zoomed ? 'grid min-h-full min-w-full w-max place-items-center' : 'absolute inset-0'}>
+      {/* Scroll restoration needs the native-size box as soon as the pixels change. */}
       <button
-        aria-label={zoomed ? CULL_PREVIEW_ZOOM_OUT : CULL_PREVIEW_ZOOM_IN}
-        aria-pressed={zoomed}
-        className={`focus-ring relative block select-none ${zoomed ? 'cursor-grab active:cursor-grabbing' : 'h-full w-full cursor-zoom-in'}`}
+        aria-label={selectLabel ?? (zoomed ? CULL_PREVIEW_ZOOM_OUT : CULL_PREVIEW_ZOOM_IN)}
+        aria-pressed={onSelect ? undefined : zoomed}
+        className={`focus-ring relative block select-none transition-none ${zoomed ? 'cursor-grab active:cursor-grabbing' : `h-full w-full ${onSelect ? 'cursor-pointer' : 'cursor-zoom-in'}`}`}
         onClick={handleClick}
         onPointerCancel={pan.onPointerCancel}
         onPointerDown={pan.onPointerDown}

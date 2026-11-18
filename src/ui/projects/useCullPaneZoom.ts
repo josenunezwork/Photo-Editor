@@ -15,8 +15,12 @@ export function useCullPaneZoom(documentId: string | null) {
       setZoom((previous) => previous?.documentId === documentId ? null : { documentId, position: null });
     }
   }, [documentId]);
-  const capture = useCallback(() => zoomed ? readCullZoomPosition(viewportRef.current) ?? position ?? CENTER_POSITION : null,
-    [position, zoomed]);
+  const capture = useCallback((showingDisplayFallback: boolean) => {
+    if (!zoomed) return null;
+    // A scaled proxy can clamp a carried view before the native pixels arrive.
+    if (showingDisplayFallback && position) return position;
+    return readCullZoomPosition(viewportRef.current) ?? position ?? CENTER_POSITION;
+  }, [position, zoomed]);
   const moveTo = useCallback((nextId: string | null, nextPosition: CullZoomPosition | null) => {
     pointerRef.current.click = null;
     setZoom(nextId !== null && nextPosition !== null ? { documentId: nextId, position: nextPosition } : null);

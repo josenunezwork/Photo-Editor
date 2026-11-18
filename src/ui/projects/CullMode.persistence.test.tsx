@@ -89,6 +89,45 @@ function currentId(): string | null {
 }
 
 describe('CullMode persistence', () => {
+  it('rates and flags the focused comparison side without moving either photo', async () => {
+    const rate = vi.fn(async () => changed());
+    const flag = vi.fn(async () => changed());
+    open(rate, flag, [documentRef('first'), documentRef('second'), documentRef('third')]);
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    fireEvent.keyDown(root, { key: 'c' });
+    expect(document.querySelector('[data-cull-pane="challenger"]')?.getAttribute('data-cull-pane-document')).toBe('second');
+    await act(async () => { fireEvent.keyDown(root, { key: '4' }); });
+    expect(rate).toHaveBeenCalledExactlyOnceWith('project', 'first', 4);
+
+    const challenger = document.querySelector<HTMLButtonElement>('[data-cull-focus-side="challenger"]')!;
+    fireEvent.click(challenger);
+    await act(async () => { fireEvent.keyDown(challenger, { key: 'p' }); });
+    expect(flag).toHaveBeenCalledExactlyOnceWith('project', 'second', 'pick');
+    expect(currentId()).toBe('second');
+    expect(document.querySelector('[data-cull-pane="reference"]')?.getAttribute('data-cull-pane-document')).toBe('first');
+  });
+
+  it('drains rapid comparison keys only after each challenger destination commits', async () => {
+    const first = deferred<ProjectMutationResult>();
+    const rate = vi.fn(() => first.promise);
+    const flag = vi.fn(async () => changed());
+    open(rate, flag, [documentRef('first'), documentRef('second'), documentRef('third'), documentRef('fourth')]);
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    fireEvent.keyDown(root, { key: 'c' });
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-cull-focus-side="challenger"]')!);
+    fireEvent.keyDown(root, { key: '3' });
+    fireEvent.keyDown(root, { key: 'ArrowRight' });
+    fireEvent.keyDown(root, { key: 'p' });
+    fireEvent.keyDown(root, { key: 'ArrowRight' });
+    fireEvent.keyDown(root, { key: 'x' });
+    expect(rate).toHaveBeenCalledExactlyOnceWith('project', 'second', 3);
+    expect(flag).not.toHaveBeenCalled();
+
+    await act(async () => first.resolve(changed()));
+    expect(flag.mock.calls).toEqual([['project', 'third', 'pick'], ['project', 'fourth', 'reject']]);
+    expect(currentId()).toBe('fourth');
+  });
+
   it('waits for a keyboard rating before advancing and cannot overtake a pending write', async () => {
     const first = deferred<ProjectMutationResult>();
     const setDocumentRating = vi.fn(() => first.promise);

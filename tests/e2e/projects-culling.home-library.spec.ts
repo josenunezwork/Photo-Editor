@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { CULL_COMPARE, CULL_COMPARE_PIN, CULL_LOCK_ZOOM } from '@/ui/projects/cullModeCopy';
 import { photoQueryCullTooltip } from '@/ui/projects/detailModel';
 import { addFolderTooltip, importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
@@ -386,6 +387,71 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   await expect(page.locator('[data-cull-counter]')).toContainText('3 of 3');
   await page.keyboard.press('Escape');
   await expect(overlay).toBeHidden();
+});
+
+test('compares two photos, keeps zoom, applies rapid shortcuts to the focused photo, and pins a candidate', async ({ page }) => {
+  await openFreshEditor(page);
+  const api = libraryApi(page);
+  const project = await api.createProject('Compare Candidates');
+  await gotoProjects(page);
+  const detail = await openProjectDetail(page, project.id);
+  await seedDocumentsByDrop(page, project.id, ['reference.png', 'candidate-a.png', 'candidate-b.png']);
+  const order = await detail.locator('[data-project-doc-tile]')
+    .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-project-doc-tile') ?? ''));
+  const tile = (index: number) => detail.locator(`[data-project-doc-tile="${order[index]}"]`);
+
+  await detail.locator('[data-cull-open]').click();
+  const cull = page.locator('[data-cull-mode]');
+  const reference = cull.locator('[data-cull-pane="reference"]');
+  const candidate = cull.locator('[data-cull-pane="challenger"]');
+  const compare = cull.getByRole('button', { name: CULL_COMPARE, exact: true });
+  await expect(cull).toBeFocused();
+  await page.keyboard.press('c');
+  await expect(compare).toHaveAttribute('aria-pressed', 'true');
+  await expect(reference).toHaveAttribute('data-cull-pane-document', order[0]);
+  await expect(candidate).toHaveAttribute('data-cull-pane-document', order[1]);
+  await expect(reference).toHaveAttribute('data-cull-pane-focused', 'true');
+
+  for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(size);
+    const left = await reference.boundingBox();
+    const right = await candidate.boundingBox();
+    expect(left).not.toBeNull();
+    expect(right).not.toBeNull();
+    expect(left!.x + left!.width).toBeLessThan(right!.x);
+    expect(left!.y).toBe(right!.y);
+    await expect(cull.getByRole('button', { name: CULL_LOCK_ZOOM, exact: true })).toBeVisible();
+  }
+
+  const preview = candidate.locator('[data-cull-preview-canvas]');
+  await preview.click();
+  await expect(candidate).toHaveAttribute('data-cull-pane-focused', 'true');
+  await expect(preview).toHaveAttribute('data-cull-preview-zoom', 'fit');
+  await page.keyboard.press('z');
+  await page.keyboard.press('l');
+  await expect(preview).toHaveAttribute('data-cull-preview-zoom', '100');
+  await expect(cull.getByRole('button', { name: CULL_LOCK_ZOOM, exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await cull.getByRole('button', { name: 'Rate 4 stars' }).click();
+  await expect(tile(1)).toHaveAttribute('data-project-doc-rating', '4');
+  await expect(tile(0)).toHaveAttribute('data-project-doc-rating', '0');
+  await page.keyboard.press('p');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('x');
+  await expect(tile(1)).toHaveAttribute('data-project-doc-flag', 'pick');
+  await expect(tile(2)).toHaveAttribute('data-project-doc-flag', 'reject');
+  await expect(tile(0)).toHaveAttribute('data-project-doc-flag', 'none');
+  await expect(candidate).toHaveAttribute('data-cull-pane-document', order[2]);
+  await expect(preview).toHaveAttribute('data-cull-preview-zoom', '100');
+  await expect(reference.locator('[data-cull-preview-canvas]')).toHaveAttribute('data-cull-preview-zoom', 'fit');
+
+  await candidate.getByRole('button', { name: CULL_COMPARE_PIN }).click();
+  await expect(reference).toHaveAttribute('data-cull-pane-document', order[2]);
+  await expect(reference).toHaveAttribute('data-cull-pane-focused', 'true');
+  await page.keyboard.press('ArrowRight');
+  await expect(candidate).toHaveAttribute('data-cull-pane-document', order[1]);
+  await compare.click();
+  await expect(candidate).toBeHidden();
+  await expect(cull.locator('[data-cull-film-current]')).toHaveAttribute('data-cull-film-item', order[2]);
 });
 
 // -------------------------------------------------------------------------

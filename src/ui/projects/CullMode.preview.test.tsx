@@ -311,10 +311,12 @@ describe('automatic linked-photo previews', () => {
     Object.defineProperty(viewport, 'clientHeight', { value: 400 });
 
     fireEvent.keyDown(window, { key: 'z' });
-    fireEvent.keyDown(window, { key: 'l' });
     viewport.scrollLeft = 820; // x = 70% of 1600 at the viewport centre
     viewport.scrollTop = 220; // y = 35% of 1200 at the viewport centre
-    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    act(() => {
+      fireEvent.keyDown(window, { key: 'l' });
+      fireEvent.keyDown(window, { key: 'ArrowRight' });
+    });
     await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="100"]')).toBeTruthy());
     expect(viewport.scrollLeft).toBe(1100);
     expect(viewport.scrollTop).toBe(150);
