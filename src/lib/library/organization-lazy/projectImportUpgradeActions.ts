@@ -54,6 +54,7 @@ export interface ImportUpgradeUndoHeadState {
   readonly storageBytes?: number;
   readonly thumbnail: string | null;
   readonly hadVersionsArray: boolean;
+  readonly priorVersionOrder: readonly string[];
   readonly postReplaceVersionState: readonly { readonly id: string; readonly pinned: boolean }[];
   readonly filledCaptureFromIncoming: boolean;
   readonly replacedSource?: LibraryPhotoReplacement;
@@ -488,6 +489,7 @@ export async function replaceProjectImportUpgrades(
               ...(liveExisting.storageBytes !== undefined ? { storageBytes: liveExisting.storageBytes } : {}),
               thumbnail: priorExistingThumb ?? liveExisting.thumbnail,
               hadVersionsArray: liveExisting.versions !== undefined,
+              priorVersionOrder: (liveExisting.versions ?? []).map(version => version.id),
               postReplaceVersionState,
               filledCaptureFromIncoming: liveExisting.capture === undefined && liveIncoming.capture !== undefined,
               ...(priorReplacedSource !== undefined ? { replacedSource: structuredClone(priorReplacedSource) } : {}),
@@ -611,9 +613,23 @@ function applyUndoHeadState(
   entry: ImportUpgradeUndoEntry,
 ): LibraryDocumentRef {
   const { priorHeadState } = entry;
-  const remainingVersions = (liveExisting.versions ?? []).filter(
-    version => version.id !== entry.installedVersionId,
-  );
+  const remainingById = new Map<string, LibraryDocumentVersion>();
+  for (const version of liveExisting.versions ?? []) {
+    if (version.id !== entry.installedVersionId) {
+      remainingById.set(version.id, version);
+    }
+  }
+  const remainingVersions: LibraryDocumentVersion[] = [];
+  for (const id of priorHeadState.priorVersionOrder) {
+    const version = remainingById.get(id);
+    if (version) {
+      remainingVersions.push(version);
+      remainingById.delete(id);
+    }
+  }
+  for (const version of remainingById.values()) {
+    remainingVersions.push(version);
+  }
   const next: LibraryDocumentRef & {
     originalHandle?: FileSystemFileHandle;
     revisionAtAdd?: number;

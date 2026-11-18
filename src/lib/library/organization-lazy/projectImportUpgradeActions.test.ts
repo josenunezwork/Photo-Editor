@@ -716,4 +716,91 @@ describe('projectImportUpgradeActions', () => {
     expect(restored.product).toEqual({ sku: 'NEW-SKU-99', price: '$49' });
     expect(await loadTileMaintenanceRecords()).toEqual([]);
   });
+
+  it('recovers exact version shelf order, count, and pinned flags on Undo after an intervening Versions restore', async () => {
+    const existing = makeSnapshotPhoto('ex-order', 'SKU-SHELF', 320, 320, 'tile-head-before-restore', THUMB_SMALL, {
+      versions: [
+        { id: 'ver-oldest', tileDocumentId: 'tile-oldest', savedAt: 10, estimatedBytes: 100, revisionAtSave: 1 },
+        { id: 'ver-pinned', tileDocumentId: 'tile-pinned', savedAt: 20, estimatedBytes: 100, revisionAtSave: 2, pinned: true },
+        { id: 'ver-recent', tileDocumentId: 'tile-recent', savedAt: 40, estimatedBytes: 100, revisionAtSave: 3 },
+      ],
+    });
+    await saveProject({
+      id: 'proj-shelf-order',
+      name: 'Shelf Order',
+      createdAt: 10,
+      updatedAt: 50,
+      documents: [existing],
+    });
+
+    // Restore ver-oldest at savedAt=60 so the first slot now holds ver-restored-out (savedAt=60) ahead of savedAt=20 and 40.
+    const restoredStep = await restoreProjectDocumentVersion(
+      'proj-shelf-order',
+      'ex-order',
+      'ver-oldest',
+      'ver-restored-out',
+      60,
+    );
+    expect(restoredStep.status).toBe('changed');
+
+    const withIncoming = (await loadProjectStrict('proj-shelf-order'))!;
+    const preReplaceRef = withIncoming.documents[0]!;
+    const beforeSummary = (preReplaceRef.versions ?? []).map(version => ({
+      id: version.id,
+      pinned: Boolean(version.pinned),
+    }));
+    expect(beforeSummary).toEqual([
+      { id: 'ver-restored-out', pinned: false },
+      { id: 'ver-pinned', pinned: true },
+      { id: 'ver-recent', pinned: false },
+    ]);
+
+    const incoming = makeSnapshotPhoto('in-order', 'SKU-SHELF', 1200, 1200, 'tile-1200-order', THUMB_LARGE);
+    await saveProject({
+      ...withIncoming,
+      updatedAt: 70,
+      documents: [...withIncoming.documents, incoming],
+    });
+
+    const loaded = (await loadProjectStrict('proj-shelf-order'))!;
+    const pairs = await findImportUpgradeMatches({
+      documents: loaded.documents,
+      priorDocumentIds: new Set(['ex-order']),
+    });
+    expect(pairs).toHaveLength(1);
+
+    const runResult = await replaceProjectImportUpgrades(
+      { projectId: 'proj-shelf-order', projectCreatedAt: 10, pairs },
+      {
+        verifySnapshotExists: async () => true,
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+        now: () => 100,
+      },
+    );
+    expect(runResult.replacedCount).toBe(1);
+
+    // Confirm replace re-sorted chronologically so Undo genuinely has to restore the pre-replace shelf order.
+    const afterReplaceRef = (await loadProjectStrict('proj-shelf-order'))!.documents[0]!;
+    expect(afterReplaceRef.versions!.slice(0, 3).map(version => version.id)).toEqual([
+      'ver-pinned',
+      'ver-recent',
+      'ver-restored-out',
+    ]);
+
+    const undoResult = await undoProjectImportUpgrades(runResult.undoReceipt!, {
+      isPhotoOpenInCurrentTab: () => false,
+      isCloudBacked: () => false,
+      now: () => 200,
+    });
+    expect(undoResult).toMatchObject({ status: 'undone', restoredCount: 1, skippedTitles: [] });
+
+    const afterUndoRef = (await loadProjectStrict('proj-shelf-order'))!.documents.find(doc => doc.id === 'ex-order')!;
+    expect(afterUndoRef.versions).toHaveLength(beforeSummary.length);
+    expect((afterUndoRef.versions ?? []).map(version => ({
+      id: version.id,
+      pinned: Boolean(version.pinned),
+    }))).toEqual(beforeSummary);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
 });
