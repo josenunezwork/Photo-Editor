@@ -238,21 +238,22 @@ const luminanceStdDev = (bytes: Uint8Array): number => {
   return Math.sqrt(Math.max(0, squares / count - mean * mean));
 };
 
-interface SourceAnalysis { readonly sampled: Sampled; readonly checker: Uint8Array; readonly grid: Float64Array; readonly deviation: number }
+interface SourceAnalysis { readonly width: number; readonly height: number; readonly sampled: Sampled; readonly grid: Float64Array; readonly deviation: number; checker: Uint8Array | null }
+/** Keyed by the source's encoded pixels themselves, so a lookup never copies them; size is checked on the entry. */
 const sourceCache = new Map<string, SourceAnalysis>();
-/** One task checks every result against the same source; the cache keeps its sampled copy and checker mask. */
+/** One task checks every result against the same source; the cache keeps its sampled copy, and its checker mask once needed. */
 function analyseSource(source: Pixels, factor: number): SourceAnalysis | null {
-  const key = `${source.width}x${source.height}:${source.rgbaBase64}`;
-  const cached = sourceCache.get(key);
-  if (cached) { sourceCache.delete(key); sourceCache.set(key, cached); return cached; }
+  const cached = sourceCache.get(source.rgbaBase64);
+  if (cached && cached.width === source.width && cached.height === source.height) { sourceCache.delete(source.rgbaBase64); sourceCache.set(source.rgbaBase64, cached); return cached; }
   const bytes = decodeGeneralImagePixels(source);
   if (!bytes) return null;
   const sampled = sample(bytes, source.width, source.height, factor);
-  const analysis = { sampled, checker: generalImageCheckerMask(sampled.bytes, sampled.width, sampled.height), grid: luminanceGrid(sampled.bytes, sampled.width, 0, 0, sampled.width, sampled.height), deviation: luminanceStdDev(sampled.bytes) };
-  sourceCache.set(key, analysis);
+  const analysis: SourceAnalysis = { width: source.width, height: source.height, sampled, grid: luminanceGrid(sampled.bytes, sampled.width, 0, 0, sampled.width, sampled.height), deviation: luminanceStdDev(sampled.bytes), checker: null };
+  sourceCache.set(source.rgbaBase64, analysis);
   while (sourceCache.size > SOURCE_CACHE_ENTRIES) sourceCache.delete(sourceCache.keys().next().value!);
   return analysis;
 }
+const sourceChecker = (source: SourceAnalysis): Uint8Array => source.checker ??= generalImageCheckerMask(source.sampled.bytes, source.sampled.width, source.sampled.height);
 
 interface OutsideMeasurement { readonly changedFraction: number; readonly cast: readonly [number, number, number]; readonly detailRatio: number | null }
 
@@ -276,16 +277,18 @@ function measureOutside(result: Uint8Array, source: Uint8Array, support: Uint8Ar
   return { changedFraction: changed / outside, cast: [red / outside, green / outside, blue / outside], detailRatio: sourceEnergy > outside ? resultEnergy / sourceEnergy : null };
 }
 
-function countChanged(result: Uint8Array, source: Uint8Array, checker: Uint8Array, sourceChecker: Uint8Array): Readonly<{ changed: number; checker: number; alphaLost: number }> {
-  let changed = 0, checkered = 0, alphaLost = 0;
+/** Changed pixels, the changed ones that are opaque neutral grey (the only ones a painted checker can be), and lost alpha. */
+function countChanged(result: Uint8Array, source: Uint8Array): Readonly<{ changed: Uint8Array; count: number; neutral: number; alphaLost: number }> {
+  const changed = new Uint8Array(result.length / 4);
+  let count = 0, neutral = 0, alphaLost = 0;
   for (let pixel = 0, offset = 0; offset < result.length; pixel++, offset += 4) {
-    const delta = Math.max(Math.abs(result[offset]! - source[offset]!), Math.abs(result[offset + 1]! - source[offset + 1]!), Math.abs(result[offset + 2]! - source[offset + 2]!), Math.abs(result[offset + 3]! - source[offset + 3]!));
-    if (delta <= CHANGED_DELTA) continue;
-    changed++;
-    if (checker[pixel] && !sourceChecker[pixel]) checkered++;
-    if (source[offset + 3]! >= 250 && result[offset + 3]! <= 16) alphaLost++;
+    const r = result[offset]!, g = result[offset + 1]!, b = result[offset + 2]!, a = result[offset + 3]!;
+    if (Math.max(Math.abs(r - source[offset]!), Math.abs(g - source[offset + 1]!), Math.abs(b - source[offset + 2]!), Math.abs(a - source[offset + 3]!)) <= CHANGED_DELTA) continue;
+    changed[pixel] = 1; count++;
+    if (a >= 200 && Math.max(r, g, b) - Math.min(r, g, b) <= 8) neutral++;
+    if (source[offset + 3]! >= 250 && a <= 16) alphaLost++;
   }
-  return { changed, checker: checkered, alphaLost };
+  return { changed, count, neutral, alphaLost };
 }
 
 /** Full-resolution band thickness near a sampled estimate; the estimate scaled up when the full-size edge reads differently. */
@@ -367,11 +370,16 @@ export function runGeneralImageLocalCritic(input: GeneralImageLocalCriticInput):
     if (outside.detailRatio !== null && outside.detailRatio < DETAIL_LOSS_RATIO) { defects.add('softness'); notes.push(`Detail outside the region fell to ${percent(outside.detailRatio)} of the photo's before it was restored; the edited region may be as soft.`); }
   }
 
-  const finalChecker = generalImageCheckerMask(finalSampled, sw, sh);
-  const counts = countChanged(finalSampled, source.sampled.bytes, finalChecker, source.checker);
-  const checkerFraction = counts.checker / sampledTotal, checkerChangedShare = counts.changed > 0 ? counts.checker / counts.changed : 0, alphaLostFraction = counts.alphaLost / sampledTotal;
+  const counts = countChanged(finalSampled, source.sampled.bytes);
+  // The two-axis checker scan runs only when enough changed pixels are neutral grey to reach the reporting threshold.
+  let checkered = 0;
+  if (counts.neutral >= CHECKER_REPORTED_FRACTION * sampledTotal) {
+    const finalChecker = generalImageCheckerMask(finalSampled, sw, sh), before = sourceChecker(source);
+    for (let pixel = 0; pixel < sampledTotal; pixel++) if (counts.changed[pixel] && finalChecker[pixel] && !before[pixel]) checkered++;
+  }
+  const checkerFraction = checkered / sampledTotal, checkerChangedShare = counts.count > 0 ? checkered / counts.count : 0, alphaLostFraction = counts.alphaLost / sampledTotal;
   const deviation = luminanceStdDev(finalSampled);
-  Object.assign(measurements, { changedFraction: round(counts.changed / sampledTotal), checkerFraction: round(checkerFraction), checkerChangedShare: round(checkerChangedShare), alphaLostFraction: round(alphaLostFraction), luminanceStdDev: round(deviation, 2) });
+  Object.assign(measurements, { changedFraction: round(counts.count / sampledTotal), checkerFraction: round(checkerFraction), checkerChangedShare: round(checkerChangedShare), alphaLostFraction: round(alphaLostFraction), luminanceStdDev: round(deviation, 2) });
   const painted = checkerFraction >= CHECKER_BROKEN_FRACTION && checkerChangedShare >= CHECKER_BROKEN_CHANGED_SHARE;
   if (checkerFraction >= CHECKER_REPORTED_FRACTION) { defects.add('checkerboard'); notes.push(`${percent(checkerFraction)} of the result is a two-tone grey checkerboard${painted ? ', painted where the photo was' : ''}.`); }
   if (alphaLostFraction >= ALPHA_LOST_FRACTION) { defects.add('transparent'); notes.push(`${percent(alphaLostFraction)} of the photo's opaque pixels became transparent.`); }
