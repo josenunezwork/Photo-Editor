@@ -1,0 +1,76 @@
+import { useState } from 'react';
+import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { cropRgba, downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
+import { TOGGLE } from './projectMethodsStyles';
+
+interface PhotoPair {
+  readonly before: RgbaPixels;
+  readonly after: RgbaPixels;
+}
+
+interface ComparisonPixels {
+  readonly whole: PhotoPair;
+  readonly detail: PhotoPair | null;
+}
+
+export function prepareMethodComparison(candidate: LocalMethodCandidate, maxEdge: number, bounds?: { x: number; y: number; width: number; height: number }, zoom = true): ComparisonPixels {
+  const { source, preview, transform } = candidate;
+  const whole = { before: downscaleRgba(source, maxEdge), after: downscaleRgba(preview, maxEdge) };
+  if (!zoom) return { whole, detail: null };
+  const x = bounds ? bounds.x + bounds.width / 2 : source.width / 2;
+  const y = bounds ? bounds.y + bounds.height / 2 : source.height / 2;
+  // Centre both 100% patches on the same point without retaining either full-size raster.
+  const patch = (pixels: RgbaPixels, cx: number, cy: number) => {
+    const width = Math.min(240, pixels.width), height = Math.min(240, pixels.height);
+    return cropRgba(pixels, { width, height, x: Math.min(pixels.width - width, cx - width / 2), y: Math.min(pixels.height - height, cy - height / 2) });
+  };
+  return { whole, detail: {
+    before: patch(source, x, y),
+    after: patch(preview, x * transform.scale + transform.translateX, y * transform.scale + transform.translateY),
+  } };
+}
+
+const IMAGE_FRAME = 'relative h-[144px] overflow-hidden rounded border border-border bg-input';
+// Use the same longest edge for landscape, portrait and square images, even in wide panes.
+const FITTED_IMAGE = 'absolute inset-0 m-auto h-full w-full max-w-[142px] object-contain';
+const DETAIL_IMAGE = 'absolute left-1/2 top-1/2 max-h-none max-w-none -translate-x-1/2 -translate-y-1/2';
+
+export function ProjectMethodComparison({ title, comparison, thumbnail, afterFallback }: {
+  readonly title: string;
+  readonly comparison: ComparisonPixels | null;
+  readonly thumbnail?: LibraryDocumentRef['thumbnail'];
+  readonly afterFallback?: string;
+}) {
+  const [zoom, setZoom] = useState(false);
+  const actual = zoom && comparison?.detail;
+  const pair = actual || comparison?.whole;
+  const photoLabel = (side: string) => `${title} ${side}${actual ? ` ${COPY.actual}` : ''}`;
+  return <>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h4 className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
+      {comparison?.detail ? <div aria-label={COPY.viewLabel(title)} className="flex gap-1" role="group">
+        <button aria-pressed={!zoom} className={TOGGLE} onClick={() => setZoom(false)} type="button">{COPY.whole}</button>
+        <button aria-pressed={zoom} className={TOGGLE} onClick={() => setZoom(true)} type="button">{COPY.actual}</button>
+      </div> : null}
+    </div>
+    <div className="grid grid-cols-2 gap-2">
+      <figure className="grid min-w-0 gap-1">
+        <figcaption className="text-[11px] text-secondary">{COPY.before}</figcaption>
+        <div className={IMAGE_FRAME}>
+          {pair ? <RgbaView actual={Boolean(actual)} className={actual ? DETAIL_IMAGE : FITTED_IMAGE} label={photoLabel(COPY.before)} pixels={pair.before} />
+            : <LibraryThumbnailImage alt={photoLabel(COPY.before)} className={FITTED_IMAGE} fallback={null} value={thumbnail} />}
+        </div>
+      </figure>
+      <figure className="grid min-w-0 gap-1">
+        <figcaption className="text-[11px] text-secondary">{COPY.after}</figcaption>
+        <div className={IMAGE_FRAME}>
+          {pair ? <RgbaView actual={Boolean(actual)} className={actual ? DETAIL_IMAGE : FITTED_IMAGE} label={photoLabel(COPY.after)} pixels={pair.after} />
+            : <p className="grid h-full place-items-center px-2 text-center text-[12px] text-secondary">{afterFallback}</p>}
+        </div>
+      </figure>
+    </div>
+  </>;
+}

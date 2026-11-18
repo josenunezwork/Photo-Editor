@@ -30,7 +30,7 @@ export interface ProjectMethodsDialogProps {
   readonly selectedIds: readonly string[];
   readonly actions: CanvasActions | null;
   readonly reviewJobId?: string | null;
-  readonly onOpenInAsk?: (documentRefIds: readonly string[]) => void;
+  readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   /** Records the reviewed run so a remounted project page reopens it. */
   readonly onReviewJob?: (jobId: string | null) => void;
@@ -81,6 +81,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }, [project.documents, selectedIds]);
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
   const [view, setView] = useState<View>(() => start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : 'list');
+  const [reviewFooterHost, setReviewFooterHost] = useState<HTMLDivElement | null>(null);
   const [saved, setSaved] = useState<readonly SavedProjectMethod[] | null>(null);
   const [loadMessage, setLoadMessage] = useState<string | null>(null);
   const [options, setOptions] = useState<readonly MethodSampleOption[] | null>(null);
@@ -311,7 +312,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (!reviewedMethod || !reviewedVersion) return;
     const previous = handBuiltSettingsOf(reviewedVersion.version);
     if (!previous) return;
-    resetProof(); setBase(reviewedMethod); setSettings(previous);
+    resetProof(); setBase(reviewedMethod); setAuthoredSettings(null); setSettings(previous);
     const ids = reviewedVersion.proof.trials.map(trial => trial.sample.id).filter(id => scopeIds.includes(id));
     setSamples(ids); setOptions(null); setSuggested([]);
     setView(ids.length >= 3 ? 'request' : 'samples');
@@ -366,10 +367,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   </div>;
 
   return <Dialog open title={COPY.title} description={COPY.description} surfaceWidthClass="w-[min(1120px,calc(100vw-32px))]"
-    footer={view === 'proof' ? proofFooter : undefined} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
+    footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : undefined} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); onClose(); } }}>
-    <div className={`grid gap-3 py-3 ${view === 'proof' ? '' : 'max-h-[calc(100vh-180px)] overflow-y-auto pr-1'}`} data-project-methods-view={view}>
-      {__AGENTIC_PROVIDERS__ && lastEngineRun ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
+    <div className={`grid gap-3 py-3 ${view === 'proof' || view === 'review' ? '' : 'max-h-[calc(100vh-180px)] overflow-y-auto pr-1'}`} data-project-methods-view={view}>
+      {__AGENTIC_PROVIDERS__ && lastEngineRun && view !== 'review' ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
         showSettled={view === 'request'} onRecovered={setLastEngineRun} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
       {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} onClick={() => { sampleTrial.current?.abort(); setMessage(null); setReplacing(false); if (view === 'review') onReviewJob?.(null); setView(back); }} type="button">{COPY.back}</button> : null}
 
@@ -499,9 +500,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         {runTarget && !runProgress ? <button className={`${PRIMARY} w-fit`} onClick={() => void run()} type="button">{COPY.run}</button> : null}
       </section> : null}
 
-      {view === 'review' && jobId ? <ProjectMethodReview actions={actions} jobId={jobId} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
-        onChangeSettings={reviewedVersion?.version.provenance.model === 'on-device' ? editReviewedSettings : undefined}
-        onRunAgain={reviewedVersion ? () => { setRunTarget(reviewedVersion); setView('run'); } : undefined} /> : null}
+      {view === 'review' && jobId ? <ProjectMethodReview actions={actions} footerHost={reviewFooterHost} jobId={jobId} onDone={onClose} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
+        onChangeSettings={reviewedVersion && handBuiltSettingsOf(reviewedVersion.version) ? editReviewedSettings : undefined} /> : null}
 
       {message && view !== 'proof' ? <p aria-live="polite" className="text-[12px] text-primary" data-project-methods-message="true" role="status">{message}</p> : null}
     </div>

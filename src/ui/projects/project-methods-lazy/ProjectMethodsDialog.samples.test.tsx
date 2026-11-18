@@ -118,7 +118,7 @@ it('accepts only passing undecided samples on click and names the saved look aft
     refIds.map((refId, index) => {
       const result = { refId, witness: { id: refId }, trial: { sample: { id: refId }, result: {
         status: refId === failed ? 'needs-check' : 'checks-passed', receipt: { checks: [] },
-        ...(refId === failed ? {} : { candidate: { source: { width: 1, height: 1, rgba: new Uint8Array(4) },
+        ...(refId === failed ? {} : { candidate: { transform: { scale: 1, translateX: 0, translateY: 0 }, source: { width: 1, height: 1, rgba: new Uint8Array(4) },
           preview: { width: 1, height: 1, rgba: new Uint8Array(4) } } }),
       } }, reason: null };
       onProgress(index + 1, result);

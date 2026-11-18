@@ -1641,14 +1641,14 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           if (sessions.length) openSession.begin(sessions, opener);
           else void handleOpenDocument(ref);
         } : undefined}
-        onOpenInAsk={__AGENT_RUNS__ ? refIds => {
+        onOpenInAsk={__AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? refId => {
           const current = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
-          if (!refIds.length || !current || refIds.some(id => !current.documents.some(ref => ref.id === id && ref.source.kind !== 'placeholder'))) {
+          if (!current?.documents.some(ref => ref.id === refId && ref.source.kind !== 'placeholder')) {
             actions?.showToast(PROJECT_DOCUMENT_SELECTION_COPY.askPhotosUnavailable, 'error');
             return;
           }
           if (openHubAskEntry(__AGENT_RUNS__, project.id)) {
-            selectProjectReviewPhotos(project.id, refIds);
+            selectProjectReviewPhotos(project.id, [refId]);
             setMethodsOpen(null);
           }
         } : undefined} /> : null}
