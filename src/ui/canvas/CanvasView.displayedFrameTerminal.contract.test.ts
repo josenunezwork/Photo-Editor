@@ -29,7 +29,8 @@ describe('CanvasView displayed-frame terminal protocol', () => {
 
   it('revokes every terminal renderer path before clearing its lease or notifying', () => {
     const contextLoss = callbackBody('const handleContextLost =', 'const handleContextRestored =');
-    const initializationFailure = callbackBody('} catch (error) {\n      renderHaltedRef.current = true;', '\n\n    return () => {');
+    const initialize = callbackBody('const initialize = ({ Compositor }', 'initializeRendererRef.current = initialize;');
+    const initializationFailure = initialize.slice(initialize.lastIndexOf('} catch (error) {'));
     // The compositor effect's dependency array closes this slice. It listed no
     // marker of its own while an exhaustive-deps directive sat on that line;
     // `canvasGeneration` is the first dependency and belongs to the effect.
@@ -86,8 +87,8 @@ describe('CanvasView displayed-frame terminal protocol', () => {
 
   it('refuses and revokes displayed-frame proof while a non-composite channel view is on screen', () => {
     const awaitFrame = callbackBody('const awaitDisplayedTransientFrame = useCallback', '\n\n  // The final screen pass');
-    const inspection = callbackBody('const inspectDisplayedTransientFrame = useCallback', '\n\n  // ADR 0031');
-    const render = callbackBody('compositor.setChannelView(latest.channelView);', '\n\n            const checkpoint');
+    const inspection = callbackBody('const inspectDisplayedTransientFrame = useCallback', '\n  }, [resolveAgentInspectionSampleModule]);');
+    const render = callbackBody('compositor.setChannelView(latest.channelView);', 'if (latest.compareEffectsPeek && latest.adjustmentBefore?.source === renderDocument)');
     expect(awaitFrame.indexOf('isCompositeChannelView(useEditorStore.getState().channelView)')).toBeGreaterThanOrEqual(0);
     expect(inspection.indexOf('isCompositeChannelView(useEditorStore.getState().channelView)')).toBeGreaterThanOrEqual(0);
     expect(render.indexOf('if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames()')).toBeGreaterThanOrEqual(0);
@@ -95,8 +96,9 @@ describe('CanvasView displayed-frame terminal protocol', () => {
   });
 
   it('keeps the browser-only frame probe behind Vite development mode', () => {
-    const probe = callbackBody('if (!import.meta.env.DEV) return undefined;', '\n\n  // ADR 0031');
-    expect(probe).toContain('if (!import.meta.env.DEV) return undefined;');
+    const guard = 'if (!import.meta.env.DEV) return undefined;';
+    const probe = callbackBody('useEffect(() => {\n    ' + guard, '\n  }, [awaitDisplayedTransientFrame, inspectDisplayedTransientFrame, previewTransientDocument]);');
+    expect(probe.indexOf('window.addEventListener(eventName, handler)')).toBeGreaterThan(probe.indexOf(guard));
     expect(probe).toContain('previewTransientDocument({');
     expect(probe).toContain('awaitDisplayedTransientFrame(detail.ownerToken, detail.leaseToken)');
     expect(probe).toContain('inspectDisplayedTransientFrame(detail.frame, {');
