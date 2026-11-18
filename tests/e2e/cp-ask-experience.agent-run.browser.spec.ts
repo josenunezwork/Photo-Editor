@@ -523,6 +523,10 @@ test('Ask drafts a named recipe or a look together with its finishing operation'
     await host.locator('[data-ask-kept-undo="true"]').click();
     await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(0);
     expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(source));
+    const restoredBar = page.locator('[data-ask-draft-bar="true"]');
+    await expect(restoredBar).toBeVisible();
+    await restoredBar.getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
+    await expect(restoredBar).toHaveCount(0);
   }
 });
 

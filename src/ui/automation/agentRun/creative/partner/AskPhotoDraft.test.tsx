@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -220,5 +221,41 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     expect(onInput).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(box);
     for (const keep of [barKeep(), panelKeep()]) { expect(keep.type).toBe('button'); expect(keep.closest('form')).toBeNull(); }
+  });
+
+  it('names a draft restored after undoing Keep by the edit on the photo while the conversation states that Keep was undone', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const restoredView: CreativeAssignmentViewV1 = {
+      ...checked,
+      reply: { kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] },
+    };
+    const history: readonly AskMessage[] = [
+      { id: 'm1', role: 'user', text: 'Make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true, requestOrdinal: 1 },
+      { id: 'm2', role: 'user', text: 'undo that', requestOrdinal: 2 },
+    ];
+    const mounted = render(<AskExperience {...props(restoredView, { messages: history })} />);
+    expect(within(bar()!).getByTitle('Warmer, +48 %')).not.toBeNull();
+    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone);
+    mounted.rerender(<AskExperience {...props({ ...restoredView, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document' }, { messages: history })} />);
+    expect(document.querySelector('[data-ask-kept-summary="true"]')?.textContent).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone);
+  });
+
+  it('answers a bare "undo" with Ask’s own hint even when Undo is in the command catalog and an engine is available', () => {
+    const onOpenEngine = vi.fn();
+    const undoCommand = { id: 'editor.edit.undo', title: 'Undo', group: 'Edit', enabled: false, disabledReason: 'Nothing to undo', run: vi.fn() };
+    const hintView = creativeAssignmentViewFixtureV1({
+      refusal: 'needs-clarification',
+      reply: { kind: 'hint', reason: 'nothing-to-undo', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo },
+    });
+    render(<AskExperience {...props(hintView, {
+      messages: [{ id: 'u1', role: 'user', text: 'undo', requestOrdinal: 1 }],
+      editorCommands: [undoCommand],
+      getEditorCommands: () => [undoCommand],
+      onOpenEngine,
+    })} />);
+    expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo);
+    expect(document.querySelector('[data-ask-editor-tools]')).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+    expect(onOpenEngine).not.toHaveBeenCalled();
   });
 });

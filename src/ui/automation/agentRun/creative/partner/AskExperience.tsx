@@ -24,7 +24,7 @@ import {
   useActiveAskArea,
 } from './area/askAreaState';
 import { AskConversation, AskRequestOptions, askReplyLineV1 } from './AskConversation';
-import { canDraftCreativeAssignmentInRegionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { useEditorStore } from '@/state/editorStore';
@@ -283,10 +283,11 @@ export function AskExperience(props: AskExperienceProps) {
     && regionDraftWords.every(words => readSubjectBackgroundRequest(words, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true);
   const canDraftInRegion = needsSubjectPointConfirm || (needsAreaHint && regionDraftWords.length > 0
     && regionDraftWords.every(words => canDraftCreativeAssignmentInRegionV1(words, view.source ?? undefined)));
-  const toolWords = view.brief?.clauses.filter(clause => clause.support === 'unsupported' || clause.support === 'guided'
+  const toolWords = view.brief?.clauses.filter(clause => (clause.support === 'unsupported' || clause.support === 'guided'
     || clause.support === 'needs-clarification'
     || (clause.support === 'needs-target' && !canDraftCreativeAssignmentInRegionV1(clause.wording, view.source ?? undefined)
-      && !(readSubjectBackgroundRequest(clause.wording, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true))).map(clause => clause.wording) ?? [];
+      && !(readSubjectBackgroundRequest(clause.wording, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true)))
+    && creativeAssignmentFollowUpV1(clause.wording)?.kind !== 'undo').map(clause => clause.wording) ?? [];
   if (toolWords.length === 0 && (onDeviceCannot || (currentFailure === ASK_REFUSAL_COPY['needs-target'] && !canDraftInRegion))) toolWords.push(latestWords || engineWords);
   const wordsForTools = describeImageEngineFallback(latestWords) ? [latestWords] : toolWords;
   const selectionTools = subjectBackgroundFailure ? (props.editorCommands ?? []).filter(command =>
@@ -340,6 +341,7 @@ export function AskExperience(props: AskExperienceProps) {
     firstEnginePromptRef.current.messageId = latestMessage.id;
   }
   const engineReply = !setReviewOpen && projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0
+    && creativeAssignmentFollowUpV1(engineWords)?.kind !== 'undo'
     // The engine keeps the photo's size, so an extension is answered on the device only.
     && describeImageEngineFallbackPlan(engineWords)?.kind !== 'extension';
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
@@ -501,9 +503,18 @@ export function AskExperience(props: AskExperienceProps) {
     draftName.current = null;
     keptSummary.current = null;
   }
-  if (currentRequestDrafted && view.reply?.kind === 'draft') draftName.current = view.reply.text;
+  const lastSuccessfulDescription = [...messages].reverse().find(
+    message => message.role === 'user' && message.replyDrafted === true && message.reply && message.reply !== CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone,
+  )?.reply;
+  const graphSummary = view.currentDraft !== null
+    ? describeCreativeAssignmentGraphSummaryV1(view.currentDraft.graph, { maxItems: 4, capitalise: true })
+    : null;
+  if (currentRequestDrafted && view.reply?.kind === 'draft') {
+    draftName.current = view.reply.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone
+      ? (lastSuccessfulDescription ?? graphSummary)
+      : view.reply.text;
+  }
   if (view.currentDraft !== null) {
-    const graphSummary = describeCreativeAssignmentGraphSummaryV1(view.currentDraft.graph, { maxItems: 4, capitalise: true });
     const userMessageCount = messages.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0);
     const multiTurnOrUndo = userMessageCount > 1
       || draftName.current === null
@@ -514,7 +525,6 @@ export function AskExperience(props: AskExperienceProps) {
     draftName.current = null;
     keptSummary.current = null;
   }
-  const lastSuccessfulDescription = [...messages].reverse().find(message => message.role === 'user' && message.replyDrafted === true && message.reply)?.reply;
   // Before Ask has described the draft, the bar carries the words that asked for it: the newest request that was not
   // refused. A later request that failed never names the draft still on the photo.
   const draftRequestWords = [...messages].reverse().find(message => message.role === 'user' && message.replyDrafted !== false

@@ -337,3 +337,131 @@ describe('MAGIC1 L2: the strength input', () => {
     expect(f.view().strength).toEqual({ percent: 100 });
   });
 });
+
+describe('Undoing a Keep from Ask puts the kept edit back as the draft', () => {
+  /** What Ask's host does after its one History Undo of the Keep: the restored photo is admitted afresh. */
+  const readmit = (f: ReturnType<typeof fixture>) => {
+    const source = { ...f.view().source!, revision: f.view().source!.revision + 1, historyEpoch: 0, sourceDigest: 'c'.repeat(64) };
+    f.controller.host.notify({ type: 'source-changed', source });
+    expect(f.controller.client.dispatch({ type: 'reconcile-source', source }).code).toBe('accepted');
+    expect(f.view().currentDraft).toBeNull();
+  };
+
+  it('Keep → "undo" / "undo that" → the kept draft is back, and "warmer" and "less" build on it', async () => {
+    const f = fixture();
+    await f.say('Make it warmer');
+    expect(f.controller.host.refersToKeep?.('undo')).toBe(false);
+    expect(f.controller.host.refersToKeep?.('undo that')).toBe(false);
+    f.keep();
+    expect(f.controller.host.refersToKeep?.('undo')).toBe(true);
+    expect(f.controller.host.refersToKeep?.('undo that')).toBe(true);
+    expect(f.controller.host.refersToKeep?.('not that')).toBe(true);
+    expect(f.controller.host.refersToKeep?.('go back')).toBe(true);
+    expect(f.controller.host.refersToKeep?.('warmer')).toBe(false);
+    const snapshot = f.controller.host.peekRestorableKeep?.() ?? null;
+    readmit(f);
+    expect(f.controller.host.restoreUndoneKeep?.(snapshot)).toBe(true);
+    await settled(f.controller);
+    expect(f.view().presentation).toBe('exact-draft');
+    expect(f.view().publication).toBe('none');
+    expect(f.view().decision).toBeNull();
+    expect(f.view().currentDraft!.graph.sourceDigest).toBe('c'.repeat(64));
+    expect(f.warmth()).toBe(480);
+    expect(f.view().reply).toEqual({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] });
+    // The restored draft is the conversation's newest step again, so its strength and follow-ups work.
+    expect(f.view().strength).toEqual({ percent: 100 });
+    expect(f.controller.host.refersToKeep?.('undo')).toBe(false);
+    await f.say('less');
+    expect(f.warmth()!).toBeLessThan(480);
+    expect(f.warmth()!).toBeGreaterThan(0);
+    await f.say('undo that');
+    expect(f.warmth()).toBe(480);
+    await f.say('warmer');
+    expect(f.warmth()!).toBeGreaterThan(480);
+    await f.say('undo that');
+    expect(f.warmth()).toBe(480);
+    await f.say('undo that');
+    expect(f.warmth()).toBe(0);
+    await f.say('warmer');
+    f.keep();
+    expect(f.view().publication).toBe('committed');
+    // Held once: a second restore over the restored draft changes nothing.
+    const again = f.controller.host.peekRestorableKeep?.() ?? null;
+    readmit(f);
+    expect(f.controller.host.restoreUndoneKeep?.(again)).toBe(true);
+    await settled(f.controller);
+    expect(f.controller.host.restoreUndoneKeep?.(again)).toBe(false);
+    expect(f.controller.host.peekRestorableKeep?.()).toBeNull();
+  });
+
+  it('restores a kept crop draft when Undo returns the photo to its pre-crop dimensions', async () => {
+    const f = fixture();
+    const uncropped = f.view().source!;
+    await f.say('crop to square');
+    expect(f.view().currentDraft!.graph.operations.some(op => op.kind === 'crop')).toBe(true);
+    const current = f.view();
+    const review = { reviewId: `review-${current.currentDraft!.branchId}`, branchId: current.currentDraft!.branchId, graphDigest: current.currentDraft!.graphDigest,
+      source: current.source!, finalFrameId: current.displayedFrame!.frameId, proofDigests: ['d'.repeat(64)], destination: 'active-document' as const, count: 1 as const };
+    f.controller.host.notify({ type: 'publication-review-prepared', review });
+    f.controller.host.notify({ type: 'publication-started', reviewId: review.reviewId, branchId: review.branchId });
+    f.controller.host.notify({ type: 'publication-settled', outcome: { code: 'committed', reviewId: review.reviewId, branchId: review.branchId,
+      anchor: { currentSource: { ...review.source, width: Math.min(uncropped.width, uncropped.height), height: Math.min(uncropped.width, uncropped.height),
+        revision: review.source.revision + 1, historyEpoch: review.source.historyEpoch + 1, sourceDigest: 'b'.repeat(64) },
+      publicationId: review.reviewId, commandId: `command-${review.reviewId}`, ownedGraphDigest: review.graphDigest } } });
+    expect(f.controller.host.refersToKeep?.('undo that')).toBe(true);
+    const snapshot = f.controller.host.peekRestorableKeep?.() ?? null;
+    const restoredSource = { ...uncropped, revision: uncropped.revision + 2, historyEpoch: 0, sourceDigest: 'e'.repeat(64) };
+    f.controller.host.notify({ type: 'source-changed', source: restoredSource });
+    expect(f.controller.client.dispatch({ type: 'reconcile-source', source: restoredSource }).code).toBe('accepted');
+    expect(f.controller.host.restoreUndoneKeep?.(snapshot)).toBe(true);
+    await settled(f.controller);
+    expect(f.view().presentation).toBe('exact-draft');
+    expect(f.view().currentDraft!.graph.operations.some(op => op.kind === 'crop')).toBe(true);
+  });
+
+  it('restores nothing over a Keep made on top of an earlier Keep, and never after a Discard', async () => {
+    const f = fixture();
+    await f.say('warmer');
+    f.keep();
+    await f.say('more contrast');
+    f.keep();
+    // The second Keep was drafted over the first, so it is never offered to come back on its own.
+    expect(f.controller.host.peekRestorableKeep?.()).toBeNull();
+    readmit(f);
+    const renders = f.stages.render.mock.calls.length;
+    expect(f.controller.host.restoreUndoneKeep?.(null)).toBe(false);
+    expect(f.stages.render.mock.calls.length).toBe(renders);
+    expect(f.view().currentDraft).toBeNull();
+    const g = fixture();
+    await g.say('warmer');
+    g.keep();
+    await g.say('more contrast');
+    g.controller.client.dispatch({ type: 'dismiss-preview' });
+    // After a Discard the newest change is not the Keep, so "undo that" stays with Ask's hint.
+    expect(g.controller.host.refersToKeep?.('undo that')).toBe(false);
+  });
+
+  it('offers a Keep made after a crop Keep emptied its baseline, leaving the History check to the host, and restores nothing when the host withholds it', async () => {
+    const f = fixture();
+    const uncropped = f.view().source!;
+    await f.say('crop to square');
+    const first = f.view();
+    const cropReview = { reviewId: `review-${first.currentDraft!.branchId}`, branchId: first.currentDraft!.branchId, graphDigest: first.currentDraft!.graphDigest,
+      source: first.source!, finalFrameId: first.displayedFrame!.frameId, proofDigests: ['d'.repeat(64)], destination: 'active-document' as const, count: 1 as const };
+    f.controller.host.notify({ type: 'publication-review-prepared', review: cropReview });
+    f.controller.host.notify({ type: 'publication-started', reviewId: cropReview.reviewId, branchId: cropReview.branchId });
+    f.controller.host.notify({ type: 'publication-settled', outcome: { code: 'committed', reviewId: cropReview.reviewId, branchId: cropReview.branchId,
+      anchor: { currentSource: { ...cropReview.source, width: Math.min(uncropped.width, uncropped.height), height: Math.min(uncropped.width, uncropped.height),
+        revision: cropReview.source.revision + 1, historyEpoch: cropReview.source.historyEpoch + 1, sourceDigest: 'b'.repeat(64) },
+      publicationId: cropReview.reviewId, commandId: `command-${cropReview.reviewId}`, ownedGraphDigest: cropReview.graphDigest } } });
+    await f.say('warmer');
+    f.keep();
+    // The coordinator cannot see History; Ask's host sees the crop Keep beneath and passes null.
+    expect(f.controller.host.peekRestorableKeep?.()).not.toBeNull();
+    readmit(f);
+    const renders = f.stages.render.mock.calls.length;
+    expect(f.controller.host.restoreUndoneKeep?.(null)).toBe(false);
+    expect(f.stages.render.mock.calls.length).toBe(renders);
+    expect(f.view().currentDraft).toBeNull();
+  });
+});

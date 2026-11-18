@@ -1,15 +1,42 @@
 import { readAskPhotoConversation } from '@/lib/library/askPhotoConversations';
+import type { CreativeAssignmentRestorableKeepV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { isBackgroundBlurOnlyRequestV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import type { GeneralImageKeptUndoMemory } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import type { Command } from '@/state/history';
+
+/** Bound to the Keep's own Undo offer so paging retains it and offer retirement or tab close releases it. */
+export interface AskKeptUndoReceipt {
+  /** Null when the Keep cannot come back as a draft exactly, for example because an earlier Keep sits beneath it. */
+  readonly restorable: CreativeAssignmentRestorableKeepV1 | null;
+  readonly requests: readonly string[];
+}
+
+export type AskDocumentKeptUndoMemory = GeneralImageKeptUndoMemory<AskKeptUndoReceipt>;
+
+/**
+ * Every History command an Ask Keep added. Whether a Keep is the first over the photo is read from the History
+ * stack itself, so Undo and Redo from anywhere (Ask, Cmd+Z, the History panel) can never leave a stale count.
+ */
+const askKeepCommands = new WeakSet<Command>();
+
+/** Remembers the commands a Keep added on top of `before`. */
+export function recordAskKeepCommands(before: readonly Command[], after: readonly Command[]): void {
+  for (const command of after) if (!before.includes(command)) askKeepCommands.add(command);
+}
+
+/** True when an Ask Keep stands in this Undo stack, so the photo already carries a kept Ask edit. */
+export function askKeepInHistory(undoStack: readonly Command[]): boolean {
+  return undoStack.some(command => askKeepCommands.has(command));
+}
 
 export interface AskDocumentConversation {
   strength: number | null;
   generation: number;
-  readonly keptUndo: GeneralImageKeptUndoMemory;
+  readonly keptUndo: AskDocumentKeptUndoMemory;
   text: string;
   messages: readonly AskMessage[];
   sequence: readonly string[];
@@ -79,7 +106,8 @@ export class AskDocumentConversations {
   }
 
   closeExcept(ids: ReadonlySet<string>): void {
-    for (const id of this.documents.keys()) if (!ids.has(id)) {
+    for (const [id, conversation] of this.documents) if (!ids.has(id)) {
+      conversation.keptUndo.offer = null;
       this.documents.delete(id);
       this.restoredKeys.delete(id);
     }

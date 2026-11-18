@@ -1,0 +1,158 @@
+import { createBlankDocument } from '@/model/Document';
+import { describe, expect, it, vi } from 'vitest';
+import type { CommandSpillController } from './history';
+
+/** A structural checkpoint on disk: hydration waits until the test resolves it, and beginSpill releases the tiles again. */
+function checkpointSpill() {
+  let resident = false;
+  let finish: ((ok: boolean) => void) | null = null;
+  const beginSpill = vi.fn(async () => { resident = false; return true; });
+  const spill: CommandSpillController = {
+    prefetch: false,
+    canSpill: () => resident,
+    residentMemoryBytes: () => (resident ? 1024 : 0),
+    needsHydration: () => !resident,
+    beginSpill,
+    hydrate: () => new Promise<boolean>((resolve) => { finish = (ok) => { resident = ok; resolve(ok); }; }),
+  };
+  return {
+    spill,
+    beginSpill,
+    resident: () => resident,
+    finishHydration: (ok = true) => { if (!finish) throw new Error('No hydration was requested.'); finish(ok); },
+  };
+}
+
+async function loadStore() {
+  vi.resetModules();
+  return import('./editorStore');
+}
+
+describe('expected-command Undo of a disk-backed command', () => {
+  it('releases a loaded checkpoint again when an edit lands while it hydrates', async () => {
+    const { useEditorStore } = await loadStore();
+    const before = createBlankDocument(4, 4, 'Uncropped');
+    useEditorStore.getState().setDocument(before);
+    const disk = checkpointSpill();
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Crop', before, { ...createBlankDocument(2, 2, 'Cropped'), id: before.id }, () => {}, () => {}, undefined, 1024,
+      { spillController: disk.spill },
+    );
+    const keep = useEditorStore.getState().history.undoStack.at(-1)!;
+    const outcome = useEditorStore.getState().undoExpectedCommand(keep);
+    expect(outcome.code).toBe('hydrating');
+    // Another edit lands before the tiles arrive, so this Undo can no longer replay.
+    useEditorStore.getState().addLayer({ name: 'Later edit' });
+    disk.finishHydration();
+    if (outcome.code !== 'hydrating') throw new Error('Expected hydration.');
+    await expect(outcome.settled).resolves.toEqual({ code: 'refused', reason: 'not-top' });
+    expect(disk.beginSpill).toHaveBeenCalledOnce();
+    expect(disk.resident()).toBe(false);
+    expect(useEditorStore.getState().history.undoStack.at(-2)).toBe(keep);
+  });
+
+  it('leaves the checkpoint loaded for a newer Undo that still wants it', async () => {
+    const { useEditorStore } = await loadStore();
+    const before = createBlankDocument(4, 4, 'Uncropped');
+    useEditorStore.getState().setDocument(before);
+    const disk = checkpointSpill();
+    let hydrations = 0;
+    const hydrate = disk.spill.hydrate;
+    const shared = { ...disk.spill, hydrate: () => { hydrations += 1; return hydrations === 1 ? hydrate() : new Promise<boolean>(() => {}); } };
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Crop', before, { ...createBlankDocument(2, 2, 'Cropped'), id: before.id }, () => {}, () => {}, undefined, 1024,
+      { spillController: shared },
+    );
+    const keep = useEditorStore.getState().history.undoStack.at(-1)!;
+    const first = useEditorStore.getState().undoExpectedCommand(keep);
+    // A second request supersedes the first while both wait on the same tiles.
+    const second = useEditorStore.getState().undoExpectedCommand(keep);
+    expect(first.code).toBe('hydrating');
+    expect(second.code).toBe('hydrating');
+    disk.finishHydration();
+    if (first.code !== 'hydrating') throw new Error('Expected hydration.');
+    await first.settled;
+    expect(disk.beginSpill).not.toHaveBeenCalled();
+    expect(disk.resident()).toBe(true);
+  });
+
+  it('reports a hydrated replay whose resources fail verification after the cursor moved as that failure, not a refusal', async () => {
+    const { useEditorStore } = await loadStore();
+    const before = createBlankDocument(2, 2, 'Before');
+    useEditorStore.getState().setDocument(before);
+    const token = useEditorStore.getState().acquireDocumentIsolation(before.id);
+    let resources: 'after' | 'before' | 'corrupt' = 'after';
+    const disk = checkpointSpill();
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Kept change', before, { ...before, name: 'After' }, () => { resources = 'after'; }, () => { resources = 'before'; }, undefined, 1024,
+      {
+        isolationToken: token,
+        spillController: disk.spill,
+        resourceReplayRecovery: {
+          compensateRedo: vi.fn(),
+          compensateUndo: vi.fn(),
+          verifyPublishedRedo: vi.fn(),
+          verifyPublishedUndo: () => { if (resources !== 'before') throw new Error('published Undo resources are not exact'); },
+        },
+      },
+    );
+    const postimage = useEditorStore.getState().document;
+    const keep = useEditorStore.getState().history.undoStack.at(-1)!;
+    useEditorStore.getState().releaseDocumentIsolation(token, () => useEditorStore.getState().document === postimage);
+    const outcome = useEditorStore.getState().undoExpectedCommand(keep);
+    if (outcome.code !== 'hydrating') throw new Error('Expected hydration.');
+    let corrupted = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (corrupted || state.history === previous.history) return;
+      corrupted = true;
+      resources = 'corrupt';
+    });
+    try {
+      disk.finishHydration();
+      await expect(outcome.settled).rejects.toMatchObject({
+        name: 'AggregateError',
+        message: 'Document resource replay was published, but resource verification failed.',
+      });
+    } finally {
+      unsubscribe();
+    }
+    expect(useEditorStore.getState().automationIsolationQuarantine).toEqual({ documentId: before.id, reason: 'restore-integrity-failed' });
+    expect(useEditorStore.getState().history.redoStack).toEqual([keep]);
+  });
+});
+
+describe('expected-command Undo after a pending edit is saved first', () => {
+  it('names the saved edit and whether Redo changed, instead of a bare refusal', async () => {
+    const { registerPendingRasterCommit, useEditorStore } = await loadStore();
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Photo'));
+    useEditorStore.getState().addLayer({ name: 'Kept' });
+    const keep = useEditorStore.getState().history.undoStack.at(-1)!;
+    const layerId = useEditorStore.getState().activeLayerId!;
+    const unregister = registerPendingRasterCommit(() => { useEditorStore.getState().setLayerName(layerId, 'Stroke'); });
+    try {
+      expect(useEditorStore.getState().undoExpectedCommand(keep)).toEqual({ code: 'refused', reason: 'pending-edit-saved', redoChanged: false });
+    } finally {
+      unregister();
+    }
+    expect(useEditorStore.getState().history.undoStack.at(-2)).toBe(keep);
+  });
+
+  it('says Redo changed when the saved edit cleared it', async () => {
+    const { registerPendingRasterCommit, useEditorStore } = await loadStore();
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Photo'));
+    useEditorStore.getState().addLayer({ name: 'Kept' });
+    const keep = useEditorStore.getState().history.undoStack.at(-1)!;
+    const layerId = useEditorStore.getState().activeLayerId!;
+    useEditorStore.getState().addLayer({ name: 'Later' });
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(keep);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
+    const unregister = registerPendingRasterCommit(() => { useEditorStore.getState().setLayerName(layerId, 'Stroke'); });
+    try {
+      expect(useEditorStore.getState().undoExpectedCommand(keep)).toEqual({ code: 'refused', reason: 'pending-edit-saved', redoChanged: true });
+    } finally {
+      unregister();
+    }
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+  });
+});

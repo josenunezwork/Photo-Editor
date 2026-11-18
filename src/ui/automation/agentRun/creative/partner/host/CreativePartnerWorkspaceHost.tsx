@@ -18,9 +18,9 @@ import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
-import { askPhotoReuseRequest, replayAskPhotoRequests } from './askDocumentConversations';
+import { askKeepInHistory, askPhotoReuseRequest, recordAskKeepCommands, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
-import { describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
@@ -66,7 +66,7 @@ import {
   resolveActiveAskArea,
   subscribeAskAreaPendingRequestComplete,
 } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
-import { canDraftCreativeAssignmentInRegionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel';
 import { ProtectedAreaControls } from '@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls';
 import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/activity/AskActivityBridge';
@@ -1014,10 +1014,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (outcome.used) { setFailure(null); recordMessage(text.trim()); }
     return outcome.used;
   };
-  const admitSource = async (requestText?: string): Promise<boolean> => {
+  const admitSource = async (requestText?: string, expectedDocument?: Document): Promise<boolean> => {
     const live = sessionRef.current;
-    const document = useEditorStore.getState().document;
-    if (!live || !document || checkingRef.current) return false;
+    const document = expectedDocument ?? useEditorStore.getState().document;
+    if (!live || !document || useEditorStore.getState().document !== document || checkingRef.current) return false;
     checkingRef.current = true;
     draftReplacement.retireReview();
     setChecking(true);
@@ -1030,7 +1030,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
       if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
       const result = await live.admitSource(document);
-      if (!mounted.current || sessionRef.current !== live) return false;
+      if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
       if (result.code !== 'admitted') {
         if (requestText && readSubjectBackgroundRequest(requestText, 'local')) {
           setSubjectSourceFailure({ document, message: 'source' in result && result.source === 'translucent'
@@ -1046,6 +1046,98 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     } catch { if (mounted.current) setFailure(COPY.admitFailed); return false; }
     finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
   };
+  /**
+   * Undo of a Keep, from its button or from words ("undo that"): expected-command Undo of that History command,
+   * then — only after replay settles and returns a verified preimage — the restored photo is admitted afresh and
+   * the kept edit comes back as an unkept draft to refine. A draft writes no History, so History holds exactly the
+   * Keep, undone. If a pending stroke or slider edit flushed onto History ahead of the Keep, Undo refuses plainly
+   * without touching that edit.
+   */
+  const refersToKeepWord = (live: CreativePartnerCanvasSessionV1 | null, text: string): boolean => {
+    if (!live || !keptUndo.available) return false;
+    if (live.refersToKeep?.(text)) return true;
+    const currentView = live.client.getView();
+    return currentView.brief === null && currentView.currentDraft === null && creativeAssignmentFollowUpV1(text)?.kind === 'undo';
+  };
+  const consumeSubmittedKeepUndoWords = (
+    input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>,
+    generation: number,
+  ) => {
+    conversation.generation++;
+    conversation.strength = null;
+    recordMessage(input.text);
+    if (initialRequest.ownsDraftGeneration(generation) && draftRef.current.text === input.text) {
+      publishDraft({ text: '', context: null });
+      setAskWorkspaceComposerOccupied(false);
+    }
+  };
+  const settleUndoneKeep = (
+    live: CreativePartnerCanvasSessionV1 | null,
+    settled: import('@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo').GeneralImageKeptUndoSettled<import('./askDocumentConversations').AskKeptUndoReceipt>,
+    fromButton: boolean,
+    hadSubmittedWords: boolean,
+  ): void => {
+    if (settled.code === 'refused') {
+      if (!mounted.current) return;
+      const answer = settled.reason === 'pending-edit-saved'
+        ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pendingEditSaved(settled.redoChanged)
+        : CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept;
+      setFailure(answer);
+      if (hadSubmittedWords) setMessages(current => retainAskReply(current, answer, false));
+      return;
+    }
+    if (!mounted.current) return;
+    setFailure(null);
+    setUndone(true);
+    const preimage = settled.preimage;
+    if (!preimage) return;
+    const receipt = settled.payload;
+    // Wait for the restored photo to render: admitting in the same task as Undo reads the photo mid-change and refuses.
+    window.setTimeout(() => {
+      if (!mounted.current || useEditorStore.getState().document !== preimage) return;
+      void admitSource(undefined, preimage).then(admitted => {
+        if (!admitted || !mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== preimage) return;
+        if (!live?.restoreUndoneKeep?.(receipt?.restorable ?? null)) return;
+        setUndone(false);
+        if (fromButton) {
+          setMessages(current => {
+            const latest = current.map(entry => entry.role).lastIndexOf('user');
+            if (latest < 0 || current[latest]!.discarded || current[latest]!.unkept) return current;
+            return current.map((entry, index) => index === latest ? { ...entry, unkept: true } : entry);
+          });
+        }
+        const requests = receipt?.requests ?? [];
+        conversation.generation++;
+        conversation.pending = requests; conversation.candidate = requests;
+      });
+    }, UNDO_ADMISSION_DELAY_MS);
+  };
+  const undoKeep = (
+    fromButton = false,
+    submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number }>,
+  ): void => {
+    const live = sessionRef.current;
+    // A replay that fails once started has already been held for recovery by History; Ask says the action did
+    // not finish and brings nothing back as a draft, whether the Keep was in memory or loaded from disk.
+    const replayFailed = () => {
+      if (!mounted.current) return;
+      setFailure(COPY.actionFailed);
+      if (submitted) setMessages(current => retainAskReply(current, COPY.actionFailed, false));
+    };
+    let outcome: ReturnType<typeof keptUndo.undoOutcome> | null = null;
+    try { outcome = keptUndo.undoOutcome(); } catch { /* reported below */ }
+    if (submitted) {
+      consumeSubmittedKeepUndoWords(submitted.input, submitted.generation);
+      if (outcome?.code !== 'refused') { conversation.pending = []; conversation.candidate = []; }
+    }
+    if (!outcome) { replayFailed(); return; }
+    if (outcome.code === 'hydrating') {
+      setFailure(null);
+      void outcome.settled.then(settled => settleUndoneKeep(live, settled, fromButton, Boolean(submitted)), replayFailed);
+      return;
+    }
+    settleUndoneKeep(live, outcome, fromButton, Boolean(submitted));
+  };
   const onInput = (input: CreativeAssignmentInputV1, scopeSettled?: () => boolean, expectedSession?: CreativePartnerCanvasSessionV1) => {
     replayAbort.current?.abort();
     const live = sessionRef.current;
@@ -1059,6 +1151,30 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
     if (expectedSession && expectedSession !== live) return { code: 'refused' as const, reason: 'stale-attempt' as const };
     if (input.type === 'submit' && checkingRef.current) return { code: 'refused' as const, reason: 'busy' as const };
+    // "Undo that" with no unkept step over the newest Keep means that Keep: Ask runs its own Undo of it.
+    if ((input.type === 'submit' || input.type === 'steer') && refersToKeepWord(live, input.text)) {
+      const generation = initialRequest.captureDraftGeneration();
+      retireInitialRequest();
+      undoKeep(false, { input, generation });
+      return { code: 'accepted' as const };
+    }
+    // With nothing drafted and no photo prepared, a bare "undo" has nothing of Ask's to step back: answer at once,
+    // never by preparing the photo (which could fail and answer about the photo instead).
+    if ((input.type === 'submit' || input.type === 'steer')
+      && !keptUndo.available
+      && live.client.getView().currentDraft === null
+      && (!live.client.getView().source || live.client.getView().sourceStatus !== 'current')
+      && creativeAssignmentFollowUpV1(input.text)?.kind === 'undo') {
+      const generation = initialRequest.captureDraftGeneration();
+      retireInitialRequest();
+      consumeSubmittedKeepUndoWords(input, generation);
+      const answer = askKeepInHistory(useEditorStore.getState().history.undoStack)
+        ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept
+        : CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo;
+      setFailure(null);
+      setMessages(current => retainAskReply(current, answer, false));
+      return { code: 'accepted' as const };
+    }
     if (input.type === 'submit' && !live.client.getView().source) {
       const requestedDocument = useEditorStore.getState().document;
       const fast = live.provider.getView().route === 'local'
@@ -1139,6 +1255,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (result.code === 'accepted' && input.type !== 'submit' && input.type !== 'steer') conversation.generation++;
     if (result.code === 'accepted' && input.type === 'set-strength') conversation.strength = input.percent;
     if (input.type === 'dismiss-preview' && result.code === 'accepted') {
+      setUndone(false);
       retireUnmetClauses(dismissingView);
       conversation.pending = [];
       setMessages(current => settleAskMessages(current, 'discard'));
@@ -1183,6 +1300,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const activeArea = resolveActiveAskArea(document);
     return document !== null && (autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
+      || creativeAssignmentFollowUpV1(text)?.kind === 'undo'
       || photo !== null && askOnDeviceServesV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null));
   };
   useEffect(() => {
@@ -1505,13 +1623,17 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     else if (outcome.code === 'committed' && mounted.current) {
       retireUnmetClauses(keepingView);
       clearAskMarkedArea();
+      const keptRequests = conversation.pending;
+      // Only the first Keep over the photo comes back as a draft exactly; History itself says whether one is beneath.
+      const restorable = askKeepInHistory(historyBefore.undo) ? null : live.peekRestorableKeep?.() ?? null;
+      recordAskKeepCommands(historyBefore.undo, useEditorStore.getState().history.undoStack);
       conversation.pending = [];
       conversation.strength = null;
       conversation.generation++;
       setMessages(current => settleAskMessages(current, 'keep'));
       askSetLook.keep(null, null);
       const layerId = useEditorStore.getState().document?.activeLayerId;
-      if (layerId) keptUndo.admit(historyBefore, layerId);
+      if (layerId) keptUndo.admit(historyBefore, layerId, { restorable, requests: keptRequests });
       const nativeEffects = live.readKeptLookEffects?.() ?? undefined;
       const keptDocument = useEditorStore.getState().document;
       if (keptGraph && keptDocument) {
@@ -1596,16 +1718,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onKeep={async review => { await keepPhotoDraft(review); }}
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
         photo={photoPorts}
-        keptUndo={keptUndo.available || undone ? { available: keptUndo.available, undone, onUndo: () => {
-          if (!keptUndo.undo()) return;
-          setUndone(true);
-          // After the restored photo has rendered: an admission read in the same task as the Undo was refused in the
-          // browser (it read the photo mid-change), while the same admission a moment later binds it.
-          const document = useEditorStore.getState().document;
-          window.setTimeout(() => {
-            if (mounted.current && useEditorStore.getState().document === document) void admitSource();
-          }, UNDO_ADMISSION_DELAY_MS);
-        } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
+        keptUndo={keptUndo.available || undone ? { available: keptUndo.available, undone, onUndo: () => { undoKeep(true); } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         hideEditorPanels={hubOpen && projectScopeId !== null}
         onShowEditorPanels={() => {
           if (!useAgentWorkspaceStore.getState().sharedRowAvailable) draftReplacement.retireReview();

@@ -271,6 +271,10 @@ export interface CreativePartnerCanvasSessionV1 {
   readKeptLookEffects?(): readonly import('@/model/AdjustmentNode').AdjustmentNode[] | null;
   /** Repositions the active whole-photo crop draft while keeping its dimensions and aspect ratio. */
   repositionCrop?(position: Readonly<{ x: number; y: number }>): boolean;
+  /** See the assignment controller's `refersToKeep`, `peekRestorableKeep` and `restoreUndoneKeep`. */
+  refersToKeep?(text: string): boolean;
+  peekRestorableKeep?(): import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null;
+  restoreUndoneKeep?(snapshot: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null): boolean;
   /** Consumes only the exact live review prepared by the private native host. */
   keep(review: CreativeAssignmentPublicationReviewV1): Promise<CreativeAssignmentPublicationOutcomeV1>;
   createRegionReview(): CreativePartnerRegionReviewV1 | null;
