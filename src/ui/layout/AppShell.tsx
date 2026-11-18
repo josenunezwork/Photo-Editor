@@ -89,6 +89,7 @@ import {
   type StudioPublicationTransitionQuarantine,
 } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { observeProjectAskPhotoMemory } from '@/ui/projects/projectAskPhotoMemory';
 import { nextRedoLabel, nextUndoLabel } from '@/state/history';
 import {
   APP_SHELL_HISTORY_COPY,
@@ -573,6 +574,7 @@ export function AppShell() {
     const rect = document.getElementById('canvas-workspace')?.getBoundingClientRect();
     if (rect) useEditorStore.getState().setCanvasSize({ width: rect.width, height: rect.height, dpr: window.devicePixelRatio || 1 });
   }, [photoReserved, hubOpen, photoDocumentId, pendingPhotoId]);
+  useLayoutEffect(observeProjectAskPhotoMemory, []);
   useEffect(() => (__AGENT_RUNS__ ? preloadAskOnProjectSelection(importAskForSelection) : undefined), []);
   useEffect(() => {
     if (!pendingPhotoId) return;

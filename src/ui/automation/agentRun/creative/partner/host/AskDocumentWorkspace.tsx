@@ -1,6 +1,5 @@
-import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
 import { useLibraryStore } from '@/state/libraryStore';
-import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { projectAskPhotoStorageKey } from '@/ui/projects/projectAskPhotoMemory';
 import { useEffectiveAskProjectScopeId } from './askProjectContext';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Document } from '@/model/Document';
@@ -32,9 +31,7 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
   const actions = useCanvasActions();
   const conversations = useRef(new AskDocumentConversations()).current;
   const projects = useLibraryStore(state => state.projects);
-  const link = id ? getProjectDocumentLink(id) : undefined;
-  const project = link ? projects.find(project => project.id === link.projectId && project.documents.some(photo => photo.id === link.refId)) : undefined;
-  const storageKey = project && link ? askPhotoConversationKey(project.id, project.createdAt, link.refId) : null;
+  const storageKey = id ? projectAskPhotoStorageKey(id, projects) : null;
   const conversation = conversations.visit(id, storageKey);
   const port = useRef<{ id: string; value: AskDocumentPort } | null>(null);
   const tickets = useRef(new Map<string, { source: WeakRef<Document>; generation: number }>());

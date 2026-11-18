@@ -129,6 +129,8 @@ export type CreativeAssignmentEarlierKeepV1 = Readonly<{
   operations: readonly CreativeAssignmentOperationValueV1[];
   wordings: readonly string[];
   onPhoto: boolean;
+  /** History retired some of this Keep's nodes with a pixel change. */
+  baked?: true;
 }>;
 type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{
   text: string;

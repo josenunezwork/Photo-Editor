@@ -1,4 +1,6 @@
 import { isRecord } from '@/lib/guards';
+import { fnv1a64 } from '@/lib/automation/core/fnv1a64';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
 /**
  * What Ask kept on each saved photo, so a later visit can build on it: the kept operations' names and
@@ -27,6 +29,8 @@ export interface StoredAskKeep {
   readonly operations: readonly StoredAskKeptOperation[];
   readonly wordings: readonly string[];
   readonly effects: readonly StoredAskKeptEffect[];
+  /** A History command replaced pixels and retired at least one of this Keep's live nodes. */
+  readonly baked?: true;
 }
 interface PhotoMemory { key: string; keeps: readonly StoredAskKeep[] }
 
@@ -40,6 +44,7 @@ function isKeptOperation(value: unknown): value is StoredAskKeptOperation {
 const isKeptEffect = (value: unknown): value is StoredAskKeptEffect => isRecord(value) && shortText(value.id, 160) && shortText(value.type, 40) && shortText(value.print, 80);
 function isKeep(value: unknown): value is StoredAskKeep {
   return isRecord(value) && shortText(value.visit, 80)
+    && (value.baked === undefined || value.baked === true)
     && Array.isArray(value.effects) && value.effects.length > 0 && value.effects.length <= EFFECT_LIMIT && value.effects.every(isKeptEffect)
     && Array.isArray(value.operations) && value.operations.length <= OPERATION_LIMIT && value.operations.every(isKeptOperation)
     && Array.isArray(value.wordings) && value.wordings.length <= WORDING_LIMIT && value.wordings.every(wording => shortText(wording, 2000));
@@ -50,7 +55,13 @@ function copyKeep(keep: StoredAskKeep): StoredAskKeep {
     visit: keep.visit, wordings: [...keep.wordings],
     effects: keep.effects.map(effect => ({ id: effect.id, type: effect.type, print: effect.print })),
     operations: keep.operations.map(operation => ({ kind: operation.kind, values: { ...operation.values } })),
+    ...(keep.baked ? { baked: true } : {}),
   };
+}
+
+export function askAdjustmentPrint(node: AdjustmentNode): string {
+  const params = Object.keys(node.params).sort().map(name => [name, node.params[name]]);
+  return fnv1a64(JSON.stringify([node.type, node.enabled, node.opacity ?? 1, params]));
 }
 
 /** Null when another version owns the record: this build neither reads nor overwrites it. */
@@ -98,6 +109,21 @@ export function recordAskPhotoKeep(key: string, keep: StoredAskKeep): boolean {
     writeAll(next);
     return true;
   } catch { return false; }
+}
+
+export function markAskPhotoKeepsBaked(key: string, rasterizedAdjustments: readonly AdjustmentNode[]): void {
+  try {
+    const photos = readAll();
+    const photo = photos?.find(entry => entry.key === key);
+    if (!photos || !photo || photo.keeps.every(keep => keep.baked)) return;
+    const ids = new Set(rasterizedAdjustments.map(node => node.id));
+    const prints = new Set(rasterizedAdjustments.map(askAdjustmentPrint));
+    const keeps = photo.keeps.map(keep => !keep.baked && keep.effects.some(effect => ids.has(effect.id) || prints.has(effect.print))
+      ? { ...keep, baked: true as const } : keep);
+    if (keeps.some((keep, index) => keep !== photo.keeps[index])) {
+      writeAll([...photos.filter(entry => entry !== photo), { key, keeps }]);
+    }
+  } catch { /* History owns the edit even when photo memory storage is unavailable. */ }
 }
 
 export function clearAskPhotoEditMemory(key: string): boolean {

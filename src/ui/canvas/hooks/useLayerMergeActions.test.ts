@@ -3,9 +3,18 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
+import { askAdjustmentPrint, recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createBlankDocument, type Document as EditorDocument } from '@/model/Document';
 import type { RectShape } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { askEarlierKeepNodes, readAskEarlierKeep } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
+import { observeProjectAskPhotoMemory } from '@/ui/projects/projectAskPhotoMemory';
+import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
 import { useLayerMergeActions, type LayerMergeActionsPorts } from './useLayerMergeActions';
 
@@ -31,6 +40,86 @@ afterEach(() => {
 });
 
 describe('useLayerMergeActions', () => {
+  describe('a saved photo with an earlier Ask Keep', () => {
+    function openRememberedPhoto() {
+      const base = createBlankDocument(16, 8, 'Photo');
+      const warmth: AdjustmentNode = { id: 'reopened-warmth', type: 'color-temperature', enabled: true, params: { temperature: 0.24, tint: 0 } };
+      const document = { ...base, layers: [{ ...base.layers[0]!, effects: [warmth] }] };
+      const project = { id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [
+        { id: 'photo', title: 'Photo', width: 16, height: 8, layerCount: 1, thumbnail: null,
+          source: { kind: 'snapshot' as const, tileDocumentId: 'saved-photo' }, addedAt: 1 },
+      ] };
+      useLibraryStore.setState({ projects: [project] });
+      useEditorStore.getState().setDocument(document);
+      rememberProjectDocumentLink(document.id, { projectId: project.id, refId: 'photo' });
+      const key = askPhotoConversationKey(project.id, project.createdAt, 'photo');
+      recordAskPhotoKeep(key, {
+        visit: 'first', wordings: ['warmer'],
+        effects: [{ id: 'original-warmth', type: warmth.type, print: askAdjustmentPrint(warmth) }],
+        operations: [{ kind: 'temperature', values: { temperaturePermille: 480, tintPermille: 0 } }],
+      });
+      const unsubscribe = observeProjectAskPhotoMemory();
+      return { key, document, warmth, close: () => {
+        unsubscribe();
+        forgetProjectDocumentLink(document.id);
+        useEditorStore.getState().setDocument(null);
+        useLibraryStore.setState({ projects: [] });
+        localStorage.clear();
+      } };
+    }
+
+    function interpret(text: string, key: string) {
+      const attempt = creativeAssignmentAttemptFixtureV1();
+      const result = interpretCreativeAssignmentLocallyV1({
+        attempt, brief: { ...creativeAssignmentBriefFixtureV1(), originalText: text, clauses: [] },
+        text, scope: { kind: 'whole-photo' }, currentDraft: null,
+        graph: { version: 'creative-assignment-graph-v1', sourceDigest: attempt.source.sourceDigest, operations: [], regions: [], protection: null },
+        conversation: { lastChange: null, lastStep: null, earlierKeep: readAskEarlierKeep(key, useEditorStore.getState().document) },
+      });
+      expect(result.code).toBe('interpreted');
+      if (result.code !== 'interpreted') throw new Error(result.reason);
+      return result;
+    }
+
+    it.each(['same as before', 'a bit warmer than last time'])('reads “%s” from the pixels after menu Flatten Image', (words) => {
+      const { key, close } = openRememberedPhoto();
+      try {
+        const compositor = { invalidate: vi.fn(), readCompositePixelsSrgb: vi.fn(() => ({
+          width: 16, height: 8, data: new Uint8Array(16 * 8 * 4),
+        })), uploadPixelsToLayer: vi.fn() } as unknown as Compositor;
+        const { result } = renderHook(() => useLayerMergeActions(ports({
+          compositorRef: { current: compositor },
+          commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+        })));
+        result.current.flattenImage();
+        const state = useEditorStore.getState();
+        expect(state.history.undoStack.map(command => command.label)).toEqual(['Flatten image']);
+        expect(state.document?.layers.map(layer => layer.effects)).toEqual([[]]);
+        const planned = interpret(words, key);
+        if (words === 'same as before') {
+          expect(planned.graph.operations).toEqual([]);
+          expect(planned.brief.clauses[0]?.support).toBe('already-satisfied');
+        } else {
+          expect(planned.graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: 160 }]);
+        }
+        expect(askEarlierKeepNodes(key, state.document)).toBeNull();
+        state.undo();
+        expect(askEarlierKeepNodes(key, useEditorStore.getState().document)).toHaveLength(1);
+        state.redo();
+        state.clearHistory();
+        expect(readAskEarlierKeep(key, useEditorStore.getState().document)?.onPhoto).toBe(true);
+      } finally { close(); }
+    });
+
+    it('still offers the saved look after an ordinary effect removal', () => {
+      const { key, document, warmth, close } = openRememberedPhoto();
+      try {
+        useEditorStore.getState().deleteEffect(document.layers[0]!.id, warmth.id);
+        expect(interpret('same as before', key).graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: 480 }]);
+      } finally { close(); }
+    });
+  });
+
   it('refuses a crop with no selection, and never reaches the interaction hook s crop commit', () => {
     const commitCrop = vi.fn();
     const showToast = vi.fn();

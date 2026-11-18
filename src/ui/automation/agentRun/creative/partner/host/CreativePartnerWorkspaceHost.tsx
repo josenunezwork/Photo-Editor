@@ -3,7 +3,7 @@ import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { createId } from '@/model/Layer';
 import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { readAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
-import { clearAskPhotoEditMemory, recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
+import { recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
 import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
 import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageContext';
 import { PHOTO_TRIAGE_COPY, parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
@@ -20,7 +20,7 @@ import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
-import { askEarlierKeepNodes, askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, readAskEarlierKeep, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
+import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, readAskEarlierKeep, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
@@ -1418,8 +1418,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         return;
       }
       const requests = reuse === 'previous' ? documentWorkspace.previousRequests() : [];
-      // With no other photo to copy from, "same as before" means this photo's own earlier Keep, which the planner reads.
-      const ownEarlierKeep = reuse === 'previous' && !requests.length && readCreativeAssignmentEarlierReferenceV1(input.text)?.same === true && readEarlierKeep() !== null;
+      const earlier = reuse === 'previous' && readCreativeAssignmentEarlierReferenceV1(input.text)?.same === true ? readEarlierKeep() : null;
+      // A baked Keep already informs this photo's pixels, so ambiguous words stay on this photo.
+      const ownEarlierKeep = earlier !== null && (!requests.length || earlier.baked);
       if (reuse === 'previous' && !ownEarlierKeep) {
         if (!requests.length) { setFailure(ASK_DOCUMENT_COPY.noPrevious); return; }
         setFailure(null);
@@ -1649,9 +1650,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const storageKey = workspaceRef.current.storageKey, graph = keepingView.currentDraft?.graph, after = useEditorStore.getState().document;
       if (!storageKey || !graph || !after) return;
       if (askKeepBakesPixels(graph)) {
-        // A crop keeps earlier adjustment nodes live, but if a pixel-writing Keep left the remembered nodes gone,
-        // the pixels may carry that look now: forget it, so "same as before" can never apply it a second time.
-        if (!askEarlierKeepNodes(storageKey, after)) clearAskPhotoEditMemory(storageKey);
         askVisit.current = createId('ask-visit');
         return;
       }
