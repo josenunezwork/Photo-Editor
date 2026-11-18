@@ -30,3 +30,9 @@ first-use chunk, and the saved-method library modules it shares moved out of the
 Install precache 1535 → 1545 kB (measured 1538.2 kB) for the expected-command History Undo and the Hub's staged
 multi-photo drop (ADR 0154), both of which work offline; non-Agent on-demand 840 → 845 kB (measured 840.37 kB;
 agentic 845 → 850 kB).
+
+## Third amendment (2026-11-17)
+
+On-demand Agent Run 455 → 460 kB (measured 455.06 kB) for product-group tone in whole-set Ask review (ADR 0155) and
+the Ask Keep-undo fixes; non-Agent on-demand 845 → 855 kB (measured 846.26 kB; agentic 850 → 860 kB) for Cull compare
+and ZIP/folder export, both loaded on first use.

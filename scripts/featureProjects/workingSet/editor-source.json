@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "85a3e709f7f302f3bddfb9c8508b60cbf35af775",
-  "editorRevision": "85a3e709f7f302f3bddfb9c8508b60cbf35af775",
+  "qualifiedBase": "558d22d6f51f0e17415b4a6d52e5c0f79ecccf11",
+  "editorRevision": "558d22d6f51f0e17415b4a6d52e5c0f79ecccf11",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "871ebb13e60d51ebe0a0279530646287443bd06c0cde35d998e03b48fd72df35",
-      "bytes": 117694
+      "sha256": "4fa9c538f04040e9006b26878708121b56b7c5f9dddb2666ed052aa32d711b8b",
+      "bytes": 117917
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -13256,8 +13256,8 @@
     },
     {
       "path": "src/ui/hub/startSectionCopy.ts",
-      "sha256": "fa823b6dc7c830c908894ce37eedc880b220642c8195713252491496b68bf164",
-      "bytes": 2116
+      "sha256": "d791dd30e512127d11db00e1180284a6c8d2c35dcaea817716fea6e59501d830",
+      "bytes": 2112
     },
     {
       "path": "src/ui/layout/AgentWorkspaceModalFrame.tsx",

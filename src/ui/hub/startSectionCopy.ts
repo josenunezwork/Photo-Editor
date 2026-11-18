@@ -16,7 +16,7 @@ export const START_SECTION_COPY = Object.freeze({
   dropProjectSaving: (name: string) => `Saving “${name}”…`,
   dropProjectStop: 'Stop and keep photos read',
   dropProjectStoppedEmpty: 'Stopped. No photos were added and no project was created.',
-  dropProjectLimit: (limit: number, omitted: number) => `One project holds up to ${limit.toLocaleString()} photos. ${countNoun(omitted, 'photo')} left out. Drop the rest separately to start another project.`,
+  dropProjectLimit: (limit: number, omitted: number) => `One project holds up to ${countNoun(limit, 'photo')}. ${countNoun(omitted, 'photo')} left out. Drop the rest separately to start another project.`,
   dropProjectAdded: (count: number, name: string) => `${countNoun(count, 'photo')} added to “${name}”.`,
   dropProjectFailed: 'Could not make a project from these photos.',
   openInTabs: 'Open in tabs instead',
