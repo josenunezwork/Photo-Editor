@@ -62,7 +62,7 @@ export function planDeliveryExportV1(
   format: DeliveryFormatIdV1,
 ): readonly DeliveryExportEntryV1[] {
   const named = planUniqueExportNames(
-    manifest.entries.map((entry) => ({ id: entry.classId, title: entry.classId })),
+    manifest.entries.map((entry) => ({ id: entry.classId, title: entry.classId.replaceAll('-', '_') })),
     DELIVERY_FORMAT_EXTENSIONS_V1[format],
   );
   return Object.freeze(named.map((entry, index) => {

@@ -31,18 +31,20 @@ describe('batchExportBaseName', () => {
     expect(batchExportBaseName('archive.tar.gz')).toBe('archive.tar');
   });
 
-  it('replaces path and reserved characters with underscores', () => {
+  it('replaces path, control, and reserved characters with underscores while keeping hyphens and spaces', () => {
     expect(batchExportBaseName('a/b:c*?"<>|d')).toBe('a_b_c_d');
-  });
-
-  it('collapses whitespace runs into single underscores', () => {
-    expect(batchExportBaseName('my   cool photo')).toBe('my_cool_photo');
+    expect(batchExportBaseName('4C-horizontal-mailbox_front-loading.jpg')).toBe('4C-horizontal-mailbox_front-loading');
+    expect(batchExportBaseName('15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg'))
+      .toBe('15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-');
+    expect(batchExportBaseName('my cool photo.jpg')).toBe('my cool photo');
+    expect(batchExportBaseName('CON.jpg')).toBe('_CON');
   });
 
   it('falls back to "document" for empty or symbol-only titles', () => {
     expect(batchExportBaseName('')).toBe('document');
     expect(batchExportBaseName('   ')).toBe('document');
     expect(batchExportBaseName('///')).toBe('document');
+    expect(batchExportBaseName('...')).toBe('document');
   });
 });
 

@@ -86,7 +86,7 @@ describe('batchExportSettings', () => {
         format: 'jpeg',
         namingPattern: 'project-seq',
       }).map((entry) => entry.fileName),
-    ).toEqual(['Spring_Catalogue_001.jpg', 'Spring_Catalogue_002.jpg']);
+    ).toEqual(['Spring Catalogue_001.jpg', 'Spring Catalogue_002.jpg']);
 
     expect(
       planConfiguredBatchExportNames(subjects, 'Spring Catalogue', {
@@ -96,8 +96,8 @@ describe('batchExportSettings', () => {
         customPrefix: 'shop',
       }).map((entry) => entry.fileName),
     ).toEqual([
-      'shop_studio_sample_card.png',
-      'shop_Studio_Sample_Card (2).png',
+      'shop_studio-sample-card.png',
+      'shop_Studio Sample Card.png',
     ]);
 
     const downloaded: string[] = [];
@@ -122,8 +122,32 @@ describe('batchExportSettings', () => {
       download: (_file, fileName) => downloaded.push(fileName),
     });
     expect(downloaded).toEqual([
-      'studio_sample_card_001.jpg',
-      'Studio_Sample_Card_002.jpg',
+      'studio-sample-card_001.jpg',
+      'Studio Sample Card_002.jpg',
+    ]);
+  });
+
+  it('preserves real shop SKU names (hyphens, underscores, dots) in Export Kept Photos naming and changes only filesystem-unsafe characters', () => {
+    const shopSubjects = [
+      { id: '1', title: '4C-horizontal-mailbox_front-loading.jpg' },
+      { id: '2', title: '15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg' },
+      { id: '3', title: '01-61362GY-A_f1.jpg' },
+      { id: '4', title: '54-High_School-Double_Std.jpg' },
+      { id: '5', title: '2.5-inch-brass-number.jpg' },
+      { id: '6', title: 'photo_1_.jpg' },
+      { id: '7', title: 'custom/4C:mailbox*front?.jpg' },
+    ];
+    expect(
+      planConfiguredBatchExportNames(shopSubjects, 'Mailboxes', lookBatchExportSettings(false))
+        .map((entry) => entry.fileName),
+    ).toEqual([
+      '4C-horizontal-mailbox_front-loading.jpg',
+      '15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg',
+      '01-61362GY-A_f1.jpg',
+      '54-High_School-Double_Std.jpg',
+      '2.5-inch-brass-number.jpg',
+      'photo_1_.jpg',
+      'custom_4C_mailbox_front.jpg',
     ]);
   });
 
