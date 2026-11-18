@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { PROJECT_FOOTER_COPY as FOOTER_COPY } from '@/ui/projects/projectDetailCopy';
 
 import {
   clickStartMoreOption,
@@ -205,9 +206,18 @@ test('reflects updated notes and color and renders honest baseline analytics', a
   await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(detail).toBeVisible();
 
-  // The analytics strip renders with the zero-document baseline visible.
-  const analyticsStrip = detail.locator('[data-project-analytics]');
-  await expect(analyticsStrip).toBeVisible();
-  await expect(analyticsStrip).toContainText('Documents');
+  const footer = detail.getByRole('region', { name: FOOTER_COPY.region });
+  const toggle = footer.getByRole('button', { name: FOOTER_COPY.details });
+  const metadata = footer.locator('[data-project-metadata]');
+  await expect(footer).toContainText(FOOTER_COPY.count(0, false));
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(metadata).toBeHidden();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(metadata).toBeVisible();
+  for (const label of [FOOTER_COPY.layers, FOOTER_COPY.megapixels, FOOTER_COPY.created, FOOTER_COPY.lastOpened, FOOTER_COPY.timesOpened]) {
+    await expect(metadata.getByText(label, { exact: true })).toBeVisible();
+  }
   browserErrors.assertClean();
 });

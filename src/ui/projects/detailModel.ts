@@ -10,6 +10,8 @@
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
+import { formatProjectBytes } from '@/lib/library/projectStats';
+import type { BrowserStorageEstimate } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 import {
@@ -23,6 +25,7 @@ import {
 import { countNoun } from '@/lib/shell/copyFormat';
 import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoCullTooltip } from './projectPhotoQueryCopy';
+import { PROJECT_FOOTER_COPY as FOOTER_COPY } from './projectDetailCopy';
 
 /**
  * The notes counter appears only once the user is within this many characters of
@@ -281,6 +284,30 @@ export function photoQueryBatchExportLabel(query: ProjectPhotoQuery): string {
   return query.flag === 'pick' ? PROJECT_PHOTO_QUERY_COPY.exportPicks : PROJECT_PHOTO_QUERY_COPY.exportShown;
 }
 
+const PHOTO_FILE_EXTENSION = /\.(?:jpe?g|png|webp)$/iu;
+
+function hasPhotoSource(ref: LibraryDocumentRef): boolean {
+  if (ref.capture) return true;
+  const handle = ref.source.kind === 'handle' ? ref.source.handle : ref.originalHandle;
+  // Saved titles are editable and import often strips the extension. A retained original name also survives a rename.
+  return PHOTO_FILE_EXTENSION.test(handle?.name ?? ref.title);
+}
+
+export function projectFooterSummary(project: LibraryProject, sizeBytes: number | null, now = Date.now()) {
+  const count = project.documents.length;
+  const updated = relativeAbsoluteTime(project.updatedAt, now);
+  return {
+    count: FOOTER_COPY.count(count, count > 0 && project.documents.every(hasPhotoSource)),
+    size: sizeBytes === null ? null : FOOTER_COPY.size(formatProjectBytes(sizeBytes)),
+    edited: updated.absolute ? FOOTER_COPY.edited(updated.relative) : null,
+    editedAt: updated.absolute,
+  };
+}
+
+export function showProjectStorageMeter(storage: BrowserStorageEstimate | null, persisted: boolean | null): boolean {
+  return persisted === false || (storage !== null && storage.quotaBytes > 0 && storage.usageBytes / storage.quotaBytes >= 0.8);
+}
+
 /**
  * A relative + absolute rendering of a timestamp for the metadata row. `relative`
  * is an em dash and `absolute` is empty when the timestamp is missing / never set
@@ -322,26 +349,23 @@ export function formatTimesOpened(openCount: number | null | undefined): string 
  * "Times opened" row leaves `tooltip` empty.
  */
 export interface MetadataRow {
-  key: 'created' | 'updated' | 'lastOpened' | 'timesOpened';
+  key: 'created' | 'lastOpened' | 'timesOpened';
   label: string;
   value: string;
   tooltip: string;
 }
 
 /**
- * Builds the ordered Metadata rows (Created / Updated / Last opened / Times
- * opened) from a project's stored fields. Pure — `now` is injectable so relative
- * labels are deterministic under test.
+ * Builds the timestamp and opening rows shown on request. The summary shows the
+ * updated timestamp, so someone opening Details does not see it twice.
  */
 export function buildMetadataRows(project: LibraryProject, now: number = Date.now()): MetadataRow[] {
   const created = relativeAbsoluteTime(project.createdAt, now);
-  const updated = relativeAbsoluteTime(project.updatedAt, now);
   const lastOpened = relativeAbsoluteTime(project.lastOpenedAt, now);
 
   return [
-    { key: 'created', label: 'Created', value: created.relative, tooltip: created.absolute },
-    { key: 'updated', label: 'Updated', value: updated.relative, tooltip: updated.absolute },
-    { key: 'lastOpened', label: 'Last opened', value: lastOpened.relative, tooltip: lastOpened.absolute },
-    { key: 'timesOpened', label: 'Times opened', value: formatTimesOpened(project.openCount), tooltip: '' },
+    { key: 'created', label: FOOTER_COPY.created, value: created.relative, tooltip: created.absolute },
+    { key: 'lastOpened', label: FOOTER_COPY.lastOpened, value: lastOpened.relative, tooltip: lastOpened.absolute },
+    { key: 'timesOpened', label: FOOTER_COPY.timesOpened, value: formatTimesOpened(project.openCount), tooltip: '' },
   ];
 }

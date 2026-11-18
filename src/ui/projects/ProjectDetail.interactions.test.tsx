@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { Fragment, StrictMode, useEffect } from 'react';
 import { requestProjectVersionInspection } from './projectVersionInspectionRequest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { IngestSummary } from '@/lib/library/bulkIngest';
+import { browserStoragePersisted, estimateBrowserStorage, storageMeterMeta } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getHandleFromDataTransferItem, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import { useEditorStore } from '@/state/editorStore';
@@ -28,6 +29,7 @@ vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({
 
 vi.mock('@/lib/library/storageUsage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/library/storageUsage')>()),
+  browserStoragePersisted: vi.fn(async () => null),
   estimateBrowserStorage: vi.fn(async () => null),
 }));
 
@@ -52,7 +54,7 @@ import { PROJECT_VERSION_REVIEW_COPY } from './projectVersionReviewCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
-import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, projectVersionDescription } from './projectDetailCopy';
+import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY as FOOTER_COPY, projectVersionDescription } from './projectDetailCopy';
 import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING, projectIngestScanning } from './folderScanCopy';
 import { ProjectDetail } from './ProjectDetail';
 import { discardProjectNotesDraft } from './projectNotesDraftSession';
@@ -159,6 +161,60 @@ beforeEach(() => {
   vi.mocked(supportsDirectoryPicker).mockReturnValue(false);
   useEditorStore.setState({ hubOpen: true });
   useLibraryStore.setState({ projects: [project()], hubSection: 'projects', hubProjectId: 'project-1', cullRequest: null, projectAutomationProjectId: null });
+});
+
+describe('Project Detail footer', () => {
+  it('keeps the stats and ordinary device storage behind Details and remembers both choices', async () => {
+    const user = userEvent.setup();
+    const estimate = { usageBytes: 1024, quotaBytes: 8192 };
+    const meter = storageMeterMeta(estimate.usageBytes, estimate.quotaBytes);
+    vi.mocked(estimateBrowserStorage).mockResolvedValueOnce(estimate);
+    vi.mocked(browserStoragePersisted).mockResolvedValueOnce(true);
+    const view = renderDetail(project());
+    const footer = within(screen.getByRole('region', { name: FOOTER_COPY.region }));
+    const details = footer.getByRole('button', { name: FOOTER_COPY.details });
+    expect(footer.getByText(FOOTER_COPY.count(1, false), { exact: false })).toBeTruthy();
+    expect(details.getAttribute('aria-expanded')).toBe('false');
+    expect(footer.queryByText(FOOTER_COPY.layers)).toBeNull();
+    expect(footer.queryByText(FOOTER_COPY.deviceStorage)).toBeNull();
+
+    await user.click(details);
+    expect(details.getAttribute('aria-expanded')).toBe('true');
+    for (const label of [FOOTER_COPY.layers, FOOTER_COPY.megapixels, FOOTER_COPY.created, FOOTER_COPY.lastOpened, FOOTER_COPY.timesOpened]) {
+      expect(footer.getByText(label)).toBeTruthy();
+    }
+    expect(await footer.findByText(FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel))).toBeTruthy();
+    expect(footer.queryByRole('group', { name: meter.ariaLabel })).toBeNull();
+    view.unmount();
+
+    const reopened = renderDetail(project('project-2'));
+    const remembered = screen.getByRole('button', { name: FOOTER_COPY.details });
+    expect(remembered.getAttribute('aria-expanded')).toBe('true');
+    await user.click(remembered);
+    reopened.unmount();
+    renderDetail(project());
+    expect(screen.getByRole('button', { name: FOOTER_COPY.details }).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it.each([
+    { usageBytes: 800, quotaBytes: 1000, persisted: true },
+    { usageBytes: 100, quotaBytes: 1000, persisted: false },
+  ])('surfaces storage when usage is $usageBytes of $quotaBytes and persistence is $persisted', async ({ usageBytes, quotaBytes, persisted }) => {
+    vi.mocked(estimateBrowserStorage).mockResolvedValueOnce({ usageBytes, quotaBytes });
+    vi.mocked(browserStoragePersisted).mockResolvedValueOnce(persisted);
+    renderDetail(project());
+    const footer = within(screen.getByRole('region', { name: FOOTER_COPY.region }));
+    expect(await footer.findByRole('group', { name: storageMeterMeta(usageBytes, quotaBytes).ariaLabel })).toBeTruthy();
+    expect(footer.getByRole('button', { name: FOOTER_COPY.details }).getAttribute('aria-expanded')).toBe('false');
+    expect(Boolean(footer.queryByText(FOOTER_COPY.storageEviction))).toBe(!persisted);
+  });
+
+  it('shows the eviction notice when a storage estimate is unavailable', async () => {
+    vi.mocked(browserStoragePersisted).mockResolvedValueOnce(false);
+    renderDetail(project());
+    expect(await screen.findByText(FOOTER_COPY.storageEviction)).toBeTruthy();
+    expect(screen.queryByText(FOOTER_COPY.deviceStorage)).toBeNull();
+  });
 });
 
 describe('Project Detail import ownership', () => {
