@@ -2,6 +2,11 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { automationJobHasSkippedPhotos, automationJobOutcomeLabel, JOB_OUTCOME_COPY, openAutomationJobSkippedPhotos } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 
+export function activeProjectMethodRun(jobs: readonly AutomationJobRecord[], projectId: string): AutomationJobRecord | undefined {
+  return jobs.find(job => job.plan.kind === 'project-method-v1' && job.plan.target.kind === 'project' && job.plan.target.projectId === projectId
+    && (job.status === 'queued' || job.status === 'running' || !!job.lease));
+}
+
 export function projectJobOutcome(jobs: readonly AutomationJobRecord[], projectId: string): AutomationJobRecord | null {
   return jobs.filter(job => job.plan.target.kind === 'project' && job.plan.target.projectId === projectId
     && (job.status === 'succeeded' || job.status === 'failed' || job.status === 'cancelled'))

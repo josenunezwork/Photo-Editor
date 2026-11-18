@@ -74,9 +74,10 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
     if (!open) return null;
     const live = liveCommands.get(request.receipt.operationId);
     const state = useEditorStore.getState();
-    if (!live || open.document.id !== live.documentId || open.document.revision !== request.receipt.documentRevision
-      || open.history.undoStack.at(-1) !== live.command
+    if (open.document.revision !== request.receipt.documentRevision
       || open.document === state.document && (state.opacityDraft || state.effectDraft || hasPendingRasterCommit())) return 'edited';
+    if (!live || open.document.id !== live.documentId) return 'close-editor';
+    if (open.history.undoStack.at(-1) !== live.command) return 'edited';
     return live.command.spill?.needsHydration() ? 'unavailable' : null;
   };
   return {
@@ -167,10 +168,10 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             MAX_DOCUMENT_VERSIONS, { mode: 'archive-head', expectedHeadTileDocumentId: priorHeadTileDocumentId,
               expectedHeadRevisionAtAdd: request.target.revisionAtAdd, expectedVersionCount: request.target.versionCount }).project;
             return planned && thumbnail ? { ...planned, documents: planned.documents.map(row => row.id === ref.id ? { ...row, thumbnail } : row) } : planned;
-          }, 'version-eviction', now);
+          }, 'version-eviction', now, undefined, undefined, committed => { publicationAttempted = committed; });
           if (changed.status !== 'changed') { publicationAttempted = false; throw new Error(COPY.changedDuringKeep); }
-          host.onProjectChanged(changed.project);
           liveCommands.set(request.operationId, { command: applied.command, documentId: applied.after.id });
+          host.onProjectChanged(changed.project);
           return { operationId: request.operationId, commandId: request.operationId, versionId: request.operationId,
             headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: applied.after.revision };
         } catch (error) {
@@ -208,60 +209,61 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
       const preflight = undoRefusal(request);
       if (preflight) return preflight;
       const restore = async (): Promise<true | ProjectMethodUndoRefusal> => {
-      const now = Date.now();
-      let refusal: ProjectMethodUndoRefusal = 'unavailable';
-      let restoreHistory: ((committed: boolean) => void) | undefined;
-      let committed = false;
-      try {
-      const changed = await mutateProjectTileReferences(request.projectId, project => {
-        const ref = uniqueRef(project, request.documentRefId);
-        if (project.createdAt !== request.projectCreatedAt || ref?.source.kind !== 'snapshot' || ref.source.tileDocumentId !== data.nextTileDocumentId
-          || ref.revisionAtAdd !== data.nextRevision || ref.versions?.length !== (data.priorRef.versions?.length ?? 0) + 1
-          || !ref.versions.some(v => v.id === data.operationId && v.tileDocumentId === request.receipt.priorHeadTileDocumentId)
-          || host.cloudBackupEnabled(request.projectId)) return null;
-        // Any metadata change after Keep requires review; restoring an old row must not erase a later rating or note.
-        const expectedCurrent = { ...data.priorRef, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}), thumbnail: ref.thumbnail, source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,
-          storageBytes: ref.storageBytes, revisionAtAdd: ref.revisionAtAdd, versions: ref.versions };
-        if (methodJobJson(JSON.parse(JSON.stringify(ref))) !== methodJobJson(JSON.parse(JSON.stringify(expectedCurrent)))) return null;
-        if (data.priorSourceKind === 'handle' && !ref.originalHandle) return null;
-        const restoredRef: LibraryDocumentRef = data.priorSourceKind === 'handle' ? { ...data.priorRef, source: { kind: 'handle', handle: ref.originalHandle! } }
-          : { ...data.priorRef, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}) };
-        if (open()) {
-          const editor = useEditorStore.getState();
-          const blocked = undoRefusal(request);
-          if (blocked || !live || editor.document?.id !== live.documentId) { refusal = blocked ?? 'edited'; return null; }
-          if (live.command.spill?.needsHydration()) return null;
-          editor.undo();
-          if (useEditorStore.getState().history.redoStack.at(-1) !== live.command) return null;
-          // Hold the restored editor revision through the Library transaction so an abort can redo this exact command.
-          let token: DocumentIsolationToken | undefined;
-          const undone = useEditorStore.getState().document;
-          const isUndone = () => useEditorStore.getState().document === undone && useEditorStore.getState().history.redoStack.at(-1) === live.command;
-          restoreHistory = saved => {
-            if (token) useEditorStore.getState().releaseDocumentIsolation(token, isUndone);
-            if (saved) return;
-            if (!isUndone()) throw new Error(COPY.uncertainPublication);
-            useEditorStore.getState().redo();
-            const restored = useEditorStore.getState();
-            if (restored.document?.id !== live.documentId || restored.document.revision !== editor.document?.revision
-              || restored.history.undoStack.at(-1) !== live.command) throw new Error(COPY.uncertainPublication);
-          };
-          token = useEditorStore.getState().acquireDocumentIsolation(live.documentId);
+        const now = Date.now();
+        let refusal: ProjectMethodUndoRefusal = 'unavailable';
+        let restoreHistory: ((committed: boolean) => void) | undefined;
+        let committed: boolean | undefined;
+        try {
+          const changed = await mutateProjectTileReferences(request.projectId, project => {
+            const ref = uniqueRef(project, request.documentRefId);
+            if (project.createdAt !== request.projectCreatedAt || ref?.source.kind !== 'snapshot' || ref.source.tileDocumentId !== data.nextTileDocumentId
+              || ref.revisionAtAdd !== data.nextRevision || ref.versions?.length !== (data.priorRef.versions?.length ?? 0) + 1
+              || !ref.versions.some(v => v.id === data.operationId && v.tileDocumentId === request.receipt.priorHeadTileDocumentId)
+              || host.cloudBackupEnabled(request.projectId)) return null;
+            // Any metadata change after Keep requires review; restoring an old row must not erase a later rating or note.
+            const expectedCurrent = { ...data.priorRef, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}), thumbnail: ref.thumbnail, source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,
+              storageBytes: ref.storageBytes, revisionAtAdd: ref.revisionAtAdd, versions: ref.versions };
+            if (methodJobJson(JSON.parse(JSON.stringify(ref))) !== methodJobJson(JSON.parse(JSON.stringify(expectedCurrent)))) return null;
+            if (data.priorSourceKind === 'handle' && !ref.originalHandle) return null;
+            const restoredRef: LibraryDocumentRef = data.priorSourceKind === 'handle' ? { ...data.priorRef, source: { kind: 'handle', handle: ref.originalHandle! } }
+              : { ...data.priorRef, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}) };
+            if (open()) {
+              const editor = useEditorStore.getState();
+              const blocked = undoRefusal(request);
+              if (blocked || !live || editor.document?.id !== live.documentId) { refusal = blocked ?? 'edited'; return null; }
+              if (live.command.spill?.needsHydration()) return null;
+              editor.undo();
+              if (useEditorStore.getState().history.redoStack.at(-1) !== live.command) return null;
+              // Hold the restored editor revision through the Library transaction so an abort can redo this exact command.
+              let token: DocumentIsolationToken | undefined;
+              const undone = useEditorStore.getState().document;
+              const isUndone = () => useEditorStore.getState().document === undone && useEditorStore.getState().history.redoStack.at(-1) === live.command;
+              restoreHistory = saved => {
+                if (token) useEditorStore.getState().releaseDocumentIsolation(token, isUndone);
+                if (saved) return;
+                if (!isUndone()) throw new Error(COPY.uncertainPublication);
+                useEditorStore.getState().redo();
+                const restored = useEditorStore.getState();
+                if (restored.document?.id !== live.documentId || restored.document.revision !== editor.document?.revision
+                  || restored.history.undoStack.at(-1) !== live.command) throw new Error(COPY.uncertainPublication);
+              };
+              token = useEditorStore.getState().acquireDocumentIsolation(live.documentId);
+            }
+            return { ...project, updatedAt: Math.max(now, project.updatedAt + 1), documents: project.documents.map(row => row.id === ref.id ? restoredRef : row) };
+          }, 'version-eviction', now, undefined, undefined, saved => {
+            committed = saved;
+            restoreHistory?.(saved);
+            restoreHistory = undefined;
+          });
+          if (changed.status !== 'changed') return refusal;
+          host.onProjectChanged(changed.project);
+        } catch (error) {
+          if (restoreHistory && committed === false) return 'editor-check';
+          if (restoreHistory && committed === undefined) throw error;
+          if (!committed) return 'storage-refused';
         }
-        return { ...project, updatedAt: Math.max(now, project.updatedAt + 1), documents: project.documents.map(row => row.id === ref.id ? restoredRef : row) };
-      }, 'version-eviction', now, undefined, undefined, saved => {
-        restoreHistory?.(saved);
-        restoreHistory = undefined;
-        committed = saved;
-      });
-      if (changed.status !== 'changed') return refusal;
-      host.onProjectChanged(changed.project);
-      } catch (error) {
-        if (restoreHistory) throw error;
-        if (!committed) return 'storage-refused';
-      }
-      liveCommands.delete(request.receipt.operationId);
-      return true;
+        liveCommands.delete(request.receipt.operationId);
+        return true;
       };
       if (!open() || useEditorStore.getState().document?.id === live?.documentId) return restore();
       return host.withPhoto(request.projectId, request.documentRefId, restore);

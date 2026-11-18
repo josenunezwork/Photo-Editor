@@ -6,7 +6,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { automationJobOutcomeLabel, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { ProjectJobOutcome, projectJobOutcome } from './ProjectJobOutcome';
+import { activeProjectMethodRun, ProjectJobOutcome, projectJobOutcome } from './ProjectJobOutcome';
+import { rememberClosedProjectMethodRun, takeClosedProjectMethodRun } from './projectMethodsRequest';
 
 const job = { attempts: [], steps: [], control: { kind: 'none' }, updatedAt: 2, pinned: false, id: 'partial', createdAt: 2, status: 'succeeded', artifacts: [],
   plan: { target: { kind: 'project', projectId: 'shop' }, recipeSnapshot: { name: 'Recipe', steps: [{ type: 'isolate-subject' }] } },
@@ -29,6 +30,18 @@ it('shows the same partial outcome in the project Hub and opens its exact filter
 it('selects only the latest terminal job for this project', () => {
   expect(projectJobOutcome([job, { ...job, createdAt: 1, id: 'older' }], 'shop')?.id).toBe(job.id);
   expect(projectJobOutcome([job], 'elsewhere')).toBeNull();
+});
+
+it('resumes only an active method from this project, including a run that finishes while the dialog is closed', () => {
+  const method = { ...job, id: 'method', status: 'running' as const, lease: { ownerId: 'tab', fencingEpoch: 1, expiresAt: 99 }, outcome: null,
+    plan: { ...job.plan, kind: 'project-method-v1' as const } };
+  expect(activeProjectMethodRun([job, method], 'shop')).toBe(method);
+  expect(activeProjectMethodRun([job, method], 'elsewhere')).toBeUndefined();
+  rememberClosedProjectMethodRun('shop', method.id);
+  expect(activeProjectMethodRun([{ ...method, status: 'succeeded', lease: null, outcome: { kind: 'succeeded', completedAt: 3 } }], 'shop')).toBeUndefined();
+  expect(takeClosedProjectMethodRun('elsewhere')).toBeNull();
+  expect(takeClosedProjectMethodRun('shop')).toBe(method.id);
+  expect(takeClosedProjectMethodRun('shop')).toBeNull();
 });
 
 it('carries the outcome into captured job history and saved-control state', () => {

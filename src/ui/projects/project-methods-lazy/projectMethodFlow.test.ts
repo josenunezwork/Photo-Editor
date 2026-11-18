@@ -13,7 +13,8 @@ import * as methodRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
 import type { LibraryProject } from '@/lib/library/types';
 import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, proveProjectMethod,
-  readSavedProjectMethods, saveProvenProjectMethod, tryProjectMethodOnSamples } from './projectMethodFlow';
+  consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, subscribeProjectMethodRunStarts,
+  tryProjectMethodOnSamples } from './projectMethodFlow';
 import { handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
 import { projectMethodReasonText } from './projectMethodsCopy';
 
@@ -118,6 +119,40 @@ describe('project method proof and Save', () => {
 });
 
 describe('project method runs', () => {
+  it('continues reading once if the dialog closes and hands the submitted job to the next dialog', async () => {
+    let finish!: () => void;
+    const submit = vi.fn(async (progress: (done: number) => void) => {
+      progress(1);
+      await new Promise<void>(resolve => { finish = resolve; });
+      progress(3);
+      return { jobId: 'run-while-closed', unreadable: ['photo-2'] };
+    });
+    const opened = vi.fn();
+    const close = subscribeProjectMethodRunStarts(opened);
+    const run = startProjectMethodRun('shop', 3, submit);
+    close();
+    expect(projectMethodRunStart('shop')).toEqual({ state: 'reading', done: 1, total: 3 });
+    await startProjectMethodRun('shop', 3, submit);
+    expect(submit).toHaveBeenCalledTimes(1);
+    const reopened = vi.fn();
+    const unsubscribe = subscribeProjectMethodRunStarts(reopened);
+    finish();
+    await run;
+    expect(reopened).toHaveBeenCalledTimes(2);
+    const started = projectMethodRunStart('shop')!;
+    expect(started).toEqual({ state: 'submitted', jobId: 'run-while-closed', unreadable: ['photo-2'] });
+    consumeProjectMethodRunStart('shop', started);
+    unsubscribe();
+    expect(projectMethodRunStart('shop')).toBeNull();
+  });
+
+  it('reports each Keep as it finishes without publishing the next photo early', async () => {
+    const s = await methodJobTestSetup(); await s.coordinator.runNext();
+    const progress = vi.fn(async (_ordinal, _outcome, done) => { expect(s.commands()).toBe(done); });
+    expect(await keepProjectMethodResults('method-job', [0, 2], { database: s.database, ...s.publication }, progress)).toEqual(['kept', 'kept']);
+    expect(progress.mock.calls).toEqual([[0, 'kept', 1], [2, 'kept', 2]]);
+  });
+
   it('a Run changes no project head or History until Keep, and Keep then Undo restores exactly', async () => {
     const s = await methodJobTestSetup();
     const before = structuredClone(s.project);

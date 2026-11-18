@@ -23,7 +23,7 @@ export interface ProjectMethodUndoRequest {
   readonly documentRefId: string;
   readonly receipt: ProjectMethodPublicationReceipt;
 }
-export type ProjectMethodUndoRefusal = 'edited' | 'unavailable' | 'storage-refused';
+export type ProjectMethodUndoRefusal = 'edited' | 'close-editor' | 'unavailable' | 'storage-refused' | 'editor-check';
 export type ProjectMethodUndoOutcome = 'undone' | 'uncertain' | ProjectMethodUndoRefusal;
 export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
   readonly database: AutomationJobsDatabase;
@@ -42,11 +42,16 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
 export type ProjectMethodKeepOutcome = 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'cannot-open' | 'not-kept';
 
 /** Called only by the person's Keep action; a run or sample approval never calls this function. */
-export async function keepProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts): Promise<ProjectMethodKeepOutcome[]> {
+export async function keepProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts,
+  onResult?: (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>): Promise<ProjectMethodKeepOutcome[]> {
   const selected = [...ordinals];
   if (!selected.length || selected.length > 256 || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
   const outcomes: ProjectMethodKeepOutcome[] = [];
-  for (const ordinal of selected) outcomes.push(await keepOne(jobId, ordinal, ports));
+  for (const ordinal of selected) {
+    const outcome = await keepOne(jobId, ordinal, ports);
+    outcomes.push(outcome);
+    await onResult?.(ordinal, outcome, outcomes.length);
+  }
   return outcomes;
 }
 async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts): Promise<ProjectMethodKeepOutcome> {

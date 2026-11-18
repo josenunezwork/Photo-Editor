@@ -33,14 +33,23 @@ async function setup(handleSource = false) {
   useEditorStore.getState().setDocument(before);
   let open = true; let active = true;
   const readCompositePixelsSrgb = vi.fn(() => ({ width: source.width, height: source.height, data: source.rgba.slice() }));
-  const renderer = { readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked: () => true, uploadMaskDataTopDown: () => undefined,
+  const uploadAndVerifyPixelsToLayerChecked = vi.fn(() => true);
+  const renderer = { readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked, uploadMaskDataTopDown: () => undefined,
     disposeLayerResource: vi.fn(), invalidate: () => undefined };
   const captureSnapshot = vi.fn(async () => ({ tileDocumentId: String(crypto.randomUUID()), estimatedBytes: 1000, fidelity: 'editable' as const }));
   const ports = createProjectMethodLibraryPorts({ database: s.database, readSource: s.publication.readSource, getProject: loadProject,
     withPhoto: async (_projectId, _refId, run) => run({ document: useEditorStore.getState().document!, renderer, assertActive: () => active, captureSnapshot }),
     openPhotoHistory: () => open ? { document: useEditorStore.getState().document!, history: useEditorStore.getState().history } : null,
     onProjectChanged: () => undefined, cloudBackupEnabled: () => false });
-  return { ...s, before, ports, captureSnapshot, readCompositePixelsSrgb, setActive: (v: boolean) => { active = v; }, setOpen: (v: boolean) => { open = v; } };
+  return { ...s, before, ports, captureSnapshot, readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked,
+    setActive: (v: boolean) => { active = v; }, setOpen: (v: boolean) => { open = v; } };
+}
+function abortProjectWrite(beforeAbort: () => void = () => undefined) {
+  const put = IDBObjectStore.prototype.put;
+  return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
+    if (this.name === 'projects') { beforeAbort(); throw new Error('Save failed'); }
+    return put.apply(this, args);
+  });
 }
 it('publishes one editable version/command and restores the exact project ref and document on explicit Undo', async () => {
   const s = await setup();
@@ -84,23 +93,43 @@ it('keeps the photo and restores the same History command if the Undo write abor
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
   const kept = (await loadProject(s.project.id))!.documents[0];
   const editorBefore = useEditorStore.getState();
-  const put = IDBObjectStore.prototype.put;
-  // Fail a write after the live undo has run and before the transaction can commit.
-  const abort = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
-    if (this.name === 'projects') {
-      expect(useEditorStore.getState().document).toBe(s.before);
-      throw new Error('Save failed');
-    }
-    return put.apply(this, args);
-  });
+  let undoneBeforeWrite = false;
+  const abort = abortProjectWrite(() => { undoneBeforeWrite = useEditorStore.getState().document === s.before; });
   try {
     expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('storage-refused');
   } finally { abort.mockRestore(); }
+  expect(undoneBeforeWrite).toBe(true);
   expect((await loadProject(s.project.id))!.documents[0]).toEqual(kept);
   expect(useEditorStore.getState().document).toEqual(editorBefore.document);
   expect(useEditorStore.getState().history.undoStack).toEqual(editorBefore.history.undoStack);
   expect((await s.database.listItems('method-job')).items[0]?.methodKeep?.state).toBe('kept');
   expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+});
+it('reports the kept Library state if the editor cannot restore the kept rendering after an aborted Undo', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const kept = (await loadProject(s.project.id))!.documents[0];
+  const abort = abortProjectWrite();
+  s.uploadAndVerifyPixelsToLayerChecked.mockReturnValueOnce(false);
+  try {
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('editor-check');
+  } finally { abort.mockRestore(); }
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(kept);
+  expect(useEditorStore.getState().document).toBe(s.before);
+  expect((await s.database.listItems('method-job')).items[0]?.methodKeep?.state).toBe('kept');
+});
+
+it('withdraws the live Keep and its intent after a confirmed Library write failure', async () => {
+  const s = await setup();
+  const abort = abortProjectWrite();
+  try {
+    expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['not-kept']);
+  } finally { abort.mockRestore(); }
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
+  expect(useEditorStore.getState().document).toBe(s.before);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
 });
 it.each([{ ordinals: [0] }, { ordinals: [0, 2] }])('fences the live Keep command during Library writes for $ordinals', async ({ ordinals }) => {
   const s = await setup();

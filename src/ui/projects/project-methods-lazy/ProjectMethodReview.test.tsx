@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
@@ -9,14 +9,16 @@ import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept')));
+const undo = vi.hoisted(() => vi.fn());
+const candidate = vi.hoisted(() => vi.fn());
 const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn() }));
 const pointSource = vi.hoisted(() => vi.fn());
 const stagePoint = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems: async () => ({ items: items.value, corruptCount: 0 }),
-  readMethodCandidate: async () => null,
+  readMethodCandidate: candidate,
 } }));
-vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: vi.fn() }));
+vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: undo }));
 vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports }));
 vi.mock('./projectMethodPoint', () => ({ readProjectMethodPointSource: pointSource, stageProjectMethodPoint: stagePoint }));
 const engine = vi.hoisted(() => ({ setup: null as null | { maxModelCostMicros: number; allowImageServices: boolean; maxImageCostMicros: number } }));
@@ -33,10 +35,11 @@ const multiProductItem = (jobId = 'job') => item(1, 'skipped', { jobId, needsChe
   methodFailureJson: JSON.stringify({ failures: ['more-than-one-product'], pixelDigest: 'a'.repeat(64) }) });
 
 beforeEach(() => {
+  candidate.mockResolvedValue(null);
   items.value = [item(0, 'succeeded'), item(1, 'skipped', { needsCheck: true, skipReason: 'x', methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) }), item(2, 'succeeded')];
   useAutomationJobsStore.setState({ jobs: [completedJob('job')] });
 });
-afterEach(() => { engine.setup = null; cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); keep.mockClear(); pointSource.mockReset(); stagePoint.mockReset(); useAutomationJobsStore.setState({ jobs: [] }); });
+afterEach(() => { engine.setup = null; cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); keep.mockClear(); undo.mockReset(); candidate.mockReset(); pointSource.mockReset(); stagePoint.mockReset(); useAutomationJobsStore.setState({ jobs: [] }); });
 
 it('opening a photo that needs a check sends nothing and keeps nothing; Keep All Passing names only passing results', async () => {
   const fetchSpy = vi.fn();
@@ -61,7 +64,7 @@ it('opening a photo that needs a check sends nothing and keeps nothing; Keep All
 it('keeps only the photos the person selected', async () => {
   render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" project={project} />);
   const box = await screen.findByRole('checkbox', { name: COPY.select('Photo c') });
-  expect(screen.getByRole('button', { name: COPY.keepSelected(0) })).toHaveProperty('disabled', true);
+  expect(screen.queryByRole('button', { name: COPY.keepSelected(0) })).toBeNull();
   fireEvent.click(box);
   fireEvent.click(screen.getByRole('button', { name: COPY.keepSelected(1) }));
   await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
@@ -132,7 +135,7 @@ it('never renders a stored thumbnail that is not a bounded local image', async (
   expect(sources.length).toBeGreaterThan(0);
 });
 
-it('lists the photos that failed a check with the measured value, plans N engine requests at the per-photo cap, and sends nothing until pressed', async () => {
+it('explains the check in words and shows what opening the two photos in Ask could cost', async () => {
   const fetchSpy = vi.fn();
   vi.stubGlobal('fetch', fetchSpy);
   engine.setup = { maxModelCostMicros: 300_000, allowImageServices: true, maxImageCostMicros: 110_000 };
@@ -146,7 +149,8 @@ it('lists the photos that failed a check with the measured value, plans N engine
   expect(within(block).getByText(COPY.needEngine(2))).toBeTruthy();
   expect(within(block).getByText(COPY.escalationCost(2, 410_000, 820_000))).toBeTruthy();
   const a = document.querySelector('[data-project-method-result="a"]') as HTMLElement;
-  expect(within(a).getByText(COPY.measured('background-residual', 7.25))).toBeTruthy();
+  expect(a.textContent).toContain(COPY.needsCheck);
+  expect(a.textContent).not.toContain('7.25');
   expect(onOpenInAsk).not.toHaveBeenCalled();
   expect(fetchSpy).not.toHaveBeenCalled();
   fireEvent.click(within(block).getByRole('button', { name: COPY.sendToEngine(2) }));
@@ -154,6 +158,84 @@ it('lists the photos that failed a check with the measured value, plans N engine
   expect(onOpenInAsk).toHaveBeenCalledWith(['a', 'c']);
   expect(fetchSpy).not.toHaveBeenCalled();
   expect(keep).not.toHaveBeenCalled();
+});
+
+it('shows local next actions for a photo that needs a check and no engine action', async () => {
+  const open = vi.fn();
+  const settings = vi.fn();
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" onChangeSettings={settings} onOpenInEditor={open} project={project} />);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.openInEditor }));
+  expect(open).toHaveBeenCalledWith('b', expect.any(HTMLButtonElement));
+  fireEvent.click(screen.getByRole('button', { name: COPY.changeSettings }));
+  expect(settings).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: COPY.openInAsk })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.sendToEngine(1) })).toBeNull();
+  expect(keep).not.toHaveBeenCalled();
+});
+
+it('compares before and after in the same card without keeping a result', async () => {
+  const pixels = (value: number) => ({ width: 1, height: 1, rgba: new Uint8Array([value, value, value, 255]) });
+  candidate.mockResolvedValue({ candidate: { preview: pixels(255), source: pixels(8) } });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" project={project} />);
+  const after = await screen.findByRole('img', { name: `Photo a ${COPY.after}` });
+  expect(after.parentElement?.classList.contains('grid-rows-[minmax(0,1fr)]')).toBe(true);
+  const card = within(after.closest('li')!);
+  fireEvent.click(card.getByRole('button', { name: COPY.compareBefore }));
+  expect(card.getByRole('img', { name: `Photo a ${COPY.before}` })).toBe(after);
+  fireEvent.click(card.getByRole('button', { name: COPY.compareAfter }));
+  expect(card.getByRole('img', { name: `Photo a ${COPY.after}` })).toBe(after);
+  expect(keep).not.toHaveBeenCalled();
+});
+
+it('never presents the original thumbnail as a prepared result while its preview loads', async () => {
+  let finish!: (record: null) => void;
+  candidate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const withThumbnail = { ...project, documents: project.documents.map(ref => ({ ...ref, thumbnail: 'data:image/png;base64,iVBORw0KGgo=' })) };
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" project={withThumbnail} />);
+  const checkbox = await screen.findByRole('checkbox', { name: COPY.select('Photo a') });
+  const card = within(checkbox.closest('li')!);
+  expect(card.getByText(COPY.loadingPreview)).toBeTruthy();
+  expect(card.queryByRole('img')).toBeNull();
+  finish(null);
+  expect(await card.findByText(COPY.previewUnavailable)).toBeTruthy();
+});
+
+it('shows the saved progress immediately after reopening a run', () => {
+  const job = completedJob('job');
+  useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running', batchSummary: { nextOrdinal: 2 },
+    plan: { projectMethod: { targets: Array(3).fill(null) } } } as unknown as AutomationJobRecord] });
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" project={project} />);
+  expect(screen.getByText(COPY.preparing(2, 3))).toBeTruthy();
+});
+
+it('reports a later edit and opens that exact kept photo in the editor', async () => {
+  items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'kept' } });
+  undo.mockResolvedValue('edited');
+  const open = vi.fn();
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" onOpenInEditor={open} project={project} />);
+  const button = await screen.findByRole('button', { name: COPY.undo });
+  const card = within(button.closest('li')!);
+  fireEvent.click(button);
+  await card.findByText(COPY.undoOutcome.edited);
+  expect(card.queryByRole('button', { name: COPY.undo })).toBeNull();
+  fireEvent.click(card.getByRole('button', { name: COPY.openInEditor }));
+  expect(open).toHaveBeenCalledWith('a', expect.any(HTMLButtonElement));
+});
+
+it('counts completed photos as running results arrive and reports an interrupted run honestly', async () => {
+  const running = { ...completedJob('job'), status: 'running' as const, lease: { ownerId: 'tab', fencingEpoch: 1, expiresAt: 99 }, outcome: null };
+  useAutomationJobsStore.setState({ jobs: [running] });
+  items.value = [item(0, 'succeeded'), item(1, 'running'), item(2, 'pending')];
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" project={project} />);
+  await screen.findByText(COPY.preparing(1, 3));
+  expect(screen.queryByRole('button', { name: COPY.keepPassing(1) })).toBeNull();
+  items.value[1] = item(1, 'skipped', { skipReason: 'No result' });
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...running, updatedAt: 2 }] }));
+  await screen.findByText(COPY.preparing(2, 3));
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...running, status: 'interrupted', lease: null, updatedAt: 3 }] }));
+  await screen.findByText(COPY.runStopped(2, 3));
+  expect(screen.getByText(COPY.notProcessed)).toBeTruthy();
 });
 
 it('names no cost when no engine limit has been chosen in this tab', async () => {
