@@ -14,6 +14,8 @@ import { decodeSourceSrgb, type BrowserColorDecoder, type DecodeResult } from '.
 import { segmentPromptedSubject, type SegmenterPorts } from '../marketplaceBatch/segmentation';
 import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/engineSettings';
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
+import { LOCAL_OBJECT_ROUTE, resolveLocalObjectSubject, type LocalObjectModelPorts } from '@/lib/automation/generalImage/methodLocalObject';
+import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
 
 /** Local matte sources beyond the classical routes. Both stay on this machine and cost nothing. */
 export interface CatalogueSubjectSupport {
@@ -21,6 +23,8 @@ export interface CatalogueSubjectSupport {
   readonly segmenter?: NonNullable<SegmenterPorts['sam31']>;
   /** A directory of agent-supplied mattes, each named `<sha256 of the original file bytes>.png`. */
   readonly matteDirectory?: string;
+  /** The on-device object model, used when the classical routes refuse and SAM 3.1 is not in play for this method. */
+  readonly objectModel?: LocalObjectModelPorts;
 }
 export interface CatalogueMethodInput {
   readonly method: unknown;
@@ -102,6 +106,14 @@ export async function resolveCatalogueSubject(method: unknown, source: Source, o
   if (!found.reason && found.alpha) return { evidence: { ...bound, alpha: found.alpha, confidence: found.confidence, route: found.route }, record: { route: found.route, classicalReason: null, attempts } };
   const classicalReason = found.reason ?? 'no-subject';
   const noun = artifact.subjectPrompt;
+  if ((!noun || !support.segmenter) && support.objectModel) {
+    const outcome = await resolveLocalObjectSubject(source, classical, support.objectModel);
+    if (outcome) {
+      attempts.push(outcome.attempt);
+      if (outcome.status === 'admitted') return { evidence: { ...bound, alpha: outcome.alpha, confidence: outcome.confidence, route: LOCAL_OBJECT_ROUTE }, record: { route: LOCAL_OBJECT_ROUTE, classicalReason, attempts } };
+      return refuse(LOCAL_OBJECT_ROUTE, classicalReason + '; ' + outcome.reason, classicalReason);
+    }
+  }
   if (classical.hasAlpha || !noun || !support.segmenter) return refuse(found.route, classicalReason, classicalReason);
 
   let masks: Awaited<ReturnType<typeof segmentPromptedSubject>>;
@@ -149,7 +161,9 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
 /**
  * Subject support for a method run: the agent's matte directory, and the local SAM 3.1 child when the method names a
  * subject noun and `~/.config/gimpshop/engine.json` (or GIMPSHOP_ENGINE_SETTINGS) names an installed runtime. The child
- * starts on first use only and runs over a local pipe: no network, no provider, no spend.
+ * starts on first use only and runs over a local pipe: no network, no provider, no spend. The on-device object model
+ * (off with GIMPSHOP_LOCAL_OBJECT_MODEL=off) also loads on first need; its only request is the one-time download of
+ * the pinned model file into ~/.cache/gimpshop/models/, and inference stays on this machine.
  */
 export async function openCatalogueSubjectSupport(options: { readonly method: unknown; readonly matteDirectory?: string }): Promise<{ support: CatalogueSubjectSupport; close(): Promise<void> }> {
   const parsed = parseStoredGeneralImageMethodDefinition(options.method);
@@ -160,8 +174,10 @@ export async function openCatalogueSubjectSupport(options: { readonly method: un
     const python = settings['sam31-python'], checkpoint = settings['sam31-checkpoint'], codeRoot = settings['sam31-code-root'];
     if (python && checkpoint && codeRoot) runner = new Sam31Runner({ python, checkpoint, codeRoot });
   }
+  // On by default: it loads only for a photo the classical routes refuse, and its one download carries no photograph.
+  const objectModel = process.env.GIMPSHOP_LOCAL_OBJECT_MODEL === 'off' ? null : openLocalObjectModel();
   return {
-    support: { ...(runner ? { segmenter: runner } : {}), ...(options.matteDirectory ? { matteDirectory: options.matteDirectory } : {}) },
-    close: async () => { await runner?.close(); },
+    support: { ...(runner ? { segmenter: runner } : {}), ...(options.matteDirectory ? { matteDirectory: options.matteDirectory } : {}), ...(objectModel ? { objectModel } : {}) },
+    close: async () => { objectModel?.close(); await runner?.close(); },
   };
 }

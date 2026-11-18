@@ -36,13 +36,13 @@ export function localMethodWorkingSource(source: { width: number; height: number
 }
 
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
-export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean } {
+export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean } {
   const working = localMethodWorkingSource(source);
   const { width, height, data: rgba } = working;
   let alpha: Uint8Array | null = null, method: SubjectCutoutMethod = 'plain-background', route = 'source-alpha';
-  let hasAlpha = false;
+  let hasAlpha = false, busy = false;
   for (let i = 3; i < source.rgba.length; i += 4) if (source.rgba[i] !== 255) { hasAlpha = true; break; }
-  const result = (evidence: LocalSubjectEvidence) => ({ evidence, working, workingAlpha: alpha, hasAlpha });
+  const result = (evidence: LocalSubjectEvidence) => ({ evidence, working, workingAlpha: alpha, hasAlpha, busy });
   if (hasAlpha) {
     alpha = Uint8Array.from({ length: width * height }, (_, i) => rgba[i * 4 + 3]!);
   } else {
@@ -51,9 +51,10 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
     else {
       const contrast = contrastSubjectCutout(working);
       if (isBusySceneOrMultiObject(working, contrast)) {
-        const busy = segmentBusySceneSubject(working);
-        if (busy?.status === 'ambiguous') return result({ alpha: null, confidence: 0, reason: busy.reason, route: 'busy-scene', borderContact: 1 });
-        if (busy?.status === 'cutout') { alpha = busy.alpha; route = 'busy-scene'; method = 'contrast'; }
+        busy = true;
+        const scene = segmentBusySceneSubject(working);
+        if (scene?.status === 'ambiguous') return result({ alpha: null, confidence: 0, reason: scene.reason, route: 'busy-scene', borderContact: 1 });
+        if (scene?.status === 'cutout') { alpha = scene.alpha; route = 'busy-scene'; method = 'contrast'; }
       } else if (contrast) { alpha = contrast.alpha; route = 'contrast'; method = 'contrast'; }
     }
   }
@@ -100,6 +101,8 @@ export const SUBJECT_MATTE_ADMISSION = Object.freeze({
    * A sneaker torn apart by a swing tag scored 0.90 and 0.52 while every clean product scored at least 0.97 or 0.88.
    */
   minimumBoxScore: 0.95, minimumTextScore: 0.8,
+  /** The on-device object model's decisiveness over its own matte (see `objectModelDecisiveness`). */
+  minimumObjectScore: 0.9,
   /** Below this overlap with a classical mask (intersection over the smaller area) the two describe different things. */
   minimumClassicalOverlap: 0.3,
   /** Share of the subject a detected person or animal may cover before the matte is refused. */
@@ -207,7 +210,7 @@ function edgeAgreement(working: { width: number; height: number; data: Uint8Arra
  * frame, a plausible size, a contour that sits on real edges, no person or animal, and no gross contradiction of a
  * classical mask where one exists.
  */
-export function assessSubjectMatte(working: { width: number; height: number; data: Uint8Array }, alpha: Uint8Array, options: { pieces: number; classical?: Uint8Array | null; excluded?: readonly Uint8Array[]; modelScore?: { kind: 'box' | 'text'; value: number } }): { measures: SubjectMatteMeasures; reason: string | null } {
+export function assessSubjectMatte(working: { width: number; height: number; data: Uint8Array }, alpha: Uint8Array, options: { pieces: number; classical?: Uint8Array | null; excluded?: readonly Uint8Array[]; modelScore?: { kind: 'box' | 'text' | 'object'; value: number } }): { measures: SubjectMatteMeasures; reason: string | null } {
   const { width, height } = working, n = width * height;
   const on = Uint8Array.from(alpha, v => (v >= 128 ? 1 : 0));
   let area = 0;
@@ -225,7 +228,8 @@ export function assessSubjectMatte(working: { width: number; height: number; dat
   const excludedOverlap = Math.max(0, ...(options.excluded ?? []).map(mask => overlapShare(mask, 'subject')));
   const limits = SUBJECT_MATTE_ADMISSION;
   const model = options.modelScore;
-  const reason = model && model.value < (model.kind === 'box' ? limits.minimumBoxScore : limits.minimumTextScore) ? 'model-unsure'
+  const floor = model ? (model.kind === 'box' ? limits.minimumBoxScore : model.kind === 'text' ? limits.minimumTextScore : limits.minimumObjectScore) : 0;
+  const reason = model && model.value < floor ? 'model-unsure'
     : options.pieces !== 1 ? (options.pieces ? 'split-subject' : 'no-subject')
     : coverage < limits.minimumCoverage || coverage > limits.maximumCoverage ? 'implausible-subject-size'
     : frameContact > limits.maximumFrameContact ? 'cropped-at-source-frame'

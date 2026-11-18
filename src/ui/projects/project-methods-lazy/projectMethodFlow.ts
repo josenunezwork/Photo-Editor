@@ -69,6 +69,10 @@ export interface ProjectSampleTrial {
   readonly trial: MethodSampleTrial | null;
   readonly reason: string | null;
 }
+async function sampleSubjectEvidence(definition: unknown, source: LocalMethodSource): Promise<LocalMethodSource['evidence']> {
+  try { return await (await import('@/ui/canvas/segmentation-lazy/localObjectEvidence')).resolveLocalObjectEvidence(definition, source); }
+  catch { return undefined; }
+}
 /** Runs the version on each sample on this device. Nothing is written, kept or sent. */
 export async function tryProjectMethodOnSamples(project: LibraryProject, version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'],
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number, trial: ProjectSampleTrial) => void): Promise<ProjectSampleTrial[]> {
@@ -78,7 +82,9 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
     try {
       const source = await readSource(project, refId);
       const witness = await methodSampleWitness(refId, source);
-      const trial = witness ? await runMethodSampleTrial(version, witness, source, parameters) : null;
+      // Samples see the same on-device subject evidence the batch run will, so the proof describes the run.
+      const evidence = witness ? await sampleSubjectEvidence(version.definition, source) : undefined;
+      const trial = witness ? await runMethodSampleTrial(version, witness, evidence ? { ...source, evidence } : source, parameters) : null;
       result = { refId, witness, trial, reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures) : null };
     } catch (error) { result = { refId, witness: null, trial: null, reason: projectMethodReasonText([error instanceof ProjectMethodStaleSampleError ? 'stale-sample' : 'unsupported-source-intake']) }; }
     trials.push(result);
