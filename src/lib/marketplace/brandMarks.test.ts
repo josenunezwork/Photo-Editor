@@ -232,10 +232,28 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
   });
 
   it('reports cross-boundary crimson overlay text (including drop-shadowed script) as high confidence, in-bounds red script as low, and ignores cherry wood', () => {
-    // Warm cherry-oak doors (R > G >> B) are never overlay text.
+    // Warm cherry-oak doors (R > G >> B) and reddish cherry wood grain streaks on cherry wood are never overlay text.
     const cherryWood = canvas(320, 320);
     paintRect(cherryWood, 90, 25, 140, 260, [168, 96, 52]);
     expect(detectOverlayText(cherryWood)).toBeNull();
+
+    // Cherry wood cabinet with vertical reddish-brown grain streaks whose R-max(G,B) crosses 36 on a similar-hue surface.
+    const cherryGrain = canvas(360, 360);
+    paintRect(cherryGrain, 90, 24, 180, 300, [148, 86, 68]);
+    for (let k = 0; k < 18; k++) {
+      const gx = 102 + (k % 6) * 26 + ((k * 7) % 5);
+      const gy = 38 + Math.floor(k / 6) * 88 + ((k * 13) % 24);
+      paintRect(cherryGrain, gx, gy, 4 + (k % 3), 26 + (k % 4) * 10, [168, 84, 70]);
+    }
+    expect(detectOverlayText(cherryGrain)).toBeNull();
+
+    // Brown leather surface with scattered reddish-brown blotches (shoe texture) is never overlay text.
+    const brownBlotches = canvas(360, 360);
+    paintRect(brownBlotches, 60, 120, 240, 140, [145, 96, 80]);
+    for (let k = 0; k < 10; k++) {
+      paintRect(brownBlotches, 80 + k * 21, 140 + ((k * 29) % 70), 8 + (k % 3) * 3, 7 + (k % 2) * 4, [162, 108, 94]);
+    }
+    expect(detectOverlayText(brownBlotches)).toBeNull();
 
     // Cross-boundary red text ("Custom Configurations…") with a neutral grey drop shadow extending onto white backdrop.
     const crossWithShadow = canvas(400, 400);

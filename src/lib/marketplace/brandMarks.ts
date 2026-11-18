@@ -789,10 +789,64 @@ export function detectOverlayText(image: BrandMarkRaster, markInk?: { readonly b
           if (red[y * w + x] && (x < bx0 - 4 || x >= bx1 + 4 || y < by0 - 4 || y >= by1 + 4)) outside++;
         }
         const spanW = maxX - minX, spanH = maxY - minY, crosses = outside >= redArea * 0.08;
-        if (crosses && spanW > w * 0.45 && spanH > h * 0.35 && redArea / (spanW * spanH) < 0.2) { kinds.add('diagonal-stamp'); high = true; }
-        else if (crosses) { kinds.add('cross-boundary-text'); high = true; }
-        else kinds.add('in-bounds-coloured-text');
-        boxes.push(native({ x: minX, y: minY, width: spanW, height: spanH }));
+        if (crosses && spanW > w * 0.45 && spanH > h * 0.35 && redArea / (spanW * spanH) < 0.2) {
+          kinds.add('diagonal-stamp'); high = true;
+          boxes.push(native({ x: minX, y: minY, width: spanW, height: spanH }));
+        } else if (crosses) {
+          kinds.add('cross-boundary-text'); high = true;
+          boxes.push(native({ x: minX, y: minY, width: spanW, height: spanH }));
+        } else {
+          // Separate real in-bounds red promo text from wood grain or leather blotches:
+          // text has a hue distinct from its immediate surrounding surface AND repeated glyph-sized parts along a baseline.
+          const near2 = dilate(red, w, h, 2), near6 = dilate(red, w, h, 6);
+          const rx0 = Math.max(0, minX - 6), ry0 = Math.max(0, minY - 6);
+          const rx1 = Math.min(w, maxX + 6), ry1 = Math.min(h, maxY + 6);
+          let rSum = 0, gSum = 0, bSum = 0, redExSum = 0;
+          let srSum = 0, sgSum = 0, sbSum = 0, ringExSum = 0, ringN = 0;
+          for (let y = ry0; y < ry1; y++) {
+            for (let x = rx0; x < rx1; x++) {
+              const i = y * w + x, p = i * 4;
+              const r = rgba[p]!, g = rgba[p + 1]!, b = rgba[p + 2]!;
+              if (red[i]) {
+                rSum += r; gSum += g; bSum += b;
+                redExSum += r - Math.max(g, b);
+              } else if (near6[i] && !near2[i]) {
+                srSum += r; sgSum += g; sbSum += b;
+                ringExSum += r - Math.max(g, b);
+                ringN++;
+              }
+            }
+          }
+          const deltaRedExcess = ringN > 0 ? redExSum / redArea - ringExSum / ringN : 0;
+          const ringRgbDist = ringN > 0
+            ? Math.hypot(rSum / redArea - srSum / ringN, gSum / redArea - sgSum / ringN, bSum / redArea - sbSum / ringN)
+            : 0;
+          const glyphParts = parts.filter(c => c.box.height >= 6 && c.box.height <= h * 0.25 && c.box.width <= w * 0.25);
+          const inBaseline = new Set<number>();
+          for (const g of glyphParts) {
+            const cy = g.box.y + g.box.height / 2;
+            const row = glyphParts.filter(o =>
+              Math.abs(o.box.y + o.box.height / 2 - cy) <= Math.max(4, g.box.height * 0.35)
+              && Math.max(o.box.height, g.box.height) / Math.min(o.box.height, g.box.height) <= 1.65,
+            ).sort((a, b) => a.box.x - b.box.x);
+            let chain = [row[0]!], bestChain = chain;
+            for (const next of row.slice(1)) {
+              const gap = next.box.x - (chain.at(-1)!.box.x + chain.at(-1)!.box.width);
+              if (gap <= Math.max(10, g.box.height * 1.4)) chain.push(next);
+              else {
+                if (chain.length > bestChain.length) bestChain = chain;
+                chain = [next];
+              }
+            }
+            if (chain.length > bestChain.length) bestChain = chain;
+            if (bestChain.length >= 4) for (const item of bestChain) inBaseline.add(item.id);
+          }
+          const rowAreaFraction = glyphParts.filter(c => inBaseline.has(c.id)).reduce((s, c) => s + c.pixels, 0) / redArea;
+          if (deltaRedExcess >= 40 && ringRgbDist >= 65 && inBaseline.size >= 4 && rowAreaFraction >= 0.45) {
+            kinds.add('in-bounds-coloured-text');
+            boxes.push(native({ x: minX, y: minY, width: spanW, height: spanH }));
+          }
+        }
       }
     }
   }
