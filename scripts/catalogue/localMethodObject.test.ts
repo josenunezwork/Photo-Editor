@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { LOCAL_OBJECT_ROUTE, type LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
-import type { Sam31Request, Sam31Response } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 import { localMethodFixture } from '@/test/localMethodFixture';
 import { prepareCatalogueMethod } from './localMethod';
 
@@ -57,11 +57,14 @@ describe('command-line methods with the on-device object model and no SAM worker
   it.each([false, true])('keeps the SAM decision when its subject passes or overlaps an animal (%s)', async excluded => {
     const model = objectModel();
     const alpha8Base64 = Buffer.from(Uint8Array.from({ length: W * H }, (_, i) => inProduct(i % W, Math.floor(i / W)) ? 255 : 0)).toString('base64');
-    const segmenter = { segment: vi.fn(async (request: Sam31Request): Promise<Sam31Response> => ({
-      masks: request.mode === 'interactive' || request.text === 'jar' || excluded && request.text === 'animal'
-        ? [{ alpha8Base64, score: 0.98, scoreKind: request.mode === 'interactive' ? 'predicted-iou' : 'detector-confidence' }]
-        : [],
-    } as Sam31Response)) };
+    const segmenter = { segment: vi.fn(async (request: Sam31Request): Promise<Sam31Response> => {
+      const masks = request.mode === 'interactive' || request.text === 'jar' || (excluded && request.text === 'animal')
+        ? [{ alpha8Base64, score: 0.98, scoreKind: request.mode === 'interactive' ? 'predicted-iou' as const : 'detector-confidence' as const }]
+        : [];
+      return { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256,
+        width: request.source.width, height: request.source.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256,
+        backend: 'mps', mode: request.mode, masks, detectedCount: masks.length, hasMore: false, elapsedMs: { encode: 0, decode: 0 } };
+    }) };
     const result = await prepareCatalogueMethod({ method: await nounMethod('jar'), bytes: darkOnDarkCloth(), subject: { objectModel: model, segmenter } });
     expect(model.segmentObject).not.toHaveBeenCalled();
     if (excluded) {
