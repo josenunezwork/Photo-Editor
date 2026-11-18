@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { isMuchSmallerProjectMethodResult, muchSmallerProjectMethodPhotos, projectMethodDefaults, projectMethodFits, projectMethodPhotoSize, projectMethodSizingFix, representativeProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
+import { isMuchSmallerProjectMethodResult, matchingProjectMethodSizeGroup, muchSmallerProjectMethodPhotos, projectMethodDefaults, projectMethodFits, projectMethodPhotoSize, projectMethodSizeSplit, projectMethodSizingFix, representativeProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
 
 const mailbox = { width: 1000, height: 1000 };
 const locker = { width: 320, height: 320 };
@@ -44,4 +44,24 @@ it('flags results much smaller than their originals without flagging minor trims
   expect(isMuchSmallerProjectMethodResult({ width: 1280, height: 1280 }, { width: 1200, height: 1200 })).toBe(false);
   expect(muchSmallerProjectMethodPhotos([mailbox, { width: 420, height: 420 }, locker], locker)).toEqual([mailbox]);
   expect(representativeProjectMethodSize([locker, mailbox, mailbox, { width: 2000, height: 1341 }])).toEqual(mailbox);
+});
+
+it('groups catalogue product sizes within tolerance and keeps room scenes and odd shapes in others', () => {
+  const photos = [
+    ...Array.from({ length: 43 }, (_, index) => ({ id: `m-${index}`, width: 1000, height: 1000 })),
+    ...Array.from({ length: 60 }, (_, index) => ({ id: `l-${index}`, width: 320, height: 320 })),
+    ...Array.from({ length: 6 }, (_, index) => ({ id: `l420-${index}`, width: 420, height: 420 })),
+    ...Array.from({ length: 3 }, (_, index) => ({ id: `diagram-${index}`, width: 525, height: 639 })),
+    { id: 'tall', width: 543, height: 1000 },
+    ...Array.from({ length: 9 }, (_, index) => ({ id: `room-${index}`, width: 1775, height: 1087 })),
+  ];
+  const split = projectMethodSizeSplit(photos);
+  expect(split.groups).toHaveLength(2);
+  expect(split.groups[0]).toMatchObject({ displaySize: mailbox, size: mailbox });
+  expect(split.groups[0]!.photoIds).toHaveLength(43);
+  expect(split.groups[1]).toMatchObject({ displaySize: locker, size: locker });
+  expect(split.groups[1]!.photoIds).toHaveLength(66);
+  expect(split.otherIds).toHaveLength(13);
+  expect(matchingProjectMethodSizeGroup({ width: 1600, height: 1600 }, ['m-0', 'm-1', 'm-2'], split.groups)).toBe(split.groups[0]);
+  expect(matchingProjectMethodSizeGroup(locker, ['ext-1'], split.groups)).toBe(split.groups[1]);
 });

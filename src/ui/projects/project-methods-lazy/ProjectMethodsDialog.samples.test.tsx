@@ -474,3 +474,37 @@ it('uses original subject bounds for defaults and retries only the enlargement r
     expect(screen.getAllByRole('button', { name: COPY.accept })).toHaveLength(3);
   } finally { canvas.mockRestore(); }
 });
+
+it('prompts before sample selection on mixed sizes, scopes to the chosen group, and counts affected photos when using one size for all', async () => {
+  stubPickerChecks();
+  const documents = [
+    ...Array.from({ length: 43 }, (_, index) => ({
+      id: `m-${index}`, title: `Mailbox ${index}`, width: 1000, height: 1000, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `m-${index}` },
+    })),
+    ...Array.from({ length: 75 }, (_, index) => ({
+      id: `l-${index}`, title: `Locker ${index}`, width: 320, height: 320, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAc', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `l-${index}` },
+    })),
+    {
+      id: 'room-1', title: 'School hallway', width: 2000, height: 1341, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: 'room-1' },
+    },
+  ];
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  await screen.findByText('These photos come in two sizes: 43 at 1000 × 1000 and 75 at 320 × 320. Make a look for each.');
+  expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(0);
+  expect(screen.getByText(COPY.mixedSizesOthers(1))).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Start with the 75' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: COPY.useOneSizeForAll }));
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(118));
+  expect(document.querySelector('[data-project-method-sample-option="room-1"]')).toBeNull();
+  expect(screen.getByText(COPY.smallerThanOriginalPhotos(43, 1000, 1000, 320, 320))).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.makeLookForEachSize }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Start with the 43' }));
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(43));
+  fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+  expect(screen.getByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toHaveProperty('selected', true);
+});

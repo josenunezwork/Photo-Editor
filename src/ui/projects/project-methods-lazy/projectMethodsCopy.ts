@@ -43,6 +43,30 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sampleCount: (count: number) => `${countNoun(count, 'sample')} chosen`,
   continue: 'Continue',
   tooFewPhotos: 'Add at least 3 photos to the project to try a look.',
+  mixedSizesLead: (groups: readonly { readonly count: number; readonly width: number; readonly height: number }[]) => {
+    const parts = groups.map(group => `${group.count} at ${dimensionText(group.width, group.height, '')}`);
+    const word = groups.length === 2 ? 'two' : String(groups.length);
+    const list = parts.length <= 2 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+    return `These photos come in ${word} sizes: ${list}. Make a look for each.`;
+  },
+  mixedSizesGroupSummary: (count: number, width: number, height: number) =>
+    `${countNoun(count, 'photo')} · ${dimensionText(width, height)}`,
+  startWithSizeGroup: (count: number, duplicateCount = false, width = 0, height = 0) =>
+    duplicateCount ? `Start with the ${count} (${dimensionText(width, height, '')})` : `Start with the ${count}`,
+  useOneSizeForAll: 'Use one size for all',
+  makeLookForEachSize: 'Make a look for each size',
+  mixedSizesOthers: (count: number) =>
+    `${countNoun(count, 'room or differently shaped photo')} ${count === 1 ? 'is' : 'are'} left as ${count === 1 ? 'it is' : 'they are'}.`,
+  applyLookToSmaller: (count: number) => `Apply a look to the ${countNoun(count, 'smaller photo')}…`,
+  applyLookToLarger: (count: number) => `Apply a look to the ${countNoun(count, 'larger photo')}…`,
+  applyLookToSizeGroup: (count: number, width: number, height: number) =>
+    `Apply a look to the ${countNoun(count, 'photo')} at ${dimensionText(width, height, '')}…`,
+  unmatchedSizeGroupHint: (donorName: string, width: number, height: number) =>
+    `Starts with the same margin, background and shadow as “${donorName}” at ${dimensionText(width, height)}.`,
+  applySizeGroup: (count: number, width: number, height: number) =>
+    `Apply to the ${count} (${dimensionText(width, height, '')})`,
+  runSizeGroup: (count: number, width: number, height: number) =>
+    `The ${countNoun(count, 'photo')} at ${dimensionText(width, height)}`,
   // Request
   requestTitle: 'How should every photo look?',
   requestLabel: 'Describe the look',

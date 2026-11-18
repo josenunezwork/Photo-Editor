@@ -124,7 +124,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
             <span>{COPY.margin} <span aria-hidden="true" className="ml-1 tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span></span>
             <input aria-describedby={measuringMargin ? marginMeasuringId : undefined} max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100}
               onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
-              ref={marginSlider} step="any" type="range" value={settings.margin * 100} />
+              ref={marginSlider} step="any" type="range" value={marginPercent(settings.margin)} />
           </label>
           {measuringMargin ? <p className="text-[11px] text-secondary" data-project-method-measuring-margin="true" id={marginMeasuringId} role="status">{COPY.measuringChosenPhotos}</p> : null}
         </div>

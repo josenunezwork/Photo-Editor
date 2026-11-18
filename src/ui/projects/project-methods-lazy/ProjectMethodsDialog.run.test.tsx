@@ -11,6 +11,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog, type ProjectMethodsDialogProps } from './ProjectMethodsDialog';
+import { handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn(), repeatState: vi.fn() }));
@@ -213,4 +214,36 @@ it('warns in the apply confirmation when a saved look is much smaller than origi
     expect(close).toHaveBeenCalledTimes(1);
     expect(ports.submit).not.toHaveBeenCalled();
   } finally { unsubscribe(); }
+});
+
+it('offers the remaining smaller size group in Saved Looks and pre-fills the donor margin, background and shadow at their size', async () => {
+  const donorVersion = await handBuiltMethodVersion({
+    name: 'Mailbox look', request: COPY.requestDefault, margin: 0.14,
+    background: '#f2f2f2', shadow: 'remove', size: { width: 1000, height: 1000 },
+  });
+  const proof = { trials: ['m-0', 'm-1', 'm-2'].map(id => ({ sample: { id } })) } as unknown as Awaited<ReturnType<typeof sampleTestProof>>['proof'];
+  const documents = [
+    ...Array.from({ length: 43 }, (_, index) => ({
+      id: `m-${index}`, title: `Mailbox ${index}`, width: 1000, height: 1000, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `m-${index}` },
+    })),
+    ...Array.from({ length: 75 }, (_, index) => ({
+      id: `l-${index}`, title: `Locker ${index}`, width: 320, height: 320, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `l-${index}` },
+    })),
+  ];
+  const mixedProject: LibraryProject = { id: 'mixed-shop', name: 'Mixed Shop', createdAt: 1, updatedAt: 1, documents };
+  const method = { methodId: donorVersion.methodId, name: donorVersion.definition.name, versions: [{ version: donorVersion, proof, stale: false }] };
+  ports.saved.mockResolvedValue({ methods: [method] });
+  ports.coverage.mockReturnValue(new Map());
+
+  mount({ project: mixedProject, selectedIds: [] });
+  const offer = await screen.findByRole('button', { name: 'Apply a look to the 75 smaller photos…' });
+  fireEvent.click(offer);
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(75));
+  fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+  expect(screen.getByRole('option', { name: COPY.sameAsPhotos(320, 320) })).toHaveProperty('selected', true);
+  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '14');
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.lightGrey }).checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.removeShadow }).checked).toBe(true);
 });
