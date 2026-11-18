@@ -257,11 +257,22 @@ describe('hand-built methods and copy', () => {
     expect(projectSampleFeatures(null)).toMatchObject({ group: 'Unknown', alpha: null, tone: null, subjectConfidence: null });
     const width = 32, height = 32;
     const data = new Uint8ClampedArray(width * height * 4).fill(255);
-    expect(projectSampleFeatures({ width, height, data })).toMatchObject({ group: 'Plain background', alpha: 0, subjectConfidence: 0, materialRisk: null });
+    expect(projectSampleFeatures({ width, height, data })).toMatchObject({ group: 'Plain background', alpha: 0, ...UNASSESSED_PROJECT_SAMPLE, materialRisk: null });
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       if (x < 8 || x >= 24 || y < 8 || y >= 24) data[(y * width + x) * 4 + 3] = 0;
     }
     expect(projectSampleFeatures({ width, height, data })).toMatchObject({ group: 'Transparent background', alpha: 0.75, subjectConfidence: 1, materialRisk: null });
+  });
+  it('honors flush edges at both thumbnail and original size', () => {
+    const width = 300, height = 240;
+    const rgba = new Uint8Array(width * height * 4);
+    for (let y = 60; y < 180; y++) for (let x = 0; x < 150; x++) rgba[(y * width + x) * 4 + 3] = 255;
+    const source = { width, height, rgba };
+    const thumb = localMethodWorkingSource(source, 240);
+    expect(projectSampleFeatures(thumb)).toMatchObject(UNASSESSED_PROJECT_SAMPLE);
+    expect(projectSampleFeatures(thumb, true)).toMatchObject({ subjectConfidence: 1, subjectRefusal: null });
+    expect(assessProjectSampleSubject(source, true).subjectRefusal?.reason).toBe('cropped-at-source-frame');
+    expect(assessProjectSampleSubject(source, true, true)).toEqual({ subjectConfidence: 1, subjectRefusal: null });
   });
   it('turns machine failure codes into plain words', () => {
     expect(projectMethodReasonText(['cropped-at-source-frame'])).toBe(PROJECT_METHOD_SUBJECT_REASONS.cropped);
@@ -274,7 +285,7 @@ describe('hand-built methods and copy', () => {
   });
 });
 
-it('keeps picker warnings and full-size subject decisions in agreement across studio photos', async () => {
+it('uses originals to clear thumbnail misses and preserves studio refusals', async () => {
   const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Studio', request: COPY.requestDefault });
   if (version.definition.schema !== 'general-image-method-v6') throw new Error('Expected a local recipe');
   const modelSize = SALIENT_OBJECT_MODEL.size;
@@ -283,8 +294,7 @@ it('keeps picker warnings and full-size subject decisions in agreement across st
     segmentPeople: async () => null,
   });
   try {
-    const cleanThumbnail = localMethodWorkingSource((await sampleTestSources(1))[0]!, 240);
-    for (const kind of ['light', 'dark', 'coloured', 'glass', 'two', 'cropped'] as const) {
+    for (const kind of ['light', 'dark', 'coloured', 'glass', 'two'] as const) {
       const width = 480, height = 768, rgba = new Uint8Array(width * height * 4);
       for (let y = 0; y < height; y++) {
         const level = Math.round(246 - 29 * y / height);
@@ -303,7 +313,7 @@ it('keeps picker warnings and full-size subject decisions in agreement across st
                 : bg.map(channel => channel - (rim ? 15 : 4));
             }
           } else if (v >= 0.24 && v < 0.77 && (kind === 'two' ? (u > 0.13 && u < 0.37) || (u > 0.62 && u < 0.86)
-            : kind === 'cropped' ? u >= 0.62 : u > 0.28 && u < 0.72)) {
+            : u > 0.28 && u < 0.72)) {
             colour = kind === 'two' && u > 0.5 ? [153, 179, 232] : dark ? [226, 213, 196] : [70, 38, 27];
           }
           rgba.set([...colour, 255], 4 * (y * width + x));
@@ -314,22 +324,34 @@ it('keeps picker warnings and full-size subject decisions in agreement across st
         source: { kind: 'snapshot' as const, tileDocumentId: kind } };
       const thumb = localMethodWorkingSource(source, 240);
       const full = await projectMethodSubjectEvidence(version.definition, source);
-      const shouldFind = kind !== 'two' && kind !== 'cropped';
-      expect(Boolean(full?.alpha), kind).toBe(shouldFind);
       const quick = await projectSampleOption(ref, null, thumb);
-      expect(Boolean(quick.subjectConfidence), kind).toBe(shouldFind);
-      expect(Boolean(quick.subjectRefusal), kind).toBe(!shouldFind);
-
-      // Drop the detail in a successful thumbnail, or give an unsuccessful original a plausible clean thumbnail.
-      const misleading = shouldFind ? { ...thumb, data: new Uint8Array(thumb.data.length).fill(255) } : cleanThumbnail;
-      const provisional = await projectSampleOption(ref, null, misleading);
-      expect(Boolean(provisional.subjectConfidence), kind).toBe(!shouldFind);
-      const confirmed = { ...provisional, ...assessProjectSampleSubject(source, true) };
-      expect(confirmed.subjectRefusal?.reason, kind).toBe(full?.refusalReason);
-      expect((confirmed.subjectConfidence ?? 0) > 0, kind).toBe(shouldFind);
+      expect(quick, kind).toMatchObject(UNASSESSED_PROJECT_SAMPLE);
+      const confirmed = assessProjectSampleSubject(source, true);
+      if (kind === 'light' || kind === 'glass') {
+        expect(confirmed, kind).toEqual({ subjectConfidence: full?.confidence, subjectRefusal: null });
+        expect(confirmed.subjectConfidence, kind).toBeGreaterThan(0);
+      } else if (kind === 'two') {
+        expect(confirmed.subjectRefusal?.reason).toBe('more-than-one-product');
+        expect(confirmed.subjectRefusal?.reason).toBe(full?.refusalReason);
+      } else {
+        expect(confirmed, kind).toEqual(UNASSESSED_PROJECT_SAMPLE);
+        expect(full?.refusalReason, kind).toContain('not-separated');
+      }
     }
   } finally { model.mockRestore(); }
 }, 15_000);
+
+it('caps linked-original picker reads using the current file header before decoding', async () => {
+  const header = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0x23, 0x28, 0, 0, 0x23, 0x28]);
+  const file = new File([header], 'large.png', { type: 'image/png' });
+  const readBytes = vi.spyOn(file, 'arrayBuffer');
+  const handle = { getFile: async () => file } as FileSystemFileHandle;
+  const document = { id: 'linked', title: 'Linked', width: 16, height: 16, layerCount: 1, thumbnail: null, addedAt: 1,
+    source: { kind: 'handle' as const, handle } };
+  await expect(readProjectMethodSource({ documents: [document] }, document.id, { maxPixels: 64_000_000 }))
+    .rejects.toThrow('project-photo-decode-limit');
+  expect(readBytes).not.toHaveBeenCalled();
+});
 
 it('leaves an eligible photo unmarked even with a local model available for the run', async () => {
   const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Studio', request: COPY.requestDefault });
@@ -341,7 +363,7 @@ it('leaves an eligible photo unmarked even with a local model available for the 
   try {
     const source = { ...(await sampleTestSources(1))[0]!, ...catalogueSubjectPhoto(matchingShoes) };
     const thumbnail = localMethodWorkingSource(source, 240);
-    expect(projectSampleFeatures(thumbnail)).toMatchObject({ subjectConfidence: 0.95, subjectRefusal: null });
+    expect(projectSampleFeatures(thumbnail)).toMatchObject(UNASSESSED_PROJECT_SAMPLE);
     expect(assessProjectSampleSubject(source, true)).toEqual(UNASSESSED_PROJECT_SAMPLE);
     expect(model).not.toHaveBeenCalled();
     await projectMethodSubjectEvidence(version.definition, source);

@@ -29,7 +29,7 @@ export async function localThumbnailDataUrl(ref: Pick<LibraryDocumentRef, 'thumb
 // ── Samples ─────────────────────────────────────────────────────────────────
 export interface ThumbnailPixels { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 /** The thumbnail supplies grouping and a first estimate for sample suggestions. */
-export function projectSampleFeatures(pixels: ThumbnailPixels | null): Pick<MethodSampleOption, 'group' | 'alpha' | 'plainBackground' | 'tone' | 'materialRisk'> & ProjectSampleSubject {
+export function projectSampleFeatures(pixels: ThumbnailPixels | null, anchorClipped = false): Pick<MethodSampleOption, 'group' | 'alpha' | 'plainBackground' | 'tone' | 'materialRisk'> & ProjectSampleSubject {
   if (!pixels || pixels.width < 2 || pixels.height < 2 || pixels.data.length !== pixels.width * pixels.height * 4) {
     return { group: 'Unknown', alpha: null, plainBackground: null, tone: null, materialRisk: null, ...UNASSESSED_PROJECT_SAMPLE };
   }
@@ -48,26 +48,29 @@ export function projectSampleFeatures(pixels: ThumbnailPixels | null): Pick<Meth
   }));
   const alpha = transparent / (width * height);
   const plainBackground = Math.max(0, Math.min(1, 1 - spread / 48));
-  const subject = assessProjectSampleSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
+  const subject = assessProjectSampleSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, false, anchorClipped);
   return { group: alpha > 0.01 ? 'Transparent background' : plainBackground >= 0.7 ? 'Plain background' : 'Busy background',
-    alpha, plainBackground, tone: luminance / (width * height), materialRisk: null, ...subject };
+    alpha, plainBackground, tone: luminance / (width * height), materialRisk: null,
+    ...(projectSampleFound(subject) ? subject : UNASSESSED_PROJECT_SAMPLE) };
 }
+
+export const projectSampleFound = (subject: ProjectSampleSubject) => (subject.subjectConfidence ?? 0) > 0;
 
 export interface ProjectSampleOption extends MethodSampleOption, ProjectSampleSubject {
   readonly hasPreview: boolean;
 }
 
 /** Try still reads and binds its own witness. Neither the thumbnail nor this assessment is proof. */
-export async function projectSampleOption(ref: LibraryDocumentRef, thumbnail: string | null, pixels: ThumbnailPixels | null): Promise<ProjectSampleOption> {
+export async function projectSampleOption(ref: LibraryDocumentRef, thumbnail: string | null, pixels: ThumbnailPixels | null, anchorClipped = false): Promise<ProjectSampleOption> {
   // The digest is over the thumbnail bytes, not the storage reference, so it does not change when a project is reread.
   const digest = await sha256Text(`${ref.id}\n${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : ref.source.kind}\n${thumbnail ?? ''}`);
   return { sample: { id: ref.id, sourceIdentity: ref.id, revision: 'thumbnail', originalByteDigest: digest, pixelDigest: digest,
     width: Math.max(1, ref.width), height: Math.max(1, ref.height), decoder: 'thumbnail', orientation: 1, profile: 'srgb', originalProfile: null },
-  ...projectSampleFeatures(pixels), hasPreview: pixels !== null };
+  ...projectSampleFeatures(pixels, anchorClipped), hasPreview: pixels !== null };
 }
 
-export function suggestProjectSamples(options: readonly MethodSampleOption[]): readonly string[] {
-  return suggestMethodSamples(options, Math.min(5, Math.max(3, Math.min(options.length, 3 + Math.floor(options.length / 8))))).selected.map(o => o.sample.id);
+export function suggestProjectSamples(options: readonly MethodSampleOption[], total: number): readonly string[] {
+  return suggestMethodSamples(options, Math.min(5, 3 + Math.floor(total / 8))).selected.map(o => o.sample.id);
 }
 
 // ── Proof ───────────────────────────────────────────────────────────────────

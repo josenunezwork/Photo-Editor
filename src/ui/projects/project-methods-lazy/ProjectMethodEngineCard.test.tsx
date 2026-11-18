@@ -161,7 +161,9 @@ async function confirmRun(onAuthored = vi.fn()) {
   fireEvent.click(screen.getByRole('button', { name: COPY.engineConfirm }));
 }
 
-function enabledContinue() {
+async function enabledContinue() {
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(ids.length));
+  for (const option of document.querySelectorAll('[data-project-method-sample-option][aria-pressed="false"]')) fireEvent.click(option);
   return waitFor(() => {
     const button = screen.getByRole('button', { name: COPY.continue });
     expect(button).toHaveProperty('disabled', false);
@@ -187,7 +189,10 @@ it('leads with on-device settings and lets the person try without a name when th
   fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '11.5' } });
   fireEvent.click(screen.getByRole('radio', { name: COPY.lightGrey }));
   fireEvent.click(screen.getByRole('radio', { name: COPY.removeShadow }));
-  fireEvent.click(screen.getByRole('checkbox', { name: COPY.anchorClipped }));
+  const flush = screen.getByRole('checkbox', { name: COPY.anchorClipped });
+  expect(document.getElementById(flush.getAttribute('aria-describedby')!)?.textContent)
+    .toBe(COPY.anchorClippedHelp + ' ' + COPY.anchorClippedEngineHelp);
+  fireEvent.click(flush);
   expect(screen.getByText(COPY.handSummary('grey', 11.5, 'remove', true))).toBeTruthy();
   expect(mocks.author).not.toHaveBeenCalled();
 });

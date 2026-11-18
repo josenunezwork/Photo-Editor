@@ -60,14 +60,14 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await dropPhotos(page, detail, photos.slice(0, 8));
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(8, { timeout: 180_000 });
 
-  // Thumbnail suggestions make the picker usable while the original photos are still being checked.
+  // Tiles can be chosen while originals are checked, even before three products have been found.
   await page.getByRole('button', { name: PROJECT_METHODS_LAUNCH, exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: COPY.title });
   await expect(dialog.locator('[data-project-methods-view="samples"]')).toBeVisible({ timeout: 30_000 });
   const options = dialog.locator('[data-project-method-sample-option]');
   await expect(options).toHaveCount(8);
+  await expect(dialog.locator('[data-project-method-sample-check-progress]')).toHaveCount(0, { timeout: 90_000 });
   const chosen = () => dialog.locator('[data-project-method-sample-option][aria-pressed="true"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-sample-option')!));
-  expect((await chosen()).length).toBeGreaterThanOrEqual(3);
   const allIds = await options.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-sample-option')!));
   const tried = new Set<string>();
   let proven = false;
@@ -89,6 +89,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
       await expect(dialog.locator('[data-project-method-engine-choice], [data-engine-status-badge], [data-engine-connection]')).toHaveCount(0);
       await expect(dialog.getByRole('button', { name: COPY.engineConfirm })).toHaveCount(0);
       await expect(dialog.getByRole('textbox', { name: COPY.nameLabel })).toHaveCount(0);
+      await expect(dialog.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveAccessibleDescription(COPY.anchorClippedHelp);
       const trySamples = dialog.getByRole('button', { name: COPY.tryOnSamples });
       await expect(trySamples).toBeEnabled();
       await trySamples.click();
