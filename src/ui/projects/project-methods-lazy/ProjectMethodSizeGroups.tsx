@@ -45,7 +45,7 @@ export function ProjectMethodMixedSizesPrompt({ split, documentById, onChooseGro
         const duplicateCount = (counts.get(count) ?? 0) > 1;
         const { width, height } = group.displaySize;
         return <div className="grid content-between gap-2.5 rounded border border-border bg-panel-raised p-3"
-          data-project-method-size-group={`${width}x${height}`} key={`${width}x${height}-${index}`}>
+          data-project-method-size-group={`${width}:${height}`} key={`${width}:${height}-${index}`}>
           <div className="grid gap-2">
             <p className="text-[12px] font-medium tabular-nums text-primary">{COPY.mixedSizesGroupSummary(count, width, height)}</p>
             <ThumbnailStrip documentById={documentById} ids={group.photoIds} />
@@ -84,7 +84,7 @@ export function ProjectMethodUncoveredSizeGroups({ groups, donorName, donorSize,
         : groupArea > donorArea ? COPY.applyLookToLarger(count)
           : COPY.applyLookToSizeGroup(count, width, height);
       return <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-border bg-panel-raised p-3"
-        data-project-method-uncovered-group={`${width}x${height}`} key={`${width}x${height}-${index}`}>
+        data-project-method-uncovered-group={`${width}:${height}`} key={`${width}:${height}-${index}`}>
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           <ThumbnailStrip documentById={documentById} heightClass="h-11 w-11" ids={group.photoIds} />
           <div className="min-w-0">

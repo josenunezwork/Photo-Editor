@@ -44,6 +44,7 @@ export interface ProjectMethodScope {
   readonly projectCreatedAt: number;
   readonly targets: readonly ProjectMethodTarget[];
   readonly browserOnly?: true;
+  readonly offlineOnly?: true;
 }
 export interface ProjectMethodResultReceipt {
   readonly candidateId: string;
@@ -82,11 +83,14 @@ const integer = (v: unknown): v is number => typeof v === 'number' && Number.isS
 const jsonText = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
 
 /** Only structural, bounded metadata parsing belongs in the boot-reachable Jobs decoder. */
+export const MAX_PROJECT_METHOD_TARGETS = 256;
+
 export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | null {
-  const v = readExactDataRecord(value, { required: ['versionJson', 'proofJson', 'projectCreatedAt', 'targets'], optional: ['browserOnly'] });
-  const targets = v && readDenseDataArray(v.targets, 256);
+  const v = readExactDataRecord(value, { required: ['versionJson', 'proofJson', 'projectCreatedAt', 'targets'], optional: ['browserOnly', 'offlineOnly'] });
+  const targets = v && readDenseDataArray(v.targets, MAX_PROJECT_METHOD_TARGETS);
   if (!v || !jsonText(v.versionJson, 65536) || !jsonText(v.proofJson, 65536) || !integer(v.projectCreatedAt) || !targets?.length
-    || (v.browserOnly !== undefined && v.browserOnly !== true)) return null;
+    || (v.browserOnly !== undefined && v.browserOnly !== true)
+    || (v.offlineOnly !== undefined && (v.offlineOnly !== true || v.browserOnly !== true))) return null;
   const parsed: ProjectMethodTarget[] = [];
   for (const target of targets) {
     const t = readExactDataRecord(target, { required: ['documentRefId', 'headTileDocumentId', 'revisionAtAdd', 'versionCount', 'sourceJson'] });
@@ -102,7 +106,7 @@ export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | n
   }
   if (new Set(parsed.map(t => t.documentRefId)).size !== parsed.length) return null;
   return { versionJson: v.versionJson, proofJson: v.proofJson, projectCreatedAt: v.projectCreatedAt, targets: parsed,
-    ...(v.browserOnly ? { browserOnly: true } : {}) };
+    ...(v.browserOnly ? { browserOnly: true } : {}), ...(v.offlineOnly ? { offlineOnly: true } : {}) };
 }
 export function decodeProjectMethodResult(value: unknown): ProjectMethodResultReceipt | null {
   const v = readExactDataRecord(value, { required: ['candidateId', 'payloadDigest', 'storageBytes', 'executionJson'] });

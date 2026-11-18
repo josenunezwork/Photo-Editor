@@ -25,12 +25,15 @@ function reviewGroup(group: readonly DuplicatePhoto[], choices?: Choices) {
     const isExcluded = excluded.has(photo.ref.id);
     const extras = duplicateExtras(photo, keeper);
     const warnings = (Object.keys(extras) as (keyof typeof extras)[]).filter(key => extras[key]).map(key => COPY[key]);
+    const bytes = photo.fileBytes ?? photo.ref.storageBytes;
     return {
       photo, keeperCard, isExcluded, warnings,
+      size: !isExcluded && bytes !== undefined ? COPY.fileSize(bytes) : null,
       remove: !keeperCard && !isExcluded && (selected.get(photo.ref.id) ?? warnings.length === 0),
     };
   });
-  return { keeper, cards };
+  const sizes = new Set(cards.flatMap(card => card.size ?? []));
+  return { keeper, cards, showSize: sizes.size > 1 };
 }
 
 export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
@@ -76,11 +79,11 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
         {results.unavailable ? <p role="status" className="text-[13px] text-secondary">{COPY.unavailable(results.unavailable)}</p> : null}
         {!results.unavailable && !rows.length ? <p role="status" className="text-[13px] text-primary">{COPY.empty}</p> : null}
         {rows.length ? <p className="mb-3 text-[13px] text-secondary">{COPY.review}</p> : null}
-        {rows.map(({ id, keeper, cards }, index) => (
+        {rows.map(({ id, keeper, cards, showSize }, index) => (
           <section key={id} aria-label={COPY.group(index + 1)} data-duplicate-group
             className="mb-3 flex items-stretch gap-2 overflow-x-auto rounded border border-border bg-input p-2 last:mb-0">
-            {cards.map(({ photo, keeperCard, isExcluded, warnings, remove }) => {
-              const { ref, fileBytes } = photo;
+            {cards.map(({ photo, keeperCard, isExcluded, warnings, remove, size }) => {
+              const { ref } = photo;
               return <article key={ref.id} data-duplicate-photo={ref.id}
                 className={'flex w-40 shrink-0 flex-col gap-2 rounded border p-2 ' + (keeperCard ? 'border-accent bg-panel-raised' : 'border-border bg-panel')}>
                 <button type="button" aria-pressed={keeperCard} aria-label={COPY.chooseKeeper(ref.title)}
@@ -100,8 +103,8 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
                   </span>
                   <span className="mt-0.5 line-clamp-2 min-h-8 break-all text-[12px] leading-4 text-primary" title={ref.title}>{ref.title}</span>
                 </button>
-                <p className="text-[11px] leading-4 text-secondary">{COPY.dimensions(ref.width, ref.height)}<br />
-                  {fileBytes !== null ? COPY.fileSize(fileBytes) : ref.storageBytes !== undefined ? COPY.storedSize(ref.storageBytes) : COPY.unknownSize}
+                <p className="text-[11px] leading-4 text-secondary">{COPY.dimensions(ref.width, ref.height)}
+                  {showSize && size ? <><br />{size}</> : null}
                 </p>
                 {!keeperCard && !isExcluded && warnings.length ? <p className="text-[11px] leading-4 text-primary">{COPY.hasExtras(warnings)}</p> : null}
                 {!keeperCard ? <div className="mt-auto space-y-1.5 pt-1">

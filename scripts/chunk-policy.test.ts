@@ -629,6 +629,7 @@ const REVIEWED_WORKFLOW_FAMILIES = [
   ['library-version-review', chunkPolicy.LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.libraryVersionReviewOnDemandChunkRoot],
   ['saved-selection-management', chunkPolicy.SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.savedSelectionManagementOnDemandChunkRoot],
   ['batch-export-review', chunkPolicy.BATCH_EXPORT_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.batchExportReviewOnDemandChunkRoot],
+  ['catalogue-check', chunkPolicy.CATALOGUE_CHECK_ON_DEMAND_CHUNK_NAMES, chunkPolicy.catalogueCheckOnDemandChunkRoot],
   ['project-methods', chunkPolicy.PROJECT_METHODS_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectMethodsOnDemandChunkRoot],
 ] as const;
 

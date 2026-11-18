@@ -1079,6 +1079,150 @@
     {
       "type": "object",
       "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "list-project-looks"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "projectId"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "get-project-look-results"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "methodId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "jobId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "projectId",
+            "methodId"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "list-project-photo-measurements"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "projectId"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "run-project-look"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "methodId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "documentIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "minItems": 1,
+              "maxItems": 1000,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "projectId",
+            "methodId"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
         "command"
       ],
       "additionalProperties": false,

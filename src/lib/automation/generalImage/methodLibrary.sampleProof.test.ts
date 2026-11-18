@@ -1,7 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
-import { listProjectMethods, saveProjectMethod, saveProjectRecipeMethod } from './methodLibrary';
+import { deleteProjectMethod, listProjectMethods, readProjectMethods, saveProjectMethod, saveProjectRecipeMethod } from './methodLibrary';
 import { sampleTestProof, sampleTestVersion } from './methodSampleTestFixtures';
 import { editMethodVersion, methodVersionView } from './methodVersionModel';
 import { runMethodSampleTrial, type MethodSampleProof } from './methodSampleProof';
@@ -113,4 +113,31 @@ it('refuses a selection changed by the final authorization callback', async () =
     Object.assign(context.samples[0]!, { revision: '2' }); return true;
   })).toEqual({ status: 'stale' });
   expect(await rows()).toEqual(before);
+});
+
+it('stores additive source-project and bounded sample-preview metadata, refuses unsafe URLs, and deletes cleanly', async () => {
+  const { context, proof } = await sampleTestProof(await sampleTestVersion());
+  const initial = await ready(), before = await rows();
+  const samplePreviewDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  expect(await saveProjectRecipeMethod('project', initial.fence, context, proof, () => true, {
+    sourceProjectName: '   ',
+  })).toEqual({ status: 'invalid' });
+  expect(await saveProjectRecipeMethod('project', initial.fence, context, proof, () => true, {
+    samplePreviewDataUrl: 'https://example.invalid/sample.png',
+  })).toEqual({ status: 'invalid' });
+  expect(await rows()).toEqual(before);
+
+  expect(await saveProjectRecipeMethod('project', initial.fence, context, proof, () => true, {
+    sourceProjectName: 'Mailboxes Catalogue',
+    samplePreviewDataUrl,
+  })).toEqual({ status: 'saved' });
+  const loaded = await readProjectMethods('project');
+  if (loaded.status !== 'ready') throw new Error(JSON.stringify(loaded));
+  expect(loaded.recipeMeta).toEqual([{
+    methodId: context.version.methodId,
+    contentDigest: context.version.contentDigest,
+    sourceProjectName: 'Mailboxes Catalogue',
+    samplePreviewDataUrl,
+  }]);
+  expect(await deleteProjectMethod('project', loaded.fence, context.version.methodId, context.version.contentDigest)).toEqual({ status: 'deleted' });
 });

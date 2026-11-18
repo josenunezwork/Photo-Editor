@@ -14,6 +14,7 @@ interface PendingReviewState {
   readonly documents: readonly LibraryDocumentRef[];
   readonly hasEdits: boolean;
   readonly initialSettings?: BatchExportSettings;
+  readonly lookName?: string;
 }
 
 interface ConfirmedReview {
@@ -42,11 +43,16 @@ export function useProjectBatchExportReview(projectId: string, projectName: stri
 
   return {
     showing: pendingState !== null,
-    review: (documents: readonly LibraryDocumentRef[], hasEdits: boolean, initialSettings?: BatchExportSettings) =>
+    review: (
+      documents: readonly LibraryDocumentRef[],
+      hasEdits: boolean,
+      initialSettings?: BatchExportSettings,
+      lookName?: string,
+    ) =>
       new Promise<ConfirmedReview | null>((resolve) => {
         resolverRef.current?.(null);
         resolverRef.current = resolve;
-        setPendingState({ documents, hasEdits, initialSettings });
+        setPendingState({ documents, hasEdits, initialSettings, lookName });
       }),
     dialog: pendingState ? (
       <Suspense fallback={null}>
@@ -55,6 +61,7 @@ export function useProjectBatchExportReview(projectId: string, projectName: stri
           hasEdits={pendingState.hasEdits}
           onCancel={() => settle(null)}
           initialSettings={pendingState.initialSettings}
+          lookName={pendingState.lookName}
           onConfirm={(settings, destination = { kind: 'downloads' }) => settle({ settings, destination })}
           onLoadClose={() => settle(null)}
           open={true}

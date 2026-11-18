@@ -43,6 +43,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sampleCount: (count: number) => `${countNoun(count, 'sample')} chosen`,
   continue: 'Continue',
   tooFewPhotos: 'Add at least 3 photos to the project to try a look.',
+  tooFewInGroup: 'A new look needs 3 sample photos. You can apply a saved look to this group.',
   mixedSizesLead: (groups: readonly { readonly count: number; readonly width: number; readonly height: number }[]) => {
     const parts = groups.map(group => `${group.count} at ${dimensionText(group.width, group.height, '')}`);
     const word = groups.length === 2 ? 'two' : String(groups.length);
@@ -245,6 +246,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   keeping: 'Keeping photo…',
   keepProgress: (done: number, total: number) => `Keeping photos… ${done} of ${total}`,
   undoing: 'Undoing…',
+  exportKept: 'Export Kept Photos…',
+  exportLookPhotos: 'Export Photos with This Look…',
   keepUnavailable: 'Open the editor to keep or undo results.',
   openInEditor: 'Open in Editor',
   changeSettings: 'Change settings and run again',
@@ -268,11 +271,24 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'versions-full': 'This photo has no room for another saved version. Open it in the editor to manage its versions.', ...PROJECT_PHOTO_TAB_COPY },
   undoOutcome: { undone: 'Undone', edited: 'Undo the edits made after Keep in the editor, then try Undo again here.', unavailable: 'This photo could not be undone here. It stayed as it was.',
     'close-editor': 'Close this photo in the editor, then try Undo again here.',
-    'editor-busy': 'Nothing was changed. Try again when the editor is free.',
+    'editor-busy': 'Nothing was changed. This photo is busy in the editor or in another tab. Try again in a moment.',
     'storage-refused': 'Undo could not be saved. The photo is still kept. You can try again.',
     'editor-check': 'The project still has the kept photo. The editor is showing the original: press Redo there, or reopen the photo.',
     'journal-check': 'The project still has the kept photo. Reopen Review Results before trying Undo again.',
     uncertain: 'Undo was interrupted. Check this photo before continuing.', ...PROJECT_PHOTO_TAB_COPY },
+  // Undo All Kept: the per-photo Undo for every kept result of one run
+  reviewMore: 'More',
+  undoAllKept: (count: number) => `Undo All Kept (${count})…`,
+  undoAllTitle: 'Undo All Kept',
+  undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep it again from its card.'
+    : `Put back the original for ${countNoun(count, 'photo')}? You can keep any of them again from its card.`,
+  undoAllConfirm: 'Put Back Originals',
+  undoAllProgress: (done: number, total: number) => `Putting back originals… ${done} of ${total}`,
+  undoAllStop: 'Stop',
+  undoAllStopping: 'Stopping after this photo…',
+  undoAllSummary: (putBack: number, stillKept: number) => stillKept ? `${putBack} put back · ${stillKept} still kept` : `${putBack} put back`,
+  undoAllShowThose: 'Show Those',
+  undoAllShowAll: 'Show All',
   // Saved list
   version: (n: number) => `Version ${n}`,
   versions: 'Versions',
@@ -297,6 +313,25 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   loadFailed: 'The editor couldn’t read your saved looks on this device.',
   methodsUnavailable: 'Saved looks are unavailable in this browser.',
   askStarter: 'Make These Consistent',
+  // Shared looks
+  useOtherProjectLook: 'Use a Look from Another Project…',
+  otherProjectsTitle: 'Use a Look from Another Project',
+  otherProjectsHelp: 'Choose a saved look to try its settings on sample photos from this project.',
+  otherProjectsLoading: 'Loading saved looks from your other projects…',
+  otherProjectsEmpty: 'No saved looks in your other projects on this device yet.',
+  otherProjectsFailed: 'The editor couldn’t read saved looks from your other projects.',
+  useThisLook: 'Use This Look',
+  fromProject: (name: string) => `From “${name}”`,
+  otherLookSampleAlt: (name: string, projectName: string) => `Sample result for ${name} in ${projectName}`,
+  changeImportedSettings: 'Change Settings…',
+  importedLookBanner: (name: string, fromProject?: string) => fromProject ? `“${name}” · From “${fromProject}”` : `“${name}”`,
+  saveLookFile: 'Save Look to a File…',
+  openLookFile: 'Open a Look File…',
+  lookFileSaved: (fileName: string) => `Saved look file ${fileName}.`,
+  lookFileSaveFailed: 'The editor couldn’t save this look to a file.',
+  lookFileInvalid: 'This file isn’t a look file this editor can open. Choose a JSON look file.',
+  lookFileTooLarge: 'This file is too large to be a look file.',
+  lookFileReadFailed: 'The editor couldn’t read that file. Choose the look file again.',
 });
 
 const SAMPLE_CHECK_FAILURES: Readonly<Record<string, string>> = Object.freeze({

@@ -63,6 +63,7 @@ import {
   savedSelectionManagementOnDemandChunkRoot,
   batchExportReviewOnDemandChunkRoot,
   projectMethodsOnDemandChunkRoot,
+  catalogueCheckOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   projectAutomationOnDemandChunkRoot,
   projectMethodOnDemandChunkRoot,
@@ -295,6 +296,7 @@ function hostedArtifactPostBuild() {
         savedSelectionManagement: emittedFiles(resolve(dist, 'saved-selection-management-lazy')),
         batchExportReview: emittedFiles(resolve(dist, 'batch-export-review-lazy')),
         projectMethods: emittedFiles(resolve(dist, 'project-methods-lazy')),
+        catalogueCheck: emittedFiles(resolve(dist, 'catalogue-check-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
         // with more at stake than the reservations above: this directory is
         // non-empty from the day it is created, so an un-enumerated root would
@@ -773,6 +775,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-image-task', match: 'exact', path: 'src/lib/segmentation/localSamRaster.ts' },
   // Make These Consistent: sample proof, saved versions, run review and per-photo Keep load when the person opens it.
   { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/project-methods-lazy/' },
+  // Only the open look dialog reaches these. Unpinned, Rollup shares them with Ask command helpers in an install-precached
+  // chunk that then statically imports the first-use project-method root.
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodUndoAll.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/useProjectMethodCoverage.ts' },
+  { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/catalogue-check-lazy/' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
   { chunk: 'lut-picker', match: 'exact', path: 'src/ui/panels/properties/lutImport.ts' },
@@ -1363,6 +1370,8 @@ export function emittedChunkFileName(chunkName: string): string {
   if (savedSelectionManagementRoot) return `${savedSelectionManagementRoot}/[name]-[hash].js`;
   const batchExportReviewRoot = batchExportReviewOnDemandChunkRoot(chunkName);
   if (batchExportReviewRoot) return `${batchExportReviewRoot}/[name]-[hash].js`;
+  const catalogueCheckRoot = catalogueCheckOnDemandChunkRoot(chunkName);
+  if (catalogueCheckRoot) return `${catalogueCheckRoot}/[name]-[hash].js`;
   const projectMethodsRoot = projectMethodsOnDemandChunkRoot(chunkName);
   if (projectMethodsRoot) return `${projectMethodsRoot}/[name]-[hash].js`;
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO

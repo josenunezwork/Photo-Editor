@@ -272,7 +272,7 @@ describe('project method runs', () => {
     const s = await methodJobTestSetup();
     const before = structuredClone(s.project);
     const ids = s.project.documents.slice(1).map(d => d.id);
-    const { submission } = await projectMethodRunSubmission(s.project, s.version, s.proof, ids, s.publication.readSource, undefined, true);
+    const { submission } = await projectMethodRunSubmission(s.project, s.version, s.proof, ids, s.publication.readSource, undefined, { browserOnly: true });
     expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, targets: ids.map(documentRefId => ({ documentRefId })) });
     expect(await sha256Text(methodJobJson(submission.plan))).toBe(await sha256Text(methodJobJson(JSON.parse(JSON.stringify(submission.plan)))));
     const created = await s.database.submit({ ...submission, id: 'run-two' });
@@ -349,6 +349,18 @@ describe('project method runs', () => {
     expect(unreadable).toEqual([s.project.documents[1]!.id]);
     expect(submission.plan.projectMethod?.targets.map(t => t.documentRefId)).toEqual([s.project.documents[0]!.id, s.project.documents[2]!.id]);
     await expect(projectMethodRunSubmission(s.project, s.version, s.proof, ['missing'], read)).rejects.toThrow();
+  });
+
+  it('yields through a message channel while reading each source', async () => {
+    const s = await methodJobTestSetup();
+    const postMessage = vi.spyOn(MessagePort.prototype, 'postMessage');
+    try {
+      const ids = s.project.documents.map(photo => photo.id);
+      const progress = vi.fn();
+      await projectMethodRunSubmission(s.project, s.version, s.proof, ids, s.publication.readSource, progress);
+      expect(progress.mock.calls).toEqual(ids.map((_, index) => [index + 1]));
+      expect(postMessage).toHaveBeenCalledTimes(ids.length);
+    } finally { postMessage.mockRestore(); }
   });
 });
 
