@@ -107,26 +107,13 @@ describe('CR6 canvas marks seam', () => {
   });
 });
 
-/**
- * CR6b — the post-edit half of the same seam.
- *
- * Cut B adds no new canvas port: it rides the landed marks lease and the
- * landed checkpoint-diff call. What IS new is that activating a mark may open
- * the shipped human-only provenance reading, and these pin that the reading is
- * the only thing it may open.
- */
-describe('CR6b post-edit marks seam', () => {
-  it('derives the hotspots inside the ONE diff call, with no second readback', () => {
-    const seam = CANVAS_VIEW_SOURCE.slice(
-      CANVAS_VIEW_SOURCE.indexOf('const checkpointDiffImage = useCallback'),
-      CANVAS_VIEW_SOURCE.indexOf('// This is the sole Canvas gateway for the first agent-owned raster'),
-    );
-    // One readback, then the component pass over the buffers it produced.
-    expect(seam.match(/readPixelOnlyDocumentOutput\(/g)).toHaveLength(1);
-    expect(seam).toContain('hotspots: { documentHeight: currentDocument.height, documentWidth: currentDocument.width }');
-    expect(seam).toContain('hotspots: rasters.hotspots,');
-    // Absent unless the caller asked: no geometry, no pass, no cost.
-    expect(seam).toContain('...(hotspotsRequested');
+describe('post-edit marks seam', () => {
+  it('exposes only private numeric checkpoint observations on the canvas', () => {
+    for (const retired of ['checkpointDiffImage', 'agentCheckpointDiffImage', 'checkpointDiff,']) {
+      expect(CANVAS_VIEW_SOURCE).not.toContain(retired);
+    }
+    expect(CANVAS_VIEW_SOURCE).toContain('capturePrivateCheckpointBaseline,');
+    expect(CANVAS_VIEW_SOURCE).toContain('diffPrivateCheckpoint,');
   });
 
   it('opens the shipped human-only reading on activation, and nothing else', () => {

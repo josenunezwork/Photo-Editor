@@ -13,7 +13,6 @@
 
 import type { ReadbackPixels } from '@/engine/Compositor';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
-import { encodeBoundedCompositeSnapshot } from './boundedCompositeSnapshot';
 
 export const CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES = 384 * 1024 * 1024;
 const checkpointObjectIds = new WeakMap<object, number>();
@@ -162,39 +161,6 @@ export function encodePreparedBoundedPng(
   context.imageSmoothingQuality = 'high';
   context.drawImage(source.canvas, 0, 0, width, height);
   return snapshotCanvasToPngBlob(canvas);
-}
-
-/**
- * Encodes one already-computed checkpoint-diff raster (mask or heatmap) into a
- * bounded PNG data URL. This produces a standalone diagnostic image from CPU
- * bytes — it is not document compositing — and reuses the bounded snapshot
- * encoder so the output honors the same byte budget as preview captures.
- */
-export async function encodeAgentCheckpointDiffRaster(
-  width: number,
-  height: number,
-  data: Uint8ClampedArray,
-  isCurrent: () => boolean,
-  maxBytes: number,
-): Promise<{ dataUrl: string; byteLength: number } | null> {
-  const pixels: ReadbackPixels = {
-    width,
-    height,
-    data: new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength),
-  };
-  const snapshot = await encodeBoundedCompositeSnapshot({
-    includeDataUrl: true,
-    isCurrent,
-    maxBytes,
-    maxEdge: Math.max(width, height),
-    minEdge: Math.min(64, Math.max(width, height)),
-    readPixels: () => pixels,
-    prepareSource: prepareBoundedPngSource,
-    // Never flatten: transparency is the "unchanged" signal in both rasters.
-    encode: (source, candidateScale) => encodePreparedBoundedPng(source, candidateScale, [255, 255, 255], false),
-    toDataUrl: blobToDataUrl,
-  });
-  return snapshot ? { dataUrl: snapshot.dataUrl, byteLength: snapshot.blob.size } : null;
 }
 
 export function recoveryRgbaToMask(pixels: Uint8Array, width: number, height: number): Float32Array {

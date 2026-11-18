@@ -74,10 +74,8 @@ import type { AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGr
 import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/execution/agentExactResourceCommand';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
-import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
 import type { AgentColorRangeSelectionV1 } from '@/lib/automation/agent/selection/agentColorRangeSelection';
 import type {
-  AgentCheckpointDiffImageRequest,
   AgentCheckpointDiffRequest,
   AgentImageInspectionRequest,
   AutomationCanvasActions,
@@ -97,7 +95,6 @@ import type {
 } from '@/lib/automation/agent/canvasPort';
 
 export type {
-  AgentCheckpointDiffImageRequest,
   AgentCheckpointDiffRequest,
   AgentImageInspectionRequest,
   AutomationCanvasActions,
@@ -402,19 +399,9 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Bounded local statistics from one scoped GPU readback; no image bytes leave this seam. */
   inspectImage: (request: AgentImageInspectionRequest) => Promise<AgentImageInspectionV1 | null>;
   computeAgentColorRangeSelection: (request: AgentColorRangeSelectionV1, options: Readonly<{ expectedDocument: Document; expectedRevision: number }>) => Promise<Selection | null>;
-  /** Browser-local checkpoint baseline/diff; returns no raw sample or identity. */
-  checkpointDiff: (request: AgentCheckpointDiffRequest) => Promise<AgentCheckpointDiffResultV1 | null>;
   /**
-   * CR8 §3.8 — a checkpoint-diff baseline whose CALLER owns it.
-   *
-   * `checkpointDiff` above writes one CanvasView-scoped baseline ref, and an
-   * Agent Run observation consumes it. A second surface that wanted a ΔE
-   * receipt at the same time — a durable Jobs target running inside its own
-   * transient document — could only get one by consuming that ref, which would
-   * silently steal a live run's baseline. So it does not: this trio hands back
-   * an opaque handle over a baseline store minted for that one capture, so a
-   * concurrent capture elsewhere cannot invalidate it and a concurrent diff
-   * cannot consume it.
+   * Each durable Jobs target gets an opaque handle to its own numeric
+   * baseline. A concurrent capture cannot invalidate another target’s handle.
    *
    * The handle is unforgeable (a frozen null-prototype token held in a WeakMap
    * keyed by identity), non-serialisable, and ONE-USE: `diffPrivateCheckpoint`
@@ -438,11 +425,6 @@ export interface CanvasActions extends AutomationCanvasActions {
   ) => Promise<AgentCheckpointDiffResultV1 | null>;
   /** Drops a handle without diffing. Idempotent, and safe on an unknown token. */
   releasePrivateCheckpointBaseline: (handle: PrivateCheckpointBaselineHandleV1) => void;
-  /**
-   * Browser-local visual checkpoint diff over an independent baseline: bounded
-   * changed-pixel mask and delta-heatmap PNG data URLs, never raw samples.
-   */
-  checkpointDiffImage: (request: AgentCheckpointDiffImageRequest) => Promise<AgentCheckpointDiffImageResultV1 | null>;
   /**
    * Applies a closed, reviewed raster flip through Canvas-owned checked GPU
    * resources. Provider values remain limited to an opaque layer handle and
