@@ -71,10 +71,13 @@ async function thumbnailPixels(dataUrl: string | null): Promise<ThumbnailPixels 
   } catch { return null; }
 }
 
-type HandControls = Pick<HandBuiltMethodSettings, 'margin' | 'background' | 'shadow' | 'anchorClipped'>;
+type HandControls = Pick<HandBuiltMethodSettings, 'margin' | 'background' | 'shadow' | 'anchorClipped' | 'size'>;
 
 function sameHandSettings(left: HandControls, right: HandControls): boolean {
-  return left.margin === right.margin && left.background === right.background && left.shadow === right.shadow
+  const leftSize = left.size ?? HAND_BUILT_DEFAULTS.size;
+  const rightSize = right.size ?? HAND_BUILT_DEFAULTS.size;
+  return leftSize.width === rightSize.width && leftSize.height === rightSize.height
+    && left.margin === right.margin && left.background.toLowerCase() === right.background.toLowerCase() && left.shadow === right.shadow
     && Boolean(left.anchorClipped) === Boolean(right.anchorClipped);
 }
 
@@ -574,7 +577,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {trials.map(trial => <ProjectMethodSampleCard accepted={decisions.get(trial.refId) === 'accepted'} busy={proofBusy} key={trial.refId}
             onAccept={() => void acceptSamples([trial])} onReject={() => rejectSample(trial)}
             onReplace={() => replaceSample(trial.refId)}
-            photo={project.documents.find(item => item.id === trial.refId)} rejected={decisions.get(trial.refId) === 'rejected'} trial={trial} />)}
+            photo={project.documents.find(item => item.id === trial.refId)} rejected={decisions.get(trial.refId) === 'rejected'}
+            targetSize={version?.definition.schema === 'general-image-method-v6' ? version.definition.artifact.targetProfile : undefined} trial={trial} />)}
         </ul>
       </section> : null}
 

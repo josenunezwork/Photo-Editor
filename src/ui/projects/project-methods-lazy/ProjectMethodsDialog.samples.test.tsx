@@ -8,6 +8,7 @@ import type { ProjectSampleTrial } from './projectMethodFlow';
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.worker';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { HAND_BUILT_MAX_EDGE } from './projectMethodHandBuilt';
 
 const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), connection: { phase: 'absent' } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
@@ -308,9 +309,14 @@ it('accepts only passing undecided samples on click and names the saved look aft
     const proceed = screen.getByRole('button', { name: COPY.continue });
     fireEvent.click(proceed);
     expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
+    const size = screen.getByRole('combobox', { name: COPY.resultSizeLabel });
+    expect(size).toHaveProperty('value', 'square-1200');
+    fireEvent.change(size, { target: { value: 'square-2000' } });
+    expect(screen.getByText(COPY.handSummary(COPY.white, 7.5, 'keep', false, 2000, 2000))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
     const field = await screen.findByRole('textbox', { name: COPY.nameLabel });
-    expect(field).toHaveProperty('value', COPY.handName(COPY.white, 7.5));
+    expect(field).toHaveProperty('value', COPY.handName(COPY.white, 7.5, 2000, 2000));
+    expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.targetProfile).toMatchObject({ width: 2000, height: 2000 });
     await screen.findByText(COPY.acceptedCount(0, 4));
     expect(mocks.accept).not.toHaveBeenCalled();
 
@@ -343,4 +349,41 @@ it('accepts only passing undecided samples on click and names the saved look aft
     }), expect.any(Object));
     expect(mocks.tryOnSamples.mock.calls[1]?.[3]).toEqual([]);
   } finally { canvasContext.mockRestore(); }
+});
+
+it('explains invalid custom dimensions or hex colour and tries the exact settings once corrected', async () => {
+  mocks.tryOnSamples.mockResolvedValue([]);
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+  await waitForTiles();
+  for (const id of ids.slice(0, 3)) if (!chosen().includes(id)) fireEvent.click(tile(id));
+  fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+  const size = screen.getByRole('combobox', { name: COPY.resultSizeLabel });
+  const tryButton = screen.getByRole('button', { name: COPY.tryOnSamples });
+  fireEvent.change(size, { target: { value: 'custom' } });
+  const width = screen.getByRole('spinbutton', { name: COPY.sizeWidth });
+  const height = screen.getByRole('spinbutton', { name: COPY.sizeHeight });
+  expect(screen.getByText(COPY.sizeRange(HAND_BUILT_MAX_EDGE))).toBeTruthy();
+  for (const value of ['', '0', '2.5', String(HAND_BUILT_MAX_EDGE + 1)]) {
+    fireEvent.change(width, { target: { value } });
+    expect(width.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText(COPY.sizeInvalid)).toBeTruthy();
+    expect(tryButton).toHaveProperty('disabled', true);
+  }
+  fireEvent.change(width, { target: { value: String(HAND_BUILT_MAX_EDGE) } });
+  fireEvent.change(height, { target: { value: String(HAND_BUILT_MAX_EDGE) } });
+  expect(screen.getByText(COPY.sizeArea)).toBeTruthy();
+  expect(tryButton).toHaveProperty('disabled', true);
+  fireEvent.change(width, { target: { value: '1500' } });
+  fireEvent.change(height, { target: { value: '1800' } });
+  const hex = screen.getByRole('textbox', { name: COPY.backgroundHex });
+  fireEvent.change(hex, { target: { value: '#xyz' } });
+  expect(screen.getByText(COPY.backgroundInvalid)).toBeTruthy();
+  expect(tryButton).toHaveProperty('disabled', true);
+  expect(mocks.tryOnSamples).not.toHaveBeenCalled();
+  fireEvent.change(hex, { target: { value: '#B2C1D0' } });
+  expect(screen.getByText(COPY.handSummary('#B2C1D0', 7.5, 'keep', false, 1500, 1800))).toBeTruthy();
+  expect(tryButton).toHaveProperty('disabled', false);
+  fireEvent.click(tryButton);
+  expect(await screen.findByRole('textbox', { name: COPY.nameLabel })).toHaveProperty('value', COPY.handName('#B2C1D0', 7.5, 1500, 1800));
+  expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.targetProfile).toMatchObject({ width: 1500, height: 1800, background: '#b2c1d0' });
 });

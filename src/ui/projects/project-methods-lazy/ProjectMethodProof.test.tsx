@@ -5,7 +5,7 @@ import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import type { ProjectSampleTrial } from './projectMethodFlow';
-import { PROJECT_METHODS_COPY as COPY, projectMethodSampleCheckText } from './projectMethodsCopy';
+import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText, projectMethodSampleCheckText } from './projectMethodsCopy';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -16,11 +16,11 @@ async function passedSample() {
   return { trial, result: trial.result };
 }
 
-function renderSample(trial: ProjectSampleTrial) {
+function renderSample(trial: ProjectSampleTrial, targetSize?: { width: number; height: number }) {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.stubGlobal('ImageData', class {});
   render(<ul><ProjectMethodSampleCard accepted={false} busy={false} onAccept={vi.fn()} onReject={vi.fn()} onReplace={vi.fn()}
-    photo={undefined} rejected={false} trial={trial} /></ul>);
+    photo={undefined} rejected={false} targetSize={targetSize} trial={trial} /></ul>);
 }
 
 it('fits the whole large original and the whole result in the same sized frames and crops only at 100%', async () => {
@@ -76,4 +76,22 @@ it('collapses passed checks to a single disclosure and shows actionable feedback
   expect(screen.getByText(projectMethodSampleCheckText(check.metric, checkLabel, 'fail'))).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.accept })).toBeNull();
   expect(screen.getByRole('button', { name: COPY.replace })).toBeTruthy();
+});
+
+it('names the original size when one result edge is larger and explains padding or refusal', async () => {
+  const { trial, result } = await passedSample();
+  const { width, height } = trial.sample;
+  const targetSize = { width: width + 1, height: height - 1 };
+  const notice = COPY.largerThanOriginal(width, height);
+  renderSample({ refId: 'Photo', witness: trial.sample, trial, reason: null }, targetSize);
+  expect(screen.getByText(`${notice} ${COPY.largerCanvasPadding}`)).toBeTruthy();
+
+  cleanup();
+  const failures = ['source-enlargement-required'];
+  const reason = projectMethodReasonText(failures);
+  renderSample({ refId: 'Photo', witness: trial.sample, trial: { ...trial,
+    result: { status: 'needs-check', receipt: { ...result.receipt, checks: [], failures } } }, reason }, targetSize);
+  expect(screen.getByText(notice)).toBeTruthy();
+  expect(screen.getByText(reason)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.accept })).toBeNull();
 });

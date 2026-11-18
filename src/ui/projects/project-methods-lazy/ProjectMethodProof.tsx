@@ -1,13 +1,15 @@
 import { useMemo } from 'react';
 import { methodSampleTrialView } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { Size } from '@/lib/marketplace/types';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { PROJECT_METHODS_COPY as COPY, projectMethodSampleCheckText } from './projectMethodsCopy';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
 
-export function ProjectMethodSampleCard({ trial, photo: ref, accepted, rejected, busy, onAccept, onReject, onReplace }: {
+export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepted, rejected, busy, onAccept, onReject, onReplace }: {
   readonly trial: ProjectSampleTrial; readonly photo: LibraryDocumentRef | undefined; readonly accepted: boolean; readonly rejected: boolean; readonly busy: boolean;
+  readonly targetSize?: Size;
   readonly onAccept: () => void; readonly onReject: () => void; readonly onReplace: () => void;
 }) {
   const title = ref?.title ?? trial.refId;
@@ -21,9 +23,13 @@ export function ProjectMethodSampleCard({ trial, photo: ref, accepted, rejected,
   const passed = result?.status === 'checks-passed';
   const bounds = passed ? result.receipt.measurements?.sourceBounds : undefined;
   const comparison = useMemo(() => candidate ? prepareMethodComparison(candidate, 512, bounds, passed) : null, [candidate, bounds, passed]);
+  const original = trial.witness ?? ref;
+  const larger = original && targetSize && (targetSize.width > original.width || targetSize.height > original.height);
   return <li className="grid min-w-0 content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-sample={trial.refId}
     data-project-method-sample-state={accepted ? 'accepted' : rejected ? 'rejected' : passed ? 'checks-passed' : 'needs-check'}>
     <ProjectMethodComparison afterFallback={COPY.noSampleResult} comparison={comparison} thumbnail={ref?.thumbnail} title={title} />
+    {larger ? <p className="text-[11px] text-secondary">{COPY.largerThanOriginal(original.width, original.height)}
+      {candidate ? ` ${COPY.largerCanvasPadding}` : ''}</p> : null}
     {checkedAll ? <details className="text-[11px] text-secondary">
       <summary className="focus-ring w-fit cursor-pointer">{COPY.checksPassed(checks.length)}</summary>
       <ul className="mt-1 grid gap-1 pl-3">

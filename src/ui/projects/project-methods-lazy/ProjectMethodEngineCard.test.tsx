@@ -184,7 +184,7 @@ it('leads with on-device settings and lets the person try without a name when th
   expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
   const trySamples = screen.getByRole('button', { name: COPY.tryOnSamples });
   expect(trySamples.compareDocumentPosition(await screen.findByText(ENGINE.absent)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByText(COPY.handSummary('white', 7.5, 'keep', false))).toBeTruthy();
+  expect(screen.getByText(COPY.handSummary(COPY.white, 7.5, 'keep', false, 1200, 1200))).toBeTruthy();
   expect(trySamples).toHaveProperty('disabled', false);
   fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '11.5' } });
   fireEvent.click(screen.getByRole('radio', { name: COPY.lightGrey }));
@@ -193,7 +193,7 @@ it('leads with on-device settings and lets the person try without a name when th
   expect(document.getElementById(flush.getAttribute('aria-describedby')!)?.textContent)
     .toBe(COPY.anchorClippedHelp + ' ' + COPY.anchorClippedEngineHelp);
   fireEvent.click(flush);
-  expect(screen.getByText(COPY.handSummary('grey', 11.5, 'remove', true))).toBeTruthy();
+  expect(screen.getByText(COPY.handSummary(COPY.lightGrey, 11.5, 'remove', true, 1200, 1200))).toBeTruthy();
   expect(mocks.author).not.toHaveBeenCalled();
 });
 

@@ -173,7 +173,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   const cards = dialog.locator('[data-project-method-sample]');
   const save = dialog.getByRole('button', { name: COPY.saveLook });
   const name = dialog.getByRole('textbox', { name: COPY.nameLabel });
-  await expect(name).toHaveValue(COPY.handName(COPY.white, 7.5));
+  await expect(name).toHaveValue(COPY.handName(COPY.white, 7.5, 1200, 1200));
   await expect(save).toBeDisabled();
   await cards.first().getByRole('button', { name: COPY.actual }).click();
   await expect(cards.first().getByRole('img', { name: new RegExp(`${COPY.after} ${COPY.actual}$`) })).toBeVisible();
