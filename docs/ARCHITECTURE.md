@@ -548,14 +548,12 @@ src/ui/automation/agentRun/creative/partner/activity/ factual live assignment an
 src/ui/automation/agentRun/creative/partner/demonstration/ explicit manual-edit interpretation review
 src/ui/automation/agentRun/creative/partner/host/ stable Ask subscription and private canvas-session entry
 src/ui/canvas/agent/partner/                   lazy private Ask session and native canvas composition
-src/ui/automation/agentRun/autopilot/           retained shared regional review controls
-src/ui/automation/agentRun/autopilot/regions/  shared marking, suggestions, segmentation
 src/ui/automation/agentRun/hooks/              retained shared hooks
 src/ui/automation/agentShift/                  scheduled browser-shift status and controls
-src/ui/automation/aiTreatment/                 treatment planning, preview, canary review
+src/ui/automation/aiTreatment/                 editor overlay for CLI treatment runs
 src/ui/automation/jobs/                        durable-job and current-run presentation
 src/ui/automation/projectFanOut/               reviewed project fan-out controls
-src/ui/automation/projectMission/              mission, intent, and full-request workspaces
+src/ui/automation/projectMission/              project recipe runner and batch model
 src/ui/automation/shared/                      cross-lane navigation and presentation helpers
 src/lib/automation/                            UI-neutral contracts and execution boundaries
 src/lib/automation/agent/                      bounded agent contracts and canvas port
