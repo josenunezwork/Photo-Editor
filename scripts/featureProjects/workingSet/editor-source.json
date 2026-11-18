@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c55167b989cce47d2b4a6dbc8d162ebd76438a0d",
-  "editorRevision": "c55167b989cce47d2b4a6dbc8d162ebd76438a0d",
+  "qualifiedBase": "56ba1e08d7534617a6e9097fbc340eaaa2b08326",
+  "editorRevision": "56ba1e08d7534617a6e9097fbc340eaaa2b08326",
   "files": [
     {
       "path": "index.html",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "bd575c89e9276fafc126f629584944feef61f650452b96e94e21f434709d4edd",
-      "bytes": 57296
+      "sha256": "53fd3280ea34463d4a6767e5decc751c9ae99d6b1b7c58ee40dd91521dafda93",
+      "bytes": 57179
     },
     {
       "path": "scripts/ci-browser-proof.ts",
@@ -3011,13 +3011,13 @@
     },
     {
       "path": "src/automationRuntime/useAutomationRuntime.ts",
-      "sha256": "2cabfb8776fc5d3f4d3eb129be510fb46165b39c5b66d070b2576b51c14c991c",
-      "bytes": 16308
+      "sha256": "5ca3d8400e8e9ca588dd32f2ba1b42706a494ae7856bdc6965753ba0ee4f4fe1",
+      "bytes": 15526
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "913fa3482fea3196afc07329866292c7ad4bf63aa45e7a6bb0cf940a0aedd366",
-      "bytes": 286221
+      "sha256": "8bafb46c38926114186a97214adfbfc31f68b385572253c9db893e69293ec4f1",
+      "bytes": 280594
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3376,8 +3376,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentCheckpointDiff.ts",
-      "sha256": "8c1ec57814e9b5ccf1705830e6f9fea290527efa6a034940e87f8550cc5136e2",
-      "bytes": 11812
+      "sha256": "f857ce93d82a5ebddc600dc7767d4037d62fb57bafbcb95264e56f756d6ef516",
+      "bytes": 10833
     },
     {
       "path": "src/lib/automation/agent/agentCheckpointDiffHotspots.ts",
@@ -3521,8 +3521,8 @@
     },
     {
       "path": "src/lib/automation/agent/canvasPort.ts",
-      "sha256": "0aad03d32e597336eef3bed4b1c5f54f5e26ebed5cd4e367b6d75375aacad405",
-      "bytes": 13326
+      "sha256": "760613af46ca177a81c264eee50349ec74d2f55c1e059d283c0ad89bec88df02",
+      "bytes": 12161
     },
     {
       "path": "src/lib/automation/agent/capability/agentCapabilityCatalog.ts",
@@ -4336,8 +4336,8 @@
     },
     {
       "path": "src/lib/automation/agent/local/agentLocalToolExecution.ts",
-      "sha256": "89e573639a884d63013525ce2dce69bfc2ed0ace3f48940966ea379e5ddd1ead",
-      "bytes": 31574
+      "sha256": "5d517f10e63cd403c5d0b1c2fc4785fe8fda552c0eea084f606c3028f487c184",
+      "bytes": 31582
     },
     {
       "path": "src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts",
@@ -7131,8 +7131,8 @@
     },
     {
       "path": "src/lib/effect/effectComparison.ts",
-      "sha256": "24e5ed03be8013af9e5dc126778ebada6fab8d74a7ebd08037f61b85467a736d",
-      "bytes": 20615
+      "sha256": "6ed243a267d48b9e42105fb81a89139e237961d2cfa1e9f0758290958505c0a7",
+      "bytes": 15915
     },
     {
       "path": "src/lib/effect/effectDraftCopy.ts",
@@ -11421,13 +11421,13 @@
     },
     {
       "path": "src/ui/canvas/CanvasActionsContext.tsx",
-      "sha256": "3fe9baee126478b4f071e3c4b60144fc69b0a0f115d6da1d636f4672a01ab6dc",
-      "bytes": 45591
+      "sha256": "5f590c5abb19647d5966baeb19b785410a1d46f8d9c35b675020cd05904b0ea5",
+      "bytes": 38912
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "147abc4a80c090b91b38b22b8519a7a8bf4cddc35c29fa82c55555421eb164e4",
-      "bytes": 567638
+      "sha256": "450aded296035480ce64815f3baa6d74429c37432edd701e60b55a707e3e301d",
+      "bytes": 530824
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -11458,11 +11458,6 @@
       "path": "src/ui/canvas/adjustmentDragPreview.ts",
       "sha256": "26030c48437056d88a0fab976ee5b8d3f7ff35d101a14f04c62cdd8d3eada352",
       "bytes": 448
-    },
-    {
-      "path": "src/ui/canvas/agent/agentCanvasEdgeOverlayGeometry.ts",
-      "sha256": "b91a5977a9bfeb6eb46dc0cbf4e6ae6a1477619b2f4bdae6b5647dc3fe28fa32",
-      "bytes": 9548
     },
     {
       "path": "src/ui/canvas/agent/agentDisplayedTransientFrameInspection.ts",
@@ -12100,11 +12095,6 @@
       "bytes": 1503
     },
     {
-      "path": "src/ui/canvas/overlay/TransientCanvasMarksOverlay.tsx",
-      "sha256": "7f8c7bf406c494206ad7dbe041e2e2d7919a1b5cc4a0f0ca844d197e5db98af7",
-      "bytes": 10568
-    },
-    {
       "path": "src/ui/canvas/overlay/ZoomRegionOverlay.tsx",
       "sha256": "615f6adfe191025760abda39b9e876254cc09246d807d5a064290bcb72bf42be",
       "bytes": 1006
@@ -12173,11 +12163,6 @@
       "path": "src/ui/canvas/overlay/straightPaintCopy.ts",
       "sha256": "a79f206ce9fb07e2fdc743b2dfebf634f5d853052a7aa573339b1ff1c0bd6088",
       "bytes": 457
-    },
-    {
-      "path": "src/ui/canvas/overlay/transientCanvasMarkPainters.ts",
-      "sha256": "2197c09831f5e905cfc2ea950d96aff414dc60ce6288afd5332d6107691135c6",
-      "bytes": 21394
     },
     {
       "path": "src/ui/canvas/overlay/useSelectionOutline.ts",
@@ -12486,8 +12471,8 @@
     },
     {
       "path": "src/ui/canvas/snapshot/snapshotEncode.ts",
-      "sha256": "0e8b8661ab92c960246a829c1f8ab6138a619c509aa587ba453a2edec31c19d4",
-      "bytes": 7973
+      "sha256": "8dc3b28bec465d14bc9c7cfb661a509208bdb8ac1c4587b332ec84ce9109648a",
+      "bytes": 6601
     },
     {
       "path": "src/ui/canvas/snapshot/snapshotLayerHydration.ts",
