@@ -32,6 +32,7 @@ it('shows all storefront tiles before analysis and fills Findings while the chec
   const progress = vi.mocked(checkCatalogue).mock.calls[0][2];
   const storefront = screen.getByRole('region', { name: COPY.storefront });
   expect(within(storefront).getAllByRole('listitem')).toHaveLength(project.documents.length);
+  Object.assign(storefront.parentElement?.parentElement ?? {}, { scrollTo: vi.fn() });
   await user.click(screen.getByRole('button', { name: COPY.findings }));
   expect(screen.getByText(COPY.partialFindings)).toBeTruthy();
   const partial: Check = { checked: 1, different: 1, findings: [{ kind: 'background', ids: ['a'] }] };
