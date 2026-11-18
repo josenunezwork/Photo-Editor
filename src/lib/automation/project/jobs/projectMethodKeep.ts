@@ -1,4 +1,4 @@
-import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { matchesProjectPhotoHead, type ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
 import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/library/projectPhotoOpenLock';
 import { anotherProjectTabDetected } from '@/lib/library/libraryNotifications';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
@@ -9,7 +9,7 @@ import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleP
 import type { AutomationJobsDatabase } from './database';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import type { ProjectMethodCandidateRecord, ProjectMethodKeepJournal, ProjectMethodPublicationReceipt, ProjectMethodRekeepEditorRefusal, ProjectMethodScope, ProjectMethodTarget } from './projectMethodTypes';
-import { decodeProjectMethodKeep, ProjectMethodNotPublishedError } from './projectMethodTypes';
+import { decodeProjectMethodKeep, ProjectMethodEditorConflictError, ProjectMethodNotPublishedError } from './projectMethodTypes';
 import { methodJobJson, projectMethodTargetCurrent, readProjectMethodPlan } from './projectMethodPlan';
 import type { AutomationJobItem } from './types';
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -46,7 +46,8 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
     profile: GeneralImageMethodRecipeArtifact['targetProfile'], requireKnownCapacity: boolean) => Promise<ProjectMethodKeepRefusal | null>;
 }
 export type ProjectMethodKeepRefusal = 'cannot-open' | 'keep-storage' | 'versions-full' | 'keep-check-unavailable';
-export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | ProjectMethodRekeepEditorRefusal | 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | ProjectPhotoWriteRefusal;
+export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | ProjectMethodRekeepEditorRefusal | 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | ProjectPhotoWriteRefusal
+  | `editor-conflict-${ProjectPhotoConflictOrigin}`;
 
 export async function projectMethodSourceMatches(project: LibraryProject, target: ProjectMethodTarget,
   readSource: ProjectMethodExecutionPorts['readSource']): Promise<boolean> {
@@ -127,6 +128,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
         if (attempt && error instanceof ProjectMethodNotPublishedError) {
           try {
             if (!startAttempted || started && (await ports.database.releaseMethodKeepIntent(jobId, ordinal, attempt, error.markerWritten)).status === 'updated') {
+              if (error instanceof ProjectMethodEditorConflictError) return `editor-conflict-${error.origin}`;
               return error.rekeepRefusal ?? (error.staleSource ? 'stale-source' : error.editorBusy ? 'editor-busy' : error.storageFull ? 'keep-storage' : 'not-kept');
             }
           } catch { /* A failed withdrawal leaves the intent fenced. */ }

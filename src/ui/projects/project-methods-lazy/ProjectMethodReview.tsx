@@ -12,6 +12,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectMethodReviewIsLive, projectMethodReviewStopped } from '@/ui/projects/projectMethodReviewModel';
+import { isProjectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
 import type { ProjectMethodRekeepEditorRefusal } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -302,7 +303,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     if (message === COPY.keepOutcome['stale-source']) refusals.set(ordinal, 'stale-source');
     else if (typeof estimate === 'string') refusals.set(ordinal, estimate);
     else if (individuallyShort || message === COPY.keepOutcome['keep-storage']) refusals.set(ordinal, 'keep-storage');
-    if (typeof estimate !== 'number' || remainingBytes == null) continue;
+    if (typeof estimate !== 'number' || remainingBytes == null || isProjectPhotoConflictMessage(message ?? null)) continue;
     if (estimate > remainingBytes) {
       spaceExcluded++;
     } else if (!refusals.has(ordinal)) {
@@ -374,12 +375,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
             && (refusal === 'stale-source' || refusal === 'rekeep-fresh'));
           const redone = readyUndone.has(row.ordinal) && undoneEditorStates.get(row.ordinal) === 'redone';
           const storedMessage = messageForRow(messages, row);
-          const message = refusal === 'stale-source' && !canApplyAgain ? COPY.stalePhoto : refusal ? COPY.keepOutcome[refusal]
+          const editorConflict = isProjectPhotoConflictMessage(storedMessage ?? null);
+          const message = editorConflict ? storedMessage : refusal === 'stale-source' && !canApplyAgain ? COPY.stalePhoto : refusal ? COPY.keepOutcome[refusal]
             : storedMessage !== COPY.keepOutcome['rekeep-fresh'] && storedMessage !== COPY.keepOutcome['redone-undo-first'] ? storedMessage : undefined;
           const needsEditor = refusal === 'keep-storage' || refusal === 'versions-full'
             || message === COPY.keepOutcome['keep-storage'] || message === COPY.keepOutcome['versions-full']
             || refusal === 'stale-source' || refusal === 'redone-undo-first' || refusal === 'rekeep-fresh' || redone || message === COPY.undoOutcome.edited
-            || message === COPY.undoOutcome['editor-check'] || message === COPY.undoOutcome['close-editor'];
+            || message === COPY.undoOutcome['editor-check'] || message === COPY.undoOutcome['close-editor'] || editorConflict;
           return <li className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
             data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal}>
             <ProjectMethodComparison afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview} comparison={comparison ?? null} title={title} />
@@ -405,6 +407,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
             </div>
             {redone && <p className="text-[12px] text-secondary" role="status">{COPY.redoneCanKeep}</p>}
             {message && message !== COPY.kept && message !== COPY.undone && <p className="text-[12px] text-secondary" role="status">{message}</p>}
+            {editorConflict ? <p className="text-[12px] text-secondary">{COPY.editorConflictNext}</p> : null}
           </li>;
         })}
       </ul>

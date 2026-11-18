@@ -4,6 +4,7 @@ import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import { RETRY_STALE_PROJECT_LOOK_LABEL, STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
+import { projectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
@@ -211,8 +212,11 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   openInAsk: 'Ask about this photo',
   openInAskHelp: 'Opening a photo sends nothing. Ask shows its own sharing choice before anything leaves this device.',
   stalePhoto: 'This photo changed since this result was made.',
+  editorConflictNext: 'Open the photo in the editor and choose Reload Latest or Save as New Version.',
   redoneCanKeep: 'This result is redone in the editor but not saved. Keep it here to save it, or undo it in the editor.',
   keepOutcome: { kept: 'Kept', 'already-kept': 'Already kept', 'stale-source': 'This photo changed since this result was made. Apply the look again to keep it.', 'storage-refused': 'The saved result could not be read safely.', unavailable: 'This result is not available to keep.', uncertain: 'Keep was interrupted. Check this photo before continuing.', 'not-kept': 'Keep could not finish on this device, so nothing changed. You can try again.', 'cannot-open': 'This photo is larger than this device’s graphics can edit, so it was not changed. Keep it on a device that can open it.', 'editor-busy': 'Nothing was changed. Try again when the editor is free.',
+    'editor-conflict-local': projectPhotoConflictMessage('local'),
+    'editor-conflict-peer': projectPhotoConflictMessage('peer'),
     'rekeep-fresh': 'Close this photo in the editor, then apply the look again.',
     'redone-undo-first': 'This result is redone in the editor but not saved. Undo it in the editor.',
     'keep-storage': 'This photo is too large to keep here. Free up space or open it in the editor.',

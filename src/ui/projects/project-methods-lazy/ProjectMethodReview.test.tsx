@@ -559,6 +559,24 @@ it('refreshes peer result rows without treating an in-flight Undo as abandoned',
   expect(reconcileKeep).not.toHaveBeenCalled();
 });
 
+it.each(['editor-conflict-local', 'editor-conflict-peer'] as const)('gives the editor recovery actions for %s', async outcome => {
+  await capacityJob([0]);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  keep.mockResolvedValueOnce([outcome]);
+  const onOpenInEditor = vi.fn();
+  renderReview({ onOpenInEditor });
+  const card = within((await screen.findByText('Photo a')).closest('li')!);
+  const button = card.getByRole<HTMLButtonElement>('button', { name: COPY.keep });
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  expect(await card.findByText(COPY.keepOutcome[outcome])).toBeTruthy();
+  expect(card.getByText(COPY.editorConflictNext)).toBeTruthy();
+  const open = card.getByRole<HTMLButtonElement>('button', { name: COPY.openInEditor });
+  await waitFor(() => expect(open.disabled).toBe(false));
+  fireEvent.click(open);
+  expect(onOpenInEditor).toHaveBeenCalledWith('a', open);
+});
+
 it('retires a local Keep refusal when the peer keeps the photo', async () => {
   const job = await capacityJob([0]);
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);

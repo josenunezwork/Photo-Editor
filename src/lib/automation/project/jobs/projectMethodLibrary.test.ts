@@ -15,6 +15,7 @@ import { AUTOMATION_METHOD_PUBLICATIONS_STORE } from './database';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { createProjectMethodLibraryPorts } from './projectMethodLibrary';
 import { keepProjectMethodResults, undoProjectMethodResult, reconcileProjectMethodKeep, reconcileProjectMethodUndo } from './projectMethodKeep';
+import { ProjectMethodEditorConflictError } from './projectMethodTypes';
 
 const initial = useEditorStore.getState();
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
@@ -46,6 +47,7 @@ async function setup(handleSource = false, storeOriginal = false) {
   await saveProject(s.project);
   useEditorStore.getState().setDocument(before);
   let open = true; let active = true;
+  let editorConflict: ProjectMethodEditorConflictError | null = null;
   const readCompositePixelsSrgb = vi.fn(() => ({ width: source.width, height: source.height, data: source.rgba.slice() }));
   const uploadAndVerifyPixelsToLayerChecked = vi.fn(() => true);
   const renderer = { readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked, uploadMaskDataTopDown: () => undefined,
@@ -55,6 +57,7 @@ async function setup(handleSource = false, storeOriginal = false) {
     ({ tileDocumentId: String(crypto.randomUUID()), estimatedBytes: 1000, fidelity: 'editable' }));
   const ports = createProjectMethodLibraryPorts({ database: s.database, readSource: s.publication.readSource, getProject: loadProject,
     withPhoto: async (_projectId, _refId, run) => {
+      if (editorConflict) throw editorConflict;
       if (!active) throw new Error('Editor tab switch refused');
       return run({ document: useEditorStore.getState().document!, renderer, assertActive: () => active, captureSnapshot, captureThumbnail });
     },
@@ -63,6 +66,7 @@ async function setup(handleSource = false, storeOriginal = false) {
   let background: { document: typeof before; history: typeof initial.history } | null = null;
   return { ...s, before, ports, captureSnapshot, readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked,
     setActive: (v: boolean) => { active = v; }, setOpen: (v: boolean) => { open = v; },
+    setEditorConflict: (error: ProjectMethodEditorConflictError) => { editorConflict = error; },
     setBackground: (v: typeof background) => { background = v; } };
 }
 function abortProjectWrite(beforeAbort: () => void = () => undefined, projectId?: string) {
@@ -147,6 +151,15 @@ it('leaves an Undo intent intact when a peer is detected without Web Locks', asy
     peer.mockResolvedValue(false);
     expect(await reconcileProjectMethodUndo('method-job', interrupted!, s.ports, true)).toBe('kept');
   } finally { peer.mockRestore(); }
+});
+
+it.each(['local', 'peer'] as const)('preserves a %s editor conflict before Keep starts its journal', async origin => {
+  const s = await setup();
+  s.setEditorConflict(new ProjectMethodEditorConflictError(origin));
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual([`editor-conflict-${origin}`]);
+  expect(s.captureSnapshot).not.toHaveBeenCalled();
+  expect((await s.database.listItems('method-job')).items[0]?.methodKeep).toBeUndefined();
+  expect((await loadProject(s.project.id))?.documents[0]).toEqual(s.project.documents[0]);
 });
 
 it('publishes one editable version/command and restores the exact project ref and document on explicit Undo', async () => {

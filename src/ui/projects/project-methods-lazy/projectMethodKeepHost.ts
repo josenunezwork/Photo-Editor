@@ -1,4 +1,4 @@
-import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { projectPhotoConflictOrigin } from '@/ui/projects/projectDocumentLinkState';
 import { advanceProjectDocumentLink, projectPhotoIsStale } from '@/ui/projects/projectDocumentLinkage';
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -6,7 +6,7 @@ import { createProjectMethodLibraryPorts, type ProjectMethodPhotoContext, type P
 import { projectMethodTargetCurrent } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { checkUndoneProjectMethodSource, type ProjectMethodKeepPorts, type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
-import { projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { ProjectMethodEditorConflictError, projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { loadProjectStrict, MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
 import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
   projectSnapshotStorageHeadroom } from '@/lib/library/projectDocuments';
@@ -129,7 +129,7 @@ export function projectMethodKeepPorts(current: CanvasActions) {
       const tabs = useDocumentTabsStore.getState();
       const open = projectEditorSession(projectId, documentRefId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
       if (open) {
-        if (projectPhotoIsStale(open.document, project, ref)) throw new Error(PROJECT_LINKED_COPY.stalePhoto);
+        if (projectPhotoIsStale(open.document, project, ref)) throw new ProjectMethodEditorConflictError(projectPhotoConflictOrigin(project, ref, open.document));
         await actions().switchDocumentTab(open.tabId);
         if (useEditorStore.getState().document !== open.document) throw new Error('The photo changed before Keep finished.');
         return run({ ...context(() => useDocumentTabsStore.getState().activeTabId === open.tabId), revisionAtOpen: open.revisionAtOpen });
