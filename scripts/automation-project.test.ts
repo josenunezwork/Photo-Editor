@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +7,15 @@ import { describe, expect, it } from 'vitest';
 import { prepareProjectCliCommand, runProjectCliCommand } from './automation-project';
 
 describe('closed project CLI adapter', () => {
+  it('starts the documented npm entry point and prints its usage', () => {
+    const result = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm',
+      ['run', 'automation:project', '--', '--help'], { encoding: 'utf8', timeout: 20_000, shell: process.platform === 'win32' });
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Usage: npm run automation:project --');
+  }, 25_000);
+
+
   it('admits project operations and refuses general browser or editor authority', async () => {
     await expect(prepareProjectCliCommand({ command: 'create-project', payload: { name: 'Shoot' } })).resolves.toMatchObject({ command: 'create-project', name: 'Shoot' });
     await expect(prepareProjectCliCommand({ command: 'run-editor-command', payload: { id: 'anything' } })).rejects.toThrow(/only closed project commands/);

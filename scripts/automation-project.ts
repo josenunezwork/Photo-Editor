@@ -134,6 +134,8 @@ async function main(argv: string[]) {
   } finally { await context.close(); }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// vite-node leaves its own executable in argv[1] under npm. The adapter must also stay inert when imported by a pipeline.
+if (process.env.npm_lifecycle_event === 'automation:project'
+  || process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).catch(error => { process.stderr.write((error instanceof Error ? error.message : 'Project command failed.') + '\n'); process.exitCode = 1; });
 }
