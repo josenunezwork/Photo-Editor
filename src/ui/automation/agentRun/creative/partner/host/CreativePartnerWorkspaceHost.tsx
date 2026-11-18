@@ -3,6 +3,8 @@ import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { createId } from '@/model/Layer';
 import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { readAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
+import { clearAskPhotoEditMemory, recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
+import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
 import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageContext';
 import { PHOTO_TRIAGE_COPY, parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -18,7 +20,7 @@ import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
-import { askKeepInHistory, askPhotoReuseRequest, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
+import { askEarlierKeepNodes, askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, readAskEarlierKeep, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
@@ -402,6 +404,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const setLook = askSetLook.look;
   const [session, setSession] = useState<CreativePartnerCanvasSessionV1 | null>(null);
   const sessionRef = useRef<CreativePartnerCanvasSessionV1 | null>(null);
+  // One Ask visit to this photo in the edit memory: a later Keep in the same visit replaces its entry.
+  const askVisit = useRef(createId('ask-visit'));
+  const readEarlierKeep = () => readAskEarlierKeep(workspaceRef.current.storageKey, useEditorStore.getState().document);
   const reviewedAreasObserver = useRef<(() => void) | null>(null);
   const [view, setView] = useState<CreativeAssignmentViewV1 | null>(null);
   const [draft, setDraft] = useState<AskDraft>({ text: conversation.text, context: null });
@@ -722,6 +727,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (!mounted.current || sequence !== startSequence.current) { next?.dispose(); return; }
       if (!next) { setFailure(COPY.unavailable); return; }
       sessionRef.current = next;
+      askVisit.current = createId('ask-visit');
+      next.rememberEarlierKeep?.(readEarlierKeep);
       setSession(next);
       setView(next.client.getView());
     }).catch(() => { if (mounted.current && sequence === startSequence.current) setFailure(COPY.unavailable); });
@@ -1142,6 +1149,21 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }
     settleUndoneKeep(live, outcome, fromButton, Boolean(submitted));
   };
+  const takeOffEarlierKeep = (live: CreativePartnerCanvasSessionV1, input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>): boolean => {
+    const current = live.client.getView();
+    const { document, history: { undoStack }, deleteEffects } = useEditorStore.getState();
+    const target = askEarlierKeepUndoTarget({ text: input.text, keptUndoAvailable: keptUndo.available, hasDraft: current.currentDraft !== null,
+      undoStack, storageKey: workspaceRef.current.storageKey, document });
+    if (!target) return false;
+    const generation = initialRequest.captureDraftGeneration();
+    retireInitialRequest();
+    consumeSubmittedKeepUndoWords(input, generation);
+    const answer = deleteEffects(COPY.earlierKeepHistoryLabel, target.nodes)
+      ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.earlierKeepRemoved(target.words) : COPY.actionFailed;
+    setFailure(null);
+    setMessages(messages => retainAskReply(messages, answer, false));
+    return true;
+  };
   const onInput = (input: CreativeAssignmentInputV1, scopeSettled?: () => boolean, expectedSession?: CreativePartnerCanvasSessionV1) => {
     replayAbort.current?.abort();
     const live = sessionRef.current;
@@ -1162,6 +1184,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       undoKeep(false, { input, generation });
       return { code: 'accepted' as const };
     }
+    // After a reload History no longer holds the Keep, but the photo may still carry an earlier visit's Keep
+    // unchanged: "undo" or "undo the warm look" takes those nodes off exactly, as one History step Undo reverses.
+    // A Keep History still holds is always undone through History first.
+    if ((input.type === 'submit' || input.type === 'steer') && takeOffEarlierKeep(live, input)) return { code: 'accepted' as const };
     // With nothing drafted and no photo prepared, a bare "undo" has nothing of Ask's to step back: answer at once,
     // never by preparing the photo (which could fail and answer about the photo instead).
     if ((input.type === 'submit' || input.type === 'steer')
@@ -1187,6 +1213,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             document: requestedDocument,
             photoStatistics: live.peekPhotoStatistics?.() ?? null,
             assignmentId: live.client.getView().assignmentId,
+            earlierKeep: readEarlierKeep(),
           })
         : { kind: 'admit-first' as const };
       if (fast.kind === 'instant-unserved' && requestedDocument) {
@@ -1390,8 +1417,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         changeDraft({ text: '', context: null });
         return;
       }
-      if (reuse === 'previous') {
-        const requests = documentWorkspace.previousRequests();
+      const requests = reuse === 'previous' ? documentWorkspace.previousRequests() : [];
+      // With no other photo to copy from, "same as before" means this photo's own earlier Keep, which the planner reads.
+      const ownEarlierKeep = reuse === 'previous' && !requests.length && readCreativeAssignmentEarlierReferenceV1(input.text)?.same === true && readEarlierKeep() !== null;
+      if (reuse === 'previous' && !ownEarlierKeep) {
         if (!requests.length) { setFailure(ASK_DOCUMENT_COPY.noPrevious); return; }
         setFailure(null);
         changeDraft({ text: '', context: null });
@@ -1614,17 +1643,36 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return () => { cancelled = true; };
   }, [body, consumedProjectId, libraryProjects, retry]);
 
+  /** Stores what this Keep left on a saved photo, so a later visit can build on it. Never fails the Keep. */
+  const rememberKeep = (keepingView: CreativeAssignmentViewV1, before: Document | null) => {
+    try {
+      const storageKey = workspaceRef.current.storageKey, graph = keepingView.currentDraft?.graph, after = useEditorStore.getState().document;
+      if (!storageKey || !graph || !after) return;
+      if (askKeepBakesPixels(graph)) {
+        // A crop keeps earlier adjustment nodes live, but if a pixel-writing Keep left the remembered nodes gone,
+        // the pixels may carry that look now: forget it, so "same as before" can never apply it a second time.
+        if (!askEarlierKeepNodes(storageKey, after)) clearAskPhotoEditMemory(storageKey);
+        askVisit.current = createId('ask-visit');
+        return;
+      }
+      const wordings = [...conversation.pending, ...(keepingView.brief?.originalText ? [keepingView.brief.originalText] : [])];
+      const memory = askPhotoKeepMemory({ visit: askVisit.current, graph, wordings, before, after, storageKey });
+      if (memory) recordAskPhotoKeep(storageKey, memory);
+    } catch { /* Remembering is a convenience; the Keep has already completed. */ }
+  };
   const keepPhotoDraft = async (review: Parameters<CreativePartnerCanvasSessionV1['keep']>[0]): Promise<boolean> => {
     const live = sessionRef.current;
     if (!live) return false;
     const keepingView = live.client.getView();
     const keptGraph = keepingView.displayedFrame?.attempt.origin === 'local' ? keepingView.currentDraft?.graph : null;
     const lookName = keepingView.brief?.originalText ?? '';
+    const beforeKeep = useEditorStore.getState().document;
     setUndone(false);
     const outcome = await live.keep(review);
     if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
     else if (outcome.code === 'committed') {
       recordAskKeepCommand(outcome.historyCommand);
+      rememberKeep(keepingView, beforeKeep);
       if (!mounted.current) return true;
       retireUnmetClauses(keepingView);
       clearAskMarkedArea();

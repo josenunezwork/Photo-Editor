@@ -286,6 +286,8 @@ export interface CreativePartnerCanvasSessionV1 {
   refersToKeep?(text: string): boolean;
   peekRestorableKeep?(): import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null;
   restoreUndoneKeep?(snapshot: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null): boolean;
+  /** See the assignment controller's `rememberEarlierKeep`. */
+  rememberEarlierKeep?(read: (() => import('@/lib/automation/agent/creativePartner/intentCompiler').CreativeAssignmentEarlierKeepV1 | null) | null): void;
   /** Consumes only the exact live review prepared by the private native host. */
   keep(review: CreativeAssignmentPublicationReviewV1): Promise<CreativePartnerKeepOutcomeV1>;
   createRegionReview(): CreativePartnerRegionReviewV1 | null;

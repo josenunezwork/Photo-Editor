@@ -6,6 +6,7 @@ import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
 import { repairAskSpellingV1 } from './spellingRepair';
 import { readSteeringFollowUpPhraseV1 } from './steeringPhrases';
+import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
@@ -107,6 +108,9 @@ export const CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 = Object.freeze(order) as re
  *   to the Keep: it runs the one History Undo of that Keep and puts the kept edit back as the draft.
  * - `firstStep` is the earliest unkept change in the draft, which "go back to the first one" restores.
  * - `baselineGraph` is the kept graph before unkept draft steps, which "start over" restores.
+ * - `earlierKeep` is what an earlier visit kept on this photo, read from the photo's edit memory. It
+ *   answers "than last time", "same as before" and "undo the warm look" only while this visit has
+ *   made no change of its own: once it has, those words refer to that change instead.
  */
 export type CreativeAssignmentConversationV1 = Readonly<{
   lastChange: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1; wordings: readonly string[] }> | null;
@@ -114,6 +118,17 @@ export type CreativeAssignmentConversationV1 = Readonly<{
   firstStep?: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }> | null;
   baselineGraph?: CreativeAssignmentGraphV1 | null;
   triedDirections?: readonly string[];
+  earlierKeep?: CreativeAssignmentEarlierKeepV1 | null;
+}>;
+/**
+ * The whole-photo operations an earlier visit kept, at their kept values. `onPhoto` says whether
+ * the photo still carries them exactly as they were kept: then a new draft stacks on top of them,
+ * and otherwise it starts again from the kept values.
+ */
+export type CreativeAssignmentEarlierKeepV1 = Readonly<{
+  operations: readonly CreativeAssignmentOperationValueV1[];
+  wordings: readonly string[];
+  onPhoto: boolean;
 }>;
 type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{
   text: string;
@@ -301,6 +316,9 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     [/^(?:undo|revert|reverse)(?: (?:that|it|this|the last(?: change| one)?|last change))?$/u, 'undo'],
     [/^(?:(?:go|step) back(?: one(?: step)?)?|(?:take (?:that|it)|put it|change it) back)$/u, 'undo'],
     [/^(?:back|back to how it was|back to before|go back to before|(?:no,? )?not that(?: one)?)$/u, 'undo'],
+    // A named look ("undo the warm look") is read in context: see `readNamedUndoV1`.
+    [/^(?:undo|remove|drop|lose|reverse|revert|take off|get rid of) (?:the|that|my|this) (?:look|edit|change)$/u, 'undo'],
+    [/^undo (?:what (?:i|you|we) did|everything (?:i|you|we) did)$/u, 'undo'],
     [/^(?:(?:go |step |take it )?back to (?:the )?first(?: one| draft| edit| look)?|(?:the )?first (?:one|draft))$/u, 'first'],
     [/^(?:start (?:over|again|from scratch)|reset(?: (?:it|that|this|all|everything))?|(?:go )?back to (?:the )?original(?: photo)?)$/u, 'reset'],
     [/^(?:half (?:as much|(?:of )?(?:that|it|this))|cut (?:that|it|this) in half|halve (?:it|that))$/u, 'half'],
@@ -480,6 +498,8 @@ const FOLLOW_UP_FILLER = new Set('a|an|much|even|again|still|of|that|it|some|ton
  * that names a property ("less warm") is not one: it says what to change itself.
  */
 export function creativeAssignmentFollowUpV1(wording: string): Readonly<{ kind: CreativeAssignmentFollowUpKindV1; small: boolean }> | null {
+  // "A bit more than last time" steers like "a bit more"; what it refers to is the interpreter's to resolve.
+  wording = withoutCreativeAssignmentEarlierReferenceV1(wording);
   const reading = read(photoComplaintCorrectionWords(wording));
   if (reading.numbers.length > 0) return null;
   const core = reading.tokens.filter(token => !FOLLOW_UP_POLITE.has(token));
@@ -510,10 +530,47 @@ export function creativeAssignmentFollowUpV1(wording: string): Readonly<{ kind: 
   return { kind: more ? 'more' : 'less', small };
 }
 
+const NAMED_UNDO_RE = /^(?:undo|remove|drop|lose|reverse|revert|take off|get rid of) (?:the|that|my|this) ([a-z]+(?: [a-z]+)?) (?:look|edit|change|effect|filter|adjustment|grade)$/u;
+
+/** The operation kinds a quality word or look name moves ("warm" moves temperature), or null for an unknown word. */
+function namedOperationKinds(words: string): ReadonlySet<OperationKind> | null {
+  const look = creativeAssignmentLookV1(CREATIVE_ASSIGNMENT_VOCABULARY_V1.lookAliases[words] ?? words);
+  if (look?.operations) return new Set(look.operations.map(operation => operation.kind));
+  const kinds = new Set<OperationKind>();
+  for (const token of read(words).tokens) {
+    const known = CREATIVE_ASSIGNMENT_VOCABULARY_V1.adjectives[token] ?? CREATIVE_ASSIGNMENT_VOCABULARY_V1.nouns[token];
+    if (!known) return null;
+    for (const [kind] of CREATIVE_ASSIGNMENT_STEPS_V1[known[0]].steps) kinds.add(kind);
+  }
+  return kinds.size > 0 ? kinds : null;
+}
+
+/**
+ * "Undo the warm look", "get rid of the vignette effect": an undo only when the named quality is one the
+ * change it would undo actually moved. Otherwise the words keep their ordinary reading, so asking to remove
+ * one effect never takes back a different one.
+ */
+function readNamedUndoV1(wording: string, conversation: CreativeAssignmentConversationV1 | null | undefined): boolean {
+  const named = NAMED_UNDO_RE.exec(stripClauseEdges(withoutCreativeAssignmentEarlierReferenceV1(wording).toLowerCase().trim()));
+  const kinds = named ? namedOperationKinds(named[1]!) : null;
+  if (!kinds) return false;
+  const referent = conversation?.lastStep ?? conversation?.lastChange ?? null;
+  const moved: OperationKind[] = referent
+    ? creativeAssignmentFieldChangesV1(referent.before, referent.after).map(change => change.kind)
+    : conversation?.earlierKeep ? earlierKeptOperations(conversation.earlierKeep).map(operation => operation.kind) : [];
+  return moved.some(kind => kinds.has(kind));
+}
+/** Whether these words take back the newest change, reading a named look ("undo the warm look") against it. */
+export function creativeAssignmentUndoWordsV1(wording: string, conversation: CreativeAssignmentConversationV1 | null): boolean {
+  if (creativeAssignmentFollowUpV1(wording)?.kind === 'undo') return true;
+  return readNamedUndoV1(wording, conversation);
+}
+
 /** Interpret intensity words only for the private background blur they continue. */
 export function creativeAssignmentContextualFollowUpV1(wording: string, request: InterpretInput): Readonly<{ kind: CreativeAssignmentFollowUpKindV1; small: boolean }> | null {
   const ordinary = creativeAssignmentFollowUpV1(wording);
   if (ordinary) return ordinary;
+  if (readNamedUndoV1(wording, request.conversation)) return { kind: 'undo', small: false };
   if (request.attempt.origin !== 'local' || !/^(?:strong|a lot)$/u.test(stripClauseEdges(wording))) return null;
   const last = request.conversation?.lastChange;
   if (!last || !last.wordings.some(words => readSubjectBackgroundRequest(words, 'local')?.some(item => item.target === 'background' && item.operations.some(operation => operation.kind === 'gaussian-blur')))) return null;
@@ -567,6 +624,8 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   }
   // "Undo that" steps back the newest unkept change; the others refer to the last named change.
   const referent = kind === 'undo' ? conversation?.lastStep : conversation?.lastChange;
+  // Nothing changed on this visit yet: the words refer to what an earlier visit kept, if the photo remembers one.
+  if (!referent && !conversation?.lastChange && conversation?.earlierKeep) return earlierFollowUp(kind, small, request, conversation.earlierKeep);
   const before = referent ? parseCreativeAssignmentGraphV1(referent.before) : null;
   const after = referent ? parseCreativeAssignmentGraphV1(referent.after) : null;
   // Nothing to refer to, or only a kept change to undo: the reply says what to ask instead (`replyLine.ts`).
@@ -641,6 +700,90 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
     items.push({ operation, scope: entry.scope, support: supportAt(request, operation, entry.scope) });
   }
   return items;
+}
+
+const EARLIER_KEEP_EXCLUDED_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>(['crop', 'straighten', 'denoise', 'invert']);
+// A fresh scope each time: validation refuses one object shared by two operations.
+const wholePhoto = (): CreativeAssignmentScopeV1 => ({ kind: 'whole-photo' });
+
+/** The kept operations memory may answer for: whole-photo amounts, never a crop or a pixel-writing step it already baked in. */
+function earlierKeptOperations(earlier: CreativeAssignmentEarlierKeepV1): readonly CreativeAssignmentOperationValueV1[] {
+  return earlier.operations.filter(operation => !EARLIER_KEEP_EXCLUDED_KINDS.has(operation.kind)
+    && CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]?.some(field => (valuesOf(operation)?.[field] ?? 0) !== (NEUTRAL[operation.kind][field] ?? 0)));
+}
+
+/**
+ * A follow-up to what an earlier visit kept. The aim is the kept look moved by the follow-up's
+ * share of it ("a bit more" is a quarter again, "half that" is half of it). When the photo still
+ * carries the kept look, the draft stacks only the difference on top of it; when it does not,
+ * the draft carries the whole aimed-for value.
+ */
+function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, request: InterpretInput, earlier: CreativeAssignmentEarlierKeepV1): readonly ParsedItem[] {
+  const kept = earlierKeptOperations(earlier);
+  if (kept.length === 0) return one({ operation: null, scope: wholePhoto(), support: 'unsupported' });
+  if (kind === 'undo' && !earlier.onPhoto) return one({ operation: null, scope: wholePhoto(), support: 'already-satisfied' });
+  // A counter-adjustment stacked on the kept nodes would not restore the photo (brightness, saturation and curves do
+  // not cancel). Ask's host takes the kept nodes off exactly instead; the planner never pretends to.
+  if (kind === 'undo') return one({ operation: null, scope: wholePhoto(), support: 'unsupported' });
+  const scale = CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1;
+  const factor = kind === 'much-more' ? scale.muchMore : kind === 'much-less' ? scale.muchLess
+    : kind === 'more' ? small ? scale.littleMore : scale.more : small ? scale.littleLess : scale.less;
+  const items: ParsedItem[] = [];
+  for (const operation of kept) {
+    const keptValues = valuesOf(operation)!;
+    const neutral = NEUTRAL[operation.kind];
+    // Shape fields (a radius, a threshold) stay as kept; only the amounts start from no change.
+    const neutralAmounts = Object.fromEntries(CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind].map(field => [field, neutral[field] ?? 0]));
+    const values: Values = { ...(valuesOf(findOperation(request.graph, operation.kind, wholePhoto())) ?? { ...neutral, ...keptValues, ...neutralAmounts }) };
+    for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
+      const from = neutral[field] ?? 0, to = keptValues[field] ?? from, delta = to - from;
+      if (delta === 0) continue;
+      let aim = kind === 'half' ? from + delta / 2 : kind === 'double' ? from + delta * 2 : to + delta * factor;
+      // Less never crosses past no change into the opposite look.
+      if ((aim - from) * delta < 0) aim = from;
+      const stacked = (values[field] ?? 0) + aim - (earlier.onPhoto ? to : from);
+      values[field] = clampField(request.attempt.origin, operation.kind, field, stacked);
+    }
+    const value = operationOf(request.attempt.origin, operation.kind, values);
+    if (!value) { items.push({ operation: null, scope: wholePhoto(), support: 'unsupported' }); continue; }
+    items.push({ operation: value, scope: wholePhoto(), support: supportAt(request, value, wholePhoto()) });
+  }
+  return items;
+}
+
+/**
+ * "Warmer than last time", "same as before but brighter". With nothing changed on this visit yet and
+ * an earlier Keep remembered, the clause builds on the kept values; otherwise the backward reference
+ * is only emphasis and the clause reads as if it were not there.
+ */
+function parseEarlierReferenceClause(wording: string, request: InterpretInput, singleClause: boolean, siblingAddsGrain: boolean): readonly ParsedItem[] | null {
+  const reference = readCreativeAssignmentEarlierReferenceV1(wording);
+  if (!reference) return null;
+  const earlier = request.conversation?.lastChange ? null : request.conversation?.earlierKeep ?? null;
+  const kept = earlier ? earlierKeptOperations(earlier) : [];
+  if (reference.same) {
+    if (!earlier || kept.length === 0) return one({ operation: null, scope: request.scope, support: 'unsupported' });
+    // Already on the photo. Beside other words ("same as before but brighter") it asks nothing more, so it
+    // leaves no clause behind to be reported as skipped; alone, the reply says it is already there.
+    if (earlier.onPhoto) return singleClause ? one({ operation: null, scope: wholePhoto(), support: 'already-satisfied' }) : [];
+    return kept.map(operation => ({ operation, scope: wholePhoto(), support: supportAt(request, operation, wholePhoto()) }));
+  }
+  if (!reference.text) return one({ operation: null, scope: request.scope, support: 'needs-clarification' });
+  if (!earlier || earlier.onPhoto || kept.length === 0 || creativeAssignmentFollowUpV1(reference.text)) {
+    return parseClause(reference.text, request, singleClause, siblingAddsGrain);
+  }
+  // The photo no longer carries the kept look: the step starts from the kept values and keeps the rest of that look.
+  const added = kept.flatMap((operation, index) => findOperation(request.graph, operation.kind, wholePhoto()) ? []
+    : [{ ...operation, instanceId: `earlier-keep-${index}`, scope: wholePhoto() } as CreativeAssignmentOperationV1]);
+  // A graph lists whole-photo operations first, in the fixed operation order.
+  const operations = [...request.graph.operations.filter(operation => operation.scope.kind === 'whole-photo'), ...added]
+    .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
+    .concat(request.graph.operations.filter(operation => operation.scope.kind !== 'whole-photo'));
+  const stepped = parseClause(reference.text, { ...request, graph: { ...request.graph, operations } }, singleClause, siblingAddsGrain);
+  if (stepped.some(item => !item.operation)) return stepped;
+  const carried = kept.filter(operation => !stepped.some(item => item.operation?.kind === operation.kind && sameScope(item.scope, wholePhoto()))
+    && !findOperation(request.graph, operation.kind, wholePhoto()));
+  return [...carried.map(operation => ({ operation, scope: wholePhoto(), support: supportAt(request, operation, wholePhoto()) })), ...stepped];
 }
 
 /** A shipped look the native graph can express, applied as the values it sets. */
@@ -1115,6 +1258,8 @@ export function creativeAssignmentAlreadySatisfiedKindV1(text: string): Creative
 
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
 function parseClause(wording: string, request: InterpretInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
+  const earlierReference = parseEarlierReferenceClause(wording, request, singleClause, siblingAddsGrain);
+  if (earlierReference) return earlierReference;
   const reading = read(request.attempt.origin === 'local' ? photoComplaintCorrectionWords(wording) : wording);
   const text = reading.text;
   const explicitWhole = /\b(?:whole|entire) (?:photo|image)|\b(?:globally|overall)\b/u.test(text);
@@ -1675,7 +1820,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     if (item.remove) { if (slot >= 0) operations.splice(slot, 1); }
     else if (slot >= 0) operations[slot] = operation; else operations.push(operation);
   }
-  const followKind = route === 'local' && activeWords.length === 1 ? creativeAssignmentFollowUpV1(activeWords[0]!)?.kind : undefined;
+  const followKind = route === 'local' && activeWords.length === 1 ? creativeAssignmentContextualFollowUpV1(activeWords[0]!, request)?.kind : undefined;
   if (followKind === 'first' || followKind === 'reset' || followKind === 'undo') {
     for (let i = clauses.length - 1; i >= 0; i -= 1) {
       const c = clauses[i]!;

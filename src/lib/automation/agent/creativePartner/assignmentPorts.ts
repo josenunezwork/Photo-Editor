@@ -187,6 +187,11 @@ export interface CreativeAssignmentControllerV1 {
      * cannot be drafted exactly on the restored photo.
      */
     restoreUndoneKeep?(snapshot: CreativeAssignmentRestorableKeepV1 | null): boolean;
+    /**
+     * Gives the interpreter what an earlier visit kept on this photo, read afresh for each request so it
+     * reflects the photo as it is then. Null forgets it.
+     */
+    rememberEarlierKeep?(read: (() => import('./intentCompiler').CreativeAssignmentEarlierKeepV1 | null) | null): void;
     dispose(): void;
   }>;
 }

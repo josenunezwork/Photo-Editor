@@ -1,5 +1,6 @@
 /** Deferred local maintenance. The Library opener owns and injects every storage capability. */
 import { askPhotoConversationKey, clearAskPhotoConversation } from './askPhotoConversations';
+import { clearAskPhotoEditMemory } from './askPhotoEditMemory';
 import { isRecord } from '@/lib/guards';
 import type { LibraryProject } from './types';
 import type { ProjectMutationResult, TileDeletionClaim, TileIntegrityReconcileReport } from './libraryDb';
@@ -276,7 +277,11 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       if (!deferred) await automationJobsDatabase.cancelSeriesDraftCleanupV1(capture);
       return null;
     }
-    for (const photo of project.documents) clearAskPhotoConversation(askPhotoConversationKey(project.id, project.createdAt, photo.id));
+    for (const photo of project.documents) {
+      const key = askPhotoConversationKey(project.id, project.createdAt, photo.id);
+      clearAskPhotoConversation(key);
+      clearAskPhotoEditMemory(key);
+    }
     // The deletion is committed and journaled. Report it as the same typed
     // post-commit outcome an unreachable sidecar store produces, so the caller
     // shows the project as deleted with an explicit retryable cleanup.
@@ -346,7 +351,11 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     projectId: string, documentId: string, updatedAt: number, now = Date.now(),
   ): Promise<ProjectMutationResult> {
     const result = await removeProjectDocument(projectId, documentId, updatedAt, now);
-    if (result.status === 'changed') clearAskPhotoConversation(askPhotoConversationKey(projectId, result.project.createdAt, documentId));
+    if (result.status === 'changed') {
+      const key = askPhotoConversationKey(projectId, result.project.createdAt, documentId);
+      clearAskPhotoConversation(key);
+      clearAskPhotoEditMemory(key);
+    }
     return result;
   }
 
