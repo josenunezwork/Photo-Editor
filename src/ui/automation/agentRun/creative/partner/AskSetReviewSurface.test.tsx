@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
-import { AskSetReviewSurface } from './AskSetReviewSurface';
+import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY } from './askSetCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
@@ -161,14 +161,10 @@ describe('AskSetReviewSurface', () => {
       },
     });
 
-    render(
+    const renderWithEngine = (engineCost: AskSetReviewSurfaceProps['engineCost']) => (
       <AskSetReviewSurface
         view={viewWithEngine}
-        engineCost={{
-          perPhotoCostMicros: 40_000, // $0.04 per photo -> $0.12 for 3 photos
-          spendingLimitMicros: 100_000, // $0.10 budget -> shows over-budget warning
-          onOpenEngine,
-        }}
+        engineCost={engineCost}
         onToggleChecked={() => undefined}
         onKeepTile={() => undefined}
         onKeepAll={() => undefined}
@@ -180,8 +176,13 @@ describe('AskSetReviewSurface', () => {
         onChangeFidelity={() => undefined}
         onStop={() => undefined}
         onClose={() => undefined}
-      />,
+      />
     );
+    const { rerender } = render(renderWithEngine({
+      perPhotoCostMicros: 40_000,
+      spendingLimitMicros: 100_000,
+      onOpenEngine,
+    }));
 
     expect(screen.getByText(ASK_SET_REVIEW_COPY.engineCost(3, generalImageMoney(120_000)))).toBeTruthy();
     expect(screen.getByText(ASK_SET_REVIEW_COPY.engineOverBudget)).toBeTruthy();
@@ -189,6 +190,12 @@ describe('AskSetReviewSurface', () => {
 
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));
     expect(onOpenEngine).toHaveBeenCalledWith('replace background with a marble café table');
+
+    rerender(renderWithEngine({ perPhotoCostMicros: null, spendingLimitMicros: null }));
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.engineAbsent(viewWithEngine.intent!.engineStepWords!))).toBeTruthy();
+    expect(screen.queryByText(ASK_SET_REVIEW_COPY.engineCost(3, null))).toBeNull();
+    expect(screen.queryByText(ASK_SET_REVIEW_COPY.engineOverBudget)).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton })).toBeNull();
   });
 
   it('offers per-photo Undo on kept tiles', () => {
