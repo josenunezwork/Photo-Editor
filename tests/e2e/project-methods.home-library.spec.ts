@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import { automationJobPhotoCountsLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { METHOD_MODEL_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
@@ -135,16 +136,18 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   const needsCheck = dialog.locator('[data-project-method-result-state="needs-check"]');
   expect(changed.length).toBeGreaterThanOrEqual(3);
   expect(await needsCheck.count()).toBeGreaterThan(0);
+  const skipped = await needsCheck.count();
+  await expect(page.locator('[data-project-job-outcome]')).toContainText(automationJobPhotoCountsLabel({ processed: changed.length, skipped, needsCheck: skipped }, 'prepared'));
   await expect(needsCheck.first()).toContainText(`${COPY.needsCheck}: `);
   await page.screenshot({ path: testInfo.outputPath('review-1440.png') });
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.screenshot({ path: testInfo.outputPath('review-1280.png') });
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // Keep All Passing names exactly the passing results; one command and one version per photo. A photo larger than
+  // Keep All Ready names exactly the ready results; one command and one version per photo. A photo larger than
   // this device can open or save editably is refused before anything changes and stays ready to keep elsewhere.
   await dialog.getByRole('button', { name: COPY.keepPassing(changed.length) }).click();
-  await expect(dialog.getByText(COPY.keeping, { exact: true })).toHaveCount(0, { timeout: 600_000 });
+  await expect(dialog.locator('[data-project-method-activity="keep"]')).toHaveCount(0, { timeout: 600_000 });
   await expect(dialog).toBeVisible();
   const keptIds = await dialog.locator('[data-project-method-result-state="kept"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-result')!));
   expect(keptIds.length).toBeGreaterThanOrEqual(3);
@@ -174,6 +177,8 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   // Rerun the saved method later on two new photos.
   await dropPhotos(page, detail, photos.slice(8, 10));
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(10, { timeout: 180_000 });
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: testInfo.outputPath('project-grid-1440.png') });
   const ids = (await storedRefs(page, project.id)).map(ref => ref.id).filter(id => !before.some(ref => ref.id === id));
   expect(ids).toHaveLength(2);
   await page.locator(`[data-project-photo-target="${ids[0]}"]`).click();

@@ -95,7 +95,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           ? { ...summary, processed: summary.processed + 1, skipped: summary.skipped - 1, needsCheck: summary.needsCheck! - 1 }
           : { ...summary, completed: summary.completed + 1, processed: summary.processed + 1, nextOrdinal: candidate.ordinal + 1, activeOrdinal: null, activeTimeMs: null };
         const artifacts = reviewing ? record.artifacts.map(artifact => artifact.kind === 'report' && artifact.id === `report:${jobId}`
-          ? { ...artifact, summary: automationJobPhotoCountsLabel(nextSummary, true),
+          ? { ...artifact, summary: automationJobPhotoCountsLabel(nextSummary, 'prepared'),
             metrics: { processed: nextSummary.processed, skipped: nextSummary.skipped, exported: nextSummary.exported } }
           : artifact) : record.artifacts;
         const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now), batchSummary: nextSummary, artifacts });

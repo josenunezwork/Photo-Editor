@@ -59,7 +59,7 @@ describe('saved local method Jobs', () => {
     expect(loaded.status).toBe('succeeded');
     expect(loaded.batchSummary).toMatchObject({ processed: 2, skipped: 1, needsCheck: 1, exported: 0 });
     expect((await s.database.listItems('method-job')).items[0]).toMatchObject({ status: 'skipped', needsCheck: true });
-    expect(automationJobOutcomeLabel(loaded)).toBe('Done: 2 changed, 1 needs a check');
+    expect(automationJobOutcomeLabel(loaded)).toBe('Done: 2 results prepared, 1 needs a check');
     expect(await s.coordinator.runNext()).toMatchObject({ status: 'idle' });
   });
   it('never repeats an uncertain Keep, even after a new coordinator resumes', async () => {
