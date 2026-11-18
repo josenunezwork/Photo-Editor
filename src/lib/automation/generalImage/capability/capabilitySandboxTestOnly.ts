@@ -7,20 +7,12 @@
  * outer iframe/CSP/OS boundaries even when the compiler or inner JS kill-list is bypassed.
  */
 import {
-  CAPABILITY_IFRAME_SRCDOC,
+  openBrowserCapabilitySandboxWithWorkerSourceForTestOnly,
   type CapabilityBrowserSession,
-  type CapabilityExecutionMetrics,
 } from './capabilityBrowserSandbox';
 import {
   CAPABILITY_HARD_CEILINGS,
-  CapabilitySandboxError,
-  classifyCapabilityRuntimeError,
-  effectiveCapabilityMemoryBytes,
-  validateCapabilityOutput,
-  validateWorkerReplyEnvelope,
   type CapabilityDefinition,
-  type CapabilityOutputKind,
-  type CapabilitySandboxErrorCode,
 } from './capabilityProtocol';
 import { CAPABILITY_STD_FACTORY_SOURCE } from './capabilityStd';
 import { buildCapabilityWorkerSource } from './capabilityWorkerSource';
@@ -224,213 +216,12 @@ export function buildCapabilityWorkerSourceForSecurityTest(
   );
 }
 
-function randomTestRunId(): number {
-  const buf = new Uint32Array(2);
-  crypto.getRandomValues(buf);
-  const hi = (buf[0]! & 0x001f_ffff) * 0x1_0000_0000;
-  const id = hi + buf[1]!;
-  return id > 0 ? id : 1;
-}
-
 export function openBrowserCapabilitySandboxForSecurityTest(
   def: CapabilityDefinition,
   options?: CapabilitySecurityTestOptions,
 ): CapabilityBrowserSession {
   const workerSource = buildCapabilityWorkerSourceForSecurityTest(def, 'browser', options);
-  const freshWorkerPerRun = options?.freshWorkerPerRun ?? true;
-
-  let mounted: { readonly iframe: HTMLIFrameElement; readonly port: MessagePort } | null = null;
-  let closed = false;
-  let queue: Promise<void> = Promise.resolve();
-
-  const killFrame = (): void => {
-    if (!mounted) return;
-    const dead = mounted;
-    mounted = null;
-    try { dead.port.postMessage({ op: 'close' }); } catch { /* teardown is best-effort: the target may already be gone */ }
-    try { dead.port.close(); } catch { /* teardown is best-effort: the target may already be gone */ }
-    try { dead.iframe.remove(); } catch { /* teardown is best-effort: the target may already be gone */ }
-  };
-
-  const ensureFrame = async (timeoutMs: number): Promise<{ readonly iframe: HTMLIFrameElement; readonly port: MessagePort }> => {
-    if (closed) throw new Error('capability-session-closed');
-    if (mounted && mounted.iframe.isConnected) return mounted;
-    killFrame();
-
-    const hostParent = document.body ?? document.documentElement;
-    if (!hostParent) throw new Error('capability-no-document-host');
-
-    const iframe = document.createElement('iframe');
-    iframe.setAttribute('sandbox', 'allow-scripts');
-    iframe.setAttribute('aria-hidden', 'true');
-    iframe.tabIndex = -1;
-    iframe.style.display = 'none';
-    iframe.srcdoc = CAPABILITY_IFRAME_SRCDOC;
-
-    const frameReady = new Promise<{ readonly iframe: HTMLIFrameElement; readonly port: MessagePort }>((resolveReady, rejectReady) => {
-      let settled = false;
-      const failInit = (reason: string): void => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(initTimer);
-        try { iframe.remove(); } catch { /* teardown is best-effort: the target may already be gone */ }
-        rejectReady(new Error(reason));
-      };
-      const initTimer = setTimeout(() => failInit('capability-sandbox-frame-timeout'), Math.max(2_000, timeoutMs * 4));
-      iframe.addEventListener('load', () => {
-        if (settled) return;
-        const win = iframe.contentWindow;
-        if (!win) {
-          failInit('capability-sandbox-frame-detached');
-          return;
-        }
-        const channel = new MessageChannel();
-        channel.port1.onmessage = (ev: MessageEvent<unknown>) => {
-          if (settled) return;
-          const d = ev.data as { ready?: unknown } | null;
-          if (!d || d.ready !== true) {
-            channel.port1.close();
-            failInit('capability-invalid-worker-message');
-            return;
-          }
-          settled = true;
-          clearTimeout(initTimer);
-          channel.port1.onmessage = null;
-          resolveReady({ iframe, port: channel.port1 });
-        };
-        win.postMessage({ op: 'init', workerSource, freshWorkerPerRun }, '*', [channel.port2]);
-      }, { once: true });
-      iframe.addEventListener('error', () => failInit('capability-sandbox-frame-error'), { once: true });
-    });
-
-    hostParent.appendChild(iframe);
-    mounted = await frameReady;
-    if (closed) {
-      killFrame();
-      throw new Error('capability-session-closed');
-    }
-    return mounted;
-  };
-
-  const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
-    const run = queue.then(task, task);
-    queue = run.then(() => undefined, () => undefined);
-    return run;
-  };
-
-  const dispatchOnce = (
-    payload: Record<string, unknown>,
-    transfer: Transferable[],
-    expectedKind: CapabilityOutputKind | 'set-summary',
-    inputByteLength: number,
-    timeoutMs: number,
-  ): Promise<{ readonly buffer: ArrayBuffer } & CapabilityExecutionMetrics> =>
-    enqueue(async () => {
-      const frame = await ensureFrame(timeoutMs);
-      const id = randomTestRunId();
-      const maxAllowedMemoryBytes = effectiveCapabilityMemoryBytes(def.limits.maxMemoryBytes, inputByteLength);
-      const t0 = performance.now();
-
-      return new Promise((resolve, reject) => {
-        let settled = false;
-        const cleanup = (): void => {
-          frame.port.onmessage = null;
-          frame.port.onmessageerror = null;
-        };
-        const finishError = (code: CapabilitySandboxErrorCode, debugDetail?: string | null): void => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          cleanup();
-          killFrame();
-          reject(new CapabilitySandboxError(code, debugDetail));
-        };
-        const timer = setTimeout(() => finishError('capability-deadline-exceeded', `timeout:${timeoutMs}ms`), timeoutMs);
-
-        frame.port.onmessage = (ev: MessageEvent<unknown>): void => {
-          if (settled) return;
-          const env = validateWorkerReplyEnvelope(ev.data, id, expectedKind, maxAllowedMemoryBytes);
-          if (!env.valid) {
-            finishError(classifyCapabilityRuntimeError(env.error), env.error);
-            return;
-          }
-          if (!env.ok) {
-            finishError(classifyCapabilityRuntimeError(env.error), env.error);
-            return;
-          }
-          settled = true;
-          clearTimeout(timer);
-          cleanup();
-          resolve({
-            buffer: env.buffer,
-            elapsedMs: performance.now() - t0,
-            usedBytes: env.usedBytes,
-            fuelRemaining: env.fuelRemaining,
-          });
-        };
-        frame.port.onmessageerror = (): void => finishError('capability-invalid-worker-message', 'capability-worker-message-error');
-        frame.port.postMessage({ ...payload, id }, transfer);
-      });
-    });
-
-  return {
-    async reduceSet(rasters) {
-      const copy = new Uint8Array(rasters.rgba.length);
-      copy.set(rasters.rgba);
-      const res = await dispatchOnce(
-        { op: 'reduceSet', count: rasters.count, width: rasters.width, height: rasters.height, rgbaBuffer: copy.buffer },
-        [copy.buffer],
-        'set-summary',
-        copy.byteLength,
-        Math.min(4_000, Math.max(1_000, def.limits.maxMilliseconds * 4)),
-      );
-      return { summary: new Uint8Array(res.buffer), elapsedMs: res.elapsedMs, usedBytes: res.usedBytes, fuelRemaining: res.fuelRemaining };
-    },
-    async executePhoto(photo, summary) {
-      const rgbaCopy = new Uint8Array(photo.rgba.length);
-      rgbaCopy.set(photo.rgba);
-      const transfers: Transferable[] = [rgbaCopy.buffer];
-      let summaryBuffer: ArrayBuffer | undefined;
-      let inputBytes = rgbaCopy.byteLength;
-      if (summary && summary.length > 0) {
-        const sCopy = new Uint8Array(summary.length);
-        sCopy.set(summary);
-        summaryBuffer = sCopy.buffer;
-        transfers.push(summaryBuffer);
-        inputBytes += sCopy.byteLength;
-      }
-      const res = await dispatchOnce(
-        { op: 'run', width: photo.width, height: photo.height, rgbaBuffer: rgbaCopy.buffer, summaryBuffer },
-        transfers,
-        def.outputKind,
-        inputBytes,
-        def.limits.maxMilliseconds,
-      );
-      const checked = validateCapabilityOutput(def, res.buffer, photo.width, photo.height);
-      if (!checked.ok) {
-        killFrame();
-        throw new CapabilitySandboxError(classifyCapabilityRuntimeError(checked.reason), checked.reason);
-      }
-      return { result: checked.value, elapsedMs: res.elapsedMs, usedBytes: res.usedBytes, fuelRemaining: res.fuelRemaining };
-    },
-    async runPhoto(photo, summary) {
-      const { result, elapsedMs, usedBytes, fuelRemaining } = await this.executePhoto(photo, summary);
-      if (result.kind !== 'exclusion-mask' && result.kind !== 'subject-mask') {
-        throw new Error(`Capability '${def.capabilityId}' produces '${result.kind}', not a mask.`);
-      }
-      return {
-        mask: result.mask,
-        nonZeroPixels: result.nonZeroPixels,
-        changedFraction: result.changedFraction,
-        elapsedMs,
-        usedBytes,
-        fuelRemaining,
-      };
-    },
-    close() {
-      if (closed) return;
-      closed = true;
-      killFrame();
-    },
-  };
+  return openBrowserCapabilitySandboxWithWorkerSourceForTestOnly(def, workerSource, {
+    freshWorkerPerRun: options?.freshWorkerPerRun,
+  });
 }

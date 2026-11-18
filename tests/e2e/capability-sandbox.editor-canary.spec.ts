@@ -395,6 +395,11 @@ test('Chromium opaque-origin iframe + Blob Worker blocks all 34 attacks, raw ori
         1024 * 1024,
       ).valid;
 
+      // 6. Verify the binary frame guard rejects non-ArrayBuffer and oversized ArrayBuffer replies before deserialising
+      const nonBufferRejected = !modProtocol.decodeCapabilityBinaryReplyFrame({ id: 1, ok: true, huge: 'x'.repeat(1000) }, 1024).ok;
+      const oversizedDecode = modProtocol.decodeCapabilityBinaryReplyFrame(new ArrayBuffer(8 + 4096 + 512), 256);
+      const oversizedBufferRejected = !oversizedDecode.ok && oversizedDecode.code === 'capability-reply-too-large';
+
       return {
         deepChainOutcomes,
         outcomes,
@@ -411,6 +416,8 @@ test('Chromium opaque-origin iframe + Blob Worker blocks all 34 attacks, raw ori
         avgFreshWorkerMs,
         avgReusedWorkerMs,
         rogueEnvelopeValid,
+        nonBufferRejected,
+        oversizedBufferRejected,
       };
     }, { port: canaryPort });
 
@@ -437,6 +444,8 @@ test('Chromium opaque-origin iframe + Blob Worker blocks all 34 attacks, raw ori
     expect(browserReport.crossRunFreshIdentical).toBe(true);
     expect(browserReport.crossRunSharedIdentical).toBe(true);
     expect(browserReport.rogueEnvelopeValid).toBe(false);
+    expect(browserReport.nonBufferRejected).toBe(true);
+    expect(browserReport.oversizedBufferRejected).toBe(true);
     // One fresh Worker per photo run inside the opaque-origin iframe stays well below 15 ms/photo
     expect(browserReport.avgFreshWorkerMs).toBeLessThan(15);
     console.info(
@@ -493,6 +502,24 @@ test('standalone, hosted, and agentic CSP policies allow the opaque-origin srcdo
       if (req.url === '/host.js') {
         res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
         res.end(`
+          const decodeBinaryReply = (ab) => {
+            if (!(ab instanceof ArrayBuffer) || ab.byteLength < 8) return { ok: false, error: 'non-binary-reply' };
+            const dv = new DataView(ab);
+            const hLen = dv.getUint32(0, false);
+            const pLen = dv.getUint32(4, false);
+            if (8 + hLen + pLen !== ab.byteLength) return { ok: false, error: 'bad-frame-length' };
+            const hdr = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 8, hLen)));
+            return {
+              ok: Boolean(hdr && hdr.ok),
+              error: hdr ? hdr.error : undefined,
+              byteLength: hdr && hdr.ok ? pLen : undefined,
+            };
+          };
+          const isReadyFrame = (ab) => {
+            if (!(ab instanceof ArrayBuffer) || ab.byteLength !== 4) return false;
+            const b = new Uint8Array(ab);
+            return b[0] === 67 && b[1] === 65 && b[2] === 80 && b[3] === 82;
+          };
           window.__runInSandboxedFrame = async (workerSource) => {
             const iframe = document.createElement('iframe');
             iframe.setAttribute('sandbox', 'allow-scripts');
@@ -503,7 +530,7 @@ test('standalone, hosted, and agentic CSP policies allow the opaque-origin srcdo
               const t = setTimeout(() => rejectReady(new Error('frame-init-timeout')), 2000);
               iframe.addEventListener('load', () => {
                 channel.port1.onmessage = (ev) => {
-                  if (ev.data && ev.data.ready === true) {
+                  if (isReadyFrame(ev.data)) {
                     clearTimeout(t);
                     resolveReady();
                   }
@@ -519,13 +546,9 @@ test('standalone, hosted, and agentic CSP policies allow the opaque-origin srcdo
                 const t = setTimeout(() => rejectRun(new Error('worker-run-timeout')), 2000);
                 channel.port1.onmessage = (ev) => {
                   clearTimeout(t);
-                  resolveRun({
-                    ok: Boolean(ev.data && ev.data.ok),
-                    error: ev.data ? ev.data.error : undefined,
-                    byteLength: ev.data && ev.data.buffer ? ev.data.buffer.byteLength : undefined,
-                  });
+                  resolveRun(decodeBinaryReply(ev.data));
                 };
-                channel.port1.postMessage({ id: 1, op: 'run', width: 8, height: 8, rgbaBuffer: rgba.buffer }, [rgba.buffer]);
+                channel.port1.postMessage({ id: 1, op: 'run', width: 8, height: 8, rgbaBuffer: rgba.buffer, maxReplyBytes: 4096 }, [rgba.buffer]);
               });
             } finally {
               channel.port1.close();
@@ -685,9 +708,12 @@ test('injected bridge script in the app page or a same-origin iframe is inert an
           const parentReady = await new Promise((resolveReady) => {
             const t = setTimeout(() => resolveReady(false), 500);
             parentCh.port1.onmessage = (ev) => {
-              if (ev.data && ev.data.ready === true) {
-                clearTimeout(t);
-                resolveReady(true);
+              if (ev.data instanceof ArrayBuffer && ev.data.byteLength === 4) {
+                const b = new Uint8Array(ev.data);
+                if (b[0] === 67 && b[1] === 65 && b[2] === 80 && b[3] === 82) {
+                  clearTimeout(t);
+                  resolveReady(true);
+                }
               }
             };
             targetFrame.contentWindow.postMessage(

@@ -1155,3 +1155,119 @@ export function classifyCapabilityRuntimeError(
   }
   return 'capability-execution-error';
 }
+
+export const CAPABILITY_BINARY_FRAME_HEADER_MAX_BYTES = 4_096;
+const CAPABILITY_READY_MAGIC_BYTES = [0x43, 0x41, 0x50, 0x52] as const; // "CAPR"
+const textDecoderStrict = new TextDecoder('utf-8', { fatal: true });
+
+/** Checks whether a frame-ready MessagePort payload is the exact 4-byte `"CAPR"` ArrayBuffer. */
+export function isCapabilityReadyBinaryFrame(data: unknown): boolean {
+  if (!isArrayBuffer(data) || data.byteLength !== CAPABILITY_READY_MAGIC_BYTES.length) {
+    return false;
+  }
+  const bytes = new Uint8Array(data);
+  for (let i = 0; i < CAPABILITY_READY_MAGIC_BYTES.length; i += 1) {
+    if (bytes[i] !== CAPABILITY_READY_MAGIC_BYTES[i]) return false;
+  }
+  return true;
+}
+
+/** Packs a reply header and optional binary payload into one transferable ArrayBuffer. */
+export function encodeCapabilityBinaryReplyFrame(
+  headerObj: Record<string, unknown>,
+  payload?: ArrayBuffer | null,
+): ArrayBuffer {
+  const headerBytes = textEncoder.encode(JSON.stringify(headerObj));
+  if (headerBytes.byteLength === 0 || headerBytes.byteLength > CAPABILITY_BINARY_FRAME_HEADER_MAX_BYTES) {
+    throw new CapabilitySandboxError('capability-invalid-worker-message', 'header-bytes-out-of-range');
+  }
+  const payloadLen = payload && isArrayBuffer(payload) ? payload.byteLength : 0;
+  const out = new ArrayBuffer(8 + headerBytes.byteLength + payloadLen);
+  const view = new DataView(out);
+  view.setUint32(0, headerBytes.byteLength >>> 0, false);
+  view.setUint32(4, payloadLen >>> 0, false);
+  new Uint8Array(out, 8, headerBytes.byteLength).set(headerBytes);
+  if (payloadLen > 0 && payload) {
+    new Uint8Array(out, 8 + headerBytes.byteLength, payloadLen).set(new Uint8Array(payload));
+  }
+  return out;
+}
+
+export type CapabilityBinaryReplyDecodeResult =
+  | { readonly ok: true; readonly header: unknown; readonly payload: ArrayBuffer }
+  | { readonly ok: false; readonly code: CapabilitySandboxErrorCode; readonly detail: string };
+
+/**
+ * Validates that a MessagePort reply from the sandbox iframe is a single ArrayBuffer whose total
+ * byte length fits inside the active cap BEFORE decoding UTF-8, parsing JSON, or slicing payload.
+ */
+export function decodeCapabilityBinaryReplyFrame(
+  data: unknown,
+  maxPayloadBytes: number,
+): CapabilityBinaryReplyDecodeResult {
+  if (!isArrayBuffer(data)) {
+    return {
+      ok: false,
+      code: 'capability-invalid-worker-message',
+      detail: 'non-arraybuffer-frame',
+    };
+  }
+  const cappedPayload = Math.min(
+    CAPABILITY_HARD_CEILINGS.maxMemoryBytes,
+    Math.max(0, Math.floor(maxPayloadBytes)),
+  );
+  const maxFrameBytes = 8 + CAPABILITY_BINARY_FRAME_HEADER_MAX_BYTES + cappedPayload;
+  if (data.byteLength > maxFrameBytes) {
+    return {
+      ok: false,
+      code: 'capability-reply-too-large',
+      detail: `frame-byte-length-exceeded:${data.byteLength}>${maxFrameBytes}`,
+    };
+  }
+  if (data.byteLength < 8) {
+    return {
+      ok: false,
+      code: 'capability-invalid-worker-message',
+      detail: `frame-too-short:${data.byteLength}`,
+    };
+  }
+
+  const view = new DataView(data);
+  const headerLen = view.getUint32(0, false);
+  const payloadLen = view.getUint32(4, false);
+  if (payloadLen > cappedPayload) {
+    return {
+      ok: false,
+      code: 'capability-reply-too-large',
+      detail: `payload-length-exceeded:${payloadLen}>${cappedPayload}`,
+    };
+  }
+  if (
+    headerLen === 0
+    || headerLen > CAPABILITY_BINARY_FRAME_HEADER_MAX_BYTES
+    || 8 + headerLen + payloadLen !== data.byteLength
+  ) {
+    return {
+      ok: false,
+      code: 'capability-invalid-worker-message',
+      detail: `invalid-frame-lengths:h=${headerLen},p=${payloadLen},total=${data.byteLength}`,
+    };
+  }
+
+  let header: unknown;
+  try {
+    const headerText = textDecoderStrict.decode(new Uint8Array(data, 8, headerLen));
+    header = JSON.parse(headerText);
+  } catch {
+    return {
+      ok: false,
+      code: 'capability-invalid-worker-message',
+      detail: 'invalid-header-json',
+    };
+  }
+
+  const payload = payloadLen > 0
+    ? data.slice(8 + headerLen, 8 + headerLen + payloadLen)
+    : new ArrayBuffer(0);
+  return { ok: true, header, payload };
+}

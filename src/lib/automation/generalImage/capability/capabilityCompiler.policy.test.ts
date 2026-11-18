@@ -692,8 +692,17 @@ describe('capability sandbox production vs test-only entry boundary guard', () =
     expect(violations).toEqual([]);
   });
 
-  it('keeps the Node test-only VM-source seam unreachable from production files and public option types', () => {
-    const seamSymbol = 'openNodeCapabilitySandboxWithVmSourceForTestOnly';
+  it('keeps the Node and browser test-only source seams unreachable from production files and public option types', () => {
+    const guardedSeams: ReadonlyArray<{ readonly symbol: string; readonly ownerRel: string }> = [
+      {
+        symbol: 'openNodeCapabilitySandboxWithVmSourceForTestOnly',
+        ownerRel: 'scripts/catalogue/capabilityNodeSandbox.ts',
+      },
+      {
+        symbol: 'openBrowserCapabilitySandboxWithWorkerSourceForTestOnly',
+        ownerRel: 'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts',
+      },
+    ];
     const prodFiles: string[] = [];
     collectProductionFiles(join(repoRoot, 'src'), prodFiles);
     collectProductionFiles(join(repoRoot, 'scripts'), prodFiles);
@@ -701,24 +710,42 @@ describe('capability sandbox production vs test-only entry boundary guard', () =
     const violations: string[] = [];
     for (const file of prodFiles) {
       const rel = relative(repoRoot, file).replaceAll('\\', '/');
-      if (rel === 'scripts/catalogue/capabilityNodeSandbox.ts') continue;
       const content = readFileSync(file, 'utf8');
-      if (content.includes(seamSymbol)) {
-        violations.push(`${rel} references internal test-only seam '${seamSymbol}'`);
+      for (const seam of guardedSeams) {
+        if (rel === seam.ownerRel) continue;
+        if (content.includes(seam.symbol)) {
+          violations.push(`${rel} references internal test-only seam '${seam.symbol}'`);
+        }
       }
     }
     expect(violations).toEqual([]);
 
-    const prodSandboxSrc = readFileSync(join(repoRoot, 'scripts/catalogue/capabilityNodeSandbox.ts'), 'utf8');
-    expect(prodSandboxSrc).toContain(`export function ${seamSymbol}(`);
-    const publicOptionsMatch = prodSandboxSrc.match(/export interface CapabilityNodeSandboxOptions\s*\{[\s\S]*?\n\}/);
-    expect(publicOptionsMatch).not.toBeNull();
-    expect(publicOptionsMatch![0]).not.toMatch(/vmScript|rawUninstrumented|disableInner|bypass|testOnly/i);
+    const prodNodeSrc = readFileSync(join(repoRoot, 'scripts/catalogue/capabilityNodeSandbox.ts'), 'utf8');
+    expect(prodNodeSrc).toContain('export function openNodeCapabilitySandboxWithVmSourceForTestOnly(');
+    const nodeOptionsMatch = prodNodeSrc.match(/export interface CapabilityNodeSandboxOptions\s*\{[\s\S]*?\n\}/);
+    expect(nodeOptionsMatch).not.toBeNull();
+    expect(nodeOptionsMatch![0]).not.toMatch(/vmScript|rawUninstrumented|disableInner|bypass|testOnly/i);
 
-    // Ensure the test-only entry delegates session lifecycle to the production seam instead of re-implementing it.
-    const testOnlySrc = readFileSync(join(repoRoot, 'scripts/catalogue/capabilityNodeSandboxTestOnly.ts'), 'utf8');
-    expect(testOnlySrc).toContain(seamSymbol);
-    expect(testOnlySrc).not.toContain('function writeRequestFrame');
-    expect(testOnlySrc).not.toContain('interface TestChildState');
+    const prodBrowserSrc = readFileSync(
+      join(repoRoot, 'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts'),
+      'utf8',
+    );
+    expect(prodBrowserSrc).toContain('export function openBrowserCapabilitySandboxWithWorkerSourceForTestOnly(');
+    const browserOptionsMatch = prodBrowserSrc.match(/export interface CapabilityBrowserSandboxOptions\s*\{[\s\S]*?\n\}/);
+    expect(browserOptionsMatch).not.toBeNull();
+    expect(browserOptionsMatch![0]).not.toMatch(/workerSource|rawUninstrumented|disableInner|bypass|testOnly/i);
+
+    // Ensure the test-only entries delegate session lifecycle to the production seams instead of re-implementing them.
+    const nodeTestOnlySrc = readFileSync(join(repoRoot, 'scripts/catalogue/capabilityNodeSandboxTestOnly.ts'), 'utf8');
+    expect(nodeTestOnlySrc).toContain('openNodeCapabilitySandboxWithVmSourceForTestOnly');
+    expect(nodeTestOnlySrc).not.toContain('function writeRequestFrame');
+    expect(nodeTestOnlySrc).not.toContain('interface TestChildState');
+
+    const browserTestOnlySrc = readFileSync(
+      join(repoRoot, 'src/lib/automation/generalImage/capability/capabilitySandboxTestOnly.ts'),
+      'utf8',
+    );
+    expect(browserTestOnlySrc).toContain('openBrowserCapabilitySandboxWithWorkerSourceForTestOnly');
+    expect(browserTestOnlySrc).not.toContain('document.createElement');
   });
 });
