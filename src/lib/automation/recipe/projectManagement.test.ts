@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PROJECT_MANAGEMENT_SCHEMAS, parseProjectManagementRequest, type ProjectManagementCommand } from './projectManagement';
 import { parseAutomationCommand } from './commands';
+import { automationCommandDescriptor } from './commandManifest';
 import { AUTOMATION_AGENT_CAPABILITIES } from './agentCapabilities';
 import { automationToolCallToAgentCommand } from './toolCalls';
 import { mcpToolCatalogV1 } from '@/lib/automation/agent/mcp/mcpToolCatalog';
@@ -38,12 +39,15 @@ describe('closed project management capabilities', () => {
     expect(() => parseProjectManagementRequest(command, { ...(example as object), projectId: ' ' })).toThrow(/length/);
     expect(() => parseProjectManagementRequest(command, { ...(example as object), permanent: true })).toThrow(/not allowed/);
     const capability = AUTOMATION_AGENT_CAPABILITIES.find(item => item.command === command);
-    const readOnly = ['list-project-looks', 'get-project-look-results', 'list-project-photo-measurements'].includes(command);
+    const descriptor = automationCommandDescriptor(command);
+    const readOnly = !!descriptor && 'sideEffect' in descriptor && descriptor.sideEffect === 'none';
     expect(capability).toMatchObject({ sideEffect: readOnly ? 'none' : 'project-library', cliRoute: expect.stringContaining('automation:project'), inputSchema: PROJECT_MANAGEMENT_SCHEMAS[command] });
     const tool = automationToolCallToAgentCommand({ name: 'gimpshop.' + command.replaceAll('-', '_'), arguments: example as Record<string, unknown> });
     expect(tool.errors).toEqual([]);
     expect(tool.result?.agentCommand).toEqual({ command, payload: example });
-    expect(mcpToolCatalogV1().find(tool => tool.name === command)?.inputSchema).toEqual(PROJECT_MANAGEMENT_SCHEMAS[command]);
+    const mcp = mcpToolCatalogV1().find(tool => tool.name === command);
+    expect(mcp?.inputSchema).toEqual(PROJECT_MANAGEMENT_SCHEMAS[command]);
+    if (descriptor && 'sideEffect' in descriptor) expect(mcp?.annotations.readOnlyHint).toBe(readOnly);
   });
   it('refuses ratings, flags, duplicate IDs, arbitrary file authority, invalid briefs and oversized exports', () => {
     expect(() => parseProjectManagementRequest('set-document-rating', { projectId: 'p', documentIds: ['d'], rating: 6 })).toThrow();
