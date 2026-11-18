@@ -24,4 +24,11 @@ describe('projectPhotoCardMeta', () => {
     expect(projectPhotoCardMetaLine(item)).toBe('24 MP · V2');
     expect(projectPhotoCardTooltip(item)).toBe('watch-0 · 6016 × 4016 px · 2 saved versions');
   });
+
+  it('includes the original file when the first edit replaces a linked file source', () => {
+    const originalHandle = { kind: 'file', name: 'watch-0.jpg' } as FileSystemFileHandle;
+    const item = { title: 'watch-0', width: 6016, height: 4016, originalHandle };
+    expect(projectPhotoCardMetaLine(item)).toBe('24 MP · V2');
+    expect(projectPhotoCardTooltip(item)).toBe('watch-0 · 6016 × 4016 px · 2 saved versions');
+  });
 });
