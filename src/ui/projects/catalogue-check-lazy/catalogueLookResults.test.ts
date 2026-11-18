@@ -24,10 +24,15 @@ const items: AutomationJobItem[] = [
 function job(id: string, createdAt: number, headIds: string[]): AutomationJobRecord {
   const targets = items.map((item, i) => ({ documentRefId: item.documentRefId, headTileDocumentId: headIds[i]!,
     revisionAtAdd: 2, versionCount: 0, sourceJson: '{}' }));
-  const plan = { target: { kind: 'project', projectId: project.id }, kind: PROJECT_METHOD_JOB_KIND,
-    projectMethod: { versionJson: '{}', proofJson: '{}', projectCreatedAt: createdAt, targets } } as AutomationJobRecord['plan'];
+  const plan: AutomationJobRecord['plan'] = {
+    schemaVersion: 1, target: { kind: 'project', projectId: project.id }, kind: PROJECT_METHOD_JOB_KIND,
+    recipeId: 'look', recipeVersion: '1',
+    recipeSnapshot: { id: 'look', name: 'Look', description: '', loop: 'product-cleanup', tags: [], steps: [{ type: 'fit-to-window' }] },
+    parameters: {}, attachments: [], steps: [],
+    projectMethod: { versionJson: '{}', proofJson: '{}', projectCreatedAt: createdAt, targets },
+  };
   return { id, plan, schemaVersion: 1, dedupeKey: id, createdAt, updatedAt: 3, pinned: false,
-    attempts: [], steps: [], artifacts: [], control: null, nextEventSequence: 0, fencingEpoch: 0,
+    attempts: [], steps: [], artifacts: [], control: { kind: 'none' }, nextEventSequence: 0, fencingEpoch: 0,
     status: 'succeeded', lease: null, outcome: { kind: 'succeeded', completedAt: 3 } };
 }
 
