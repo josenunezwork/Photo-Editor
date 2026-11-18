@@ -4,6 +4,7 @@ import {
   exportMimeType,
   type PixelBuffer,
 } from '@/lib/export/encode';
+import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import {
   resolveBatchExportLongEdgePx,
   type BatchExportSettings,
@@ -81,12 +82,19 @@ export async function exportConfiguredProjectPhotoDetailed(
       resolveOriginalFile,
     );
     if (!sourceFile) return null;
-    if (targetLongEdge === null && settings.format === 'png' && sourceFile.type === 'image/png') {
-      return {
-        file: new File([sourceFile], fileName, { type: 'image/png' }),
-        width: ref.width,
-        height: ref.height,
-      };
+    if (
+      targetLongEdge === null
+      && settings.format === 'png'
+      && (sourceFile.type === 'image/png' || /\.png$/i.test(sourceFile.name))
+    ) {
+      const measured = await probeImageDimensionsFast(sourceFile);
+      if (measured) {
+        return {
+          file: new File([sourceFile], fileName, { type: 'image/png' }),
+          width: measured.width,
+          height: measured.height,
+        };
+      }
     }
     const decoded = await decodeFileToPixelBuffer(sourceFile);
     pixels =

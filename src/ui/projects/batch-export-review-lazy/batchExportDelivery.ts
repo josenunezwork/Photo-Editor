@@ -23,8 +23,79 @@ async function occupied(directory: FileSystemDirectoryHandle, name: string): Pro
 }
 
 export interface BatchExportDeliveryOptions {
-  readonly onFileWritten?: (plannedName: string, actualName: string) => void;
+  readonly onFileWritten?: (plannedName: string, actualName: string, file?: File) => void;
   readonly buildManifest?: () => File | null;
+}
+
+const sessionDownloadedNames = new Set<string>();
+
+export function resetSessionDownloadedNamesForTests(): void {
+  sessionDownloadedNames.clear();
+}
+
+function reserveUniqueName(
+  requestedName: string,
+  seenNames: Set<string>,
+  reservedNames?: ReadonlySet<string>,
+): string {
+  const dot = requestedName.lastIndexOf('.');
+  const stem = dot >= 0 ? requestedName.slice(0, dot) : requestedName;
+  const extension = dot >= 0 ? requestedName.slice(dot) : '';
+  let candidate = requestedName;
+  for (let suffix = 2; ; suffix += 1) {
+    const key = nameKey(candidate);
+    const collidesWithReserved =
+      candidate !== requestedName && Boolean(reservedNames?.has(key));
+    if (!seenNames.has(key) && !collidesWithReserved) {
+      seenNames.add(key);
+      return candidate;
+    }
+    candidate = `${stem} (${suffix.toString()})${extension}`;
+  }
+}
+
+export interface DownloadsDeliverer {
+  readonly download: (file: File, fileName: string) => void;
+  readonly finish: () => void;
+}
+
+/**
+ * De-collides filenames across individual browser downloads before handing them
+ * over so the browser does not silently suffix duplicates behind the CSV manifest's back.
+ */
+export function createDownloadsDeliverer(
+  downloadFn: (blob: Blob, fileName: string) => void,
+  options?: BatchExportDeliveryOptions & {
+    readonly plannedNames?: readonly string[];
+    readonly seenNames?: Set<string>;
+  },
+): DownloadsDeliverer {
+  const seen = options?.seenNames ?? sessionDownloadedNames;
+  const reserved = new Set((options?.plannedNames ?? []).map((name) => nameKey(name)));
+  if (options?.buildManifest) {
+    reserved.add(nameKey('export-list.csv'));
+  }
+  return {
+    download(file, fileName) {
+      const actualName = reserveUniqueName(fileName, seen, reserved);
+      const namedFile =
+        file.name === actualName
+          ? file
+          : new File([file], actualName, { type: file.type, lastModified: file.lastModified });
+      downloadFn(namedFile, actualName);
+      options?.onFileWritten?.(fileName, actualName, file);
+    },
+    finish() {
+      const manifest = options?.buildManifest?.();
+      if (!manifest) return;
+      const actualManifestName = reserveUniqueName(manifest.name, seen);
+      const namedManifest =
+        manifest.name === actualManifestName
+          ? manifest
+          : new File([manifest], actualManifestName, { type: manifest.type });
+      downloadFn(namedManifest, actualManifestName);
+    },
+  };
 }
 
 export async function createFolderDelivery(
@@ -67,7 +138,7 @@ export async function createFolderDelivery(
                 if (!handle.createWritable) throw new Error(COPY.folderWriteUnavailable);
                 await writer.close();
                 closed = true;
-                if (notifyWritten) options?.onFileWritten?.(fileName, name);
+                if (notifyWritten) options?.onFileWritten?.(fileName, name, file);
                 return true;
               }
             } finally {
@@ -143,10 +214,12 @@ export async function createZipDelivery(
   });
   return {
     async write(file, name, current) {
-      const ok = await zip.add(name, file, current);
+      const actualName = reserveUniqueName(name, writtenNames);
+      const ok = await zip.add(actualName, file, current);
       if (ok) {
-        writtenNames.add(nameKey(name));
-        options?.onFileWritten?.(name, name);
+        options?.onFileWritten?.(name, actualName, file);
+      } else {
+        writtenNames.delete(nameKey(actualName));
       }
       return ok;
     },
@@ -154,13 +227,7 @@ export async function createZipDelivery(
       if (!current()) return false;
       const manifest = options?.buildManifest?.();
       if (manifest) {
-        const dot = manifest.name.lastIndexOf('.');
-        const stem = dot >= 0 ? manifest.name.slice(0, dot) : manifest.name;
-        const extension = dot >= 0 ? manifest.name.slice(dot) : '';
-        let manifestName = manifest.name;
-        for (let suffix = 2; writtenNames.has(nameKey(manifestName)); suffix += 1) {
-          manifestName = `${stem}-${suffix.toString()}${extension}`;
-        }
+        const manifestName = reserveUniqueName(manifest.name, writtenNames);
         if (!await zip.add(manifestName, manifest, current)) return false;
       }
       await zip.finish();

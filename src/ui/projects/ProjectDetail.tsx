@@ -1262,13 +1262,20 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       planConfiguredBatchExportNames,
       serializeBatchExportListCsv,
     } = await import('@/lib/library/batchExportSettings');
-    const { exportConfiguredProjectPhotoDetailed } = await import('./batch-export-review-lazy/convertBatchExportFile');
+    const [
+      { exportConfiguredProjectPhotoDetailed },
+      { createDownloadsDeliverer, createFolderDelivery, createZipDelivery },
+    ] = await Promise.all([
+      import('./batch-export-review-lazy/convertBatchExportFile'),
+      import('./batch-export-review-lazy/batchExportDelivery'),
+    ]);
     const plan = planConfiguredBatchExportNames(refs, project.name, settings);
     const plannedById = new Map(plan.map(entry => [entry.id, entry.fileName]));
+    const resolvedByFile = new WeakMap<File, { sku: string; width: number; height: number }>();
     const resolvedByPlannedName = new Map<string, { sku: string; width: number; height: number }>();
     const writtenRows: BatchExportListRow[] = [];
-    const recordWritten = (plannedName: string, actualName: string) => {
-      const meta = resolvedByPlannedName.get(plannedName);
+    const recordWritten = (plannedName: string, actualName: string, file?: File) => {
+      const meta = (file ? resolvedByFile.get(file) : undefined) ?? resolvedByPlannedName.get(plannedName);
       if (meta) writtenRows.push({ fileName: actualName, ...meta });
     };
     const buildManifest = settings.includeExportListCsv
@@ -1276,17 +1283,17 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         ? new File([serializeBatchExportListCsv(writtenRows)], BATCH_EXPORT_LIST_FILE_NAME, { type: 'text/csv;charset=utf-8' })
         : null
       : undefined;
+    const downloadsDeliverer = destination.kind === 'downloads'
+      ? createDownloadsDeliverer(downloadBlob, {
+        plannedNames: plan.map(entry => entry.fileName),
+        ...(settings.includeExportListCsv ? { onFileWritten: recordWritten, buildManifest } : {}),
+      })
+      : null;
     const delivery = destination.kind === 'downloads'
-      ? {
-        download: (file: File, fileName: string) => {
-          downloadBlob(file, fileName);
-          recordWritten(fileName, fileName);
-        },
-      }
+      ? { download: downloadsDeliverer!.download }
       : { delivery: {
         kind: destination.kind,
         open: async () => {
-          const { createFolderDelivery, createZipDelivery } = await import('./batch-export-review-lazy/batchExportDelivery');
           const deliveryOptions = settings.includeExportListCsv
             ? { onFileWritten: recordWritten, buildManifest }
             : undefined;
@@ -1305,20 +1312,21 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             project.id, ref, plannedName, settings, actions, resolveDocumentFile,
           );
           if (!detailed) return null;
-          resolvedByPlannedName.set(plannedName, {
+          const meta = {
             sku: ref.product?.sku ?? ref.product?.handle ?? '',
             width: detailed.width,
             height: detailed.height,
-          });
+          };
+          resolvedByFile.set(detailed.file, meta);
+          resolvedByPlannedName.set(plannedName, meta);
           return detailed.file;
         },
         ...delivery,
       },
       request, progress,
     );
-    if (destination.kind === 'downloads' && outcome?.termination === 'completed' && buildManifest) {
-      const manifest = buildManifest();
-      if (manifest) downloadBlob(manifest, manifest.name);
+    if (downloadsDeliverer && outcome?.termination === 'completed') {
+      downloadsDeliverer.finish();
     }
     return outcome;
   };

@@ -92,12 +92,12 @@ export function planUniqueExportNames(
     let fileName = `${base}${extension}`;
     let suffix = 2;
 
-    while (usedLower.has(fileName.toLowerCase())) {
+    while (usedLower.has(fileName.normalize('NFC').toLowerCase())) {
       fileName = `${base} (${suffix.toString()})${extension}`;
       suffix += 1;
     }
 
-    usedLower.add(fileName.toLowerCase());
+    usedLower.add(fileName.normalize('NFC').toLowerCase());
     plan.push({ id: subject.id, title: subject.title, fileName });
   }
 

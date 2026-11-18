@@ -5,7 +5,11 @@ import { runControlledProjectExport } from '@/lib/library/batchExport';
 import { PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
-import { createFolderDelivery } from './batchExportDelivery';
+import {
+  createDownloadsDeliverer,
+  createFolderDelivery,
+  resetSessionDownloadedNamesForTests,
+} from './batchExportDelivery';
 import { createStoredZip } from './storedZip';
 
 const MiB = 1024 * 1024;
@@ -154,6 +158,58 @@ describe('batch folder delivery', () => {
 
     expect(writtenNames).toEqual([['61362GY-A.jpg', '61362GY-A (2).jpg']]);
     expect(existing.get('export-list.csv')).toBe('61362GY-A (2).jpg,61362GY-A,800x800');
+  });
+});
+
+describe('batch Downloads delivery', () => {
+  it('makes duplicate download names unique before handing them to the browser so the CSV manifest matches saved files', async () => {
+    resetSessionDownloadedNamesForTests();
+    const handedOver: { name: string; text: string }[] = [];
+    const download = async (_blob: Blob, fileName: string) => {
+      handedOver.push({ name: fileName, text: await _blob.text() });
+    };
+
+    const recordedBatch1: string[] = [];
+    const batch1 = createDownloadsDeliverer(
+      (blob, fileName) => { void download(blob, fileName); },
+      {
+        plannedNames: ['61362GY-A.jpg', 'cafe\u0301.jpg', 'caf\u00e9.jpg'],
+        onFileWritten: (_planned, actual) => recordedBatch1.push(actual),
+        buildManifest: () => new File([recordedBatch1.join('\n')], 'export-list.csv', { type: 'text/csv' }),
+      },
+    );
+    batch1.download(new File(['locker-1'], '61362GY-A.jpg'), '61362GY-A.jpg');
+    batch1.download(new File(['nfd'], 'cafe\u0301.jpg'), 'cafe\u0301.jpg');
+    batch1.download(new File(['nfc'], 'caf\u00e9.jpg'), 'caf\u00e9.jpg');
+    batch1.finish();
+
+    // A second Downloads export in the same session avoids colliding with batch 1 AND its own planned names.
+    const recordedBatch2: string[] = [];
+    const batch2 = createDownloadsDeliverer(
+      (blob, fileName) => { void download(blob, fileName); },
+      {
+        plannedNames: ['61362GY-A.jpg', '61362GY-A (2).jpg'],
+        onFileWritten: (_planned, actual) => recordedBatch2.push(actual),
+        buildManifest: () => new File([recordedBatch2.join('\n')], 'export-list.csv', { type: 'text/csv' }),
+      },
+    );
+    batch2.download(new File(['locker-repeat'], '61362GY-A.jpg'), '61362GY-A.jpg');
+    batch2.download(new File(['locker-second'], '61362GY-A (2).jpg'), '61362GY-A (2).jpg');
+    batch2.finish();
+
+    await vi.waitFor(() => expect(handedOver).toHaveLength(7));
+    expect(handedOver.map((item) => item.name)).toEqual([
+      '61362GY-A.jpg',
+      'cafe\u0301.jpg',
+      'caf\u00e9 (2).jpg',
+      'export-list.csv',
+      '61362GY-A (3).jpg',
+      '61362GY-A (2).jpg',
+      'export-list (2).csv',
+    ]);
+    expect(handedOver[3]?.text).toBe(['61362GY-A.jpg', 'cafe\u0301.jpg', 'caf\u00e9 (2).jpg'].join('\n'));
+    expect(handedOver[6]?.text).toBe(['61362GY-A (3).jpg', '61362GY-A (2).jpg'].join('\n'));
+    resetSessionDownloadedNamesForTests();
   });
 });
 
