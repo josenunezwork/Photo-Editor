@@ -77,6 +77,17 @@ export async function readProjectMethodCoverage(project: LibraryProject, methodI
   }));
 }
 
+export async function readProjectMethodKeptPhotoIds(
+  project: LibraryProject,
+  methodId: string,
+  database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
+): Promise<readonly string[]> {
+  const { photos, states } = await readProjectMethodStates(project, [methodId], database);
+  const coverage = states.get(methodId);
+  if (!coverage) return [];
+  return photos.filter(ref => coverage.get(ref.id) === KEPT).map(ref => ref.id);
+}
+
 export async function readProjectKeptLooks(project: LibraryProject, database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
   signal: AbortSignal): Promise<ReadonlyMap<string, readonly string[]>> {
   const { states } = await readProjectMethodStates(project, null, database, signal);

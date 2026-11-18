@@ -180,4 +180,22 @@ describe('ProjectBatchExportReviewDialog', () => {
       expect.objectContaining({ sourceChoice: 'originals' }),
     );
   });
+
+  it('shows the look context line when opened from a kept look', () => {
+    render(
+      <TooltipPrimitive.Provider>
+        <ProjectBatchExportReviewDialog
+          documents={docs}
+          hasEdits={true}
+          lookName="White Catalogue"
+          onCancel={vi.fn()}
+          onConfirm={vi.fn()}
+          open={true}
+          projectName="Autumn Catalogue"
+        />
+      </TooltipPrimitive.Provider>,
+    );
+
+    expect(screen.getByText(COPY.lookContext(2, 'White Catalogue'))).toBeTruthy();
+  });
 });

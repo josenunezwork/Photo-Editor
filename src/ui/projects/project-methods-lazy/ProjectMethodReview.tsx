@@ -5,6 +5,7 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
   type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
+import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import { projectSnapshotStorageHeadroom } from '@/lib/library/projectDocuments';
@@ -40,6 +41,7 @@ interface ProjectMethodReviewProps {
   readonly onChangeSettings?: () => void;
   readonly onApplyAgain?: (documentRefId: string, undoneOperationId: string) => void;
   readonly onRetryStaleLook?: () => void;
+  readonly onExportKept?: (photoIds: readonly string[], lookName: string, hasTransparency: boolean) => void;
   readonly staleLookUnavailable?: boolean;
 }
 
@@ -58,7 +60,7 @@ function messageForRow(messages: ReadonlyMap<number, ResultMessage>, row: Projec
   return message?.state === row.state && message.undoneOperationId === row.undoneOperationId ? message.text : undefined;
 }
 
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, staleLookUnavailable }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onExportKept, staleLookUnavailable }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
@@ -88,13 +90,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const targets = scope?.targets;
   const versionJson = job?.plan.projectMethod?.versionJson;
   const projectId = project.id;
-  const profile = useMemo(() => {
+  const lookDefinition = useMemo(() => {
     if (!versionJson) return null;
     try {
-      const definition = parseStoredGeneralImageMethodVersion(JSON.parse(versionJson))?.definition;
-      return definition?.schema === 'general-image-method-v6' ? definition.artifact.targetProfile : null;
+      return parseStoredGeneralImageMethodVersion(JSON.parse(versionJson))?.definition ?? null;
     } catch { return null; }
   }, [versionJson]);
+  const profile = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : null;
+  const lookName = lookDefinition?.name ?? '';
+  const hasTransparency = isTransparentLookBackground(profile?.background);
 
   const refresh = useCallback(async (recoverIntents = false) => {
     const version = ++refreshVersion.current;
@@ -332,6 +336,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const total = job?.plan.projectMethod?.targets.length || rows.length;
   const stopped = !blockedByStaleLook && job && projectMethodReviewStopped(job, done, total);
   const refs = new Map(project.documents.map(ref => [ref.id, ref]));
+  const keptIds = rows.filter(row => row.state === 'kept' && refs.has(row.documentRefId)).map(row => row.documentRefId);
   const openEditor = (row: ProjectMethodResultRow) => <button className={BUTTON}
     disabled={busy || !onOpenInEditor || !refs.has(row.documentRefId) || refs.get(row.documentRefId)?.source.kind === 'placeholder'}
     onClick={event => onOpenInEditor?.(row.documentRefId, event.currentTarget)} type="button">{COPY.openInEditor}</button>;
@@ -442,6 +447,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
         {terminal ? <p className="pr-1 text-[12px] tabular-nums text-primary" role="status">{COPY.keptCount(kept, prepared.length)}</p> : null}
+        {terminal && keptIds.length > 0 && onExportKept ? <button className={BUTTON} disabled={busy}
+          onClick={() => onExportKept(keptIds, lookName, hasTransparency)} type="button">{COPY.exportKept}</button> : null}
         {terminal && actions && prepared.length > 0 ? <button className={PRIMARY} disabled={busy || passing.length === 0 || changed.some(awaitingCapacity)}
           onClick={() => void keep(passing, 'ready-only')} type="button">{COPY.keepPassing(passing.length)}</button> : null}
         <button className={BUTTON} disabled={busy} onClick={onDone} type="button">{COPY.done}</button>
