@@ -231,6 +231,18 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'editor-check': 'The project still has the kept photo. The editor is showing the original: press Redo there, or reopen the photo.',
     'journal-check': 'The project still has the kept photo. Reopen Review Results before trying Undo again.',
     uncertain: 'Undo was interrupted. Check this photo before continuing.', ...PROJECT_PHOTO_TAB_COPY },
+  // Undo All Kept: the per-photo Undo for every kept result of one run
+  reviewMore: 'More',
+  undoAllKept: (count: number) => `Undo All Kept (${count})…`,
+  undoAllTitle: 'Undo All Kept',
+  undoAllBody: (count: number) => `Put back the original for ${countNoun(count, 'photo')}? You can keep any of them again from its card.`,
+  undoAllConfirm: 'Put Back Originals',
+  undoAllProgress: (done: number, total: number) => `Putting back originals… ${done} of ${total}`,
+  undoAllStop: 'Stop',
+  undoAllStopping: 'Stopping after this photo…',
+  undoAllSummary: (putBack: number, stillKept: number) => stillKept ? `${putBack} put back · ${stillKept} still kept` : `${putBack} put back`,
+  undoAllShowThose: 'Show Those',
+  undoAllShowAll: 'Show All',
   // Saved list
   version: (n: number) => `Version ${n}`,
   versions: 'Versions',

@@ -1,9 +1,9 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi, type Mock } from 'vitest';
 import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { projectPhotoLockKey } from '@/lib/library/projectPhotoOpenLock';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { readProjectMethodCoverage } from './projectMethodCoverage';
-import { keepProjectMethodResults, reconcileProjectMethodUndo } from './projectMethodKeep';
+import { keepProjectMethodResults, reconcileProjectMethodUndo, type ProjectMethodKeepPorts } from './projectMethodKeep';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { undoProjectMethodResults } from './projectMethodUndoAll';
 
@@ -20,7 +20,9 @@ async function keptRun() {
   expect(await keepProjectMethodResults('method-job', ALL, ports)).toEqual(ALL.map(() => 'kept'));
   const kept = structuredClone(s.project.documents);
   const journals = async () => new Map((await s.database.listItems('method-job')).items.map(item => [item.ordinal, item.methodKeep]));
-  return { ...s, ports, originals, kept, keptJournals: await journals(), journals };
+  // The fixture's restore only answers yes or no; these tests also make it refuse with a reason.
+  const undo = s.publication.undo as unknown as Mock<ProjectMethodKeepPorts['undo']>;
+  return { ...s, ports, undo, originals, kept, keptJournals: await journals(), journals };
 }
 
 const itemLockName = (ordinal: number) => `${scopedResourceName(PROCESS_RESOURCE_NAMES.methodKeepItem)}:${JSON.stringify(['method-job', ordinal])}`;
@@ -47,8 +49,8 @@ it('leaves each refused photo kept with its own reason and writes nothing for it
   const refs = s.project.documents;
   // Photo 1: edited in the editor after Keep (the History check refuses before any journal write).
   // Photo 4: the restore could not be saved (the intent is withdrawn and the photo stays kept).
-  const undo = s.publication.undo.getMockImplementation()!;
-  s.publication.undo.mockImplementation(async (request, start) => {
+  const undo = s.undo.getMockImplementation()!;
+  s.undo.mockImplementation(async (request, start) => {
     if (request.documentRefId === refs[1]!.id) return 'edited';
     if (request.documentRefId === refs[4]!.id) return await start() ? 'storage-refused' : false;
     return undo(request, start);
@@ -91,7 +93,7 @@ it('leaves each refused photo kept with its own reason and writes nothing for it
   expect(writes.mock.calls.filter(([, ordinal]) => ordinal === 4).map(([, , from, to]) => [from?.state, to.state])).toEqual([['kept', 'undo-intent'], ['undo-intent', 'kept']]);
   // Refused photos can be retried once the reason is gone.
   vi.mocked(navigator.locks.query).mockRestore();
-  s.publication.undo.mockImplementation(undo);
+  s.undo.mockImplementation(undo);
   expect((await undoProjectMethodResults('method-job', [1, 2, 3, 4], s.ports)).results.map(result => result.outcome)).toEqual(['undone', 'undone', 'undone', 'undone']);
   expect(refs.slice(1, 5)).toEqual(s.originals.slice(1, 5));
 });
@@ -117,8 +119,8 @@ it('Stop halts before the next photo and leaves the untried ones kept and unread
 it('a failure on one photo does not stop the rest and leaves that photo’s journal recoverable', async () => {
   const s = await keptRun();
   const failing = s.project.documents[2]!.id;
-  const undo = s.publication.undo.getMockImplementation()!;
-  s.publication.undo.mockImplementation(async (request, start) => {
+  const undo = s.undo.getMockImplementation()!;
+  s.undo.mockImplementation(async (request, start) => {
     if (request.documentRefId !== failing) return undo(request, start);
     await start();
     throw new Error('The device stopped mid-restore');
