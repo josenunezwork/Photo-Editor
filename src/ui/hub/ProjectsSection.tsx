@@ -809,40 +809,49 @@ export function ProjectsSection() {
   const canRetryLoad = libraryLoadErrorCanRetry(loadErrorCause);
   const importResultReview = importResults.review;
   const ImportResultBody = importResultReview?.Body;
-  const reviewedImportResult = importResults.reports.find(entry => entry.id === importResultReview?.id);
+  const shownImportResults = selectedProject ? importResults.reports.filter(entry =>
+    entry.projectId === selectedProject.id && entry.projectCreatedAt === selectedProject.createdAt) : importResults.reports;
+  const reviewedImportResult = shownImportResults.find(entry => entry.id === importResultReview?.id);
+  const landingInView = dropLanding && (dropLanding.projectId === null ? !selectedProject : selectedProject?.id === dropLanding.projectId)
+    ? dropLanding : null;
+  const landingWithReport = landingInView && (landingInView.phase === 'returned' || landingInView.phase === 'landed') && shownImportResults.length > 0;
+  const openDroppedInTabs = landingInView ? (
+    <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
+      data-hub-drop-open-tabs="true" onClick={landingInView.openInTabs} type="button">{START_SECTION_COPY.openInTabs}</button>
+  ) : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
       <ProjectDeletionNotice />
       {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={setLifecycleView} /> : null}
-      <ProjectImportResultNotice workflow={importResults} />
-      {dropLanding && (dropLanding.projectId === null ? !selectedProject : selectedProject?.id === dropLanding.projectId) ? (
-        <section aria-label={START_SECTION_COPY.dropProjectRegion} data-hub-drop-project={dropLanding.phase}
+      <ProjectImportResultNotice workflow={{ ...importResults, reports: shownImportResults }}
+        extraAction={landingWithReport ? openDroppedInTabs : undefined} />
+      {landingInView && !landingWithReport ? (
+        <section aria-label={START_SECTION_COPY.dropProjectRegion} data-hub-drop-project={landingInView.phase}
           className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-panel px-4 py-1.5 text-[12px]">
-          <p className="min-w-0 flex-1 text-primary" role="status">{dropLandingStatus(dropLanding)}</p>
-          {dropLanding.phase === 'adding' || dropLanding.phase === 'stopping' ? (
+          <p className="min-w-0 flex-1 text-primary" role="status">{dropLandingStatus(landingInView)}</p>
+          {landingInView.phase === 'adding' || landingInView.phase === 'stopping' ? (
             <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-              disabled={dropLanding.phase === 'stopping'} onClick={dropLanding.stop} type="button">{START_SECTION_COPY.dropProjectStop}</button>
+              disabled={landingInView.phase === 'stopping'} onClick={landingInView.stop} type="button">{START_SECTION_COPY.dropProjectStop}</button>
           ) : null}
-          {dropLanding.projectId === null && queuedDrops > 0 ? (
+          {landingInView.projectId === null && queuedDrops > 0 ? (
             <>
               <span className="text-secondary" role="status">{START_SECTION_COPY.dropProjectQueued(queuedDrops)}</span>
               <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
                 onClick={() => {
-                  if (dropLanding.phase === 'adding') dropLanding.stop();
+                  if (landingInView.phase === 'adding') landingInView.stop();
                   clearPendingDropProjects();
                 }} type="button">{START_SECTION_COPY.dropProjectStopAll}</button>
             </>
           ) : null}
-          <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
-            data-hub-drop-open-tabs="true" onClick={dropLanding.openInTabs} type="button">{START_SECTION_COPY.openInTabs}</button>
-          {dropLanding.omitted > 0 ? (
-            <p className="basis-full text-secondary">{START_SECTION_COPY.dropProjectLimit(MAX_LIBRARY_PROJECT_DOCUMENTS, dropLanding.omitted)}</p>
+          {openDroppedInTabs}
+          {landingInView.omitted > 0 ? (
+            <p className="basis-full text-secondary">{START_SECTION_COPY.dropProjectLimit(MAX_LIBRARY_PROJECT_DOCUMENTS, landingInView.omitted)}</p>
           ) : null}
         </section>
       ) : null}
       {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={reviewedImportResult.id}
-        result={reviewedImportResult} review={importResultReview}
+        result={reviewedImportResult} reports={shownImportResults} review={importResultReview}
         workflow={{ close: importResults.close, dismiss: importResults.dismiss, restoreFocus: importResults.restoreFocus }} /> : null}
       {hydrationStatus === 'loading' && !hydrated ? (
         <ProjectsLoading />

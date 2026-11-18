@@ -5,6 +5,8 @@ export const PROJECT_IMPORT_RESULT_COPY = {
   title: 'Import Results',
   description: 'Photos added to your project and any files that need attention.',
   review: 'View Import Results…', close: 'Close', dismiss: 'Dismiss Result', cancel: 'Cancel Review',
+  chooseResult: 'Import result',
+  resultOption: (result: ProjectImportResult) => `${result.id} · ${PROJECT_IMPORT_RESULT_COPY.notice(result)}`,
   loading: 'Loading import results…', unavailable: 'Import results could not be opened. The retained result is still available; review it again when the optional view can load.',
   details: 'Details', resolved: 'Files found', added: 'Photos added', skipped: 'Skipped', tail: 'Not added',
   unknown: 'Unknown', returned: 'Photos added', stopped: 'Import stopped', incomplete: 'Import interrupted',

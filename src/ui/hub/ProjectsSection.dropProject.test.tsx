@@ -314,6 +314,8 @@ describe('several photos dropped on the hub', () => {
     await waitFor(() => expect(created).toHaveLength(1));
     expect(created[0]!.documents).toHaveLength(2);
     await waitFor(() => expect(document.querySelector('[data-project-import-results]')).not.toBeNull());
+    expect(document.querySelector('[data-hub-drop-project="landed"]')).toBeNull();
+    expect(document.querySelector('[data-project-import-result] [data-hub-drop-open-tabs]')).not.toBeNull();
   });
 
   it('discards the pixels already saved for photos read before the person chose tabs', async () => {

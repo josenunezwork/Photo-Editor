@@ -21,6 +21,8 @@ export interface ProjectImportResultRow {
 }
 export interface ProjectImportResult {
   id: number;
+  projectId: string;
+  projectCreatedAt: number;
   projectName: ImportResultText;
   route: ProjectImportRoute;
   kind: 'returned' | 'incomplete';
@@ -51,7 +53,7 @@ export function projectImportResult(
 ): ProjectImportResult {
   const rows: ProjectImportResultRow[] = [];
   let truncatedFields = Number(ticket.projectName.truncated);
-  const common = { id, projectName: ticket.projectName, route: ticket.route, kind: settlement.kind,
+  const common = { id, projectId: ticket.projectId, projectCreatedAt: ticket.projectCreatedAt, projectName: ticket.projectName, route: ticket.route, kind: settlement.kind,
     stopped: settlement.kind === 'returned' ? settlement.summary.stopped : settlement.stopped,
     scanLimitReached: settlement.scanLimitReached };
   if (settlement.kind === 'incomplete') {
