@@ -804,8 +804,17 @@ export interface DocumentCommitWitness {
 
 export type ExpectedCommandUndoSettledOutcome =
   | Readonly<{ code: 'undone'; preimage: Document | null }>
-  | Readonly<{ code: 'refused'; reason: 'not-top' | 'unavailable' }>;
+  | Readonly<{ code: 'refused'; reason: 'not-top' | 'unavailable' }>
+  /**
+   * A pending stroke or slider change was saved to History before the check, so the expected command is no
+   * longer on top. `redoChanged` is true when saving it discarded steps that Redo offered before.
+   */
+  | Readonly<{ code: 'refused'; reason: 'pending-edit-saved'; redoChanged: boolean }>;
 
+/**
+ * `settled` rejects with the replay's own error when a hydrated replay fails after it started, exactly as the
+ * synchronous call throws for a resident command.
+ */
 export type ExpectedCommandUndoOutcome =
   | ExpectedCommandUndoSettledOutcome
   | Readonly<{ code: 'hydrating'; settled: Promise<ExpectedCommandUndoSettledOutcome> }>;
@@ -2525,25 +2534,42 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   let pendingHistoryHydrationEpoch = 0;
+  const latestHydrationRequestByCommand = new WeakMap<Command, number>();
   const scheduleSpilledReplayContinuation = (
     commands: readonly Command[],
-    resume: () => void,
+    resume: (releaseUnreplayed: () => void) => void,
     onAborted?: () => void,
   ): void => {
     const expectedDocument = get().document;
     const expectedHistory = get().history;
     const expectedReplacementEpoch = documentReplacementEpoch;
     const requestEpoch = ++pendingHistoryHydrationEpoch;
+    // A structural checkpoint is loaded only for the traversal that asked for it (it is never prefetched), so
+    // one that ends up not replaying goes back to disk, unless a newer traversal is waiting on the same tiles.
+    const checkpoints = commands.filter((command) => command.spill?.prefetch === false && command.spill.needsHydration());
+    for (const command of checkpoints) latestHydrationRequestByCommand.set(command, requestEpoch);
+    const releaseUnreplayed = () => {
+      for (const command of checkpoints) {
+        if (latestHydrationRequestByCommand.get(command) !== requestEpoch) continue;
+        latestHydrationRequestByCommand.delete(command);
+        if (historyCommandsInFlight.has(command) || command.spill?.needsHydration()) continue;
+        void command.spill?.beginSpill();
+      }
+    };
+    const abort = () => {
+      releaseUnreplayed();
+      onAborted?.();
+    };
 
     void Promise.all(
       commands.map((command) => (command.spill?.needsHydration() ? command.spill.hydrate() : Promise.resolve(true))),
     ).then((outcomes) => {
       if (requestEpoch !== pendingHistoryHydrationEpoch) {
-        onAborted?.();
+        abort();
         return;
       }
       if (!outcomes.every(Boolean)) {
-        onAborted?.();
+        abort();
         return;
       }
       const current = get();
@@ -2555,12 +2581,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || current.effectDraft !== null
         || current.opacityDraft !== null
       ) {
-        onAborted?.();
+        abort();
         return;
       }
-      resume();
+      resume(releaseUnreplayed);
     }, () => {
-      onAborted?.();
+      abort();
     });
   };
 
@@ -3638,6 +3664,23 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (activeHistoryTransaction !== null) {
       return Object.freeze({ code: 'refused', reason: 'unavailable' });
     }
+    const historyAtRequest = get().history;
+    const outcome = undoExpectedCommandAfterPendingEdits(expectedCommand, allowHydration);
+    const historyNow = get().history;
+    // Saving a pending stroke or slider change is the one History change a refusal can leave behind;
+    // the caller must be able to say so rather than claim nothing changed.
+    if (outcome.code === 'refused' && historyNow !== historyAtRequest
+      && historyNow.undoStack.some((command) => !historyAtRequest.undoStack.includes(command))) {
+      return Object.freeze({
+        code: 'refused',
+        reason: 'pending-edit-saved',
+        redoChanged: historyAtRequest.redoStack.some((command) => !historyNow.redoStack.includes(command)),
+      });
+    }
+    return outcome;
+  };
+
+  const undoExpectedCommandAfterPendingEdits = (expectedCommand: Command, allowHydration: boolean): ExpectedCommandUndoOutcome => {
     flushPendingRasterCommit();
     try {
       assertDocumentMutationAllowed();
@@ -3698,18 +3741,25 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return Object.freeze({ code: 'refused', reason: 'unavailable' });
       }
       let settleHydration!: (outcome: ExpectedCommandUndoSettledOutcome) => void;
-      const settled = new Promise<ExpectedCommandUndoSettledOutcome>((resolve) => {
+      let failHydratedReplay!: (error: unknown) => void;
+      const settled = new Promise<ExpectedCommandUndoSettledOutcome>((resolve, reject) => {
         settleHydration = resolve;
+        failHydratedReplay = reject;
       });
       scheduleSpilledReplayContinuation(
         [result.command],
-        () => {
+        (releaseUnreplayed) => {
+          let resumed: ExpectedCommandUndoOutcome;
           try {
-            const resumed = runExpectedCommandUndo(expectedCommand, false);
-            settleHydration(resumed.code === 'hydrating' ? Object.freeze({ code: 'refused', reason: 'unavailable' }) : resumed);
-          } catch {
-            settleHydration(Object.freeze({ code: 'refused', reason: 'unavailable' }));
+            resumed = runExpectedCommandUndo(expectedCommand, false);
+          } catch (error) {
+            // A replay that fails after it started may already have moved the cursor and quarantined the
+            // document; the resident path throws that same error, so it is never reported as a refusal.
+            failHydratedReplay(error);
+            return;
           }
+          if (resumed.code !== 'undone') releaseUnreplayed();
+          settleHydration(resumed.code === 'hydrating' ? Object.freeze({ code: 'refused', reason: 'unavailable' }) : resumed);
         },
         () => settleHydration(Object.freeze({ code: 'refused', reason: 'not-top' })),
       );

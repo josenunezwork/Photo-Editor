@@ -307,6 +307,7 @@
   "toggleZenMode",
   "toolOptions",
   "undo",
+  "undoExpectedCommand",
   "undoSavedPaletteChange",
   "ungroupLayer",
   "updateAnnotationText",

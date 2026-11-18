@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
-import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
+import { commandPublishedForDocument, useEditorStore, type ExpectedCommandUndoSettledOutcome } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
@@ -20,7 +20,7 @@ export interface GeneralImageKeptUndoMemory<TPayload = undefined> { offer: KeptU
 
 export type GeneralImageKeptUndoSettled<TPayload = undefined> =
   | Readonly<{ code: 'undone'; preimage: Document | null; payload: TPayload | undefined }>
-  | Readonly<{ code: 'refused'; reason: 'not-top' | 'unavailable' }>;
+  | Extract<ExpectedCommandUndoSettledOutcome, { code: 'refused' }>;
 
 export type GeneralImageKeptUndoOutcome<TPayload = undefined> =
   | GeneralImageKeptUndoSettled<TPayload>
