@@ -662,7 +662,7 @@ export function ProjectHub(props: ProjectHubProps) {
     <section
       aria-label="Project Hub"
       aria-busy={props.documentTabsBusy ?? false}
-      className="absolute inset-0 z-30 flex flex-col bg-app"
+      className="cq-inline absolute inset-0 z-30 flex flex-col bg-app"
       id="project-hub"
       onDragEnter={warmEditorEntry}
       // The hub overlays the canvas section, whose pointer handlers run whenever
@@ -952,7 +952,8 @@ export function ProjectHub(props: ProjectHubProps) {
         ) : null}
       </header>
 
-      <div className="shrink-0 overflow-x-auto border-b border-border bg-panel px-3 py-2 sm:hidden">
+      <div className={clsx('shrink-0 overflow-x-auto border-b border-border bg-panel px-3 py-2',
+        askProjectId === null ? 'sm:hidden' : 'project-detail-compact-nav')}>
         <div
           aria-label="Project Hub sections"
           className="inline-flex overflow-hidden rounded border border-border bg-input"
@@ -966,7 +967,8 @@ export function ProjectHub(props: ProjectHubProps) {
       <div className="flex min-h-0 flex-1">
         <nav
           aria-label="Project Hub sections"
-          className="hidden w-[168px] shrink-0 flex-col gap-1 bg-app p-2 sm:flex"
+          className={clsx('w-[168px] shrink-0 flex-col gap-1 bg-app p-2',
+            askProjectId === null ? 'hidden sm:flex' : 'project-detail-side-nav')}
           onKeyDown={(event) => handleRailKeyDown(event, desktopRailRefs)}
         >
           {renderRailItems(false, desktopRailRefs)}

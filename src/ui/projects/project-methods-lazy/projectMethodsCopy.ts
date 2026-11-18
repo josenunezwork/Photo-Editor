@@ -124,6 +124,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   anchorClippedHelp: 'Works on photos with transparent backgrounds.',
   anchorClippedEngineHelp: 'With a paired image engine and a look that names the product, this can also work on photos with opaque backgrounds.',
   background: 'Background',
+  whiteBackgroundBrief: 'This project’s instructions for Ask say to keep the background white.',
   white: 'White', lightGrey: 'Light grey',
   pickBackground: 'Pick a background colour',
   backgroundHex: 'Hex colour',

@@ -50,7 +50,7 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
       <DropdownMenu.Trigger asChild>
         <button
           aria-label="Project options"
-          className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
           data-project-options-trigger="true"
           ref={triggerRef}
           type="button"

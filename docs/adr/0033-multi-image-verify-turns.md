@@ -2,6 +2,8 @@
 
 ## Status
 
+The editor's checkpoint heatmap path is retired and is described below for historical context.
+
 Accepted. This ADR extends ADR 0023 (Standing Preview Consent) and the
 ADR 0004/0009 preview lineage. It changes what a consented visual observation
 may *contain* (multiple labeled parts, higher fidelity, an optional crop) and

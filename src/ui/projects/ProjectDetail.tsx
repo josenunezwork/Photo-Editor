@@ -141,6 +141,7 @@ import { ProjectDocumentSelectionInspector } from './ProjectDocumentSelectionIns
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
+import { useProjectTitleRow } from './useProjectTitleRow';
 import { ProjectEngineStatusLazy } from './ProjectEngineStatusLazy';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
 import { useProjectCollectionAppendWorkflow } from './useProjectCollectionAppendWorkflow';
@@ -442,7 +443,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const filePickerProjectEpochRef = useRef(0);
   const filePickerIntentRef = useRef<{ projectEpoch: number; projectId: string } | null>(null);
-  const detailTitleRef = useRef<HTMLInputElement | null>(null);
+  const titleRow = useProjectTitleRow(project.documents.length > 0);
+  const detailTitleRef = titleRow.title;
   const detailBackRef = useRef<HTMLButtonElement>(null);
   const [restoreTarget, setRestoreTarget] = useState<ProjectVersionRestoreTarget | null>(null);
   const [photoDetailsRefId, setPhotoDetailsRefId] = useState<string | null>(null);
@@ -1569,6 +1571,20 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const selectionToggle = <ProjectDocumentSelectionToggle busy={working} enabled={selection.enabled} photosOnly={photosOnly}
     onToggle={selection.toggleMode} triggerRef={selectionTriggerRef} />;
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
+  const continueInOptions = hasPhotos && titleRow.layout !== 'full';
+  const continueProject = (opener: HTMLButtonElement) => {
+    if (openSessionBlocked) return;
+    const target = projectContinueTarget(project, openSession.sessions);
+    if (target) { openSession.begin([target], opener); return; }
+    const requestedId = project.id;
+    const sources = projectContinueSources(project);
+    void reopenProjectSources(sources,
+      () => useEditorStore.getState().hubOpen && useLibraryStore.getState().hubProjectId === requestedId,
+      (ref, keepHubOpen) => handleOpenDocument(ref, project, keepHubOpen)).then(completed => {
+        if (completed) return useLibraryStore.getState().setProjectEditingSession(requestedId,
+          { documentIds: sources.map(ref => ref.id), activeDocumentId: sources.at(-1)?.id });
+      }).catch(() => {});
+  };
   const projectOptionActions: ProjectOptionsAction[] = [
     {
       key: 'run-recipe', label: PROJECT_DETAIL_COPY.runRecipe, dataAttribute: 'data-project-automation-open',
@@ -1616,6 +1632,11 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       onSelect: () => { if (archiveExportTriggerRef.current) handleExportProject(archiveExportTriggerRef.current); },
     },
   ];
+  if (continueInOptions) projectOptionActions.unshift({
+    key: 'continue-project', label: PROJECT_CONTEXT_RETURN_COPY.continue, dataAttribute: 'data-project-continue',
+    refused: openSessionBlocked,
+    onSelect: () => { if (archiveExportTriggerRef.current) continueProject(archiveExportTriggerRef.current); },
+  });
   if (savedContextFor === project.id) projectOptionActions.push({
     key: 'saved-context', label: PROJECT_CONTEXT_RETURN_COPY.title, dataAttribute: 'data-project-saved-context',
     onSelect: () => setContextOpenFor(contextOpen ? null : project.id),
@@ -1731,10 +1752,10 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           </span>
         </div>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap" ref={titleRow.row}>
         <button
           aria-label="Back to all projects"
-          className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+          className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
           data-project-detail-back="true"
           onClick={onBack}
           ref={detailBackRef}
@@ -1747,7 +1768,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           aria-label="Project title"
           aria-describedby={rename.view && rename.view.phase !== 'draft' ? 'project-detail-rename-outcome' : undefined}
           aria-busy={rename.busy}
-          className="focus-ring h-8 min-w-[10rem] flex-1 rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input"
+          className="focus-ring h-8 min-w-20 flex-1 truncate rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input focus:text-clip"
           data-project-detail-title="true"
           onBlur={commitTitle}
           onChange={(event) => {
@@ -1778,6 +1799,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           }}
           ref={detailTitleRef}
           readOnly={rename.readOnly}
+          title={rename.view?.name ?? project.name}
           value={rename.view?.name ?? project.name}
         />
         <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
@@ -1790,30 +1812,21 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             type="button"
           >
             <Upload aria-hidden="true" className="h-3.5 w-3.5" />
-            {FIRST_RUN_EMPTY_COPY.addPhotos}
+            <span className={titleRow.layout === 'icon-import' ? 'invisible absolute whitespace-nowrap' : 'whitespace-nowrap'} ref={titleRow.addLabel}>
+              {FIRST_RUN_EMPTY_COPY.addPhotos}
+            </span>
           </button>
         </Tooltip>
-        {hasPhotos ? <button type="button" data-project-continue="true"
+        {hasPhotos ? <button type="button" data-project-continue={continueInOptions ? undefined : 'true'}
           aria-disabled={openSessionBlocked}
-          className="focus-ring inline-flex h-8 shrink-0 items-center rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-          onClick={event => {
-            if (openSessionBlocked) return;
-            const target = projectContinueTarget(project, openSession.sessions);
-            if (target) { openSession.begin([target], event.currentTarget); return; }
-            const requestedId = project.id;
-            const sources = projectContinueSources(project);
-            void reopenProjectSources(sources,
-              () => useEditorStore.getState().hubOpen && useLibraryStore.getState().hubProjectId === requestedId,
-              (ref, keepHubOpen) => handleOpenDocument(ref, project, keepHubOpen)).then(completed => {
-                if (completed) return useLibraryStore.getState().setProjectEditingSession(requestedId,
-                  { documentIds: sources.map(ref => ref.id), activeDocumentId: sources.at(-1)?.id });
-              }).catch(() => {});
-          }}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
+          className={`focus-ring inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
+          onClick={event => continueProject(event.currentTarget)}
+          ref={titleRow.continueButton}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
         {hasPhotos ? <Tooltip content={methodsRefusal ?? PROJECT_METHODS_LAUNCH_HINT} side="bottom">
           <button
             aria-disabled={methodsRefusal !== null || undefined}
             aria-label={refusedProjectControlName(PROJECT_METHODS_LAUNCH, methodsRefusal)}
-            className="focus-ring inline-flex h-11 shrink-0 items-center rounded border border-action-border bg-action px-3 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
+            className="focus-ring inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded border border-action-border bg-action px-3 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
             data-project-methods-open="true"
             ref={methodsTriggerRef}
             onClick={() => {
@@ -1838,7 +1851,9 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           }}
           triggerRef={archiveExportTriggerRef}
         />
-        {__AGENTIC_PROVIDERS__ ? <ProjectEngineStatusLazy header /> : null}
+        {__AGENTIC_PROVIDERS__ ? <span className={`inline-flex min-w-8 whitespace-nowrap${titleRow.layout === 'icon-import' ? '' : ' shrink-0'}`}>
+          <ProjectEngineStatusLazy header />
+        </span> : null}
       </div>
 
       {waitingNotice ? <ProjectWaitingNotice waiting={waitingNotice}

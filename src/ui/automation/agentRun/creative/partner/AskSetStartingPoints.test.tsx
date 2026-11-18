@@ -66,6 +66,27 @@ it('keeps the project tile but offers no drafting starting points while a reques
   expect(view.getAllByRole('button').map(button => button.textContent)).toEqual([PROJECT_METHODS_LAUNCH]);
 });
 
+it('uses the project thumbnail placeholder surface before decoding every preview', () => {
+  useLibraryStore.setState({ projects: [project(4)] });
+  const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} onMakeConsistent={vi.fn()}
+    renderChip={() => null} />);
+  const strip = view.getByRole('list', { name: ASK_SET_START_COPY.photos });
+  for (const item of within(strip).getAllByRole('listitem')) {
+    expect(item.classList.contains('bg-inset')).toBe(true);
+    expect(item.classList.contains('h-11')).toBe(true);
+  }
+  const previews = view.container.querySelectorAll('[data-ask-set-tile-preview]');
+  expect(previews).toHaveLength(4);
+  for (const preview of previews) {
+    expect(preview.classList.contains('bg-inset')).toBe(true);
+    expect(preview.classList.contains('h-10')).toBe(true);
+  }
+  const whiteImage = view.container.querySelector('[data-ask-set-tile="white"] img')!;
+  expect(whiteImage.classList.contains('bg-white')).toBe(false);
+  fireEvent.load(whiteImage);
+  expect(whiteImage.classList.contains('bg-white')).toBe(true);
+});
+
 it('requires three selected photos for Make These Consistent, including photos without thumbnails', () => {
   const p = project(6);
   useLibraryStore.setState({ projects: [{ ...p, documents: p.documents.map((doc, index) => index === 2 ? { ...doc, thumbnail: null } : doc) }] });

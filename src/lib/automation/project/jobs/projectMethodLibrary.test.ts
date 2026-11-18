@@ -7,11 +7,12 @@ import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import * as editorStore from '@/state/editorStore';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { projectPhotoLockKey } from '@/lib/library/projectPhotoOpenLock';
 import * as projectTabPresence from '@/lib/library/libraryNotifications';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
-import { AUTOMATION_METHOD_PUBLICATIONS_STORE } from './database';
+import { AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE, AutomationJobsDatabase } from './database';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { createProjectMethodLibraryPorts } from './projectMethodLibrary';
 import { keepProjectMethodResults, undoProjectMethodResult, reconcileProjectMethodKeep, reconcileProjectMethodUndo } from './projectMethodKeep';
@@ -662,6 +663,64 @@ it('reconciles committed repeat Keep and Undo after lost acknowledgements withou
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 });
 
+it('reconciles the first Keep on load when the Library write committed before the connection failed', async () => {
+  const s = await setup(false, true);
+  const library = await import('@/lib/library/libraryDb');
+  const mutate = library.mutateProjectTileReferences;
+  const write = vi.spyOn(library, 'mutateProjectTileReferences').mockImplementationOnce(async (...args) => {
+    const result = await mutate(...args);
+    if (result.status !== 'changed') return result;
+    throw new Error('Lost the Library acknowledgement after commit');
+  });
+  try {
+    expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
+    const kept = await loadProject(s.project.id);
+    const row = kept!.documents[0]!;
+    expect(row.source).not.toEqual(s.project.documents[0]!.source);
+    expect(row.versions).toHaveLength(1);
+    const editor = useEditorStore.getState();
+    expect(editor.history.undoStack).toHaveLength(1);
+    const database = new AutomationJobsDatabase({ indexedDb: s.indexedDb, databaseName: s.databaseName });
+    const [interrupted] = (await database.listItems('method-job')).items;
+    expect(interrupted!.methodKeep).toMatchObject({ state: 'uncertain', retryFrom: null });
+    expect(await reconcileProjectMethodKeep('method-job', 0, { database, getProject: loadProject }, true)).toBe('kept');
+    const [recovered] = (await database.listItems('method-job')).items;
+    expect(recovered!.methodKeep).toMatchObject({
+      state: 'kept', operationId: interrupted!.methodKeep!.operationId,
+      publication: { versionId: row.versions![0]!.id, documentRevision: row.revisionAtAdd },
+    });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(s.captureSnapshot).toHaveBeenCalledTimes(1);
+    expect(await loadProject(s.project.id)).toEqual(kept);
+    expect(useEditorStore.getState().document).toBe(editor.document);
+    expect(useEditorStore.getState().history).toBe(editor.history);
+  } finally { write.mockRestore(); }
+});
+
+it('leaves a legacy intent without retryFrom fenced as uncertain on load and Keep', async () => {
+  const s = await setup();
+  const [prepared] = (await s.database.listItems('method-job')).items;
+  const methodKeep = { state: 'intent', operationId: crypto.randomUUID() };
+  // Current journal writers require retryFrom for new intents, so seed the older stored row directly.
+  await new Promise<void>((resolve, reject) => {
+    const open = s.indexedDb.open(s.databaseName);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction(AUTOMATION_JOB_ITEMS_STORE, 'readwrite');
+      tx.objectStore(AUTOMATION_JOB_ITEMS_STORE).put({ ...prepared, methodKeep });
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+      tx.onabort = () => { open.result.close(); reject(tx.error); };
+    };
+  });
+  expect(await s.database.readMethodPublicationData(methodKeep.operationId)).toBeNull();
+  expect(await reconcileProjectMethodKeep('method-job', 0, s.ports, true)).toBe('uncertain');
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
+  expect((await s.database.listItems('method-job')).items[0]?.methodKeep).toEqual(methodKeep);
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
+  expect(s.captureSnapshot).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});
+
 it.each([
   [false, 'intent'], [false, 'uncertain'], [true, 'intent'], [true, 'uncertain'],
 ] as const)('withdraws a receipt-free Keep (repeat %s) left at %s without replay', async (repeat, state) => {
@@ -787,6 +846,45 @@ it.each(['hydration', 'before state', 'redone handle'] as const)('refuses repeat
     if (ownSpill) Object.defineProperty(command, 'spill', ownSpill);
     else if (reason === 'hydration') Reflect.deleteProperty(command, 'spill');
   }
+});
+
+it.each([
+  ['an additional editor edit after Redo', 'stale-source'],
+  ['a mismatched snapshot-backed Redo before-state witness', 'redone-undo-first'],
+] as const)('refuses repeat Keep before any write for %s', async (_reason, expected) => {
+  const s = await setup(false, true);
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  useEditorStore.getState().redo();
+  const before = await loadProject(s.project.id);
+  const ref = before!.documents[0]!;
+  expect(ref.source.kind).toBe('snapshot');
+  const [item] = (await s.database.listItems('method-job')).items;
+  const operationId = item!.methodKeep!.operationId;
+  expect(s.ports.rekeepEditorState(s.project.id, ref.id, operationId, ref)).toBe('redone');
+  const matches = editorStore.matchesDocumentResourceRedo;
+  // History itself refuses a mismatched predecessor, so inject it at the Keep-side witness read.
+  const witness = expected === 'redone-undo-first' ? vi.spyOn(editorStore, 'matchesDocumentResourceRedo')
+    .mockImplementation((command, prior, after) => matches(command, { ...prior }, after)) : undefined;
+  const write = vi.spyOn(s.database, 'writeMethodKeepJournal');
+  const receipt = vi.spyOn(s.database, 'writeMethodPublicationData');
+  try {
+    if (expected === 'stale-source') {
+      const redone = useEditorStore.getState().document!;
+      useEditorStore.getState().commitDocumentChange('Person edit', redone, { ...redone, name: 'Edited after Redo' });
+    } else {
+      expect(s.ports.rekeepEditorState(s.project.id, ref.id, operationId, ref)).toBe('redone-undo-first');
+    }
+    const editor = useEditorStore.getState();
+    expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual([expected]);
+    expect(write).not.toHaveBeenCalled();
+    expect(receipt).not.toHaveBeenCalled();
+    expect(s.captureSnapshot).toHaveBeenCalledTimes(1);
+    expect(await loadProject(s.project.id)).toEqual(before);
+    expect((await s.database.listItems('method-job')).items[0]).toEqual(item);
+    expect(useEditorStore.getState().document).toBe(editor.document);
+    expect(useEditorStore.getState().history).toBe(editor.history);
+  } finally { receipt.mockRestore(); write.mockRestore(); witness?.mockRestore(); }
 });
 
 it('refuses a source or Keep when a legacy ref ID is shared by two photos, and never replaces both rows', async () => {

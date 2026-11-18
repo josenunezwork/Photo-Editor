@@ -178,6 +178,21 @@
     container-type: inline-size;
   }
 
+  .project-detail-side-nav {
+    display: none;
+  }
+
+  /* Preserve space for the project title actions when Ask takes a wider column. */
+  @container (min-width: 750px) {
+    .project-detail-compact-nav {
+      display: none;
+    }
+
+    .project-detail-side-nav {
+      display: flex;
+    }
+  }
+
   /* Before/after evidence pair: stacked below 480px of container width. */
   @container (min-width: 480px) {
     .cq-grid-pair {

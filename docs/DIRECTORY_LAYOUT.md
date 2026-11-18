@@ -163,8 +163,8 @@ hold `agentCheckpointDiff.ts`, `agentColorDifference.ts`, and `agentEditCritic.t
 `agentDocumentGraph.ts`, `agentEffect.ts`, `agentExecutionPolicy.ts`, `agentExportRequest.ts`,
 `agentImageInspection.ts`, `agentObservationContractV2.ts`, `agentOutcomeAssertion.ts`,
 `agentPolicyFeedback.ts`, `agentProtocolJson.ts`, `agentRasterTransform.ts`, and
-`agentToolSurface.ts`; `agentKit.ts` likewise fixes `agentProviderTurn.ts`, and
-`agentCheckpointDiff.ts` fixes `agentCheckpointDiffImage.ts`. `canvasPort.ts` is the intentionally
+`agentToolSurface.ts`; `agentKit.ts` likewise fixes `agentProviderTurn.ts`.
+The editor's checkpoint heatmap path through `agentCheckpointDiffImage.ts` is retired. `canvasPort.ts` is the intentionally
 root-level injected seam between UI-neutral agent contracts and canvas/runtime hosts.
 
 **Ask UI residency.** `src/ui/automation/agentRun/workspace/AgentWorkspaceShell` hosts Ask. Its `creative/` and `generalImage/` directories present the on-device assistant and optional image engine; provider and source controls remain shared. Historical directory and command names do not imply the retired reviewed-run workspace is available ([ADR 0101](adr/0101-ask-only-ai-surface.md)).
