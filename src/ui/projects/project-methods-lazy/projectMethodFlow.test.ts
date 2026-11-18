@@ -353,14 +353,14 @@ describe('project method runs', () => {
 
   it('yields through a message channel while reading each source', async () => {
     const s = await methodJobTestSetup();
-    const channel = vi.spyOn(globalThis, 'MessageChannel');
+    const postMessage = vi.spyOn(MessagePort.prototype, 'postMessage');
     try {
       const ids = s.project.documents.map(photo => photo.id);
       const progress = vi.fn();
       await projectMethodRunSubmission(s.project, s.version, s.proof, ids, s.publication.readSource, progress);
       expect(progress.mock.calls).toEqual(ids.map((_, index) => [index + 1]));
-      expect(channel).toHaveBeenCalledTimes(ids.length);
-    } finally { channel.mockRestore(); }
+      expect(postMessage).toHaveBeenCalledTimes(ids.length);
+    } finally { postMessage.mockRestore(); }
   });
 });
 
