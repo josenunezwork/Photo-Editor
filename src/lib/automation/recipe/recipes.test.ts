@@ -102,6 +102,10 @@ describe('automation recipes', () => {
       'gimpshop.set_project_brief',
       'gimpshop.rename_project',
       'gimpshop.run_project_selection',
+      'gimpshop.list_project_looks',
+      'gimpshop.get_project_look_results',
+      'gimpshop.list_project_photo_measurements',
+      'gimpshop.run_project_look',
     ]);
     expect(automationLlmPrompt()).toContain('Return only JSON');
     expect(automationLlmPrompt()).toContain('GIMPshop Visible Agent Command schema');
