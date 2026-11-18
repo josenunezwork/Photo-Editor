@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { localMethodCatalog } from '@/lib/automation/generalImage/methodLocalCatalog';
+import { runLocalMethod } from '@/lib/automation/generalImage/methodLocalRunner';
 import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { createSelectionFromNormalizedMask, growSelection } from '@/model/Selection';
@@ -28,6 +30,31 @@ function glassBottle(slab = false) {
     subjectAlpha[i] = on ? 255 : 0;
   }
   return { width, height, rgba, subjectAlpha };
+}
+
+async function whiteGlassMethod() {
+  const catalog = await localMethodCatalog();
+  return {
+    schema: 'general-image-method-v6', name: 'Glass on white', purpose: 'Centre one bottle', appliesWhen: 'One whole product',
+    excludes: 'Uncertain edges', guidance: '', parameters: [], referenceSlots: [],
+    artifact: {
+      kind: 'recipe', execution: 'device-local', capabilityRevision: catalog.revision, referenceProfileDigest: null,
+      targetProfile: { width: 120, height: 120, background: '#ffffff', tone: { mode: 'preserve' }, shadow: 'remove' }, limits: catalog.limits,
+      helpers: [
+        { ...catalog.helpers.find(h => h.op === 'subject-evidence'), policy: 'plain-or-admitted-matte' },
+        { ...catalog.helpers.find(h => h.op === 'frame-subject'), margin: 0.1 },
+        { ...catalog.helpers.find(h => h.op === 'background-fill'), mode: 'plain-or-admitted-matte' },
+      ],
+      checks: [
+        { ...catalog.checks.find(c => c.metric === 'background-residual'), scope: 'background', unit: 'channel-rms', maximum: 4, required: true },
+        { ...catalog.checks.find(c => c.metric === 'source-preservation'), scope: 'subject', unit: 'fraction', maximum: 0, required: true },
+        { ...catalog.checks.find(c => c.metric === 'output-size'), scope: 'output', unit: 'pixels', required: true },
+      ],
+      recipe: { id: 'white-glass', name: 'Glass on white', description: 'White background', loop: 'product-cleanup', tags: [],
+        steps: [{ type: 'fit-to-window' }] },
+      onCheckFailure: 'needs-check',
+    },
+  };
 }
 
 describe('source-supported cutout quality', () => {
@@ -60,6 +87,20 @@ describe('source-supported cutout quality', () => {
     expect(agreement(subjectAlpha)).toBeGreaterThanOrEqual(STUDIO_GLASS_MIN_RIM_AGREEMENT);
     expect(agreement(shifted)).toBeLessThan(STUDIO_GLASS_MIN_RIM_AGREEMENT);
     expect(agreement(grown)).toBeLessThan(STUDIO_GLASS_MIN_RIM_AGREEMENT);
+  });
+
+  it('renders the glass method below the residual cap and stages no candidate for a base slab', async () => {
+    const method = await whiteGlassMethod();
+    const source = (slab: boolean) => ({ ...glassBottle(slab), identity: 'glass', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' as const });
+    const clean = await runLocalMethod(method, source(false));
+    expect(clean.status, clean.receipt.failures.join(', ')).toBe('checks-passed');
+    const residual = clean.receipt.checks.find(c => c.metric === 'background-residual');
+    expect(residual?.status).toBe('pass');
+    expect(residual?.value).toBeLessThanOrEqual(2.5);
+    const slab = await runLocalMethod(method, source(true));
+    expect(slab.status).toBe('needs-check');
+    expect(slab.receipt.failures).toContain('not-separated');
+    expect(slab).not.toHaveProperty('draft');
   });
   it('grades jagged cuts through smooth source material without penalizing real serrated edges', () => {
     const clean = fixture(), serrated = fixture(true);

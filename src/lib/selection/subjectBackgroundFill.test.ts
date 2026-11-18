@@ -37,6 +37,28 @@ describe('subjectBackgroundFill', () => {
     expect(result.rgba.slice(label, label + 4)).toEqual(rgba.slice(label, label + 4));
     expect(result.rgba[(220 * width + 100) * 4]).toBe(255);
   });
+
+  it('fades a kept studio-glass shadow into the foot without a straight cutoff', () => {
+    const width = 240, height = 240;
+    const rgba = new Uint8Array(width * height * 4), subjectAlpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const on = x >= 80 && x < 160 && y >= 20 && y < 212;
+      const shadow = 27 * Math.max(0, 1 - Math.hypot((x - 154) / 36, (y - 212) / 34));
+      const value = Math.round(on ? 193 : 238 - shadow);
+      rgba.set([value, value, value, 255], i * 4);
+      subjectAlpha[i] = on ? 255 : 0;
+    }
+    const sweep = estimateStudioSweepField({ width, height, data: rgba });
+    expect(sweep).not.toBeNull();
+    const framed = frameSubjectOnBackground({ width, height, rgba, subjectAlpha, sweep, refractiveTrimap: true,
+      targetSize: { width, height }, targetFill: 0.8, shadow: 'keep' });
+    const { scale, translateX, translateY } = framed.transform;
+    const x = Math.round(165 * scale + translateX);
+    const at = (y: number) => framed.rgba[(Math.round(y * scale + translateY) * width + x) * 4]!;
+    expect(at(211)).toBeLessThan(248);
+    expect(Math.abs(at(207) - at(205))).toBeLessThanOrEqual(5);
+  });
   it('parses policy hex colours and rejects invalid forms', () => {
     expect(parseHexBackgroundColor('#ffffff')).toEqual([255, 255, 255]);
     expect(parseHexBackgroundColor('#F5F2EB')).toEqual([245, 242, 235]);

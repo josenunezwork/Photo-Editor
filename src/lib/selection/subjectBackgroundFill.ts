@@ -590,7 +590,11 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
     for (let dy = 0; dy < dh; dy += 1) {
       const sy = Math.round((dy + 0.5 - transform.translateY) / transform.scale - 0.5);
       if (sy < 0 || sy >= sh) continue;
-      if (input.refractiveTrimap && sy < sourceBbox.y + sourceBbox.height * 0.97) continue;
+      // A glass wall can carry sweep tint right up to the foot. Ease in the grounded
+      // shadow there so its upper edge cannot create a straight line across the sweep.
+      const grounding = input.refractiveTrimap
+        ? smoothstep(0.92, 1, (sy - sourceBbox.y) / sourceBbox.height) : 1;
+      if (grounding === 0) continue;
       const wy = Math.min(sweep.height - 1, Math.floor((sy + 0.5) * sweep.height / sh));
       for (let dx = 0; dx < dw; dx += 1) {
         const di = dy * dw + dx;
@@ -615,7 +619,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
         const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
         const cleanFade = smoothstep(deadband, deadband * 2.8, rawDrop);
-        darkening[di] = rawDrop * reachFade * cleanFade * (1 - outAlpha[di]!);
+        darkening[di] = rawDrop * reachFade * cleanFade * grounding * (1 - outAlpha[di]!);
       }
     }
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh);
