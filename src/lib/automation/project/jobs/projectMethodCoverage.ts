@@ -43,11 +43,14 @@ export async function readProjectMethodCoverage(project: LibraryProject, methodI
     const targets = job.plan.projectMethod!.targets;
     if (!method || !targets.some(target => refs.has(target.documentRefId))) continue;
     const { items, corruptCount } = await database.listItems(job.id);
-    if (corruptCount || items.length !== targets.length) throw new Error('Project look coverage is unavailable.');
+    if (corruptCount || items.length !== targets.length
+      || items.some((item, ordinal) => item.ordinal !== ordinal || item.documentRefId !== targets[ordinal]?.documentRefId)) {
+      throw new Error('Project look coverage is unavailable.');
+    }
     const active = !isTerminalAutomationJob(job.status);
     for (const item of items) {
       const ref = refs.get(item.documentRefId);
-      if (!ref || targets[item.ordinal]?.documentRefId !== ref.id) continue;
+      if (!ref) continue;
       method.set(ref.id, Math.max(method.get(ref.id) ?? 0, itemCoverage(item, ref, active)));
     }
   }
