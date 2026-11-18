@@ -43,10 +43,18 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   engineUnavailable: 'This engine cannot write methods with OpenAI. You can still build a method on this device.',
   enginePreviewFailed: 'A sample preview could not be prepared. Try again or build a method on this device.',
   engineInterrupted: 'The engine stopped responding. Check its connection before trying again. You can still build a method on this device.',
+  engineInterruptedCharge: (calls: number, upperMicros: number) =>
+    `${countNoun(calls, 'model call')} ${calls === 1 ? 'was' : 'were'} sent. Up to ${authoringMoney.format(upperMicros / 1_000_000)} may have been charged.`,
+  engineLastRun: 'Last engine run',
+  engineReceiptUnavailable: 'The engine’s receipt isn’t available yet.',
+  engineReceiptRetry: 'Check Receipt',
+  engineReceiptStorageFailed: 'This browser could not remember the run. You can still build a method on this device.',
+  engineMatchesCurrent: 'The engine’s method matches the current version.',
+  engineProofUnavailable: 'The engine wrote a method, but the editor could not prepare it for a sample trial.',
   enginePreparing: 'Preparing previews on this device…',
-  engineWriting: (call: number, max: number) => call ? `Writing with OpenAI… call ${call} of up to ${max}` : 'Waiting for the engine…',
+  engineWriting: (calls: number) => `Writing method — ${countNoun(calls, 'model call')} sent`,
   engineSpend: ({ calls, actualMicros, unsettledMicros }: ProjectMethodAuthoringSpend) =>
-    `${countNoun(calls, 'model call')} · reported spend ${authoringMoney.format(actualMicros / 1_000_000)}${unsettledMicros ? ` · ${authoringMoney.format(unsettledMicros / 1_000_000)} still reserved because usage could not be confirmed` : ''}`,
+    `${countNoun(calls, 'model call')}${actualMicros || !unsettledMicros ? ` · reported spend ${authoringMoney.format(actualMicros / 1_000_000)}` : ''}${unsettledMicros ? ` · counted as ${authoringMoney.format(unsettledMicros / 1_000_000)} (usage not confirmed)` : ''}`,
   engineRefusal: {
     unavailable: 'Writing with OpenAI is unavailable on this engine. You can still build a method on this device.',
     invalid: 'The engine refused the sample details. Review the previews again, or build a method on this device.',

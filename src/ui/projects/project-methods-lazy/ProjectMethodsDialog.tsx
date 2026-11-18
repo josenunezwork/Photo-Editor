@@ -15,6 +15,7 @@ import { acceptProjectSample, localThumbnail, deleteProjectMethodVersion, projec
   type ProjectMethodSourceReader, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { ProjectMethodEngineCard } from './ProjectMethodEngineCard';
+import { ProjectMethodRecoveredReceipt, readLastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
 import { readConfirmedProjectMethodSource } from './projectMethodAuthoringPreviews';
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
@@ -67,6 +68,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [version, setVersion] = useState<GeneralImageMethodVersion | null>(null);
   const [trials, setTrials] = useState<readonly ProjectSampleTrial[]>([]);
   const [engineBusy, setEngineBusy] = useState(false);
+  const [lastEngineRun, setLastEngineRun] = useState(() => readLastProjectMethodRun(project.id));
   const [engineSpend, setEngineSpend] = useState<ProjectMethodAuthoringSpend | null>(null);
   const [trialProgress, setTrialProgress] = useState<number | null>(null);
   const [decisions, setDecisions] = useState<ReadonlyMap<string, 'accepted' | 'rejected'>>(new Map());
@@ -189,8 +191,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const allAccepted = trials.length > 0 && trials.every(t => decisions.get(t.refId) === 'accepted');
 
   return <Dialog open title={COPY.title} description={COPY.description} surfaceWidthClass="w-[min(1080px,calc(100vw-32px))]"
-    onOpenChange={open => { if (!open) onClose(); }}>
+    dismissable={!engineBusy} showCloseButton={!engineBusy} onOpenChange={open => { if (!open && !engineBusy) onClose(); }}>
     <div className="grid max-h-[calc(100vh-180px)] gap-3 overflow-y-auto py-3 pr-1" data-project-methods-view={view}>
+      {lastEngineRun ? <ProjectMethodRecoveredReceipt run={lastEngineRun} /> : null}
       {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || trialProgress !== null} onClick={() => { setMessage(null); setView(back); }} type="button">{COPY.back}</button> : null}
 
       {view === 'list' ? <section aria-labelledby="project-methods-saved" className={SECTION}>
@@ -273,11 +276,14 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         <h4 className="text-[12px] font-semibold text-primary">{COPY.howTitle}</h4>
         <div className="grid gap-3 md:grid-cols-2">
           <ProjectMethodEngineCard project={project} samples={samples} request={settings.request} readSource={readSource} onBusy={setEngineBusy}
+            onRunStart={() => setLastEngineRun(null)}
             onAuthored={async (result, previews) => {
               const name = settings.name.trim();
               const authored = await newProjectMethodVersion(name ? { ...result.method, name } : result.method, result.model);
-              const next = base ? await successorProjectMethod(base.versions.at(-1)!.version, base.versions.map(v => v.version), authored) : authored;
-              if (!next) throw new Error('The authored method version could not be built.');
+              const current = base?.versions.at(-1)?.version;
+              if (current?.contentDigest === authored.contentDigest) return 'matches-current';
+              const next = current && base ? await successorProjectMethod(current, base.versions.map(v => v.version), authored) : authored;
+              if (!next) return 'cannot-prepare';
               setEngineBusy(false);
               void tryVersion(next, previews.map(preview => preview.refId), readConfirmedProjectMethodSource(previews, readSource), result.spend);
             }} />

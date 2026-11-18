@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest, type ProjectMethodAuthoringResult } from '@/lib/automation/generalImage/methodAuthoringProtocol';
-import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodSourceReader } from './projectMethodFlow';
 import { prepareProjectMethodPreviews, type ProjectMethodPreview } from './projectMethodAuthoringPreviews';
+import { createPairedProjectMethodAuthoringClient, ProjectMethodRecoveredReceipt, rememberProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON } from './projectMethodsStyles';
 
@@ -18,10 +17,11 @@ interface Props {
   readonly request: string;
   readonly readSource: ProjectMethodSourceReader;
   readonly onBusy: (busy: boolean) => void;
-  readonly onAuthored: (result: Authored, previews: readonly ProjectMethodPreview[]) => Promise<void>;
+  readonly onRunStart?: () => void;
+  readonly onAuthored: (result: Authored, previews: readonly ProjectMethodPreview[]) => Promise<'matches-current' | 'cannot-prepare' | void>;
 }
 
-export function ProjectMethodEngineCard({ project, samples, request, readSource, onBusy, onAuthored }: Props) {
+export function ProjectMethodEngineCard({ project, samples, request, readSource, onBusy, onRunStart, onAuthored }: Props) {
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const [availability, setAvailability] = useState<{ readonly connection: typeof connection; readonly client: AuthoringClient } | null>(null);
   const client = availability?.connection === connection ? availability.client : null;
@@ -30,6 +30,7 @@ export function ProjectMethodEngineCard({ project, samples, request, readSource,
   const [call, setCall] = useState(0);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ProjectMethodAuthoringResult['spend'] | null>(null);
+  const [interrupted, setInterrupted] = useState<LastProjectMethodRun | null>(null);
   const active = useRef<AbortController | null>(null);
   useEffect(() => {
     void generalImageConnection.discover();
@@ -37,14 +38,9 @@ export function ProjectMethodEngineCard({ project, samples, request, readSource,
   }, []);
   useEffect(() => {
     if (!__AGENTIC_PROVIDERS__ || connection.phase !== 'connected') return;
-    const setup = generalImageSessionSetup.get();
-    const offer = generalImageSessionSetup.getOffer();
-    const address = setup?.pairingAddress ?? (offer ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${offer}` : null);
-    if (!address) return;
     const controller = new AbortController();
-    void import('@/lib/automation/generalImage/client').then(async ({ createProjectMethodAuthoringClient }) => {
-      const candidate = createProjectMethodAuthoringClient(address);
-      if (await candidate.ready(controller.signal) && !controller.signal.aborted) setAvailability({ connection, client: candidate });
+    void createPairedProjectMethodAuthoringClient().then(async candidate => {
+      if (candidate && await candidate.ready(controller.signal) && !controller.signal.aborted) setAvailability({ connection, client: candidate });
     }).catch(() => { /* An older or disconnected engine leaves the on-device choice available. */ });
     return () => controller.abort();
   }, [connection]);
@@ -75,18 +71,37 @@ export function ProjectMethodEngineCard({ project, samples, request, readSource,
   const confirm = async () => {
     if (active.current || !client || !previews || !request.trim() || previews.length !== samples.length
       || previews.some((preview, index) => preview.refId !== samples[index])) return;
-    const controller = start('writing');
-    setCall(0); setReceipt(null);
     const input: ProjectMethodAuthoringRequest = { version: PROJECT_METHOD_AUTHORING.version, runId: crypto.randomUUID(),
       request: request.trim(), samples: previews.map(preview => preview.copy), recipient: PROJECT_METHOD_AUTHORING.recipient,
       capMicros: PROJECT_METHOD_AUTHORING.capMicros, confirmed: true };
+    let tracked: LastProjectMethodRun = { runId: input.runId, calls: 0, spend: null };
+    try { rememberProjectMethodRun(project.id, tracked); }
+    catch { setRefusal(COPY.engineReceiptStorageFailed); return; }
+    const remember = (next: LastProjectMethodRun) => {
+      tracked = next;
+      try { rememberProjectMethodRun(project.id, tracked); }
+      catch { /* The saved run ID still lets the engine recover the accounting. */ }
+    };
+    const controller = start('writing');
+    setCall(0); setReceipt(null); setInterrupted(null);
+    onRunStart?.();
     try {
-      const result = await client.author(input, controller.signal, setCall);
+      const result = await client.author(input, controller.signal, calls => {
+        remember({ ...tracked, calls });
+        setCall(calls);
+      });
       if (controller.signal.aborted) return;
+      remember({ ...tracked, calls: result.spend.calls, spend: result.spend });
       setReceipt(result.spend);
-      if (result.status === 'authored') await onAuthored(result, previews);
+      if (result.status === 'authored') {
+        try {
+          const outcome = await onAuthored(result, previews);
+          if (outcome) setRefusal(outcome === 'matches-current' ? COPY.engineMatchesCurrent : COPY.engineProofUnavailable);
+        } catch { setRefusal(COPY.engineProofUnavailable); }
+        setPreviews(null);
+      }
       else { setRefusal(COPY.engineRefusal[result.status]); setPreviews(null); }
-    } catch { if (!controller.signal.aborted) { setRefusal(COPY.engineInterrupted); setPreviews(null); void generalImageConnection.discover(); } }
+    } catch { if (!controller.signal.aborted) { setInterrupted(tracked); setPreviews(null); } }
     finally { finish(controller); }
   };
 
@@ -105,9 +120,10 @@ export function ProjectMethodEngineCard({ project, samples, request, readSource,
     <p className="text-[11px] text-primary">{COPY.engineCap}</p>
     <p className="text-[11px] text-secondary">{COPY.engineCapHelp}</p>
     {!client && !activity ? <p className="text-[11px] text-primary" role="status">{connection.phase === 'connected' ? COPY.engineUnavailable : COPY.engineNotConnected}</p> : null}
-    {activity ? <p className="text-[11px] text-primary" role="status">{activity === 'preparing' ? COPY.enginePreparing : COPY.engineWriting(call, PROJECT_METHOD_AUTHORING.calls)}</p> : null}
+    {activity ? <p className="text-[11px] text-primary" role="status">{activity === 'preparing' ? COPY.enginePreparing : COPY.engineWriting(call)}</p> : null}
     {refusal ? <p className="text-[11px] text-primary" role="status">{refusal}</p> : null}
     {receipt ? <p className="text-[11px] text-primary" role="status">{COPY.engineSpend(receipt)}</p> : null}
+    {interrupted ? <ProjectMethodRecoveredReceipt run={interrupted} offerConnection={false} /> : null}
     <div className="flex flex-wrap gap-2">
       {__AGENTIC_PROVIDERS__ && !client && !activity && connection.phase !== 'checking' ?
         <button className={BUTTON} onClick={() => void generalImageConnection.connect()} type="button">{connection.phase === 'found' ? COPY.engineConnect : COPY.engineCheck}</button> : null}
