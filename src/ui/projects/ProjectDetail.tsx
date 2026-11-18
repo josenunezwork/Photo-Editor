@@ -2148,7 +2148,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss}
         detailsElsewhere={selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
           && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'))} />
-      <ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} progress={selection.progress}
+      <ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
         busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
         onRetry={() => {
           if (selection.result?.operation.kind === 'export' && !actions) return;
@@ -2708,17 +2708,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
 
       {removeTarget ? (
         <ConfirmDialog
-          body={
-            'Remove “' +
-            removeTarget.title +
-            '” from ' +
-            project.name +
-            '? ' +
-            (removeTarget.source.kind === 'snapshot'
-              ? 'Its stored snapshot will be deleted.'
-              : 'The reference is removed; your file stays on your device.')
-          }
-          confirmLabel="Remove Document"
+          body={PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeTarget.title, project.name)}
+          confirmLabel={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
           key={`${project.id}:${removeTarget.id}`}
           onConfirm={confirmRemoveDocument}
           onOpenChange={(open) => {
@@ -2727,7 +2718,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             }
           }}
           open
-          title="Remove Document"
+          title={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
         />
       ) : null}
 

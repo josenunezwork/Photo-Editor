@@ -83,6 +83,8 @@ export const PROJECT_FOOTER_COPY = {
   storageEviction: 'Your browser may clear saved projects when space runs low.',
 } as const;
 
+const removePhotoWarning = 'This can’t be undone. Photo files on your computer are not deleted.';
+
 export const PROJECT_DOCUMENT_SELECTION_COPY = {
   actions: 'Selection Actions',
   ask: 'Ask',
@@ -99,12 +101,15 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   cull: 'Cull Selected',
   export: 'Export Selected…',
   remove: 'Remove Selected…',
-  removeTitle: 'Remove Selected Documents',
-  removeConfirm: 'Remove Selected',
-  removeBody: (count: number) => `Remove these ${countNoun(count, 'selected document')}? Unshared stored snapshot bytes are scheduled for deletion. Device files stay on your device; their project references are detached.`,
-  snapshot: 'Stored snapshot — stored bytes may be deleted',
-  handle: 'Device file — detach its project reference',
-  placeholder: 'Other-device reference — remove from this project',
+  removeTitle: 'Remove Photos',
+  removeOneTitle: 'Remove Photo',
+  removeBody: (count: number, projectName: string) =>
+    `Remove ${countNoun(count, 'photo')} from “${projectName}”? ${removePhotoWarning}`,
+  removeOneBody: (photoTitle: string, projectName: string) =>
+    `Remove “${photoTitle}” from “${projectName}”? ${removePhotoWarning}`,
+  snapshot: 'The project’s saved copy may be deleted',
+  handle: 'The link to this file will be removed',
+  placeholder: 'The entry for this photo on another device will be removed',
   rating: 'Rating for selected documents',
   unrated: 'Clear Rating',
   ratingValue: (rating: number) => `Set ${countNoun(rating, 'star')}`,

@@ -375,6 +375,18 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   await selectShown.click();
   await expect(selectionCount).toContainText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0));
 
+  await page.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions, exact: true }).click();
+  await page.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.remove, exact: true }).click();
+  const removal = page.getByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeTitle });
+  await expect(removal).toHaveAccessibleDescription(PROJECT_DOCUMENT_SELECTION_COPY.removeBody(3, 'Cull Overlay'));
+  const targets = removal.getByRole('list', { name: PROJECT_DOCUMENT_SELECTION_COPY.targets, includeHidden: true });
+  await expect(targets).toBeHidden();
+  await removal.locator('summary').click();
+  await expect(targets.getByRole('listitem')).toHaveCount(3);
+  await removal.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.cancel }).click();
+  await expect(removal).toBeHidden();
+  await expect(selectionCount).toContainText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0));
+
   // Un-paced marking keys in Cull queue in order without dropping the second mark.
   await page.locator('[data-cull-open]').click();
   await expect(overlay).toBeVisible();

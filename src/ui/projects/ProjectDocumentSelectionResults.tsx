@@ -21,10 +21,11 @@ function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[
   </>;
 }
 
-export function ProjectDocumentSelectionResults({ result, removal, progress, busy, retryAvailable, triggerRef, isCurrentView, onRetry, onDismiss, onConfirm, onClose,
+export function ProjectDocumentSelectionResults({ result, removal, projectName, progress, busy, retryAvailable, triggerRef, isCurrentView, onRetry, onDismiss, onConfirm, onClose,
   notice = null, onUndo }: {
   result: ProjectDocumentBatchResult | null;
   removal: { targets: readonly ProjectDocumentTarget[] } | null;
+  projectName: string;
   progress: { done: number; total: number } | null;
   busy: boolean; retryAvailable: boolean;
   triggerRef: RefObject<HTMLButtonElement>; isCurrentView: () => boolean;
@@ -35,6 +36,7 @@ export function ProjectDocumentSelectionResults({ result, removal, progress, bus
   onUndo?: () => void;
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
+  const removalTitle = removal?.targets.length === 1 ? COPY.removeOneTitle : COPY.removeTitle;
   const heading = useRef<HTMLHeadingElement>(null);
   const confirmedFocus = useRef<{ source: HTMLButtonElement; focused: Element | null; targets: readonly ProjectDocumentTarget[] } | null>(null);
   useLayoutEffect(() => {
@@ -110,9 +112,13 @@ export function ProjectDocumentSelectionResults({ result, removal, progress, bus
         }} type="button">{COPY.dismiss}</button>
       </div>
     </section> : null}
-    <Dialog description={COPY.removeBody(removal?.targets.length ?? 0)} dismissable={!busy} initialFocusRef={cancel}
-      onOpenChange={open => { if (!open) onClose(); }} open={removal !== null} role="alertdialog" showCloseButton={!busy} title={COPY.removeTitle}>
-      {removal ? <TargetPages items={removal.targets} render={target => <><span className="font-medium text-primary">“{target.title}”</span> · {COPY[target.sourceKind]}</>} /> : null}
+    <Dialog description={removal ? COPY.removeBody(removal.targets.length, projectName) : undefined} dismissable={!busy} initialFocusRef={cancel}
+      onOpenChange={open => { if (!open) onClose(); }} open={removal !== null} role="alertdialog" showCloseButton={!busy}
+      title={removalTitle}>
+      {removal ? <details className="mt-2">
+        <summary className="focus-ring cursor-pointer rounded text-[12px] text-secondary hover:text-primary">{PROJECT_BATCH_EXPORT_COPY.details}</summary>
+        <TargetPages items={removal.targets} render={target => <><span className="font-medium text-primary">“{target.title}”</span> · {COPY[target.sourceKind]}</>} />
+      </details> : null}
       <p aria-live="polite" className="mt-2 text-[11px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : null}</p>
       <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
         <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onClose} ref={cancel} type="button">{COPY.cancel}</button>
@@ -124,7 +130,7 @@ export function ProjectDocumentSelectionResults({ result, removal, progress, bus
             void onConfirm().then(published => {
               if (!published && confirmedFocus.current === handoff) confirmedFocus.current = null;
             }, () => { if (confirmedFocus.current === handoff) confirmedFocus.current = null; });
-          }} type="button">{COPY.removeConfirm}</button>
+          }} type="button">{removalTitle}</button>
       </div>
     </Dialog>
   </>;
