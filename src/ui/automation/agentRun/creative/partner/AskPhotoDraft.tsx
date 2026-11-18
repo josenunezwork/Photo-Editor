@@ -127,7 +127,7 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
       '--ask-strength-slider-width': `${layout.slider}px`,
       '--ask-strength-value-display': layout.percent ? 'block' : 'none',
     } as CSSProperties}
-    className={`pointer-events-auto absolute left-1/2 z-[9] grid outline-none -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'}`}>
+    className={`pointer-events-auto absolute left-1/2 z-[9] grid focus-ring -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'}`}>
     <div className="relative grid min-w-0 leading-4" data-ask-name-truncated={nameOverflow || undefined}>
       <p ref={fullNameRef} aria-hidden="true" data-ask-full-draft-name="true"
         className="pointer-events-none invisible absolute inset-x-0 top-0 break-words text-[12px] font-medium leading-4">{displayName}</p>
