@@ -160,7 +160,7 @@ export async function replayAskPhotoRequests(
     if (!current()) return false;
     const view = session.client.getView();
     if (!view.source || view.sourceStatus !== 'current') return false;
-    const result = session.client.dispatch(view.brief && view.inputContext
+    const result = session.client.dispatch(view.currentDraft && view.inputContext
       ? { type: 'steer', text, context: view.inputContext } : { type: 'submit', text, context: view.inputContext });
     if (result.code === 'refused') return false;
     onRequest?.(text);

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "260123ada76b7b9e28b32da9262fe4f779c3a766",
-  "editorRevision": "260123ada76b7b9e28b32da9262fe4f779c3a766",
+  "qualifiedBase": "e4f5bc0526fd98814074a7993cf3d3c449fcdb44",
+  "editorRevision": "e4f5bc0526fd98814074a7993cf3d3c449fcdb44",
   "files": [
     {
       "path": "index.html",
@@ -10081,13 +10081,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "677019f3d97882b7676514719b8136381326c83423ba99e020f5ec7b82f8a29f",
-      "bytes": 125200
+      "sha256": "9cd6039b20d32b0d7f16d4b6bcf4fa46e0709ad7b5b546cea5e79059b1d8dee6",
+      "bytes": 125451
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askDocumentConversations.ts",
-      "sha256": "1163bb9cbda6d08a98040d784a3b4b116e1783168860c273c2dec0082940ee8d",
-      "bytes": 15815
+      "sha256": "a99477c6c4129f301197fff2c76ff7222460b54c14046039e7d0a7af2ee6531c",
+      "bytes": 15822
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askDocumentCopy.ts",

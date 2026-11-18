@@ -2151,11 +2151,11 @@ it('keeps Apply to Other Photos open while its sheet moves Ask to another photo'
 });
 
 it.each([
-  { words: 'same for this one', baked: false, previousRequests: true, copyPrevious: true },
-  { words: 'same as before', baked: true, previousRequests: true, copyPrevious: true },
-  { words: 'same as before on this photo', baked: true, previousRequests: true, copyPrevious: false },
-  { words: 'same as before', baked: true, previousRequests: false, copyPrevious: false },
-])('routes “$words” with baked memory = $baked and previous-photo requests = $previousRequests', async ({ words, baked, previousRequests, copyPrevious }) => {
+  { words: 'same for this one', baked: false, previousRequests: true, copyPrevious: true, afterHint: false },
+  { words: 'same as before', baked: true, previousRequests: true, copyPrevious: true, afterHint: true },
+  { words: 'same as before on this photo', baked: true, previousRequests: true, copyPrevious: false, afterHint: false },
+  { words: 'same as before', baked: true, previousRequests: false, copyPrevious: false, afterHint: false },
+])('routes “$words” with baked memory = $baked and previous-photo requests = $previousRequests', async ({ words, baked, previousRequests, copyPrevious, afterHint }) => {
   const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
   const { createEmptyDocumentTab } = await import('@/lib/document/documentTabs');
   const { CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1 } = await import('@/lib/automation/agent/creativePartner/assignmentTypes');
@@ -2210,6 +2210,12 @@ it.each([
         subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
         dispatch: vi.fn(input => {
           if (input.type !== 'submit' && input.type !== 'steer') return { code: 'accepted' as const };
+          if (afterHint && input.text === 'same as before on this photo') {
+            view = { ...view, brief: checked.brief, inputContext: checked.inputContext, execution: 'idle',
+              reply: { kind: 'hint', reason: 'already-there', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKeptLook } };
+            notify();
+            return { code: 'accepted' as const };
+          }
           const nextRev = (view.inputContext?.intentRevision ?? 0) + 1;
           const isUndo = input.text.toLowerCase() === 'undo that';
           const graph = {
@@ -2310,6 +2316,10 @@ it.each([
     expect(screen.queryByText('make it brighter and warmer')).toBeNull();
     expect(screen.queryByText('Undid the extra warming.')).toBeNull();
 
+    if (afterHint) {
+      await submitWords('same as before on this photo');
+      await screen.findAllByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKeptLook);
+    }
     await submitWords(words);
     expect(await screen.findByText(words)).toBeTruthy();
     await waitFor(() => expect(productSession.client.dispatch).toHaveBeenCalledWith(expect.objectContaining({
@@ -2317,6 +2327,10 @@ it.each([
     })));
     if (copyPrevious) {
       await waitFor(() => expect(workspace.querySelector('[data-ask-draft-name="true"]')?.textContent).toMatch(/Brighter, warmer/i));
+    }
+    if (afterHint) {
+      expect(productSession.client.dispatch).not.toHaveBeenCalledWith({ type: 'stop' });
+      expect(productSession.admitSource).toHaveBeenCalledTimes(1);
     }
     expect(screen.queryByText('make it brighter and warmer')).toBeNull();
     expect(screen.queryByText('remove the blue cast')).toBeNull();

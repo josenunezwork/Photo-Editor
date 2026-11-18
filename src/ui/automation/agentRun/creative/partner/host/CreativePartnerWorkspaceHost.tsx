@@ -1508,8 +1508,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     restoringRef.current = true;
     setRestoring(true);
     try {
-      if (record && live.client.getView().brief) live.client.dispatch({ type: 'stop' });
-      if ((!live.client.getView().source || record && live.client.getView().brief) && !await admitSource(requests[0])) return false;
+      const beforeReplay = live.client.getView();
+      // A settled reply owns no draft to replace, and its current source is already usable.
+      const reset = record && (beforeReplay.currentDraft !== null || (beforeReplay.brief !== null && beforeReplay.execution !== 'idle'));
+      if (reset) live.client.dispatch({ type: 'stop' });
+      if ((reset || !beforeReplay.source || beforeReplay.sourceStatus !== 'current') && !await admitSource(requests[0])) return false;
       if (abort.signal.aborted || !isCurrent()) return false;
       if (record) {
         conversation.generation++;
