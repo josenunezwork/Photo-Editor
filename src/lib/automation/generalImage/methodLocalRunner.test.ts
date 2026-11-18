@@ -1,5 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
+import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, learnBrandMarks } from './methodBrandMarks';
 import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import * as framing from './methodLocalFraming';
@@ -181,4 +182,207 @@ it('binds supplied subject evidence to geometry as well as exact pixel bytes', a
   const source = product();
   source.evidence = { width: source.height, height: source.width, pixelDigest: await sha256Bytes(source.rgba), alpha: new Uint8Array(source.width * source.height).fill(255), confidence: 1 };
   expect((await runLocalMethod(await whiteMethod(), source)).receipt.failures).toContain('stale-subject-evidence');
+});
+
+function studioProductWithCornerMark(options: {
+  width?: number;
+  height?: number;
+  productBox?: { x: number; y: number; w: number; h: number; rgb?: readonly [number, number, number] };
+  secondProductBox?: { x: number; y: number; w: number; h: number };
+  withMark?: boolean;
+  fullBleedBackdrop?: boolean;
+} = {}): LocalMethodSource {
+  const width = options.width ?? 240, height = options.height ?? 240;
+  const rgba = new Uint8Array(width * height * 4);
+  const bg = options.fullBleedBackdrop ? [95, 102, 112, 255] : [255, 255, 255, 255];
+  for (let i = 0; i < width * height; i++) rgba.set(bg, i * 4);
+  const pb = options.productBox ?? { x: 64, y: 40, w: 112, h: 140 };
+  const prgb = options.productBox?.rgb ?? [62, 78, 98];
+  for (let y = pb.y; y < pb.y + pb.h; y++) {
+    for (let x = pb.x; x < pb.x + pb.w; x++) rgba.set([prgb[0], prgb[1], prgb[2], 255], (y * width + x) * 4);
+  }
+  if (options.secondProductBox) {
+    const b2 = options.secondProductBox;
+    for (let y = b2.y; y < b2.y + b2.h; y++) {
+      for (let x = b2.x; x < b2.x + b2.w; x++) rgba.set([48, 56, 68, 255], (y * width + x) * 4);
+    }
+  }
+  if (options.withMark !== false) {
+    const mx = width - 56, my = height - 22, mw = 48, mh = 16;
+    for (let y = my; y < my + mh; y++) {
+      for (let x = mx; x < mx + mw; x++) {
+        const border = x === mx || x === mx + mw - 1 || y === my || y === my + mh - 1;
+        const innerText = y >= my + 5 && y < my + 11 && x >= mx + 8 && x < mx + mw - 8 && ((x - mx) % 6) < 4;
+        const rgb = innerText ? [255, 255, 255] : border ? [12, 42, 82] : [20, 88, 156];
+        rgba.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], (y * width + x) * 4);
+      }
+    }
+  }
+  return { width, height, rgba, identity: 'studio', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' };
+}
+
+describe('brand marks, overlay text, enlargement cap, and keep-size policies', () => {
+  it('enforces both sides of maxEnlargement (1.0 default, 1.25, 1.5) and keep-size native framing', async () => {
+    const small = studioProductWithCornerMark({ width: 200, height: 200, productBox: { x: 60, y: 60, w: 80, h: 80 }, withMark: false });
+    const base = await whiteMethod();
+    base.artifact.targetProfile.width = 120;
+    base.artifact.targetProfile.height = 120;
+    // margin=0.1 on 120x120 requires 96 px limiting edge; 80 -> 96 is 1.2x scale.
+    expect((await runLocalMethod(base, small)).receipt.failures).toEqual(['source-enlargement-required']);
+
+    const upTo115 = { ...base, artifact: { ...base.artifact, maxEnlargement: 1.15 } };
+    expect((await runLocalMethod(upTo115, small)).receipt.failures).toEqual(['source-enlargement-required']);
+
+    const upTo125 = { ...base, artifact: { ...base.artifact, maxEnlargement: 1.25 } };
+    const passed125 = await runLocalMethod(upTo125, small);
+    expect(passed125.status).toBe('checks-passed');
+    expect(passed125.receipt.derived?.enlargement).toBeCloseTo(1.2, 2);
+
+    // 66 -> 96 is 1.4545x: fails 1.25, passes 1.5.
+    const smaller = studioProductWithCornerMark({ width: 200, height: 200, productBox: { x: 67, y: 67, w: 66, h: 66 }, withMark: false });
+    expect((await runLocalMethod(upTo125, smaller)).receipt.failures).toEqual(['source-enlargement-required']);
+    const upTo150 = { ...base, artifact: { ...base.artifact, maxEnlargement: 1.5 } };
+    const passed150 = await runLocalMethod(upTo150, smaller);
+    expect(passed150.status).toBe('checks-passed');
+    expect(passed150.receipt.derived?.enlargement).toBeCloseTo(96 / 66, 2);
+
+    // Tiny 48 px product in 120x120 needs 2.0x (> 1.5x): refused under needs-check, sharp scale=1 under keep-size.
+    const tiny = studioProductWithCornerMark({ width: 120, height: 120, productBox: { x: 36, y: 36, w: 48, h: 48 }, withMark: false });
+    expect((await runLocalMethod(upTo150, tiny)).receipt.failures).toEqual(['source-enlargement-required']);
+    const keepSize = { ...base, artifact: { ...base.artifact, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const } };
+    const sharp = await runLocalMethod(keepSize, tiny);
+    expect(sharp.status).toBe('checks-passed');
+    if (sharp.status === 'checks-passed') {
+      expect(sharp.candidate.transform.scale).toBe(1);
+      expect(sharp.receipt.derived?.enlargement).toBeUndefined();
+      expect(sharp.receipt.derived?.marginAdjusted).toBe(true);
+      expect(sharp.receipt.derived?.effectiveMargin).toBeCloseTo((1 - 48 / 120) / 2, 3);
+    }
+  });
+
+  it('refuses unclipped multi-product studio photos instead of passing two separated items as one', async () => {
+    const twoBenches = studioProductWithCornerMark({
+      width: 240,
+      height: 240,
+      productBox: { x: 30, y: 45, w: 180, h: 36 },
+      secondProductBox: { x: 30, y: 145, w: 180, h: 36 },
+      withMark: false,
+    });
+    const method = await whiteMethod();
+    method.artifact.targetProfile.width = 240;
+    method.artifact.targetProfile.height = 240;
+    const result = await runLocalMethod(method, twoBenches);
+    expect(result.status).toBe('needs-check');
+    expect(result.receipt.failures).toEqual(['more-than-one-product']);
+  });
+
+  it('handles corner logos under keep, remove, and replace policies and refuses collisions or invisible marks', async () => {
+    const s1 = studioProductWithCornerMark({ productBox: { x: 64, y: 36, w: 112, h: 140 } });
+    const s2 = studioProductWithCornerMark({ productBox: { x: 80, y: 50, w: 80, h: 100 }, rgb: [130, 60, 50] } as never);
+    const s3 = studioProductWithCornerMark({ productBox: { x: 48, y: 70, w: 130, h: 70 }, rgb: [40, 110, 75] } as never);
+    const markSet = learnBrandMarks([s1, s2, s3]);
+    expect(markSet.templates).toHaveLength(1);
+
+    const method = await whiteMethod();
+    method.artifact.targetProfile.width = 240;
+    method.artifact.targetProfile.height = 240;
+    const markEvidence = await buildLocalMethodMarkEvidence(s1, markSet);
+    expect(markEvidence?.mark?.onPlainBackground).toBe(true);
+
+    // 1. keep: centres product in free area, keeps untouched mark pixels on its own logo layer.
+    const keepMethod = { ...method, artifact: { ...method.artifact, logos: { policy: 'keep' as const }, maxEnlargement: 1.25 } };
+    const kept = await runLocalMethod(keepMethod, { ...s1, markEvidence });
+    expect(kept.status).toBe('checks-passed');
+    if (kept.status === 'checks-passed') {
+      expect(kept.candidate.logo).toBeDefined();
+      expect(kept.receipt.derived?.markAction).toBe('kept');
+      const mb = kept.candidate.logo!.box;
+      // Untouched badge pixel in preview matches original source pixel bit-for-bit.
+      const checkX = s1.width - 56 + 4, checkY = s1.height - 22 + 4;
+      const pIdx = (checkY * 240 + checkX) * 4;
+      expect(Array.from(kept.candidate.preview.rgba.slice(pIdx, pIdx + 4))).toEqual(Array.from(s1.rgba.slice(pIdx, pIdx + 4)));
+      expect(mb.x + mb.width).toBeGreaterThanOrEqual(checkX);
+    }
+
+    // 2. remove: fills plain-background mark with target background and emits no logo layer.
+    const removeMethod = { ...method, artifact: { ...method.artifact, logos: { policy: 'remove' as const }, maxEnlargement: 1.25 } };
+    const removed = await runLocalMethod(removeMethod, { ...s1, markEvidence });
+    expect(removed.status).toBe('checks-passed');
+    if (removed.status === 'checks-passed') {
+      expect(removed.candidate.logo).toBeUndefined();
+      expect(removed.receipt.derived?.markAction).toBe('removed');
+      const checkX = s1.width - 56 + 4, checkY = s1.height - 22 + 4;
+      const pIdx = (checkY * 240 + checkX) * 4;
+      expect(Array.from(removed.candidate.preview.rgba.slice(pIdx, pIdx + 4))).toEqual([255, 255, 255, 255]);
+    }
+
+    // 3. replace: removes old mark and places supplied PNG mark as editable logo layer; invisible mark is refused.
+    const shopRgba = new Uint8Array(40 * 16 * 4);
+    for (let i = 0; i < 40 * 16; i++) shopRgba.set([24, 48, 96, 255], i * 4);
+    const shopMark = await encodeReplacementMarkPng({ width: 40, height: 16, rgba: shopRgba, corner: 'bottom-left', size: 0.2, inset: 0.025 });
+    const replaceMethod = { ...method, artifact: { ...method.artifact, logos: { policy: 'replace' as const, mark: shopMark }, maxEnlargement: 1.25 } };
+    const replaced = await runLocalMethod(replaceMethod, { ...s1, markEvidence });
+    expect(replaced.status).toBe('checks-passed');
+    if (replaced.status === 'checks-passed') {
+      expect(replaced.candidate.logo?.box.x).toBe(6);
+      expect(replaced.receipt.derived?.markAction).toBe('replaced');
+    }
+
+    const whiteRgba = new Uint8Array(40 * 16 * 4);
+    for (let i = 0; i < 40 * 16; i++) whiteRgba.set([255, 255, 255, 255], i * 4);
+    const invisibleMark = await encodeReplacementMarkPng({ width: 40, height: 16, rgba: whiteRgba, corner: 'bottom-right', size: 0.2 });
+    const invisibleMethod = { ...method, artifact: { ...method.artifact, logos: { policy: 'replace' as const, mark: invisibleMark } } };
+    expect((await runLocalMethod(invisibleMethod, { ...s1, markEvidence })).receipt.failures).toEqual(['mark-not-visible']);
+
+    // 4. collision: when target canvas is too small for the kept mark to leave room without >25% squeeze, refuses mark-overlap.
+    const tinyTarget = { ...keepMethod, artifact: { ...keepMethod.artifact, targetProfile: { ...keepMethod.artifact.targetProfile, width: 120, height: 90 } } };
+    expect((await runLocalMethod(tinyTarget, { ...s1, markEvidence })).receipt.failures).toEqual(['mark-overlap']);
+  });
+
+  it('validates markEvidence fail-closed and enforces high- vs low-confidence overlay text', async () => {
+    const s = studioProductWithCornerMark();
+    const digest = await sha256Bytes(s.rgba);
+    const method = await whiteMethod();
+    method.artifact.targetProfile.width = 240;
+    method.artifact.targetProfile.height = 240;
+    const removeMethod = { ...method, artifact: { ...method.artifact, logos: { policy: 'remove' as const } } };
+
+    // Stale pixelDigest
+    expect((await runLocalMethod(removeMethod, { ...s, markEvidence: { width: s.width, height: s.height, pixelDigest: '0'.repeat(64) } })).receipt.failures)
+      .toEqual(['stale-mark-evidence']);
+
+    // Out-of-bounds or oversized box
+    const ink = new Uint8Array(20 * 10).fill(255);
+    expect((await runLocalMethod(removeMethod, {
+      ...s,
+      markEvidence: { width: s.width, height: s.height, pixelDigest: digest, mark: { template: 't', corner: 'bottom-right', box: { x: 230, y: 220, width: 20, height: 10 }, ink, onPlainBackground: true, confidence: 0.9 } },
+    })).receipt.failures).toEqual(['invalid-mark-evidence']);
+
+    // Forged onPlainBackground: true over a non-plain dark backdrop is caught on source.rgba and never masked!
+    const dark = studioProductWithCornerMark({ fullBleedBackdrop: true });
+    const darkDigest = await sha256Bytes(dark.rgba);
+    const forged = await runLocalMethod(removeMethod, {
+      ...dark,
+      markEvidence: {
+        width: dark.width,
+        height: dark.height,
+        pixelDigest: darkDigest,
+        mark: { template: 't', corner: 'bottom-right', box: { x: dark.width - 56, y: dark.height - 22, width: 48, height: 16 }, ink: new Uint8Array(48 * 16).fill(255), onPlainBackground: true, confidence: 0.95 },
+      },
+    });
+    expect(forged.status).toBe('needs-check');
+    expect(forged.receipt.failures).toEqual(['mark-not-on-plain-background']);
+
+    // High-confidence overlay text refuses overlay-text; low-confidence advisory evidence passes unchanged.
+    const clean = studioProductWithCornerMark({ withMark: false });
+    const cleanDigest = await sha256Bytes(clean.rgba);
+    expect((await runLocalMethod(method, {
+      ...clean,
+      markEvidence: { width: clean.width, height: clean.height, pixelDigest: cleanDigest, overlayText: { confidence: 'high' } },
+    })).receipt.failures).toEqual(['overlay-text']);
+    expect((await runLocalMethod(method, {
+      ...clean,
+      markEvidence: { width: clean.width, height: clean.height, pixelDigest: cleanDigest, overlayText: { confidence: 'low' } },
+    })).status).toBe('checks-passed');
+  });
 });

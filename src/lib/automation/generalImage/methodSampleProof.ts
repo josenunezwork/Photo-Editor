@@ -124,7 +124,8 @@ export async function runMethodSampleTrial(version: GeneralImageMethodVersion, s
 function samplePlanJson(result: Extract<LocalMethodResult, { status: 'checks-passed' }>, methodDigest: string | null) {
   const { candidate: c, receipt: r } = result;
   return json({ methodDigest, invocationDigest: r.invocationDigest, pixelDigest: r.pixelDigest,
-    maskDigest: r.maskDigest, transform: c.transform, background: c.background, shadow: c.shadow, effects: c.effects });
+    maskDigest: r.maskDigest, transform: c.transform, background: c.background, shadow: c.shadow, effects: c.effects,
+    ...(c.logo && r.logoDigest ? { logo: { width: c.logo.width, height: c.logo.height, box: c.logo.box, rgbaDigest: r.logoDigest } } : {}) });
 }
 
 /** Called by the person's acceptance action after inspecting this exact candidate. It publishes nothing. */
@@ -134,6 +135,8 @@ export async function acceptMethodSampleTrial(trial: MethodSampleTrial): Promise
     const result = trial.result;
     const candidate = result.candidate;
     const maskDigest = await sha256Bytes(candidate.mask);
+    if (Boolean(candidate.logo) !== Boolean(result.receipt.logoDigest)) return false;
+    if (candidate.logo && await sha256Bytes(candidate.logo.rgba) !== result.receipt.logoDigest) return false;
     if (maskDigest !== result.receipt.maskDigest || result.receipt.pixelDigest !== trial.sample.pixelDigest
       || await sha256Text(samplePlanJson(result, result.receipt.methodDigest)) !== result.receipt.planDigest) return false;
     if (await sha256Bytes(result.candidate.preview.rgba) !== result.receipt.outputPixelDigest

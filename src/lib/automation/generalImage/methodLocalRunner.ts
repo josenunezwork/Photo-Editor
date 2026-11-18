@@ -1,7 +1,10 @@
 import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
+import type { Rect, Size } from '@/lib/marketplace/types';
 import { frameSubjectOnBackground, parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { extractGroundedContactShadowAlpha8 } from '@/lib/selection/subjectMattePreparation';
 import { measureProductToneSample, toneAdjustmentToShaderControls } from '@/lib/marketplace/toneMatch';
@@ -11,12 +14,38 @@ import { STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL } from '@/lib/automation/agent/cre
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefinition } from './methodProtocol';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from './methodInvocation';
-import type { GeneralImageMethodNumberBinding, GeneralImageMethodRecipeCheck } from './methodRecipeTypes';
+import {
+  GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  type GeneralImageMethodNumberBinding,
+  type GeneralImageMethodRecipeCheck,
+  type GeneralImageMethodReplacementMark,
+} from './methodRecipeTypes';
 import { localMethodCatalog } from './methodLocalCatalog';
-import { deriveLocalSubjectEvidence, estimateStudioSweepField, localMethodWorkingSource, methodRequiresSubject, STUDIO_GLASS_SUBJECT_ROUTE, type LocalSubjectEvidence } from './methodLocalSubject';
-import { localMethodClippedEdges, measureLocalMethodPlacement, METHOD_CLIPPED_CONTACT, planLocalMethodLayout } from './methodLocalFraming';
+import {
+  clearMarkFromAlpha,
+  deriveLocalSubjectEvidence,
+  estimateStudioSweepField,
+  localMethodWorkingSource,
+  methodRequiresSubject,
+  STUDIO_GLASS_SUBJECT_ROUTE,
+  validateLocalMethodMarkEvidence,
+  type LocalMethodMarkEvidence,
+  type LocalSubjectEvidence,
+  type ValidatedLocalMethodMark,
+} from './methodLocalSubject';
+import {
+  isLocalMethodMarginAdjusted,
+  localMethodClippedEdges,
+  measureLocalMethodPlacement,
+  METHOD_CLIPPED_CONTACT,
+  overlapsMarkClearance,
+  planLocalMethodLayout,
+  type LocalMethodFramingOptions,
+} from './methodLocalFraming';
 import { renderLocalBackground } from './methodLocalPixels';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
+import { decodeGeneralImageBytes } from './pixels';
+
 const canonicalStableJson = (value: unknown) => stableJson(value, { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 });
 
 export interface LocalMethodSource {
@@ -31,10 +60,30 @@ export interface LocalMethodSource {
   readonly originalProfile?: string;
   readonly originalByteDigest?: string;
   readonly originalByteLength?: number;
-  evidence?: { readonly width: number; readonly height: number; readonly pixelDigest: string; readonly alpha?: Uint8Array; readonly confidence?: number; readonly refusalReason?: string;
+  evidence?: {
+    readonly width: number;
+    readonly height: number;
+    readonly pixelDigest: string;
+    readonly alpha?: Uint8Array;
+    readonly confidence?: number;
+    readonly refusalReason?: string;
     /** Which local route produced the supplied matte, recorded in the receipt; defaults to `admitted-matte`. */
-    readonly route?: string };
-  toneEvidence?: { readonly width: number; readonly height: number; readonly pixelDigest: string; readonly kind: 'same-product' | 'neutral-reference'; readonly profileDigest: string };
+    readonly route?: string;
+  };
+  toneEvidence?: {
+    readonly width: number;
+    readonly height: number;
+    readonly pixelDigest: string;
+    readonly kind: 'same-product' | 'neutral-reference';
+    readonly profileDigest: string;
+  };
+  markEvidence?: LocalMethodMarkEvidence;
+}
+export interface LocalMethodLogoLayer {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+  readonly box: Rect;
 }
 export interface LocalMethodCandidate {
   readonly source: LocalMethodSource;
@@ -46,6 +95,7 @@ export interface LocalMethodCandidate {
   readonly shadow: 'keep' | 'none';
   readonly shadowAlpha: Uint8Array | null;
   readonly effects: readonly AdjustmentNode[];
+  readonly logo?: LocalMethodLogoLayer;
   /** Derived inspection pixels only; the editable candidate always retains source, mask, transform and nodes. */
   readonly preview: { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
 }
@@ -56,18 +106,27 @@ export interface LocalMethodCheckResult {
   readonly value: number | null;
   readonly reason: string | null;
 }
+export interface LocalMethodDerivedSummary {
+  readonly transform: LayoutTransform;
+  readonly operations: readonly CreativeAssignmentOperationValueV1[];
+  readonly enlargement?: number;
+  readonly marginAdjusted?: true;
+  readonly effectiveMargin?: number;
+  readonly markAction?: 'kept' | 'removed' | 'replaced';
+}
 export interface LocalMethodReceipt {
   readonly methodDigest: string | null;
   readonly invocationDigest: string | null;
   readonly catalogDigest: string | null;
   readonly pixelDigest: string | null;
-  readonly source: Omit<LocalMethodSource, 'rgba' | 'evidence' | 'toneEvidence'>;
+  readonly source: Omit<LocalMethodSource, 'rgba' | 'evidence' | 'toneEvidence' | 'markEvidence'>;
   readonly failures: readonly string[];
   readonly checks: readonly LocalMethodCheckResult[];
   readonly subject?: Omit<LocalSubjectEvidence, 'alpha'>;
-  readonly derived?: { readonly transform: LayoutTransform; readonly operations: readonly CreativeAssignmentOperationValueV1[] };
+  readonly derived?: LocalMethodDerivedSummary;
   readonly outputPixelDigest?: string;
   readonly maskDigest?: string;
+  readonly logoDigest?: string;
   readonly planDigest?: string;
   readonly measurements?: {
     readonly sourceBounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
@@ -75,13 +134,255 @@ export interface LocalMethodReceipt {
     readonly tone: ReturnType<typeof measureProductToneSample>;
   };
 }
-export type LocalMethodResult = { readonly status: 'checks-passed'; readonly candidate: LocalMethodCandidate; readonly receipt: LocalMethodReceipt }
+export type LocalMethodResult =
+  | { readonly status: 'checks-passed'; readonly candidate: LocalMethodCandidate; readonly receipt: LocalMethodReceipt }
   | { readonly status: 'needs-check'; readonly draft?: LocalMethodCandidate; readonly receipt: LocalMethodReceipt };
+
+function cloneMarkEvidence(raw: LocalMethodMarkEvidence | undefined): LocalMethodMarkEvidence | undefined {
+  if (raw === undefined || !raw || typeof raw !== 'object') return raw;
+  const mark = raw.mark && typeof raw.mark === 'object'
+    ? {
+        ...raw.mark,
+        box: raw.mark.box && typeof raw.mark.box === 'object' ? { ...raw.mark.box } : raw.mark.box,
+        ink: raw.mark.ink instanceof Uint8Array ? raw.mark.ink.slice() : raw.mark.ink,
+      }
+    : raw.mark;
+  const overlayText = raw.overlayText && typeof raw.overlayText === 'object' ? { ...raw.overlayText } : raw.overlayText;
+  return { ...raw, ...(raw.mark !== undefined ? { mark } : {}), ...(raw.overlayText !== undefined ? { overlayText } : {}) };
+}
+
+function resampleStraightRgbaLinear(src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
+  if (sw === dw && sh === dh) return src.slice();
+  const out = new Uint8Array(dw * dh * 4);
+  const scaleX = sw / dw, scaleY = sh / dh;
+  const supportX = Math.max(1, scaleX), supportY = Math.max(1, scaleY);
+  for (let dy = 0; dy < dh; dy++) {
+    const cy = (dy + 0.5) * scaleY - 0.5;
+    const y0 = Math.max(0, Math.floor(cy - supportY)), y1 = Math.min(sh - 1, Math.ceil(cy + supportY));
+    for (let dx = 0; dx < dw; dx++) {
+      const cx = (dx + 0.5) * scaleX - 0.5;
+      const x0 = Math.max(0, Math.floor(cx - supportX)), x1 = Math.min(sw - 1, Math.ceil(cx + supportX));
+      let wSum = 0, pr = 0, pg = 0, pb = 0, pa = 0;
+      for (let sy = y0; sy <= y1; sy++) {
+        const wy = Math.max(0, 1 - Math.abs(sy - cy) / supportY);
+        if (wy <= 0) continue;
+        for (let sx = x0; sx <= x1; sx++) {
+          const wx = Math.max(0, 1 - Math.abs(sx - cx) / supportX);
+          const w = wx * wy;
+          if (w <= 0) continue;
+          const p = (sy * sw + sx) * 4;
+          const a = src[p + 3]! / 255;
+          wSum += w;
+          pa += w * a;
+          if (a > 0) {
+            pr += w * a * srgbToLinearChannel(src[p]! / 255);
+            pg += w * a * srgbToLinearChannel(src[p + 1]! / 255);
+            pb += w * a * srgbToLinearChannel(src[p + 2]! / 255);
+          }
+        }
+      }
+      const outOffset = (dy * dw + dx) * 4;
+      const alpha = wSum > 0 ? Math.max(0, Math.min(1, pa / wSum)) : 0;
+      const aByte = Math.round(alpha * 255);
+      if (aByte === 0 || pa <= 1e-7) continue;
+      out[outOffset] = Math.round(linearToSrgbChannel(pr / pa) * 255);
+      out[outOffset + 1] = Math.round(linearToSrgbChannel(pg / pa) * 255);
+      out[outOffset + 2] = Math.round(linearToSrgbChannel(pb / pa) * 255);
+      out[outOffset + 3] = aByte;
+    }
+  }
+  return out;
+}
+
+async function prepareReplacementLogoLayer(
+  spec: GeneralImageMethodReplacementMark,
+  target: Size,
+): Promise<LocalMethodLogoLayer | null> {
+  const padding = spec.pngBase64.endsWith('==') ? 2 : spec.pngBase64.endsWith('=') ? 1 : 0;
+  const byteLength = (spec.pngBase64.length * 3) / 4 - padding;
+  if (!Number.isSafeInteger(byteLength) || byteLength < 33 || byteLength > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes) return null;
+  const pngBytes = decodeGeneralImageBytes(spec.pngBase64, byteLength);
+  if (!pngBytes || await sha256Bytes(pngBytes) !== spec.sha256 || !canDecodePngWithoutColorConversion(pngBytes)) return null;
+  let decoded: Awaited<ReturnType<typeof decodePngPixels>>;
+  try {
+    decoded = await decodePngPixels(pngBytes);
+  } catch {
+    return null;
+  }
+  if (decoded.width !== spec.width || decoded.height !== spec.height) return null;
+  const placedWidth = Math.max(4, Math.round(target.width * spec.size));
+  const placedHeight = Math.max(4, Math.round(placedWidth * (spec.height / spec.width)));
+  if (placedWidth > Math.round(target.width * 0.40) || placedHeight > Math.round(target.height * 0.25)) return null;
+  const inset = Math.round(Math.min(target.width, target.height) * (spec.inset ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction));
+  const x = spec.corner.endsWith('right') ? target.width - inset - placedWidth : inset;
+  const y = spec.corner.startsWith('bottom') ? target.height - inset - placedHeight : inset;
+  if (x < 0 || y < 0 || x + placedWidth > target.width || y + placedHeight > target.height) return null;
+  const rgba = resampleStraightRgbaLinear(decoded.data, decoded.width, decoded.height, placedWidth, placedHeight);
+  let visiblePixels = 0;
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i]! >= 32) visiblePixels++;
+  if (visiblePixels < 4) return null;
+  return { width: placedWidth, height: placedHeight, rgba, box: { x, y, width: placedWidth, height: placedHeight } };
+}
+
+function keptMarkTargetBox(mark: ValidatedLocalMethodMark, source: Size, target: Size): Rect | null {
+  const { x, y, width, height } = mark.box;
+  const insetX = mark.corner.endsWith('right') ? source.width - (x + width) : x;
+  const insetY = mark.corner.startsWith('bottom') ? source.height - (y + height) : y;
+  const placedX = mark.corner.endsWith('right') ? target.width - insetX - width : insetX;
+  const placedY = mark.corner.startsWith('bottom') ? target.height - insetY - height : insetY;
+  if (placedX < 0 || placedY < 0 || placedX + width > target.width || placedY + height > target.height
+    || width > target.width * 0.45 || height > target.height * 0.30) {
+    return null;
+  }
+  return { x: placedX, y: placedY, width, height };
+}
+
+function extractKeptLogoLayer(
+  source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
+  mark: ValidatedLocalMethodMark,
+  targetBox: Rect,
+  background: readonly [number, number, number],
+): LocalMethodLogoLayer {
+  const { x: sx, y: sy, width: bw, height: bh } = mark.box;
+  const total = bw * bh;
+  const exterior = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0, tail = 0;
+  const isNearFill = (lx: number, ly: number) => {
+    const idx = ly * bw + lx;
+    if (!mark.ink[idx]) return true;
+    const p = ((sy + ly) * source.width + (sx + lx)) * 4;
+    return Math.max(
+      Math.abs(source.rgba[p]! - mark.fillRgb[0]),
+      Math.abs(source.rgba[p + 1]! - mark.fillRgb[1]),
+      Math.abs(source.rgba[p + 2]! - mark.fillRgb[2]),
+    ) <= 3;
+  };
+  const seed = (lx: number, ly: number) => {
+    const idx = ly * bw + lx;
+    if (exterior[idx] || !isNearFill(lx, ly)) return;
+    exterior[idx] = 1;
+    queue[tail++] = idx;
+  };
+  for (let lx = 0; lx < bw; lx++) { seed(lx, 0); seed(lx, bh - 1); }
+  for (let ly = 0; ly < bh; ly++) { seed(0, ly); seed(bw - 1, ly); }
+  while (head < tail) {
+    const cur = queue[head++]!;
+    const lx = cur % bw, ly = (cur - lx) / bw;
+    if (lx > 0) seed(lx - 1, ly);
+    if (lx + 1 < bw) seed(lx + 1, ly);
+    if (ly > 0) seed(lx, ly - 1);
+    if (ly + 1 < bh) seed(lx, ly + 1);
+  }
+  const sameBackdrop = Math.max(
+    Math.abs(background[0] - mark.fillRgb[0]),
+    Math.abs(background[1] - mark.fillRgb[1]),
+    Math.abs(background[2] - mark.fillRgb[2]),
+  ) <= 6;
+  const bgLin = [
+    srgbToLinearChannel(mark.fillRgb[0] / 255),
+    srgbToLinearChannel(mark.fillRgb[1] / 255),
+    srgbToLinearChannel(mark.fillRgb[2] / 255),
+  ] as const;
+  const rgba = new Uint8Array(total * 4);
+  for (let ly = 0; ly < bh; ly++) {
+    for (let lx = 0; lx < bw; lx++) {
+      const idx = ly * bw + lx;
+      if (exterior[idx]) continue;
+      const sp = ((sy + ly) * source.width + (sx + lx)) * 4;
+      const dp = idx * 4;
+      const r = source.rgba[sp]!, g = source.rgba[sp + 1]!, b = source.rgba[sp + 2]!;
+      const touchesExterior = (lx > 0 && exterior[idx - 1] === 1) || (lx + 1 < bw && exterior[idx + 1] === 1)
+        || (ly > 0 && exterior[idx - bw] === 1) || (ly + 1 < bh && exterior[idx + bw] === 1);
+      const diff = Math.max(Math.abs(r - mark.fillRgb[0]), Math.abs(g - mark.fillRgb[1]), Math.abs(b - mark.fillRgb[2]));
+      if (sameBackdrop || !touchesExterior || diff >= 48) {
+        rgba[dp] = r; rgba[dp + 1] = g; rgba[dp + 2] = b; rgba[dp + 3] = 255;
+        continue;
+      }
+      const alpha = Math.max(0.1, Math.min(1, diff / 48));
+      const unmix = (byte: number, bg: number) =>
+        Math.round(linearToSrgbChannel(Math.max(0, Math.min(1, (srgbToLinearChannel(byte / 255) - (1 - alpha) * bg) / alpha))) * 255);
+      rgba[dp] = unmix(r, bgLin[0]);
+      rgba[dp + 1] = unmix(g, bgLin[1]);
+      rgba[dp + 2] = unmix(b, bgLin[2]);
+      rgba[dp + 3] = Math.round(alpha * 255);
+    }
+  }
+  return { width: bw, height: bh, rgba, box: targetBox };
+}
+
+function logoVisibleOnBackground(logo: LocalMethodLogoLayer, background: readonly [number, number, number]): boolean {
+  const bgLin = [
+    srgbToLinearChannel(background[0] / 255),
+    srgbToLinearChannel(background[1] / 255),
+    srgbToLinearChannel(background[2] / 255),
+  ] as const;
+  let active = 0, contrasting = 0;
+  for (let i = 0; i < logo.rgba.length; i += 4) {
+    const aByte = logo.rgba[i + 3]!;
+    if (aByte < 64) continue;
+    active++;
+    const a = aByte / 255;
+    let maxDiff = 0;
+    for (let c = 0; c < 3; c++) {
+      const comp = Math.round(linearToSrgbChannel(srgbToLinearChannel(logo.rgba[i + c]! / 255) * a + bgLin[c]! * (1 - a)) * 255);
+      maxDiff = Math.max(maxDiff, Math.abs(comp - background[c]!));
+    }
+    if (maxDiff >= 12) contrasting++;
+  }
+  return active >= 4 && contrasting >= Math.max(4, Math.ceil(active * 0.10));
+}
+
+function renderedSubjectOverlapsLogo(renderedAlpha: Float32Array, renderedWidth: number, renderedHeight: number, logo: LocalMethodLogoLayer): boolean {
+  const { x: bx, y: by, width: bw, height: bh } = logo.box;
+  for (let ly = 0; ly < bh; ly++) {
+    for (let lx = 0; lx < bw; lx++) {
+      if (logo.rgba[(ly * bw + lx) * 4 + 3]! < 32) continue;
+      for (let dy = -2; dy <= 2; dy++) {
+        const py = by + ly + dy;
+        if (py < 0 || py >= renderedHeight) continue;
+        for (let dx = -2; dx <= 2; dx++) {
+          const px = bx + lx + dx;
+          if (px < 0 || px >= renderedWidth) continue;
+          if (renderedAlpha[py * renderedWidth + px]! >= 0.05) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function compositeLogoOverPreview(previewRgba: Uint8Array, previewWidth: number, logo: LocalMethodLogoLayer): Uint8Array {
+  const out = previewRgba.slice();
+  const { x: bx, y: by, width: bw, height: bh } = logo.box;
+  for (let ly = 0; ly < bh; ly++) {
+    for (let lx = 0; lx < bw; lx++) {
+      const sp = (ly * bw + lx) * 4;
+      const aByte = logo.rgba[sp + 3]!;
+      if (aByte === 0) continue;
+      const dp = ((by + ly) * previewWidth + (bx + lx)) * 4;
+      if (aByte === 255) {
+        out[dp] = logo.rgba[sp]!;
+        out[dp + 1] = logo.rgba[sp + 1]!;
+        out[dp + 2] = logo.rgba[sp + 2]!;
+        out[dp + 3] = 255;
+        continue;
+      }
+      const a = aByte / 255;
+      for (let c = 0; c < 3; c++) {
+        const lin = srgbToLinearChannel(logo.rgba[sp + c]! / 255) * a + srgbToLinearChannel(out[dp + c]! / 255) * (1 - a);
+        out[dp + c] = Math.round(linearToSrgbChannel(lin) * 255);
+      }
+      out[dp + 3] = 255;
+    }
+  }
+  return out;
+}
 
 /** This API has no provider, export, storage or document-publication ports. */
 export async function runLocalMethod(raw: unknown, input: LocalMethodSource, parameters: Readonly<Record<string, number | boolean | string>> = {},
   reportUnexpected = reportBrowserMethodError): Promise<LocalMethodResult> {
-  const { rgba: _pixels, evidence: _evidence, toneEvidence: _tone, ...sourceWitness } = input;
+  const { rgba: _pixels, evidence: _evidence, toneEvidence: _tone, markEvidence: _mark, ...sourceWitness } = input;
   let receipt: LocalMethodReceipt = { methodDigest: null, invocationDigest: null, catalogDigest: null, pixelDigest: null, source: sourceWitness, failures: [], checks: [] };
   let requestedChecks: readonly GeneralImageMethodRecipeCheck[] = [];
   let draft: LocalMethodCandidate | undefined;
@@ -89,6 +390,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     checks: receipt.checks.length ? receipt.checks : requestedChecks.map(check => ({ metric: check.metric, required: check.required, value: null, status: 'unavailable', reason: failures.join('; ') })) } });
   const start = performance.now();
   try {
+    const markEvidenceSnapshot = cloneMarkEvidence(input.markEvidence);
     input = { ...input, ...(input.evidence ? { evidence: { ...input.evidence, alpha: input.evidence.alpha?.slice() } } : {}), ...(input.toneEvidence ? { toneEvidence: { ...input.toneEvidence } } : {}) };
     const method = parseStoredGeneralImageMethodDefinition(raw);
     if (!method || method.schema !== 'general-image-method-v6') return refuse('invalid-local-method');
@@ -123,31 +425,60 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const source: LocalMethodSource = { ...sourceWitness, rgba: input.rgba };
     const pixelDigest = await sha256Bytes(source.rgba);
     receipt = { ...receipt, pixelDigest };
+    const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, markEvidenceSnapshot);
+    if (!validatedMark.ok) return refuse(validatedMark.reason);
+    if (validatedMark.overlayHigh) return refuse('overlay-text');
+    if (validatedMark.mark && !validatedMark.mark.onPlainBackground) return refuse('mark-not-on-plain-background');
+
+    const target = artifact.targetProfile;
+    const logosPolicy = artifact.logos?.policy ?? 'keep';
+    const replacementLogo = artifact.logos?.policy === 'replace'
+      ? await prepareReplacementLogoLayer(artifact.logos.mark, target)
+      : null;
+    if (artifact.logos?.policy === 'replace' && !replacementLogo) return refuse('invalid-replacement-mark');
+    const keptMarkBox = logosPolicy === 'keep' && validatedMark.mark ? keptMarkTargetBox(validatedMark.mark, source, target) : null;
+    if (logosPolicy === 'keep' && validatedMark.mark && !keptMarkBox) return refuse('mark-overlap');
+
     if (input.evidence && (input.evidence.pixelDigest !== pixelDigest || input.evidence.width !== source.width || input.evidence.height !== source.height)) return refuse('stale-subject-evidence');
+    const cleanSource = validatedMark.mark?.cleanedRgba ? { ...source, rgba: validatedMark.mark.cleanedRgba } : source;
     let admitted: LocalSubjectEvidence | undefined;
-    if (input.evidence) admitted = { alpha: input.evidence.alpha ?? null, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: input.evidence.route ?? 'admitted-matte', borderContact: 0 };
+    if (input.evidence) {
+      let admittedAlpha = input.evidence.alpha ? input.evidence.alpha.slice() : null;
+      if (admittedAlpha && validatedMark.mark?.onPlainBackground) clearMarkFromAlpha(admittedAlpha, source.width, validatedMark.mark);
+      admitted = { alpha: admittedAlpha, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: input.evidence.route ?? 'admitted-matte', borderContact: 0 };
+    }
     const requiresSubject = methodRequiresSubject(artifact);
     const frame = artifact.helpers.find(h => h.op === 'frame-subject');
-    const subject = requiresSubject ? deriveLocalSubjectEvidence(source, admitted, frame?.edgeClipped === 'anchor-flush') : null;
+    const subject = requiresSubject ? deriveLocalSubjectEvidence(cleanSource, admitted, frame?.edgeClipped === 'anchor-flush') : null;
     if (subject) { const { alpha: _alpha, ...summary } = subject; receipt = { ...receipt, subject: summary }; }
     if (requiresSubject && !subject?.alpha) return refuse(subject?.reason ?? 'subject-evidence-unavailable');
     for (const helper of artifact.helpers) {
       if ((helper.op === 'subject-evidence' || helper.op === 'cutout-subject') && helper.policy === 'admitted-matte' && !input.evidence?.alpha) return refuse('admitted-matte-required');
       if (helper.op === 'cutout-subject' && (subject?.confidence ?? 0) < numeric(helper.minimumConfidence)) return refuse('matte-confidence-too-low');
     }
-    const mask = subject?.alpha ?? new Uint8Array(n).fill(255);
+    const mask = subject?.alpha ? subject.alpha.slice() : new Uint8Array(n).fill(255);
+    if (subject?.alpha && validatedMark.mark?.onPlainBackground) clearMarkFromAlpha(mask, source.width, validatedMark.mark);
     const margin = frame ? numeric(frame.margin) : 0;
-    const box = frame ? wholeProductBounds(mask, source) : { x: 0, y: 0, width: source.width, height: source.height };
+    const box = frame ? wholeProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };
     if (!box) return refuse('empty-subject');
-    const target = artifact.targetProfile;
     const anchored = frame?.edgeClipped === 'anchor-flush' && (subject?.borderContact ?? 0) > METHOD_CLIPPED_CONTACT;
     const clippedEdges = anchored ? localMethodClippedEdges(mask, source) : undefined;
-    const transform = planLocalMethodLayout(box, source, target, margin, clippedEdges);
+    const maxEnlargement = artifact.maxEnlargement ?? 1;
+    const whenTooSmall = artifact.whenTooSmall ?? 'needs-check';
+    const reservedMark = logosPolicy === 'replace' ? replacementLogo?.box ?? null : keptMarkBox;
+    const framingOptions: LocalMethodFramingOptions | undefined = reservedMark || maxEnlargement !== 1 || whenTooSmall !== 'needs-check'
+      ? { reservedMark, maxEnlargement, whenTooSmall, sourceBox: box }
+      : undefined;
+    const transform = framingOptions
+      ? planLocalMethodLayout(box, source, target, margin, clippedEdges, framingOptions)
+      : planLocalMethodLayout(box, source, target, margin, clippedEdges);
     if (!transform) return refuse('cropped-at-source-frame');
-    if (transform.scale > 1.000001) return refuse('source-enlargement-required');
-    const working = localMethodWorkingSource(source);
+    if (reservedMark && overlapsMarkClearance(transform.placedBox, reservedMark, target)) return refuse('mark-overlap');
+    if (transform.scale > maxEnlargement + 0.000001) return refuse('source-enlargement-required');
+
+    const working = localMethodWorkingSource(cleanSource);
     const sweep = estimateStudioSweepField(working);
-    const tone = measureProductToneSample({ id: source.identity, width: source.width, height: source.height, rgba: source.rgba, subjectAlpha: mask, sweep });
+    const tone = measureProductToneSample({ id: source.identity, width: source.width, height: source.height, rgba: cleanSource.rgba, subjectAlpha: mask, sweep });
     receipt = { ...receipt, measurements: { sourceBounds: box, backgroundRgb: (() => { const border = cutoutBorderStatistics(working); return border ? Array.from(border.mean) : null; })(), tone } };
     const operations: CreativeAssignmentOperationValueV1[] = [];
     if (target.tone.mode === 'reference') {
@@ -176,6 +507,14 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const shadow = preserveShadow ? 'keep' : 'none';
     const background = artifact.helpers.some(h => h.op === 'background-fill') ? parseHexBackgroundColor(target.background) : null;
     if (!background || !frame) return refuse('editing-plan-incomplete');
+
+    const logo: LocalMethodLogoLayer | null = logosPolicy === 'replace'
+      ? replacementLogo
+      : logosPolicy === 'keep' && validatedMark.mark && keptMarkBox
+        ? extractKeptLogoLayer(source, validatedMark.mark, keptMarkBox, background)
+        : null;
+    if (logo && !logoVisibleOnBackground(logo, background)) return refuse('mark-not-visible');
+
     let toneLuts: [Uint8Array, Uint8Array, Uint8Array] | null = null;
     if (operations.length) {
       const ramp = new Uint8Array(256 * 4);
@@ -185,13 +524,15 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     }
     const refractiveTrimap = subject?.route === STUDIO_GLASS_SUBJECT_ROUTE;
     const rendered = anchored
-      ? frameSubjectOnBackground({ ...source, subjectAlpha: mask, refractiveTrimap, background, shadow, sweep, toneLuts, targetSize: target, transform })
-      : await renderLocalBackground({ ...source, subjectAlpha: mask, refractiveTrimap, fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false,
+      ? frameSubjectOnBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, background, shadow, sweep, toneLuts, targetSize: target, transform })
+      : await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false,
       frameSubject: true, margin, shadow }, hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
-      targetSize: { width: target.width, height: target.height } });
+      targetSize: { width: target.width, height: target.height }, transform });
+    if (logo && renderedSubjectOverlapsLogo(rendered.alpha, rendered.width, rendered.height, logo)) return refuse('mark-overlap');
+
     const bounds = alphaBoundingBox(rendered.alpha, rendered, 0.12);
     const values = new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
-    const placement = bounds ? measureLocalMethodPlacement(bounds, target, margin, clippedEdges) : null;
+    const placement = bounds ? measureLocalMethodPlacement(bounds, target, margin, clippedEdges, framingOptions) : null;
     values.set('subject-position', placement?.positionError ?? null);
     values.set('subject-fill', placement?.fillError ?? null);
     values.set('output-size', rendered.width === target.width && rendered.height === target.height ? 0 : 1);
@@ -221,13 +562,50 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       return { metric: check.metric, required: check.required, value, status: value === null ? 'unavailable' as const : value <= threshold ? 'pass' as const : 'fail' as const,
         reason: value === null ? 'measurement-unavailable' : value > threshold ? 'outside-method-threshold' : null };
     });
-    receipt = { ...receipt, checks, derived: { transform, operations }, outputPixelDigest: await sha256Bytes(rendered.rgba) };
-    const candidate: LocalMethodCandidate = { source, width: target.width, height: target.height, mask, transform, background, shadow,
-      shadowAlpha: preserveShadow ? extractGroundedContactShadowAlpha8(source.width, source.height, source.rgba, mask, { hasFace: false }) : null,
-      effects, preview: { width: rendered.width, height: rendered.height, rgba: rendered.rgba } };
+
+    const previewRgba = logo ? compositeLogoOverPreview(rendered.rgba, rendered.width, logo) : rendered.rgba;
+    const marginAdjusted = framingOptions ? isLocalMethodMarginAdjusted(box, source, target, margin, clippedEdges, framingOptions) : false;
+    const fillX = (transform.placedBox.right - transform.placedBox.left) / target.width;
+    const fillY = (transform.placedBox.bottom - transform.placedBox.top) / target.height;
+    const effectiveMargin = Math.round(Math.max(0, (1 - Math.max(fillX, fillY)) / 2) * 10000) / 10000;
+    const markAction: LocalMethodDerivedSummary['markAction'] = logosPolicy === 'replace'
+      ? 'replaced'
+      : validatedMark.mark
+        ? (logosPolicy === 'remove' ? 'removed' : 'kept')
+        : undefined;
+    const derived: LocalMethodDerivedSummary = {
+      transform,
+      operations,
+      ...(transform.scale > 1.000001 ? { enlargement: Math.round(transform.scale * 1000) / 1000 } : {}),
+      ...(marginAdjusted ? { marginAdjusted: true as const, effectiveMargin } : {}),
+      ...(markAction ? { markAction } : {}),
+    };
+    const logoDigest = logo ? await sha256Bytes(logo.rgba) : undefined;
+    receipt = { ...receipt, checks, derived, outputPixelDigest: await sha256Bytes(previewRgba), ...(logoDigest ? { logoDigest } : {}) };
+    const candidate: LocalMethodCandidate = {
+      source, width: target.width, height: target.height, mask, transform, background, shadow,
+      shadowAlpha: preserveShadow ? extractGroundedContactShadowAlpha8(cleanSource.width, cleanSource.height, cleanSource.rgba, mask, { hasFace: false }) : null,
+      effects,
+      ...(logo ? { logo } : {}),
+      preview: { width: rendered.width, height: rendered.height, rgba: previewRgba },
+    };
     draft = candidate;
     const maskDigest = await sha256Bytes(mask);
-    receipt = { ...receipt, maskDigest, planDigest: await sha256Text(canonicalStableJson({ methodDigest: receipt.methodDigest, invocationDigest: receipt.invocationDigest, pixelDigest, maskDigest, transform, background, shadow, effects })) };
+    receipt = {
+      ...receipt,
+      maskDigest,
+      planDigest: await sha256Text(canonicalStableJson({
+        methodDigest: receipt.methodDigest,
+        invocationDigest: receipt.invocationDigest,
+        pixelDigest,
+        maskDigest,
+        transform,
+        background,
+        shadow,
+        effects,
+        ...(logo && logoDigest ? { logo: { width: logo.width, height: logo.height, box: logo.box, rgbaDigest: logoDigest } } : {}),
+      })),
+    };
     if (performance.now() - start > artifact.limits.milliseconds) return refuse('execution-time-limit');
     const failures = checks.filter(c => c.required && c.status !== 'pass').map(c => `${c.metric}:${c.reason}`);
     if (refractiveTrimap && (!count || localMax > STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL)

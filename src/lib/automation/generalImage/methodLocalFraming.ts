@@ -61,22 +61,127 @@ export function localMethodClippedEdges(mask: Uint8Array, source: Size): Clipped
   };
 }
 
-export function planLocalMethodLayout(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges): LayoutTransform | null {
-  const fill = 1 - 2 * margin;
+export interface LocalMethodFramingOptions {
+  readonly reservedMark?: Rect | null;
+  readonly maxEnlargement?: number;
+  readonly whenTooSmall?: 'needs-check' | 'keep-size';
+  /** Original subject bounds on the source grid, used by `measureLocalMethodPlacement` without reading `transform`. */
+  readonly sourceBox?: Rect;
+}
+
+export function markClearanceZone(mark: Rect, canvas: Size) {
+  const gap = Math.max(4, Math.round(Math.min(canvas.width, canvas.height) * 0.012));
+  return {
+    left: Math.max(0, mark.x - gap),
+    top: Math.max(0, mark.y - gap),
+    right: Math.min(canvas.width, mark.x + mark.width + gap),
+    bottom: Math.min(canvas.height, mark.y + mark.height + gap),
+  };
+}
+
+export function overlapsMarkClearance(
+  placedBox: LayoutTransform['placedBox'],
+  mark: Rect,
+  canvas: Size,
+): boolean {
+  const zone = markClearanceZone(mark, canvas);
+  return placedBox.left < zone.right - 1e-6 && placedBox.right > zone.left + 1e-6
+    && placedBox.top < zone.bottom - 1e-6 && placedBox.bottom > zone.top + 1e-6;
+}
+
+function fullMarginBand(canvas: Size, margin: number, clipped?: ClippedEdges): Rect {
   if (!clipped) {
-    return planLayout(box, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: fill }, exportCanvas: canvas });
+    return { x: canvas.width * margin, y: canvas.height * margin, width: canvas.width * (1 - 2 * margin), height: canvas.height * (1 - 2 * margin) };
+  }
+  const x0 = clipped.left ? 0 : canvas.width * margin;
+  const x1 = clipped.right ? canvas.width : canvas.width * (1 - margin);
+  const y0 = clipped.top ? 0 : canvas.height * margin;
+  const y1 = clipped.bottom ? canvas.height : canvas.height * (1 - margin);
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
+function placeSubjectInBand(
+  box: Rect,
+  canvas: Size,
+  band: Rect,
+  clipped: ClippedEdges | undefined,
+  maxEnlargement: number,
+  keepSize: boolean,
+): { readonly transform: LayoutTransform; readonly band: Rect; readonly clampedToNative: boolean } | null {
+  if (band.width <= 1 || band.height <= 1) return null;
+  const idealScale = Math.min(band.width / box.width, band.height / box.height);
+  const clampedToNative = keepSize && idealScale > maxEnlargement + 1e-6;
+  const scale = clampedToNative ? 1 : idealScale;
+  const width = box.width * scale, height = box.height * scale;
+  if (width > band.width + 1e-5 || height > band.height + 1e-5) return null;
+  if (!clipped) {
+    const left = band.x + (band.width - width) / 2, top = band.y + (band.height - height) / 2;
+    return {
+      band,
+      clampedToNative,
+      transform: { scale, translateX: left - box.x * scale, translateY: top - box.y * scale, canvas, mode: 'centre',
+        placedBox: { left, top, right: left + width, bottom: top + height } },
+    };
   }
   const { left, right, top, bottom } = clipped;
   const xEdges = Number(left) + Number(right), yEdges = Number(top) + Number(bottom);
   if ((!xEdges && !yEdges) || xEdges + yEdges > 2) return null;
-  const scale = Math.min(canvas.width * (fill + xEdges * margin) / box.width, canvas.height * (fill + yEdges * margin) / box.height);
-  const width = box.width * scale, height = box.height * scale;
   // Opposite cuts can both stay flush only when the same scale fits the other axis without further cropping.
-  if ((xEdges === 2 && Math.abs(width - canvas.width) > 1e-6) || (yEdges === 2 && Math.abs(height - canvas.height) > 1e-6)) return null;
-  const x = left ? 0 : right ? canvas.width - width : (canvas.width - width) / 2;
-  const y = top ? 0 : bottom ? canvas.height - height : (canvas.height - height) / 2;
-  return { scale, translateX: x - box.x * scale, translateY: y - box.y * scale, canvas, mode: 'centre',
-    placedBox: { left: x, top: y, right: right ? canvas.width : x + width, bottom: bottom ? canvas.height : y + height } };
+  if ((xEdges === 2 && Math.abs(width - band.width) > 1e-6) || (yEdges === 2 && Math.abs(height - band.height) > 1e-6)) return null;
+  const x = left ? band.x : right ? band.x + band.width - width : band.x + (band.width - width) / 2;
+  const y = top ? band.y : bottom ? band.y + band.height - height : band.y + (band.height - height) / 2;
+  return {
+    band,
+    clampedToNative,
+    transform: { scale, translateX: x - box.x * scale, translateY: y - box.y * scale, canvas, mode: 'centre',
+      placedBox: { left: x, top: y, right: right ? band.x + band.width : x + width, bottom: bottom ? band.y + band.height : y + height } },
+  };
+}
+
+function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions) {
+  const maxEnlargement = options?.maxEnlargement ?? 1;
+  const keepSize = options?.whenTooSmall === 'keep-size';
+  const fullBand = fullMarginBand(canvas, margin, clipped);
+  const full = !clipped && !options?.reservedMark && (!keepSize || (1 - 2 * margin) * Math.min(canvas.width / box.width, canvas.height / box.height) <= maxEnlargement + 1e-6)
+    ? { transform: planLayout(box, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: 1 - 2 * margin }, exportCanvas: canvas }), band: fullBand, clampedToNative: false }
+    : placeSubjectInBand(box, canvas, fullBand, clipped, maxEnlargement, keepSize);
+  if (!full || !options?.reservedMark) return full;
+  const mark = options.reservedMark;
+  if (!overlapsMarkClearance(full.transform.placedBox, mark, canvas)) return full;
+
+  const zone = markClearanceZone(mark, canvas);
+  const isBottom = mark.y + mark.height / 2 >= canvas.height / 2;
+  const isRight = mark.x + mark.width / 2 >= canvas.width / 2;
+  const candidates: NonNullable<ReturnType<typeof placeSubjectInBand>>[] = [];
+  if (isBottom ? !clipped?.bottom : !clipped?.top) {
+    const vBand: Rect = isBottom
+      ? { x: fullBand.x, y: fullBand.y, width: fullBand.width, height: zone.top - fullBand.y }
+      : { x: fullBand.x, y: zone.bottom, width: fullBand.width, height: fullBand.y + fullBand.height - zone.bottom };
+    const placed = placeSubjectInBand(box, canvas, vBand, clipped, maxEnlargement, keepSize);
+    if (placed && placed.transform.scale >= full.transform.scale * 0.75 && !overlapsMarkClearance(placed.transform.placedBox, mark, canvas)) {
+      candidates.push(placed);
+    }
+  }
+  if (isRight ? !clipped?.right : !clipped?.left) {
+    const hBand: Rect = isRight
+      ? { x: fullBand.x, y: fullBand.y, width: zone.left - fullBand.x, height: fullBand.height }
+      : { x: zone.right, y: fullBand.y, width: fullBand.x + fullBand.width - zone.right, height: fullBand.height };
+    const placed = placeSubjectInBand(box, canvas, hBand, clipped, maxEnlargement, keepSize);
+    if (placed && placed.transform.scale >= full.transform.scale * 0.75 && !overlapsMarkClearance(placed.transform.placedBox, mark, canvas)) {
+      candidates.push(placed);
+    }
+  }
+  if (!candidates.length) return full;
+  candidates.sort((a, b) => (b.transform.scale - a.transform.scale) || (b.band.width * b.band.height - a.band.width * a.band.height));
+  return candidates[0]!;
+}
+
+export function planLocalMethodLayout(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions): LayoutTransform | null {
+  return chooseSubjectBand(box, source, canvas, margin, clipped, options)?.transform ?? null;
+}
+
+export function isLocalMethodMarginAdjusted(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions): boolean {
+  return chooseSubjectBand(box, source, canvas, margin, clipped, options)?.clampedToNative === true;
 }
 
 function axisPositionError(start: number, end: number, flushStart: boolean, flushEnd: boolean): number {
@@ -85,19 +190,41 @@ function axisPositionError(start: number, end: number, flushStart: boolean, flus
 }
 
 /** Check the rendered gutters against the method's margins and flush edges without trusting its transform. */
-export function measureLocalMethodPlacement(bounds: Rect, canvas: Size, margin: number, clipped?: ClippedEdges) {
+export function measureLocalMethodPlacement(bounds: Rect, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions) {
   const width = bounds.width / canvas.width, height = bounds.height / canvas.height;
-  if (!clipped) return {
-    positionError: Math.max(Math.abs((bounds.x + bounds.width / 2) / canvas.width - 0.5), Math.abs((bounds.y + bounds.height / 2) / canvas.height - 0.5)),
-    fillError: Math.abs(Math.max(width, height) - (1 - 2 * margin)),
-  };
-  const left = bounds.x / canvas.width, right = (canvas.width - bounds.x - bounds.width) / canvas.width;
-  const top = bounds.y / canvas.height, bottom = (canvas.height - bounds.y - bounds.height) / canvas.height;
-  const maxWidth = 1 - (2 - Number(clipped.left) - Number(clipped.right)) * margin;
-  const maxHeight = 1 - (2 - Number(clipped.top) - Number(clipped.bottom)) * margin;
+  if (!options?.reservedMark && options?.whenTooSmall !== 'keep-size') {
+    if (!clipped) return {
+      positionError: Math.max(Math.abs((bounds.x + bounds.width / 2) / canvas.width - 0.5), Math.abs((bounds.y + bounds.height / 2) / canvas.height - 0.5)),
+      fillError: Math.abs(Math.max(width, height) - (1 - 2 * margin)),
+    };
+    const left = bounds.x / canvas.width, right = (canvas.width - bounds.x - bounds.width) / canvas.width;
+    const top = bounds.y / canvas.height, bottom = (canvas.height - bounds.y - bounds.height) / canvas.height;
+    const maxWidth = 1 - (2 - Number(clipped.left) - Number(clipped.right)) * margin;
+    const maxHeight = 1 - (2 - Number(clipped.top) - Number(clipped.bottom)) * margin;
+    return {
+      positionError: Math.max(axisPositionError(left, right, clipped.left, clipped.right), axisPositionError(top, bottom, clipped.top, clipped.bottom)),
+      // Aspect ratio leaves slack on the non-limiting axis. Neither axis may go past its allotted space.
+      fillError: Math.abs(Math.max(width - maxWidth, height - maxHeight)),
+    };
+  }
+  const sourceBox = options.sourceBox ?? bounds;
+  const expected = chooseSubjectBand(sourceBox, { width: Math.max(sourceBox.x + sourceBox.width, 1), height: Math.max(sourceBox.y + sourceBox.height, 1) }, canvas, margin, clipped, options);
+  if (!expected) return { positionError: 1, fillError: 1 };
+  const { band, clampedToNative } = expected;
+  if (!clipped) {
+    const centerX = (band.x + band.width / 2) / canvas.width, centerY = (band.y + band.height / 2) / canvas.height;
+    const positionError = Math.max(Math.abs((bounds.x + bounds.width / 2) / canvas.width - centerX), Math.abs((bounds.y + bounds.height / 2) / canvas.height - centerY));
+    const fillError = clampedToNative
+      ? Math.abs(Math.max(width, height) - Math.max(sourceBox.width / canvas.width, sourceBox.height / canvas.height))
+      : Math.abs(Math.max(bounds.width / band.width, bounds.height / band.height) - 1) * Math.max(band.width / canvas.width, band.height / canvas.height);
+    return { positionError, fillError };
+  }
+  const left = (bounds.x - band.x) / canvas.width, right = (band.x + band.width - bounds.x - bounds.width) / canvas.width;
+  const top = (bounds.y - band.y) / canvas.height, bottom = (band.y + band.height - bounds.y - bounds.height) / canvas.height;
+  const targetWidth = clampedToNative ? sourceBox.width / canvas.width : band.width / canvas.width;
+  const targetHeight = clampedToNative ? sourceBox.height / canvas.height : band.height / canvas.height;
   return {
     positionError: Math.max(axisPositionError(left, right, clipped.left, clipped.right), axisPositionError(top, bottom, clipped.top, clipped.bottom)),
-    // Aspect ratio leaves slack on the non-limiting axis. Neither axis may go past its allotted space.
-    fillError: Math.abs(Math.max(width - maxWidth, height - maxHeight)),
+    fillError: Math.abs(Math.max(width - targetWidth, height - targetHeight)),
   };
 }
