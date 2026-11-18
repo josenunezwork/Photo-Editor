@@ -154,7 +154,8 @@ describe('project method proof and Save', () => {
 
   it('carries hand settings and maps them for an engine recipe whose capability revision cannot be rebound', async () => {
     const { proof } = await provenOnSamples();
-    const settings = { name: 'Catalogue', request: 'Grey with no shadow', background: '#f2f2f2', margin: 0.15, shadow: 'remove', anchorClipped: true } as const;
+    const settings = { name: 'Catalogue', request: 'Grey with no shadow', background: '#f2f2f2', margin: 0.15, shadow: 'remove',
+      anchorClipped: true, size: { width: 1600, height: 2000 } } as const;
     const version = await handBuiltMethodVersion(settings);
     const stale = { ...await staleSampleTestLook(version, { ...proof, parameters: { margin: 0.16 } }), stale: true };
     const method = { methodId: version.methodId, name: settings.name, versions: [stale] };
