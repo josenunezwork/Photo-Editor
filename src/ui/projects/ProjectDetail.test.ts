@@ -7,13 +7,8 @@ import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import {
-  AUTOMATE_PROJECT_INGEST_BUSY_REASON,
-  canAutomateProject,
   EMPTY_PROJECT_PRIMARY_MESSAGE,
   EMPTY_PROJECT_SECONDARY_MESSAGE,
-  PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME,
-  PROJECT_AUTOMATION_LAUNCH_LABEL,
-  PROJECT_AUTOMATION_LAUNCH_TOOLTIP,
   PROJECT_BRIEF_CONSENT_COPY,
   rememberHubSnapshotOpenLink,
 } from './ProjectDetail';
@@ -45,21 +40,6 @@ const PROJECT_CONTEXT_HANDOFF_SOURCE = readFileSync(
 );
 
 describe('ProjectDetail empty-state and culling affordances', () => {
-  it('keeps project automation unavailable during ingest so its selected subset cannot go stale', () => {
-    expect(canAutomateProject(2, false)).toBe(true);
-    expect(canAutomateProject(2, true)).toBe(false);
-    expect(canAutomateProject(0, false)).toBe(false);
-    expect(AUTOMATE_PROJECT_INGEST_BUSY_REASON).toBe(
-      'Finish adding files before automating this project.',
-    );
-  });
-
-  it('labels the project launcher around all available AI and automation lanes', () => {
-    expect(PROJECT_AUTOMATION_LAUNCH_LABEL).toBe('AI & Automation');
-    expect(PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME).toBe('Open AI and automation for this project');
-    expect(PROJECT_AUTOMATION_LAUNCH_TOOLTIP).toBe('Choose an AI treatment, planning-only project request, local region treatment, or reusable recipe');
-  });
-
   it('describes project context without offering a run handoff', () => {
     expect(PROJECT_BRIEF_CONSENT_COPY).toBe(
       PROJECT_DETAIL_COPY.projectBriefStorage,
@@ -101,12 +81,12 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     );
     expect(PROJECT_CONTEXT_HANDOFF_SOURCE).not.toMatch(/import\(\s*['"`]@\/ui\//u);
     expect(PROJECT_DETAIL_SOURCE).toContain('{contextOpen ? <section');
-    expect(PROJECT_DETAIL_SOURCE).toContain('setContextOpen(false);');
+    expect(PROJECT_DETAIL_SOURCE).toContain('setContextOpenFor(null);');
     expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectContextReturnMount key={project.id} project={project} onNavigateToAsk={() => useEditorStore.getState().leaveHubForAsk()} />');
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/import\s+.*ProjectContextReturnAdapter.*from/u);
   });
 
-  it('leads an empty project with tab-free add and drop options and keeps Add Photos visible once populated', () => {
+  it('keeps Add Photos and the drop target available throughout the project', () => {
     expect(EMPTY_PROJECT_PRIMARY_MESSAGE).toBe(FIRST_RUN_EMPTY_COPY.projectEmptyTitle);
     expect(PROJECT_DETAIL_SOURCE).toContain('void handleAddFiles();');
     expect(PROJECT_DETAIL_SOURCE).toContain('FIRST_RUN_EMPTY_COPY.addPhotos');
@@ -213,7 +193,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // One button now serves both states (a refused launch is `aria-disabled`, not a twin
     // element), so the one coarse clause covers the control that explains the refusal too.
     expect(coarseActions).toHaveLength(1);
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/aria-disabled=\{canAutomateProject\(/u);
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/aria-disabled=\{methodsRefusal !== null/u);
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/ sm:h-[89]"/u);
   });
 

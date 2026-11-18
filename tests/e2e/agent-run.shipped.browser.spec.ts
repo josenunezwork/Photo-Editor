@@ -1,5 +1,6 @@
+import { AUTOMATION_CURRENT_RUN_TITLE } from '@/ui/automation/jobs/automationCurrentRunCopy';
+import { PROJECT_AUTOMATION_LOCAL_COPY as RECIPE_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { automationJobPhotoCountsLabel, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
-import { PROJECT_AUTOMATION_LOCAL_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
@@ -491,13 +492,13 @@ async function prepareShippedProject(page: Page, name: string, photos: readonly 
   return { detail, project };
 }
 
-async function openAutomateProject(page: Page, detail: Locator): Promise<Locator> {
-  const trigger = detail.locator('[data-project-automation-open="true"]');
+async function openRunRecipe(page: Page, detail: Locator): Promise<Locator> {
+  await detail.getByRole('button', { name: 'Project options' }).click();
+  const trigger = page.locator('[data-project-automation-open="true"]');
   await expect(trigger).toBeVisible();
   await trigger.click();
-  const planner = page.getByRole('dialog', { name: 'Automate Project' });
+  const planner = page.getByRole('dialog', { name: RECIPE_COPY.title });
   await expect(planner).toBeVisible();
-  await planner.getByRole('button', { name: PROJECT_AUTOMATION_LOCAL_COPY.providerPlanning }).click();
   return planner;
 }
 
@@ -687,46 +688,20 @@ test('ships the whole staged Creative Studio, and cancelling it leaves the sourc
   errors.assertClean();
 });
 
-test('ships AI & Batch Treatment as an import-only surface and queues a real Batch Treatment into Jobs', async ({ page }) => {
-  // CP3 §12 row "AI/Batch Treatment → Project Ask and reviewed canary/manifest":
-  // exact scope/plans/approval, submissions and complete outcomes. In the
-  // artifact the planning half is import-only by construction, so the case
-  // pins that truthfully and then drives the half that does exist end to end.
+test('ships Run Recipe and queues a durable local job without network traffic', async ({ page }) => {
   test.setTimeout(180_000);
   expectMergedArtifact();
   const errors = collectBrowserErrors(page);
   const traffic = watchForeignTraffic(page);
   const { detail } = await prepareShippedProject(page, 'Shipped Batch Treatment', ['target-one.png', 'target-two.png']);
-  const planner = await openAutomateProject(page, detail);
-
-  // The built artifact's own first screen. Not the dev composer.
-  await expect(planner.getByRole('heading', { name: 'Run an Imported Treatment Plan' })).toBeVisible();
-  await expect(planner.getByRole('button', { name: /Check Connection/ })).toHaveCount(0);
-  await expect(planner.getByRole('status', { name: 'Local Gemini companion status' })).toHaveCount(0);
-
-  // Recovery: a plan file this project cannot use is refused with a named
-  // review surface, and the offered recovery returns focus to the picker.
-  const planImport = planner.locator('input[type="file"][accept*="json"]').first();
-  await planImport.setInputFiles({
-    buffer: Buffer.from('not a plan'),
-    mimeType: 'application/json',
-    name: 'invalid-shipped-plan.json',
-  });
-  const recovery = planner.getByRole('alert').filter({ hasText: 'Plan Import Needs Your Review' });
-  await expect(recovery).toBeVisible();
-  await recovery.getByRole('button', { name: 'Choose Another Plan' }).click();
-  await expect(planImport).toBeFocused();
-
-  // Submission: the reusable-recipe route is the shipped Batch Treatment, and
-  // it produces a durable local receipt rather than a claim of finished work.
-  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
+  const planner = await openRunRecipe(page, detail);
   await expect(planner.locator('#project-automation-recipe')).toHaveValue('social-pack-starter');
-  const queue = planner.getByRole('button', { name: 'Queue Automation' });
+  const queue = planner.getByRole('button', { name: RECIPE_COPY.queue });
   await expect(queue).toBeEnabled();
   await queue.click();
-  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible({ timeout: 60_000 });
+  await expect(planner.getByRole('heading', { name: RECIPE_COPY.queued })).toBeVisible({ timeout: 60_000 });
   await expect(planner).toContainText('Job ID');
-  await expect(planner.getByRole('heading', { name: 'Current Batch Treatment' })).toBeVisible();
+  await expect(planner.getByRole('heading', { name: AUTOMATION_CURRENT_RUN_TITLE })).toBeVisible();
 
   // The deep link into the review inbox.
   await planner.getByRole('button', { name: 'View Jobs' }).click();
@@ -752,45 +727,20 @@ test('ships AI & Batch Treatment as an import-only surface and queues a real Bat
   errors.assertClean();
 });
 
-test('ships Full Project Request as a review-only surface that creates no plan and recovers from a bad import', async ({ page }) => {
-  // CP3 §12 row "Project Mission/Full Project Request → Intent clauses and
-  // planning cards": unsupported/excluded items and a bounded handoff. The
-  // artifact keeps the review half and removes the creation half; asserting the
-  // dev screen here would assert something this build must not contain.
-  expectMergedArtifact();
+test('recipe review offers only local recipes and returns to Options', async ({ page }) => {
   const errors = collectBrowserErrors(page);
   const traffic = watchForeignTraffic(page);
-  const { detail, project } = await prepareShippedProject(page, 'Shipped Project Mission', ['mission-one.png']);
-  const planner = await openAutomateProject(page, detail);
+  const { detail, project } = await prepareShippedProject(page, 'Shipped Recipe Review', ['mission-one.png']);
+  const planner = await openRunRecipe(page, detail);
 
-  await planner.getByRole('button', { name: 'Full Project Request' }).click();
-  const review = planner.locator('[data-full-project-request="true"]');
-  await expect(review.getByRole('heading', { name: 'Review an Existing Project Intent Plan' })).toBeVisible();
-  // No creation, no execution, and no consent control exists to click.
-  await expect(review.getByRole('button', { name: 'Create Planning-Only Plan' })).toHaveCount(0);
-  await expect(review.getByRole('button', { name: /^(?:Run|Approve|Queue)/ })).toHaveCount(0);
-  await expect(review.getByRole('checkbox')).toHaveCount(0);
-
-  const planImport = review.locator('input[type="file"][accept*="json"]').first();
-  await planImport.setInputFiles({
-    buffer: Buffer.from('{"not":"a project intent plan"}'),
-    mimeType: 'application/json',
-    name: 'invalid-project-intent.json',
-  });
-  const failure = review.getByRole('alert');
-  await expect(failure).toBeVisible();
-  await expect(failure).toBeFocused();
-
-  // Recovery: Back returns to the treatment screen, and closing the planner
-  // returns to the project it was opened from, with the library untouched.
-  await review.getByRole('button', { exact: true, name: 'Back' }).click();
-  await expect(planner.getByRole('heading', { name: 'Run an Imported Treatment Plan' })).toBeVisible();
-  await planner.getByRole('button', { name: 'Close project automation' }).click();
+  await expect(planner.locator('#project-automation-recipe')).toBeVisible();
+  await expect(planner.getByRole('button', { name: /Plan With AI|Adaptive Batch|Full Project Request/u })).toHaveCount(0);
+  await expect(planner.locator('input[type="file"]')).toHaveCount(0);
+  await planner.getByRole('button', { name: RECIPE_COPY.close }).click();
   await expect(planner).toHaveCount(0);
-  await expect(page.locator(`[data-project-detail="${project.id}"]`)).toBeVisible();
+  await expect(detail.getByRole('button', { name: 'Project options' })).toBeFocused();
   const projects = await listShippedProjects(page);
   expect(projects.find((candidate) => candidate.id === project.id)?.documents).toHaveLength(1);
-
   expect(traffic.companion()).toEqual([]);
   expect(traffic.foreign()).toEqual([]);
   errors.assertClean();
@@ -1146,13 +1096,13 @@ test('ships pause, resume and stop for a real Batch Treatment, and returns to th
   await dropShippedPngs(page, detail, photos, 512, true);
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(photos.length);
 
-  const planner = await openAutomateProject(page, detail);
+  const planner = await openRunRecipe(page, detail);
   await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
   await planner.locator('#project-automation-recipe').selectOption('product-cleanup-white-bg');
-  const queue = planner.getByRole('button', { name: 'Queue Automation' });
+  const queue = planner.getByRole('button', { name: RECIPE_COPY.queue });
   await expect(queue).toBeEnabled();
   await queue.click();
-  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible({ timeout: 60_000 });
+  await expect(planner.getByRole('heading', { name: RECIPE_COPY.queued })).toBeVisible({ timeout: 60_000 });
 
   await planner.getByRole('button', { name: 'View Jobs' }).click();
   const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
@@ -1305,13 +1255,13 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
   await dropShippedPngs(page, detail, photos, 512, true);
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(photos.length);
 
-  const planner = await openAutomateProject(page, detail);
+  const planner = await openRunRecipe(page, detail);
   await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
   await planner.locator('#project-automation-recipe').selectOption('product-cleanup-white-bg');
-  const queue = planner.getByRole('button', { name: 'Queue Automation' });
+  const queue = planner.getByRole('button', { name: RECIPE_COPY.queue });
   await expect(queue).toBeEnabled();
   await queue.click();
-  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible({ timeout: 60_000 });
+  await expect(planner.getByRole('heading', { name: RECIPE_COPY.queued })).toBeVisible({ timeout: 60_000 });
 
   await planner.getByRole('button', { name: 'View Jobs' }).click();
   const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
@@ -1436,10 +1386,10 @@ test('reports an opaque stamp as needing a check without exporting it, then expo
   await dropShippedPngs(page, detail, ['cutout-product.png'], 128, true);
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(2);
 
-  const planner = await openAutomateProject(page, detail);
+  const planner = await openRunRecipe(page, detail);
   await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
   await planner.locator('#project-automation-recipe').selectOption('product-cleanup-white-bg');
-  await planner.getByRole('button', { name: 'Queue Automation' }).click();
+  await planner.getByRole('button', { name: RECIPE_COPY.queue }).click();
   const results = page.getByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title, exact: true });
   await expect(results).toBeVisible({ timeout: 90_000 });
   await expect(planner).toHaveCount(0);

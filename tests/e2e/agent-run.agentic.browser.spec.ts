@@ -1,4 +1,4 @@
-import { PROJECT_AUTOMATION_LOCAL_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
+import { PROJECT_AUTOMATION_LOCAL_COPY as RECIPE_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { readFile, writeFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
 import { createDocument } from '@/model/Document';
@@ -716,13 +716,13 @@ async function openAgenticProjectDetail(page: Page, projectId: string): Promise<
   return detail;
 }
 
-async function openAgenticAutomateProject(page: Page, detail: Locator): Promise<Locator> {
-  const trigger = detail.locator('[data-project-automation-open="true"]');
+async function openAgenticRunRecipe(page: Page, detail: Locator): Promise<Locator> {
+  await detail.getByRole('button', { name: 'Project options' }).click();
+  const trigger = page.locator('[data-project-automation-open="true"]');
   await expect(trigger).toBeVisible();
   await trigger.click();
-  const planner = page.getByRole('dialog', { name: 'Automate Project' });
+  const planner = page.getByRole('dialog', { name: RECIPE_COPY.title });
   await expect(planner).toBeVisible();
-  await planner.getByRole('button', { name: PROJECT_AUTOMATION_LOCAL_COPY.providerPlanning }).click();
   return planner;
 }
 
@@ -865,9 +865,7 @@ test('CP3 §12 Creative Studio in the agentic artifact: three local previews, th
   errors.assertClean();
 });
 
-test('CP3 §12 AI & Batch Treatment in the agentic artifact: import-only planning, and a queued Batch Treatment that reaches Jobs without provider traffic', async ({
-  page,
-}) => {
+test('the agentic artifact queues a recipe without provider traffic', async ({ page }) => {
   test.setTimeout(180_000);
   const errors = collectBrowserErrors(page);
   const provider = await recordAndBlockProviderTraffic(page);
@@ -877,30 +875,12 @@ test('CP3 §12 AI & Batch Treatment in the agentic artifact: import-only plannin
   await dropAgenticPngs(page, detail, ['target-one.png', 'target-two.png']);
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(2);
 
-  const planner = await openAgenticAutomateProject(page, detail);
-  // The agentic artifact is still a BUILT artifact: its AI Treatment planning
-  // half is import-only, exactly as the standalone build's is. ADR 0046 widens
-  // Ask's transports, not the Hub's planning surface.
-  await expect(planner.getByRole('heading', { name: 'Run an Imported Treatment Plan' })).toBeVisible();
-  await expect(planner.getByRole('button', { name: /Check Connection/ })).toHaveCount(0);
-
-  const planImport = planner.locator('input[type="file"][accept*="json"]').first();
-  await planImport.setInputFiles({
-    buffer: Buffer.from('not a plan'),
-    mimeType: 'application/json',
-    name: 'invalid-agentic-plan.json',
-  });
-  const recovery = planner.getByRole('alert').filter({ hasText: 'Plan Import Needs Your Review' });
-  await expect(recovery).toBeVisible();
-  await recovery.getByRole('button', { name: 'Choose Another Plan' }).click();
-  await expect(planImport).toBeFocused();
-
-  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
+  const planner = await openAgenticRunRecipe(page, detail);
   await expect(planner.locator('#project-automation-recipe')).toHaveValue('social-pack-starter');
-  const queue = planner.getByRole('button', { name: 'Queue Automation' });
+  const queue = planner.getByRole('button', { name: RECIPE_COPY.queue });
   await expect(queue).toBeEnabled();
   await queue.click();
-  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible({ timeout: 60_000 });
+  await expect(planner.getByRole('heading', { name: RECIPE_COPY.queued })).toBeVisible({ timeout: 60_000 });
   await expect(planner).toContainText('Job ID');
 
   await planner.getByRole('button', { name: 'View Jobs' }).click();
@@ -910,55 +890,33 @@ test('CP3 §12 AI & Batch Treatment in the agentic artifact: import-only plannin
   await expect(job).toBeVisible({ timeout: 60_000 });
   await expect(job).toContainText('Project: Agentic Batch Treatment');
   await expect(job).toContainText(/Queued|Running|Done|Failed|Cancelled|Interrupted|Paused/);
-  // Escape dismisses the inbox and hands the planner back. The header Close
-  // control is present, but clicking it while the planner is mounted behind
-  // the inbox did not dismiss it (red item R57-2).
+  // Jobs replaces Run Recipe. Escape returns to the project's Options button.
   await expect(jobs.getByRole('button', { name: 'Close automation jobs' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(jobs).toHaveCount(0);
-  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible();
+  await expect(planner).toHaveCount(0);
+  await expect(detail.getByRole('button', { name: 'Project options' })).toBeFocused();
 
   expect(provider.dispatched(), 'a local Batch Treatment must contact no provider').toEqual([]);
   errors.assertClean();
 });
 
-test('CP3 §12 Full Project Request in the agentic artifact: review only, with no plan creation and no provider consent control', async ({
-  page,
-}) => {
+test('recipe review offers only local recipes and returns to Options', async ({ page }) => {
   const errors = collectBrowserErrors(page);
   const provider = await recordAndBlockProviderTraffic(page);
   await openAgenticEditor(page);
-  const project = await createAgenticProject(page, 'Agentic Project Mission');
+  const project = await createAgenticProject(page, 'Agentic Recipe Review');
   const detail = await openAgenticProjectDetail(page, project.id);
   await dropAgenticPngs(page, detail, ['mission-one.png']);
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(1);
 
-  const planner = await openAgenticAutomateProject(page, detail);
-  await planner.getByRole('button', { name: 'Full Project Request' }).click();
-  const review = planner.locator('[data-full-project-request="true"]');
-  await expect(review.getByRole('heading', { name: 'Review an Existing Project Intent Plan' })).toBeVisible();
-  await expect(review.getByRole('button', { name: 'Create Planning-Only Plan' })).toHaveCount(0);
-  await expect(review.getByRole('button', { name: /^(?:Run|Approve|Queue)/ })).toHaveCount(0);
-  // The BYO-key artifact exposes no planning consent here: this surface has no
-  // provider route to consent to.
-  await expect(review.getByRole('checkbox')).toHaveCount(0);
-
-  const planImport = review.locator('input[type="file"][accept*="json"]').first();
-  await planImport.setInputFiles({
-    buffer: Buffer.from('{"not":"a project intent plan"}'),
-    mimeType: 'application/json',
-    name: 'invalid-agentic-intent.json',
-  });
-  const failure = review.getByRole('alert');
-  await expect(failure).toBeVisible();
-  await expect(failure).toBeFocused();
-
-  await review.getByRole('button', { exact: true, name: 'Back' }).click();
-  await expect(planner.getByRole('heading', { name: 'Run an Imported Treatment Plan' })).toBeVisible();
-  await planner.getByRole('button', { name: 'Close project automation' }).click();
+  const planner = await openAgenticRunRecipe(page, detail);
+  await expect(planner.locator('#project-automation-recipe')).toBeVisible();
+  await expect(planner.getByRole('button', { name: /Plan With AI|Adaptive Batch|Full Project Request/u })).toHaveCount(0);
+  await expect(planner.locator('input[type="file"]')).toHaveCount(0);
+  await planner.getByRole('button', { name: RECIPE_COPY.close }).click();
   await expect(planner).toHaveCount(0);
-  await expect(page.locator(`[data-project-detail="${project.id}"]`)).toBeVisible();
-
+  await expect(detail.getByRole('button', { name: 'Project options' })).toBeFocused();
   expect(provider.dispatched()).toEqual([]);
   errors.assertClean();
 });
@@ -1447,13 +1405,13 @@ test('CP3 §12 Jobs control in the agentic artifact: a real Batch Treatment paus
   await dropAgenticPngs(page, detail, photos, 512, true);
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(photos.length);
 
-  const planner = await openAgenticAutomateProject(page, detail);
+  const planner = await openAgenticRunRecipe(page, detail);
   await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
   await planner.locator('#project-automation-recipe').selectOption('product-cleanup-white-bg');
-  const queue = planner.getByRole('button', { name: 'Queue Automation' });
+  const queue = planner.getByRole('button', { name: RECIPE_COPY.queue });
   await expect(queue).toBeEnabled();
   await queue.click();
-  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible({ timeout: 60_000 });
+  await expect(planner.getByRole('heading', { name: RECIPE_COPY.queued })).toBeVisible({ timeout: 60_000 });
 
   await planner.getByRole('button', { name: 'View Jobs' }).click();
   const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
@@ -1554,13 +1512,11 @@ test('CP3 §12 Jobs control in the agentic artifact: a real Batch Treatment paus
   );
 
   // ── Return ──────────────────────────────────────────────────────────────
-  // The inbox header's own Close control is a known defect on this deep link
-  // (R74), so the return is taken with Escape, exactly as the R57 cases do.
+  // After changing the job in Jobs, Escape returns to the starting project.
   await page.keyboard.press('Escape');
   await expect(jobs).toHaveCount(0);
-  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible();
-  await planner.getByRole('button', { name: 'Close project automation' }).click();
   await expect(planner).toHaveCount(0);
+  await expect(detail.getByRole('button', { name: 'Project options' })).toBeFocused();
   await expect(page.locator(`[data-project-detail="${project.id}"]`)).toBeVisible();
 
   const launcher = page.locator('[data-automation-jobs-launcher="true"]');

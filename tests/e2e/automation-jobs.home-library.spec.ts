@@ -1,3 +1,5 @@
+import { AUTOMATION_CURRENT_RUN_TITLE } from '@/ui/automation/jobs/automationCurrentRunCopy';
+import { PROJECT_AUTOMATION_LOCAL_COPY as RECIPE_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { automationJobPhotoCountsLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -1063,8 +1065,9 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
   await dropImagePngsOnto(page, detail, ['automation-source.png']);
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(1);
 
-  await detail.locator('[data-project-automation-open="true"]').click();
-  const planner = page.getByRole('dialog', { name: 'Automate Project' });
+  await detail.getByRole('button', { name: 'Project options' }).click();
+  await page.locator('[data-project-automation-open="true"]').click();
+  const planner = page.getByRole('dialog', { name: RECIPE_COPY.title });
   await expect(planner).toBeVisible();
   await expect(planner).toContainText('Automation Queue Journey');
   // The durable-recipe journey opens directly on its local scope and recipe review.
@@ -1072,24 +1075,22 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
     'social-pack-starter',
   );
   await expect(
-    planner.getByRole('button', { name: 'Queue Automation' }),
+    planner.getByRole('button', { name: RECIPE_COPY.queue }),
   ).toBeEnabled();
 
   const enqueueStartedAt = Date.now();
-  await planner.getByRole('button', { name: 'Queue Automation' }).click();
+  await planner.getByRole('button', { name: RECIPE_COPY.queue }).click();
 
   // The planning surface acknowledges a durable queue receipt, rather than
   // claiming that editor work or exports have completed synchronously.
   await expect(
-    planner.getByRole('heading', { name: 'Batch Treatment Submitted' }),
+    planner.getByRole('heading', { name: RECIPE_COPY.queued }),
   ).toBeVisible({ timeout: 15_000 });
   expect(Date.now() - enqueueStartedAt).toBeLessThan(15_000);
-  await expect(planner).toContainText(
-    'submitted a durable local Batch Treatment',
-  );
+  await expect(planner).toContainText(RECIPE_COPY.submitted);
   await expect(planner).toContainText('Job ID');
   await expect(
-    planner.getByRole('heading', { name: 'Current Batch Treatment' }),
+    planner.getByRole('heading', { name: AUTOMATION_CURRENT_RUN_TITLE }),
   ).toBeVisible();
 
   await planner.getByRole('button', { name: 'View Jobs' }).click();

@@ -15,7 +15,7 @@ import {
   automationJobSelectedTargetCount,
 } from './automationJobsViewModel';
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
-import { AUTOMATION_CURRENT_RUN_STALE_COPY } from './automationCurrentRunCopy';
+import { AUTOMATION_CURRENT_RUN_STALE_COPY, AUTOMATION_CURRENT_RUN_TITLE } from './automationCurrentRunCopy';
 import { BatchTreatmentJourney } from '@/ui/automation/shared/BatchTreatmentJourney';
 
 export interface AutomationCurrentRunProps {
@@ -141,7 +141,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             className="text-sm font-semibold"
             id="automation-current-run-title"
           >
-            Current Batch Treatment
+            {AUTOMATION_CURRENT_RUN_TITLE}
           </h2>
           <p
             className="mt-2 text-[12px] leading-5 text-secondary"
@@ -166,7 +166,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             className="text-sm font-semibold"
             id="automation-current-run-title"
           >
-            Current Batch Treatment
+            {AUTOMATION_CURRENT_RUN_TITLE}
           </h2>
           <p
             className="mt-2 text-[12px] leading-5 text-primary"
@@ -192,7 +192,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             className="text-sm font-semibold"
             id="automation-current-run-title"
           >
-            Current Batch Treatment
+            {AUTOMATION_CURRENT_RUN_TITLE}
           </h2>
           <p
             className="mt-2 text-[12px] leading-5 text-primary"
@@ -225,7 +225,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
               className="text-sm font-semibold text-primary"
               id="automation-current-run-title"
             >
-              Current Batch Treatment
+              {AUTOMATION_CURRENT_RUN_TITLE}
             </h2>
             {refreshError !== null ? (
               <p

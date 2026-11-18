@@ -206,7 +206,7 @@ test('opening from the hub transitions without an empty canvas frame or stage la
   errors.assertClean();
 });
 
-test('an empty project offers the existing file picker where its photos will appear', async ({ page }) => {
+test('an empty project offers Add Photos in its title row', async ({ page }) => {
   await openFreshEditor(page);
   const created = await libraryApi(page).createProject('First project');
   await page.locator('[data-hub-nav="projects"]').click();
@@ -214,12 +214,14 @@ test('an empty project offers the existing file picker where its photos will app
   const empty = page.locator('[data-project-documents-empty="true"]');
   await expect(empty).toBeVisible();
   const continueProject = page.getByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue, exact: true });
-  const assistantContext = page.getByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.title, exact: true });
-  await expect(continueProject).toHaveAttribute('aria-disabled', 'true');
-  await expect(assistantContext).not.toHaveClass(/(?:^|\s)bg-action(?:\s|$)/u);
+  const addPhotos = page.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
+  const methods = page.locator('[data-project-methods-open]');
+  await expect(continueProject).toHaveCount(0);
+  await expect(methods).toHaveCount(0);
+  await expect(addPhotos).toHaveClass(/(?:^|\s)bg-action(?:\s|$)/u);
   await page.evaluate(() => { Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: undefined }); });
   const picker = page.waitForEvent('filechooser');
-  await empty.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos }).click();
+  await addPhotos.click();
   const chooser = await picker;
   const photo = new PNG({ width: 16, height: 16 });
   photo.data.fill(255);
@@ -227,8 +229,8 @@ test('an empty project offers the existing file picker where its photos will app
   await expect(empty).toBeHidden();
   await expect(page.locator('[data-project-doc-grid="true"]')).toBeVisible();
   await expect(continueProject).toHaveAttribute('aria-disabled', 'false');
-  await expect(continueProject).toHaveClass(/(?:^|\s)bg-action(?:\s|$)/u);
-  await expect(assistantContext).not.toHaveClass(/(?:^|\s)bg-action(?:\s|$)/u);
+  await expect(continueProject).not.toHaveClass(/(?:^|\s)bg-action(?:\s|$)/u);
+  await expect(methods).toHaveAttribute('aria-disabled', 'true');
   await continueProject.click();
   await expect(page.locator('#project-hub')).toBeHidden();
   await expect.poll(async () => (await getStatus(page)).document?.width).toBe(16);

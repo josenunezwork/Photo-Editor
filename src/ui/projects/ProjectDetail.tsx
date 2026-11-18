@@ -23,7 +23,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, Pin, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -220,10 +220,6 @@ const DOCUMENT_SORT_OPTIONS: { value: DocumentSortOrder; label: string }[] = [
 
 export const EMPTY_PROJECT_PRIMARY_MESSAGE = FIRST_RUN_EMPTY_COPY.projectEmptyTitle;
 export const EMPTY_PROJECT_SECONDARY_MESSAGE = FIRST_RUN_EMPTY_COPY.projectEmptyBody;
-export const AUTOMATE_PROJECT_INGEST_BUSY_REASON = 'Finish adding files before automating this project.';
-export const PROJECT_AUTOMATION_LAUNCH_LABEL = 'AI & Automation';
-export const PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME = 'Open AI and automation for this project';
-export const PROJECT_AUTOMATION_LAUNCH_TOOLTIP = 'Choose an AI treatment, planning-only project request, local region treatment, or reusable recipe';
 export const PROJECT_BRIEF_CONSENT_COPY = PROJECT_DETAIL_COPY.projectBriefStorage;
 
 /**
@@ -231,8 +227,9 @@ export const PROJECT_BRIEF_CONSENT_COPY = PROJECT_DETAIL_COPY.projectBriefStorag
  * flow. Keep its entry point closed while bulk ingest can still add documents,
  * otherwise that snapshot could omit late-arriving files.
  */
-export function canAutomateProject(documentCount: number, ingestBusy: boolean): boolean {
-  return documentCount > 0 && !ingestBusy;
+function recipeRefusalReason(documentCount: number, ingestBusy: boolean): string | null {
+  if (ingestBusy) return PROJECT_DETAIL_COPY.recipeIngestBusy;
+  return documentCount === 0 ? PROJECT_DETAIL_COPY.recipeNeedsPhotos : null;
 }
 
 /** Records a project association only after native opening accepts the photo. */
@@ -357,7 +354,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   // offline precache. Keep it unmounted until the operator opens this row so
   // cold-offline Project Detail remains fully usable.
   const [briefOpen, setBriefOpen] = useState(false);
-  const [contextOpen, setContextOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [contextOpenFor, setContextOpenFor] = useState<string | null>(null);
+  const [savedContextFor, setSavedContextFor] = useState<string | null>(null);
+  const contextOpen = contextOpenFor === project.id;
   // An unsaved session draft opens Notes on return even when the stored note is empty.
   const [notesOpen, setNotesOpen] = useState(() => getProjectNotesDraft(project.id) !== null || notesDefaultOpen(project.notes));
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -410,6 +410,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const filePickerProjectEpochRef = useRef(0);
   const filePickerIntentRef = useRef<{ projectEpoch: number; projectId: string } | null>(null);
   const detailTitleRef = useRef<HTMLInputElement | null>(null);
+  const detailBackRef = useRef<HTMLButtonElement>(null);
   const [restoreTarget, setRestoreTarget] = useState<ProjectVersionRestoreTarget | null>(null);
   const [photoDetailsRefId, setPhotoDetailsRefId] = useState<string | null>(null);
   const mountedDetailsRef = useRef<string | null>(null);
@@ -727,7 +728,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   useEffect(() => {
     const retainedNotes = getProjectNotesDraft(project.id);
     setBriefOpen(false);
-    setContextOpen(false);
+    setContextOpenFor(null);
+    setSavedContextFor(null);
     setNotesOpen(retainedNotes !== null || notesDefaultOpen(project.notes));
     setDocSort(readProjectGridView(project.id).sort);
     setRemoveRejectsOpen(false);
@@ -742,21 +744,52 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Keyed on the project id only: re-seeding on every `project` identity change, such as a re-sort after this surface's own save, would clobber typing.
   }, [project.id]);
 
-  // A card or hub-search result replaces the grid with this detail pane. Give
-  // its title entry focus after commit when no connected control already owns
-  // focus; a returning dialog or Jobs launcher keeps its focus instead.
+  // A project card unmounts on navigation. Keep the keyboard in the new pane
+  // when the departing card leaves focus unclaimed.
   useEffect(() => {
     const projectId = project.id;
     const frame = window.requestAnimationFrame(() => {
-      const title = detailTitleRef.current;
-      if (!title?.isConnected || shownProjectIdRef.current !== projectId || title.closest('[inert]')) return;
-      const document = title.ownerDocument;
+      const back = detailBackRef.current;
+      if (!back?.isConnected || shownProjectIdRef.current !== projectId || back.closest('[inert]')) return;
+      const document = back.ownerDocument;
       const active = document.activeElement;
       if (active?.isConnected && active !== document.body && active !== document.documentElement) return;
-      title.focus({ preventScroll: true });
+      back.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [project.id]);
+
+  useEffect(() => {
+    if (!optionsOpen && !contextOpen) return;
+    const projectId = project.id;
+    let active = true;
+    let latestRead = 0;
+    let unsubscribe: (() => void) | undefined;
+    void import('@/lib/library/creativeContinuityDb').then(({ loadProjectContextV1, subscribeProjectContextChangedV1 }) => {
+      if (!active) return;
+      async function refresh() {
+        const read = ++latestRead;
+        const inventory = await loadProjectContextV1(projectId);
+        if (!active || read !== latestRead) return;
+        const hasSavedContext = inventory.code === 'ready' && inventory.records.length > 0;
+        setSavedContextFor(hasSavedContext ? projectId : null);
+        if (!hasSavedContext) setContextOpenFor(null);
+      }
+      unsubscribe = subscribeProjectContextChangedV1((changedId) => {
+        if (changedId === projectId) void refresh();
+      });
+      return refresh();
+    }).catch(() => {
+      if (active) {
+        setSavedContextFor(null);
+        setContextOpenFor(null);
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [contextOpen, optionsOpen, project.id]);
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
@@ -1471,12 +1504,26 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const filterActive = photoQuery.active;
   const canPickFolder = supportsDirectoryPicker();
   const ingestBusy = ingestPhase !== null;
+  const hasPhotos = project.documents.length > 0;
+  const methodsRefusal = project.documents.length < 3 ? PROJECT_DETAIL_COPY.methodsNeedsPhotos : ingestBusy ? PROJECT_DETAIL_COPY.methodsIngestBusy : null;
+  const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy);
   // The Project options menu's secondary actions keep the names, refusals and data hooks they had as buttons.
   const exportRefusal = openSessionBlocked ? PROJECT_BUSY_REFUSAL : project.documents.length === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.addDocument : null;
   const addCurrentLabel = PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName);
   const selectionToggle = <ProjectDocumentSelectionToggle busy={working} enabled={selection.enabled} onToggle={selection.toggleMode} triggerRef={selectionTriggerRef} />;
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const projectOptionActions: ProjectOptionsAction[] = [
+    {
+      key: 'run-recipe', label: PROJECT_DETAIL_COPY.runRecipe, dataAttribute: 'data-project-automation-open',
+      ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.runRecipe, recipeRefusal),
+      detail: recipeRefusal ?? PROJECT_DETAIL_COPY.runRecipeDetail,
+      refused: recipeRefusal !== null,
+      onSelect: () => {
+        if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
+        rememberProjectPhotoSelection(project.id, [...selection.ids]);
+        openProjectAutomation(project.id);
+      },
+    },
     {
       key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
       refused: working || ingestBusy,
@@ -1506,6 +1553,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       onSelect: () => { if (archiveExportTriggerRef.current) handleExportProject(archiveExportTriggerRef.current); },
     },
   ];
+  if (savedContextFor === project.id) projectOptionActions.push({
+    key: 'saved-context', label: PROJECT_CONTEXT_RETURN_COPY.title, dataAttribute: 'data-project-saved-context',
+    onSelect: () => setContextOpenFor(contextOpen ? null : project.id),
+  });
 
   // Grid tiles are memoized and call back through this host, refreshed after every commit, so a tile re-renders
   // only when its own photo, selection or chrome changes.
@@ -1604,14 +1655,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           </span>
         </div>
       ) : null}
-      {/* Title row: Back, the inline title, Add Photos, AI & Automation, Continue This Project and
-          one Project options menu holding the colour label, rename, delete and secondary actions. */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           aria-label="Back to all projects"
           className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
           data-project-detail-back="true"
           onClick={onBack}
+          ref={detailBackRef}
           type="button"
         >
           <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1654,49 +1704,22 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           readOnly={rename.readOnly}
           value={rename.view?.name ?? project.name}
         />
-        {project.documents.length > 0 ? (
-          <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
-            <button
-              aria-disabled={ingestBusy || undefined}
-              aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
-              className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-              data-project-add-photos="true"
-              onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
-              type="button"
-            >
-              <Upload aria-hidden="true" className="h-3.5 w-3.5" />
-              {FIRST_RUN_EMPTY_COPY.addPhotos}
-            </button>
-          </Tooltip>
-        ) : null}
-        {project.documents.length > 0 ? (
-          <Tooltip content={ingestBusy ? AUTOMATE_PROJECT_INGEST_BUSY_REASON : PROJECT_AUTOMATION_LAUNCH_TOOLTIP} side="bottom">
-            {/* A refused launch stays a focusable button whose name states the prerequisite. */}
-            <button
-              aria-disabled={canAutomateProject(project.documents.length, ingestBusy) ? undefined : true}
-              aria-label={canAutomateProject(project.documents.length, ingestBusy) ? PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME : `${PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME} unavailable: ${AUTOMATE_PROJECT_INGEST_BUSY_REASON}`}
-              className="focus-ring inline-flex h-11 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
-              data-project-automation-open="true"
-              onClick={() => {
-                if (!canAutomateProject(project.documents.length, ingestBusy) || ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
-                rememberProjectPhotoSelection(project.id, [...selection.ids]);
-                openProjectAutomation(project.id);
-              }}
-              type="button"
-            >
-              <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-              {PROJECT_AUTOMATION_LAUNCH_LABEL}
-            </button>
-          </Tooltip>
-        ) : null}
-        {project.documents.length >= 3 ? <Tooltip content={PROJECT_METHODS_LAUNCH_HINT} side="bottom">
-          <button className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary"
-            data-project-methods-open="true" onClick={() => setMethodsOpen({ reviewJobId: null })} type="button">{PROJECT_METHODS_LAUNCH}</button>
-        </Tooltip> : null}
-        <button type="button" data-project-continue="true"
-          aria-disabled={openSessionBlocked || project.documents.length === 0}
-          title={project.documents.length === 0 ? PROJECT_CONTEXT_RETURN_COPY.noPhotos : undefined}
-          className="focus-ring inline-flex h-8 shrink-0 items-center rounded border border-action-border bg-action px-3 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:opacity-40"
+        <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
+          <button
+            aria-disabled={ingestBusy || undefined}
+            aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
+            className={`focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded border px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 ${hasPhotos ? 'border-border bg-panel-raised text-primary hover:bg-hover' : 'border-action-border bg-action text-white hover:bg-action-hover'}`}
+            data-project-add-photos="true"
+            onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
+            type="button"
+          >
+            <Upload aria-hidden="true" className="h-3.5 w-3.5" />
+            {FIRST_RUN_EMPTY_COPY.addPhotos}
+          </button>
+        </Tooltip>
+        {hasPhotos ? <button type="button" data-project-continue="true"
+          aria-disabled={openSessionBlocked}
+          className="focus-ring inline-flex h-8 shrink-0 items-center rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
           onClick={event => {
             if (openSessionBlocked) return;
             const target = projectContinueTarget(project, openSession.sessions);
@@ -1709,10 +1732,19 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                 if (completed) return useLibraryStore.getState().setProjectEditingSession(requestedId,
                   { documentIds: sources.map(ref => ref.id), activeDocumentId: sources.at(-1)?.id });
               }).catch(() => {});
-          }}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button>
-        <button type="button" aria-expanded={contextOpen} aria-controls="project-context-return"
-          className="focus-ring inline-flex h-8 shrink-0 items-center rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-          onClick={() => setContextOpen(open => !open)}>{PROJECT_CONTEXT_RETURN_COPY.title}</button>
+          }}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
+        {hasPhotos ? <Tooltip content={methodsRefusal ?? PROJECT_METHODS_LAUNCH_HINT} side="bottom">
+          <button
+            aria-disabled={methodsRefusal !== null || undefined}
+            aria-label={refusedProjectControlName(PROJECT_METHODS_LAUNCH, methodsRefusal)}
+            className="focus-ring inline-flex h-11 shrink-0 items-center rounded border border-action-border bg-action px-3 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
+            data-project-methods-open="true"
+            onClick={() => {
+              if (methodsRefusal === null && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) setMethodsOpen({ reviewJobId: null });
+            }}
+            type="button"
+          >{PROJECT_METHODS_LAUNCH}</button>
+        </Tooltip> : null}
         <ProjectOptionsMenu
           actions={projectOptionActions}
           colorTag={project.colorTag}
@@ -1722,6 +1754,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             });
           }}
           onDelete={openDeleteDialog}
+          onOpenChange={setOptionsOpen}
           onRename={() => {
             const title = detailTitleRef.current;
             if (title && !title.readOnly) title.select();
@@ -2003,9 +2036,6 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         >
           <p>{EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
           <p className="mt-1 text-[11px]">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
-          <button type="button" aria-disabled={ingestBusy} title={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : undefined}
-            className="focus-ring mt-3 inline-flex h-8 items-center rounded bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover aria-disabled:opacity-50"
-            onClick={() => { if (!ingestBusy) void handleAddFiles(); }}>{FIRST_RUN_EMPTY_COPY.addPhotos}</button>
         </div>
       ) : visibleDocuments.length === 0 ? (
         <div className="mt-2 rounded border border-dashed border-border bg-input px-3 py-4 text-[12px] text-secondary" data-doc-filter-empty="true">
