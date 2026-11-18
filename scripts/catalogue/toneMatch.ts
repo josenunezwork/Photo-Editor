@@ -1,11 +1,17 @@
 export {
   applyToneChannelLutsInPlace,
+  blendToneRegion,
   buildToneChannelLuts,
   measureProductToneSample,
   planSetToneMatch,
+  productToneGroup,
+  CLIPPED_BACKDROP,
+  TONE_KEPT_NO_PEERS,
   toneAdjustmentToShaderControls,
+  toneRegionMasks,
   type ImageToneAdjustment,
   type ProductToneSample,
   type SetTonePlan,
   type ToneShaderControls,
+  type ToneScope,
 } from '@/lib/marketplace/toneMatch';

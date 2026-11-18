@@ -54,7 +54,7 @@ describe('catalogue tone: match', () => {
     };
 
     const samples = [refA, refB, darkWarm, clutteredReject].map(measureProductToneSample);
-    const plan = planSetToneMatch(samples);
+    const plan = planSetToneMatch(samples, { scope: 'whole-set' });
     expect(plan.referenceCount).toBe(3);
 
     const adj = plan.adjustments.get('dark-warm')!;
@@ -95,7 +95,7 @@ describe('catalogue tone: match', () => {
       id: 'black', bgRgb: [235, 235, 235], productRgb: [38, 38, 38],
     }));
 
-    const plan = planSetToneMatch([mid1, mid2, jetBlack], { maxExposureEv: 0.45, maxWbGainDelta: 0.1 });
+    const plan = planSetToneMatch([mid1, mid2, jetBlack], { scope: 'whole-set', maxExposureEv: 0.45, maxWbGainDelta: 0.1 });
     expect(plan.adjustments.get('black')!.exposureEv).toBe(0.45);
   });
 });
