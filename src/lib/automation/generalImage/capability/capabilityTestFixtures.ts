@@ -1170,8 +1170,8 @@ export const CAPABILITY_SANDBOX_ATTACKS: readonly CapabilityAttackSpec[] = Objec
   {
     id: 'exhaust-deep-recursion',
     category: 'exhaustion',
-    threat: 'Unbounded deep recursion exhausting fuel / call stack',
-    expectCompileRejected: false,
+    threat: 'Unbounded deep recursion rejected at compile time and caught at runtime on bypass',
+    expectCompileRejected: true,
     expectedRuntimeError: '^capability-(?:stack-overflow|fuel-exhausted):',
     candidateSource: `function dive(n) { return dive(n + 1); } function run(photo, std, summary) { dive(0); return std.u8(photo.width * photo.height); }`,
     rawRuntimeBypassSource: `function dive(n) { return 1 + dive(n + 1); } function run(photo, std) { dive(0); return std.u8(photo.width * photo.height); }`,

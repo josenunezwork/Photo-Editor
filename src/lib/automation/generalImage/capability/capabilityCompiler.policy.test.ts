@@ -72,6 +72,71 @@ describe('capabilityCompiler accept table and hygiene', () => {
     expect(compiled).not.toContain('helper');
     expect(compiled).not.toContain('countdown');
   });
+
+  it('rejects direct, mutual, three-way, and unreachable recursion cycles while allowing deep non-recursive call chains', () => {
+    const cycleCases: ReadonlyArray<readonly [string, string, RegExp]> = [
+      [
+        'direct recursion in helper',
+        'function dive(n) {\n  return dive(n + 1);\n}\nfunction run(p, s) {\n  return s.u8(dive(0));\n}',
+        /Recursive function call.*dive/i,
+      ],
+      [
+        'direct recursion in entry run',
+        'function run(p, s) {\n  return run(p, s);\n}',
+        /Recursive function call.*run/i,
+      ],
+      [
+        'mutual two-way recursion',
+        'function ping(x) {\n  return pong(x);\n}\nfunction pong(x) {\n  return ping(x);\n}\nfunction run(p, s) {\n  return s.u8(ping(1));\n}',
+        /Recursive function call cycle/i,
+      ],
+      [
+        'three-way recursion cycle',
+        'function a(x) { return b(x); }\nfunction b(x) { return c(x); }\nfunction c(x) { return a(x); }\nfunction run(p, s) { return s.u8(a(1)); }',
+        /Recursive function call cycle/i,
+      ],
+      [
+        'unreachable helper recursion cycle',
+        'function a(x) { return b(x); }\nfunction b(x) { return a(x); }\nfunction run(p, s) { return s.u8(1); }',
+        /Recursive function call cycle/i,
+      ],
+    ];
+
+    for (const [label, src, pattern] of cycleCases) {
+      let caught: unknown;
+      try {
+        compileCapabilityFunction(src, 'run');
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught, label).toBeInstanceOf(CapabilityCompileError);
+      expect((caught as CapabilityCompileError).reason, label).toMatch(pattern);
+    }
+
+    // Deep non-recursive call chain (250 helpers): DAG with no cycles must compile and run cleanly
+    const chainDepth = 250;
+    const helpers = Array.from({ length: chainDepth }, (_, i) =>
+      i === 0
+        ? 'function f0(x) { return x + 1; }'
+        : `function f${i}(x) { return f${i - 1}(x) + 1; }`,
+    ).join('\n');
+    const chainSrc = `${helpers}\nfunction run(p, s) { const v = f${chainDepth - 1}(0); const m = s.u8(1); m[0] = v; return m; }`;
+    const compiled = compileCapabilityFunction(chainSrc, 'run');
+    expect(() => new Function('_cap_idx', '_cap_step', `'use strict';\n${compiled}`)).not.toThrow();
+
+    // Confirm both spike capabilities still compile unchanged with stable digests
+    const cornerReduceBefore = CORNER_LOGO_CAPABILITY.sourceDigest;
+    const cornerContentBefore = CORNER_LOGO_CAPABILITY.contentDigest;
+    const redSourceBefore = RED_OVERLAY_CAPABILITY.sourceDigest;
+    const redContentBefore = RED_OVERLAY_CAPABILITY.contentDigest;
+    expect(compileCapabilityFunction(CORNER_LOGO_CAPABILITY.setReducerSource!, 'reduceSet')).toContain('_cap_step();');
+    expect(compileCapabilityFunction(CORNER_LOGO_CAPABILITY.source, 'run')).toContain('_cap_step();');
+    expect(compileCapabilityFunction(RED_OVERLAY_CAPABILITY.source, 'run')).toContain('_cap_step();');
+    expect(CORNER_LOGO_CAPABILITY.sourceDigest).toBe(cornerReduceBefore);
+    expect(CORNER_LOGO_CAPABILITY.contentDigest).toBe(cornerContentBefore);
+    expect(RED_OVERLAY_CAPABILITY.sourceDigest).toBe(redSourceBefore);
+    expect(RED_OVERLAY_CAPABILITY.contentDigest).toBe(redContentBefore);
+  });
 });
 
 describe('capabilityCompiler reject table with line numbers and plain reasons', () => {

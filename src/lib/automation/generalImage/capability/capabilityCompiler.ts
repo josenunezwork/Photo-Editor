@@ -1682,6 +1682,8 @@ function parseCapabilityProgramWithBindingsInner(
     }
   }
 
+  assertAcyclicCallGraph(functions);
+
   return {
     ast: {
       kind: 'Program',
@@ -1691,6 +1693,173 @@ function parseCapabilityProgramWithBindingsInner(
     },
     nextVarIndex: nextVar,
   };
+}
+
+/**
+ * Verifies iteratively that the static top-level call graph is a DAG so capabilities cannot
+ * recurse directly or mutually and diverge across engine stack limits.
+ */
+function assertAcyclicCallGraph(functions: readonly CapabilityFunctionDeclAst[]): void {
+  const declared = new Set<string>();
+  const adjacency = new Map<string, Array<{ readonly callee: string; readonly line: number }>>();
+  for (let i = 0; i < functions.length; i += 1) {
+    const name = functions[i]!.originalName;
+    declared.add(name);
+    adjacency.set(name, []);
+  }
+
+  for (let i = 0; i < functions.length; i += 1) {
+    const fn = functions[i]!;
+    const outEdges = adjacency.get(fn.originalName)!;
+    const stmtStack: CapabilityStmtAst[] = [...fn.body.statements];
+    const exprStack: CapabilityExprAst[] = [];
+
+    const drainExprs = (): void => {
+      while (exprStack.length > 0) {
+        const expr = exprStack.pop()!;
+        switch (expr.kind) {
+          case 'CallExpr':
+            if (expr.callee.kind === 'IdentExpr' && declared.has(expr.callee.originalName)) {
+              outEdges.push({ callee: expr.callee.originalName, line: expr.line });
+            } else if (expr.callee.kind === 'MemberExpr') {
+              exprStack.push(expr.callee.object);
+            }
+            for (let a = 0; a < expr.args.length; a += 1) {
+              exprStack.push(expr.args[a]!);
+            }
+            break;
+          case 'MemberExpr':
+            exprStack.push(expr.object);
+            break;
+          case 'IndexExpr':
+            exprStack.push(expr.object, expr.index);
+            break;
+          case 'UnaryExpr':
+            exprStack.push(expr.argument);
+            break;
+          case 'UpdateExpr':
+            if (expr.argument.kind === 'IndexExpr') {
+              exprStack.push(expr.argument.object, expr.argument.index);
+            }
+            break;
+          case 'BinaryExpr':
+            exprStack.push(expr.left, expr.right);
+            break;
+          case 'ConditionalExpr':
+            exprStack.push(expr.test, expr.consequent, expr.alternate);
+            break;
+          case 'AssignExpr':
+            if (expr.target.kind === 'IndexExpr') {
+              exprStack.push(expr.target.object, expr.target.index);
+            }
+            exprStack.push(expr.value);
+            break;
+          case 'NumberLiteral':
+          case 'BooleanLiteral':
+          case 'IdentExpr':
+            break;
+        }
+      }
+    };
+
+    while (stmtStack.length > 0) {
+      const st = stmtStack.pop()!;
+      switch (st.kind) {
+        case 'VarDeclStmt':
+          for (let d = 0; d < st.declarations.length; d += 1) {
+            const init = st.declarations[d]!.init;
+            if (init) exprStack.push(init);
+          }
+          break;
+        case 'IfStmt':
+          exprStack.push(st.test);
+          for (let s = 0; s < st.consequent.statements.length; s += 1) {
+            stmtStack.push(st.consequent.statements[s]!);
+          }
+          if (st.alternate) {
+            if (st.alternate.kind === 'IfStmt') {
+              stmtStack.push(st.alternate);
+            } else {
+              for (let s = 0; s < st.alternate.statements.length; s += 1) {
+                stmtStack.push(st.alternate.statements[s]!);
+              }
+            }
+          }
+          break;
+        case 'ForStmt':
+          if (st.init) {
+            if (st.init.kind === 'VarDeclStmt') stmtStack.push(st.init);
+            else exprStack.push(st.init);
+          }
+          if (st.test) exprStack.push(st.test);
+          if (st.update) exprStack.push(st.update);
+          for (let s = 0; s < st.body.statements.length; s += 1) {
+            stmtStack.push(st.body.statements[s]!);
+          }
+          break;
+        case 'WhileStmt':
+          exprStack.push(st.test);
+          for (let s = 0; s < st.body.statements.length; s += 1) {
+            stmtStack.push(st.body.statements[s]!);
+          }
+          break;
+        case 'ReturnStmt':
+          if (st.argument) exprStack.push(st.argument);
+          break;
+        case 'ExprStmt':
+          exprStack.push(st.expression);
+          break;
+        case 'BreakStmt':
+        case 'ContinueStmt':
+          break;
+      }
+      drainExprs();
+    }
+  }
+
+  // Iterative 3-color DFS: 0 = unvisited, 1 = on active path, 2 = verified acyclic.
+  const color = new Map<string, 0 | 1 | 2>();
+  for (let i = 0; i < functions.length; i += 1) {
+    const startName = functions[i]!.originalName;
+    if ((color.get(startName) ?? 0) !== 0) continue;
+
+    color.set(startName, 1);
+    const path: string[] = [startName];
+    const frames: Array<{ readonly fnName: string; edgeIndex: number }> = [{ fnName: startName, edgeIndex: 0 }];
+
+    while (frames.length > 0) {
+      const top = frames[frames.length - 1]!;
+      const edges = adjacency.get(top.fnName)!;
+      if (top.edgeIndex >= edges.length) {
+        color.set(top.fnName, 2);
+        frames.pop();
+        path.pop();
+        continue;
+      }
+      const edge = edges[top.edgeIndex]!;
+      top.edgeIndex += 1;
+      const targetColor = color.get(edge.callee) ?? 0;
+      if (targetColor === 1) {
+        if (edge.callee === top.fnName) {
+          throw new CapabilityCompileError(
+            `Recursive function call is forbidden ('${edge.callee}' calls itself).`,
+            edge.line,
+          );
+        }
+        const cycleStart = path.indexOf(edge.callee);
+        const cycle = [...path.slice(cycleStart >= 0 ? cycleStart : 0), edge.callee];
+        throw new CapabilityCompileError(
+          `Recursive function call cycle is forbidden (${cycle.join(' -> ')}).`,
+          edge.line,
+        );
+      }
+      if (targetColor === 0) {
+        color.set(edge.callee, 1);
+        path.push(edge.callee);
+        frames.push({ fnName: edge.callee, edgeIndex: 0 });
+      }
+    }
+  }
 }
 
 export function parseCapabilityProgram(
