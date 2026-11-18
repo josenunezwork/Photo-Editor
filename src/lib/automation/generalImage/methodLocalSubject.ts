@@ -324,12 +324,15 @@ export interface LocalMethodMarkFindingInput {
   readonly hasUnexplainedInk?: boolean;
   readonly confidence: number;
 }
+export type LocalMethodMarkNotCheckedReason = 'too-few-photos';
+
 export interface LocalMethodMarkEvidence {
   readonly width: number;
   readonly height: number;
   readonly pixelDigest: string;
   readonly mark?: LocalMethodMarkFindingInput | null;
   readonly overlayText?: { readonly confidence: 'high' | 'low' } | null;
+  readonly notCheckedReason?: LocalMethodMarkNotCheckedReason;
 }
 export interface ValidatedLocalMethodMark {
   readonly template: string;
@@ -344,7 +347,12 @@ export interface ValidatedLocalMethodMark {
 }
 export type ValidatedLocalMethodMarkEvidence =
   | { readonly ok: false; readonly reason: 'stale-mark-evidence' | 'invalid-mark-evidence' }
-  | { readonly ok: true; readonly overlayText: 'high' | 'low' | null; readonly mark: ValidatedLocalMethodMark | null };
+  | {
+      readonly ok: true;
+      readonly overlayText: 'high' | 'low' | null;
+      readonly mark: ValidatedLocalMethodMark | null;
+      readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
+    };
 
 const MARK_CORNERS: readonly GeneralImageMethodLogoCorner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
@@ -378,10 +386,21 @@ export function validateLocalMethodMarkEvidence(
     }
     suppliedOverlay = raw.overlayText.confidence;
   }
+  let markNotCheckedReason: LocalMethodMarkNotCheckedReason | undefined;
+  if (raw.notCheckedReason !== undefined) {
+    if (raw.notCheckedReason !== 'too-few-photos') return { ok: false, reason: 'invalid-mark-evidence' };
+    markNotCheckedReason = raw.notCheckedReason;
+  }
   if (raw.mark === undefined || raw.mark === null) {
     const detected = detectOverlayText(source, null);
-    return { ok: true, overlayText: mergeOverlayConfidence(suppliedOverlay, detected?.confidence ?? null), mark: null };
+    return {
+      ok: true,
+      overlayText: mergeOverlayConfidence(suppliedOverlay, detected?.confidence ?? null),
+      mark: null,
+      ...(markNotCheckedReason ? { markNotCheckedReason } : {}),
+    };
   }
+  if (markNotCheckedReason !== undefined) return { ok: false, reason: 'invalid-mark-evidence' };
   const m = raw.mark;
   if (typeof m !== 'object' || typeof m.template !== 'string' || m.template.length < 1 || m.template.length > 80
     || !MARK_CORNERS.includes(m.corner) || typeof m.onPlainBackground !== 'boolean'

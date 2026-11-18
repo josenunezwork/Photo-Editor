@@ -29,7 +29,7 @@ import {
   type RenderedDetachedIslandsFinding,
 } from '@/lib/marketplace/brandMarks';
 import type { LocalMethodDerivedSummary } from './methodLocalRunner';
-import type { LocalMethodMarkEvidence } from './methodLocalSubject';
+import type { LocalMethodMarkEvidence, LocalMethodMarkNotCheckedReason } from './methodLocalSubject';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from './methodProtocol';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
@@ -95,6 +95,11 @@ export async function buildLocalMethodMarkEvidence(
   if (!markSet) return undefined;
   const digest = pixelDigest ?? await sha256Bytes(source.rgba);
   const { mark, overlayText } = analyzePhotoForBrandMarks(source, markSet);
+  const distinctPhotos = markSet.distinctPhotos ?? markSet.photos;
+  const notCheckedReason: LocalMethodMarkNotCheckedReason | undefined =
+    !mark && markSet.templates.length === 0 && distinctPhotos < BRAND_MARK_RULES.minimumWitnesses
+      ? 'too-few-photos'
+      : undefined;
   return {
     width: source.width,
     height: source.height,
@@ -115,6 +120,7 @@ export async function buildLocalMethodMarkEvidence(
         }
       : null,
     overlayText: overlayText ? { confidence: overlayText.confidence } : null,
+    ...(notCheckedReason ? { notCheckedReason } : {}),
   };
 }
 
@@ -313,19 +319,22 @@ export interface MethodResultCardNotes {
   readonly enlargementLabel: string | null;
   readonly marginAdjusted: boolean;
   readonly effectiveMargin: number | null;
-  readonly markAction: 'kept' | 'removed' | 'replaced' | null;
+  readonly markAction: 'kept' | 'removed' | 'replaced' | 'not-checked' | null;
+  readonly markNotCheckedReason: LocalMethodMarkNotCheckedReason | null;
 }
 
 /** Extracts display-ready enlargement, native-size margin, and logo-treatment facts from a method receipt. */
 export function describeMethodResultNotes(derived: LocalMethodDerivedSummary | undefined): MethodResultCardNotes {
   const enlargement = typeof derived?.enlargement === 'number' && derived.enlargement > 1.000001 ? derived.enlargement : null;
   const markAction = derived?.markAction && derived.markAction !== 'none' ? derived.markAction : null;
+  const markNotCheckedReason = markAction === 'not-checked' ? (derived?.markNotCheckedReason ?? 'too-few-photos') : null;
   return {
     enlargement,
     enlargementLabel: enlargement ? formatEnlargementFactor(enlargement) : null,
     marginAdjusted: derived?.marginAdjusted === true,
     effectiveMargin: typeof derived?.effectiveMargin === 'number' ? derived.effectiveMargin : null,
     markAction,
+    markNotCheckedReason,
   };
 }
 

@@ -194,6 +194,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   logoKept: 'Corner logo kept',
   logoRemoved: 'Corner logo removed',
   logoReplaced: 'Corner logo replaced',
+  logoNotChecked: 'Corner logos not checked (needs 3 distinct photos)',
   acceptedCount: (count: number, total: number) => `${count} of ${total} accepted`,
   acceptRemaining: 'Accept All Remaining',
   acceptRemainingHelp: 'Accepts only samples that passed and are still undecided.',
@@ -372,7 +373,7 @@ export function formatMethodResultCardNotes(notes: {
   readonly enlargementLabel?: string | null;
   readonly marginAdjusted?: boolean;
   readonly effectiveMargin?: number | null;
-  readonly markAction?: 'kept' | 'removed' | 'replaced' | null;
+  readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked' | null;
 }): string | null {
   const parts: string[] = [];
   if (notes.enlargementLabel) parts.push(PROJECT_METHODS_COPY.productEnlarged(notes.enlargementLabel));
@@ -383,6 +384,7 @@ export function formatMethodResultCardNotes(notes: {
   if (notes.markAction === 'kept') parts.push(PROJECT_METHODS_COPY.logoKept);
   else if (notes.markAction === 'removed') parts.push(PROJECT_METHODS_COPY.logoRemoved);
   else if (notes.markAction === 'replaced') parts.push(PROJECT_METHODS_COPY.logoReplaced);
+  else if (notes.markAction === 'not-checked') parts.push(PROJECT_METHODS_COPY.logoNotChecked);
   return parts.length ? parts.join(' · ') : null;
 }
 

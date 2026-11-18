@@ -562,4 +562,32 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(strayRes.status).toBe('needs-check');
     expect(strayRes.receipt.failures).toEqual(['detached-ink-islands']);
   });
+
+  it('exposes derived.markAction not-checked with too-few-photos when fewer than 3 distinct photos were learned', async () => {
+    const a = studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 48, y: 40, w: 144, h: 160, rgb: [70, 95, 130] }, withMark: false });
+    const b = studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 64, y: 52, w: 112, h: 140, rgb: [135, 85, 65] }, withMark: false });
+    const smallSet = learnBrandMarks([a, b]);
+    expect(smallSet.templates).toHaveLength(0);
+    expect(smallSet.distinctPhotos).toBe(2);
+
+    const markEvidence = await buildLocalMethodMarkEvidence(a, smallSet);
+    expect(markEvidence?.notCheckedReason).toBe('too-few-photos');
+
+    const method = await whiteMethod();
+    method.artifact.targetProfile.width = 240;
+    method.artifact.targetProfile.height = 240;
+    const keepMethod = { ...method, artifact: { ...method.artifact, maxEnlargement: 1.25 } };
+    const result = await runLocalMethod(keepMethod, { ...a, markEvidence });
+    expect(result.status).toBe('checks-passed');
+    if (result.status === 'checks-passed') {
+      expect(result.receipt.derived?.markAction).toBe('not-checked');
+      expect(result.receipt.derived?.markNotCheckedReason).toBe('too-few-photos');
+    }
+
+    // Three copies of the SAME product also yield distinctPhotos = 1 -> not-checked.
+    const dupSet = learnBrandMarks([a, a, a]);
+    expect(dupSet.distinctPhotos).toBe(1);
+    const dupEvidence = await buildLocalMethodMarkEvidence(a, dupSet);
+    expect(dupEvidence?.notCheckedReason).toBe('too-few-photos');
+  });
 });

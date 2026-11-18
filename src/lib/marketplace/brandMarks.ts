@@ -58,6 +58,8 @@ export interface BrandMarkSet {
   readonly templates: readonly BrandMarkTemplate[];
   /** How many photos the set was learned from. */
   readonly photos: number;
+  /** Distinct products seen across those photos (near-identical shots count once). */
+  readonly distinctPhotos?: number;
 }
 
 export interface BrandMarkFinding {
@@ -428,7 +430,6 @@ export function createBrandMarkLearner(
       return bytes;
     },
     finish(): BrandMarkSet {
-      if (entries.length < minimumWitnesses) return { templates: [], photos: entries.length };
       const ordered = [...entries].sort((a, b) =>
         a.key.localeCompare(b.key)
         || (a.width - b.width)
@@ -436,6 +437,20 @@ export function createBrandMarkLearner(
         || compareBytes(a.fingerprint, b.fingerprint),
       );
       const fingerprints = ordered.map(entry => entry.fingerprint);
+      // Count distinct products across the whole set so callers know when fewer than `minimumWitnesses` distinct photos were seen.
+      const setParent = Int32Array.from({ length: fingerprints.length }, (_, i) => i);
+      const findSet = (x: number): number => { while (setParent[x] !== x) { setParent[x] = setParent[setParent[x]!]!; x = setParent[x]!; } return x; };
+      for (let i = 0; i < fingerprints.length; i++) {
+        for (let j = i + 1; j < fingerprints.length; j++) {
+          if (findSet(i) !== findSet(j) && sameProduct(fingerprints[i]!, fingerprints[j]!)) {
+            setParent[findSet(j)] = findSet(i);
+          }
+        }
+      }
+      const distinctPhotos = new Set(Array.from({ length: fingerprints.length }, (_, i) => findSet(i))).size;
+      if (entries.length < minimumWitnesses || distinctPhotos < minimumWitnesses) {
+        return { templates: [], photos: entries.length, distinctPhotos };
+      }
       const candidates: Candidate[] = [];
       ordered.forEach((entry, i) => {
         for (const c of entry.candidates) candidates.push({ ...c, photo: i });
@@ -489,7 +504,7 @@ export function createBrandMarkLearner(
           sample: { width: sample.width, height: sample.height, rgba: sample.rgba.slice() } });
       }
       templates.sort((a, b) => (b.witnesses - a.witnesses) || (b.members - a.members) || a.corner.localeCompare(b.corner) || compareBytes(a.patchRgba, b.patchRgba));
-      return { templates: templates.map((t, i) => ({ ...t, id: `mark-${i + 1}-${t.corner}` })), photos: entries.length };
+      return { templates: templates.map((t, i) => ({ ...t, id: `mark-${i + 1}-${t.corner}` })), photos: entries.length, distinctPhotos };
     },
   };
 }

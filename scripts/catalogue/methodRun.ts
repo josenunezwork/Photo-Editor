@@ -185,7 +185,7 @@ async function resolveRunBrandMarkSet(
     if ((await exists(sourcePath))?.isFile()) supportedFiles.push(sourcePath);
   }
   if (supportedFiles.length < BRAND_MARK_RULES.minimumWitnesses) {
-    return { templates: [], photos: supportedFiles.length };
+    return { templates: [], photos: supportedFiles.length, distinctPhotos: supportedFiles.length };
   }
   let decoder: Promise<BrowserColorDecoder> | undefined;
   const learner = createBrandMarkLearner();

@@ -134,7 +134,7 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
       const markEvidence = witness && learnedMarkSet
         ? await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest)
         : undefined;
-      const sourceWithMark = markEvidence?.mark || markEvidence?.overlayText ? { ...source, markEvidence } : source;
+      const sourceWithMark = markEvidence?.mark || markEvidence?.overlayText || markEvidence?.notCheckedReason ? { ...source, markEvidence } : source;
       // Samples see the same on-device subject evidence the batch run will, so the proof describes the run.
       const evidence = witness ? await subjectEvidence?.(version.definition, sourceWithMark, signal) : undefined;
       if (signal?.aborted) break;
@@ -310,7 +310,8 @@ export interface ProjectMethodResultRow {
   readonly enlargementLabel?: string;
   readonly marginAdjusted?: true;
   readonly effectiveMargin?: number;
-  readonly markAction?: 'kept' | 'removed' | 'replaced';
+  readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked';
+  readonly markNotCheckedReason?: 'too-few-photos';
 }
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string, options: {
   readonly finishedTargets?: readonly { documentRefId: string }[];
@@ -411,6 +412,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       ...(notes.enlargement !== null && notes.enlargementLabel ? { enlargement: notes.enlargement, enlargementLabel: notes.enlargementLabel } : {}),
       ...(notes.marginAdjusted ? { marginAdjusted: true as const, ...(notes.effectiveMargin !== null ? { effectiveMargin: notes.effectiveMargin } : {}) } : {}),
       ...(notes.markAction ? { markAction: notes.markAction } : {}),
+      ...(notes.markNotCheckedReason ? { markNotCheckedReason: notes.markNotCheckedReason } : {}),
       ...(state === 'needs-check' && failure ? { failure } : {}),
       reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });
   }

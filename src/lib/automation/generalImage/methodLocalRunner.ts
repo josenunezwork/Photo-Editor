@@ -31,6 +31,7 @@ import {
   STUDIO_GLASS_SUBJECT_ROUTE,
   validateLocalMethodMarkEvidence,
   type LocalMethodMarkEvidence,
+  type LocalMethodMarkNotCheckedReason,
   type LocalSubjectEvidence,
   type ValidatedLocalMethodMark,
 } from './methodLocalSubject';
@@ -113,7 +114,8 @@ export interface LocalMethodDerivedSummary {
   readonly enlargement: number;
   readonly marginAdjusted: boolean;
   readonly effectiveMargin?: number;
-  readonly markAction: 'kept' | 'removed' | 'replaced' | 'none';
+  readonly markAction: 'kept' | 'removed' | 'replaced' | 'not-checked' | 'none';
+  readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
 }
 export function localMethodPlanPayload(input: {
   readonly methodDigest: string | null;
@@ -124,7 +126,7 @@ export function localMethodPlanPayload(input: {
   readonly background: readonly [number, number, number] | null;
   readonly shadow: 'keep' | 'none';
   readonly effects: readonly AdjustmentNode[];
-  readonly derived: Pick<LocalMethodDerivedSummary, 'enlargement' | 'marginAdjusted' | 'effectiveMargin' | 'markAction'>;
+  readonly derived: Pick<LocalMethodDerivedSummary, 'enlargement' | 'marginAdjusted' | 'effectiveMargin' | 'markAction' | 'markNotCheckedReason'>;
   readonly logo?: { readonly width: number; readonly height: number; readonly box: Rect; readonly rgbaDigest: string };
 }) {
   const { derived, logo, ...base } = input;
@@ -134,6 +136,7 @@ export function localMethodPlanPayload(input: {
     marginAdjusted: derived.marginAdjusted,
     ...(derived.effectiveMargin !== undefined ? { effectiveMargin: derived.effectiveMargin } : {}),
     markAction: derived.markAction,
+    ...(derived.markNotCheckedReason !== undefined ? { markNotCheckedReason: derived.markNotCheckedReason } : {}),
     ...(logo ? { logo } : {}),
   };
 }
@@ -610,7 +613,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       ? 'replaced'
       : verifiedPlainMark
         ? (logosPolicy === 'remove' ? 'removed' : 'kept')
-        : 'none';
+        : validatedMark.markNotCheckedReason
+          ? 'not-checked'
+          : 'none';
     const derived: LocalMethodDerivedSummary = {
       transform,
       operations,
@@ -618,6 +623,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       marginAdjusted,
       ...(marginAdjusted ? { effectiveMargin } : {}),
       markAction,
+      ...(markAction === 'not-checked' && validatedMark.markNotCheckedReason
+        ? { markNotCheckedReason: validatedMark.markNotCheckedReason }
+        : {}),
     };
     const logoDigest = logo ? await sha256Bytes(logo.rgba) : undefined;
     receipt = { ...receipt, checks, derived, outputPixelDigest: await sha256Bytes(previewRgba), ...(logoDigest ? { logoDigest } : {}) };

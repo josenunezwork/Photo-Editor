@@ -60,7 +60,7 @@ export async function learnProjectBrandMarks(
   signal?.throwIfAborted();
   const docs = project.documents.slice(0, MAX_PROJECT_METHOD_TARGETS);
   if (docs.length < BRAND_MARK_RULES.minimumWitnesses) {
-    return { templates: [], photos: docs.length };
+    return { templates: [], photos: docs.length, distinctPhotos: docs.length };
   }
   const key = projectCacheKey(project);
   const existing = learnedMarkCache.get(key);

@@ -147,4 +147,22 @@ it('shows enlargement, kept-original-size margin, and corner-logo treatment note
     reason: null,
   });
   expect(screen.getByText(`${COPY.keptOriginalSize(30)} · ${COPY.logoRemoved}`)).toBeTruthy();
+
+  cleanup();
+  renderSample({
+    refId: 'SmallProject',
+    witness: trial.sample,
+    trial: {
+      ...trial,
+      result: {
+        ...result,
+        receipt: {
+          ...result.receipt,
+          derived: { ...result.receipt.derived!, enlargement: 1, marginAdjusted: false, markAction: 'not-checked', markNotCheckedReason: 'too-few-photos' },
+        },
+      },
+    },
+    reason: null,
+  });
+  expect(screen.getByText(COPY.logoNotChecked)).toBeTruthy();
 });
