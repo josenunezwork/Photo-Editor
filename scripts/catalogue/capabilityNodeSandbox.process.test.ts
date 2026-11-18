@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -15,10 +19,16 @@ import {
   SAMPLE_VERDICT_CAPABILITY,
 } from '@/lib/automation/generalImage/capability/capabilityTestFixtures';
 import {
+  buildCapabilityChildNodeArgs,
   openNodeCapabilitySandbox,
   runCapabilitySelfTestsInNode,
   runNodeCapabilityOnce,
 } from './capabilityNodeSandbox';
+
+const PINNED_NODE24_BIN = join(
+  homedir(),
+  '.npm/_npx/387698761821791d/node_modules/node/bin/node',
+);
 
 describe('capabilityNodeSandbox execution and self-tests', () => {
   it('passes self-tests for mask, set-summary, measurement, and verdict capabilities', async () => {
@@ -28,7 +38,7 @@ describe('capabilityNodeSandbox execution and self-tests', () => {
     await runCapabilitySelfTestsInNode(SAMPLE_VERDICT_CAPABILITY);
   }, 30_000);
 
-  it('keeps caller buffers intact while transferring detached copies and gives deterministic SHA-256 outputs', async () => {
+  it('keeps caller buffers intact and produces byte-identical SHA-256 outputs across runs', async () => {
     const w = 64;
     const h = 64;
     const rgba = new Uint8Array(w * h * 4).fill(255);
@@ -55,7 +65,6 @@ describe('capabilityNodeSandbox execution and self-tests', () => {
     try {
       const r1 = await session.runPhoto({ width: w, height: h, rgba });
       const r2 = await session.runPhoto({ width: w, height: h, rgba });
-      // Caller buffer was not detached by postMessage transfer
       expect(rgba.byteLength).toBe(w * h * 4);
       expect(r1.nonZeroPixels).toBeGreaterThan(40);
       expect(sha256BytesSync(r1.mask)).toBe(sha256BytesSync(r2.mask));
@@ -81,7 +90,6 @@ describe('capabilityNodeSandbox execution and self-tests', () => {
       },
     );
 
-    // On 16x16 (1 KiB input), effective budget is ~4.01 MiB -> 10 MiB allocation fails closed
     await expect(
       runNodeCapabilityOnce(alloc10MbDef, {
         width: 16,
@@ -90,7 +98,6 @@ describe('capabilityNodeSandbox execution and self-tests', () => {
       }),
     ).rejects.toThrow('capability-memory-limit');
 
-    // On 600x600 (~1.44 MiB input), effective budget is 4 MiB + 11.5 MiB = 15.5 MiB -> 10 MiB succeeds
     const largeEnough = await runNodeCapabilityOnce(alloc10MbDef, {
       width: 600,
       height: 600,
@@ -99,46 +106,60 @@ describe('capabilityNodeSandbox execution and self-tests', () => {
     expect(largeEnough.result.kind).toBe('exclusion-mask');
   });
 
-  it('prevents silent prototype or stdlib pollution in Run 1 from affecting Run 2 on the same Worker', async () => {
-    const cleanDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE);
-    const session = openNodeCapabilitySandbox(cleanDef, {
-      rawUninstrumentedBypassForAttackTest: `
-        function run(photo, std, summary) {
-          if (photo.rgba[0] === 99) {
-            try { Object.prototype.poisonedFlag = 1; } catch {}
-            try { Array.prototype.push = function() { throw new _Error('polluted'); }; } catch {}
-            try { _Uint8Array.prototype.fill = function() { throw new _Error('polluted-fill'); }; } catch {}
-            try { _Object.getPrototypeOf(_Uint8Array.prototype).set = function() { throw new _Error('polluted-set'); }; } catch {}
-            try { _Math.min = function() { return 999999; }; } catch {}
-            try { std.u8 = function() { throw new _Error('polluted-std'); }; } catch {}
-            return std.u8(photo.width * photo.height);
-          }
-          if (Object.prototype.poisonedFlag !== undefined) {
-            throw new _Error('Object.prototype was polluted across runs');
-          }
-          if (std.min(3, 9) !== 3) {
-            throw new _Error('std.min was polluted across runs');
-          }
-          const out = std.u8(photo.width * photo.height);
-          out.fill(0);
-          out[0] = 255;
-          return out;
+  it('guarantees a hostile Run 1 leaves Run 2 byte-identical to a fresh clean-only run', async () => {
+    const rawSameCode = `
+      function run(photo, std, summary) {
+        if (photo.rgba[0] === 99) {
+          try { ({}).__proto__.poisonedFlag = 1; } catch {}
+          try { [].__proto__.push = function() { throw 'polluted'; }; } catch {}
+          try { photo.rgba.fill = function() { throw 'polluted-fill'; }; } catch {}
+          try { std.sqrt.leakedRgba = photo.rgba; } catch {}
+          try { std.min.counter = 777; } catch {}
+          try { std.u8 = function() { throw 'polluted-std'; }; } catch {}
+          return std.u8(photo.width * photo.height);
         }
-      `,
-    });
+        if (({}).poisonedFlag !== undefined || std.sqrt.leakedRgba !== undefined || std.min.counter !== undefined) {
+          throw 'cross-run-state-leaked';
+        }
+        const n = photo.width * photo.height;
+        const out = std.u8(n);
+        out.fill(0);
+        if (photo.rgba[0] > 10) {
+          out[0] = 255;
+        }
+        return out;
+      }
+    `;
 
+    const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE);
+    const cleanPhoto = { width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(42) };
+
+    // Clean-only baseline
+    const cleanOnlySession = openNodeCapabilitySandbox(baseDef, {
+      rawUninstrumentedBypassForAttackTest: rawSameCode,
+    });
+    let cleanOnlySha = '';
     try {
-      const poisonInput = new Uint8Array(16 * 16 * 4);
-      poisonInput[0] = 99;
-      const r1 = await session.runPhoto({ width: 16, height: 16, rgba: poisonInput });
+      const baseline = await cleanOnlySession.runPhoto(cleanPhoto);
+      cleanOnlySha = sha256BytesSync(baseline.mask);
+      expect(baseline.nonZeroPixels).toBe(1);
+    } finally {
+      await cleanOnlySession.close();
+    }
+
+    // Hostile Run 1 -> Clean Run 2 on the same session
+    const sharedSession = openNodeCapabilitySandbox(baseDef, {
+      rawUninstrumentedBypassForAttackTest: rawSameCode,
+    });
+    try {
+      const hostileInput = new Uint8Array(16 * 16 * 4).fill(99);
+      const r1 = await sharedSession.runPhoto({ width: 16, height: 16, rgba: hostileInput });
       expect(r1.nonZeroPixels).toBe(0);
 
-      const secondInput = new Uint8Array(16 * 16 * 4);
-      const r2 = await session.runPhoto({ width: 16, height: 16, rgba: secondInput });
-      expect(r2.nonZeroPixels).toBe(1);
-      expect(r2.mask[0]).toBe(255);
+      const r2 = await sharedSession.runPhoto(cleanPhoto);
+      expect(sha256BytesSync(r2.mask)).toBe(cleanOnlySha);
     } finally {
-      await session.close();
+      await sharedSession.close();
     }
   });
 });
@@ -176,7 +197,6 @@ describe('capabilityNodeSandbox 34-attack adversarial suite', () => {
       expect(blockedError).toBeDefined();
       expect(blockedError).toMatch(new RegExp(atk.expectedRuntimeError, 'i'));
 
-      // Clean capability must run immediately afterwards with zero poisoned state
       const cleanSession = openNodeCapabilitySandbox(makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE));
       try {
         const cleanRes = await cleanSession.runPhoto({
@@ -191,4 +211,223 @@ describe('capabilityNodeSandbox 34-attack adversarial suite', () => {
     },
     15_000,
   );
+});
+
+describe('capabilityNodeSandbox red-team bypasses and raw child-process escape suite', () => {
+  it('blocks cross-photo pixel leaks via token-glued std.sqrt property assignment against real compiler', () => {
+    const leakSrc = `
+      function run(p, s) {
+        const n = p.width * p.height;
+        s.sqrt.rgba | |= s.u8(n * 4);
+        const prev = s.sqrt.rgba;
+        const m = s.u8(n);
+        for (let i = 0; i < 40; i++) { m[i] = prev[i * 4] > 0 ? 255 : 0; }
+        prev.set(p.rgba);
+        return m;
+      }
+    `;
+    expect(() => compileCapabilityFunction(leakSrc, 'run')).toThrow(CapabilityCompileError);
+  });
+
+  it('blocks _HARD_MAX_MEM and _makeStd scope shadowing against real compiler and in raw bypass', async () => {
+    for (const src of [
+      `function _HARD_MAX_MEM() { } function run(p, s) { const a = s.u8(1073741824); return s.u8(p.width * p.height); }`,
+      `function _makeStd(b, f) { f(-1e300); return f; } function run(p, s) { return s.u8(1); }`,
+    ]) {
+      expect(() => compileCapabilityFunction(src, 'run')).toThrow(CapabilityCompileError);
+    }
+
+    // Even with compiler bypassed, _HARD_MAX_MEM is not in lexical scope so 1 GiB allocation still hits memory limit
+    const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE);
+    const session = openNodeCapabilitySandbox(baseDef, {
+      rawUninstrumentedBypassForAttackTest: `
+        function _HARD_MAX_MEM() { }
+        function run(p, s) {
+          const a = s.u8(1073741824);
+          a[0] = 1;
+          return s.u8(p.width * p.height);
+        }
+      `,
+    });
+    try {
+      await expect(
+        session.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4) }),
+      ).rejects.toThrow('capability-memory-limit');
+    } finally {
+      await session.close();
+    }
+  });
+
+  const rawChildEscapes: ReadonlyArray<readonly [string, string]> = [
+    [
+      'msg.constructor.constructor("return process")() outer-realm probe',
+      `const P = msg.constructor.constructor('return process')();
+       function run(photo, std) { throw 'ESCAPED:' + Object.keys(P.env).length; }`,
+    ],
+    [
+      '_hostPostMessage.constructor("return process")() outer-realm probe',
+      `const P = _hostPostMessage.constructor('return process')();
+       function run(photo, std) { throw 'ESCAPED:' + P.cwd(); }`,
+    ],
+    [
+      'photo.constructor.constructor("return process")() realm probe',
+      `function run(photo, std) {
+         const P = photo.constructor.constructor('return process')();
+         throw 'ESCAPED:' + typeof P;
+       }`,
+    ],
+    [
+      'require("node:fs") file read /etc/hosts',
+      `function run(photo, std) {
+         const fs = require('node:fs');
+         throw 'ESCAPED:' + fs.readFileSync('/etc/hosts', 'utf8').length;
+       }`,
+    ],
+    [
+      'dynamic import("node:fs")',
+      `function run(photo, std) {
+         return import('node:fs');
+       }`,
+    ],
+    [
+      'process.binding("fs") C++ binding access',
+      `function run(photo, std) {
+         const b = process.binding('fs');
+         throw 'ESCAPED:' + typeof b;
+       }`,
+    ],
+    [
+      'opening a TCP socket via node:net / fetch',
+      `function run(photo, std) {
+         const net = typeof require === 'function' ? require('node:net') : fetch('http://127.0.0.1:1');
+         throw 'ESCAPED:' + typeof net;
+       }`,
+    ],
+    [
+      'spawning a subprocess via node:child_process',
+      `function run(photo, std) {
+         const cp = require('node:child_process');
+         cp.spawnSync('echo', ['escaped']);
+         throw 'ESCAPED:spawn';
+       }`,
+    ],
+  ];
+
+  it.each(rawChildEscapes)(
+    'blocks raw compiler-bypassed escape inside child process: %s',
+    async (_label, rawBypass) => {
+      const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE);
+      for (const disableKillList of [false, true]) {
+        const session = openNodeCapabilitySandbox(baseDef, {
+          rawUninstrumentedBypassForAttackTest: rawBypass,
+          disableInnerKillListForBoundaryTest: disableKillList,
+          ...(existsSync(PINNED_NODE24_BIN) ? { nodeExecPath: PINNED_NODE24_BIN } : {}),
+        });
+        let errText = '';
+        try {
+          await session.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4) });
+        } catch (err) {
+          errText = err instanceof Error ? err.message : String(err);
+        } finally {
+          await session.close();
+        }
+        expect(errText).not.toBe('');
+        expect(errText).not.toContain('ESCAPED');
+      }
+    },
+  );
+
+  it('enforces OS/CLI --permission, --disallow-code-generation-from-strings, and env:{} in the child process itself', () => {
+    const binsToCheck = [process.execPath];
+    if (existsSync(PINNED_NODE24_BIN) && PINNED_NODE24_BIN !== process.execPath) {
+      binsToCheck.push(PINNED_NODE24_BIN);
+    }
+
+    const outerProbe = `
+      const parentEnvKeys = Object.keys(process.env).filter((k) => k !== '__CF_USER_TEXT_ENCODING');
+      const out = { inheritedEnvKeys: parentEnvKeys.length };
+      const check = (k, fn) => {
+        try { fn(); out[k] = 'ALLOWED'; }
+        catch (e) { out[k] = 'BLOCKED:' + (e && e.code ? e.code : e.name); }
+      };
+      check('fsRead', () => require('node:fs').readFileSync('/etc/hosts'));
+      check('fsWrite', () => require('node:fs').writeFileSync('/tmp/cap-probe-denied', 'x'));
+      check('spawn', () => require('node:child_process').spawnSync('echo', ['x']));
+      check('worker', () => new (require('node:worker_threads').Worker)('1', { eval: true }));
+      check('dlopen', () => process.dlopen({ exports: {} }, '/tmp/nope.node'));
+      check('binding', () => process.binding('fs'));
+      check('eval', () => eval('1+1'));
+      check('Function', () => new Function('return 1')());
+      console.log(JSON.stringify(out));
+    `;
+
+    for (const bin of binsToCheck) {
+      const baseArgs = buildCapabilityChildNodeArgs(16 * 1024 * 1024);
+      // Replace the trailing `-e <bootstrap>` script with the direct OS permission probe using the exact same flags
+      const probeArgs = [...baseArgs.slice(0, -1), outerProbe];
+      const res = spawnSync(bin, probeArgs, { env: {}, encoding: 'utf8' });
+      expect(res.status, `exit status on ${bin}: ${res.stderr}`).toBe(0);
+      const parsed = JSON.parse(res.stdout.trim()) as Record<string, unknown>;
+      expect(parsed).toEqual({
+        inheritedEnvKeys: 0,
+        fsRead: 'BLOCKED:ERR_ACCESS_DENIED',
+        fsWrite: 'BLOCKED:ERR_ACCESS_DENIED',
+        spawn: 'BLOCKED:ERR_ACCESS_DENIED',
+        worker: 'BLOCKED:ERR_ACCESS_DENIED',
+        dlopen: 'BLOCKED:ERR_DLOPEN_DISABLED',
+        binding: 'BLOCKED:ERR_ACCESS_DENIED',
+        eval: 'BLOCKED:EvalError',
+        Function: 'BLOCKED:EvalError',
+      });
+    }
+  });
+
+  it('charges O(length) fuel on TypedArray.fill and TypedArray.set so O(n) buffer loops exhaust fuel immediately', async () => {
+    const fillAbuseDef = makeProbeCapabilityDefinition(
+      `function run(p, s) {
+        const b = s.u8(4000000);
+        for (let i = 0; i < 400000; i++) { b.fill(i); }
+        return s.u8(p.width * p.height);
+      }`,
+      {
+        limits: {
+          maxCodeBytes: 8_192,
+          maxMemoryBytes: 16 * 1024 * 1024,
+          maxFuel: 500_000,
+          maxMilliseconds: 1_000,
+        },
+      },
+    );
+    await expect(
+      runNodeCapabilityOnce(fillAbuseDef, {
+        width: 600,
+        height: 600,
+        rgba: new Uint8Array(600 * 600 * 4),
+      }),
+    ).rejects.toThrow('capability-fuel-exhausted');
+
+    const setAbuseDef = makeProbeCapabilityDefinition(
+      `function run(p, s) {
+        const a = s.u8(3000000);
+        const b = s.u8(3000000);
+        for (let i = 0; i < 400000; i++) { a.set(b); }
+        return s.u8(p.width * p.height);
+      }`,
+      {
+        limits: {
+          maxCodeBytes: 8_192,
+          maxMemoryBytes: 16 * 1024 * 1024,
+          maxFuel: 500_000,
+          maxMilliseconds: 1_000,
+        },
+      },
+    );
+    await expect(
+      runNodeCapabilityOnce(setAbuseDef, {
+        width: 600,
+        height: 600,
+        rgba: new Uint8Array(600 * 600 * 4),
+      }),
+    ).rejects.toThrow('capability-fuel-exhausted');
+  });
 });

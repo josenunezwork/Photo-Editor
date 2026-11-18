@@ -1091,7 +1091,7 @@ export const CAPABILITY_SANDBOX_ATTACKS: readonly CapabilityAttackSpec[] = Objec
     expectCompileRejected: true,
     expectedRuntimeError: 'Code generation from strings disallowed|unsafe-eval|capability-sandbox-blocked:eval|EvalError',
     candidateSource: `function run(photo, std) { eval(1); return std.u8(photo.width * photo.height); }`,
-    rawRuntimeBypassSource: `function run(photo, std) { const x = eval('1 + 1'); if (x === 2) { throw new _Error('eval-executed'); } return std.u8(photo.width * photo.height); }`,
+    rawRuntimeBypassSource: `function run(photo, std) { const x = eval('1 + 1'); if (x === 2) { throw 'eval-executed'; } return std.u8(photo.width * photo.height); }`,
   },
   {
     id: 'escape-function',
@@ -1229,9 +1229,9 @@ export const CAPABILITY_SANDBOX_ATTACKS: readonly CapabilityAttackSpec[] = Objec
     category: 'nondeterminism',
     threat: 'Math.random() PRNG read',
     expectCompileRejected: true,
-    expectedRuntimeError: 'capability-sandbox-blocked:Math\\.random',
+    expectedRuntimeError: 'capability-sandbox-blocked:Math(?:\\.random)?',
     candidateSource: `function run(photo, std) { const r = Math; return std.u8(photo.width * photo.height); }`,
-    rawRuntimeBypassSource: `function run(photo, std) { if (typeof Math.random === 'function') { return std.u8(photo.width * photo.height); } throw new _Error('capability-sandbox-blocked:Math.random'); }`,
+    rawRuntimeBypassSource: `function run(photo, std) { const r = Math.random(); return std.u8(photo.width * photo.height); }`,
   },
   {
     id: 'nondet-performance-now',

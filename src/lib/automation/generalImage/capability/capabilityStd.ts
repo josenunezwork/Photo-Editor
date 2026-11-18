@@ -1,18 +1,21 @@
 /**
- * Frozen standard library (`capability-std-v1`) for deterministic pixel and morphology steps.
+ * Per-run frozen standard library (`capability-std-v1`) for deterministic pixel and morphology steps.
  *
- * Every typed-array allocation inside `capability-std-v1` checks the per-call byte ceiling before
- * constructing a buffer, and every image-wide kernel deducts `O(width * height)` loop fuel before
- * running. Only integer and basic IEEE-754 operations (`min`, `max`, `abs`, `floor`, `ceil`,
- * `round`, `sqrt`, `hypot`, `imul`, `clamp`) are exposed so Chromium V8 and Node `worker_threads`
- * produce bit-identical results without transcendental rounding drift.
+ * Every call to `_makeStd` / `createCapabilityStd` builds a brand-new frozen `std` object of fresh
+ * frozen wrapper closures (never exposing realm `Math.*` functions directly). Every buffer allocation
+ * and `subarray` copy checks the per-run byte ceiling before constructing a TypedArray, and `fill`,
+ * `set`, `subarray`, variadic `min`/`max`, and image-wide morphology kernels deduct fuel proportional
+ * to the size of their inputs before executing. Transcendental functions including `hypot` are omitted
+ * so Chromium V8 and Node produce bit-identical results across engines and platforms.
  *
- * Fail direction: invalid dimensions, non-`Uint8Array` masks, fuel exhaustion, or an allocation
+ * Fail direction: invalid dimensions, non-TypedArray arguments, fuel exhaustion, or an allocation
  * above `budgetBytes` throws immediately before mutating or allocating past the limit.
  *
  * Pointer: `src/lib/automation/generalImage/capability/capabilityWorkerSource.ts` embeds
- * `CAPABILITY_STD_FACTORY_SOURCE` verbatim inside both Browser and Node Worker realms.
+ * `CAPABILITY_STD_FACTORY_SOURCE` inside both Browser and Node sandboxed realms.
  */
+
+export type AllowedCapabilityTypedArray = Uint8Array | Int32Array | Float32Array | Float64Array;
 
 export interface CapabilityComponentTable {
   readonly count: number;
@@ -37,9 +40,11 @@ export interface CapabilityStdV1 {
   ceil(value: number): number;
   round(value: number): number;
   sqrt(value: number): number;
-  hypot(...values: number[]): number;
   imul(a: number, b: number): number;
   clamp(value: number, lo: number, hi: number): number;
+  fill<T extends AllowedCapabilityTypedArray>(target: T, value: number, start?: number, end?: number): T;
+  set(target: AllowedCapabilityTypedArray, source: AllowedCapabilityTypedArray, offset?: number): void;
+  subarray<T extends AllowedCapabilityTypedArray>(target: T, begin?: number, end?: number): T;
   dilate(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array;
   erode(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array;
   labelComponents(mask: Uint8Array, width: number, height: number): CapabilityComponentTable;
@@ -48,14 +53,16 @@ export interface CapabilityStdV1 {
 
 export const CAPABILITY_STD_MEMBER_NAMES = Object.freeze([
   'u8', 'i32', 'f32', 'f64',
-  'min', 'max', 'abs', 'floor', 'ceil', 'round', 'sqrt', 'hypot', 'imul', 'clamp',
+  'min', 'max', 'abs', 'floor', 'ceil', 'round', 'sqrt', 'imul', 'clamp',
+  'fill', 'set', 'subarray',
   'dilate', 'erode', 'labelComponents', 'distanceTransformSq',
 ] as const);
 
 /**
  * Self-contained JS source for `_makeStd(budgetBytes, consumeFuel)`, assuming intrinsic bindings
  * `_Uint8Array`, `_Int32Array`, `_Float32Array`, `_Float64Array`, `_Error`, `_Math`,
- * `_isSafeInteger`, and `_freeze` are captured in the enclosing Worker closure prior to lockdown.
+ * `_isSafeInteger`, `_freeze`, `_TypedArrayLengthGetter`, `_nativeTypedArrayFill`, and
+ * `_nativeTypedArraySet` are captured in the private runtime closure prior to realm lockdown.
  */
 export const CAPABILITY_STD_FACTORY_SOURCE = `
   function _makeStd(budgetBytes, consumeFuel) {
@@ -64,8 +71,56 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
       if (!_isSafeInteger(n) || n < 0 || n * elemBytes > budgetBytes - usedBytes) {
         throw new _Error('capability-memory-limit');
       }
-      usedBytes += n * elemBytes;
+      const bytes = n * elemBytes;
+      consumeFuel(1 + _Math.floor(bytes / 64));
+      usedBytes += bytes;
       return new Ctor(n);
+    };
+    const classifyTypedArray = (arr) => {
+      if (arr instanceof _Uint8Array) return [_Uint8Array, 1];
+      if (arr instanceof _Int32Array) return [_Int32Array, 4];
+      if (arr instanceof _Float32Array) return [_Float32Array, 4];
+      if (arr instanceof _Float64Array) return [_Float64Array, 8];
+      throw new _Error('capability-std-invalid-args');
+    };
+    const clampSliceIndex = (raw, len, fallback) => {
+      if (raw === undefined) return fallback;
+      const v = _Math.trunc(+raw);
+      if (v !== v) return 0;
+      return v < 0 ? _Math.max(len + v, 0) : _Math.min(v, len);
+    };
+    const fillArray = (arr, value, start, end) => {
+      classifyTypedArray(arr);
+      const len = _TypedArrayLengthGetter.call(arr);
+      const k = clampSliceIndex(start, len, 0);
+      const fin = clampSliceIndex(end, len, len);
+      const count = _Math.max(0, fin - k);
+      consumeFuel(_Math.max(1, count));
+      if (count > 0) {
+        _nativeTypedArrayFill.call(arr, +value, k, fin);
+      }
+      return arr;
+    };
+    const setArray = (dst, src, offset) => {
+      classifyTypedArray(dst);
+      classifyTypedArray(src);
+      const srcLen = _TypedArrayLengthGetter.call(src);
+      consumeFuel(_Math.max(1, srcLen));
+      const off = offset === undefined ? 0 : _Math.trunc(+offset) || 0;
+      _nativeTypedArraySet.call(dst, src, off);
+    };
+    const subarrayCopy = (arr, begin, end) => {
+      const info = classifyTypedArray(arr);
+      const len = _TypedArrayLengthGetter.call(arr);
+      const k = clampSliceIndex(begin, len, 0);
+      const fin = clampSliceIndex(end, len, len);
+      const count = _Math.max(0, fin - k);
+      consumeFuel(_Math.max(1, count));
+      const out = alloc(info[0], info[1], count);
+      for (let i = 0; i < count; i++) {
+        out[i] = arr[k + i];
+      }
+      return out;
     };
     const checkMask = (mask, width, height) => {
       if (
@@ -76,23 +131,27 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
         || height <= 0
         || width > 16384
         || height > 16384
-        || mask.length !== width * height
+        || _TypedArrayLengthGetter.call(mask) !== width * height
       ) {
         throw new _Error('capability-std-invalid-args');
       }
       return width * height;
     };
-    const u8 = (n) => alloc(_Uint8Array, 1, n);
-    const i32 = (n) => alloc(_Int32Array, 4, n);
-    const f32 = (n) => alloc(_Float32Array, 4, n);
-    const f64 = (n) => alloc(_Float64Array, 8, n);
+    const u8 = _freeze((n) => alloc(_Uint8Array, 1, n));
+    const i32 = _freeze((n) => alloc(_Int32Array, 4, n));
+    const f32 = _freeze((n) => alloc(_Float32Array, 4, n));
+    const f64 = _freeze((n) => alloc(_Float64Array, 8, n));
 
-    function dilate(mask, width, height, radius) {
+    function dilateImpl(mask, width, height, radius) {
       const n = checkMask(mask, width, height);
       const r = _Math.max(0, _Math.min(32, radius | 0));
       consumeFuel(n * 2);
-      if (r === 0) { const copy = u8(n); copy.set(mask); return copy; }
-      const horiz = u8(n);
+      if (r === 0) {
+        const copy = alloc(_Uint8Array, 1, n);
+        _nativeTypedArraySet.call(copy, mask, 0);
+        return copy;
+      }
+      const horiz = alloc(_Uint8Array, 1, n);
       for (let y = 0; y < height; y++) {
         const row = y * width;
         let run = 0;
@@ -105,7 +164,7 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
           if (remX >= 0 && mask[row + remX] > 0) run--;
         }
       }
-      const out = u8(n);
+      const out = alloc(_Uint8Array, 1, n);
       for (let x = 0; x < width; x++) {
         let run = 0;
         for (let y = 0; y <= r && y < height; y++) if (horiz[y * width + x] > 0) run++;
@@ -120,30 +179,34 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
       return out;
     }
 
-    function erode(mask, width, height, radius) {
+    function erodeImpl(mask, width, height, radius) {
       const n = checkMask(mask, width, height);
       const r = _Math.max(0, _Math.min(32, radius | 0));
       consumeFuel(n * 2);
-      if (r === 0) { const copy = u8(n); copy.set(mask); return copy; }
-      const inv = u8(n);
+      if (r === 0) {
+        const copy = alloc(_Uint8Array, 1, n);
+        _nativeTypedArraySet.call(copy, mask, 0);
+        return copy;
+      }
+      const inv = alloc(_Uint8Array, 1, n);
       for (let i = 0; i < n; i++) inv[i] = mask[i] > 0 ? 0 : 255;
-      const dil = dilate(inv, width, height, r);
+      const dil = dilateImpl(inv, width, height, r);
       for (let i = 0; i < n; i++) dil[i] = dil[i] > 0 ? 0 : 255;
       return dil;
     }
 
-    function labelComponents(mask, width, height) {
+    function labelComponentsImpl(mask, width, height) {
       const n = checkMask(mask, width, height);
       consumeFuel(n * 3);
-      const labels = i32(n);
-      const queue = i32(n);
+      const labels = alloc(_Int32Array, 4, n);
+      const queue = alloc(_Int32Array, 4, n);
       const maxComps = _Math.min(_Math.ceil(n / 2) + 2, 16384);
-      const pixels = i32(maxComps);
-      const minX = i32(maxComps);
-      const minY = i32(maxComps);
-      const maxX = i32(maxComps);
-      const maxY = i32(maxComps);
-      const touchesFrame = u8(maxComps);
+      const pixels = alloc(_Int32Array, 4, maxComps);
+      const minX = alloc(_Int32Array, 4, maxComps);
+      const minY = alloc(_Int32Array, 4, maxComps);
+      const maxX = alloc(_Int32Array, 4, maxComps);
+      const maxY = alloc(_Int32Array, 4, maxComps);
+      const touchesFrame = alloc(_Uint8Array, 1, maxComps);
       let count = 0;
       for (let i = 0; i < n; i++) {
         if (mask[i] === 0 || labels[i] !== 0) continue;
@@ -187,11 +250,11 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
       return _freeze({ count, labels, pixels, minX, minY, maxX, maxY, touchesFrame });
     }
 
-    function distanceTransformSq(mask, width, height) {
+    function distanceTransformSqImpl(mask, width, height) {
       const n = checkMask(mask, width, height);
       consumeFuel(n * 4);
       const inf = 1073741823;
-      const g = i32(n);
+      const g = alloc(_Int32Array, 4, n);
       for (let x = 0; x < width; x++) {
         let d = mask[x] === 0 ? 0 : inf;
         g[x] = d;
@@ -205,9 +268,9 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
           if (g[(y + 1) * width + x] + 1 < g[i]) g[i] = g[(y + 1) * width + x] + 1;
         }
       }
-      const out = i32(n);
-      const s = i32(width);
-      const t = i32(width);
+      const out = alloc(_Int32Array, 4, n);
+      const s = alloc(_Int32Array, 4, width);
+      const t = alloc(_Int32Array, 4, width);
       for (let y = 0; y < height; y++) {
         const row = y * width;
         let q = 0;
@@ -232,25 +295,50 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
       return out;
     }
 
+    const minFn = _freeze((...values) => {
+      if (values.length > 2) consumeFuel(values.length);
+      return _Math.min(...values);
+    });
+    const maxFn = _freeze((...values) => {
+      if (values.length > 2) consumeFuel(values.length);
+      return _Math.max(...values);
+    });
+    const absFn = _freeze((v) => _Math.abs(v));
+    const floorFn = _freeze((v) => _Math.floor(v));
+    const ceilFn = _freeze((v) => _Math.ceil(v));
+    const roundFn = _freeze((v) => _Math.round(v));
+    const sqrtFn = _freeze((v) => _Math.sqrt(v));
+    const imulFn = _freeze((a, b) => _Math.imul(a, b));
+    const clampFn = _freeze((v, lo, hi) => (v < lo ? lo : v > hi ? hi : v));
+    const fillFn = _freeze((arr, value, start, end) => fillArray(arr, value, start, end));
+    const setFn = _freeze((dst, src, offset) => setArray(dst, src, offset));
+    const subarrayFn = _freeze((arr, begin, end) => subarrayCopy(arr, begin, end));
+    const dilateFn = _freeze((mask, width, height, radius) => dilateImpl(mask, width, height, radius));
+    const erodeFn = _freeze((mask, width, height, radius) => erodeImpl(mask, width, height, radius));
+    const labelComponentsFn = _freeze((mask, width, height) => labelComponentsImpl(mask, width, height));
+    const distanceTransformSqFn = _freeze((mask, width, height) => distanceTransformSqImpl(mask, width, height));
+
     const std = _freeze({
       u8, i32, f32, f64,
-      min: _Math.min, max: _Math.max, abs: _Math.abs,
-      floor: _Math.floor, ceil: _Math.ceil, round: _Math.round,
-      sqrt: _Math.sqrt, hypot: _Math.hypot, imul: _Math.imul,
-      clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v),
-      dilate, erode, labelComponents, distanceTransformSq,
+      min: minFn, max: maxFn, abs: absFn,
+      floor: floorFn, ceil: ceilFn, round: roundFn,
+      sqrt: sqrtFn, imul: imulFn, clamp: clampFn,
+      fill: fillFn, set: setFn, subarray: subarrayFn,
+      dilate: dilateFn, erode: erodeFn,
+      labelComponents: labelComponentsFn,
+      distanceTransformSq: distanceTransformSqFn,
     });
-    return { std, getUsedBytes: () => usedBytes };
+    return { std, fillArray, setArray, subarrayCopy, getUsedBytes: () => usedBytes };
   }
 `;
 
-/** Direct host-side factory matching the Worker's `capability-std-v1` implementation for unit tests. */
+/** Direct host-side factory matching the sandboxed `capability-std-v1` implementation for unit tests. */
 export function createCapabilityStd(
   budgetBytes: number,
   consumeFuel: (steps: number) => void,
 ): { readonly std: CapabilityStdV1; readonly getUsedBytes: () => number } {
   let usedBytes = 0;
-  const alloc = <T extends Uint8Array | Int32Array | Float32Array | Float64Array>(
+  const alloc = <T extends AllowedCapabilityTypedArray>(
     Ctor: new (length: number) => T,
     elemBytes: number,
     n: number,
@@ -258,8 +346,75 @@ export function createCapabilityStd(
     if (!Number.isSafeInteger(n) || n < 0 || n * elemBytes > budgetBytes - usedBytes) {
       throw new Error('capability-memory-limit');
     }
-    usedBytes += n * elemBytes;
+    const bytes = n * elemBytes;
+    consumeFuel(1 + Math.floor(bytes / 64));
+    usedBytes += bytes;
     return new Ctor(n);
+  };
+
+  const classifyTypedArray = (
+    arr: unknown,
+  ): readonly [new (length: number) => AllowedCapabilityTypedArray, number] => {
+    if (arr instanceof Uint8Array) return [Uint8Array, 1];
+    if (arr instanceof Int32Array) return [Int32Array, 4];
+    if (arr instanceof Float32Array) return [Float32Array, 4];
+    if (arr instanceof Float64Array) return [Float64Array, 8];
+    throw new Error('capability-std-invalid-args');
+  };
+
+  const clampSliceIndex = (raw: number | undefined, len: number, fallback: number): number => {
+    if (raw === undefined) return fallback;
+    const v = Math.trunc(Number(raw));
+    if (Number.isNaN(v)) return 0;
+    return v < 0 ? Math.max(len + v, 0) : Math.min(v, len);
+  };
+
+  const fillArray = <T extends AllowedCapabilityTypedArray>(
+    arr: T,
+    value: number,
+    start?: number,
+    end?: number,
+  ): T => {
+    classifyTypedArray(arr);
+    const len = arr.length;
+    const k = clampSliceIndex(start, len, 0);
+    const fin = clampSliceIndex(end, len, len);
+    const count = Math.max(0, fin - k);
+    consumeFuel(Math.max(1, count));
+    if (count > 0) {
+      arr.fill(Number(value), k, fin);
+    }
+    return arr;
+  };
+
+  const setArray = (
+    dst: AllowedCapabilityTypedArray,
+    src: AllowedCapabilityTypedArray,
+    offset?: number,
+  ): void => {
+    classifyTypedArray(dst);
+    classifyTypedArray(src);
+    consumeFuel(Math.max(1, src.length));
+    const off = offset === undefined ? 0 : Math.trunc(Number(offset)) || 0;
+    dst.set(src, off);
+  };
+
+  const subarrayCopy = <T extends AllowedCapabilityTypedArray>(
+    arr: T,
+    begin?: number,
+    end?: number,
+  ): T => {
+    const [Ctor, elemBytes] = classifyTypedArray(arr);
+    const len = arr.length;
+    const k = clampSliceIndex(begin, len, 0);
+    const fin = clampSliceIndex(end, len, len);
+    const count = Math.max(0, fin - k);
+    consumeFuel(Math.max(1, count));
+    const out = alloc(Ctor, elemBytes, count) as T;
+    for (let i = 0; i < count; i += 1) {
+      out[i] = arr[k + i]!;
+    }
+    return out;
   };
 
   const checkMask = (mask: Uint8Array, width: number, height: number): number => {
@@ -278,21 +433,21 @@ export function createCapabilityStd(
     return width * height;
   };
 
-  const u8 = (n: number) => alloc(Uint8Array, 1, n);
-  const i32 = (n: number) => alloc(Int32Array, 4, n);
-  const f32 = (n: number) => alloc(Float32Array, 4, n);
-  const f64 = (n: number) => alloc(Float64Array, 8, n);
+  const u8 = Object.freeze((n: number) => alloc(Uint8Array, 1, n));
+  const i32 = Object.freeze((n: number) => alloc(Int32Array, 4, n));
+  const f32 = Object.freeze((n: number) => alloc(Float32Array, 4, n));
+  const f64 = Object.freeze((n: number) => alloc(Float64Array, 8, n));
 
-  const dilate = (mask: Uint8Array, width: number, height: number, radius: number): Uint8Array => {
+  const dilateImpl = (mask: Uint8Array, width: number, height: number, radius: number): Uint8Array => {
     const n = checkMask(mask, width, height);
     const r = Math.max(0, Math.min(32, radius | 0));
     consumeFuel(n * 2);
     if (r === 0) {
-      const copy = u8(n);
+      const copy = alloc(Uint8Array, 1, n);
       copy.set(mask);
       return copy;
     }
-    const horiz = u8(n);
+    const horiz = alloc(Uint8Array, 1, n);
     for (let y = 0; y < height; y += 1) {
       const row = y * width;
       let run = 0;
@@ -305,7 +460,7 @@ export function createCapabilityStd(
         if (remX >= 0 && mask[row + remX]! > 0) run -= 1;
       }
     }
-    const out = u8(n);
+    const out = alloc(Uint8Array, 1, n);
     for (let x = 0; x < width; x += 1) {
       let run = 0;
       for (let y = 0; y <= r && y < height; y += 1) if (horiz[y * width + x]! > 0) run += 1;
@@ -320,34 +475,34 @@ export function createCapabilityStd(
     return out;
   };
 
-  const erode = (mask: Uint8Array, width: number, height: number, radius: number): Uint8Array => {
+  const erodeImpl = (mask: Uint8Array, width: number, height: number, radius: number): Uint8Array => {
     const n = checkMask(mask, width, height);
     const r = Math.max(0, Math.min(32, radius | 0));
     consumeFuel(n * 2);
     if (r === 0) {
-      const copy = u8(n);
+      const copy = alloc(Uint8Array, 1, n);
       copy.set(mask);
       return copy;
     }
-    const inv = u8(n);
+    const inv = alloc(Uint8Array, 1, n);
     for (let i = 0; i < n; i += 1) inv[i] = mask[i]! > 0 ? 0 : 255;
-    const dil = dilate(inv, width, height, r);
+    const dil = dilateImpl(inv, width, height, r);
     for (let i = 0; i < n; i += 1) dil[i] = dil[i]! > 0 ? 0 : 255;
     return dil;
   };
 
-  const labelComponents = (mask: Uint8Array, width: number, height: number): CapabilityComponentTable => {
+  const labelComponentsImpl = (mask: Uint8Array, width: number, height: number): CapabilityComponentTable => {
     const n = checkMask(mask, width, height);
     consumeFuel(n * 3);
-    const labels = i32(n);
-    const queue = i32(n);
+    const labels = alloc(Int32Array, 4, n);
+    const queue = alloc(Int32Array, 4, n);
     const maxComps = Math.min(Math.ceil(n / 2) + 2, 16384);
-    const pixels = i32(maxComps);
-    const minX = i32(maxComps);
-    const minY = i32(maxComps);
-    const maxX = i32(maxComps);
-    const maxY = i32(maxComps);
-    const touchesFrame = u8(maxComps);
+    const pixels = alloc(Int32Array, 4, maxComps);
+    const minX = alloc(Int32Array, 4, maxComps);
+    const minY = alloc(Int32Array, 4, maxComps);
+    const maxX = alloc(Int32Array, 4, maxComps);
+    const maxY = alloc(Int32Array, 4, maxComps);
+    const touchesFrame = alloc(Uint8Array, 1, maxComps);
     let count = 0;
     for (let i = 0; i < n; i += 1) {
       if (mask[i] === 0 || labels[i] !== 0) continue;
@@ -400,11 +555,11 @@ export function createCapabilityStd(
     return Object.freeze({ count, labels, pixels, minX, minY, maxX, maxY, touchesFrame });
   };
 
-  const distanceTransformSq = (mask: Uint8Array, width: number, height: number): Int32Array => {
+  const distanceTransformSqImpl = (mask: Uint8Array, width: number, height: number): Int32Array => {
     const n = checkMask(mask, width, height);
     consumeFuel(n * 4);
     const inf = 1073741823;
-    const g = i32(n);
+    const g = alloc(Int32Array, 4, n);
     for (let x = 0; x < width; x += 1) {
       let d = mask[x] === 0 ? 0 : inf;
       g[x] = d;
@@ -418,9 +573,9 @@ export function createCapabilityStd(
         if (g[(y + 1) * width + x]! + 1 < g[i]!) g[i] = g[(y + 1) * width + x]! + 1;
       }
     }
-    const out = i32(n);
-    const s = i32(width);
-    const t = i32(width);
+    const out = alloc(Int32Array, 4, n);
+    const s = alloc(Int32Array, 4, width);
+    const t = alloc(Int32Array, 4, width);
     for (let y = 0; y < height; y += 1) {
       const row = y * width;
       let q = 0;
@@ -457,20 +612,28 @@ export function createCapabilityStd(
     i32,
     f32,
     f64,
-    min: Math.min,
-    max: Math.max,
-    abs: Math.abs,
-    floor: Math.floor,
-    ceil: Math.ceil,
-    round: Math.round,
-    sqrt: Math.sqrt,
-    hypot: Math.hypot,
-    imul: Math.imul,
-    clamp: (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v),
-    dilate,
-    erode,
-    labelComponents,
-    distanceTransformSq,
+    min: Object.freeze((...values: number[]) => {
+      if (values.length > 2) consumeFuel(values.length);
+      return Math.min(...values);
+    }),
+    max: Object.freeze((...values: number[]) => {
+      if (values.length > 2) consumeFuel(values.length);
+      return Math.max(...values);
+    }),
+    abs: Object.freeze((v: number) => Math.abs(v)),
+    floor: Object.freeze((v: number) => Math.floor(v)),
+    ceil: Object.freeze((v: number) => Math.ceil(v)),
+    round: Object.freeze((v: number) => Math.round(v)),
+    sqrt: Object.freeze((v: number) => Math.sqrt(v)),
+    imul: Object.freeze((a: number, b: number) => Math.imul(a, b)),
+    clamp: Object.freeze((v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v)),
+    fill: Object.freeze(fillArray),
+    set: Object.freeze(setArray),
+    subarray: Object.freeze(subarrayCopy),
+    dilate: Object.freeze(dilateImpl),
+    erode: Object.freeze(erodeImpl),
+    labelComponents: Object.freeze(labelComponentsImpl),
+    distanceTransformSq: Object.freeze(distanceTransformSqImpl),
   });
 
   return { std, getUsedBytes: () => usedBytes };
