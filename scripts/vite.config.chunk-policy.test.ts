@@ -419,11 +419,11 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     const replaySourceMapDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(replaySourceMapDigest).toBe('ef49d047bf2e5826ac52907c73bb3346878fab18817af4592b25d2a6d51ab40b');
+    expect(replaySourceMapDigest).toBe('f898304d582c3a3871c2a2468d66bb9f4c201ff2cc000495fcde965c8e9b3f8c');
     const commonDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(commonDigest).toBe('76ef7db6b436de2387fbe725568acf181e17db79d732f76df5da8f85526756ca');
+    expect(commonDigest).toBe('e8f2ecdf9b11886581fa2ea7dbe1020e12b8b562db329e030139c7b6220ab7bc');
     const agenticDeltaDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS].sort().join('\n')}\n`)
       .digest('hex');
@@ -435,7 +435,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
       ].sort().join('\n')}\n`)
       .digest('hex');
-    expect(agenticDigest).toBe('d0cbccb7299325db0b00bc8da9465ef38bad2bf072c4ea431735577d6a6b1eaa');
+    expect(agenticDigest).toBe('76a31e720833872509e0698b176e5e49b75e73b05861c3b7779d3b35b13ae30b');
     expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(85);
     for (const path of AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS) {
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
