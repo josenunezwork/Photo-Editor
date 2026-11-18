@@ -456,6 +456,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodReferenceWitnessTypes.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodUnavailable.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/modelRouting.ts' },
+  // Set review's Compare view and the set measurements behind it download on the first switch to Compare.
+  { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx' },
+  { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetCompare.ts' },
+  { chunk: 'ask-set-compare', match: 'exact', path: 'src/lib/marketplace/setSummary.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetController.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx' },
