@@ -232,3 +232,17 @@ it('binds --subject-map to the run, preferring SHA-256 to paths and refusing inv
   await expect(runMethodFiles({ ...fixture, execute, subjectMap, resume: true })).rejects.toThrow('existing-output-hash-mismatch');
   expect(execute).toHaveBeenCalledTimes(2);
 });
+
+it('lists every unmatched subject-map key before dispatching work or writing output', async () => {
+  const fixture = await setup();
+  const subjectMap = join(fixture.root, 'subjects.json');
+  const missingDigest = 'f'.repeat(64);
+  const missingPath = './missing.png';
+  await writeFile(subjectMap, JSON.stringify({ 'product.png': 'jar', [missingPath]: 'bottle', [missingDigest]: 'shoe' }));
+  const execute = vi.fn(executeMethodWork);
+  await expect(runMethodFiles({ ...fixture, execute, subjectMap })).rejects.toThrow(
+    `Unmatched --subject-map keys: "${missingPath}", "${missingDigest}"`,
+  );
+  expect(execute).not.toHaveBeenCalled();
+  await expect(readdir(fixture.out)).rejects.toMatchObject({ code: 'ENOENT' });
+});
