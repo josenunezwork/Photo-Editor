@@ -55,7 +55,7 @@ export interface ProjectMethodLibraryHost extends ProjectMethodExecutionPorts {
   readonly getProject: (projectId: string) => Promise<LibraryProject | null>;
   readonly withPhoto: <T>(projectId: string, documentRefId: string, run: (context: ProjectMethodPhotoContext) => Promise<T>) => Promise<T>;
   readonly openPhotoHistory: (projectId: string, documentRefId: string) => { document: Document; history: HistoryState } | null;
-  readonly onProjectChanged: (project: LibraryProject, document?: Document, refId?: string) => void;
+  readonly onProjectChanged: (project: LibraryProject, document: Document | undefined, refId: string, kind: 'capture' | 'restore') => void;
   readonly cloudBackupEnabled: (projectId: string) => boolean;
 }
 
@@ -236,7 +236,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             if (changed.status !== 'changed') { publicationAttempted = false; throw new Error(COPY.changedDuringKeep); }
             liveCommands.set(request.operationId, { command: applied.command, before });
             undoneCommands.delete(applied.command);
-            host.onProjectChanged(changed.project, applied.after, ref.id);
+            host.onProjectChanged(changed.project, applied.after, ref.id, 'capture');
             return { operationId: request.operationId, commandId: request.operationId, versionId: request.operationId,
               headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: applied.after.revision };
           } catch (error) {
@@ -350,7 +350,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             release();
           });
           if (changed.status !== 'changed') return refusal;
-          host.onProjectChanged(changed.project, undone ? expectedDocument ?? undefined : undefined, request.documentRefId);
+          host.onProjectChanged(changed.project, undone ? expectedDocument ?? undefined : undefined, request.documentRefId, 'restore');
         } catch (error) {
           if (undone && committed === false) return 'editor-check';
           if (committed === undefined) throw error;

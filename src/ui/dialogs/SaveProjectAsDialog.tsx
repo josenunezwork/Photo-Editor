@@ -15,6 +15,8 @@ export function SaveProjectAsDialog({
   onOpenChange,
   onSubmit,
   open,
+  projectCopy,
+  copyReason,
 }: {
   fileName: string;
   isCurrentVisit: () => boolean;
@@ -28,6 +30,8 @@ export function SaveProjectAsDialog({
    */
   onSubmit: (onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => Promise<boolean>;
   open: boolean;
+  projectCopy?: boolean;
+  copyReason?: string;
 }) {
   const fileNameInputRef = useRef<HTMLInputElement>(null);
   const saveButtonRef = useRef<HTMLButtonElement>(null);
@@ -124,7 +128,7 @@ export function SaveProjectAsDialog({
       open={open}
       onOpenChange={handleOpenChange}
       showCloseButton={!saving}
-      title={SAVE_PROJECT_AS_DIALOG_COPY.title}
+      title={projectCopy ? SAVE_PROJECT_AS_DIALOG_COPY.projectCopyTitle : SAVE_PROJECT_AS_DIALOG_COPY.title}
     >
       <form
         aria-busy={saving}
@@ -134,6 +138,7 @@ export function SaveProjectAsDialog({
           void submit();
         }}
       >
+        {copyReason ? <p className="text-[12px] text-primary">{copyReason}</p> : null}
         <div className="grid grid-cols-[88px_1fr] items-center gap-2">
           <label className="text-[11px] text-muted" htmlFor="save-project-file-name">{SAVE_PROJECT_AS_DIALOG_COPY.fileName}</label>
           <div className="min-w-0">
@@ -157,7 +162,10 @@ export function SaveProjectAsDialog({
             ) : null}
           </div>
         </div>
-        <p className="text-[11px] leading-5 text-secondary">{SAVE_PROJECT_AS_DIALOG_COPY.copyNote}</p>
+        <p className="text-[11px] leading-5 text-secondary">
+          {copyReason ? SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote
+            : projectCopy ? SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote : SAVE_PROJECT_AS_DIALOG_COPY.copyNote}
+        </p>
         {saveError ? (
           <div className="rounded border border-danger bg-danger-surface px-3 py-2 text-[12px] text-primary" role="alert">
             {saveError}
@@ -171,7 +179,7 @@ export function SaveProjectAsDialog({
               {outcome.delivery !== 'on-disk' ? <p>{SAVE_PROJECT_AS_DIALOG_COPY.browserCaveat}</p> : null}
               {outcome.editorCompletion === 'needs-review' ? <p>{SAVE_PROJECT_AS_DIALOG_COPY.needsReview}</p> : null}
               {outcome.reason ? <p>{outcome.reason}</p> : null}
-              <p className="text-secondary">{SAVE_PROJECT_AS_DIALOG_COPY.newVisit}</p>
+              <p className="text-secondary">{projectCopy ? SAVE_PROJECT_AS_DIALOG_COPY.newProjectCopyVisit : SAVE_PROJECT_AS_DIALOG_COPY.newVisit}</p>
             </div>
           ) : null}
         </div>

@@ -9,6 +9,9 @@ import { Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
+import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { readLinkedProjectSaveTarget } from '@/ui/projects/saveLinkedProjectDocument';
 
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
 import { PROJECT_SAVE_DETAILS_COPY as COPY } from './projectSaveDetailsCopy';
@@ -27,10 +30,10 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
   const [saveAsName, setSaveAsName] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
   const liveDocument = useEditorStore((state) => state.document);
-  const liveDirty = useEditorStore((state) => state.dirty);
   const projects = useLibraryStore((state) => state.projects);
   useProjectCollectionSaveStore((state) => state.epoch);
-  const collectionStatus = resolveProjectCollectionSaveStatus(liveDocument, liveDirty, projects);
+  useProjectDocumentLinkStore((state) => state.epoch);
+  const collectionStatus = resolveProjectCollectionSaveStatus(liveDocument, projects);
   const destination = actions?.readProjectSaveDestination() ?? null;
   const attempt = actions?.readProjectSaveAttempt() ?? null;
   const pending = saving || attempt?.pending === true;
@@ -79,10 +82,15 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
       }
     }
   };
-  const openSaveAs = () => {
-    if (!mayRecover()) return;
+  const openSaveAs = async () => {
+    if (collectionStatus ? !isCurrentVisit() || pending : !mayRecover()) return;
     const state = useEditorStore.getState();
     if (!state.document) return;
+    const link = getProjectDocumentLink(state.document.id);
+    if (link && collectionStatus?.state === 'detached') {
+      await readLinkedProjectSaveTarget(state.document, link, isCurrentVisit).catch(() => null);
+      if (!isCurrentVisit()) return;
+    }
     const name = state.document.name.trim() || 'Untitled';
     setSaveAsName(state.savedProjectName ?? (/\.gimpshop$/i.test(name) ? name : name + '.gimpshop'));
   };
@@ -95,10 +103,43 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
     onSubmit={(onRefusal, onOutcome) => isCurrentVisit() && actions
       ? actions.saveProject(saveAsName, onRefusal, onOutcome) : Promise.resolve(false)}
     open={true}
+    projectCopy={collectionStatus !== null}
+    copyReason={collectionStatus?.state === 'detached' ? collectionStatus.reason : undefined}
   />;
 
   const buttonClass = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-control bg-input px-3 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11`;
   const primaryButtonClass = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11`;
+  if (collectionStatus) {
+    const projectName = projectSavePresentationText(collectionStatus.projectName, 256);
+    const savingProject = collectionStatus.state === 'saving';
+    return <Dialog open onOpenChange={open => { if (!open) close(); }} title={collectionStatus.state === 'detached' ? COPY.title : PROJECT_LINKED_COPY.saveTo(projectName)}
+      initialFocusRef={closeButtonRef} surfaceWidthClass="w-[min(460px,calc(100vw-32px))]">
+      <div className="space-y-3 break-words text-[12px] leading-5 text-primary" aria-busy={savingProject}>
+        {collectionStatus.state === 'failed' || collectionStatus.state === 'detached' ? <p role="alert">{collectionStatus.reason}</p>
+          : <p>{collectionStatus.state === 'saved' ? COPY.collectionSaved(projectName)
+            : savingProject ? COPY.saving : COPY.collectionUnsaved}</p>}
+        <details className="rounded border border-border bg-input p-3">
+          <summary className="focus-ring cursor-pointer rounded">{COPY.diagnostics}</summary>
+          <p className="mt-2 text-secondary">{COPY.collectionSeparateFileNote}</p>
+        </details>
+        <div className={`${DIALOG_FOOTER_CLASS} flex-wrap`}>
+          <button type="button" ref={closeButtonRef} className={buttonClass} onClick={close}>{COPY.close}</button>
+          <button type="button" className={collectionStatus.state === 'detached' ? primaryButtonClass : buttonClass}
+            aria-disabled={savingProject || pending} onClick={() => { if (!savingProject) void openSaveAs(); }}>
+            {PROJECT_LINKED_COPY.saveCopy}
+          </button>
+          {collectionStatus.state !== 'detached' ? <button type="button" className={primaryButtonClass} aria-disabled={savingProject || pending || collectionStatus.state === 'saved'}
+            onClick={() => {
+              if (!isCurrentVisit() || pending || savingProject || collectionStatus.state === 'saved' || !actions?.saveCurrentDocument) return;
+              void actions.saveCurrentDocument();
+              close();
+            }}>
+            {savingProject ? COPY.saving : PROJECT_LINKED_COPY.saveTo(projectName)}
+          </button> : null}
+        </div>
+      </div>
+    </Dialog>;
+  }
   // The shortened-for-display note shows only when something on screen was shortened.
   const shortened = [destination?.fileName, destination?.openedFileName, attempt?.destination.fileName, attempt?.outcome?.fileName]
     .some((text) => wasShortened(text, 1024))
@@ -107,17 +148,6 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
   return <Dialog open={true} onOpenChange={(open) => { if (!open) close(); }} title={COPY.title}
     initialFocusRef={closeButtonRef} surfaceWidthClass="w-[min(560px,calc(100vw-32px))]">
     <div className="space-y-4 text-[12px] leading-5 text-primary" aria-busy={pending}>
-      {collectionStatus ? (
-        <section aria-labelledby="project-collection-save-status" className="space-y-1 rounded border border-border bg-panel-raised p-3">
-          <h3 className="text-[11px] text-muted" id="project-collection-save-status">{COPY.collectionHeading}</h3>
-          <p className="font-medium text-primary">
-            {collectionStatus.state === 'saved'
-              ? COPY.collectionSaved(projectSavePresentationText(collectionStatus.projectName, 256))
-              : COPY.collectionUnsaved(projectSavePresentationText(collectionStatus.projectName, 256))}
-          </p>
-          <p className="text-[11px] text-secondary">{COPY.collectionSeparateFileNote}</p>
-        </section>
-      ) : null}
       <section aria-labelledby="project-save-attempt" className="space-y-1">
         <h3 className="text-[11px] text-muted" id="project-save-attempt">{COPY.latestAttempt}</h3>
         <div role="status" aria-live="polite" aria-atomic="true" className="space-y-1">

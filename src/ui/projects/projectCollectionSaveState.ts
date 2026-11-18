@@ -6,6 +6,7 @@ import type { Document } from '@/model/Document';
 import { useDocumentTabsStore, type DocumentTabsState } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { detachedProjectPhotos, getProjectDocumentLink, projectDocumentsAtOpen } from './projectDocumentLinkState';
 
 /**
  * Tracks exact immutable {@link Document} savepoints committed to a local
@@ -34,11 +35,23 @@ export interface ProjectCollectionSaveReceipt {
 }
 
 const receipts = new WeakMap<Document, Readonly<ProjectCollectionSaveReceipt>>();
+export type LinkedProjectSaveAttempt = { state: 'saving' } | { state: 'failed'; reason: string };
+const attempts = new WeakMap<Document, LinkedProjectSaveAttempt>();
 const EMPTY_TAB_IDS: ReadonlySet<string> = new Set();
 
 export const useProjectCollectionSaveStore = create<{ readonly epoch: number }>(() => ({
   epoch: 0,
 }));
+
+export function readLinkedProjectSaveAttempt(document: Document): LinkedProjectSaveAttempt | undefined {
+  return attempts.get(document);
+}
+
+export function recordLinkedProjectSaveAttempt(document: Document, attempt: LinkedProjectSaveAttempt | null): void {
+  if (attempt) attempts.set(document, attempt);
+  else attempts.delete(document);
+  useProjectCollectionSaveStore.setState(state => ({ epoch: state.epoch + 1 }));
+}
 
 export function recordProjectCollectionSave(
   document: Document,
@@ -68,7 +81,7 @@ export function readProjectCollectionSave(
   const project = projects.find((entry) => entry.id === receipt.projectId);
   const ref = project?.documents.find((entry) => entry.id === receipt.refId);
   if (
-    !project
+    !project || project.deletedAt !== undefined
     || !ref
     || ref.source.kind !== 'snapshot'
     || ref.source.tileDocumentId !== receipt.tileDocumentId
@@ -81,14 +94,19 @@ export function readProjectCollectionSave(
 }
 
 /**
- * Whether closing this tab may lose work: it is dirty and its exact Document is
- * not the editable head of its project photo. Close confirmation reads this.
+ * A file copy can clear native file dirtiness while the project edits remain.
  */
 export function documentTabHasUnsavedWork(
   tab: { readonly dirty: boolean; readonly session?: { readonly document: Document | null } | null },
   projects: readonly LibraryProject[],
 ): boolean {
-  return tab.dirty && readProjectCollectionSave(tab.session?.document, projects) === null;
+  const document = tab.session?.document;
+  const link = document && (getProjectDocumentLink(document.id) ?? detachedProjectPhotos.get(document.id));
+  const opened = document && projectDocumentsAtOpen.get(document);
+  const returnedToOlderHead = !!(link?.head && opened?.head) && (link.head.tileDocumentId !== opened.head.tileDocumentId
+    || link.head.revisionAtAdd !== opened.head.revisionAtAdd);
+  const editedProjectPhoto = link && (!opened || returnedToOlderHead);
+  return Boolean(tab.dirty || editedProjectPhoto) && readProjectCollectionSave(document, projects) === null;
 }
 
 export function collectSavedProjectTabIds(

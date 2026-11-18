@@ -35,7 +35,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskSetWorkingCutoutSeed } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
-import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { getProjectDocumentLink, recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
@@ -1683,6 +1683,7 @@ export function useAskSetController(options: {
 
     const originTabId = useDocumentTabsStore.getState().activeTabId;
     try {
+      let restoredDocument: ReturnType<typeof useEditorStore.getState>['document'] = null;
       if (receipt.tabUndo) {
         // Undo only the Keep's own command; a later edit on that photo makes this Undo refuse.
         const tabUndo = receipt.tabUndo;
@@ -1691,6 +1692,7 @@ export function useAskSetController(options: {
         const state = useEditorStore.getState();
         if (tabUndo.command === null || state.history.undoStack.at(-1) !== tabUndo.command) throw new Error(COPY.noteUndoRefused);
         state.undo();
+        restoredDocument = useEditorStore.getState().document;
       }
 
       if (receipt.projectRestore) {
@@ -1711,6 +1713,8 @@ export function useAskSetController(options: {
         );
         if (refusal === 'version-slots-full') throw new Error(COPY.noteUndoNoSlot);
         if (refusal !== null || result.status !== 'changed') throw new Error(COPY.noteUndoRefused);
+        const ref = result.project.documents.find(item => item.id === pr.refId);
+        if (restoredDocument && ref) recordProjectDocumentCommit(restoredDocument, result.project, ref, 'restore');
         useLibraryStore.setState(state => ({
           projects: state.projects.map(item =>
             item.id === pr.projectId && item.updatedAt <= result.project.updatedAt ? result.project : item,

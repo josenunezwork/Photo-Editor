@@ -99,10 +99,9 @@ export function documentStructureStatusText(document: Document | null): string {
   return parts.join(' · ');
 }
 
-export interface ProjectCollectionSaveStatus {
-  readonly state: 'saved' | 'unsaved';
+export type ProjectCollectionSaveStatus = {
   readonly projectName: string;
-}
+} & ({ readonly state: 'saved' | 'unsaved' | 'saving' } | { readonly state: 'failed' | 'detached'; readonly reason: string });
 
 export function documentSaveStatusText(
   document: Document | null,
@@ -116,18 +115,13 @@ export function documentSaveStatusText(
   }
 
   if (projectCollection) {
-    if (projectCollection.state === 'saved') {
-      return !dirty && savedProjectName && savedProjectDestination === 'on-disk'
-        ? 'Saved in project & on disk'
-        : 'Saved in project';
+    switch (projectCollection.state) {
+      case 'saved': return `Saved in ${projectCollection.projectName}`;
+      case 'unsaved': return 'Unsaved changes';
+      case 'saving': return 'Saving…';
+      case 'failed': return 'Could not save';
+      case 'detached': break;
     }
-    if (!dirty && savedProjectName && savedProjectDestination === 'on-disk') {
-      return 'Saved to file · Not in project';
-    }
-    if (!dirty && savedProjectName && savedProjectDestination === 'downloaded') {
-      return 'Download requested · Not in project';
-    }
-    return 'Unsaved in project';
   }
 
   if (dirty) {
@@ -174,33 +168,15 @@ export function documentStatusCopyText(
   ].join('\n');
 }
 
-function projectCollectionSaveDetail(
-  dirty: boolean,
-  savedProjectName: string | null,
-  savedProjectDestination: DocumentSaveDestination | null,
-  projectCollection: ProjectCollectionSaveStatus,
-): string {
+function projectCollectionSaveDetail(projectCollection: ProjectCollectionSaveStatus): string {
   const collectionName = `“${projectCollection.projectName}”`;
-  if (projectCollection.state === 'saved') {
-    if (!dirty && savedProjectName && savedProjectDestination === 'on-disk') {
-      return `Saved to this photo in project ${collectionName} on this device and to ${savedProjectName} on disk`;
-    }
-    if (savedProjectName) {
-      return savedProjectDestination === 'downloaded'
-        ? `Saved to this photo in project ${collectionName} on this device; separate file ${savedProjectName} was sent to Downloads`
-        : `Saved to this photo in project ${collectionName} on this device; separate file ${savedProjectName} is independent of project versions`;
-    }
-    return `Saved to this photo in project ${collectionName} on this device; no separate .gimpshop file saved`;
+  switch (projectCollection.state) {
+    case 'saved': return `Saved to this photo in ${collectionName} on this device`;
+    case 'unsaved': return `Save to ${collectionName} with this button or the Save shortcut`;
+    case 'saving': return `Saving to ${collectionName}`;
+    case 'failed':
+    case 'detached': return projectCollection.reason;
   }
-  if (!dirty && savedProjectName && savedProjectDestination === 'on-disk') {
-    return `Saved to ${savedProjectName} on disk; edits are not yet saved to project ${collectionName}`;
-  }
-  if (!dirty && savedProjectName && savedProjectDestination === 'downloaded') {
-    return `Asked the browser to download ${savedProjectName}; edits are not yet saved to project ${collectionName}`;
-  }
-  return savedProjectName
-    ? `Edits not yet saved to project ${collectionName}; separate file ${savedProjectName}`
-    : `Edits not yet saved to project ${collectionName}`;
 }
 
 export function documentSaveStatusMeta(
@@ -221,7 +197,7 @@ export function documentSaveStatusMeta(
   }
 
   const projectDetail = projectCollection
-    ? projectCollectionSaveDetail(dirty, savedProjectName, savedProjectDestination, projectCollection)
+    ? projectCollectionSaveDetail(projectCollection)
     : savedProjectName
       ? savedProjectDestination === 'on-disk'
         ? 'Saved to ' + savedProjectName + ' on disk'

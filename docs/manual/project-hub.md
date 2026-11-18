@@ -694,11 +694,10 @@ button you opened it from.
 
 ## Version history
 
-While a project document is open in the editor, the **Project** panel (Pro dock) shows a
-**Save version** button on the row of the project the document was opened from. It archives
-the document's current state as a point-in-time version. The button appears only for a
-snapshot-backed document you opened from that project — a File-backed open records no such
-link, so Save version stays scoped to durable snapshot heads.
+Open a photo from a project and choose **File ▸ Save** or press **Cmd/Ctrl+S** after editing it.
+The current edit becomes the saved photo, and the previous snapshot remains in **Versions**.
+The grid shows the new thumbnail and **V2** when the photo has two saved states. The **Project**
+panel in Pro also offers **Save Version** for the active photo on its project row.
 
 The capture is *editable* by default. If it will not fit the transient or durable Library
 budget but a rendered capture will, the same **Save Flattened Snapshot?** confirmation appears
@@ -712,7 +711,9 @@ have distinct explanations. Inspect Versions before repeating an unconfirmed sav
 the target while preserving selected documents, and performs no save or restore. If the target is
 missing or busy, the notice explains that Versions could not be opened.
 
-Each document keeps **up to five** versions; saving a sixth evicts the oldest.
+The editor's **Save** preserves earlier versions. If the photo's version slots are full, it
+explains why the edit could not be saved. The Pro panel can ask what to do with the oldest
+version before saving.
 
 Choose **Review Versions…** in the Versions popover to compare the current saved Library head with
 one saved version. Each preview fits its own dimensions; this is not an aligned pixel comparison.

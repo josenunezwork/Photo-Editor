@@ -2,6 +2,16 @@ import type { ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead'
 
 export const PROJECT_LINKED_COPY = {
   alreadySaved: 'Already saved',
+  alreadySavedIn: (name: string) => `Already saved in ${name}`,
+  photoRemoved: (name: string) => `This photo is no longer in ${name}.`,
+  saveFromEditor: (name: string) => `Return to the editor to save to ${name}.`,
+  project: 'Project',
+  saveMenu: 'Save',
+  saveCopy: 'Save a Copy as File…',
+  exportMenu: 'Export…',
+  saveTo: (name: string) => `Save to ${name}`,
+  finishEditing: 'Finish the current editing action before saving to the project.',
+  saveBusy: 'Another project save is in progress. Try again when it finishes.',
   edited: 'Edited', save: 'Save edit to project', saved: 'Edit saved to this photo in the project.',
   saveTitle: 'Save Edit to Project', editable: 'Editable version', rendered: 'Rendered version',
   renderedMeaning: 'A rendered version keeps the appearance in one layer. The original file stays available.',

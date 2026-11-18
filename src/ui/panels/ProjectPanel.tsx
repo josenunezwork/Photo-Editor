@@ -6,6 +6,7 @@ import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DO
 import { Download, ExternalLink, FolderKanban, FolderPlus, History, ImagePlus, Pencil, StickyNote, Trash2, X } from 'lucide-react';
 
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -192,7 +193,7 @@ export function ProjectPanel() {
   // per-project "Save version" button, which is rendered only on the owning
   // project's row. Reading the module-scoped Map here is safe: every code path
   // that mutates it (open) also toggles `working`, forcing a re-render.
-  const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
+  const activeLink = useProjectDocumentLinkStore(() => activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined);
 
   const confirmDelete = async () => {
     if (!deleteTarget) {
@@ -436,7 +437,11 @@ export function ProjectPanel() {
                     aria-label={'Open ' + project.name + ' in the Projects browser'}
                     className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
                     data-project-open-browser={project.id}
-                    onClick={() => openProjectHub({ section: 'projects', projectId: project.id })}
+                    onClick={() => {
+                      const target = { section: 'projects' as const, projectId: project.id };
+                      if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub(target);
+                      else openProjectHub(target);
+                    }}
                     type="button"
                   >
                     <FolderKanban aria-hidden="true" className="h-3.5 w-3.5" />

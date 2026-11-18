@@ -2,6 +2,10 @@ import type { ProjectSaveOutcome } from '@/lib/project/projectSaveOutcome';
 
 export const SAVE_PROJECT_AS_DIALOG_COPY = {
   title: 'Save Project As',
+  projectCopyTitle: 'Save a Copy as File',
+  detachedCopyNote: 'Download the open photo as an editable .gimpshop file.',
+  projectCopyNote: 'Download an editable .gimpshop file. The photo in your project keeps its current version.',
+  newProjectCopyVisit: 'Choose Save a Copy as File again to request another download.',
   fileName: 'File name',
   cancelAction: 'Cancel',
   doneAction: 'Done',

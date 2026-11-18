@@ -190,6 +190,8 @@ import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documen
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
+import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import {
   clearHubOpenTransitionFrame,
   getHubOpenTransitionFrame,
@@ -2911,7 +2913,11 @@ export function CanvasView() {
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!useEditorStore.getState().dirty && !documentTabsRef.current.some((tab) => tab.dirty)) {
+      const state = useEditorStore.getState();
+      const projects = useLibraryStore.getState().projects;
+      const active = { dirty: state.dirty, session: { document: state.document } };
+      if (!documentTabHasUnsavedWork(active, projects) && !documentTabsRef.current.some(tab =>
+        tab.id !== activeDocumentTabIdRef.current && documentTabHasUnsavedWork(tab, projects))) {
         return;
       }
 
@@ -2921,7 +2927,7 @@ export function CanvasView() {
 
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [documentTabsRef]);
+  }, [activeDocumentTabIdRef, documentTabsRef]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -5150,6 +5156,10 @@ export function CanvasView() {
     controller.abort();
     window.requestAnimationFrame(() => globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true }));
   }, []);
+  const saveLinkedProjectRef = useRef<LinkedProjectSaveAction | null>(null);
+  const saveCurrentDocumentRef = useRef<(() => Promise<boolean>) | null>(null);
+  const saveLinkedProjectForClose = useCallback<LinkedProjectSaveAction>((doc, link) =>
+    saveLinkedProjectRef.current?.(doc, link) ?? Promise.resolve(false), []);
   const documentLifecycle = useDocumentLifecycle({
     ensureRendererReady,
     activeDocumentTabIdRef,
@@ -5182,6 +5192,7 @@ export function CanvasView() {
     normalizeProjectFileName,
     remapImportedProjectIds,
     setCloseDocumentRequest,
+    saveLinkedProject: saveLinkedProjectForClose,
     showToast,
     sourceDocumentDraftIsActive,
     sourceDocumentEditIsActive,
@@ -5209,6 +5220,7 @@ export function CanvasView() {
     runAsNewDocumentTab,
     readProjectSaveDestination,
     saveProject,
+    leaveEditorForProjectHub,
     setLoadedDocument,
     switchDocumentTab,
     prepareAskSetPaging,
@@ -5229,12 +5241,12 @@ export function CanvasView() {
       void (async () => {
         await switchDocumentTab(tabId);
         if (activeDocumentTabIdRef.current === tabId) {
-          await projectSaveFeedback.save();
+          await saveCurrentDocumentRef.current?.();
         }
       })();
       return;
     }
-    void projectSaveFeedback.save();
+    void saveCurrentDocumentRef.current?.();
   };
   // Crash recovery is intentionally separate from ordinary live tab switching.
   // Every dirty tab gets one structured metadata record plus fingerprinted
@@ -9222,6 +9234,13 @@ export function CanvasView() {
     showToast,
     snapshotRgbaToMask,
   });
+  const projectSavePorts = useMemo(() => ({ captureLibrarySnapshot, snapshotComposite, showToast, saveProject: projectSaveFeedback.save }),
+    [captureLibrarySnapshot, snapshotComposite, showToast, projectSaveFeedback.save]);
+  const projectSaveReady = useCallback(() => !sourceDocumentEditIsActive() && !tabOperationBusyRef.current && deferHeavyWorkRef.current.size === 0,
+    [sourceDocumentEditIsActive, tabOperationBusyRef]);
+  saveLinkedProjectRef.current = (doc, link) => saveLinkedProjectDocument(doc, link, projectSavePorts, projectSaveReady);
+  const requestDocumentSave = useCallback(() => saveCurrentDocument(projectSavePorts, projectSaveReady), [projectSavePorts, projectSaveReady]);
+  saveCurrentDocumentRef.current = requestDocumentSave;
   const handleWindowDrop = useCallback((event: DragEvent) => {
     const files = Array.from(event.dataTransfer?.files ?? []);
     const handles = Array.from(event.dataTransfer?.items ?? [])
@@ -9492,6 +9511,9 @@ export function CanvasView() {
       createNewDocument: createNewDocumentInTab,
       createSample: createSampleInTab,
       saveProject: projectSaveFeedback.save,
+      canSaveCurrentDocumentInHub,
+      saveCurrentDocument: requestDocumentSave,
+      leaveEditorForProjectHub,
       readProjectSaveDestination,
       readProjectSaveAttempt: projectSaveFeedback.readAttempt,
       exportOpenRaster,

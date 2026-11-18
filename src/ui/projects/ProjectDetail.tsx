@@ -1,4 +1,5 @@
 import type { RestoreProjectDocumentVersionExpectationV1 } from '@/lib/library/libraryDb';
+import { earlierVersionCount } from './projectPhotoCardMeta';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow } from './projectWaitingModel';
@@ -2175,7 +2176,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             // no tile to copy). Sorted newest-first only for the open details panel.
             const isSnapshot = ref.source.kind === 'snapshot';
             const versions = detailsOpen ? [...(ref.versions ?? [])].sort((a, b) => b.savedAt - a.savedAt) : [];
-            const reviewSourceCount = (ref.versions?.length ?? 0) + (ref.originalHandle ? 1 : 0);
+            const reviewSourceCount = earlierVersionCount(ref);
             const versionsOpen = versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id;
 
             return (
@@ -2352,7 +2353,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
                                 className="rounded border border-dashed border-border bg-input px-2 py-2.5 text-[11px] leading-4 text-muted"
                                 data-doc-versions-empty={ref.id}
                               >
-                                No saved versions yet. Use “Save version” in the Project panel while this document is open.
+                                {PROJECT_DETAIL_COPY.noEarlierVersions}
                               </p>
                             ) : (
                               <ul className="flex flex-col gap-1">

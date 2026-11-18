@@ -365,6 +365,9 @@ authority.
 
 ---
 
+From the automation bridge, `runEditorCommand({ id: 'editor.file.save-project', confirmed: true })` writes a `.gimpshop` archive using the open document’s file destination.
+In the editor, **File ▸ Save** and **Cmd/Ctrl+S** save a version to the project for a linked photo, and automation can use `saveDocumentVersion` (CLI `save-version`) to version an open snapshot-backed project photo.
+
 ## What a recipe is
 
 A recipe is a JSON object with an `id`, `name`, `description`, a `loop` kind, `tags`, an ordered

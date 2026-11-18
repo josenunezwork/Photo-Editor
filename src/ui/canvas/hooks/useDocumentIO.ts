@@ -107,6 +107,10 @@ import {
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
 import { documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
+import { detachedProjectPhotos, getProjectDocumentLink, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
+import { readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { openProjectHub, type OpenProjectHubOptions } from '@/lib/shell/projectHub';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
@@ -370,6 +374,7 @@ export interface DocumentLifecyclePorts {
     sourceLayerIdByRuntimeId: ReadonlyMap<string, string>;
   };
   readonly setCloseDocumentRequest: (request: CloseDocumentRequest | null) => void;
+  readonly saveLinkedProject?: LinkedProjectSaveAction;
   readonly showToast: ShowNotification;
   readonly sourceDocumentDraftIsActive: () => boolean;
   readonly sourceDocumentEditIsActive: () => boolean;
@@ -422,6 +427,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     onSampleLayersHydrated,
     remapImportedProjectIds,
     setCloseDocumentRequest,
+    saveLinkedProject,
     showToast,
     sourceDocumentDraftIsActive,
     sourceDocumentEditIsActive,
@@ -2246,8 +2252,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
   }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showInstalledDocumentToast, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
-  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string, storagePressure = false): Promise<
+  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string, storagePressure = false,
+    leavingEditor = false): Promise<
     | { action: 'cancel' | 'discard' }
+    | { action: 'save-to-project'; document: EditorDocument; link: ProjectDocumentLink }
     | { action: 'save-copy'; tabId: string; document: EditorDocument }
     | { action: 'save'; tabId: string; document: EditorDocument; handle: FileSystemFileHandle }
     | { action: 'switch-to-save'; tabId: string; document: EditorDocument; handle: FileSystemFileHandle }
@@ -2258,10 +2266,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       syncLiveDocumentTab(tab.id);
       tab = documentTabsRef.current.find((candidate) => candidate.id === tab.id) ?? tab;
     }
-    if (!documentTabHasUnsavedWork(tab, useLibraryStore.getState().projects) && !storagePressure) {
-      return { action: 'discard' };
-    }
-
     // Capture a concrete save capability at the instant the dialog is opened.
     // A later H1 -> H2 replacement, tab switch, or document replacement must
     // not turn the user's confirmation into authority over a different file.
@@ -2280,16 +2284,44 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       && documentFileHandleDocumentsRef.current.get(tab.id) === switchSaveDocument
       ? documentFileHandlesRef.current.get(tab.id) ?? null
       : null;
+    const projectDocument = saveDocument ?? switchSaveDocument;
+    let link = projectDocument && saveLinkedProject && getProjectDocumentLink(projectDocument.id);
+    let projects = useLibraryStore.getState().projects;
+    let projectName: string | undefined;
+    if (projectDocument && link) {
+      const activeTabId = activeDocumentTabIdRef.current;
+      const stillClosing = () => activeDocumentTabIdRef.current === activeTabId
+        && (activeTabId === tab.id ? useEditorStore.getState().document
+          : documentTabsRef.current.find(candidate => candidate.id === tab.id)?.session?.document) === projectDocument;
+      try {
+        const target = await readLinkedProjectSaveTarget(projectDocument, link, stillClosing);
+        projectName = target?.project.name;
+        projects = target ? [target.project] : [];
+      } catch {
+        // A read failure cannot revoke the link or validate an old save receipt.
+        projectName = link.projectName;
+        projects = [];
+      }
+      const currentLink = getProjectDocumentLink(projectDocument.id);
+      if (!stillClosing() || (currentLink && currentLink !== link)) return { action: 'cancel' };
+      link = currentLink;
+    }
+    const detachedFrom = projectDocument && detachedProjectPhotos.get(projectDocument.id)?.projectName;
+    const copyRequired = !!detachedFrom;
+    if (!storagePressure && !documentTabHasUnsavedWork(tab, projects)) return { action: 'discard' };
 
     return new Promise((resolve) => {
       setCloseDocumentRequest({
         // Closing after a download would only prove that the browser accepted
         // a request, not that it persisted bytes. Save and Close is reserved
         // for the exact writable file capability bound to this active tab.
-        canSave: Boolean(saveDocument && saveHandle),
-        canSwitchToSave: Boolean(switchSaveDocument && switchSaveHandle),
+        canSave: !copyRequired && Boolean(saveDocument && saveHandle),
+        canSwitchToSave: !copyRequired && Boolean(switchSaveDocument && switchSaveHandle),
         canSaveCopy: Boolean(saveDocument || switchSaveDocument),
-        feedback,
+        saveToProject: link ? projectName || 'Project' : undefined,
+        leavingEditor,
+        feedback: feedback ?? (detachedFrom ? PROJECT_LINKED_COPY.photoRemoved(detachedFrom) : undefined),
+        copyRequired,
         storagePressure,
         resolve: (action) => {
           setCloseDocumentRequest(null);
@@ -2297,20 +2329,23 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             resolve({ action: 'cancel' });
             return;
           }
-          if (action === 'save' && saveDocument && saveHandle) {
+          if (action === 'save-to-project' && link && projectDocument) {
+            resolve({ action, document: projectDocument, link });
+          } else if (action === 'save' && saveDocument && saveHandle) {
             resolve({ action, tabId: tab.id, document: saveDocument, handle: saveHandle });
           } else if (action === 'switch-to-save' && switchSaveDocument && switchSaveHandle) {
             resolve({ action, tabId: tab.id, document: switchSaveDocument, handle: switchSaveHandle });
           } else if (action === 'save-copy' && (saveDocument || switchSaveDocument)) {
             resolve({ action, tabId: tab.id, document: (saveDocument ?? switchSaveDocument)! });
           } else {
-            resolve({ action: action === 'save' || action === 'switch-to-save' || action === 'save-copy' ? 'cancel' : action });
+            resolve({ action: action === 'discard' ? 'discard' : 'cancel' });
           }
         },
         title: tab.title,
       });
     });
-  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, setCloseDocumentRequest, syncLiveDocumentTab]);
+  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef,
+    saveLinkedProject, setCloseDocumentRequest, syncLiveDocumentTab]);
 
   const closeDocumentTab = useCallback(async (tabId: string, observer?: DocumentTabTransitionObserver, storagePressure = false) => {
     let outcome: DocumentTabTransitionOutcome = { disposition: 'refused', code: 'busy' };
@@ -2435,6 +2470,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           observeDocumentTabTransition(observer, () => observation.phase === 'settled'
             ? { phase: 'switch-to-save', outcome: observation.outcome } : observation);
         } : undefined);
+        if (closeChoice.action === 'save-to-project') {
+          outcome = { disposition: 'refused', code: 'save' };
+          if (activeDocumentTabIdRef.current !== tabId) await switchDocumentTab(tabId);
+          if (activeDocumentTabIdRef.current !== tabId || !await saveLinkedProject?.(closeChoice.document, closeChoice.link)) return;
+          if (documentTabHasUnsavedWork({ dirty: true, session: { document: closeChoice.document } }, useLibraryStore.getState().projects)) return;
+        }
         if (closeChoice.action === 'save' || closeChoice.action === 'switch-to-save') {
           outcome = { disposition: 'refused', code: 'save' };
           if (documentFileHandlesRef.current.get(tabId) !== closeChoice.handle
@@ -2646,7 +2687,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // callback's closure, not its dependency array, to avoid a temporal-dead
   // zone during hook construction.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `saveProject` is declared below this callback, so listing it here would read it in the temporal dead zone during hook construction; every other dependency is listed.
-  }, [acquireTabBusy, activeDocumentTabIdRef, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, saveLinkedProject, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef]);
 
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const opened = await createSampleInTab();
@@ -3129,6 +3170,30 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
   }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, latestRecentCaptureTokensRef, markDocumentSaved, normalizeProjectFileName, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
+  const leaveEditorForProjectHub = useCallback(async (options?: OpenProjectHubOptions) => {
+    const source = useEditorStore.getState();
+    const doc = source.document;
+    if (source.hubOpen || !doc || !(getProjectDocumentLink(doc.id) || detachedProjectPhotos.has(doc.id))
+      || !documentTabHasUnsavedWork({ dirty: source.dirty, session: { document: doc } }, useLibraryStore.getState().projects)) {
+      openProjectHub(options);
+      return;
+    }
+    const tabId = activeDocumentTabIdRef.current;
+    const tab = documentTabsRef.current.find(candidate => candidate.id === tabId);
+    if (!tab || closeInFlightRef.current || tabOperationBusyRef.current) return;
+    closeInFlightRef.current = true;
+    try {
+      const choice = await confirmCloseDocumentTab(tab, undefined, false, true);
+      const current = () => activeDocumentTabIdRef.current === tabId && useEditorStore.getState().document === doc;
+      if (choice.action === 'cancel' || !current()) return;
+      if (choice.action === 'save-to-project' && !await saveLinkedProject?.(choice.document, choice.link)) return;
+      if (choice.action === 'save-copy' && !await saveProject(projectDownloadName(choice.document))) return;
+      if (current()) openProjectHub(options);
+    } finally {
+      closeInFlightRef.current = false;
+    }
+  }, [activeDocumentTabIdRef, confirmCloseDocumentTab, documentTabsRef, saveLinkedProject, saveProject, tabOperationBusyRef]);
+
   // This scope ends before review waits, releasing source and readback references.
   const prepareLayeredExport = useCallback(async (mode: LayeredExportMode, requestedFileName: string | undefined,
     reviewed: boolean, signal?: AbortSignal): Promise<Readonly<{ blob: Blob; details: LayeredExportDetails; warningSummary: string | null }>> => {
@@ -3315,6 +3380,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     runAsNewDocumentTab,
     readProjectSaveDestination,
     saveProject,
+    leaveEditorForProjectHub,
     setLoadedDocument,
     switchDocumentTab,
     syncLiveDocumentTab,

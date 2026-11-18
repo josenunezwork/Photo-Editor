@@ -3,7 +3,7 @@ import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
-import { advanceProjectDocumentLink, getProjectDocumentLink } from './projectDocumentLinkage';
+import { recordProjectDocumentCommit, getProjectDocumentLink } from './projectDocumentLinkage';
 import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
@@ -11,12 +11,13 @@ import { readAskPhotoEditMemory, rememberAskPhotoBakedSnapshot } from '@/lib/lib
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { readProjectCollectionSaveReceipt, recordProjectCollectionSave } from './projectCollectionSaveState';
+import { readProjectCollectionSaveReceipt } from './projectCollectionSaveState';
 import { projectAskPhotoBakeScopes } from './projectAskPhotoMemory';
 import { projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 /** A Keep-bound capture installs one head, preserving all old versions and the original handle. */
-export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef, document: Document, actions: CanvasActions,
+export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef, document: Document,
+  actions: Pick<CanvasActions, 'snapshotComposite' | 'captureLibrarySnapshot' | 'showToast'>,
   fidelity: SnapshotFidelity = 'editable', options: Readonly<{ assertMaySave?: () => boolean; expectedHead?: ProjectPhotoHead }> = {}) {
   const project = useLibraryStore.getState().projects.find(item => item.id === projectId);
   const link = getProjectDocumentLink(document.id);
@@ -96,11 +97,8 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   }
   rememberAskPhotoBakedSnapshot(memoryKey, bakedVisits, saved.tileDocumentId);
   const installed = result.project.documents.find(item => item.id === ref.id)!;
-  advanceProjectDocumentLink(document, result.project, installed);
+  recordProjectDocumentCommit(document, result.project, installed);
   refreshProjectPhotoCache(result.project);
-  recordProjectCollectionSave(document, {
-    projectId, projectName: result.project.name, refId: ref.id, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity, savedAt: now,
-  });
   return installed;
 }
 

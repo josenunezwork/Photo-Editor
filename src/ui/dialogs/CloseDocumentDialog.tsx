@@ -5,15 +5,19 @@ import { CONFIRM_DIALOG_ACCESSIBILITY } from '@/ui/primitives/ConfirmDialog';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { DOCUMENT_PAGING_COPY } from '@/ui/canvas/hooks/documentPagingCopy';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from './CloseDocumentDialog.copy';
 
 export interface CloseDocumentRequest {
   canSave: boolean;
   canSwitchToSave?: boolean;
   canSaveCopy?: boolean;
+  copyRequired?: boolean;
+  saveToProject?: string;
+  leavingEditor?: boolean;
   feedback?: string;
   storagePressure?: boolean;
-  resolve: (action: 'cancel' | 'discard' | 'save' | 'switch-to-save' | 'save-copy') => void;
+  resolve: (action: 'cancel' | 'discard' | 'save' | 'switch-to-save' | 'save-copy' | 'save-to-project') => void;
   title: string;
 }
 
@@ -27,14 +31,15 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
   if (request) lastTitleRef.current = request.title;
   const title = request?.title ?? lastTitleRef.current;
 
-  const lines = request?.canSave === false && request.canSwitchToSave
+  const lines = request?.saveToProject ? [] : request?.canSave === false && request.canSwitchToSave
     ? [CLOSE_DOCUMENT_DIALOG_COPY.switchToSave]
     : request?.canSave === false
     ? [CLOSE_DOCUMENT_DIALOG_COPY.noFile, CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice]
     : [];
   const description = (
     <>
-      <span className="block">{request?.storagePressure ? DOCUMENT_PAGING_COPY.unavailable : CLOSE_DOCUMENT_DIALOG_COPY.description(title)}</span>
+      <span className="block">{request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveDescription(title)
+        : request?.storagePressure ? DOCUMENT_PAGING_COPY.unavailable : CLOSE_DOCUMENT_DIALOG_COPY.description(title)}</span>
       {request?.feedback ? <span className="mt-2 block" role="status">{request.feedback}</span> : null}
       {lines.map((line) => <span className="mt-1 block" key={line}>{line}</span>)}
     </>
@@ -45,19 +50,21 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
   if (request) lastDescriptionRef.current = description;
   // Keep action order stable through the exit animation.
   const lastSavePrimaryRef = useRef(false);
-  if (request) lastSavePrimaryRef.current = request.canSave || request.canSwitchToSave === true || request.canSaveCopy !== false;
+  if (request) lastSavePrimaryRef.current = Boolean(request.saveToProject) || request.canSave || request.canSwitchToSave === true || request.canSaveCopy !== false;
   const savePrimary = lastSavePrimaryRef.current;
   const primaryClass = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover`;
   const discardButton = (
     <button
-      aria-label={request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : CLOSE_WITHOUT_SAVING_LABEL}
+      aria-label={request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveWithoutSaving
+        : request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : CLOSE_WITHOUT_SAVING_LABEL}
       className={savePrimary
         ? `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-danger bg-input px-3 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-danger-surface`
         : `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`}
       onClick={() => request?.resolve('discard')}
       type="button"
     >
-      {request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : 'Close Without Saving'}
+      {request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveWithoutSaving
+        : request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : 'Close Without Saving'}
     </button>
   );
 
@@ -73,7 +80,7 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
       open={request !== null}
       role={CONFIRM_DIALOG_ACCESSIBILITY.role}
       showCloseButton={CONFIRM_DIALOG_ACCESSIBILITY.showCloseButton}
-      title="Close Document"
+      title={request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveTitle : 'Close Document'}
     >
       <div className={DIALOG_FOOTER_CLASS + ' mt-4 flex-wrap'}>
         {savePrimary && (!request?.storagePressure || request.feedback === CLOSE_DOCUMENT_DIALOG_COPY.copyRequested) ? discardButton : null}
@@ -85,19 +92,23 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
         >
           {request?.storagePressure ? DOCUMENT_PAGING_COPY.keepWorking : 'Cancel'}
         </button>
-        {request?.canSave ? (
+        {request?.saveToProject ? (
+          <button className={primaryClass} onClick={() => request.resolve('save-to-project')} type="button">
+            {PROJECT_LINKED_COPY.saveTo(request.saveToProject)}
+          </button>
+        ) : request?.canSave ? (
           <button className={primaryClass} onClick={() => request.resolve('save')} type="button">
             {request?.storagePressure ? DOCUMENT_PAGING_COPY.saveAndClose : 'Save and Close'}
           </button>
         ) : null}
-        {request?.canSave === false && request.canSwitchToSave ? (
+        {!request?.saveToProject && request?.canSave === false && request.canSwitchToSave ? (
           <button className={primaryClass} onClick={() => request.resolve('switch-to-save')} type="button">
             Switch to Tab to Save
           </button>
         ) : null}
-        {request?.canSave === false && !request.canSwitchToSave && request.canSaveCopy !== false ? (
+        {!request?.saveToProject && request?.canSave === false && !request.canSwitchToSave && request.canSaveCopy !== false ? (
           <button className={primaryClass} onClick={() => request.resolve('save-copy')} type="button">
-            {CLOSE_DOCUMENT_DIALOG_COPY.saveCopy}
+            {request.copyRequired ? PROJECT_LINKED_COPY.saveCopy : CLOSE_DOCUMENT_DIALOG_COPY.saveCopy}
           </button>
         ) : null}
         {savePrimary ? null : discardButton}

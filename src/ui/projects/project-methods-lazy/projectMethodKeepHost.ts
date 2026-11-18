@@ -1,5 +1,5 @@
 import { projectPhotoConflictOrigin } from '@/ui/projects/projectDocumentLinkState';
-import { advanceProjectDocumentLink, projectPhotoIsStale } from '@/ui/projects/projectDocumentLinkage';
+import { recordProjectDocumentCommit, projectPhotoIsStale } from '@/ui/projects/projectDocumentLinkage';
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectMethodLibraryPorts, type ProjectMethodPhotoContext, type ProjectMethodRekeepEditorState } from '@/lib/automation/project/jobs/projectMethodLibrary';
@@ -152,9 +152,9 @@ export function projectMethodKeepPorts(current: CanvasActions) {
       const session = open.tabId === tabs.activeTabId ? editor : tabs.tabs.find(tab => tab.id === open.tabId)?.session;
       return session ? { document: open.document, history: session.history } : null;
     },
-    onProjectChanged(project: LibraryProject, document, refId) {
+    onProjectChanged(project: LibraryProject, document, refId, kind) {
       const ref = project.documents.find(item => item.id === refId);
-      if (document && ref) advanceProjectDocumentLink(document, project, ref);
+      if (document && ref) recordProjectDocumentCommit(document, project, ref, kind);
       useLibraryStore.setState(state => ({ projects: state.projects.map(item => item.id === project.id && item.updatedAt <= project.updatedAt ? project : item) }));
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',

@@ -1,12 +1,15 @@
-import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { matchesProjectPhotoHead, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
 import { observeProjectAskPhotoMemory } from './projectAskPhotoHistory';
 import { projectPhotoLockKey, syncOpenProjectPhotoLocks } from '@/lib/library/projectPhotoOpenLock';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { readProjectCollectionSaveReceipt, recordProjectCollectionSave } from './projectCollectionSaveState';
+import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 
-import { getProjectDocumentLink, projectDocumentLinks as links, type ProjectDocumentLink } from './projectDocumentLinkState';
+import { detachedProjectPhotos, getProjectDocumentLink, projectDocumentLinks as links, projectDocumentsAtOpen, projectDocumentMatchesOpenHead,
+  useProjectDocumentLinkStore, type ProjectDocumentLink } from './projectDocumentLinkState';
 
 export { getProjectDocumentLink, projectPhotoIsStale, type ProjectDocumentLink } from './projectDocumentLinkState';
 
@@ -30,8 +33,14 @@ function syncPhotoPresence(): void {
  * Records that the live document `documentId` was opened from `link` (a
  * `{ projectId, refId }` pair). Overwrites any prior entry for the same id.
  */
-export function rememberProjectDocumentLink(documentId: string, link: ProjectDocumentLink): void {
-  links.set(documentId, { ...link, ...(link.head ? { head: { ...link.head } } : {}) });
+export function rememberProjectDocumentLink(documentId: string, link: ProjectDocumentLink, atOpen = true): void {
+  const document = useEditorStore.getState().document;
+  const projectName = link.projectName ?? useLibraryStore.getState().projects.find(project => project.id === link.projectId)?.name;
+  detachedProjectPhotos.delete(documentId);
+  const remembered = { ...link, ...(projectName ? { projectName } : {}), ...(link.head ? { head: { ...link.head } } : {}) };
+  if (atOpen && !links.has(documentId) && document?.id === documentId) projectDocumentsAtOpen.set(document, remembered);
+  links.set(documentId, remembered);
+  useProjectDocumentLinkStore.setState(state => ({ epoch: state.epoch + 1 }));
   if (!observingPhotoHistory) {
     observeProjectAskPhotoMemory(id => links.has(id));
     useDocumentTabsStore.subscribe((state, previous) => {
@@ -52,21 +61,38 @@ export function projectDocumentLink(projectId: string, ref: LibraryDocumentRef, 
     tileDocumentIdAtOpen: head?.tileDocumentId ?? undefined, head, projectCreatedAt };
 }
 
-export function advanceProjectDocumentLink(document: Document, project: LibraryProject, ref: LibraryDocumentRef): void {
+/** Call with the committed postimage and the exact document captured for its head. */
+export function recordProjectDocumentCommit(
+  document: Document, project: LibraryProject, ref: LibraryDocumentRef, kind: 'capture' | 'restore' = 'capture',
+): void {
   const link = getProjectDocumentLink(document.id);
   if (link?.projectId === project.id && link.refId === ref.id) {
-    rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
+    if (kind === 'restore' && !projectDocumentMatchesOpenHead(document, project, ref)) {
+      const receipt = readProjectCollectionSaveReceipt(document, project.id, ref.id);
+      // Undo can return to edits that were never captured in the restored head.
+      if (!receipt || !matchesProjectPhotoHead(ref, { tileDocumentId: receipt.tileDocumentId })) return;
+    }
+    rememberProjectDocumentLink(document.id, { ...projectDocumentLink(project.id, ref, document.revision, project.createdAt),
+      projectName: project.name }, false);
+  }
+  if (kind === 'capture' && ref.source.kind === 'snapshot' && ref.source.fidelity) {
+    recordProjectCollectionSave(document, {
+      projectId: project.id, projectName: project.name, refId: ref.id,
+      tileDocumentId: ref.source.tileDocumentId, fidelity: ref.source.fidelity, savedAt: project.updatedAt,
+    });
   }
 }
 
 /** Drops the linkage for `documentId` (e.g. when its tab closes). */
 export function forgetProjectDocumentLink(documentId: string): void {
-  links.delete(documentId);
+  if (links.delete(documentId)) useProjectDocumentLinkStore.setState(state => ({ epoch: state.epoch + 1 }));
   syncPhotoPresence();
 }
 
 /** Test-only: clears every recorded linkage. */
 export function clearProjectDocumentLinks(): void {
   links.clear();
+  detachedProjectPhotos.clear();
+  useProjectDocumentLinkStore.setState(state => ({ epoch: state.epoch + 1, fileCopyRequest: null }));
   syncOpenProjectPhotoLocks(new Set());
 }

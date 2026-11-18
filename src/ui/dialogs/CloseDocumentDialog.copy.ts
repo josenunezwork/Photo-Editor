@@ -1,5 +1,8 @@
 /** A browser download request keeps the close decision with the person. */
 export const CLOSE_DOCUMENT_DIALOG_COPY = {
+  leaveTitle: 'Leave the Editor?',
+  leaveWithoutSaving: 'Leave Without Saving',
+  leaveDescription: (title: string) => `“${title}” has unsaved changes. If you leave, the tab stays open.`,
   description: (title: string): string =>
     `Close “${title}”? Unsaved changes will be lost.`,
   noFile: 'Save a copy to keep your work before closing.',

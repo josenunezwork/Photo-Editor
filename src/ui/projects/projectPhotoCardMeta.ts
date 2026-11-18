@@ -2,13 +2,19 @@ import { formatMegapixels } from '@/lib/library/projectStats';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
+type PhotoVersionSources = Pick<LibraryDocumentRef, 'versions' | 'originalHandle'>;
+
+export function earlierVersionCount(ref: PhotoVersionSources): number {
+  return (ref.versions?.length ?? 0) + (ref.originalHandle ? 1 : 0);
+}
+
 /**
  * Compact one-line camera metadata for a project grid card (`24 MP` or `640 × 480`,
- * plus `V<n>` when saved versions exist) so cards stay photo-first without a tall
+ * plus `V<n>` when the photo has an earlier version) so cards stay photo-first without a tall
  * multi-row metadata block.
  */
 export function projectPhotoCardMetaLine(
-  ref: Pick<LibraryDocumentRef, 'width' | 'height' | 'versions'>,
+  ref: Pick<LibraryDocumentRef, 'width' | 'height'> & PhotoVersionSources,
 ): string | null {
   const validSize = Number.isFinite(ref.width) && ref.width > 0
     && Number.isFinite(ref.height) && ref.height > 0;
@@ -18,22 +24,22 @@ export function projectPhotoCardMetaLine(
     : pixels >= 100_000
       ? formatMegapixels(pixels)
       : dimensionText(Math.round(ref.width), Math.round(ref.height), '');
-  const versionCount = ref.versions?.length ?? 0;
-  const versionTag = versionCount > 0 ? `V${versionCount.toString()}` : null;
+  const earlierVersions = earlierVersionCount(ref);
+  const versionTag = earlierVersions > 0 ? `V${(earlierVersions + 1).toString()}` : null;
   if (sizeLabel && versionTag) return `${sizeLabel} · ${versionTag}`;
   return sizeLabel ?? versionTag;
 }
 
 export function projectPhotoCardTooltip(
-  ref: Pick<LibraryDocumentRef, 'title' | 'width' | 'height' | 'versions'>,
+  ref: Pick<LibraryDocumentRef, 'title' | 'width' | 'height'> & PhotoVersionSources,
 ): string {
   const parts = [ref.title];
   if (Number.isFinite(ref.width) && ref.width > 0 && Number.isFinite(ref.height) && ref.height > 0) {
     parts.push(dimensionText(Math.round(ref.width), Math.round(ref.height)));
   }
-  const versionCount = ref.versions?.length ?? 0;
-  if (versionCount > 0) {
-    parts.push(countNoun(versionCount, 'saved version'));
+  const earlierVersions = earlierVersionCount(ref);
+  if (earlierVersions > 0) {
+    parts.push(countNoun(earlierVersions + 1, 'saved version'));
   }
   return parts.join(' · ');
 }
