@@ -775,6 +775,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-image-task', match: 'exact', path: 'src/lib/segmentation/localSamRaster.ts' },
   // Make These Consistent: sample proof, saved versions, run review and per-photo Keep load when the person opens it.
   { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/project-methods-lazy/' },
+  // Only the open look dialog reaches these. Unpinned, Rollup shares them with Ask command helpers in an install-precached
+  // chunk that then statically imports the first-use project-method root.
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodUndoAll.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/useProjectMethodCoverage.ts' },
   { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/catalogue-check-lazy/' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
