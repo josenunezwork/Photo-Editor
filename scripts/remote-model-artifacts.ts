@@ -9,7 +9,7 @@ export const APPROVED_REMOTE_MODEL_ARTIFACTS: Readonly<Record<string, string>> =
     '0c3c93b6a2a65e7c69137ec82596944e6bfb97d982c75bab03acb0738dbaa087',
 });
 export const REMOTE_MODEL_ROOT = 'segmentation-lazy/';
-const REMOTE_MODEL_URL = /https?:\/\/[^\s"'`<>]+?\.(?:tflite|onnx|task|safetensors)(?:[?#][^\s"'`<>]*)?(?![\w.])/gu;
+const REMOTE_MODEL_URL = /https?:\/\/[^\s"'`<>]+?\.(?:tflite|onnx|task|safetensors)(?:[/?#][^\s"'`<>]*)?(?=$|[\s"'`<>])/gu;
 
 export function evaluateRemoteModelArtifacts(artifacts: Readonly<Record<string, string>>): string[] {
   const errors: string[] = [];
