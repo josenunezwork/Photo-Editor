@@ -555,6 +555,7 @@ src/ui/automation/jobs/                        durable-job and current-run prese
 src/ui/automation/projectFanOut/               reviewed project fan-out controls
 src/ui/automation/projectMission/              project recipe runner and batch model
 src/ui/automation/shared/                      cross-lane navigation and presentation helpers
+src/ui/projects/project-methods-lazy/         sample checks, saved looks, result review, and Keep
 src/lib/automation/                            UI-neutral contracts and execution boundaries
 src/lib/automation/agent/                      bounded agent contracts and canvas port
 src/lib/automation/agent/brief/                drafting, compilation, inbox, handoff
