@@ -349,3 +349,23 @@ export function pickCoverThumbnails(documents: readonly LibraryDocumentRef[]): L
   }
   return cover;
 }
+
+const LAYERED_PROJECT_EXTENSION = /\.(?:gimpshop|ora|psd|psb)$/iu;
+
+export function projectCardDocumentSummary(documents: readonly LibraryDocumentRef[]) {
+  let allPhotos = documents.length > 0;
+  let rejects = 0;
+  let unflagged = 0;
+
+  for (const document of documents) {
+    // Raster imports have one layer. The handle can still identify a project file when its title omits the extension.
+    const filename = document.source.kind === 'handle' ? document.source.handle.name : document.title;
+    allPhotos &&= document.layerCount === 1 && !LAYERED_PROJECT_EXTENSION.test(filename);
+
+    const flag = documentFlag(document);
+    if (flag === 'reject') rejects += 1;
+    if (flag === null) unflagged += 1;
+  }
+
+  return { allPhotos, rejects, unflagged };
+}

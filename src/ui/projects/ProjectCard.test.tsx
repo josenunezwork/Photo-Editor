@@ -31,11 +31,11 @@ const photo = (index: number): LibraryDocumentRef => ({
   source: { kind: 'snapshot', tileDocumentId: `tile-${index}` },
 });
 
-function renderCard(documents: LibraryDocumentRef[]) {
+function renderCard(documents: LibraryDocumentRef[], ingestPhase?: 'preparing') {
   return render(
     <CanvasActionsProvider>
       <HostedAccessGate>
-        <ProjectCard onDuplicate={() => false} onOpen={() => undefined} project={{ ...project, documents }} />
+        <ProjectCard ingestPhase={ingestPhase} onDuplicate={() => false} onOpen={() => undefined} project={{ ...project, documents }} />
       </HostedAccessGate>
     </CanvasActionsProvider>,
   );
@@ -65,6 +65,55 @@ describe('ProjectCard cover', () => {
     const { container } = renderCard([{ ...photo(0), thumbnail: null }]);
     expect(container.querySelector('[data-project-card-mosaic]')).toBeNull();
     expect(container.querySelector('[data-project-card-cover]')).toBeNull();
+  });
+});
+
+describe('ProjectCard summary', () => {
+  it.each([1, 8])('calls %i single-layer items photos', (count) => {
+    renderCard(Array.from({ length: count }, (_, index) => photo(index)));
+    expect(screen.getByText(PROJECT_CARD_COPY.itemCount(count, true))).toBeTruthy();
+  });
+
+  it('keeps the document wording for an empty or mixed project', () => {
+    const empty = renderCard([]);
+    expect(screen.getByText(PROJECT_CARD_COPY.itemCount(0, false))).toBeTruthy();
+    empty.unmount();
+
+    renderCard([photo(0), { ...photo(1), layerCount: 2 }]);
+    expect(screen.getByText(PROJECT_CARD_COPY.itemCount(2, false))).toBeTruthy();
+  });
+
+  it('calls a known single-layer project file a document', () => {
+    renderCard([{ ...photo(0), title: 'Poster.PSD' }]);
+    expect(screen.getByText(PROJECT_CARD_COPY.itemCount(1, false))).toBeTruthy();
+  });
+
+  it('puts rejects to review ahead of unflagged photos', () => {
+    const { container } = renderCard([{ ...photo(0), flag: 'pick' }, { ...photo(1), flag: 'reject' }, photo(2)]);
+    const status = container.querySelectorAll('[data-project-card-status]');
+    expect(status).toHaveLength(1);
+    expect(status[0].textContent).toBe(PROJECT_CARD_COPY.rejectsToReview(1));
+    expect(screen.queryByText(PROJECT_CARD_COPY.leftToSort(1, true))).toBeNull();
+  });
+
+  it('shows how many photos are left once sorting has started', () => {
+    renderCard([{ ...photo(0), flag: 'pick' }, photo(1), photo(2)]);
+    expect(screen.getByText(PROJECT_CARD_COPY.leftToSort(2, true))).toBeTruthy();
+  });
+
+  it.each([
+    { state: 'empty', documents: [] },
+    { state: 'untouched', documents: [photo(0), photo(1)] },
+    { state: 'all picked', documents: [{ ...photo(0), flag: 'pick' as const }] },
+  ])('omits the status for a $state project', ({ documents }) => {
+    const { container } = renderCard(documents);
+    expect(container.querySelector('[data-project-card-status]')).toBeNull();
+  });
+
+  it('shows current import progress on its own', () => {
+    const { container } = renderCard([{ ...photo(0), flag: 'reject' }], 'preparing');
+    expect(screen.getByRole('status').textContent).toBe(PROJECT_CARD_COPY.importPreparing);
+    expect(container.querySelector('[data-project-card-status]')).toBeNull();
   });
 });
 

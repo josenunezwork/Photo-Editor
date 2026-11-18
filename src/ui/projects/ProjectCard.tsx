@@ -5,13 +5,12 @@ import { FolderKanban, MoreHorizontal, Pencil } from 'lucide-react';
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryProject, ProjectColorTag } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { pickCoverThumbnails } from './browserModel';
+import { pickCoverThumbnails, projectCardDocumentSummary } from './browserModel';
 import { LibraryThumbnailImage } from './LibraryThumbnailImage';
 import { projectIngestScanning } from './folderScanCopy';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
@@ -98,7 +97,11 @@ export function ProjectCard({
   const duplicateHandoff = useRef(false);
 
   const cover = useMemo(() => pickCoverThumbnails(project.documents), [project.documents]);
-  const documentLabel = countNoun(project.documents.length, 'document');
+  const { allPhotos, rejects, unflagged } = useMemo(() => projectCardDocumentSummary(project.documents), [project.documents]);
+  const documentCount = project.documents.length;
+  const cullStatus = rejects > 0
+    ? PROJECT_CARD_COPY.rejectsToReview(rejects)
+    : unflagged > 0 && unflagged < documentCount ? PROJECT_CARD_COPY.leftToSort(unflagged, allPhotos) : null;
 
   const handleDuplicate = () => {
     if (!duplicateBusy) duplicateHandoff.current = onDuplicate(project.id, project.name, menuTrigger.current);
@@ -167,7 +170,7 @@ export function ProjectCard({
             </div>
           )}
         </div>
-        <div className="flex min-w-0 flex-col gap-1 px-0.5 py-3">
+        <div className="flex w-full min-w-0 flex-col gap-1 px-0.5 py-3">
           <div className="flex items-center gap-1.5">
             {project.colorTag ? (
               <span
@@ -189,9 +192,12 @@ export function ProjectCard({
             <ProjectCardSyncBadge project={project} />
           </div>
           <div className="numeric flex items-center justify-between gap-2 text-[11px] text-muted">
-            <span>{documentLabel}</span>
+            <span>{PROJECT_CARD_COPY.itemCount(documentCount, allPhotos)}</span>
             <span>{PROJECT_CARD_COPY.edited(formatRecentRelativeTime(project.updatedAt))}</span>
           </div>
+          {cullStatus && !shownIngestPhase ? (
+            <span className="truncate text-[11px] text-secondary" data-project-card-status={project.id}>{cullStatus}</span>
+          ) : null}
         </div>
       </button>
 
