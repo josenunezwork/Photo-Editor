@@ -80,7 +80,11 @@ test('discovers a fake worker, connects once, confirms the first send and sends 
 });
 
 test('reveals the command on setup and retains engine starting points and a typed request', async ({ page }) => {
-  await page.route(`${origin}/**`, route => route.abort());
+  const writes: string[] = [];
+  await page.route(`${origin}/**`, route => {
+    if (route.request().method() !== 'GET') writes.push(route.request().method());
+    return route.abort();
+  });
   const host = await open(page);
   // Opening Ask makes no engine request; engine setup sits under More Options while Ask works on the device.
   await expect(host.locator('[data-engine-connection]')).toHaveCount(0);
@@ -100,16 +104,16 @@ test('reveals the command on setup and retains engine starting points and a type
   await host.getByRole('button', { name: ASK_ENGINE_STARTERS[1]!.label, exact: true }).click();
   const composer = host.locator('[data-ask-composer]');
   await expect(composer).toHaveValue(ASK_ENGINE_STARTERS[1]!.text);
-  await composer.press('Enter');
-  // Choosing an engine starter exposes setup beside the request, without sending it.
-  await expect(host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true })).toBeVisible();
-  await expect(host.locator('[data-engine-connection="absent"]')).toBeVisible();
+  // The starter opens setup and keeps its descriptive text in the composer.
+  const setup = host.locator('[data-engine-setup]');
+  await expect(setup).toBeVisible();
   await expect(host.locator('[data-engine-connection="absent"]')).toContainText(COPY.absent);
   await expect(page.locator('[data-general-image-task]')).toHaveCount(0);
-  await host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true }).click();
-  await expect(host.locator('[data-engine-setup]')).toBeVisible();
   await expect(host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true })).toHaveCount(0);
   await expect(host.getByRole('button', { name: COPY.showSetup, exact: true })).toHaveCount(0);
+  await setup.getByRole('button', { name: COPY.checkAgain, exact: true }).click();
+  await expect(host.locator('[data-engine-connection="absent"]')).toContainText(COPY.absent);
   await expect(composer).toHaveValue(ASK_ENGINE_STARTERS[1]!.text);
+  expect(writes).toEqual([]);
   await expect(host.getByText(ASK_COPY.staleDraft, { exact: true })).toHaveCount(0);
 });
