@@ -797,8 +797,8 @@ remain separate.
 
 **Status:** gated: local-development companion
 
-**What works:** Fast Plan is `gemini-3.5-flash-lite` / minimal / 3 rounds / 2,048 output tokens;
-explicit Detailed Plan is `gemini-3.6-flash` / medium / 6 rounds / 8,192 tokens. One plan and
+**What works:** Fast Plan is `gemini-4-carbon` / low / 3 rounds / 2,048 output tokens;
+explicit Detailed Plan is `gemini-4-carbon` / medium / 6 rounds / 8,192 tokens. One plan and
 disposable canary are reused locally across the selected batch.
 
 **Boundary:** There is no auto-escalation or fallback, provider storage/caching, Files API, or
@@ -836,7 +836,7 @@ gap.
 
 **Status:** gated: reviewed disclosure, provider consent, and local-development route
 
-**What works:** The fixed `gemini-3.5-flash-lite` / minimal / `AUTO` route allows 2,048 output tokens
+**What works:** The fixed `gemini-4-carbon` / low / `AUTO` route allows 2,048 output tokens
 and at most three rounds, with no fallback. It may lazily describe one planning-safe schema, use one
 fixed submit-only repair after prose/no-tool output without replaying prose, or correct one fully
 screened structurally safe proposal.
@@ -1141,7 +1141,7 @@ and canary evidence remain the only execution authority.
 - 2026-09-02 · The aggregate Agent Run entry mixed a stale 15-name/48-effect count with a Gemini
   model label applied to every source · the discovery manifest now carries 18 canonical protocol
   names and 53 scalar-safe effects; the keyless planner has no model, Gemini routes use
-  `gemini-3.6-flash`, and OpenAI browser runs use `gpt-5-mini` · See
+  `gemini-4-carbon`, and OpenAI browser runs use `gpt-6.2-sol` · See
   [Bounded Local Agent Run](#bounded-local-agent-run) and
   [`agent-run-capabilities.json`](../automation-agent-kit/manifest/agent-run-capabilities.json).
 - 2026-09-02 · The unsupported list treated all per-channel pixel editing as absent · the shipped
