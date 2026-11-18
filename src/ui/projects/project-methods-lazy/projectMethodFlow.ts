@@ -264,11 +264,30 @@ export async function projectMethodRunSubmission(project: LibraryProject, versio
 }
 
 // ── Review ──────────────────────────────────────────────────────────────────
+export interface ProjectMethodFailedCheck {
+  readonly metric: string;
+  readonly required: boolean;
+  readonly status: string;
+  readonly value: number | null;
+}
+
+export interface ProjectMethodFailureSummary {
+  readonly failures: readonly string[];
+  readonly subjectRoute?: string;
+  readonly subjectConfidence?: number;
+  readonly borderContact?: number;
+  readonly sourceSize?: { readonly width: number; readonly height: number };
+  readonly checks?: readonly ProjectMethodFailedCheck[];
+  readonly hasDraft?: true;
+}
+
 export interface ProjectMethodResultRow {
   readonly ordinal: number;
   readonly documentRefId: string;
   readonly state: 'pending' | 'running' | 'changed' | 'needs-check' | 'kept' | 'undone' | 'uncertain';
   readonly reason: string | null;
+  readonly failure?: ProjectMethodFailureSummary;
+  readonly hasCandidate?: true;
   readonly missing?: true;
   readonly undoneOperationId?: string;
   readonly staleLook?: true;
@@ -314,18 +333,55 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
     }
     let failures: string[] = [];
     let subjectRoute: string | undefined;
+    let failure: ProjectMethodFailureSummary | undefined;
     try {
       const receipt: unknown = item.methodFailureJson ? JSON.parse(item.methodFailureJson) : null;
-      const summary = receipt as { failures?: unknown; subject?: { route?: unknown } } | null;
+      const summary = receipt as {
+        failures?: unknown;
+        outputPixelDigest?: unknown;
+        source?: { width?: unknown; height?: unknown };
+        subject?: { route?: unknown; confidence?: unknown; borderContact?: unknown };
+        checks?: unknown;
+      } | null;
       const recorded = summary?.failures;
       if (typeof summary?.subject?.route === 'string') subjectRoute = summary.subject.route;
       if (Array.isArray(recorded)) failures = recorded.filter((reason): reason is string => typeof reason === 'string');
+      if (summary && typeof summary === 'object') {
+        const subjectConfidence = typeof summary.subject?.confidence === 'number' && Number.isFinite(summary.subject.confidence)
+          ? summary.subject.confidence : undefined;
+        const borderContact = typeof summary.subject?.borderContact === 'number' && Number.isFinite(summary.subject.borderContact)
+          ? summary.subject.borderContact : undefined;
+        const sw = summary.source?.width, sh = summary.source?.height;
+        const sourceSize = typeof sw === 'number' && Number.isFinite(sw) && sw > 0 && typeof sh === 'number' && Number.isFinite(sh) && sh > 0
+          ? { width: sw, height: sh } : undefined;
+        const checks = Array.isArray(summary.checks)
+          ? summary.checks.flatMap(entry => {
+              if (!entry || typeof entry !== 'object') return [];
+              const c = entry as { metric?: unknown; required?: unknown; status?: unknown; value?: unknown };
+              if (typeof c.metric !== 'string' || typeof c.required !== 'boolean' || typeof c.status !== 'string') return [];
+              return [{ metric: c.metric, required: c.required, status: c.status,
+                value: typeof c.value === 'number' && Number.isFinite(c.value) ? c.value : null }];
+            })
+          : undefined;
+        const hasDraft = typeof summary.outputPixelDigest === 'string' && summary.outputPixelDigest.length > 0 ? true : undefined;
+        failure = {
+          failures,
+          ...(subjectRoute ? { subjectRoute } : {}),
+          ...(subjectConfidence !== undefined ? { subjectConfidence } : {}),
+          ...(borderContact !== undefined ? { borderContact } : {}),
+          ...(sourceSize ? { sourceSize } : {}),
+          ...(checks?.length ? { checks } : {}),
+          ...(hasDraft ? { hasDraft: true } : {}),
+        };
+      }
     } catch { /* Missing failure details leave the original skip reason available. */ }
     const state = projectMethodReviewItemState(item, keep ?? null);
     rows.push({ ordinal, documentRefId, state,
+      ...(item.methodResult ? { hasCandidate: true } : {}),
       ...(peerBusy ? { peerBusy: true } : {}),
       ...(state === 'undone' && undoneOperationId ? { undoneOperationId } : {}),
       ...(projectMethodItemHasStaleLook(item) ? { staleLook: true } : {}),
+      ...(state === 'needs-check' && failure ? { failure } : {}),
       reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });
   }
   return rows;

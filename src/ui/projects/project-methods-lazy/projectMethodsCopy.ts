@@ -228,6 +228,12 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   keptSection: (count: number) => `Kept (${count})`,
   preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need a check (${count})`,
+  original: 'Original',
+  resultDraft: 'Draft',
+  needCheckGroupHeading: (title: string, count: number) => `${title} (${count})`,
+  tryGroupAgain: (count: number) => `Try These ${count} Again with Other Settings…`,
+  selectGroupInProject: (count: number) => count === 1 ? 'Select This Photo in the Project' : `Select These ${count} in the Project`,
+  tryGroupTooFew: 'Trying other settings needs at least 3 photos. Select in the project or open in the editor instead.',
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
   checkFailed: 'A required check did not pass.',
@@ -394,3 +400,74 @@ export function projectMethodReasonText(failures: readonly string[], subjectRout
   }
   return 'A required check did not pass.';
 }
+
+export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
+  'would-enlarge': {
+    title: 'Too small for this size',
+    fix: 'Use a smaller result size or a wider margin so the product isn’t stretched.',
+  },
+  'cropped-at-edge': {
+    title: 'Product touches the edge of the photo',
+    fix: 'Turn on Keep cut edges flush for transparent backgrounds, or adjust framing in the editor.',
+  },
+  'framing-check': {
+    title: 'Product framing needs a check',
+    fix: 'Try another margin or shape for these photos, or adjust framing in the editor.',
+  },
+  'background-check': {
+    title: 'Some of the old background still shows',
+    fix: 'Try another background setting, or clean up around the product in the editor.',
+  },
+  'tone-check': {
+    title: 'Light or dark detail could be lost',
+    fix: 'Try gentler settings on this device, or adjust lighting in the editor.',
+  },
+  'output-size-check': {
+    title: 'Result came out at the wrong size',
+    fix: 'Try another result size for these photos, or open in the editor.',
+  },
+  'busy-background': {
+    title: 'Background is too busy',
+    fix: 'Open in the editor to separate the product from the scene, or select in the project to set aside.',
+  },
+  'multiple-products': {
+    title: 'More than one product in the photo',
+    fix: 'Open in the editor to crop to one product, or select in the project to set aside.',
+  },
+  'outline-uncertain': {
+    title: 'Product outline wasn’t clear',
+    fix: 'Text over the product or soft edges can confuse the cutout. Open in the editor or select in the project.',
+  },
+  'no-product-found': {
+    title: 'No single product found',
+    fix: 'Open in the editor if it belongs in the catalogue, or select in the project to set aside.',
+  },
+  'person-or-animal': {
+    title: 'Person or animal in the photo',
+    fix: 'Select in the project to set lifestyle photos aside, or open in the editor.',
+  },
+  'source-changed': {
+    title: 'Photo changed during the run',
+    fix: 'Try again so the look reads the latest version of the photo.',
+  },
+  'not-processed': {
+    title: 'Not reached before the run stopped',
+    fix: 'Try again to finish preparing results for the remaining photos.',
+  },
+  'source-unreadable': {
+    title: 'Couldn’t prepare a result',
+    fix: 'Open in the editor to check the original file.',
+  },
+  uncertain: {
+    title: 'Interrupted while saving',
+    fix: 'Open in the editor to check this photo before continuing.',
+  },
+  'peer-busy': {
+    title: 'Being changed in another tab',
+    fix: 'Wait a moment for the other tab to finish.',
+  },
+  'other-check': {
+    title: 'Needs a closer look',
+    fix: 'Open in the editor to check the photo, or try again with other settings.',
+  },
+});
