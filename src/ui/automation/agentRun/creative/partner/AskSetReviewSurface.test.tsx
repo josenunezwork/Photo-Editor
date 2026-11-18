@@ -1,10 +1,19 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY } from './askSetCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
+
+vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus', () => ({
+  GeneralImageConnectionStatus: () => <div data-testid="connection-setup" />,
+}));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
+  generalImageConnection: { discover: vi.fn(async () => undefined) },
+}));
 
 afterEach(() => {
   cleanup();
@@ -179,6 +188,12 @@ describe('AskSetReviewSurface', () => {
       />
     );
     const { rerender } = render(renderWithEngine({
+      connectionState: 'checking', perPhotoCostMicros: null, spendingLimitMicros: null, onOpenEngine,
+    }));
+    expect(generalImageConnection.discover).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton })).toBeNull();
+    rerender(renderWithEngine({
+      connectionState: 'connected',
       perPhotoCostMicros: 40_000,
       spendingLimitMicros: 100_000,
       onOpenEngine,
@@ -189,14 +204,43 @@ describe('AskSetReviewSurface', () => {
     expect(onOpenEngine).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));
-    expect(onOpenEngine).toHaveBeenCalledWith('replace background with a marble café table');
+    expect(onOpenEngine).toHaveBeenCalledExactlyOnceWith('replace background with a marble café table');
 
-    rerender(renderWithEngine({ perPhotoCostMicros: null, spendingLimitMicros: null }));
-    expect(screen.getByText(ASK_SET_REVIEW_COPY.engineAbsent)).toBeTruthy();
-    expect(screen.getByText(ASK_SET_REVIEW_COPY.engineNotice('replace background with a marble café table'))).toBeTruthy();
-    expect(screen.queryByText(ASK_SET_REVIEW_COPY.engineCost(3, null))).toBeNull();
-    expect(screen.queryByText(ASK_SET_REVIEW_COPY.engineOverBudget)).toBeNull();
+    rerender(renderWithEngine({ connectionState: 'connected', perPhotoCostMicros: null, spendingLimitMicros: 100_000, onOpenEngine }));
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.engineEstimateUnavailable)).toBeTruthy();
+    expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
+
+    rerender(renderWithEngine({ connectionState: 'absent', perPhotoCostMicros: null, spendingLimitMicros: null, onOpenEngine }));
+    expect(screen.queryByText(ASK_SET_REVIEW_COPY.engineEstimateUnavailable)).toBeNull();
     expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }));
+    expect(screen.getByTestId('connection-setup')).toBeTruthy();
+    expect(onOpenEngine).toHaveBeenCalledTimes(1);
+
+    rerender(renderWithEngine({ connectionState: 'connected', perPhotoCostMicros: null, spendingLimitMicros: 100_000, onOpenEngine }));
+    expect(screen.queryByTestId('connection-setup')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));
+    expect(onOpenEngine).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains unavailable drafts once in the default build and counts only photos with an After', () => {
+    const base = makeView();
+    const view = makeView({
+      intent: { ...base.intent!, engineStepWords: 'replace the background with a beach' },
+      tiles: base.tiles.map((tile, index) => ({ ...tile, status: index === 0 ? 'ready' : 'needs-engine', afterUrl: null, note: '' })),
+    });
+    const { container } = render(<AskSetReviewSurface {...surfaceProps(view)} />);
+    expect(screen.getAllByText(ASK_SET_REVIEW_COPY.engineUnavailableInBuild)).toHaveLength(1);
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.readyCounts(0, 0, 0, 0))).toBeTruthy();
+    const keepButtons = [...container.querySelectorAll<HTMLButtonElement>('[data-ask-set-keep], [data-ask-set-keep-all]')];
+    expect(keepButtons).toHaveLength(2);
+    expect(keepButtons.every(button => button.disabled)).toBe(true);
+    expect(screen.getAllByText(ASK_SET_REVIEW_COPY.afterTag)).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: ASK_SET_COMPARE_COPY.compare })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton })).toBeNull();
+    expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
   });
 
   it('offers per-photo Undo on kept tiles', () => {

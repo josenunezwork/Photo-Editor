@@ -110,14 +110,15 @@ export const ASK_SET_REVIEW_COPY = {
   noteSaveFailed: 'Could not save version on this device',
   storageUnavailable: 'Could not check storage on this device. Nothing was kept. Try again.',
   storageBeforeKeep: (fits: number, total: number) => `Storage can safely fit an estimated ${fits} of ${countNoun(total, 'selected photo')}. Nothing was kept. Untick photos or free space in Projects, then try Keep All again. Existing versions stay available.`,
-  engineNotice: (words: string) => `“${words}” needs the optional image engine. Nothing leaves this device unless you send it.`,
-  engineAbsent: 'The image engine isn’t included in this build.',
-  engineCost: (totalPhotos: number, totalFormattedCost: string | null) =>
-    totalFormattedCost
-      ? `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: about ${totalFormattedCost} before sending.`
-      : `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: connect the image engine to estimate cost before sending.`,
-  engineOverBudget: 'Estimated set cost exceeds your engine spending limit. Adjust Engine Options before sending.',
+  engineNotice: (words: string) => `“${words}” needs the optional image engine.`,
+  engineSharing: 'Nothing leaves this device unless you send it.',
+  engineUnavailableInBuild: 'These changes need the image engine, which this build doesn’t include. Try a change the editor can make on this device (brighter, warmer, crop, white background…)',
+  engineCost: (totalPhotos: number, totalFormattedCost: string) =>
+    `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: about ${totalFormattedCost} before sending.`,
+  engineEstimateUnavailable: 'A cost estimate is unavailable. Review your spending limit before sending.',
+  engineOverBudget: 'The estimated cost for the set is higher than your engine spending limit for one photo. Review Engine Options before sending.',
   openEngineButton: 'Review in Image Engine…',
+  noDraft: 'No draft was made.',
   legacyUndoHint: ' Undo is beside each kept photo.',
   savedPhotos: (count: number) => `Review ${countNoun(count, 'saved photo')}`,
   savedPhotoVersions: (name: string) => `View versions of ${name}`,
@@ -189,5 +190,5 @@ export const ASK_SET_START_COPY = {
   photos: 'Photos in this set',
   morePhotos: (count: number) => `+${count.toString()}`,
   morePhotosLabel: (count: number) => `and ${countNoun(count, 'more photo')}`,
-};
   consistentMinimum: 'Select at least three photos to try a look on samples before applying it to the set.',
+};

@@ -3,8 +3,11 @@ import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import { shortenName } from '@/lib/shell/copyFormat';
+import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
+import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
-import { askSetProgress } from './askSetProgress';
+import { askSetProgress, isReadySetDraft } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import type {
@@ -15,9 +18,10 @@ import type {
 } from './useAskSetController';
 
 export interface AskSetEngineCostSummary {
+  readonly connectionState: EngineConnectionState;
   readonly perPhotoCostMicros: number | null;
   readonly spendingLimitMicros: number | null;
-  readonly onOpenEngine?: (words: string) => void;
+  readonly onOpenEngine: (words: string) => void;
 }
 
 export interface AskSetReviewSurfaceProps {
@@ -278,6 +282,8 @@ function SetTileCard({
     if (tile.beforeUrl && img?.complete && img.naturalWidth > 0) setLoadedBeforeUrl(tile.beforeUrl);
   }, [tile.beforeUrl]);
   const beforeLoaded = Boolean(tile.beforeUrl && loadedBeforeUrl === tile.beforeUrl);
+  const needsEngine = tile.status === 'needs-engine';
+  const ready = isReadySetDraft(tile);
   const needsCheck = tile.matteConfidence === 'low' && !tile.skipped && tile.status !== 'kept';
   const pointable = Boolean(onPointFix && beforeLoaded) && canPointFix(tile) && !disabled && !keepLocked;
   const cardBorder = tile.status === 'kept'
@@ -294,13 +300,13 @@ function SetTileCard({
       className={`flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-2.5 text-[12px] ${tile.skipped ? 'opacity-70' : ''}`}
     >
       <div className="flex min-w-0 items-center gap-2">
-        {!tile.isReferenceSource && tile.status !== 'kept' ? (
+        {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' ? (
           <input
             type="checkbox"
             className="focus-ring h-4 w-4 shrink-0 accent-accent"
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
             checked={tile.checked}
-            disabled={disabled || tile.status !== 'ready'}
+            disabled={disabled || tile.status !== 'ready' || !tile.afterUrl}
             onChange={event => onToggleChecked(event.currentTarget.checked)}
           />
         ) : null}
@@ -332,7 +338,7 @@ function SetTileCard({
         ) : null}
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className={needsEngine ? 'grid grid-cols-1' : 'grid grid-cols-2 gap-1.5'}>
         <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
           {tile.beforeUrl ? (
             <img
@@ -369,7 +375,7 @@ function SetTileCard({
             </button>
           ) : null}
         </div>
-        <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
+        {!needsEngine ? <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
           {tile.afterUrl ? (
             <img
               src={tile.afterUrl}
@@ -393,18 +399,18 @@ function SetTileCard({
               {COPY.inspect100}
             </button>
           ) : null}
-        </div>
+        </div> : null}
       </div>
 
-      <p
+      {tile.note ? <p
         data-ask-set-note={tile.ordinal}
         className={`${tile.smallerVersionAvailable || showToneReview ? 'whitespace-normal' : 'truncate'} text-[11px] leading-4 text-secondary`}
         title={tile.note}
       >
         {tile.note}
-      </p>
+      </p> : null}
 
-      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5">
+      {!needsEngine ? <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5">
         {tile.status === 'kept' ? (
           <button
             type="button"
@@ -422,7 +428,7 @@ function SetTileCard({
               type="button"
               data-ask-set-keep={tile.ordinal}
               aria-label={`${tile.smallerVersionAvailable ? COPY.keepSmallerVersion : COPY.keepOne} #${tile.ordinal} ${tile.name}`}
-              disabled={disabled || keepLocked || tile.status !== 'ready' || tile.skipped || tile.busyAction !== null}
+              disabled={disabled || keepLocked || !ready || tile.busyAction !== null}
               onClick={onKeep}
               className={ASK_CONTROL_CLASS}
             >
@@ -440,7 +446,7 @@ function SetTileCard({
             </button>
           </>
         ) : null}
-      </div>
+      </div> : null}
     </article>
   );
 }
@@ -466,6 +472,22 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const headingId = useId();
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   const [mode, setMode] = useState<ReviewMode>('results');
+  const [setupOpen, setSetupOpen] = useState(false);
+  const reviewEngineButton = useRef<HTMLButtonElement>(null);
+  const engineState = engineCost?.connectionState;
+  const engineWords = view.intent?.engineStepWords;
+  const canReviewEngine = engineState === 'connected' || engineState === 'working' || engineState === 'replay';
+  const checkEngine = view.open && Boolean(engineWords) && engineState === 'checking';
+
+  useEffect(() => {
+    if (checkEngine) void generalImageConnection.discover();
+  }, [checkEngine]);
+
+  useEffect(() => {
+    if (!setupOpen || !canReviewEngine) return;
+    if (document.activeElement === document.body) reviewEngineButton.current?.focus();
+    setSetupOpen(false);
+  }, [setupOpen, canReviewEngine]);
 
   useEffect(() => {
     if (!view.open || inline || typeof document === 'undefined') {
@@ -478,10 +500,10 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
 
   if (!view.open || !view.intent) return null;
 
-  const readyTiles = view.tiles.filter(t => t.status === 'ready' && !t.skipped && !t.isReferenceSource);
+  const readyTiles = view.tiles.filter(isReadySetDraft);
   const keepAllCount = readyTiles.filter(t => t.checked && !t.smallerVersionAvailable).length;
+  const awaitingEngineDrafts = readyTiles.length === 0 && view.tiles.some(tile => tile.status === 'needs-engine');
 
-  const engineWords = view.intent.engineStepWords;
   const activeEnginePhotos = Math.max(1, view.tiles.filter(t => !t.skipped).length);
   const totalEngineMicros =
     engineWords && engineCost?.perPhotoCostMicros !== null && engineCost?.perPhotoCostMicros !== undefined
@@ -493,6 +515,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     && engineCost?.spendingLimitMicros !== null
     && engineCost?.spendingLimitMicros !== undefined
     && totalEngineMicros > engineCost.spendingLimitMicros;
+  const engineStatus = engineState ? ENGINE_CONNECTION_STATES[engineState] : null;
 
   const surface = (
     <section
@@ -557,7 +580,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </option>
           </select>
 
-          {view.scope !== 'tabs' ? (
+          {!awaitingEngineDrafts && view.scope !== 'tabs' ? (
             <select
               aria-label={ASK_SET_COPY.fidelity}
               aria-describedby={`${headingId}-fidelity`}
@@ -571,7 +594,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </select>
           ) : null}
 
-          <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="inline-flex">
+          {!awaitingEngineDrafts ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="inline-flex">
             {(['results', 'compare'] as const).map((option, index) => (
               <button
                 key={option}
@@ -583,7 +606,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 {ASK_SET_COMPARE_COPY[option]}
               </button>
             ))}
-          </div>
+          </div> : null}
 
           {view.preparing || view.keepingAll ? (
             <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>
@@ -613,7 +636,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         </div>
       </header>
 
-      {view.scope !== 'tabs' ? <p id={`${headingId}-fidelity`} className="shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary">{ASK_SET_COPY.renderedMeaning}</p> : null}
+      {!awaitingEngineDrafts && view.scope !== 'tabs' ? <p id={`${headingId}-fidelity`} className="shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary">{ASK_SET_COPY.renderedMeaning}</p> : null}
 
       {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}
 
@@ -632,24 +655,43 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel-raised px-3 py-2 text-[12px]"
         >
           <div className="grid gap-0.5">
-            <p className="text-primary">{COPY.engineNotice(engineWords)}</p>
-            {engineCost?.onOpenEngine ? <>
+            <p className="text-primary">{engineStatus ? <>
+              {COPY.engineNotice(engineWords)}{' '}
+              {!setupOpen || canReviewEngine ? <>{engineState === 'origin-refused' ? engineStatus.label : engineStatus.sentence}{' '}</> : null}
+              {COPY.engineSharing}
+            </> : COPY.engineUnavailableInBuild}</p>
+            {canReviewEngine ? <>
               <p className="text-[11px] text-secondary">
-                {COPY.engineCost(activeEnginePhotos, formattedEngineCost)}
+                {formattedEngineCost === null
+                  ? COPY.engineEstimateUnavailable
+                  : COPY.engineCost(activeEnginePhotos, formattedEngineCost)}
               </p>
               {overEngineBudget ? (
                 <p className="text-[11px] font-medium text-primary">{COPY.engineOverBudget}</p>
               ) : null}
-            </> : <p className="text-[11px] text-secondary">{COPY.engineAbsent}</p>}
+            </> : null}
           </div>
-          {engineCost?.onOpenEngine ? (
+          {engineCost && canReviewEngine ? (
             <button
+              ref={reviewEngineButton}
               type="button"
               className={ASK_CONTROL_CLASS}
-              onClick={() => engineCost.onOpenEngine?.(engineWords)}
+              disabled={view.keepingAll || view.preparing}
+              onClick={() => engineCost.onOpenEngine(engineWords)}
             >
               {COPY.openEngineButton}
             </button>
+          ) : engineStatus && engineState !== 'checking' ? (
+            <button type="button" className={ASK_CONTROL_CLASS} aria-expanded={setupOpen}
+              aria-controls={setupOpen ? `${headingId}-engine-setup` : undefined}
+              onClick={() => setSetupOpen(open => !open)}>
+              {setupOpen ? ENGINE_CONNECTION_COPY.hideSetup : ENGINE_CONNECTION_COPY.showSetup}
+            </button>
+          ) : null}
+          {engineStatus && setupOpen && !canReviewEngine ? (
+            <div className="w-full" id={`${headingId}-engine-setup`}>
+              <GeneralImageConnectionStatus variant="project" setupRequest={1} />
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -660,7 +702,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       >
         {view.tiles.length === 0 ? (
           <p className="p-4 text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
-        ) : mode === 'compare' ? (
+        ) : mode === 'compare' && !awaitingEngineDrafts ? (
           <Suspense fallback={<p role="status" className="p-4 text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
             <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={onInspectTile100} />
           </Suspense>
