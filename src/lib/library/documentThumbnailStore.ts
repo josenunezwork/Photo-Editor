@@ -54,8 +54,6 @@ const THUMBNAIL_HEADER = /^data:image\/(?:png|jpe?g|webp);base64$/iu;
 const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/u;
 /** Generous bound on a stored record; the data URL itself is capped far below this when written. */
 const MAX_STORED_THUMBNAIL_BYTES = 256 * 1024;
-/** Below this many unknown thumbnails, single reads are cheaper than reading the whole project. */
-const SINGLE_READ_LIMIT = 16;
 
 export function documentThumbnailKey(projectId: string, refId: string): string {
   return JSON.stringify(['document-thumbnail', projectId, refId]);

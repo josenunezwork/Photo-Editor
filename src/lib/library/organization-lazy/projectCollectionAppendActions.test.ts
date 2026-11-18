@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { libraryThumbnailReference } from '../documentThumbnailStore';
-import type { LibraryDocumentRef, LibraryProject } from '../types';
+import { libraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { appendProjectCollection, type ProjectCollectionAppendRequest } from './projectCollectionAppendActions';
 
 function ref(projectId: string, id: string): LibraryDocumentRef {
