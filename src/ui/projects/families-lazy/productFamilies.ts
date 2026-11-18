@@ -9,6 +9,7 @@
  * colourway strips.
  */
 
+import { isProductFamilyOverride } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { productToneGroup } from '@/lib/marketplace/toneMatch';
 import {
@@ -303,7 +304,7 @@ export function groupProductFamilies(
   const forcedFamily = new Map<string, { id: string; label: string }>();
   for (const item of items) {
     const override = item.photo.productFamily;
-    if (!override) continue;
+    if (!isProductFamilyOverride(override)) continue;
     if (override.kind === 'loose') forcedLoose.add(item.photo.id);
     else forcedFamily.set(item.photo.id, { id: override.id, label: override.label });
   }

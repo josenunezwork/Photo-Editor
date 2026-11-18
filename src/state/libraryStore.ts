@@ -21,6 +21,7 @@ import { createId } from '@/model/Layer';
 import {
   appendProjectDocument,
   appendProjectDocuments,
+  assertProductFamilyOverride,
   LibraryProjectMissingError,
   deleteProjectWithTileIntegrity,
   duplicateProjectWithTileIntegrity,
@@ -1071,6 +1072,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   setDocumentProductFamily: async (projectId, refId, productFamily) => {
+    if (productFamily !== null) {
+      assertProductFamilyOverride(productFamily);
+    }
+    const snapshot: LibraryProductFamilyOverride | null = productFamily === null
+      ? null
+      : productFamily.kind === 'loose'
+        ? { kind: 'loose' }
+        : { kind: 'family', id: productFamily.id, label: productFamily.label };
     const now = Date.now();
     const result = await mutateProject(projectId, (project) => {
       if (!project.documents.some((document) => document.id === refId)) {
@@ -1084,10 +1093,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
             return document;
           }
           const updated: LibraryDocumentRef = { ...document };
-          if (productFamily === null) {
+          if (snapshot === null) {
             delete updated.productFamily;
           } else {
-            updated.productFamily = productFamily;
+            updated.productFamily = snapshot;
           }
           return updated;
         }),
