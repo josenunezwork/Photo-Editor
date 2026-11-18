@@ -194,6 +194,11 @@ export function ProjectProductFamiliesGrid({
     () => [...projection.families.flatMap(family => family.photos), ...projection.loose],
     [projection.families, projection.loose],
   );
+  const photoIdCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const photo of photos) counts.set(photo.id, (counts.get(photo.id) ?? 0) + 1);
+    return counts;
+  }, [photos]);
 
   useLayoutEffect(() => {
     onOrderChange?.(orderedPhotos);
@@ -657,7 +662,10 @@ export function ProjectProductFamiliesGrid({
         {projection.families.map(family => {
           const isDropTarget = dropTargetId === family.id;
           const finding = family.framingFinding;
-          const canMakeConsistent = family.photos.filter(photo => photo.source.kind !== 'placeholder').length >= 3;
+          const consistentPhotos = family.photos.filter(
+            photo => photo.source.kind !== 'placeholder' && photoIdCounts.get(photo.id) === 1,
+          );
+          const canMakeConsistent = consistentPhotos.length >= 3;
           const overriddenMembers = family.custom
             ? family.photos.filter(photo => isProductFamilyOverride(photo.productFamily))
             : [];
@@ -735,7 +743,7 @@ export function ProjectProductFamiliesGrid({
                         className="focus-ring inline-flex h-7 items-center rounded border border-action-border bg-action px-2.5 text-[11px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
                         data-product-family-make-consistent={family.id}
                         onClick={event => {
-                          if (!working && methodsRefusal === null) onMakeFamilyConsistent(family.photos, event.currentTarget);
+                          if (!working && methodsRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
                         }}
                         type="button"
                       >
@@ -748,7 +756,7 @@ export function ProjectProductFamiliesGrid({
                         className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
                         data-product-family-make-consistent={family.id}
                         onClick={event => {
-                          if (!working && methodsRefusal === null) onMakeFamilyConsistent(family.photos, event.currentTarget);
+                          if (!working && methodsRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
                         }}
                         type="button"
                       >

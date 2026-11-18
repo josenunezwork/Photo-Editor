@@ -458,3 +458,50 @@ it('shows Group Automatically only for overridden photos and custom families, cl
     { refId: 'c2', productFamily: null },
   ]);
 });
+
+it('passes only real non-placeholder photos to Make These Consistent and matches the 3-photo count', async () => {
+  const real1 = makePhoto('d1', '01-custom-door-engraving-silver.jpg');
+  const real2 = makePhoto('d2', '28-custom-door-engraving-green.jpg');
+  const real3 = makePhoto('d3', '31-custom-door-engraving-black.jpg');
+  const placeholderDoor: LibraryDocumentRef = {
+    ...makePhoto('d4', '32-custom-door-engraving-bronze.jpg'),
+    source: { kind: 'placeholder', reason: 'remote-pending' },
+  };
+  const lockerReal1 = makePhoto('l1', '01-61362GY-A_f1.jpg', 320, 320);
+  const lockerReal2 = makePhoto('l2', '02-62362TN-A_f.jpg', 320, 320);
+  const lockerPlaceholder: LibraryDocumentRef = {
+    ...makePhoto('l3', '03-63362BL-A_f1.jpg', 320, 320),
+    source: { kind: 'placeholder', reason: 'remote-pending' },
+  };
+  vi.mocked(cachedProductShape).mockReturnValue(null);
+  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map());
+
+  const onMakeFamilyConsistent = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <ProjectProductFamiliesGrid
+      methodsRefusal={null}
+      onActivatePhoto={vi.fn()}
+      onMakeFamilyConsistent={onMakeFamilyConsistent}
+      onOpenPhoto={vi.fn()}
+      onQuickLookPhoto={vi.fn()}
+      onRenamePhoto={vi.fn()}
+      onToggleCheckPhoto={vi.fn()}
+      photos={[real1, real2, real3, placeholderDoor, lockerReal1, lockerReal2, lockerPlaceholder]}
+      projectId="proj"
+      selectedIds={new Set()}
+      selectionMode={false}
+      square={false}
+      tileSize={{ width: 168, height: 140 }}
+      working={false}
+    />,
+  );
+
+  const lockerRow = screen.getByRole('region', { name: 'Models 61362 – 63362' });
+  expect(within(lockerRow).queryByRole('button', { name: COPY.makeFamilyConsistentLabel('Models 61362 – 63362') })).toBeNull();
+
+  const doorRow = screen.getByRole('region', { name: 'Door Engraving' });
+  await user.click(within(doorRow).getByRole('button', { name: COPY.makeFamilyConsistentLabel('Door Engraving') }));
+  expect(onMakeFamilyConsistent).toHaveBeenCalledTimes(1);
+  expect(onMakeFamilyConsistent.mock.calls[0]?.[0]).toEqual([real1, real2, real3]);
+});
