@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, undoProjectMethodResult, type ProjectMethodKeepOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { localThumbnail, passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
+import { planMethodEscalation } from '@/lib/automation/generalImage/methodEscalation';
+import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { localThumbnail, passingOrdinals, projectMethodExceptions, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
 import { projectMethodKeepPorts } from './projectMethodKeepHost';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
@@ -12,14 +14,22 @@ import { BUTTON, PRIMARY } from './projectMethodsStyles';
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled', 'interrupted', 'paused']);
 
+/** One engine request for one photo may spend at most what the person allowed one engine task; null when not set. */
+function enginePerPhotoCapMicros(): number | null {
+  const setup = generalImageSessionSetup.get();
+  return setup ? setup.maxModelCostMicros + (setup.allowImageServices ? setup.maxImageCostMicros : 0) : null;
+}
+
 /**
  * Results stay detached until Keep. Selecting a photo here only marks it for Keep; a photo that needs a check is
- * reviewed locally, and opening it in Ask sends nothing by itself.
+ * reviewed locally, and opening it in Ask sends nothing by itself. Sending the exceptions to the engine is the same
+ * handoff for exactly those photos: Ask's own sharing choice and limit decide whether anything leaves the device.
  */
 export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRunAgain }: {
   readonly jobId: string; readonly project: LibraryProject; readonly actions: CanvasActions | null;
-  readonly onOpenInAsk?: (documentRefId: string) => void; readonly onRunAgain?: () => void;
+  readonly onOpenInAsk?: (documentRefIds: readonly string[]) => void; readonly onRunAgain?: () => void;
 }) {
+  const perPhotoCapMicros = useSyncExternalStore(generalImageSessionSetup.subscribe, enginePerPhotoCapMicros);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const [previews, setPreviews] = useState<ReadonlyMap<number, RgbaPixels>>(new Map());
@@ -52,6 +62,8 @@ export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRu
 
   const changed = rows.filter(row => row.state === 'changed').length, needsCheck = rows.filter(row => row.state === 'needs-check').length;
   const passing = passingOrdinals(rows);
+  const exceptions = projectMethodExceptions(rows);
+  const escalation = planMethodEscalation(exceptions, perPhotoCapMicros);
   const keep = async (ordinals: readonly number[]) => {
     if (!actions || busy || !ordinals.length) return;
     setBusy(true);
@@ -81,6 +93,16 @@ export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRu
       {busy ? <span className="self-center text-[12px] text-secondary" role="status">{COPY.keeping}</span> : null}
       {onRunAgain && terminal ? <button className={BUTTON} onClick={onRunAgain} type="button">{COPY.rerun}</button> : null}
     </div>
+    {terminal && exceptions.length && onOpenInAsk ? <div className="grid gap-1.5 rounded border border-border bg-panel-raised p-2" data-project-method-escalation={exceptions.length}>
+      <p className="text-[12px] font-medium text-primary">{COPY.needEngine(exceptions.length)}</p>
+      <p className="text-[11px] text-secondary" data-project-method-escalation-cost={escalation?.totalCapMicros ?? 'unset'}>
+        {escalation ? COPY.escalationCost(escalation.requests.length, escalation.perPhotoCapMicros, escalation.totalCapMicros) : COPY.escalationNoCap}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className={BUTTON} disabled={busy} onClick={() => onOpenInAsk(exceptions.map(e => e.photo))} type="button">{COPY.sendToEngine(exceptions.length)}</button>
+        <span className="text-[11px] text-secondary">{COPY.escalationHelp}</span>
+      </div>
+    </div> : null}
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-2" data-project-method-results="true">
       {rows.map(row => {
         const ref = project.documents.find(item => item.id === row.documentRefId);
@@ -99,9 +121,10 @@ export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRu
             <span className="min-w-0 truncate text-[12px] text-primary" title={title}>{title}</span>
           </div>
           <p className={`text-[11px] ${row.state === 'needs-check' ? 'text-primary' : 'text-secondary'}`}>{label}{row.reason ? `: ${row.reason}` : ''}</p>
+          {row.exception && row.exception.value !== null ? <p className="text-[11px] text-secondary">{COPY.measured(row.exception.check, row.exception.value)}</p> : null}
           {messages.get(row.ordinal) && messages.get(row.ordinal) !== label ? <p className="text-[11px] text-secondary">{messages.get(row.ordinal)}</p> : null}
           {row.state === 'kept' ? <button className={BUTTON} disabled={busy || !actions} onClick={() => void undo(row.ordinal)} type="button">{COPY.undo}</button> : null}
-          {row.state === 'needs-check' && onOpenInAsk ? <button className={BUTTON} onClick={() => onOpenInAsk(row.documentRefId)} title={COPY.openInAskHelp} type="button">{COPY.openInAsk}</button> : null}
+          {row.state === 'needs-check' && onOpenInAsk ? <button className={BUTTON} onClick={() => onOpenInAsk([row.documentRefId])} title={COPY.openInAskHelp} type="button">{COPY.openInAsk}</button> : null}
         </li>;
       })}
     </ul>

@@ -115,6 +115,13 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   openInAsk: 'Open in Ask',
   openInAskHelp: 'Opening a photo sends nothing. Ask shows its own sharing choice before anything leaves this device.',
   noResults: 'No results yet.',
+  needEngine: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'needs' : 'need'} the engine`,
+  sendToEngine: (count: number) => count === 1 ? 'Send This Photo to the Engine' : `Send These ${count} to the Engine`,
+  escalationCost: (count: number, capMicros: number, totalMicros: number) =>
+    `Up to ${authoringMoney.format(totalMicros / 1_000_000)} in all: ${countNoun(count, 'engine request')}, each within your engine limit of ${authoringMoney.format(capMicros / 1_000_000)} per photo.`,
+  escalationNoCap: 'Ask asks for your spending limit before any of these photos is sent.',
+  escalationHelp: 'Opens exactly these photos in Ask. Nothing is sent until you choose to share them there, and the results here stay as they are.',
+  measured: (check: string, value: number | null) => `${Object.hasOwn(METHOD_CHECK_COPY, check) ? METHOD_CHECK_COPY[check as keyof typeof METHOD_CHECK_COPY] : 'Check'}${value === null ? '' : ` measured ${Number(value.toPrecision(3))}`}`,
   keepOutcome: { kept: 'Kept', 'already-kept': 'Already kept', 'stale-source': 'The photo changed after this result was prepared. Run the method again.', 'storage-refused': 'The saved result could not be read safely.', unavailable: 'This result is not available to keep.', uncertain: 'Keep was interrupted. Check this photo before continuing.', 'not-kept': 'Keep could not finish on this device, so nothing changed. You can try again.', 'cannot-open': 'This photo is larger than this device’s graphics can edit, so it was not changed. Keep it on a device that can open it.' },
   undoOutcome: { undone: 'Undone', unavailable: 'This photo changed after Keep, so Undo would lose later edits.', uncertain: 'Undo was interrupted. Check this photo before continuing.' },
   // Saved list
