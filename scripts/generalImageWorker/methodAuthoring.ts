@@ -210,7 +210,13 @@ export interface MethodAuthorCall {
   status: 'reserved' | 'actual' | 'uncertain';
   chargedMicros: number;
   contractDigest?: string;
-  usage?: Readonly<{ inputTokens: number; outputTokens: number }>;
+  usage?: MethodAuthorUsage;
+}
+export interface MethodAuthorUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cachedInputTokens?: number;
+  readonly cacheWriteTokens?: number;
 }
 export interface MethodAuthorLedger {
   readonly schema: 'method-author-ledger-v1';
@@ -222,7 +228,7 @@ export interface MethodAuthorTransport {
   readonly recipient: MethodAuthoringRecipient;
   readonly model: string;
   readonly reserveMicros: number;
-  dispatch(admission: MethodAuthoringAdmission, images: readonly MethodAuthoringImage[], signal: AbortSignal, onPaidDispatch?: () => void): Promise<{ method: unknown; actualMicros: number | null; exceededTokenLimits?: boolean; model?: string; usage?: Readonly<{ inputTokens: number; outputTokens: number }> }>;
+  dispatch(admission: MethodAuthoringAdmission, images: readonly MethodAuthoringImage[], signal: AbortSignal, onPaidDispatch?: () => Promise<void>): Promise<{ method: unknown; actualMicros: number | null; exceededTokenLimits?: boolean; model?: string; usage?: MethodAuthorUsage }>;
 }
 /** Persist the reservation before the first outbound byte. Uncertain work cannot be replayed on reload. */
 export function createMethodAuthoringRun(input: MethodAuthoringAdmission, options: { persist: (ledger: MethodAuthorLedger) => Promise<void>; ledger?: MethodAuthorLedger; observeProposal?: (proposal: unknown, ordinal: number) => Promise<void> }) {
@@ -236,7 +242,7 @@ export function createMethodAuthoringRun(input: MethodAuthoringAdmission, option
   let busy = false;
   return {
     ledger: () => copy(ledger),
-    async call(author: MethodAuthorTransport, images: readonly MethodAuthoringImage[], signal: AbortSignal, onPaidDispatch?: () => void) {
+    async call(author: MethodAuthorTransport, images: readonly MethodAuthoringImage[], signal: AbortSignal, onPaidDispatch?: () => Promise<void>) {
       const contract = prepareMethodAuthoringContract(admission, images, 'preflight');
       signal.throwIfAborted();
       if (busy || ledger.halted || ledger.calls.length >= METHOD_AUTHORING_LIMITS.calls) throw new Error('The authoring call cap is reached or the run is stopped.');
@@ -247,8 +253,12 @@ export function createMethodAuthoringRun(input: MethodAuthoringAdmission, option
       const call: MethodAuthorCall = { ordinal: ledger.calls.length + 1, model: author.model, reservedMicros: author.reserveMicros, chargedMicros: author.reserveMicros, status: 'reserved', contractDigest: digest(contract) };
       ledger.calls.push(call);
       try {
-        await options.persist(copy(ledger));
-        signal.throwIfAborted();
+        try {
+          await options.persist(copy(ledger));
+          signal.throwIfAborted();
+        } catch {
+          throw new MethodAuthoringBeforePaidDispatch('The authoring reservation could not be confirmed.');
+        }
         const result = await author.dispatch(admission, copy(images), AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, admission.expiresAt - Date.now()))]), onPaidDispatch);
         if (result.model) call.model = result.model;
         if (result.usage) call.usage = copy(result.usage);

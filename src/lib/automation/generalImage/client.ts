@@ -1,4 +1,4 @@
-import { parseProjectMethodAuthoringProgress, parseProjectMethodAuthoringRequest, parseProjectMethodAuthoringResult, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
+import { isProjectMethodAuthoringRunId, parseProjectMethodAuthoringProgress, parseProjectMethodAuthoringReceipt, parseProjectMethodAuthoringRequest, parseProjectMethodAuthoringResult, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
 import {
   clonePacketInput,
   decodeImagePacket,
@@ -360,6 +360,15 @@ export function createProjectMethodAuthoringClient(pairingAddress: string) {
     async ready(signal: AbortSignal): Promise<boolean> {
       const value = readExactDataRecord(await request(PROJECT_METHOD_AUTHORING.path, null, signal, SHORT_REQUEST_TIMEOUT_MS), { required: ['version', 'ready'] });
       return value?.version === PROJECT_METHOD_AUTHORING.version && value.ready === true;
+    },
+    async receipt(runId: string, signal: AbortSignal) {
+      if (!isProjectMethodAuthoringRunId(runId)) return null;
+      try {
+        return parseProjectMethodAuthoringReceipt(await request(`${PROJECT_METHOD_AUTHORING.path}/receipt/${runId}`, null, signal, SHORT_REQUEST_TIMEOUT_MS));
+      } catch (error) {
+        if (error instanceof GeneralImageWorkerHttpError && error.status === 404) return null;
+        throw error;
+      }
     },
     async author(input: ProjectMethodAuthoringRequest, signal: AbortSignal, onCall: (call: number) => void) {
       const admitted = parseProjectMethodAuthoringRequest(input);

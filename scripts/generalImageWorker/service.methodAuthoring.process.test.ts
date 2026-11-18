@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as jpeg from 'jpeg-js';
 import { expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from '@/lib/automation/generalImage/methodAuthoringProtocol';
@@ -26,20 +29,39 @@ const freePort = () => new Promise<number>((resolve, reject) => {
 
 function paid(result: Awaited<ReturnType<MethodAuthorTransport['dispatch']>>) {
   return vi.fn<MethodAuthorTransport['dispatch']>(async (_admission, _samples, _signal, onPaidDispatch) => {
-    onPaidDispatch?.();
+    await onPaidDispatch?.();
     return result;
   });
 }
 
-async function withService(methodAuthor: GeneralImageWorkerServiceOptions['methodAuthor'], check: (post: (value: unknown, override?: Record<string, string>) => Promise<Response>) => Promise<void>) {
+function latch() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+async function withService(methodAuthor: GeneralImageWorkerServiceOptions['methodAuthor'], check: (
+  post: (value: unknown, override?: Record<string, string>, signal?: AbortSignal) => Promise<Response>,
+  receipt: (id: string, override?: Record<string, string>) => Promise<Response>,
+) => Promise<void>, stateDirectory?: string) {
+  const temporary = stateDirectory === undefined;
+  const methodAuthoringDirectory = stateDirectory ?? await mkdtemp(join(tmpdir(), 'method-author-test-'));
   const port = await freePort();
-  const service = createGeneralImageWorkerService({ origin, token, port, methodAuthor,
-    backend: {} as GeneralImageWorkerServiceOptions['backend'], runner: { close: async () => undefined } as GeneralImageWorkerServiceOptions['runner'] });
+  const options = { origin, token, port, methodAuthor, methodAuthoringDirectory,
+    backend: {} as GeneralImageWorkerServiceOptions['backend'], runner: { close: async () => undefined } as GeneralImageWorkerServiceOptions['runner'] };
+  const service = createGeneralImageWorkerService(options);
   await service.listen();
   try {
     const url = `http://127.0.0.1:${port}/v1/${PROJECT_METHOD_AUTHORING.path}`;
-    await check((value, override) => fetch(url, { method: 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...override }, body: JSON.stringify(value) }));
-  } finally { await service.close(); }
+    const headers = { Origin: origin, Authorization: `Bearer ${token}` };
+    await check(
+      (value, override, signal) => fetch(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', ...override }, body: JSON.stringify(value), signal }),
+      (id, override) => fetch(`${url}/receipt/${encodeURIComponent(id)}`, { headers: { ...headers, ...override } }),
+    );
+  } finally {
+    await service.close();
+    if (temporary) await rm(methodAuthoringDirectory, { recursive: true, force: true });
+  }
 }
 
 async function stream(response: Response): Promise<unknown[]> {
@@ -83,6 +105,103 @@ it('refuses another reservation when the remaining confirmed cap cannot cover it
   });
 });
 
+it('durably reserves each attempt before dispatch, settles it, and recovers without replay after a restart', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'method-author-test-'));
+  const confirmed = request();
+  const file = join(directory, confirmed.runId, 'receipt.json');
+  const beforeDispatch: unknown[] = [];
+  const afterAdmission: unknown[] = [];
+  const dispatch = vi.fn<MethodAuthorTransport['dispatch']>(async (_admission, _samples, _signal, onPaidDispatch) => {
+    beforeDispatch.push(await readFile(file, 'utf8').then(JSON.parse).catch(() => null));
+    await onPaidDispatch?.();
+    afterAdmission.push(await readFile(file, 'utf8').then(JSON.parse).catch(() => null));
+    return { method: null, actualMicros: null };
+  });
+  dispatch.mockImplementationOnce(async (_admission, _samples, _signal, onPaidDispatch) => {
+    beforeDispatch.push(await readFile(file, 'utf8').then(JSON.parse).catch(() => null));
+    await onPaidDispatch?.();
+    afterAdmission.push(await readFile(file, 'utf8').then(JSON.parse).catch(() => null));
+    return { method: null, actualMicros: 1234 };
+  });
+  const author = { recipient: 'openai' as const, model: 'test', reserveMicros: 500_000, dispatch };
+  const spend = { calls: 2, actualMicros: 1234, unsettledMicros: 500_000 };
+  try {
+    await withService(author, async post => {
+      expect((await stream(await post(confirmed))).at(-1)).toEqual({ result: { status: 'provider-failed', spend } });
+      expect(beforeDispatch).toMatchObject([
+        { ledger: { calls: [{ status: 'reserved', chargedMicros: 500_000 }] } },
+        { ledger: { calls: [{ status: 'actual', chargedMicros: 1234 }, { status: 'reserved', chargedMicros: 500_000 }] } },
+      ]);
+      expect(afterAdmission).toMatchObject([{ calls: 1 }, { calls: 2 }]);
+      const stored = await readFile(file, 'utf8');
+      expect(JSON.parse(stored)).toMatchObject({ calls: 2, ledger: { calls: [{ status: 'actual' }, { status: 'uncertain' }] } });
+      expect(stored).not.toContain(confirmed.request);
+      expect(stored).not.toContain(confirmed.samples[0]!.dataUrl);
+    }, directory);
+    await withService(author, async (post, receipt) => {
+      expect((await receipt(confirmed.runId, { Authorization: '' })).status).toBe(403);
+      expect((await receipt(confirmed.runId, { Origin: 'http://127.0.0.1:53001' })).status).toBe(403);
+      expect((await receipt('../receipt.json')).status).toBe(404);
+      expect(await (await receipt(confirmed.runId)).json()).toEqual({ active: false, spend });
+      expect(await (await post(confirmed)).json()).toMatchObject({ status: 'already-started' });
+      expect(dispatch).toHaveBeenCalledTimes(2);
+    }, directory);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('refuses to dispatch when the reservation cannot be committed to the receipt', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'method-author-test-'));
+  const dispatch = paid({ method: null, actualMicros: 1234 });
+  try {
+    const blockedDirectory = join(directory, 'blocked');
+    await writeFile(blockedDirectory, '');
+    await withService({ recipient: 'openai', model: 'test', reserveMicros: 500_000, dispatch }, async post => {
+      expect(await (await post(request())).json()).toMatchObject({ status: 'unavailable', spend: { calls: 0, actualMicros: 0, unsettledMicros: 0 } });
+      expect(dispatch).not.toHaveBeenCalled();
+    }, blockedDirectory);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('recovers a paid call on disconnect and counts only committed dispatches', async () => {
+  const preflight = latch();
+  const dispatchAllowed = latch();
+  const dispatched = latch();
+  const dispatch = vi.fn<MethodAuthorTransport['dispatch']>(async (_admission, _samples, signal, onPaidDispatch) => {
+    preflight.resolve();
+    await dispatchAllowed.promise;
+    await onPaidDispatch?.();
+    dispatched.resolve();
+    await new Promise<void>(resolve => {
+      if (signal.aborted) resolve();
+      else signal.addEventListener('abort', () => resolve(), { once: true });
+    });
+    throw new Error('Connection lost');
+  });
+  const confirmed = request();
+  const controller = new AbortController();
+  await withService({ recipient: 'openai', model: 'test', reserveMicros: 500_000, dispatch }, async (post, receipt) => {
+    const response = post(confirmed, undefined, controller.signal);
+    const paid = { calls: 1, actualMicros: 0, unsettledMicros: 500_000 };
+    try {
+      await preflight.promise;
+      const before = await (await receipt(confirmed.runId)).json();
+      dispatchAllowed.resolve();
+      await dispatched.promise;
+      await response;
+      expect(await (await receipt(confirmed.runId)).json()).toEqual({ active: true, spend: paid });
+      expect(before).toEqual({ active: true, spend: { calls: 0, actualMicros: 0, unsettledMicros: 0 } });
+    } finally {
+      dispatchAllowed.resolve();
+      controller.abort();
+      await response.then(sent => sent.text()).catch(() => undefined);
+    }
+    await vi.waitFor(async () => {
+      expect(await (await receipt(confirmed.runId)).json()).toEqual({ active: false, spend: paid });
+    });
+    expect(dispatch).toHaveBeenCalledOnce();
+  });
+});
+
 it.each([
   { actualMicros: 510_000, status: 'cap-exceeded', charged: 510_000, reserved: 0 },
   { actualMicros: null, status: 'provider-failed', charged: 0, reserved: 500_000 },
@@ -122,7 +241,7 @@ it('requires browser-supported proof limits, subject separation, and fixed check
     { ...artifact, checks: artifact.checks.map(check => check.metric === 'subject-fill' ? { ...check, tolerance: { parameter: 'margin' } } : check) },
   ];
   const dispatch = vi.fn<MethodAuthorTransport['dispatch']>(async (_admission, _samples, _signal, onPaidDispatch) => {
-    onPaidDispatch?.();
+    await onPaidDispatch?.();
     return { method: { ...method, artifact: proposals.shift() }, actualMicros: 1000 };
   });
   await withService({ recipient: 'openai', model: 'test', reserveMicros: 500_000, dispatch }, async post => {
