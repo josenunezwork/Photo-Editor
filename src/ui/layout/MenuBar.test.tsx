@@ -7,6 +7,9 @@ import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 
 const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
@@ -14,7 +17,7 @@ const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-a
 // a command's `group` is observable, and `group` is the top-level menu label
 // regardless of how deeply the row is nested.
 const registeredCommands = vi.hoisted(() => ({
-  current: [] as Array<{ group: string; id: string; title: string }>,
+  current: [] as PaletteCommand[],
 }));
 
 const canvasActionsMock = vi.hoisted(() => ({
@@ -22,6 +25,8 @@ const canvasActionsMock = vi.hoisted(() => ({
     copyCompositeToClipboard?: (scale?: number) => Promise<void>;
     cutPixelsToClipboard?: (scale?: number) => Promise<void>;
     previewSelectionOverlay?: (selection: unknown) => void;
+    saveProject?: () => Promise<boolean>;
+    saveCurrentDocument?: () => Promise<boolean>;
     showToast?: (message: string, tone?: string) => void;
   },
 }));
@@ -152,12 +157,35 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
     clearCommands: vi.fn(),
     getCommands: () => [],
     getSnapshot: () => ({ commands: [], state: 'unpopulated', surfaceScope: null }),
-    registerCommands: vi.fn((commands: ReadonlyArray<{ group: string; id: string; title: string }>) => {
+    registerCommands: vi.fn((commands: readonly PaletteCommand[]) => {
       registeredCommands.current.push(...commands);
       return { release: vi.fn() };
     }),
   }),
 }));
+
+it('routes operator Save to the project while registering the file writer under the existing bridge id', async () => {
+  const document = createBlankDocument(64, 48, 'Photo');
+  useEditorStore.setState({ document, hubOpen: false });
+  rememberProjectDocumentLink(document.id, { projectId: 'catalogue', refId: 'photo' });
+  const saveProject = vi.fn().mockResolvedValue(true);
+  const saveCurrentDocument = vi.fn().mockResolvedValue(true);
+  canvasActionsMock.current = { saveProject, saveCurrentDocument };
+  const view = render(<MenuBar />);
+  try {
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveMenu }));
+    expect(saveCurrentDocument).toHaveBeenCalledOnce();
+    expect(saveProject).not.toHaveBeenCalled();
+    const bridgeCommand = [...registeredCommands.current].reverse().find(command => command.id === 'editor.file.save-project');
+    expect(bridgeCommand).toMatchObject({ title: 'Save Project', automation: { requiresConfirmation: true } });
+    await bridgeCommand!.run();
+    expect(saveProject).toHaveBeenCalledExactlyOnceWith();
+    expect(saveCurrentDocument).toHaveBeenCalledOnce();
+  } finally {
+    view.unmount();
+    forgetProjectDocumentLink(document.id);
+  }
+});
 vi.mock('@/ui/layout/CommandPalette', () => ({
   CommandPalette: ({ onOpenChange, onReturnFocus }: { onOpenChange: (open: boolean) => void; onReturnFocus?: () => void }) => (
     <div>

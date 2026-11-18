@@ -39,7 +39,7 @@ describe('project save details', () => {
     useLibraryStore.setState({ projects: [{
       id: 'project', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [{
         id: 'photo', title: 'Photo', width: 12, height: 12, layerCount: 1,
-        source: { kind: 'snapshot', tileDocumentId: 'original' }, addedAt: 1,
+        source: { kind: 'snapshot', tileDocumentId: 'original' }, addedAt: 1, thumbnail: null,
       }],
     }] });
     const view = mount();

@@ -108,6 +108,7 @@ import { ProjectPanel } from './ProjectPanel';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { PROJECT_VERSION_SAVE_COPY } from '@/ui/projects/projectVersionSaveCopy';
 import { readProjectCollectionSave } from '@/ui/projects/projectCollectionSaveState';
+import { saveCurrentDocument } from '@/ui/projects/saveLinkedProjectDocument';
 
 const originalLibraryActions = {
   addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
@@ -204,6 +205,41 @@ afterEach(() => {
 });
 
 describe('ProjectPanel save-version document identity', () => {
+  it('shows both conflict actions when editor Save is refused after a peer changed the head', async () => {
+    const { IDBFactory } = await import('fake-indexeddb');
+    const { loadProject, mutateProject, saveProject } = await import('@/lib/library/libraryDb');
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    const open = createBlankDocument(2, 2, 'Hero retouch');
+    useEditorStore.setState({ document: open });
+    rememberProjectDocumentLink(open.id, projectDocumentLink(CAMPAIGN.id, HEAD_REF, open.revision, CAMPAIGN.createdAt));
+    const tabs = useDocumentTabsStore.getState();
+    useDocumentTabsStore.setState({ activeTabId: 'photo-tab' });
+    try {
+      await saveProject(CAMPAIGN);
+      const peer = await mutateProject(CAMPAIGN.id, project => ({
+        ...project, updatedAt: project.updatedAt + 1, documents: [{ ...project.documents[0]!, revisionAtAdd: 2 }],
+      }), undefined, false);
+      if (peer.status !== 'changed') throw new Error('Peer write did not commit');
+      const capture: CanvasActions['captureLibrarySnapshot'] = vi.fn(async () =>
+        ({ estimatedBytes: 16, fidelity: 'editable' as const, tileDocumentId: 'refused' }));
+      const actions: CanvasActions = { ...makeActions(capture), saveProject: vi.fn(),
+        snapshotComposite: vi.fn(async () => ({
+          blob: new Blob(), dataUrl: HEAD_REF.thumbnail!, width: 2, height: 2, sourceWidth: 2, sourceHeight: 2,
+        })) };
+      render(<ProjectEditorPhotoConflictNotice actions={actions} />);
+      expect(screen.queryByRole('alert')).toBeNull();
+      await act(async () => { expect(await saveCurrentDocument(actions)).toBe(false); });
+      expect((await screen.findByRole('alert')).textContent).toBe(PROJECT_LINKED_COPY.stalePhoto);
+      expect(screen.getByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest })).toBeTruthy();
+      expect(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveAsNewVersion })).toBeTruthy();
+      expect(actions.saveProject).not.toHaveBeenCalled();
+      expect(await loadProject(CAMPAIGN.id)).toEqual(peer.project);
+    } finally {
+      clearProjectDocumentLinks();
+      useDocumentTabsStore.setState(tabs, true);
+    }
+  });
+
   it('records a verified editable savepoint after the snapshot head is attached', async () => {
     const open = createBlankDocument(800, 600, 'Hero retouch');
     useEditorStore.setState({ document: open });
