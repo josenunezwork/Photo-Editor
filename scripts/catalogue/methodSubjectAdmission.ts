@@ -1,0 +1,51 @@
+import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
+import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
+import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import type { CatalogueSubjectSupport } from './localMethod';
+
+export function methodSubjectAdmission(support?: CatalogueSubjectSupport) {
+  return {
+    localMethodImplementationDigest: LOCAL_METHOD_IMPLEMENTATION_DIGEST,
+    sam31: { enabled: Boolean(support?.segmenter), modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND },
+    isNet: { enabled: Boolean(support?.objectModel), modelId: SALIENT_OBJECT_MODEL.id, sha256: SALIENT_OBJECT_MODEL.sha256, url: SALIENT_OBJECT_MODEL.url },
+  };
+}
+
+export type MethodSubjectAdmission = ReturnType<typeof methodSubjectAdmission>;
+
+export class MethodSubjectAdmissionError extends Error {
+  constructor(readonly changes: readonly string[]) {
+    super(`Cannot continue the method run. ${changes.join('. ')}. Start a fresh run with a new --out directory and omit --resume.`);
+  }
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+export function readMethodSubjectAdmission(bytes: Uint8Array): Record<string, unknown> {
+  let saved: unknown;
+  try { saved = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+  catch { throw new MethodSubjectAdmissionError(['run.json is invalid']); }
+  const admission = record(record(saved)?.subjectAdmission);
+  if (!admission) throw new MethodSubjectAdmissionError(['run.json has a missing subject-admission binding']);
+  return admission;
+}
+
+export function assertMethodSubjectAdmission(saved: Record<string, unknown>, current: MethodSubjectAdmission): void {
+  const sam = record(saved.sam31), isNet = record(saved.isNet);
+  const fields: readonly [label: string, saved: unknown, current: string | boolean][] = [
+    ['Local method implementation', saved.localMethodImplementationDigest, current.localMethodImplementationDigest],
+    ['SAM 3.1 enabled state', sam?.enabled, current.sam31.enabled],
+    ['SAM 3.1 model ID', sam?.modelId, current.sam31.modelId],
+    ['SAM 3.1 checkpoint SHA-256', sam?.checkpointSha256, current.sam31.checkpointSha256],
+    ['SAM 3.1 backend', sam?.backend, current.sam31.backend],
+    ['IS-Net enabled state', isNet?.enabled, current.isNet.enabled],
+    ['IS-Net model pin', isNet?.sha256, current.isNet.sha256],
+    ['IS-Net model ID', isNet?.modelId, current.isNet.modelId],
+    ['IS-Net model URL', isNet?.url, current.isNet.url],
+  ];
+  const changes = fields.filter(([, before, after]) => before !== after)
+    .map(([label, before]) => `${label} ${before === undefined ? 'binding is missing' : 'changed'}`);
+  if (changes.length) throw new MethodSubjectAdmissionError(changes);
+}

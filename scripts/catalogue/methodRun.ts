@@ -5,7 +5,8 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
-import { reportMethodExecutionError } from './localMethod';
+import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
+import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission } from './methodSubjectAdmission';
 import { createMethodWorker, executeMethodWork, methodWorkerCount, type MethodWork, type MethodWorkResult } from './methodWorker';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -161,24 +162,46 @@ export function methodRunExceptions(rows: readonly MethodRunRow[]): MethodExcept
 }
 /** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
 export async function runMethodFiles(options: MethodRunOptions) {
-  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters);
   const jobs = methodWorkerCount(options.jobs);
   if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
   const input = await realpath(options.input);
   if (!(await lstat(input)).isDirectory()) throw new Error('Input must be a directory.');
   const destination = await canonicalDestination(resolve(options.out));
   assertMethodDestination(input, destination);
+  const existing = await exists(destination);
+  if (existing && !options.resume) throw new Error('Destination exists. Use --resume to verify and continue.');
+  const bindingPath = join(destination, 'run.json');
+  let savedBinding: Uint8Array | undefined;
+  if (existing) {
+    try { savedBinding = await readOriginal(bindingPath, Number.MAX_SAFE_INTEGER); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      if ((await readdir(destination)).length) throw new MethodSubjectAdmissionError(['run.json is missing']);
+    }
+  }
+  const savedAdmission = savedBinding && readMethodSubjectAdmission(savedBinding);
+  // Opening support only constructs lazy ports, so checking the binding does not start a model or download one.
+  const subject = options.execute ? undefined : await openCatalogueSubjectSupport(options);
+  const subjectAdmission = methodSubjectAdmission(subject?.support);
+  await subject?.close();
+  // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
+  if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
+  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters);
   const entries = await sourceEntries(input);
   const subjects = options.subjectMap
     ? await readSubjectMap(options.subjectMap, input, options.input, entries, invocation.method.artifact.limits.bytes) : undefined;
   const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
   const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
-  if (await exists(destination) && !options.resume) throw new Error('Destination exists; use --resume to verify and continue.');
-  await directory(destination);
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
-    parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input, ...(subjectMapDigest ? { subjectMapDigest } : {}) };
+    parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input, ...(subjectMapDigest ? { subjectMapDigest } : {}), subjectAdmission };
   const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
-  await deliver(destination, 'run.json', bindingBytes, hash(bindingBytes), !!options.resume);
+  const bindingDigest = hash(bindingBytes);
+  if (savedBinding) {
+    if (hash(savedBinding) !== bindingDigest) throw new Error('existing-output-hash-mismatch');
+  } else {
+    await directory(destination);
+    await writeVerified(bindingPath, bindingBytes, bindingDigest);
+  }
   const journalPath = join(destination, 'rows.ndjson');
   const previous = new Map<string, MethodRunRow>();
   if (options.resume && await exists(journalPath)) {
@@ -201,7 +224,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
   const workers: ReturnType<typeof createMethodWorker>[] = [];
   try {
     const runWorker = async () => {
-      const worker = !options.execute ? createMethodWorker() : undefined;
+      const worker = !options.execute ? createMethodWorker(subjectAdmission) : undefined;
       if (worker) workers.push(worker);
       const execute = options.execute ?? worker?.execute ?? executeMethodWork;
       while (!stopped) {
@@ -231,6 +254,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
               result = await execute({ ...(subjectOverride ? { subjectOverride } : {}), method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}) });
               distance = thresholdDistance(result, invocation);
             } catch (error) {
+              if (error instanceof MethodSubjectAdmissionError) throw error;
               if (!(error instanceof Error) || error.message !== INTERNAL_METHOD_ERROR) reportMethodExecutionError(error);
               throw new Error(INTERNAL_METHOD_ERROR);
             }
@@ -251,6 +275,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
               outputs, execution, thresholdDistance: distance };
           }
         } catch (error) {
+          if (error instanceof MethodSubjectAdmissionError) { stopped = true; throw error; }
           if (sourceSha256) {
             try { await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes); originalUnchanged = true; }
             catch { originalUnchanged = false; }
