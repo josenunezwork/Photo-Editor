@@ -77,7 +77,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   if (fresh.steps[0]?.status === 'running') requireWrite(await database.updateStep(job.id, fence, 'run-batch', { status: 'succeeded' }));
   if (fresh.steps[1]?.status === 'pending') requireWrite(await database.updateStep(job.id, fence, 'record-report', { status: 'running' }));
   requireWrite(await database.appendArtifact(job.id, fence, { kind: 'report', id: `report:${job.id}`, name: COPY.reportName,
-    summary: automationJobPhotoCountsLabel(fresh.batchSummary, true), metrics: { processed: fresh.batchSummary.processed,
+    summary: automationJobPhotoCountsLabel(fresh.batchSummary, 'prepared'), metrics: { processed: fresh.batchSummary.processed,
       skipped: fresh.batchSummary.skipped, exported: 0 }, createdAt: Date.now() }));
   requireWrite(await database.updateStep(job.id, fence, 'record-report', { status: 'succeeded' }));
   requireWrite(await database.transition(job.id, fence, { status: 'succeeded' }));

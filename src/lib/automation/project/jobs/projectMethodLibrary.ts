@@ -3,15 +3,15 @@ import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { projectMethodSource } from './projectMethodTypes';
 import type { Compositor } from '@/engine/Compositor';
-import { disposeHistoryCommands, type Command } from '@/state/history';
+import { disposeHistoryCommands, type Command, type HistoryState } from '@/state/history';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import type { Document } from '@/model/Document';
-import { useEditorStore, type CompletedDocumentResourceCommandOptions } from '@/state/editorStore';
+import { hasPendingRasterCommit, useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import type { AutomationJobsDatabase } from './database';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
-import type { ProjectMethodPublicationRequest, ProjectMethodUndoRequest } from './projectMethodKeep';
+import type { ProjectMethodPublicationRequest, ProjectMethodUndoRefusal, ProjectMethodUndoRequest } from './projectMethodKeep';
 import { applyProjectMethodCandidate, type ProjectMethodResourcePort } from './projectMethodResources';
 import { methodJobJson } from './projectMethodPlan';
 import { ProjectMethodNotPublishedError } from './projectMethodTypes';
@@ -31,7 +31,8 @@ export interface ProjectMethodPublicationData {
 export interface ProjectMethodPhotoContext {
   readonly document: Document;
   readonly renderer: ProjectMethodResourcePort & Pick<Compositor, 'readCompositePixelsSrgb'>;
-  readonly commandOptions?: CompletedDocumentResourceCommandOptions;
+  /** A transient photo already has its own strict lock, released by the host. */
+  readonly isolationToken?: DocumentIsolationToken;
   readonly assertActive: () => boolean;
   readonly captureSnapshot: (document: Document) => Promise<{ tileDocumentId: string; estimatedBytes: number; fidelity?: 'editable' | 'flattened' }>;
   /** The grid shows the kept result; Undo restores the prior thumbnail with the prior row. */
@@ -42,7 +43,7 @@ export interface ProjectMethodLibraryHost extends ProjectMethodExecutionPorts {
   readonly database: AutomationJobsDatabase;
   readonly getProject: (projectId: string) => Promise<LibraryProject | null>;
   readonly withPhoto: <T>(projectId: string, documentRefId: string, run: (context: ProjectMethodPhotoContext) => Promise<T>) => Promise<T>;
-  readonly isPhotoOpen: (projectId: string, documentRefId: string) => boolean;
+  readonly openPhotoHistory: (projectId: string, documentRefId: string) => { document: Document; history: HistoryState } | null;
   readonly onProjectChanged: (project: LibraryProject) => void;
   readonly cloudBackupEnabled: (projectId: string) => boolean;
 }
@@ -67,11 +68,25 @@ function sameVisiblePixels(actual: Uint8Array, stored: Uint8Array): boolean {
 
 /** No implicit capture or head advancement: this adapter is handed only to explicit Keep. */
 export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) {
-  const liveCommands = new Map<string, { readonly command: Command; readonly documentId: string }>();
+  const liveCommands = new Map<string, { readonly command: Command; readonly before: Document }>();
+  const undoRefusal = (request: ProjectMethodUndoRequest, open: ReturnType<ProjectMethodLibraryHost['openPhotoHistory']>,
+    isolation?: DocumentIsolationToken): ProjectMethodUndoRefusal | null => {
+    if (host.cloudBackupEnabled(request.projectId)) return 'unavailable';
+    if (!open) return null;
+    const live = liveCommands.get(request.receipt.operationId);
+    const state = useEditorStore.getState();
+    if (!live || open.document.id !== live.before.id) return 'close-editor';
+    if (state.automationDocumentIsolationActive && !isolation
+      || open.document === state.document && (state.opacityDraft || state.effectDraft || hasPendingRasterCommit())) return 'editor-busy';
+    if (open.document === live.before && open.history.redoStack.at(-1) === live.command) return 'editor-check';
+    if (open.document.revision !== request.receipt.documentRevision || open.history.undoStack.at(-1) !== live.command) return 'edited';
+    return live.command.spill?.needsHydration() ? 'unavailable' : null;
+  };
   return {
     database: host.database, readSource: host.readSource, getProject: host.getProject,
     async publish(request: ProjectMethodPublicationRequest) {
       if (host.cloudBackupEnabled(request.projectId)) throw new ProjectMethodNotPublishedError(COPY.cloudBackup);
+      if (useEditorStore.getState().automationDocumentIsolationActive) throw new ProjectMethodNotPublishedError(COPY.keepRefused, false, true);
       let applying = false;
       try {
       return await host.withPhoto(request.projectId, request.target.documentRefId, async context => {
@@ -93,73 +108,92 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         if (originalSnapshot && originalSnapshot.fidelity !== 'editable' || !context.assertActive() || useEditorStore.getState().document !== context.document) throw new Error(COPY.captureRefused);
         const priorHeadTileDocumentId = ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : originalSnapshot!.tileDocumentId;
         // A new command would retire the person's Redo steps before Keep is known to succeed.
-        if (useEditorStore.getState().history.redoStack.length) throw new Error(COPY.redoPending);
-        applying = true;
-        const applied = applyProjectMethodCandidate(request.candidate.candidate, context.document, context.renderer, context.commandOptions, request.candidate.nativePixels);
-        if (!applied) throw new Error(COPY.keepRefused);
-        let publicationAttempted = false, markerWritten = false;
+        const editor = useEditorStore.getState();
+        if (editor.history.redoStack.length) throw new Error(COPY.redoPending);
+        if (editor.opacityDraft || editor.effectDraft || hasPendingRasterCommit()) throw new Error(COPY.changedDuringKeep);
+        let isolation: DocumentIsolationToken;
         try {
-          const saved = await context.captureSnapshot(applied.after);
-          if (saved.fidelity !== 'editable' || !context.assertActive() || useEditorStore.getState().document !== applied.after) throw new Error(COPY.captureRefused);
-          const thumbnail = await context.captureThumbnail?.(applied.after) ?? null;
-          if (!context.assertActive() || useEditorStore.getState().document !== applied.after) throw new Error(COPY.captureRefused);
-          // Undo writes the prior row back, so it must carry the prior thumbnail's bytes: the stored record is replaced by Keep.
-          const priorThumbnail = await libraryThumbnailDataUrl(ref.thumbnail);
-          const sourceProject = await host.getProject(request.projectId);
-          if (!sourceProject || !request.assertCurrent(sourceProject)) throw new Error(COPY.changedDuringKeep);
-          const currentSource = await host.readSource(sourceProject, ref.id);
-          if (methodJobJson(await methodSampleWitness(source.id, currentSource)) !== methodJobJson(source)
-            || !context.assertActive() || useEditorStore.getState().document !== applied.after) throw new Error(COPY.changedDuringKeep);
-          const { originalHandle: _originalHandle, ...priorRef } = { ...ref, thumbnail: priorThumbnail };
-          const data: ProjectMethodPublicationData = { id: `publication:${request.candidate.jobId}:${request.candidate.ordinal}`,
-            jobId: request.candidate.jobId, ordinal: request.candidate.ordinal, projectId: request.projectId, operationId: request.operationId, commandId: request.operationId,
-            priorRef: ref.source.kind === 'snapshot' ? structuredClone(priorRef) : { ...structuredClone(priorRef), source: { kind: 'snapshot', tileDocumentId: priorHeadTileDocumentId, fidelity: 'editable' } }, priorSourceKind: ref.source.kind === 'handle' ? 'handle' : 'snapshot', nextTileDocumentId: saved.tileDocumentId, nextRevision: applied.after.revision };
-          if (!await host.database.writeMethodPublicationData(data)) throw new Error(COPY.publicationStorage);
-          markerWritten = true;
-          const preimage = rowJson(ref);
-          const now = Date.now();
-          publicationAttempted = true;
-          const changed = await mutateProjectTileReferences(request.projectId, fresh => {
-            if (!context.assertActive() || useEditorStore.getState().document !== applied.after || host.cloudBackupEnabled(request.projectId)
-              || !request.assertCurrent(fresh)) return null;
-            // The receipt above records this exact row; any other change since (a rename, a new thumbnail) refuses.
-            const currentRef = uniqueRef(fresh, ref.id);
-            if (!currentRef || rowJson(currentRef) !== preimage) return null;
-            if (currentRef?.source.kind === 'handle' && originalSnapshot) {
-              const nextRef: LibraryDocumentRef = { ...currentRef, ...(thumbnail ? { thumbnail } : {}), originalHandle: currentRef.source.handle,
-                source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: 'editable' },
-                storageBytes: saved.estimatedBytes, width: applied.after.width, height: applied.after.height,
-                layerCount: applied.after.layers.length, revisionAtAdd: applied.after.revision,
-                versions: [...(currentRef.versions ?? []), { id: request.operationId, tileDocumentId: priorHeadTileDocumentId, savedAt: now,
-                  estimatedBytes: originalSnapshot.estimatedBytes, fidelity: 'editable', revisionAtSave: context.document.revision,
-                  title: currentRef.title, width: currentRef.width, height: currentRef.height, layerCount: currentRef.layerCount }] };
-              return { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(row => row.id === ref.id ? nextRef : row) };
+          isolation = context.isolationToken ?? editor.acquireDocumentIsolation(context.document.id);
+        } catch { throw new ProjectMethodNotPublishedError(COPY.keepRefused, false, true); }
+        let expectedDocument = context.document;
+        try {
+          applying = true;
+          const applied = applyProjectMethodCandidate(request.candidate.candidate, context.document, context.renderer, { isolationToken: isolation }, request.candidate.nativePixels);
+          if (!applied) throw new Error(COPY.keepRefused);
+          expectedDocument = applied.after;
+          let publicationAttempted = false, markerWritten = false;
+          const isCurrent = () => {
+            const state = useEditorStore.getState();
+            return context.assertActive() && state.document === applied.after && state.history.undoStack.at(-1) === applied.command
+              && !state.opacityDraft && !state.effectDraft && !hasPendingRasterCommit();
+          };
+          try {
+            const saved = await context.captureSnapshot(applied.after);
+            if (saved.fidelity !== 'editable' || !isCurrent()) throw new Error(COPY.captureRefused);
+            const thumbnail = await context.captureThumbnail?.(applied.after) ?? null;
+            if (!isCurrent()) throw new Error(COPY.captureRefused);
+            // Undo writes the prior row back, so it must carry the prior thumbnail's bytes: the stored record is replaced by Keep.
+            const priorThumbnail = await libraryThumbnailDataUrl(ref.thumbnail);
+            const sourceProject = await host.getProject(request.projectId);
+            if (!sourceProject || !request.assertCurrent(sourceProject)) throw new Error(COPY.changedDuringKeep);
+            const currentSource = await host.readSource(sourceProject, ref.id);
+            if (methodJobJson(await methodSampleWitness(source.id, currentSource)) !== methodJobJson(source)
+              || !isCurrent()) throw new Error(COPY.changedDuringKeep);
+            const { originalHandle: _originalHandle, ...priorRef } = { ...ref, thumbnail: priorThumbnail };
+            const data: ProjectMethodPublicationData = { id: `publication:${request.candidate.jobId}:${request.candidate.ordinal}`,
+              jobId: request.candidate.jobId, ordinal: request.candidate.ordinal, projectId: request.projectId, operationId: request.operationId, commandId: request.operationId,
+              priorRef: ref.source.kind === 'snapshot' ? structuredClone(priorRef) : { ...structuredClone(priorRef), source: { kind: 'snapshot', tileDocumentId: priorHeadTileDocumentId, fidelity: 'editable' } }, priorSourceKind: ref.source.kind === 'handle' ? 'handle' : 'snapshot', nextTileDocumentId: saved.tileDocumentId, nextRevision: applied.after.revision };
+            if (!await host.database.writeMethodPublicationData(data)) throw new Error(COPY.publicationStorage);
+            markerWritten = true;
+            const preimage = rowJson(ref);
+            const now = Date.now();
+            publicationAttempted = true;
+            const changed = await mutateProjectTileReferences(request.projectId, fresh => {
+              if (!isCurrent() || host.cloudBackupEnabled(request.projectId)
+                || !request.assertCurrent(fresh)) return null;
+              // The receipt above records this exact row; any other change since (a rename, a new thumbnail) refuses.
+              const currentRef = uniqueRef(fresh, ref.id);
+              if (!currentRef || rowJson(currentRef) !== preimage) return null;
+              if (currentRef?.source.kind === 'handle' && originalSnapshot) {
+                const nextRef: LibraryDocumentRef = { ...currentRef, ...(thumbnail ? { thumbnail } : {}), originalHandle: currentRef.source.handle,
+                  source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: 'editable' },
+                  storageBytes: saved.estimatedBytes, width: applied.after.width, height: applied.after.height,
+                  layerCount: applied.after.layers.length, revisionAtAdd: applied.after.revision,
+                  versions: [...(currentRef.versions ?? []), { id: request.operationId, tileDocumentId: priorHeadTileDocumentId, savedAt: now,
+                    estimatedBytes: originalSnapshot.estimatedBytes, fidelity: 'editable', revisionAtSave: context.document.revision,
+                    title: currentRef.title, width: currentRef.width, height: currentRef.height, layerCount: currentRef.layerCount }] };
+                return { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(row => row.id === ref.id ? nextRef : row) };
+              }
+              const planned = planCapacitySafeProjectDocumentVersionV1(fresh, ref.id, { ...saved, title: ref.title, width: applied.after.width,
+                height: applied.after.height, layerCount: applied.after.layers.length, revision: applied.after.revision }, request.operationId, now,
+              MAX_DOCUMENT_VERSIONS, { mode: 'archive-head', expectedHeadTileDocumentId: priorHeadTileDocumentId,
+                expectedHeadRevisionAtAdd: request.target.revisionAtAdd, expectedVersionCount: request.target.versionCount }).project;
+              return planned && thumbnail ? { ...planned, documents: planned.documents.map(row => row.id === ref.id ? { ...row, thumbnail } : row) } : planned;
+            }, 'version-eviction', now, undefined, undefined, committed => { publicationAttempted = committed; });
+            if (changed.status !== 'changed') { publicationAttempted = false; throw new Error(COPY.changedDuringKeep); }
+            liveCommands.set(request.operationId, { command: applied.command, before: context.document });
+            host.onProjectChanged(changed.project);
+            return { operationId: request.operationId, commandId: request.operationId, versionId: request.operationId,
+              headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: applied.after.revision };
+          } catch (error) {
+            // Compensate only a proven non-publication, and only our exact top command. Ambiguous writes require review.
+            if (!publicationAttempted && useEditorStore.getState().document === applied.after
+              && useEditorStore.getState().history.undoStack.at(-1) === applied.command) {
+              useEditorStore.getState().undo({ token: isolation, command: applied.command });
+              if (useEditorStore.getState().document !== context.document) throw error;
+              expectedDocument = context.document;
+              // Undo leaves the refused Keep redoable; the cursor returns to exactly where the person left it.
+              const history = useEditorStore.getState().history;
+              if (history.redoStack.at(-1) === applied.command) {
+                useEditorStore.setState({ history: { ...history, redoStack: history.redoStack.slice(0, -1) } });
+                disposeHistoryCommands([applied.command]);
+              }
+              throw new ProjectMethodNotPublishedError(error instanceof Error ? error.message : COPY.keepRefused, markerWritten);
             }
-            const planned = planCapacitySafeProjectDocumentVersionV1(fresh, ref.id, { ...saved, title: ref.title, width: applied.after.width,
-              height: applied.after.height, layerCount: applied.after.layers.length, revision: applied.after.revision }, request.operationId, now,
-            MAX_DOCUMENT_VERSIONS, { mode: 'archive-head', expectedHeadTileDocumentId: priorHeadTileDocumentId,
-              expectedHeadRevisionAtAdd: request.target.revisionAtAdd, expectedVersionCount: request.target.versionCount }).project;
-            return planned && thumbnail ? { ...planned, documents: planned.documents.map(row => row.id === ref.id ? { ...row, thumbnail } : row) } : planned;
-          }, 'version-eviction', now);
-          if (changed.status !== 'changed') { publicationAttempted = false; throw new Error(COPY.changedDuringKeep); }
-          host.onProjectChanged(changed.project);
-          liveCommands.set(request.operationId, { command: applied.command, documentId: applied.after.id });
-          return { operationId: request.operationId, commandId: request.operationId, versionId: request.operationId,
-            headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: applied.after.revision };
-        } catch (error) {
-          // Compensate only a proven non-publication, and only our exact top command. Ambiguous writes require review.
-          if (!publicationAttempted && useEditorStore.getState().document === applied.after
-            && useEditorStore.getState().history.undoStack.at(-1) === applied.command) {
-            useEditorStore.getState().undo();
-            // Undo leaves the refused Keep redoable; the cursor returns to exactly where the person left it.
-            const history = useEditorStore.getState().history;
-            if (history.redoStack.at(-1) === applied.command) {
-              useEditorStore.setState({ history: { ...history, redoStack: history.redoStack.slice(0, -1) } });
-              disposeHistoryCommands([applied.command]);
-            }
-            throw new ProjectMethodNotPublishedError(error instanceof Error ? error.message : COPY.keepRefused, markerWritten);
+            throw error;
           }
-          throw error;
+        } finally {
+          if (!context.isolationToken) useEditorStore.getState().releaseDocumentIsolation(isolation, () => useEditorStore.getState().document === expectedDocument);
         }
       });
       } catch (error) {
@@ -168,48 +202,105 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         throw error;
       }
     },
-    canUndo(request: ProjectMethodUndoRequest): boolean {
-      if (host.cloudBackupEnabled(request.projectId)) return false;
-      if (!host.isPhotoOpen(request.projectId, request.documentRefId)) return true;
-      const live = liveCommands.get(request.receipt.operationId), state = useEditorStore.getState();
-      return !!live && state.document?.id === live.documentId && state.history.undoStack.at(-1) === live.command;
-    },
-    async undo(request: ProjectMethodUndoRequest): Promise<boolean> {
+    async undo(request: ProjectMethodUndoRequest, start: () => Promise<boolean>): Promise<boolean | ProjectMethodUndoRefusal> {
       const data = await host.database.readMethodPublicationData(request.receipt.operationId);
       if (!data || data.projectId !== request.projectId || data.nextTileDocumentId !== request.receipt.headTileDocumentId || data.priorRef.id !== request.documentRefId
-        || data.commandId !== request.receipt.commandId || host.cloudBackupEnabled(request.projectId)) return false;
+        || data.commandId !== request.receipt.commandId || host.cloudBackupEnabled(request.projectId)) return 'unavailable';
       const live = liveCommands.get(request.receipt.operationId);
-      const state = useEditorStore.getState();
-      if (host.isPhotoOpen(request.projectId, request.documentRefId)
-        && (!live || state.document?.id !== live.documentId || state.history.undoStack.at(-1) !== live.command)) return false;
-      const now = Date.now();
-      const changed = await mutateProjectTileReferences(request.projectId, project => {
-        const ref = uniqueRef(project, request.documentRefId);
-        if (project.createdAt !== request.projectCreatedAt || ref?.source.kind !== 'snapshot' || ref.source.tileDocumentId !== data.nextTileDocumentId
-          || ref.revisionAtAdd !== data.nextRevision || ref.versions?.length !== (data.priorRef.versions?.length ?? 0) + 1
-          || !ref.versions.some(v => v.id === data.operationId && v.tileDocumentId === request.receipt.priorHeadTileDocumentId)
-          || host.cloudBackupEnabled(request.projectId)) return null;
-        if (live && host.isPhotoOpen(request.projectId, request.documentRefId)
-          && (useEditorStore.getState().document?.id !== live.documentId || useEditorStore.getState().history.undoStack.at(-1) !== live.command)) return null;
-        // Any metadata change after Keep requires review; restoring an old row must not erase a later rating or note.
-        const expectedCurrent = { ...data.priorRef, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}), thumbnail: ref.thumbnail, source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,
-          storageBytes: ref.storageBytes, revisionAtAdd: ref.revisionAtAdd, versions: ref.versions };
-        if (methodJobJson(JSON.parse(JSON.stringify(ref))) !== methodJobJson(JSON.parse(JSON.stringify(expectedCurrent)))) return null;
-        if (data.priorSourceKind === 'handle' && !ref.originalHandle) return null;
-        const restoredRef: LibraryDocumentRef = data.priorSourceKind === 'handle' ? { ...data.priorRef, source: { kind: 'handle', handle: ref.originalHandle! } }
-          : { ...data.priorRef, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}) };
-        return { ...project, updatedAt: Math.max(now, project.updatedAt + 1), documents: project.documents.map(row => row.id === ref.id ? restoredRef : row) };
-      }, 'version-eviction', now);
-      if (changed.status !== 'changed') return false;
-      host.onProjectChanged(changed.project);
-      if (live && host.isPhotoOpen(request.projectId, request.documentRefId)) {
-        const current = useEditorStore.getState();
-        if (current.document?.id !== live.documentId || current.history.undoStack.at(-1) !== live.command) return false;
-        current.undo();
-        if (useEditorStore.getState().history.redoStack.at(-1) !== live.command) return false;
+      const open = () => host.openPhotoHistory(request.projectId, request.documentRefId);
+      const original = open();
+      const preflight = undoRefusal(request, original);
+      if (preflight) return preflight;
+      const restore = async (context?: ProjectMethodPhotoContext): Promise<boolean | ProjectMethodUndoRefusal> => {
+        const current = open();
+        const editor = useEditorStore.getState();
+        const blocked = undoRefusal(request, current);
+        if (blocked) return blocked;
+        let isolation: DocumentIsolationToken | undefined;
+        let expectedDocument = editor.document;
+        if (original) {
+          if (!current || current.document !== editor.document || context && !context.assertActive()) return 'editor-busy';
+          try {
+            isolation = editor.acquireDocumentIsolation(current.document.id);
+          } catch { return 'editor-busy'; }
+        } else if (current) return 'editor-busy';
+        const release = () => {
+          if (!isolation) return;
+          const token = isolation;
+          isolation = undefined;
+          useEditorStore.getState().releaseDocumentIsolation(token, () => useEditorStore.getState().document === expectedDocument);
+        };
+        let undone = false;
+        let committed: boolean | undefined;
+        try {
+          if (!await start()) return false;
+          const now = Date.now();
+          let refusal: ProjectMethodUndoRefusal = 'unavailable';
+          const changed = await mutateProjectTileReferences(request.projectId, project => {
+            const ref = uniqueRef(project, request.documentRefId);
+            if (project.createdAt !== request.projectCreatedAt || ref?.source.kind !== 'snapshot' || ref.source.tileDocumentId !== data.nextTileDocumentId
+              || ref.revisionAtAdd !== data.nextRevision || ref.versions?.length !== (data.priorRef.versions?.length ?? 0) + 1
+              || !ref.versions.some(v => v.id === data.operationId && v.tileDocumentId === request.receipt.priorHeadTileDocumentId)
+              || host.cloudBackupEnabled(request.projectId)) return null;
+            // Any metadata change after Keep requires review; restoring an old row must not erase a later rating or note.
+            const expectedCurrent = { ...data.priorRef, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}), thumbnail: ref.thumbnail, source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,
+              storageBytes: ref.storageBytes, revisionAtAdd: ref.revisionAtAdd, versions: ref.versions };
+            if (methodJobJson(JSON.parse(JSON.stringify(ref))) !== methodJobJson(JSON.parse(JSON.stringify(expectedCurrent)))) return null;
+            if (data.priorSourceKind === 'handle' && !ref.originalHandle) return null;
+            const restoredRef: LibraryDocumentRef = data.priorSourceKind === 'handle' ? { ...data.priorRef, source: { kind: 'handle', handle: ref.originalHandle! } }
+              : { ...data.priorRef, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}) };
+            const photo = open();
+            const denied = undoRefusal(request, photo, isolation);
+            if (denied) { refusal = denied; return null; }
+            const state = useEditorStore.getState();
+            if (current ? photo?.document !== state.document || state.document !== expectedDocument : photo !== null) {
+              refusal = 'editor-busy';
+              return null;
+            }
+            if (isolation && live) {
+              state.undo({ token: isolation, command: live.command });
+              const after = useEditorStore.getState();
+              if (after.document !== live.before || after.history.redoStack.at(-1) !== live.command) return null;
+              expectedDocument = live.before;
+              undone = true;
+            }
+            return { ...project, updatedAt: Math.max(now, project.updatedAt + 1), documents: project.documents.map(row => row.id === ref.id ? restoredRef : row) };
+          }, 'version-eviction', now, undefined, undefined, saved => {
+            committed = saved;
+            if (!saved && undone && isolation && live) {
+              // Keep the lock through the compensating Redo so it cannot consume a person's later edit.
+              useEditorStore.getState().redo({ token: isolation, command: live.command });
+              const restored = useEditorStore.getState();
+              if (restored.document?.id !== live.before.id || restored.document.revision !== request.receipt.documentRevision
+                || restored.history.undoStack.at(-1) !== live.command) throw new Error(COPY.uncertainPublication);
+              expectedDocument = restored.document;
+              undone = false;
+            }
+            release();
+          });
+          if (changed.status !== 'changed') return refusal;
+          host.onProjectChanged(changed.project);
+        } catch (error) {
+          if (undone && committed === false) return 'editor-check';
+          if (committed === undefined) throw error;
+          if (!committed) return 'storage-refused';
+        } finally {
+          release();
+        }
+        liveCommands.delete(request.receipt.operationId);
+        return true;
+      };
+      if (!original || useEditorStore.getState().document === original.document) return restore();
+      let entered = false;
+      try {
+        return await host.withPhoto(request.projectId, request.documentRefId, context => {
+          entered = true;
+          return restore(context);
+        });
+      } catch (error) {
+        if (entered) throw error;
+        return 'editor-busy';
       }
-      liveCommands.delete(request.receipt.operationId);
-      return true;
     },
   };
 }

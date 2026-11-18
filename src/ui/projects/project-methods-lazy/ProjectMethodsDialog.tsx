@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { methodSampleSelectionView, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
 import type { ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
@@ -8,10 +8,12 @@ import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMe
 import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { acceptProjectSample, localThumbnailDataUrl, deleteProjectMethodVersion, projectMethodRunSubmission, projectSampleOption, proveProjectMethod,
-  readSavedProjectMethods, saveProvenProjectMethod, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
+import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUrl, deleteProjectMethodVersion, projectMethodRunStart,
+  projectMethodRunSubmission, projectSampleOption, proveProjectMethod, readSavedProjectMethods, saveProvenProjectMethod,
+  startProjectMethodRun, subscribeProjectMethodRunStarts, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
   type ProjectMethodSourceReader, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { ProjectMethodRequest, projectMethodSettingsName, projectMethodSettingsSummary } from './ProjectMethodRequest';
@@ -28,9 +30,10 @@ export interface ProjectMethodsDialogProps {
   readonly selectedIds: readonly string[];
   readonly actions: CanvasActions | null;
   readonly reviewJobId?: string | null;
-  readonly onOpenInAsk?: (documentRefIds: readonly string[]) => void;
+  readonly onOpenInAsk?: (documentRefId: string) => void;
+  readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   /** Records the reviewed run so a remounted project page reopens it. */
-  readonly onReviewJob?: (jobId: string) => void;
+  readonly onReviewJob?: (jobId: string | null) => void;
   readonly onClose: () => void;
 }
 type View = 'list' | 'samples' | 'request' | 'proof' | 'run' | 'review';
@@ -70,13 +73,15 @@ function withAuthoredSettings(current: HandBuiltMethodSettings, authored: Genera
   return mapped ? { ...mapped, name: current.name, request: current.request } : current;
 }
 
-export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, onOpenInAsk, onReviewJob, onClose }: ProjectMethodsDialogProps) {
+export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, onOpenInAsk, onOpenInEditor, onReviewJob, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const scopeIds = useMemo(() => {
     const selected = selectedIds.filter(id => project.documents.some(ref => ref.id === id));
     return selected.length >= 3 ? selected : project.documents.map(ref => ref.id);
   }, [project.documents, selectedIds]);
-  const [view, setView] = useState<View>(reviewJobId ? 'review' : 'list');
+  const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
+  const [view, setView] = useState<View>(() => start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : 'list');
+  const [reviewFooterHost, setReviewFooterHost] = useState<HTMLDivElement | null>(null);
   const [saved, setSaved] = useState<readonly SavedProjectMethod[] | null>(null);
   const [loadMessage, setLoadMessage] = useState<string | null>(null);
   const [options, setOptions] = useState<readonly MethodSampleOption[] | null>(null);
@@ -109,8 +114,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [message, setMessage] = useState<string | null>(null);
   const [runTarget, setRunTarget] = useState<{ version: GeneralImageMethodVersion; proof: MethodSampleProof } | null>(null);
   const [runScope, setRunScope] = useState<'selection' | 'project'>(selectedIds.length ? 'selection' : 'project');
-  const [runProgress, setRunProgress] = useState<number | null>(null);
+  const runProgress = start?.state === 'reading' ? start : null;
   const [jobId, setJobId] = useState<string | null>(reviewJobId);
+  const reviewedPlan = useAutomationJobsStore(state => state.jobs.find(job => job.id === jobId)?.plan);
+  const reviewedMethod = saved?.find(method => method.methodId === reviewedPlan?.recipeId);
+  const reviewedVersion = reviewedMethod?.versions.find(entry => String(entry.version.version) === reviewedPlan?.recipeVersion);
   const [renaming, setRenaming] = useState<{ method: SavedProjectMethod; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -279,16 +287,35 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     }
   };
   const run = async () => {
-    if (!runTarget) return;
+    if (!runTarget || runProgress) return;
     const ids = runScope === 'selection' && selectedIds.length ? selectedIds.filter(id => project.documents.some(ref => ref.id === id)) : project.documents.map(ref => ref.id);
-    setRunProgress(0); setMessage(null);
-    try {
-      const { submission } = await projectMethodRunSubmission(project, runTarget.version, runTarget.proof, ids, readSource, done => { if (live.current) setRunProgress(done); });
+    setMessage(null);
+    await startProjectMethodRun(project.id, ids.length, async progress => {
+      const { submission, unreadable } = await projectMethodRunSubmission(project, runTarget.version, runTarget.proof, ids, readSource, progress);
       const result = await coordinator.submitProjectMethod(submission);
-      if (!live.current) return;
       if (result.status === 'conflict') throw new Error('conflict');
-      setJobId(result.job.id); setView('review'); onReviewJob?.(result.job.id);
-    } catch { if (live.current) setMessage(COPY.runFailed); } finally { if (live.current) setRunProgress(null); }
+      return { jobId: result.job.id, unreadable };
+    });
+  };
+  useEffect(() => {
+    if (!start || start.state === 'reading') return;
+    consumeProjectMethodRunStart(project.id, start);
+    if (start.state === 'submitted') {
+      setMessage(start.unreadable.length ? COPY.runSkipped(start.unreadable.length) : null);
+      setJobId(start.jobId); setView('review'); onReviewJob?.(start.jobId);
+    } else {
+      setMessage(COPY.runFailed);
+      if (!runTarget) setView('list');
+    }
+  }, [onReviewJob, project.id, runTarget, start]);
+  const editReviewedSettings = () => {
+    if (!reviewedMethod || !reviewedVersion) return;
+    const previous = handBuiltSettingsOf(reviewedVersion.version);
+    if (!previous) return;
+    resetProof(); setBase(reviewedMethod); setAuthoredSettings(null); setSettings(previous);
+    const ids = reviewedVersion.proof.trials.map(trial => trial.sample.id).filter(id => scopeIds.includes(id));
+    setSamples(ids); setOptions(null); setSuggested([]);
+    setView(ids.length >= 3 ? 'request' : 'samples');
   };
   const startRename = async () => {
     if (!renaming) return;
@@ -340,12 +367,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   </div>;
 
   return <Dialog open title={COPY.title} description={COPY.description} surfaceWidthClass="w-[min(1120px,calc(100vw-32px))]"
-    footer={view === 'proof' ? proofFooter : undefined} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
+    footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : undefined} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); onClose(); } }}>
-    <div className={`grid gap-3 py-3 ${view === 'proof' ? '' : 'max-h-[calc(100vh-180px)] overflow-y-auto pr-1'}`} data-project-methods-view={view}>
-      {__AGENTIC_PROVIDERS__ && lastEngineRun ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
+    <div className={`grid gap-3 py-3 ${view === 'proof' || view === 'review' ? '' : 'max-h-[calc(100vh-180px)] overflow-y-auto pr-1'}`} data-project-methods-view={view}>
+      {__AGENTIC_PROVIDERS__ && lastEngineRun && view !== 'review' ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
         showSettled={view === 'request'} onRecovered={setLastEngineRun} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
-      {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || proofBusy || trialProgress !== null} onClick={() => { sampleTrial.current?.abort(); setMessage(null); setReplacing(false); setView(back); }} type="button">{COPY.back}</button> : null}
+      {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} onClick={() => { sampleTrial.current?.abort(); setMessage(null); setReplacing(false); if (view === 'review') onReviewJob?.(null); setView(back); }} type="button">{COPY.back}</button> : null}
 
       {view === 'list' ? <section aria-labelledby="project-methods-saved" className={SECTION}>
         <div className="flex items-center justify-between gap-2">
@@ -461,20 +488,20 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         </ul>
       </section> : null}
 
-      {view === 'run' && runTarget ? <section aria-labelledby="project-methods-run" className={SECTION}>
+      {view === 'run' && (runTarget || runProgress) ? <section aria-labelledby="project-methods-run" className={SECTION}>
         <h3 className="text-[13px] font-semibold text-primary" id="project-methods-run">{COPY.runTitle}</h3>
-        <p className="text-[12px] text-primary">{runTarget.version.definition.name} · {COPY.version(runTarget.version.version)} · {COPY.provenOn(runTarget.proof.trials.length)}</p>
-        <fieldset className="grid gap-1 text-[12px] text-primary">
+        {runTarget ? <p className="text-[12px] text-primary">{runTarget.version.definition.name} · {COPY.version(runTarget.version.version)} · {COPY.provenOn(runTarget.proof.trials.length)}</p> : null}
+        {runTarget && !runProgress ? <fieldset className="grid gap-1 text-[12px] text-primary">
           {selectedIds.length ? <label className="flex items-center gap-1.5"><input checked={runScope === 'selection'} name="project-method-scope" onChange={() => setRunScope('selection')} type="radio" />{COPY.runSelection(selectedIds.length)}</label> : null}
           <label className="flex items-center gap-1.5"><input checked={runScope === 'project'} name="project-method-scope" onChange={() => setRunScope('project')} type="radio" />{COPY.runProject(project.documents.length)}</label>
-        </fieldset>
+        </fieldset> : null}
         <p className="text-[11px] text-secondary">{COPY.runHelp}</p>
-        {runProgress !== null ? <p className="text-[12px] text-primary" role="status">{COPY.reading(runProgress, runScope === 'selection' ? selectedIds.length : project.documents.length)}</p> : null}
-        <button className={`${PRIMARY} w-fit`} disabled={runProgress !== null} onClick={() => void run()} type="button">{COPY.run}</button>
+        {runProgress ? <p className="text-[12px] text-primary" role="status">{runProgress.done === runProgress.total ? COPY.starting : COPY.reading(runProgress.done, runProgress.total)}</p> : null}
+        {runTarget && !runProgress ? <button className={`${PRIMARY} w-fit`} onClick={() => void run()} type="button">{COPY.run}</button> : null}
       </section> : null}
 
-      {view === 'review' && jobId ? <ProjectMethodReview actions={actions} jobId={jobId} onOpenInAsk={onOpenInAsk} project={project}
-        onRunAgain={runTarget ? () => setView('run') : undefined} /> : null}
+      {view === 'review' && jobId ? <ProjectMethodReview actions={actions} footerHost={reviewFooterHost} jobId={jobId} onDone={onClose} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
+        onChangeSettings={reviewedVersion && handBuiltSettingsOf(reviewedVersion.version) ? editReviewedSettings : undefined} /> : null}
 
       {message && view !== 'proof' ? <p aria-live="polite" className="text-[12px] text-primary" data-project-methods-message="true" role="status">{message}</p> : null}
     </div>

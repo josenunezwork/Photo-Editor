@@ -42,11 +42,12 @@ export async function methodJobTestSetup(now?: () => number, handleSource = fals
         headTileDocumentId: request.operationId, priorHeadTileDocumentId: request.target.headTileDocumentId!,
         documentRevision: ref.revisionAtAdd ?? 0 };
     }),
-    undo: vi.fn(async (request: import('./projectMethodKeep').ProjectMethodUndoRequest) => {
+    undo: vi.fn(async (request: import('./projectMethodKeep').ProjectMethodUndoRequest, start: () => Promise<boolean>) => {
       const ref = project.documents.find(row => row.id === request.documentRefId)!;
       if (ref.source.kind !== 'snapshot' || ref.source.tileDocumentId !== request.receipt.headTileDocumentId) return false;
       const before = beforeRefs.get(request.receipt.operationId);
       if (!before) return false;
+      if (!await start()) return false;
       Object.assign(ref, before); return true;
     }),
   };

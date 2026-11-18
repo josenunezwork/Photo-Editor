@@ -1,4 +1,4 @@
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { loadProject, saveProject, mutateProject } from '@/lib/library/libraryDb';
 import { createDocument } from '@/model/Document';
@@ -6,7 +6,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { createProjectMethodLibraryPorts } from './projectMethodLibrary';
-import { keepProjectMethodResults, undoProjectMethodResult, reconcileProjectMethodKeep } from './projectMethodKeep';
+import { keepProjectMethodResults, undoProjectMethodResult, reconcileProjectMethodKeep, reconcileProjectMethodUndo } from './projectMethodKeep';
 
 const initial = useEditorStore.getState();
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
@@ -33,13 +33,28 @@ async function setup(handleSource = false) {
   useEditorStore.getState().setDocument(before);
   let open = true; let active = true;
   const readCompositePixelsSrgb = vi.fn(() => ({ width: source.width, height: source.height, data: source.rgba.slice() }));
-  const renderer = { readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked: () => true, uploadMaskDataTopDown: () => undefined,
+  const uploadAndVerifyPixelsToLayerChecked = vi.fn(() => true);
+  const renderer = { readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked, uploadMaskDataTopDown: () => undefined,
     disposeLayerResource: vi.fn(), invalidate: () => undefined };
   const captureSnapshot = vi.fn(async () => ({ tileDocumentId: String(crypto.randomUUID()), estimatedBytes: 1000, fidelity: 'editable' as const }));
   const ports = createProjectMethodLibraryPorts({ database: s.database, readSource: s.publication.readSource, getProject: loadProject,
-    withPhoto: async (_projectId, _refId, run) => run({ document: useEditorStore.getState().document!, renderer, assertActive: () => active, captureSnapshot }),
-    isPhotoOpen: () => open, onProjectChanged: () => undefined, cloudBackupEnabled: () => false });
-  return { ...s, before, ports, captureSnapshot, readCompositePixelsSrgb, setActive: (v: boolean) => { active = v; }, setOpen: (v: boolean) => { open = v; } };
+    withPhoto: async (_projectId, _refId, run) => {
+      if (!active) throw new Error('Editor tab switch refused');
+      return run({ document: useEditorStore.getState().document!, renderer, assertActive: () => active, captureSnapshot });
+    },
+    openPhotoHistory: () => open ? background ?? { document: useEditorStore.getState().document!, history: useEditorStore.getState().history } : null,
+    onProjectChanged: () => undefined, cloudBackupEnabled: () => false });
+  let background: { document: typeof before; history: typeof initial.history } | null = null;
+  return { ...s, before, ports, captureSnapshot, readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked,
+    setActive: (v: boolean) => { active = v; }, setOpen: (v: boolean) => { open = v; },
+    setBackground: (v: typeof background) => { background = v; } };
+}
+function abortProjectWrite(beforeAbort: () => void = () => undefined) {
+  const put = IDBObjectStore.prototype.put;
+  return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
+    if (this.name === 'projects') { beforeAbort(); throw new Error('Save failed'); }
+    return put.apply(this, args);
+  });
 }
 it('publishes one editable version/command and restores the exact project ref and document on explicit Undo', async () => {
   const s = await setup();
@@ -70,11 +85,241 @@ it('does not restore over a later document command or erase later project metada
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
   const document = useEditorStore.getState().document!;
   useEditorStore.getState().commitDocumentChange('Later edit', document, { ...document, name: 'Later name' });
-  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('unavailable');
+  const journal = vi.spyOn(s.database, 'writeMethodKeepJournal');
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('edited');
+  expect(journal).not.toHaveBeenCalled();
   expect(useEditorStore.getState().document?.name).toBe('Later name');
   expect((await loadProject(s.project.id))!.documents[0]!.versions).toHaveLength(1);
   useEditorStore.getState().undo();
   expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+});
+it('keeps the photo and restores the same History command if the Undo write aborts', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const kept = (await loadProject(s.project.id))!.documents[0];
+  const editorBefore = useEditorStore.getState();
+  let undoneBeforeWrite = false;
+  const abort = abortProjectWrite(() => { undoneBeforeWrite = useEditorStore.getState().document === s.before; });
+  try {
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('storage-refused');
+  } finally { abort.mockRestore(); }
+  expect(undoneBeforeWrite).toBe(true);
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(kept);
+  expect(useEditorStore.getState().document).toEqual(editorBefore.document);
+  expect(useEditorStore.getState().history.undoStack).toEqual(editorBefore.history.undoStack);
+  expect((await s.database.listItems('method-job')).items[0]?.methodKeep?.state).toBe('kept');
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+});
+it('reports the kept Library state if the editor cannot restore the kept rendering after an aborted Undo', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const kept = (await loadProject(s.project.id))!.documents[0];
+  const abort = abortProjectWrite();
+  s.uploadAndVerifyPixelsToLayerChecked.mockReturnValueOnce(false);
+  try {
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('editor-check');
+  } finally { abort.mockRestore(); }
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(kept);
+  expect(useEditorStore.getState().document).toBe(s.before);
+  expect((await s.database.listItems('method-job')).items[0]?.methodKeep?.state).toBe('kept');
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('editor-check');
+  useEditorStore.getState().redo();
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+});
+
+it('leaves the journal and History alone if switching to the background photo fails, then allows retry', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const kept = useEditorStore.getState();
+  s.setBackground({ document: kept.document!, history: kept.history });
+  useEditorStore.setState({ document: createDocument({ name: 'Other photo', width: 8, height: 8 }), history: initial.history });
+  s.setActive(false);
+  const write = vi.spyOn(s.database, 'writeMethodKeepJournal');
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('editor-busy');
+  expect(write).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().document?.name).toBe('Other photo');
+  expect((await s.database.listItems('method-job')).items[0]?.methodKeep?.state).toBe('kept');
+  s.setActive(true);
+  s.setBackground(null);
+  useEditorStore.setState({ document: kept.document, history: kept.history });
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+});
+
+it('identifies a reopened photo before checking its revision', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  useEditorStore.getState().setDocument(createDocument({ name: 'Reopened photo', width: 8, height: 8 }));
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('close-editor');
+});
+
+it('refuses to restore if a different tab becomes active before the Undo transaction', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const kept = useEditorStore.getState();
+  const library = await import('@/lib/library/libraryDb');
+  const mutate = library.mutateProjectTileReferences;
+  const other = createDocument({ name: 'Other photo', width: 8, height: 8 });
+  const pending = vi.spyOn(library, 'mutateProjectTileReferences').mockImplementationOnce((id, transform, ...rest) =>
+    mutate(id, project => {
+      s.setBackground({ document: kept.document!, history: kept.history });
+      // Substitute an active tab just for the transaction's admission check.
+      useEditorStore.setState({ document: other });
+      try { return transform(project); }
+      finally { useEditorStore.setState({ document: kept.document }); s.setBackground(null); }
+    }, ...rest));
+  try {
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('editor-busy');
+    expect((await s.database.listItems('method-job')).items[0]?.methodKeep?.state).toBe('kept');
+    expect(useEditorStore.getState().history).toBe(kept.history);
+  } finally { pending.mockRestore(); }
+});
+
+it('refuses Keep and Undo before touching History while Ask holds a permissive lease', async () => {
+  const s = await setup();
+  const acquire = () => useEditorStore.getState().acquireDocumentIsolation(s.before.id, { mode: 'permissive' });
+  const release = (token: ReturnType<typeof acquire>) => useEditorStore.getState().releaseDocumentIsolation(token, () => true);
+  const beforeKeep = acquire();
+  try {
+    expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['editor-busy']);
+    expect(s.uploadAndVerifyPixelsToLayerChecked).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(s.before);
+  } finally { release(beforeKeep); }
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const kept = useEditorStore.getState();
+  const beforeUndo = acquire();
+  try {
+    const journal = vi.spyOn(s.database, 'writeMethodKeepJournal');
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('editor-busy');
+    expect(journal).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(kept.document);
+    expect(useEditorStore.getState().history).toBe(kept.history);
+  } finally { release(beforeUndo); }
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+});
+
+it('fences an edit inside the Undo transaction and restores the saved original', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const library = await import('@/lib/library/libraryDb');
+  const mutate = library.mutateProjectTileReferences;
+  const attemptEdit = vi.fn((expected: typeof s.before) => {
+    const editor = useEditorStore.getState();
+    expect(editor.document).toBe(expected);
+    expect(() => editor.commitDocumentChange('Later edit', expected, { ...expected, name: 'Later name' })).toThrow();
+  });
+  const kept = useEditorStore.getState().document!;
+  const write = vi.spyOn(library, 'mutateProjectTileReferences').mockImplementationOnce((id, transform, ...rest) =>
+    mutate(id, project => {
+      attemptEdit(kept);
+      const result = transform(project);
+      attemptEdit(s.before);
+      return result;
+    }, ...rest));
+  try {
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  } finally { write.mockRestore(); }
+  expect(attemptEdit.mock.calls.map(([doc]) => doc)).toEqual([kept, s.before]);
+  expect(useEditorStore.getState().document).toBe(s.before);
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
+});
+
+it.each(['rejects', 'refuses'] as const)('reports and reconciles a rollback that %s without replaying Undo', async failure => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const kept = useEditorStore.getState().document;
+  const write = s.database.writeMethodKeepJournal.bind(s.database);
+  const journal = vi.spyOn(s.database, 'writeMethodKeepJournal').mockImplementation(async (...args) => {
+    if (args[2]?.state === 'undo-intent' && args[3].state === 'kept') {
+      if (failure === 'rejects') throw new Error('Journal write failed');
+      return { status: 'invalid-transition' };
+    }
+    return write(...args);
+  });
+  const abort = abortProjectWrite();
+  try {
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('journal-check');
+  } finally { abort.mockRestore(); journal.mockRestore(); }
+  const compensated = useEditorStore.getState().document;
+  expect(compensated).toEqual(kept);
+  const [item] = (await s.database.listItems('method-job')).items;
+  expect(item?.methodKeep?.state).toBe('undo-intent');
+  expect(await reconcileProjectMethodUndo('method-job', item!, s.ports)).toBe('kept');
+  expect(useEditorStore.getState().document).toBe(compensated);
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+});
+
+it('reconciles a committed Undo whose acknowledgement failed, and leaves an unrelated head unresolved', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const write = s.database.writeMethodKeepJournal.bind(s.database);
+  const journal = vi.spyOn(s.database, 'writeMethodKeepJournal').mockImplementation(async (...args) =>
+    args[3].state === 'undone' ? { status: 'invalid-transition' } : write(...args));
+  try {
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('uncertain');
+  } finally { journal.mockRestore(); }
+  const [item] = (await s.database.listItems('method-job')).items;
+  expect(item?.methodKeep?.state).toBe('undo-intent');
+  await mutateProject(s.project.id, project => ({ ...project, documents: project.documents.map((ref, i) => i ? ref : { ...ref, revisionAtAdd: 999 }) }));
+  expect(await reconcileProjectMethodUndo('method-job', item!, s.ports)).toBe('uncertain');
+  await saveProject(s.project);
+  expect(await reconcileProjectMethodUndo('method-job', item!, s.ports)).toBe('undone');
+  expect(useEditorStore.getState().document).toBe(s.before);
+});
+
+it('withdraws the live Keep and its intent after a confirmed Library write failure', async () => {
+  const s = await setup();
+  const abort = abortProjectWrite();
+  try {
+    expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['not-kept']);
+  } finally { abort.mockRestore(); }
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
+  expect(useEditorStore.getState().document).toBe(s.before);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+});
+it.each([{ ordinals: [0] }, { ordinals: [0, 2] }])('fences the live Keep command during Library writes for $ordinals', async ({ ordinals }) => {
+  const s = await setup();
+  const library = await import('@/lib/library/libraryDb');
+  const mutate = library.mutateProjectTileReferences;
+  const pending = vi.spyOn(library, 'mutateProjectTileReferences').mockImplementationOnce(async (...args) => {
+    const editor = useEditorStore.getState();
+    const current = editor.document!;
+    expect(() => editor.commitDocumentChange('Later edit', current, { ...current, name: 'Later name' })).toThrow();
+    return mutate(...args);
+  });
+  try {
+    const outcomes = await keepProjectMethodResults('method-job', ordinals, s.ports);
+    expect(outcomes[0]).toBe('kept');
+    expect((await loadProject(s.project.id))!.documents[0]!.versions).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  } finally { pending.mockRestore(); }
+});
+it('does not split the saved photo and live History when a later command lands during Undo', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const kept = (await loadProject(s.project.id))!.documents[0]!;
+  const keepCommand = useEditorStore.getState().history.undoStack.at(-1)!;
+  const library = await import('@/lib/library/libraryDb');
+  const mutate = library.mutateProjectTileReferences;
+  const pending = vi.spyOn(library, 'mutateProjectTileReferences').mockImplementationOnce(async (...args) => {
+    const result = await mutate(...args);
+    // A committed IndexedDB write can finish before the editor consumes its acknowledgement.
+    const editor = useEditorStore.getState();
+    const current = editor.document!;
+    editor.commitDocumentChange('Later edit', current, { ...current, name: 'Later name' });
+    return result;
+  });
+
+  try {
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+    const editor = useEditorStore.getState();
+    expect(editor.document?.name).toBe('Later name');
+    const expected = editor.history.undoStack.includes(keepCommand) ? kept : s.project.documents[0];
+    expect((await loadProject(s.project.id))!.documents[0]).toEqual(expected);
+  } finally {
+    pending.mockRestore();
+  }
 });
 it('supports durable project Undo after the editor document is closed', async () => {
   const s = await setup();

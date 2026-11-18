@@ -1,8 +1,9 @@
-import { ProjectJobOutcome } from './ProjectJobOutcome';
+import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
-import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeProjectMethodsRequest } from './projectMethodsRequest';
+import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberClosedProjectMethodRun, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest } from './projectMethodsRequest';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
@@ -332,10 +333,15 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     rememberProjectMethodsFlow(project.id, value);
     setMethodsOpenState(value);
   }, [project.id]);
-  useEffect(() => {
-    if (takeProjectMethodsRequest(project.id)) setMethodsOpen({ reviewJobId: null });
-    return subscribeProjectMethodsRequest(() => { if (takeProjectMethodsRequest(project.id)) setMethodsOpen({ reviewJobId: null }); });
+  const openMethods = useCallback(() => {
+    const closedRun = takeClosedProjectMethodRun(project.id);
+    const activeRun = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
+    setMethodsOpen({ reviewJobId: activeRun?.id ?? closedRun });
   }, [project.id, setMethodsOpen]);
+  useEffect(() => {
+    if (takeProjectMethodsRequest(project.id)) openMethods();
+    return subscribeProjectMethodsRequest(() => { if (takeProjectMethodsRequest(project.id)) openMethods(); });
+  }, [project.id, openMethods]);
   const exportChoice = useProjectExportChoice(project.id);
   const editSession = (ref: LibraryDocumentRef) => projectEditorSession(project.id, ref.id, editorTabs, editorActiveTabId, activeDocument);
   const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => projectDocumentHasEdits(ref, editSession(ref)));
@@ -1619,17 +1625,30 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       onDrop={handleIngestDrop}
     >
       <ProjectJobOutcome projectId={project.id} onReviewMethod={jobId => setMethodsOpen({ reviewJobId: jobId })} />
-      {methodsOpen ? <ProjectMethodsDialog actions={actions} onClose={() => setMethodsOpen(null)} project={project} reviewJobId={methodsOpen.reviewJobId}
-        onReviewJob={jobId => rememberProjectMethodsFlow(project.id, { reviewJobId: jobId })}
+      {methodsOpen ? <ProjectMethodsDialog actions={actions} onClose={() => {
+        const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
+        if (active) rememberClosedProjectMethodRun(project.id, active.id);
+        setMethodsOpen(null);
+      }} project={project} reviewJobId={methodsOpen.reviewJobId}
+        onReviewJob={jobId => setMethodsOpen({ reviewJobId: jobId })}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
-        onOpenInAsk={__AGENT_RUNS__ ? refIds => {
+        onOpenInEditor={actions && !openSessionBlocked ? (refId, opener) => {
+          const ref = project.documents.find(photo => photo.id === refId);
+          if (!ref || ref.source.kind === 'placeholder') return;
+          const sessions = openSession.sessions.get(refId) ?? [];
+          if (methodsOpen.reviewJobId) rememberClosedProjectMethodRun(project.id, methodsOpen.reviewJobId);
+          setMethodsOpen(null);
+          if (sessions.length) openSession.begin(sessions, opener);
+          else void handleOpenDocument(ref);
+        } : undefined}
+        onOpenInAsk={__AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? refId => {
           const current = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
-          if (!refIds.length || !current || refIds.some(id => !current.documents.some(ref => ref.id === id && ref.source.kind !== 'placeholder'))) {
+          if (!current?.documents.some(ref => ref.id === refId && ref.source.kind !== 'placeholder')) {
             actions?.showToast(PROJECT_DOCUMENT_SELECTION_COPY.askPhotosUnavailable, 'error');
             return;
           }
           if (openHubAskEntry(__AGENT_RUNS__, project.id)) {
-            selectProjectReviewPhotos(project.id, refIds);
+            selectProjectReviewPhotos(project.id, [refId]);
             setMethodsOpen(null);
           }
         } : undefined} /> : null}
@@ -1953,7 +1972,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         onRemove={() => selection.run({ kind: 'remove' }, captureSelectedDocuments())}
         onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
-        onMakeConsistent={() => setMethodsOpen({ reviewJobId: null })}
+        onMakeConsistent={openMethods}
         onAskSet={__AGENT_RUNS__ ? () => {
           const ids = captureSelectedDocuments().map(ref => ref.id);
           const captured = new Set(ids);

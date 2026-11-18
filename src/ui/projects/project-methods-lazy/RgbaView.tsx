@@ -3,22 +3,29 @@ import { useEffect, useRef } from 'react';
 export interface RgbaPixels { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
 export interface RgbaCrop { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
-/** Displays exact result pixels for inspection; a crop is shown one image pixel per CSS pixel. */
-export function RgbaView({ pixels, crop, label, className }: { readonly pixels: RgbaPixels; readonly crop?: RgbaCrop | null; readonly label: string; readonly className?: string }) {
+export function cropRgba(pixels: RgbaPixels, area: RgbaCrop): RgbaPixels {
+  const x = Math.max(0, Math.round(area.x)), y = Math.max(0, Math.round(area.y));
+  const { width, height } = area;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let row = 0; row < height; row++) {
+    const start = ((y + row) * pixels.width + x) * 4;
+    rgba.set(pixels.rgba.subarray(start, start + width * 4), row * width * 4);
+  }
+  return { width, height, rgba };
+}
+
+/** Displays exact result pixels for inspection, with one image pixel per CSS pixel at 100%. */
+export function RgbaView({ pixels, actual, label, className }: { readonly pixels: RgbaPixels; readonly actual?: boolean; readonly label: string; readonly className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const area = crop ?? { x: 0, y: 0, width: pixels.width, height: pixels.height };
-    const x0 = Math.max(0, Math.min(pixels.width - 1, Math.round(area.x))), y0 = Math.max(0, Math.min(pixels.height - 1, Math.round(area.y)));
-    const width = Math.max(1, Math.min(pixels.width - x0, Math.round(area.width))), height = Math.max(1, Math.min(pixels.height - y0, Math.round(area.height)));
-    const data = new Uint8ClampedArray(width * height * 4);
-    for (let y = 0; y < height; y++) data.set(pixels.rgba.subarray(((y0 + y) * pixels.width + x0) * 4, ((y0 + y) * pixels.width + x0 + width) * 4), y * width * 4);
+    const { width, height, rgba } = pixels;
     canvas.width = width; canvas.height = height;
-    canvas.getContext('2d')?.putImageData(new ImageData(data, width, height), 0, 0);
-  }, [pixels, crop]);
+    canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
+  }, [pixels]);
   return <canvas aria-label={label} className={className} ref={ref} role="img"
-    style={crop ? { width: Math.round(crop.width), height: Math.round(crop.height), imageRendering: 'pixelated' } : undefined} />;
+    style={actual ? { width: pixels.width, height: pixels.height, imageRendering: 'pixelated' } : undefined} />;
 }
 
 /** A small display copy, so a review grid never retains full-size candidate pixels. */

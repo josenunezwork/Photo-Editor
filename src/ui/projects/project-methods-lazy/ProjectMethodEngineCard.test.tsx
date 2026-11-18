@@ -496,7 +496,7 @@ it('prefills default settings after authoring and preserves accepted results thr
   mocks.trySamples.mockImplementationOnce(async (_project, _version: GeneralImageMethodVersion, _params, refIds: readonly string[], _reader,
     onProgress: (done: number, trial: ProjectSampleTrial) => void) => {
     const trial = passingTrials[0]!;
-    const results = refIds.map((refId, index) => index === 0 ? { refId, witness: trial.sample, trial, reason: null } : { refId, witness: null, trial: null, reason: COPY.needsCheck });
+    const results = refIds.map((refId, index) => index === 0 ? { refId, witness: trial.sample, trial, reason: null } : { refId, witness: null, trial: null, reason: COPY.checkFailed });
     results.forEach((result, index) => onProgress(index + 1, result));
     return results;
   });
