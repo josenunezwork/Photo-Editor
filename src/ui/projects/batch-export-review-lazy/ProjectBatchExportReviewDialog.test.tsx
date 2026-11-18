@@ -202,6 +202,8 @@ describe('ProjectBatchExportReviewDialog', () => {
       </TooltipPrimitive.Provider>,
     );
 
+    expect(screen.getByText('67-band-room-1.jpg (+2 more files)')).toBeTruthy();
+
     fireEvent.change(screen.getByLabelText(COPY.namingLabel), { target: { value: 'sku' } });
     expect(screen.getByText(COPY.skuNamingHelp)).toBeTruthy();
     expect(screen.getByText('61362GY-A.jpg (+2 more files)')).toBeTruthy();

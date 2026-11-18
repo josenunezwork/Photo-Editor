@@ -2,7 +2,6 @@ import { exportExtension } from '@/lib/export/encode';
 
 import {
   batchExportBaseName,
-  planUniqueExportNames,
   type BatchExportPlanEntry,
   type NamedExportSubject,
 } from './batchExport';
@@ -203,6 +202,8 @@ export interface BatchExportListRow {
 }
 
 const WINDOWS_RESERVED_STEM = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/iu;
+const KNOWN_EXPORTABLE_SOURCE_EXTENSION =
+  /\.(?:jpe?g|png|webp|gif|bmp|tiff?|avif|heic|heif|jxl|ico|svg|pdf|psd|psb|ora|xcf|dng|cr2|cr3|nef|arw|orf|rw2|raf|pef|srw|raw|gimpshop)$/iu;
 
 function normalizedNameKey(name: string): string {
   return name.normalize('NFC').toLowerCase();
@@ -210,9 +211,33 @@ function normalizedNameKey(name: string): string {
 
 function escapeWindowsReservedStem(stem: string): string {
   const dot = stem.indexOf('.');
-  const head = dot >= 0 ? stem.slice(0, dot) : stem;
-  if (!WINDOWS_RESERVED_STEM.test(head)) return stem;
-  return dot >= 0 ? `${head}_${stem.slice(dot)}` : `${stem}_`;
+  const rawHead = dot >= 0 ? stem.slice(0, dot) : stem;
+  const trimmedHead = rawHead.trimEnd();
+  if (!WINDOWS_RESERVED_STEM.test(trimmedHead)) return stem;
+  return dot >= 0 ? `${trimmedHead}_${stem.slice(dot)}` : `${trimmedHead}_`;
+}
+
+/**
+ * Keeps a photo title's own characters (hyphens, underscores, internal dots,
+ * spaces, and letter case) as shop identifiers while replacing only characters a
+ * file system cannot hold and escaping Windows reserved device names.
+ */
+export function batchExportTitleStem(
+  raw: string,
+  options: { readonly stripExtension?: boolean; readonly fallback?: string } = {},
+): string {
+  const { stripExtension = true, fallback = 'document' } = options;
+  const trimmed = raw.trim();
+  const withoutExt = stripExtension ? trimmed.replace(KNOWN_EXPORTABLE_SOURCE_EXTENSION, '') : trimmed;
+  const core = withoutExt.replace(
+    /^[\\/:*?"<>|\u0000-\u001f\u007f.\s]+|[\\/:*?"<>|\u0000-\u001f\u007f.\s]+$/gu,
+    '',
+  );
+  const cleaned = core
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/gu, '_')
+    .slice(0, 200)
+    .replace(/[.\s]+$/gu, '');
+  return cleaned.length > 0 ? escapeWindowsReservedStem(cleaned) : fallback;
 }
 
 /**
@@ -289,7 +314,7 @@ function planSkuBatchExportNames(
       });
       groups.set(key, bucket);
     } else {
-      fallbacks.push({ index, stem: escapeWindowsReservedStem(batchExportBaseName(subject.title)) });
+      fallbacks.push({ index, stem: batchExportTitleStem(subject.title) });
     }
   });
 
@@ -328,7 +353,7 @@ function planSkuBatchExportNames(
   return subjects.map((subject, index) => ({
     id: subject.id,
     title: subject.title,
-    fileName: fileNames[index] ?? `${escapeWindowsReservedStem(batchExportBaseName(subject.title))}${extension}`,
+    fileName: fileNames[index] ?? `${batchExportTitleStem(subject.title)}${extension}`,
   }));
 }
 
@@ -338,9 +363,12 @@ function buildStem(
   sequenceLabel: string,
   settings: BatchExportSettings,
 ): string {
-  const safeTitle = escapeWindowsReservedStem(batchExportBaseName(title));
+  const safeTitle = batchExportTitleStem(title);
   const safeProject = escapeWindowsReservedStem(batchExportBaseName(projectName));
-  const safePrefix = escapeWindowsReservedStem(batchExportBaseName(settings.customPrefix || DEFAULT_BATCH_EXPORT_SETTINGS.customPrefix));
+  const safePrefix = batchExportTitleStem(
+    settings.customPrefix || DEFAULT_BATCH_EXPORT_SETTINGS.customPrefix,
+    { stripExtension: false, fallback: DEFAULT_BATCH_EXPORT_SETTINGS.customPrefix },
+  );
 
   switch (settings.namingPattern) {
     case 'project-seq':
@@ -367,16 +395,27 @@ export function planConfiguredBatchExportNames(
     return planSkuBatchExportNames(subjects, extension);
   }
   const padWidth = Math.max(3, String(subjects.length).length);
-  const stemmed = subjects.map((subject, index) => ({
-    id: subject.id,
-    title: buildStem(subject.title, projectName, String(index + 1).padStart(padWidth, '0'), settings),
-  }));
-  const decollided = planUniqueExportNames(stemmed, extension);
-  return decollided.map((entry, index) => ({
-    id: entry.id,
-    title: subjects[index]?.title ?? entry.title,
-    fileName: entry.fileName,
-  }));
+  const usedKeys = new Set<string>();
+  return subjects.map((subject, index) => {
+    const stem = buildStem(
+      subject.title,
+      projectName,
+      String(index + 1).padStart(padWidth, '0'),
+      settings,
+    );
+    let fileName = `${stem}${extension}`;
+    let suffix = 2;
+    while (usedKeys.has(normalizedNameKey(fileName))) {
+      fileName = `${stem} (${suffix.toString()})${extension}`;
+      suffix += 1;
+    }
+    usedKeys.add(normalizedNameKey(fileName));
+    return {
+      id: subject.id,
+      title: subject.title,
+      fileName,
+    };
+  });
 }
 
 function quoteCsvCell(value: string): string {

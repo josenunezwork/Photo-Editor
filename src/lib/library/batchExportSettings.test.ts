@@ -80,6 +80,7 @@ describe('batchExportSettings', () => {
     const subjects = [
       { id: '1', title: 'studio-sample-card.png' },
       { id: '2', title: 'Studio Sample Card.jpg' },
+      { id: '3', title: 'STUDIO-SAMPLE-CARD.jpg' },
     ];
     expect(
       planConfiguredBatchExportNames(subjects, 'Spring Catalogue', {
@@ -87,7 +88,7 @@ describe('batchExportSettings', () => {
         format: 'jpeg',
         namingPattern: 'project-seq',
       }).map((entry) => entry.fileName),
-    ).toEqual(['Spring_Catalogue_001.jpg', 'Spring_Catalogue_002.jpg']);
+    ).toEqual(['Spring_Catalogue_001.jpg', 'Spring_Catalogue_002.jpg', 'Spring_Catalogue_003.jpg']);
 
     expect(
       planConfiguredBatchExportNames(subjects, 'Spring Catalogue', {
@@ -97,12 +98,13 @@ describe('batchExportSettings', () => {
         customPrefix: 'shop',
       }).map((entry) => entry.fileName),
     ).toEqual([
-      'shop_studio_sample_card.png',
-      'shop_Studio_Sample_Card (2).png',
+      'shop_studio-sample-card.png',
+      'shop_Studio Sample Card.png',
+      'shop_STUDIO-SAMPLE-CARD (2).png',
     ]);
 
     const downloaded: string[] = [];
-    const docs: LibraryDocumentRef[] = subjects.map((subject, idx) => ({
+    const docs: LibraryDocumentRef[] = subjects.slice(0, 2).map((subject, idx) => ({
       id: subject.id,
       title: subject.title,
       width: 100,
@@ -123,8 +125,39 @@ describe('batchExportSettings', () => {
       download: (_file, fileName) => downloaded.push(fileName),
     });
     expect(downloaded).toEqual([
-      'studio_sample_card_001.jpg',
-      'Studio_Sample_Card_002.jpg',
+      'studio-sample-card_001.jpg',
+      'Studio Sample Card_002.jpg',
+    ]);
+  });
+
+  it('keeps shop title characters (hyphens, underscores, internal dots, and case) while replacing only illegal filesystem characters and escaping Windows device names', () => {
+    const subjects = [
+      { id: 'room', title: '67-band-room-1' },
+      { id: 'sku-file', title: '01-61362GY-A_f1.jpg' },
+      { id: 'camera', title: '_DSC1234.JPG' },
+      { id: 'dotted', title: 'bolt-M8x1.25.png' },
+      { id: 'versioned', title: 'item.v2' },
+      { id: 'trimmed', title: '  ..67-band-room-2..  ' },
+      { id: 'illegal', title: 'a/b\\c:d*e?f"g<h>i|j\u0000\nk.png' },
+      { id: 'win-con', title: 'CON.png' },
+      { id: 'win-prn-dot', title: 'PRN.v1.jpg' },
+    ];
+    expect(
+      planConfiguredBatchExportNames(subjects, 'Catalogue', {
+        ...DEFAULT_BATCH_EXPORT_SETTINGS,
+        format: 'jpeg',
+        namingPattern: 'title',
+      }).map((entry) => entry.fileName),
+    ).toEqual([
+      '67-band-room-1.jpg',
+      '01-61362GY-A_f1.jpg',
+      '_DSC1234.jpg',
+      'bolt-M8x1.25.jpg',
+      'item.v2.jpg',
+      '67-band-room-2.jpg',
+      'a_b_c_d_e_f_g_h_i_j_k.jpg',
+      'CON_.jpg',
+      'PRN_.v1.jpg',
     ]);
   });
 
@@ -161,7 +194,7 @@ describe('batchExportSettings', () => {
       { id: 'detail-shot', title: '05-vertical-mailbox-detail', fileName: 'MB-3705D_4.jpg' },
       { id: 'hero-shot', title: '05-vertical-mailbox-main', fileName: 'MB-3705D.jpg' },
       { id: 'extra-shot', title: '05-vertical-mailbox-back', fileName: 'MB-3705D_2.jpg' },
-      { id: 'unmatched-room', title: '67-band-room-1', fileName: '67_band_room_1.jpg' },
+      { id: 'unmatched-room', title: '67-band-room-1', fileName: '67-band-room-1.jpg' },
     ]);
 
     // Real SKUs X, X-2, and X_2 each keep their own primary name even when X has duplicates.
@@ -257,5 +290,12 @@ describe('batchExportSettings', () => {
       namingPattern: 'title',
       sourceChoice: 'edited',
     });
+    expect(
+      planConfiguredBatchExportNames(
+        [{ id: 'look-1', title: '67-band-room-1' }, { id: 'look-2', title: '01-61362GY-A_f1.jpg' }],
+        'Catalogue',
+        lookBatchExportSettings(false),
+      ).map((entry) => entry.fileName),
+    ).toEqual(['67-band-room-1.jpg', '01-61362GY-A_f1.jpg']);
   });
 });
