@@ -646,3 +646,21 @@ it.each([
   expect(await screen.findByText(reason)).toBeTruthy();
   expect(screen.getByRole('heading', { name: COPY.checksSection(1) })).toBeTruthy();
 });
+
+it('exports kept results from the review footer with the look name', async () => {
+  const version = await sampleTestVersion();
+  const namedVersion: GeneralImageMethodVersion = {
+    ...version,
+    definition: { ...version.definition, name: 'White Catalogue' },
+  };
+  await capacityJob([0, 1], namedVersion);
+  items.value = [
+    item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } }),
+    item(1, 'succeeded', { methodResult: {} }),
+  ];
+  const onExportKept = vi.fn();
+  renderReview({ onExportKept });
+  const exportButton = await screen.findByRole('button', { name: COPY.exportKept });
+  fireEvent.click(exportButton);
+  expect(onExportKept).toHaveBeenCalledWith(['a'], 'White Catalogue', false);
+});

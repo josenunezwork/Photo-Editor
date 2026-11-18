@@ -40,6 +40,7 @@ export interface ProjectBatchExportReviewDialogProps {
   readonly documents: readonly LibraryDocumentRef[];
   readonly hasEdits: boolean;
   readonly initialSettings?: BatchExportSettings;
+  readonly lookName?: string;
   readonly onConfirm: (settings: BatchExportSettings, destination?: BatchExportDestination) => void;
   readonly onCancel: () => void;
 }
@@ -50,6 +51,7 @@ export function ProjectBatchExportReviewDialog({
   documents,
   hasEdits,
   initialSettings,
+  lookName,
   onConfirm,
   onCancel,
 }: ProjectBatchExportReviewDialogProps) {
@@ -145,6 +147,11 @@ export function ProjectBatchExportReviewDialog({
       title={COPY.title}
     >
       <div className="mt-3 grid gap-3 text-[12px] text-primary">
+        {lookName ? (
+          <p className="font-medium text-primary" data-batch-export-look-context="true">
+            {COPY.lookContext(documents.length, lookName)}
+          </p>
+        ) : null}
         {folderError ? <p role="alert" className="text-secondary">{COPY.folderError}</p> : null}
         {hasEdits ? (
           <div className="grid gap-1">

@@ -45,7 +45,7 @@ async function catalogue() {
   return { project, ids, method, sources, version, proof };
 }
 
-function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId'>) {
+function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept'>) {
   return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
 }
 
@@ -194,4 +194,17 @@ it('counts smaller photos in the run scope and selects just those photos without
     expect(close).toHaveBeenCalledTimes(1);
     expect(ports.submit).not.toHaveBeenCalled();
   } finally { unsubscribe(); }
+});
+
+it('exports kept photos for a saved look from the list using the coverage model', async () => {
+  const { ids, method, project } = await catalogue();
+  const coverageModule = await import('@/lib/automation/project/jobs/projectMethodCoverage');
+  const readKept = vi.spyOn(coverageModule, 'readProjectMethodKeptPhotoIds').mockResolvedValue(ids.slice(0, 2));
+  const onExportKept = vi.fn();
+  mount({ project, selectedIds: [], onExportKept });
+  const button = await screen.findByRole('button', { name: COPY.exportLookPhotos });
+  fireEvent.click(button);
+  await waitFor(() => expect(readKept).toHaveBeenCalledWith(project, method.methodId, expect.anything()));
+  await waitFor(() => expect(onExportKept).toHaveBeenCalledWith(ids.slice(0, 2), method.name, false));
+  readKept.mockRestore();
 });

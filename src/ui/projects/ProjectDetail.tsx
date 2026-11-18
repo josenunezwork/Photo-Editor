@@ -1285,9 +1285,9 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       request,
       progress,
     );
-  const reviewSelectedExport = (refs: readonly LibraryDocumentRef[], initialSettings?: BatchExportSettings) => {
+  const reviewSelectedExport = (refs: readonly LibraryDocumentRef[], initialSettings?: BatchExportSettings, lookName?: string) => {
     if (!actions || documentWorkRef.current || refs.length === 0) return;
-    void batchExportReview.review(refs, hasEdits(refs), initialSettings).then(review => {
+    void batchExportReview.review(refs, hasEdits(refs), initialSettings, lookName).then(review => {
       if (!review || !selection.isCurrentView()) return;
       lastBatchExportSettingsRef.current = review.settings;
       selection.run({ kind: 'export' }, refs, runSelectedExportWithSettings(review.settings, review.destination));
@@ -1730,6 +1730,20 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           setMethodsOpen(null);
           if (sessions.length) openSession.begin(sessions, opener);
           else void handleOpenDocument(ref);
+        } : undefined}
+        onExportKept={actions ? (photoIds, lookName, hasTransparency) => {
+          const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
+          if (active) rememberClosedProjectMethodRun(project.id, active.id);
+          setMethodsOpen(null);
+          const byId = new Map(project.documents.map(ref => [ref.id, ref]));
+          const refs = photoIds.flatMap(id => {
+            const ref = byId.get(id);
+            return ref && ref.source.kind !== 'placeholder' ? [ref] : [];
+          });
+          if (refs.length === 0) return;
+          void import('@/lib/library/batchExportSettings').then(({ lookBatchExportSettings }) => {
+            reviewSelectedExport(refs, lookBatchExportSettings(hasTransparency), lookName);
+          });
         } : undefined}
         onOpenInAsk={__AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? refId => {
           const current = useLibraryStore.getState().projects.find(entry => entry.id === project.id);

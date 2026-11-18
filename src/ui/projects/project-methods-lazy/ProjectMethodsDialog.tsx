@@ -4,10 +4,12 @@ import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodS
 import type { ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
-import { projectMethodJobs, projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { projectMethodJobs, projectMethodPhotos, readProjectMethodKeptPhotoIds } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { readProjectMethodPlan, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
+import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import type { Size } from '@/lib/marketplace/types';
 import type { LibraryProject } from '@/lib/library/types';
@@ -50,6 +52,7 @@ export interface ProjectMethodsDialogProps {
   readonly onLooksChanged?: () => void;
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
+  readonly onExportKept?: (photoIds: readonly string[], lookName: string, hasTransparency: boolean) => void;
   /** Records the reviewed run so a remounted project page reopens it. */
   readonly onReviewJob?: (jobId: string | null) => void;
   readonly onClose: () => void;
@@ -115,7 +118,7 @@ function withAuthoredSettings(current: HandBuiltMethodSettings, authored: Genera
   return mapped ? { ...mapped, name: current.name, request: current.request } : current;
 }
 
-export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, reviewSection, newPhotos, staleLookId, onLooksChanged, onOpenInAsk, onOpenInEditor, onReviewJob, onClose }: ProjectMethodsDialogProps) {
+export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, reviewSection, newPhotos, staleLookId, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onReviewJob, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const [reproof, setReproof] = useState<NonNullable<Awaited<ReturnType<typeof prepareProjectLookReproof>>> | null>(null);
   const documentById = useMemo(() => new Map(project.documents.map(ref => [ref.id, ref])), [project.documents]);
@@ -192,6 +195,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [renaming, setRenaming] = useState<{ method: SavedProjectMethod; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [exportingLookId, setExportingLookId] = useState<string | null>(null);
   const live = useRef(true);
   const savedRead = useRef(0);
   const initialLoad = useRef<Promise<void> | null>(null);
@@ -686,6 +690,28 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                     {!newPhotoLimit ? <button className={BUTTON} onClick={() => setRenaming({ method, name: method.name })} type="button">{COPY.rename}</button> : null}
                   </>}
                   {!newPhotoLimit ? <button aria-expanded={expanded === method.methodId} className={BUTTON} onClick={() => setExpanded(expanded === method.methodId ? null : method.methodId)} type="button">{COPY.versions}</button> : null}
+                  {progress && progress.kept > 0 && onExportKept && !newPhotoLimit ? (
+                    <button
+                      className={BUTTON}
+                      disabled={exportingLookId !== null}
+                      onClick={() => {
+                        setExportingLookId(method.methodId);
+                        void readProjectMethodKeptPhotoIds(project, method.methodId, automationJobsDatabase)
+                          .then((ids) => {
+                            if (!live.current || ids.length === 0) return;
+                            const definition = latest.version.definition;
+                            const hasTransparency = isTransparentLookBackground(
+                              definition.schema === 'general-image-method-v6' ? definition.artifact.targetProfile.background : undefined,
+                            );
+                            onExportKept(ids, method.name, hasTransparency);
+                          })
+                          .finally(() => { if (live.current) setExportingLookId(null); });
+                      }}
+                      type="button"
+                    >
+                      {COPY.exportLookPhotos}
+                    </button>
+                  ) : null}
                 </div>
               </div>
               {latest.stale ? <p className="text-[12px] text-secondary">{COPY.staleLook}</p> : null}
@@ -824,7 +850,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         </>}
       </section> : null}
 
-      {view === 'review' && jobId ? <ProjectMethodReview actions={actions} footerHost={reviewFooterHost} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} onDone={onClose} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
+      {view === 'review' && jobId ? <ProjectMethodReview actions={actions} footerHost={reviewFooterHost} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} onDone={onClose} onExportKept={onExportKept} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
         onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
         onRetryStaleLook={reviewedMethod && reviewedVersion ? () => void retryStale(reviewedMethod, reviewedVersion) : undefined}
         staleLookUnavailable={saved !== null && !reviewedVersion}
