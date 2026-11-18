@@ -224,4 +224,69 @@ describe('Library version planner first-use boundary', () => {
     await expect(library.loadProjectStrict('project-1')).resolves.toEqual(before);
     await expect(library.loadTileMaintenanceRecords()).resolves.toEqual([]);
   });
+
+  it('keeps replacedSource across mid-chain version restores after two replaces and clears it only for pre-first-replace versions', async () => {
+    const { buildPhotoReplacementOnUpgrade, postReplaceTileDocumentIds } = await import('./projectPhotoHead');
+    const { planCapacitySafeProjectDocumentVersionV1, planRestoreProjectDocumentVersionV1 } = await import('./libraryVersionActions');
+
+    let project: LibraryProject = {
+      id: 'proj-two-replaces',
+      name: 'Two Replaces',
+      createdAt: 1,
+      updatedAt: 1,
+      documents: [{
+        id: 'sku',
+        title: 'SKU-1',
+        width: 320,
+        height: 320,
+        layerCount: 1,
+        thumbnail: null,
+        addedAt: 1,
+        revisionAtAdd: 2,
+        source: { kind: 'snapshot', tileDocumentId: 'tile-a-on-v0', fidelity: 'editable' },
+        versions: [{ id: 'ver-v0', tileDocumentId: 'tile-v0', savedAt: 2, estimatedBytes: 50, revisionAtSave: 1, fidelity: 'editable' }],
+      }],
+    };
+
+    // Replace 1: v0 -> v1
+    const r1 = planCapacitySafeProjectDocumentVersionV1(
+      project, 'sku', { tileDocumentId: 'tile-v1', estimatedBytes: 100, fidelity: 'editable', width: 800, height: 800, revision: 1 },
+      'ver-rep-1', 10, 20, { mode: 'archive-head' },
+    ).project!;
+    const refAfterR1 = r1.documents[0]!;
+    project = {
+      ...r1,
+      documents: [{
+        ...refAfterR1,
+        replacedSource: buildPhotoReplacementOnUpgrade(undefined, 'tile-v1', 'ver-rep-1', refAfterR1.versions!)!,
+      }],
+    };
+
+    // Replace 2: v1 -> v2
+    const priorMarker = project.documents[0]!.replacedSource;
+    const r2 = planCapacitySafeProjectDocumentVersionV1(
+      project, 'sku', { tileDocumentId: 'tile-v2', estimatedBytes: 200, fidelity: 'editable', width: 1200, height: 1200, revision: 1 },
+      'ver-rep-2', 20, 20, { mode: 'archive-head' },
+    ).project!;
+    const refAfterR2 = r2.documents[0]!;
+    project = {
+      ...r2,
+      documents: [{
+        ...refAfterR2,
+        replacedSource: buildPhotoReplacementOnUpgrade(priorMarker, 'tile-v2', 'ver-rep-2', refAfterR2.versions!)!,
+      }],
+    };
+
+    // Restore v1 (ver-rep-2): must NOT clear replacedSource, and must keep v0/tile-a-on-v0 + v2 out of active lineage.
+    const restoredV1 = planRestoreProjectDocumentVersionV1(project, 'sku', 'ver-rep-2', 'ver-out-v2', 30).project!;
+    const refAtV1 = restoredV1.documents[0]!;
+    expect(refAtV1.replacedSource).toBeDefined();
+    expect(postReplaceTileDocumentIds(refAtV1)).toEqual(new Set(['tile-v1']));
+
+    // Restore pre-first-replace version (ver-rep-1 / tile-a-on-v0): clears replacedSource.
+    const restoredV0 = planRestoreProjectDocumentVersionV1(restoredV1, 'sku', 'ver-rep-1', 'ver-out-v1', 40).project!;
+    const refAtV0 = restoredV0.documents[0]!;
+    expect(refAtV0.replacedSource).toBeUndefined();
+    expect(postReplaceTileDocumentIds(refAtV0)).toBeNull();
+  });
 });

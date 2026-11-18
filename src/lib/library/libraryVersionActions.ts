@@ -14,7 +14,7 @@ import type {
   SnapshotFidelity,
 } from './types';
 
-import { matchesProjectPhotoHead, readPhotoReplacement, type ProjectPhotoHead } from './projectPhotoHead';
+import { matchesProjectPhotoHead, restorePhotoReplacement, type ProjectPhotoHead } from './projectPhotoHead';
 
 interface ProjectPhotoWriteExpectation {
   readonly expectedHead?: ProjectPhotoHead;
@@ -393,10 +393,11 @@ export function planRestoreProjectDocumentVersionV1(
     layerCount: ref.layerCount,
   };
   const versions = (ref.versions ?? []).map((version) => version.id === versionId ? archivedHead : version);
-  const clearReplacedSource = Boolean(readPhotoReplacement(ref)?.priorVersionIds.includes(versionId));
+  const nextReplacedSource = restorePhotoReplacement(ref, target, archivedHeadId, versions);
   const { replacedSource: _clearedReplacement, ...restoredBase } = ref;
   const updatedRef: LibraryDocumentRef = {
-    ...(clearReplacedSource ? restoredBase : ref),
+    ...restoredBase,
+    ...(nextReplacedSource !== undefined ? { replacedSource: nextReplacedSource } : {}),
     ...(restoredThumbnail !== undefined ? { thumbnail: restoredThumbnail } : {}),
     title: target.title ?? ref.title,
     width: target.width ?? ref.width,

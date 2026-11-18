@@ -100,13 +100,24 @@ export interface LibraryDocumentRef {
   productFamily?: LibraryProductFamilyOverride;
 }
 
+export interface LibraryPhotoReplacementLineage {
+  /** Epoch (>= 1) of the photo's active head; 0 is reserved for versions before the first replace. */
+  readonly activeEpoch: number;
+  /** Highest replacement epoch minted on this photo (>= activeEpoch). */
+  readonly maxEpoch: number;
+  /** Known `[versionId, epoch]` assignments for shelf entries (unlisted entries belong to `activeEpoch`). */
+  readonly epochs: readonly (readonly [string, number])[];
+}
+
 export interface LibraryPhotoReplacement {
-  /** Snapshot head installed by the latest import replacement. */
+  /** Snapshot head installed by the active replacement lineage. */
   readonly tileDocumentId: string;
-  /** Version-shelf entry that archived the pre-replace head. */
+  /** Version-shelf entry in `priorVersionIds` that archived a pre-lineage head. */
   readonly archivedVersionId: string;
-  /** Version-shelf entry ids already present once that replacement archived the prior head. */
+  /** Version-shelf entry ids outside the active replacement lineage. */
   readonly priorVersionIds: readonly string[];
+  /** Present once a photo has been replaced more than once or restored across replacement epochs. */
+  readonly lineage?: LibraryPhotoReplacementLineage;
 }
 
 /** Manual override for a photo's product-family row in the grouped grid view. */

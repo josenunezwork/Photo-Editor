@@ -15,7 +15,7 @@ import {
   type AuthoritativeSavedProjectDocumentSnapshot,
 } from '@/lib/library/projectDocuments';
 import {
-  isValidPhotoReplacement,
+  buildPhotoReplacementOnUpgrade,
   matchesProjectPhotoHead,
   readPhotoReplacement,
   type ProjectPhotoHead,
@@ -460,13 +460,15 @@ export async function replaceProjectImportUpgrades(
                   id: version.id,
                   pinned: Boolean(version.pinned),
                 }));
-                const replacedSource: LibraryPhotoReplacement = {
-                  tileDocumentId: nextTileDocumentId,
-                  archivedVersionId: versionId,
-                  priorVersionIds: versions.map(version => version.id),
-                };
-                if (!isValidPhotoReplacement(replacedSource)) {
+                const replacedSource = buildPhotoReplacementOnUpgrade(
+                  priorReplacedSource,
+                  nextTileDocumentId,
+                  versionId,
+                  versions,
+                );
+                if (!replacedSource) {
                   replacementInvalid = true;
+                  return doc;
                 }
                 return {
                   ...kept,

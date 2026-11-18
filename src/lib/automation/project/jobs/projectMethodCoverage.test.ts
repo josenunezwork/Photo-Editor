@@ -514,3 +514,106 @@ it.each(Object.keys(TRUTH_TABLE) as TruthTableTransition[])(
     }
   },
 );
+
+it('does not show a v0 look as kept when restoring v1 after two replaces, and clears the marker only when restoring v0', async () => {
+  const { project, database, coordinator, version: lookA, publication, sources } = await methodJobTestSetup();
+  project.documents = [project.documents[0]!];
+  const photoId = project.documents[0]!.id;
+  project.documents[0]!.title = 'SKU-DOUBLE';
+
+  // Keep Look A on v0.
+  await coordinator.runNext();
+  expect(await keepProjectMethodResults('method-job', [0], { database, ...publication })).toEqual(['kept']);
+  const keptV0VersionId = project.documents[0]!.versions![0]!.id;
+
+  let clock = 20;
+  const upgradePorts = memoryUpgradePorts(project, () => ++clock);
+
+  const replaceWith = async (incomingId: string, tileId: string, size: number) => {
+    const priorDocumentIds = new Set(project.documents.map(doc => doc.id));
+    project.documents.push({
+      ...project.documents[0]!,
+      id: incomingId,
+      title: 'SKU-DOUBLE',
+      width: size,
+      height: size,
+      revisionAtAdd: 1,
+      versions: undefined,
+      replacedSource: undefined,
+      source: { kind: 'snapshot', tileDocumentId: tileId, fidelity: 'editable' },
+    });
+    const pairs = await findImportUpgradeMatches({ documents: project.documents, priorDocumentIds });
+    expect(pairs).toHaveLength(1);
+    const run = await replaceProjectImportUpgrades(
+      { projectId: project.id, projectCreatedAt: project.createdAt, pairs },
+      upgradePorts,
+    );
+    expect(run.replacedCount).toBe(1);
+    return project.documents[0]!.replacedSource!.archivedVersionId;
+  };
+
+  // Replace 1: v0 (with Look A) -> v1.
+  const archivedFromReplace1 = await replaceWith('in-v1', 'tile-v1', 800);
+  expect((await readProjectMethodCoverage(project, [lookA.methodId], database)).get(lookA.methodId))
+    .toEqual({ kept: 0, prepared: 0, total: 1, newPhotoIds: [photoId] });
+
+  // Keep Look B on v1 so v1 has its own look in epoch 1.
+  const lookB = { ...lookA, methodId: 'studio-v1-only' };
+  const { proof: proofB } = await sampleTestProof(lookB);
+  const witness0 = (await methodSampleWitness(photoId, sources[0]!))!;
+  await database.submit(await createProjectMethodSubmission({
+    id: 'job-b-v1',
+    dedupeKey: 'run-b-v1',
+    project,
+    version: lookB,
+    proof: proofB,
+    targets: [{ documentRefId: photoId, source: witness0 }],
+  }));
+  await coordinator.runNext();
+  expect(await keepProjectMethodResults('job-b-v1', [0], { database, ...publication })).toEqual(['kept']);
+
+  // Replace 2: v1 -> v2, and Keep Look C on v2.
+  const archivedFromReplace2 = await replaceWith('in-v2', 'tile-v2', 1200);
+  const lookC = { ...lookA, methodId: 'studio-v2-only' };
+  const { proof: proofC } = await sampleTestProof(lookC);
+  await database.submit(await createProjectMethodSubmission({
+    id: 'job-c-v2',
+    dedupeKey: 'run-c-v2',
+    project,
+    version: lookC,
+    proof: proofC,
+    targets: [{ documentRefId: photoId, source: witness0 }],
+  }));
+  await coordinator.runNext();
+  expect(await keepProjectMethodResults('job-c-v2', [0], { database, ...publication })).toEqual(['kept']);
+
+  // Restore v1 (archivedFromReplace2): Look A (from v0) and Look C (from v2) must NOT show as kept; Look B (on v1) stays kept.
+  const restoredV1 = planRestoreProjectDocumentVersionV1(project, photoId, archivedFromReplace2, 'outgoing-v2', ++clock);
+  expect(restoredV1.conflict).toBeNull();
+  project.documents = restoredV1.project!.documents;
+  project.updatedAt = restoredV1.project!.updatedAt;
+  expect(project.documents[0]!.replacedSource).toBeDefined();
+
+  const atV1 = await readProjectMethodCoverage(project, [lookA.methodId, lookB.methodId, lookC.methodId], database);
+  expect(atV1.get(lookA.methodId)).toEqual({ kept: 0, prepared: 0, total: 1, newPhotoIds: [photoId] });
+  expect(atV1.get(lookB.methodId)).toEqual({ kept: 1, prepared: 0, total: 1, newPhotoIds: [] });
+  expect(atV1.get(lookC.methodId)).toEqual({ kept: 0, prepared: 0, total: 1, newPhotoIds: [photoId] });
+
+  // Also test restoring an unedited v1 version (archived before Look B was kept, or raw v1): Look A still must NOT show as kept.
+  const v1RawVersion = project.documents[0]!.versions!.find(v => v.tileDocumentId === 'tile-v1')!;
+  const restoredRawV1 = planRestoreProjectDocumentVersionV1(project, photoId, v1RawVersion.id, 'outgoing-v1-b', ++clock);
+  project.documents = restoredRawV1.project!.documents;
+  project.updatedAt = restoredRawV1.project!.updatedAt;
+  expect(project.documents[0]!.replacedSource).toBeDefined();
+  expect((await readProjectMethodCoverage(project, [lookA.methodId], database)).get(lookA.methodId))
+    .toEqual({ kept: 0, prepared: 0, total: 1, newPhotoIds: [photoId] });
+
+  // Restoring the pre-first-replace version (archivedFromReplace1 or keptV0VersionId) clears replacedSource and restores Look A.
+  expect(keptV0VersionId).toBeTruthy();
+  const restoredV0 = planRestoreProjectDocumentVersionV1(project, photoId, archivedFromReplace1, 'outgoing-v1-raw', ++clock);
+  project.documents = restoredV0.project!.documents;
+  project.updatedAt = restoredV0.project!.updatedAt;
+  expect(project.documents[0]!.replacedSource).toBeUndefined();
+  expect((await readProjectMethodCoverage(project, [lookA.methodId], database)).get(lookA.methodId))
+    .toEqual({ kept: 1, prepared: 0, total: 1, newPhotoIds: [] });
+});
