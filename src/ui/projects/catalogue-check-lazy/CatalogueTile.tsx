@@ -33,9 +33,11 @@ async function readPreview(result: CatalogueLookResult, photo: LibraryDocumentRe
     // Read through the guarded Jobs database one preview at a time to bound full-size buffer residency.
     const record = await automationJobsDatabase.readMethodCandidate(jobId, ordinal);
     if (signal.aborted || !record || record.id !== candidateId || record.payloadDigest !== digest) return null;
+    const originalDigest = record.candidate.source.originalByteDigest;
+    if (linked && !originalDigest) return null;
     const { width, height, rgba } = keptOperation ? record.candidate.source : record.candidate.preview;
     return { kind: 'preview', pixels: { width, height, data: rgba },
-      ...(linked ? { linked: { file: linked, originalDigest: record.candidate.source.originalByteDigest } } : {}) };
+      ...(linked && originalDigest ? { linked: { file: linked, originalDigest } } : {}) };
   }, signal);
   return preview instanceof Blob ? preview : null;
 }
