@@ -27,15 +27,21 @@ function enginePerPhotoCapMicros(): number | null {
   return setup ? setup.maxModelCostMicros + (setup.allowImageServices ? setup.maxImageCostMicros : 0) : null;
 }
 
+interface ProjectMethodReviewProps {
+  readonly jobId: string; readonly project: LibraryProject; readonly actions: CanvasActions | null;
+  readonly onOpenInAsk?: (documentRefIds: readonly string[]) => void; readonly onRunAgain?: () => void;
+}
+
 /**
  * Results stay detached until Keep. Selecting a photo only marks it for Keep; pointing to a product stages a local
  * repair, and opening it in Ask sends nothing by itself. Sending the exceptions to the engine is the same
  * handoff for exactly those photos: Ask's own sharing choice and limit decide whether anything leaves the device.
  */
-export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRunAgain }: {
-  readonly jobId: string; readonly project: LibraryProject; readonly actions: CanvasActions | null;
-  readonly onOpenInAsk?: (documentRefIds: readonly string[]) => void; readonly onRunAgain?: () => void;
-}) {
+export function ProjectMethodReview(props: ProjectMethodReviewProps) {
+  return <ReviewJob key={props.jobId} {...props} />;
+}
+
+function ReviewJob({ jobId, project, actions, onOpenInAsk, onRunAgain }: ProjectMethodReviewProps) {
   const perPhotoCapMicros = useSyncExternalStore(generalImageSessionSetup.subscribe, enginePerPhotoCapMicros);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
@@ -48,7 +54,7 @@ export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRu
   const pointRequest = useRef<AbortController | null>(null);
   const pickerButton = useRef<HTMLButtonElement>(null);
   const pickerOrdinal = picker?.ordinal;
-  useEffect(() => () => pointRequest.current?.abort(), [jobId]);
+  useEffect(() => () => pointRequest.current?.abort(), []);
   useEffect(() => { if (pickerOrdinal !== undefined) pickerButton.current?.focus(); }, [pickerOrdinal]);
   const loading = useRef(new Set<number>());
   const terminal = job ? TERMINAL.has(job.status) && !job.lease : false;
