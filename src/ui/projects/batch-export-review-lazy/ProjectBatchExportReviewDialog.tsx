@@ -85,6 +85,17 @@ export function ProjectBatchExportReviewDialog({
     () => planConfiguredBatchExportNames(documents, projectName, effectiveSettings),
     [documents, effectiveSettings, projectName],
   );
+  const previewExample = useMemo(() => {
+    if (effectiveSettings.namingPattern === 'sku') {
+      const matchedIndex = documents.findIndex(
+        (doc) => Boolean(doc.product?.sku?.trim() || doc.product?.handle?.trim()),
+      );
+      if (matchedIndex >= 0 && previewNames[matchedIndex]) {
+        return previewNames[matchedIndex];
+      }
+    }
+    return previewNames[0];
+  }, [documents, effectiveSettings.namingPattern, previewNames]);
 
   const supportsQuality = batchExportFormatSupportsQuality(draft.format);
   const usesPrefix = batchExportUsesPrefix(draft.namingPattern);
@@ -333,13 +344,13 @@ export function ProjectBatchExportReviewDialog({
           </div>
         ) : null}
 
-        {previewNames[0] ? (
+        {previewExample ? (
           <div className="rounded border border-border bg-panel-raised px-2.5 py-2">
             <span className="block text-[10px] uppercase tracking-wide text-muted">
               {COPY.previewLabel}
             </span>
             <p className="mt-0.5 break-all font-medium text-primary" data-batch-export-preview="true">
-              {COPY.previewMore(previewNames[0].fileName, Math.max(0, documents.length - 1))}
+              {COPY.previewMore(previewExample.fileName, Math.max(0, documents.length - 1))}
             </p>
           </div>
         ) : null}
