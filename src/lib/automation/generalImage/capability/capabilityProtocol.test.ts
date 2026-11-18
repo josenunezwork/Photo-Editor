@@ -1,0 +1,330 @@
+import { describe, expect, it } from 'vitest';
+
+import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
+import {
+  CAPABILITY_HARD_CEILINGS,
+  CAPABILITY_VERDICT_REASONS,
+  effectiveCapabilityMemoryBytes,
+  parseCapabilityDefinition,
+  parseCapabilityDefinitionJson,
+  PROJECT_CAPABILITY_SCHEMA,
+  sha256BytesSync,
+  sha256Utf8Sync,
+  validateCapabilityOutput,
+  validateMaskOutput,
+  validateWorkerReplyEnvelope,
+} from './capabilityProtocol';
+import {
+  CORNER_LOGO_CAPABILITY,
+  makeProbeCapabilityDefinition,
+  RED_OVERLAY_CAPABILITY,
+  SAMPLE_MEASUREMENT_CAPABILITY,
+  SAMPLE_VERDICT_CAPABILITY,
+} from './capabilityTestFixtures';
+
+describe('capabilityProtocol SHA-256 parity with WebCrypto', () => {
+  it('matches WebCrypto across empty, ASCII, multibyte UTF-8, and multi-block lengths', async () => {
+    const vectors = [
+      '',
+      'abc',
+      'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq',
+      'a'.repeat(55),
+      'a'.repeat(56),
+      'a'.repeat(64),
+      'a'.repeat(1000),
+      'Studio Square × Café — “Custom Step” … 1000 × 1000 px',
+    ];
+    for (const text of vectors) {
+      expect(sha256Utf8Sync(text)).toBe(await sha256Text(text));
+      expect(sha256Utf8Sync(text, PROJECT_CAPABILITY_SCHEMA)).toBe(
+        await sha256Text(text, { domain: PROJECT_CAPABILITY_SCHEMA }),
+      );
+    }
+
+    const binary = new Uint8Array(257);
+    for (let i = 0; i < binary.length; i += 1) binary[i] = (i * 73) & 0xff;
+    expect(sha256BytesSync(binary)).toBe(await sha256Bytes(binary));
+    expect(sha256BytesSync(binary, 'test-domain')).toBe(await sha256Bytes(binary, { domain: 'test-domain' }));
+    expect(() => sha256BytesSync(binary, 'bad\u0000domain')).toThrow(/NUL/);
+  });
+});
+
+describe('parseCapabilityDefinition and parseCapabilityDefinitionJson', () => {
+  it('round-trips valid mask, set-summary, measurement, and verdict definitions', () => {
+    for (const def of [
+      CORNER_LOGO_CAPABILITY,
+      RED_OVERLAY_CAPABILITY,
+      SAMPLE_MEASUREMENT_CAPABILITY,
+      SAMPLE_VERDICT_CAPABILITY,
+    ]) {
+      const json = JSON.stringify(def);
+      const parsedFromJson = parseCapabilityDefinitionJson(json);
+      expect(parsedFromJson).toEqual(def);
+      expect(Object.isFrozen(parsedFromJson)).toBe(true);
+      expect(Object.isFrozen(parsedFromJson?.limits)).toBe(true);
+      expect(Object.isFrozen(parsedFromJson?.selfTests)).toBe(true);
+    }
+  });
+
+  it('detaches parsed records so caller mutations after parsing have zero effect', () => {
+    const raw = JSON.parse(JSON.stringify(RED_OVERLAY_CAPABILITY)) as Record<string, unknown>;
+    const parsed = parseCapabilityDefinition(raw);
+    expect(parsed).not.toBeNull();
+    (raw.limits as Record<string, unknown>).maxFuel = 999_999_999;
+    ((raw.selfTests as Array<Record<string, unknown>>)[0]!.rgba as number[])[0] = 0;
+    expect(parsed?.limits.maxFuel).toBe(RED_OVERLAY_CAPABILITY.limits.maxFuel);
+    expect(parsed?.selfTests[0]?.rgba[0]).toBe(255);
+  });
+
+  it('rejects unknown keys, missing keys, getters, symbols, and non-plain prototypes', () => {
+    const base = JSON.parse(JSON.stringify(RED_OVERLAY_CAPABILITY)) as Record<string, unknown>;
+    expect(parseCapabilityDefinition({ ...base, extraKey: 1 })).toBeNull();
+
+    const missingDesc = { ...base };
+    delete missingDesc.description;
+    expect(parseCapabilityDefinition(missingDesc)).toBeNull();
+
+    const withLimitExtra = {
+      ...base,
+      limits: { ...(base.limits as Record<string, unknown>), extra: 1 },
+    };
+    expect(parseCapabilityDefinition(withLimitExtra)).toBeNull();
+
+    const withGetter = { ...base };
+    Object.defineProperty(withGetter, 'name', {
+      get() {
+        return 'Ignore Red Overlay Text';
+      },
+      enumerable: true,
+    });
+    expect(parseCapabilityDefinition(withGetter)).toBeNull();
+
+    const withSym = { ...base, [Symbol('secret')]: 1 };
+    expect(parseCapabilityDefinition(withSym)).toBeNull();
+
+    const nonPlain = Object.assign(Object.create({ inherited: true }), base);
+    expect(parseCapabilityDefinition(nonPlain)).toBeNull();
+  });
+
+  it('rejects tampered sourceDigest or contentDigest', () => {
+    const tamperedSource = {
+      ...JSON.parse(JSON.stringify(RED_OVERLAY_CAPABILITY)),
+      source: 'function run(photo, std) { return std.u8(photo.width * photo.height); }',
+    };
+    expect(parseCapabilityDefinition(tamperedSource)).toBeNull();
+
+    const tamperedContent = {
+      ...JSON.parse(JSON.stringify(RED_OVERLAY_CAPABILITY)),
+      description: 'Modified description without recomputing contentDigest.',
+    };
+    expect(parseCapabilityDefinition(tamperedContent)).toBeNull();
+  });
+
+  it('enforces size caps, ceiling bounds, and stage/kind invariants', () => {
+    // Oversized raw JSON string rejected before JSON.parse
+    const hugeJson = `{"pad":"${'x'.repeat(CAPABILITY_HARD_CEILINGS.maxUntrustedJsonBytes + 16)}"}`;
+    expect(parseCapabilityDefinitionJson(hugeJson)).toBeNull();
+    expect(parseCapabilityDefinitionJson('')).toBeNull();
+    expect(parseCapabilityDefinitionJson('{invalid-json')).toBeNull();
+
+    // Exceeding hard resource ceilings
+    expect(() =>
+      makeProbeCapabilityDefinition('function run(p, s) { return s.u8(p.width * p.height); }', {
+        limits: {
+          maxCodeBytes: CAPABILITY_HARD_CEILINGS.maxCodeBytes + 1,
+          maxMemoryBytes: 8 * 1024 * 1024,
+          maxFuel: 100_000,
+          maxMilliseconds: 200,
+        },
+      }),
+    ).toThrow();
+
+    expect(() =>
+      makeProbeCapabilityDefinition('function run(p, s) { return s.u8(p.width * p.height); }', {
+        limits: {
+          maxCodeBytes: 4096,
+          maxMemoryBytes: CAPABILITY_HARD_CEILINGS.maxMemoryBytes + 1,
+          maxFuel: 100_000,
+          maxMilliseconds: 200,
+        },
+      }),
+    ).toThrow();
+
+    expect(() =>
+      makeProbeCapabilityDefinition('function run(p, s) { return s.u8(p.width * p.height); }', {
+        limits: {
+          maxCodeBytes: 4096,
+          maxMemoryBytes: 8 * 1024 * 1024,
+          maxFuel: CAPABILITY_HARD_CEILINGS.maxFuel + 1,
+          maxMilliseconds: 200,
+        },
+      }),
+    ).toThrow();
+
+    expect(() =>
+      makeProbeCapabilityDefinition('function run(p, s) { return s.u8(p.width * p.height); }', {
+        limits: {
+          maxCodeBytes: 4096,
+          maxMemoryBytes: 8 * 1024 * 1024,
+          maxFuel: 100_000,
+          maxMilliseconds: CAPABILITY_HARD_CEILINGS.maxMilliseconds + 1,
+        },
+      }),
+    ).toThrow();
+
+    // Source exceeds declared maxCodeBytes
+    expect(() =>
+      makeProbeCapabilityDefinition(
+        `function run(photo, std) { /* ${'a'.repeat(500)} */ return std.u8(photo.width * photo.height); }`,
+        {
+          limits: {
+            maxCodeBytes: 128,
+            maxMemoryBytes: 8 * 1024 * 1024,
+            maxFuel: 100_000,
+            maxMilliseconds: 200,
+          },
+        },
+      ),
+    ).toThrow();
+
+    // Stage / outputKind mismatch
+    expect(() =>
+      makeProbeCapabilityDefinition('function run(p, s) { return s.u8(p.width * p.height); }', {
+        stage: 'pre-check',
+        outputKind: 'exclusion-mask',
+      }),
+    ).toThrow();
+
+    // Missing setReducerSource on photo-and-set-summary or unexpected setReducerSource on photo-rgba8
+    expect(() =>
+      makeProbeCapabilityDefinition('function run(p, s) { return s.u8(p.width * p.height); }', {
+        inputKind: 'photo-and-set-summary',
+      }),
+    ).toThrow();
+    expect(() =>
+      makeProbeCapabilityDefinition('function run(p, s) { return s.u8(p.width * p.height); }', {
+        inputKind: 'photo-rgba8',
+        setReducerSource: 'function reduceSet(r, s) { return s.u8(4); }',
+      }),
+    ).toThrow();
+
+    // Self-test count and contradiction checks
+    expect(() =>
+      makeProbeCapabilityDefinition('function run(p, s) { return s.u8(p.width * p.height); }', {
+        selfTests: [],
+      }),
+    ).toThrow();
+    expect(() =>
+      makeProbeCapabilityDefinition('function run(p, s) { return s.u8(p.width * p.height); }', {
+        selfTests: [
+          {
+            name: 'contradictory-indices',
+            width: 4,
+            height: 4,
+            rgba: new Array<number>(4 * 4 * 4).fill(255),
+            expectNonZeroMin: 0,
+            expectNonZeroMax: 4,
+            mustStayZeroIndices: [5],
+            mustMaskIndices: [5],
+          },
+        ],
+      }),
+    ).toThrow();
+  });
+});
+
+describe('input-proportional memory bound and output / envelope validators', () => {
+  it('bounds effective memory by input raster size even when declared maxMemoryBytes is 64 MiB', () => {
+    const small16x16Bytes = 16 * 16 * 4;
+    const smallCap = effectiveCapabilityMemoryBytes(64 * 1024 * 1024, small16x16Bytes);
+    expect(smallCap).toBe(CAPABILITY_HARD_CEILINGS.baseMemoryFloorBytes + small16x16Bytes * 8);
+    expect(smallCap).toBeLessThan(5 * 1024 * 1024);
+
+    const photo1000x1000Bytes = 1000 * 1000 * 4;
+    const medCap = effectiveCapabilityMemoryBytes(32 * 1024 * 1024, photo1000x1000Bytes);
+    expect(medCap).toBe(32 * 1024 * 1024);
+
+    const huge12MpBytes = 4000 * 3000 * 4;
+    const hardCapped = effectiveCapabilityMemoryBytes(64 * 1024 * 1024, huge12MpBytes);
+    expect(hardCapped).toBe(CAPABILITY_HARD_CEILINGS.maxMemoryBytes);
+  });
+
+  it('validates mask, measurement, and verdict outputs for exact type, length, range, and region', () => {
+    // Binary exclusion-mask rejects intermediate alpha values such as 128
+    const nonBinary = new Uint8Array(10 * 10);
+    nonBinary[0] = 128;
+    expect(validateMaskOutput(nonBinary, 10, 10, { scope: 'full-frame', maxChangedFraction: 0.25 }, true)).toEqual({
+      ok: false,
+      reason: 'invalid-mask-value: 128 at (0,0)',
+    });
+
+    // Corners, border-band, and exterior-only geometric checks
+    const centerDot = new Uint8Array(20 * 20);
+    centerDot[10 * 20 + 10] = 255;
+    expect(validateMaskOutput(centerDot, 20, 20, { scope: 'corners', maxChangedFraction: 0.25 })).toEqual({
+      ok: false,
+      reason: 'outside-declared-region: (10,10) outside corners',
+    });
+    expect(validateMaskOutput(centerDot, 20, 20, { scope: 'border-band', maxChangedFraction: 0.25 })).toEqual({
+      ok: false,
+      reason: 'outside-declared-region: (10,10) outside border-band',
+    });
+    expect(validateMaskOutput(centerDot, 20, 20, { scope: 'exterior-only', maxChangedFraction: 0.25 })).toEqual({
+      ok: false,
+      reason: 'outside-declared-region: interior-island outside exterior-only',
+    });
+
+    // Measurement rejects wrong byte length, NaN, and out-of-range floats
+    expect(validateCapabilityOutput(SAMPLE_MEASUREMENT_CAPABILITY, new Float64Array([10]).buffer, 8, 8)).toEqual({
+      ok: false,
+      reason: 'invalid-output-shape',
+    });
+    expect(validateCapabilityOutput(SAMPLE_MEASUREMENT_CAPABILITY, new Float64Array([NaN, 0]).buffer, 8, 8)).toEqual({
+      ok: false,
+      reason: 'non-finite-measurement: index 0',
+    });
+    expect(validateCapabilityOutput(SAMPLE_MEASUREMENT_CAPABILITY, new Float64Array([300, 0]).buffer, 8, 8)).toEqual({
+      ok: false,
+      reason: 'measurement-out-of-range: index 0 (300 outside [0, 255])',
+    });
+    const okMeas = validateCapabilityOutput(SAMPLE_MEASUREMENT_CAPABILITY, new Float64Array([120.5, 4]).buffer, 8, 8);
+    expect(okMeas.ok).toBe(true);
+
+    // Verdict rejects wrong length, pass outside {0, 1}, and reasonCode outside 0..15
+    expect(validateCapabilityOutput(SAMPLE_VERDICT_CAPABILITY, new Uint8Array([1, 0, 0]).buffer, 8, 8)).toEqual({
+      ok: false,
+      reason: 'invalid-output-shape',
+    });
+    expect(validateCapabilityOutput(SAMPLE_VERDICT_CAPABILITY, new Uint8Array([2, 0]).buffer, 8, 8)).toEqual({
+      ok: false,
+      reason: 'invalid-verdict-pass: 2',
+    });
+    expect(validateCapabilityOutput(SAMPLE_VERDICT_CAPABILITY, new Uint8Array([0, 99]).buffer, 8, 8)).toEqual({
+      ok: false,
+      reason: 'invalid-verdict-reason: 99',
+    });
+    expect(validateCapabilityOutput(SAMPLE_VERDICT_CAPABILITY, new Uint8Array([1, 3]).buffer, 8, 8)).toEqual({
+      ok: false,
+      reason: 'invalid-verdict-pass-reason: 3',
+    });
+    const okVerdict = validateCapabilityOutput(SAMPLE_VERDICT_CAPABILITY, new Uint8Array([0, 1]).buffer, 8, 8);
+    expect(okVerdict).toEqual({
+      ok: true,
+      value: {
+        kind: 'verdict',
+        pass: false,
+        reasonCode: 1,
+        reasonText: CAPABILITY_VERDICT_REASONS[1],
+      },
+    });
+  });
+
+  it('rejects malformed or rogue Worker reply envelopes', () => {
+    const buf = new Uint8Array(16).buffer;
+    expect(validateWorkerReplyEnvelope({ id: 1, ok: true, kind: 'exclusion-mask', buffer: buf, usedBytes: 16, fuelRemaining: 10 }, 1, 'exclusion-mask', 1024).valid).toBe(true);
+    expect(validateWorkerReplyEnvelope({ id: 2, ok: true, kind: 'exclusion-mask', buffer: buf, usedBytes: 16, fuelRemaining: 10 }, 1, 'exclusion-mask', 1024).valid).toBe(false);
+    expect(validateWorkerReplyEnvelope({ id: 1, ok: true, kind: 'exclusion-mask', buffer: buf, usedBytes: 16, fuelRemaining: 10, extra: 'leak' }, 1, 'exclusion-mask', 1024).valid).toBe(false);
+    expect(validateWorkerReplyEnvelope({ id: 1, ok: true, kind: 'exclusion-mask', buffer: [1, 2, 3], usedBytes: 16, fuelRemaining: 10 }, 1, 'exclusion-mask', 1024).valid).toBe(false);
+    expect(validateWorkerReplyEnvelope({ id: 1, ok: true, kind: 'exclusion-mask', buffer: buf, usedBytes: 2048, fuelRemaining: 10 }, 1, 'exclusion-mask', 1024).valid).toBe(false);
+  });
+});
