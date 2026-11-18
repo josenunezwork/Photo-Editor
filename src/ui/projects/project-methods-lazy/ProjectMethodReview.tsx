@@ -481,7 +481,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         })}
       </ul>
     </section> : null}
-    {checks.length ? <section aria-labelledby="method-review-checks" className="grid gap-2">
+    {checks.length && !showOnly ? <section aria-labelledby="method-review-checks" className="grid gap-2">
       <h4 className="text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.checksSection(checks.length)}</h4>
       <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{checks.map(checkCard)}</ul>
     </section> : null}

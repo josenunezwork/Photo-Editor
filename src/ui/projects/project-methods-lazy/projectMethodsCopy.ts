@@ -226,7 +226,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'versions-full': 'This photo has no room for another saved version. Open it in the editor to manage its versions.', ...PROJECT_PHOTO_TAB_COPY },
   undoOutcome: { undone: 'Undone', edited: 'Undo the edits made after Keep in the editor, then try Undo again here.', unavailable: 'This photo could not be undone here. It stayed as it was.',
     'close-editor': 'Close this photo in the editor, then try Undo again here.',
-    'editor-busy': 'Nothing was changed. Try again when the editor is free.',
+    'editor-busy': 'Nothing was changed. This photo is busy in the editor or in another tab. Try again in a moment.',
     'storage-refused': 'Undo could not be saved. The photo is still kept. You can try again.',
     'editor-check': 'The project still has the kept photo. The editor is showing the original: press Redo there, or reopen the photo.',
     'journal-check': 'The project still has the kept photo. Reopen Review Results before trying Undo again.',

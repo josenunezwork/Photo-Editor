@@ -27,7 +27,8 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
 } }));
 const { ProjectMethodReview } = await import('./ProjectMethodReview');
 
-const IDS = ['a', 'b', 'c', 'd'];
+const IDS = ['a', 'b', 'c', 'd', 'e'];
+const KEPT = IDS.slice(0, 4);
 const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: IDS.map(id => ({ id, title: `Photo ${id}`, width: 10, height: 10,
   layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `t-${id}` } })) } as LibraryProject;
 const row = (ordinal: number, state: 'kept' | 'undone') => ({ jobId: 'job', ordinal, attachmentId: `m:${ordinal}`, documentRefId: IDS[ordinal],
@@ -57,7 +58,8 @@ beforeEach(async () => {
   ports.estimatePublication.mockReset().mockResolvedValue(40);
   ports.checkRekeepSource.mockReset().mockResolvedValue(null);
   ports.rekeepCardState.mockReset().mockReturnValue(null);
-  items.value = IDS.map((_, ordinal) => row(ordinal, 'kept'));
+  items.value = [...KEPT.map((_, ordinal) => row(ordinal, 'kept')), { jobId: 'job', ordinal: 4, attachmentId: 'm:4', documentRefId: 'e', status: 'skipped',
+    startedAt: 1, endedAt: 2, exportCount: 0, needsCheck: true, skipReason: 'x', methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) }];
   useAutomationJobsStore.setState({ jobs: [{ id: 'job', status: 'succeeded', lease: null, updatedAt: 1,
     plan: { projectMethod: { versionJson, targets: IDS.map(documentRefId => ({ documentRefId })) } } } as unknown as AutomationJobRecord] });
 });
@@ -76,8 +78,8 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   const again = await openUndoAll(footer, 4);
   await again.user.click(again.dialog.getByRole('button', { name: COPY.undoAllConfirm }));
   expect(await screen.findByText(COPY.undoAllSummary(4, 0))).toBeTruthy();
-  expect(undo.mock.calls.map(([jobId, ordinal, given]) => [jobId, ordinal, given])).toEqual(IDS.map((_, ordinal) => ['job', ordinal, ports]));
-  for (const id of IDS) expect(card(`Photo ${id}`).getByText(COPY.undone)).toBeTruthy();
+  expect(undo.mock.calls.map(([jobId, ordinal, given]) => [jobId, ordinal, given])).toEqual(KEPT.map((_, ordinal) => ['job', ordinal, ports]));
+  for (const id of KEPT) expect(card(`Photo ${id}`).getByText(COPY.undone)).toBeTruthy();
   expect(footer.getByText(COPY.keptCount(0, 4))).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.undoAllShowThose })).toBeNull();
   // Nothing is left to put back, so the menu has nothing to offer.
@@ -89,27 +91,32 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
 });
 
 it('shows each refused photo’s own reason, counts what is still kept, and Show Those filters to them', async () => {
-  undo.mockImplementation(async (_jobId: string, ordinal: number) => ordinal === 1 ? 'edited' : ordinal === 2 ? 'open-in-other-tab' : putBack(ordinal));
+  undo.mockImplementation(async (_jobId: string, ordinal: number) => ordinal === 1 ? 'edited' : ordinal === 2 ? 'open-in-other-tab' : ordinal === 3 ? 'editor-busy' : putBack(ordinal));
   const footer = renderReview();
   const { user, dialog } = await openUndoAll(footer, 4);
   await user.click(dialog.getByRole('button', { name: COPY.undoAllConfirm }));
-  const summary = await screen.findByText(COPY.undoAllSummary(2, 2));
-  expect(summary.textContent).toBe('2 put back · 2 still kept');
+  const summary = await screen.findByText(COPY.undoAllSummary(1, 3));
+  expect(summary.textContent).toBe('1 put back · 3 still kept');
   expect(undo).toHaveBeenCalledTimes(4);
   expect(card('Photo b').getByText(COPY.undoOutcome.edited)).toBeTruthy();
   expect(card('Photo c').getByText(COPY.undoOutcome['open-in-other-tab'])).toBeTruthy();
+  // Another tab holding this result, or an unfinished edit here: the card says both, since neither can be ruled out.
+  expect(card('Photo d').getByText(COPY.undoOutcome['editor-busy'])).toBeTruthy();
   expect(card('Photo b').getByRole('button', { name: COPY.undo })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: COPY.undoAllShowThose }));
   expect(screen.queryByRole('heading', { name: 'Photo a' })).toBeNull();
-  expect(screen.queryByRole('heading', { name: 'Photo d' })).toBeNull();
   expect(screen.getByRole('heading', { name: 'Photo b' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Photo c' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Photo d' })).toBeTruthy();
+  // Show Those shows only those: the photos that need a check wait behind Show All.
+  expect(screen.queryByRole('region', { name: COPY.checksSection(1) })).toBeNull();
   // Fixing one from the filtered list keeps the count true.
   undo.mockImplementationOnce(async (_jobId: string, ordinal: number) => putBack(ordinal));
   await user.click(card('Photo b').getByRole('button', { name: COPY.undo }));
-  expect(await screen.findByText(COPY.undoAllSummary(3, 1))).toBeTruthy();
+  expect(await screen.findByText(COPY.undoAllSummary(2, 2))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: COPY.undoAllShowAll }));
-  expect(screen.getAllByRole('heading', { level: 4 }).filter(h => h.textContent?.startsWith('Photo'))).toHaveLength(4);
+  expect(screen.getAllByRole('heading', { level: 4 }).filter(h => h.textContent?.startsWith('Photo'))).toHaveLength(5);
+  expect(screen.getByRole('region', { name: COPY.checksSection(1) })).toBeTruthy();
 });
 
 for (const how of ['Stop', 'closing the dialog'] as const) {
