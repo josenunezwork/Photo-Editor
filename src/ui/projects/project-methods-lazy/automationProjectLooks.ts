@@ -16,7 +16,7 @@ import { PROJECT_MANAGEMENT_COPY } from '@/ui/automation/shared/automationProjec
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { projectMethodImportBusy } from '@/ui/projects/projectMethodsRequest';
 import { projectMethodReviewIsLive } from '@/ui/projects/projectMethodReviewModel';
-import { consumeProjectMethodRunStart, projectMethodRowsFromItems, projectMethodRunSubmission, startProjectMethodRun } from './projectMethodFlow';
+import { projectMethodRowsFromItems, projectMethodRunSubmission } from './projectMethodFlow';
 import { readSavedProjectMethods, type SavedProjectMethod } from './projectMethodSavedLooks';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
@@ -24,6 +24,7 @@ type Submit = AutomationJobCoordinatorContextValue['submitProjectMethod'];
 type ResultState = ProjectLookPhoto['state'];
 const stateRank: Record<ResultState, number> = { 'no-look-yet': 0, preparing: 1, 'needs-check': 2, ready: 3, kept: 4 };
 const coverageKey = { 'no-look-yet': 'noLookYet', preparing: 'preparing', 'needs-check': 'needsCheck', ready: 'ready', kept: 'kept' } as const;
+const startingLookRuns = new Set<string>();
 function coverage(photos: Iterable<ProjectLookPhoto>, total: number) {
   const summary = { kept: 0, ready: 0, needsCheck: 0, noLookYet: total, preparing: 0 };
   for (const photo of photos) {
@@ -100,31 +101,30 @@ async function runLook(project: LibraryProject, request: ProjectLookRequests['ru
   const selection = request.documentIds && new Set(request.documentIds);
   const targets = projectMethodPhotos(project).filter(ref => !selection || selection.has(ref.id));
   if (selection && targets.length !== selection.size) throw new Error(PROJECT_MANAGEMENT_COPY.documentMissing);
-  if (!targets.length || targets.length > MAX_PROJECT_METHOD_TARGETS) throw new Error(JOB_COPY.invalidSelection);
+  if (targets.length > MAX_PROJECT_METHOD_TARGETS) throw new Error(PROJECT_MANAGEMENT_COPY.lookTooManyPhotos(MAX_PROJECT_METHOD_TARGETS));
+  if (!targets.length) throw new Error(JOB_COPY.noReadablePhotos);
+  if (startingLookRuns.has(project.id)) throw new Error(PROJECT_MANAGEMENT_COPY.lookAlreadyStarting);
 
   const lifetime = new AbortController();
-  const stop = () => lifetime.abort();
+  const stop = () => lifetime.abort(new Error(PROJECT_MANAGEMENT_COPY.lookStartAborted));
+  startingLookRuns.add(project.id);
   window.addEventListener('pagehide', stop, { once: true });
   try {
-    const result = await startProjectMethodRun(project.id, targets.length, async progress => {
-      const { submission, unreadable } = await projectMethodRunSubmission(project, entry.version, entry.proof,
-        targets.map(ref => ref.id), (source, id) => readProjectMethodSource(source, id, { ensureReadPermission: queryOnlyReadPermission }),
-        progress, true, lifetime.signal);
-      const current = await requireProject(project.id);
-      lifetime.signal.throwIfAborted();
-      if (current.createdAt !== project.createdAt) throw new Error(PROJECT_MANAGEMENT_COPY.destinationChanged);
-      requireRunnableProject(current);
-      const receipt = await submit(submission);
-      if (receipt.status === 'conflict') throw new Error(COPY.runFailed);
-      return { jobId: receipt.job.id, unreadable };
-    });
-    if (!result) throw new Error(COPY.starting);
-    consumeProjectMethodRunStart(project.id, result);
-    if (result.state !== 'submitted') throw new Error(COPY.runFailed);
+    const { submission, unreadable } = await projectMethodRunSubmission(project, entry.version, entry.proof,
+      targets.map(ref => ref.id), (source, id) => readProjectMethodSource(source, id, { ensureReadPermission: queryOnlyReadPermission }),
+      undefined, true, lifetime.signal);
+    const current = await loadProjectStrict(project.id);
+    lifetime.signal.throwIfAborted();
+    if (!current || current.createdAt !== project.createdAt) throw new Error(PROJECT_MANAGEMENT_COPY.lookProjectReplaced);
+    if (current.deletedAt !== undefined) throw new Error(PROJECT_MANAGEMENT_COPY.projectDeleted);
+    requireRunnableProject(current);
+    const receipt = await submit(submission);
+    if (receipt.status === 'conflict') throw new Error(PROJECT_MANAGEMENT_COPY.lookStartConflict);
     return { projectId: project.id, methodId: entry.version.methodId, version: entry.version.version,
-      jobId: result.jobId, unreadableDocumentIds: result.unreadable };
+      jobId: receipt.job.id, unreadableDocumentIds: unreadable };
   } finally {
     window.removeEventListener('pagehide', stop);
+    startingLookRuns.delete(project.id);
   }
 }
 

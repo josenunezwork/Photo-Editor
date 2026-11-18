@@ -9,6 +9,7 @@ import { editMethodVersion, methodVersionView } from '@/lib/automation/generalIm
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { deriveLocalSubjectEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { createProjectMethodSubmission, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
@@ -222,10 +223,10 @@ export async function projectMethodRunSubmission(project: LibraryProject, versio
       if (witness) targets.push({ documentRefId: refId, source: witness }); else unreadable.push(refId);
     } catch { unreadable.push(refId); }
     onProgress?.(targets.length + unreadable.length);
-    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    await yieldPixelSlice();
   }
   signal?.throwIfAborted();
-  if (!targets.length) throw new Error('no-readable-targets');
+  if (!targets.length) throw new Error(PROJECT_METHOD_COPY.noReadablePhotos);
   const submission = await createProjectMethodSubmission({ dedupeKey: `project-method:${project.id}:${version.methodId}:${version.version}:${crypto.randomUUID()}`,
     project, version, proof, targets, browserOnly });
   return { submission, unreadable };

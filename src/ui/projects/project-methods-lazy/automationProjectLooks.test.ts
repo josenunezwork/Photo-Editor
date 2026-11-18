@@ -4,16 +4,19 @@ import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/a
 import { AUTOMATION_JOBS_DB_NAME, automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { AutomationJobCoordinator } from '@/lib/automation/project/jobs/coordinator';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
+import { MAX_PROJECT_METHOD_TARGETS } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
 import { photoMeasurementSourceKey } from '@/lib/library/photoMeasurementCache';
 import type { LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { automationProjectManagement as run } from '@/ui/automation/shared/automationProjectManagement';
+import { PROJECT_MANAGEMENT_COPY } from '@/ui/automation/shared/automationProjectManagementCopy';
 import * as sourceReader from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { registerProjectMethodImportGuard } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
-import { saveProvenProjectMethod } from './projectMethodFlow';
+import { consumeProjectMethodRunStart, projectMethodRunStart, saveProvenProjectMethod,
+  startProjectMethodRun, subscribeProjectMethodRunStarts } from './projectMethodFlow';
 import * as savedLooks from './projectMethodSavedLooks';
 
 afterEach(() => {
@@ -109,6 +112,110 @@ it('queues the device-only method job for the selected photos and stores only de
   expect(await loadProjectStrict(project.id)).toEqual(before);
   expect(useEditorStore.getState().history).toBe(history);
   expect(useEditorStore.getState().document).toBe(document);
+});
+
+it('reads queued, kept and prepared results using only readonly transactions in both databases', async () => {
+  const { project, request, sources } = await savedLookFixture();
+  vi.spyOn(automationExecutionGate, 'assertAvailable').mockImplementation(() => {});
+  const readSource = vi.spyOn(sourceReader, 'readProjectMethodSource')
+    .mockImplementation(async (_project, id) => sources.find(source => source.identity === id)!);
+  const submit = automationJobsDatabase.submit.bind(automationJobsDatabase);
+  const coordinator = new AutomationJobCoordinator({ database: automationJobsDatabase, ownerId: 'test',
+    getProject: loadProjectStrict, getRuntime: () => null, projectMethod: { readSource },
+  });
+  const settled = await run('run-project-look', { ...request, documentIds: sources.slice(0, 2).map(source => source.identity) }, null, submit);
+  await coordinator.runNext();
+  const operationId = 'keep-photo-0';
+  const intent = { state: 'intent', operationId, retryFrom: null } as const;
+  expect((await automationJobsDatabase.writeMethodKeepJournal(settled.jobId, 0, null, intent)).status).toBe('updated');
+  expect((await automationJobsDatabase.writeMethodKeepJournal(settled.jobId, 0, intent, {
+    state: 'kept', operationId, publication: { operationId, commandId: 'keep-command', versionId: 'old-head',
+      headTileDocumentId: 'kept-head', priorHeadTileDocumentId: 'head-0', documentRevision: 1 },
+  })).status).toBe('updated');
+  const queued = await run('run-project-look', { ...request, documentIds: [sources[2].identity] }, null, submit);
+
+  const transactions = vi.spyOn(IDBDatabase.prototype, 'transaction');
+  readSource.mockClear();
+  const expected = { kept: 1, ready: 1, preparing: 1, needsCheck: 0, noLookYet: 0 };
+  await expect(run('list-project-looks', { projectId: project.id }, null)).resolves.toMatchObject({
+    looks: [{ coverage: expected }],
+  });
+  await expect(run('get-project-look-results', request, null)).resolves.toMatchObject({
+    coverage: expected,
+    photos: [{ state: 'kept', jobId: settled.jobId }, { state: 'ready', jobId: settled.jobId },
+      { state: 'preparing', jobId: queued.jobId }],
+  });
+  await expect(run('get-project-look-results', { ...request, jobId: settled.jobId }, null)).resolves.toMatchObject({
+    coverage: { ...expected, preparing: 0, noLookYet: 1 },
+  });
+  await expect(run('list-project-photo-measurements', { projectId: project.id }, null)).resolves.toMatchObject({ projectId: project.id });
+  expect(new Set(transactions.mock.results.map(result => result.value.db.name))).toEqual(new Set(['gimpshop-library', AUTOMATION_JOBS_DB_NAME]));
+  expect(transactions.mock.results.every(result => result.value.mode === 'readonly')).toBe(true);
+  expect(readSource).not.toHaveBeenCalled();
+});
+
+it('keeps the bridge start independent of a dialog reading photos for the same project', async () => {
+  const { project, request, sources } = await savedLookFixture();
+  vi.spyOn(automationExecutionGate, 'assertAvailable').mockImplementation(() => {});
+  vi.spyOn(sourceReader, 'readProjectMethodSource')
+    .mockImplementation(async (_project, id) => sources.find(source => source.identity === id)!);
+  let finishDialog!: (result: { jobId: string; unreadable: string[] }) => void;
+  const dialog = startProjectMethodRun(project.id, 3, () => new Promise(resolve => { finishDialog = resolve; }));
+  const before = projectMethodRunStart(project.id);
+  const listener = vi.fn();
+  const unsubscribe = subscribeProjectMethodRunStarts(listener);
+  try {
+    const submit = vi.fn(automationJobsDatabase.submit.bind(automationJobsDatabase));
+    const receipt = await run('run-project-look', request, null, submit);
+    expect(submit).toHaveBeenCalledOnce();
+    expect(receipt.jobId).not.toBe('dialog-job');
+    expect(projectMethodRunStart(project.id)).toBe(before);
+    expect(listener).not.toHaveBeenCalled();
+  } finally {
+    unsubscribe();
+    finishDialog({ jobId: 'dialog-job', unreadable: [] });
+    const outcome = await dialog;
+    if (outcome) consumeProjectMethodRunStart(project.id, outcome);
+  }
+});
+
+it('reports distinct reasons when photo reading or submission cannot start a job', async () => {
+  const { project, request, sources } = await savedLookFixture();
+  vi.spyOn(automationExecutionGate, 'assertAvailable').mockImplementation(() => {});
+  const submit = vi.fn(automationJobsDatabase.submit.bind(automationJobsDatabase));
+  const read = vi.spyOn(sourceReader, 'readProjectMethodSource').mockRejectedValue(new Error('unreadable'));
+  await expect(run('run-project-look', request, null, submit)).rejects.toThrow(PROJECT_METHOD_COPY.noReadablePhotos);
+  read.mockImplementationOnce(async () => {
+    window.dispatchEvent(new Event('pagehide'));
+    return sources[0];
+  });
+  await expect(run('run-project-look', request, null, submit)).rejects.toThrow(PROJECT_MANAGEMENT_COPY.lookStartAborted);
+  read.mockImplementation(async (_project, id) => sources.find(source => source.identity === id)!);
+  read.mockImplementationOnce(async () => {
+    await saveProject({ ...project, createdAt: project.createdAt + 1 });
+    return sources[0];
+  });
+  await expect(run('run-project-look', request, null, submit)).rejects.toThrow(PROJECT_MANAGEMENT_COPY.lookProjectReplaced);
+  expect(submit).not.toHaveBeenCalled();
+  const receipt = await run('run-project-look', request, null, submit);
+  const { job } = await automationJobsDatabase.load(receipt.jobId);
+  if (!job) throw new Error('Missing fixture job');
+  submit.mockResolvedValueOnce({ status: 'conflict', job });
+  await expect(run('run-project-look', request, null, submit)).rejects.toThrow(PROJECT_MANAGEMENT_COPY.lookStartConflict);
+  expect((await automationJobsDatabase.list()).jobs).toHaveLength(1);
+});
+
+it('refuses more than 256 photos before reading or queueing them', async () => {
+  const { project, request } = await savedLookFixture();
+  await saveProject({ ...project, documents: Array.from({ length: MAX_PROJECT_METHOD_TARGETS + 1 }, (_, i) =>
+    ({ ...project.documents[0], id: 'photo-' + i })) });
+  vi.spyOn(automationExecutionGate, 'assertAvailable').mockImplementation(() => {});
+  const read = vi.spyOn(sourceReader, 'readProjectMethodSource');
+  const submit = vi.fn();
+  await expect(run('run-project-look', request, null, submit)).rejects
+    .toThrow(PROJECT_MANAGEMENT_COPY.lookTooManyPhotos(MAX_PROJECT_METHOD_TARGETS));
+  expect(read).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
 });
 
 it('refuses stale versions and foreign targets before reading or queueing photos', async () => {
