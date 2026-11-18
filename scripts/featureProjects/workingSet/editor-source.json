@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2c934c0600d669ef6ecb354a9013e587970ebfa5",
-  "editorRevision": "2c934c0600d669ef6ecb354a9013e587970ebfa5",
+  "qualifiedBase": "14e2e8fe12e5e52e64ff1542b5631b79eeffad7a",
+  "editorRevision": "14e2e8fe12e5e52e64ff1542b5631b79eeffad7a",
   "files": [
     {
       "path": "index.html",
@@ -1886,8 +1886,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "213dfb141e8111881aa4d8f198d933836ecec09a7430125b7a27c12fb7a7db52",
-      "bytes": 199519
+      "sha256": "6313ae267d888b380d2416d81fe410a90f8649110f67705c7fdcb54874c8adea",
+      "bytes": 199965
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -2966,8 +2966,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "6daef5e2f3b2364e996d8d536e89228832d92ed014ee602426773bc5bad7990c",
-      "bytes": 347121
+      "sha256": "8d93bfc2fa7a62b56b1c713751ea646e8faa2e26b0e3d80ba2fa3db1e278274c",
+      "bytes": 347247
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageVariants.ts",
@@ -5300,6 +5300,11 @@
       "bytes": 4168
     },
     {
+      "path": "src/lib/automation/generalImage/flatFillIntent.ts",
+      "sha256": "18fd63668f2ae140142a12728635154fa84f7229f807870e3a1b43d7839e0d63",
+      "bytes": 2192
+    },
+    {
       "path": "src/lib/automation/generalImage/imageReceipt.ts",
       "sha256": "a3cc25dbd696ccf864c113636bc6a055cd03a18e6981dfc54058bf98a760cacc",
       "bytes": 2544
@@ -5336,8 +5341,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/localCriticTypes.ts",
-      "sha256": "c760b53a78456a8e6e54518935205f4d9ba682146b9f92fc7365bf5cc7dec374",
-      "bytes": 2077
+      "sha256": "d4032a8cc8c8e2a3a5d281da6e764d686879c0cb71cacaf6da0a5af95afa2415",
+      "bytes": 1999
     },
     {
       "path": "src/lib/automation/generalImage/localRepairInputProtocol.ts",
