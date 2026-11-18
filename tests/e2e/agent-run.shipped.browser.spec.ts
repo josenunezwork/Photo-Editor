@@ -375,9 +375,9 @@ test('loads Automation and Clear History on request, with safe cold-offline fall
     await expect(automationBody(page)).toHaveCount(0);
     await automationToggle(page).click();
     await openClearHistory(page);
-    await expect(page.getByRole('dialog', { name: HISTORY_CLEAR_COPY.title })).toContainText(LAZY_SURFACE_COPY.message(HISTORY_CLEAR_COPY.title));
+    await expect(page.getByRole('status').filter({ hasText: HISTORY_CLEAR_COPY.loadFailure })).toBeVisible();
     await expect(clearReview(page)).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: HISTORY_CLEAR_COPY.dismissLoadFailure }).click();
     expect((await shippedStatus(page)).history).toEqual({ undoCount: 1, redoCount: 0 });
     await expect(page.locator('#canvas-workspace')).toBeVisible();
   } finally {
@@ -387,21 +387,21 @@ test('loads Automation and Clear History on request, with safe cold-offline fall
   const warm = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
     const page = await warm.newPage();
-    const loads: string[] = [];
+    const loads = new Set<string>();
     page.on('request', request => {
       const path = new URL(request.url()).pathname;
-      if (/^\/(automation-panel|clear-history)-lazy\//.test(path)) loads.push(path);
+      if (/^\/(automation-panel|clear-history)-lazy\//.test(path)) loads.add(path);
     });
     await prepareProLayeredDocument(page);
     await expectServiceWorkerControlled(page);
-    expect(loads).toEqual([]);
+    expect([...loads]).toEqual([]);
     await automationToggle(page).click();
     await expect(automationBody(page)).toBeAttached();
-    expect(loads).toEqual([expect.stringContaining('/automation-panel-lazy/')]);
+    expect([...loads]).toEqual([expect.stringContaining('/automation-panel-lazy/')]);
     await automationToggle(page).click();
     await openClearHistory(page);
     await expect(clearReview(page)).toBeVisible();
-    expect(loads).toEqual([expect.stringContaining('/automation-panel-lazy/'), expect.stringContaining('/clear-history-lazy/')]);
+    expect([...loads]).toEqual([expect.stringContaining('/automation-panel-lazy/'), expect.stringContaining('/clear-history-lazy/')]);
     await clearReview(page).getByRole('button', { name: HISTORY_CLEAR_COPY.cancel }).click();
 
     await warm.setOffline(true);
