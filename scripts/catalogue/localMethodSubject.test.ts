@@ -20,7 +20,7 @@ function busyScene(): { width: number; height: number; rgba: Uint8Array } {
   const rgba = new Uint8Array(W * H * 4);
   const palette = [[200, 60, 40], [40, 140, 200], [230, 200, 60], [60, 170, 90], [150, 80, 170], [240, 240, 235]];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const colour = inDisc(x, y) ? [20, 20, 25] : palette[(Math.floor(x / 37) + 3 * Math.floor(y / 29)) % palette.length]!;
+    const colour = inDisc(x, y) ? [20, 20, 25] : palette[(Math.floor(x / 32) + 3 * Math.floor(y / 26)) % palette.length]!;
     rgba.set([...colour, 255], (y * W + x) * 4);
   }
   return { width: W, height: H, rgba };
@@ -32,13 +32,15 @@ function mask(on: (x: number, y: number) => boolean): string {
 }
 const disc = mask((x, y) => inDisc(x, y));
 /** A local SAM stand-in answering the subject noun with `subject` and the people/animal nouns with `excluded`. */
-function segmenter(answers: { text?: { alpha: string; score: number }[]; box?: { alpha: string; score: number }[]; person?: string[] }) {
+type ScoredMask = { alpha: string; score: number };
+function segmenter(answers: { text?: ScoredMask[]; box?: ScoredMask[]; product?: ScoredMask[]; person?: string[] }) {
   const calls: MethodSamRequest[] = [];
   const port = { segment: vi.fn(async (request: MethodSamRequest): Promise<MethodSamResponse> => {
     calls.push(request);
     const masks = request.mode === 'interactive' ? answers.box ?? []
       : request.text === 'person' ? (answers.person ?? []).map(alpha => ({ alpha, score: 0.9 }))
-      : request.text === 'animal' || request.text === 'product' ? [] : answers.text ?? [];
+      : request.text === 'product' ? answers.product ?? []
+      : request.text === 'animal' ? [] : answers.text ?? [];
     return { masks: masks.map(entry => ({ alpha8Base64: entry.alpha, score: entry.score, scoreKind: request.mode === 'text' ? 'detector-confidence' : 'predicted-iou' })) } as unknown as MethodSamResponse;
   }) };
   return { port, calls };
@@ -54,7 +56,23 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(path => rm(path, {
 
 describe('method subject from the local segmenter', () => {
   it('the classical routes refuse the busy fixture', () => {
-    expect(deriveClassicalSubject(busyScene()).evidence.reason).not.toBeNull();
+    expect(deriveClassicalSubject(busyScene()).evidence).toMatchObject({ route: 'busy-scene', reason: 'not-separated' });
+  });
+  it('does not let a confident generic detection choose a product on a busy background', async () => {
+    const { port } = segmenter({ product: [{ alpha: disc, score: 0.99 }], box: [{ alpha: disc, score: 0.98 }] });
+    const result = await prepareCatalogueMethod({ method: await promptedMethod(null), bytes: bytes(), subject: { segmenter: port } });
+    expect(result.status).toBe('needs-check');
+    expect(result.candidate).toBeUndefined();
+    expect(port.segment).not.toHaveBeenCalled();
+  });
+  it('uses the saved noun on a busy background without trying unrelated generic nouns', async () => {
+    const saved = segmenter({ text: [{ alpha: disc, score: 0.9 }] });
+    const method = await promptedMethod();
+    expect((await prepareCatalogueMethod({ method, bytes: bytes(), subject: { segmenter: saved.port } })).status).toBe('checks-passed');
+    const missing = segmenter({ product: [{ alpha: disc, score: 0.99 }] });
+    const result = await prepareCatalogueMethod({ method, bytes: bytes(), subject: { segmenter: missing.port } });
+    expect(result.status).toBe('needs-check');
+    expect(missing.calls.map(c => c.mode === 'text' ? c.text : 'box')).toEqual(['person', 'animal', 'jar']);
   });
   it('admits a per-photo selection that passes the independent checks and records its route', async () => {
     const { port, calls } = segmenter({ text: [{ alpha: disc, score: 0.9 }], box: [{ alpha: disc, score: 0.98 }] });

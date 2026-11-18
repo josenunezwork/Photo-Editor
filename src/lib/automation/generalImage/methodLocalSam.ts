@@ -107,6 +107,10 @@ export async function resolveMethodSamSubject(artifact: GeneralImageMethodRecipe
   if (!segmenter || classical.hasAlpha || (!recoverable && !(explicitSelection && (!classicalReason || classicalReason === 'more-than-one-product')))) {
     return refuse(initial.route, classicalReason ?? 'local-segmenter-unavailable');
   }
+  const outline = initial.route === 'contrast' ? classical.workingAlpha : null;
+  const nouns = override ? [override] : [...new Set([artifact.subjectPrompt?.toLowerCase(), ...(outline ? PRODUCT_NOUNS : [])])]
+    .filter(noun => noun !== undefined);
+  if (!nouns.length) return refuse(initial.route, classicalReason ?? 'no-subject');
 
   const signal = AbortSignal.any([AbortSignal.timeout(180_000), ...(options.signal ? [options.signal] : [])]);
   const { raster: model } = downscaleForSam(source);
@@ -124,10 +128,9 @@ export async function resolveMethodSamSubject(artifact: GeneralImageMethodRecipe
   };
   const text = (noun: string) => dispatch({ ...base, mode: 'text', text: noun });
   const toWorking = (mask: Uint8Array) => resampleAlphaArea(mask, model.width, model.height, working.width, working.height);
-  const contrast = !classicalReason || initial.route === 'busy-scene' ? null : classical.workingAlpha;
-  const pairSupport = initial.route === 'contrast' && contrast
+  const contrast = classicalReason ? outline : null;
+  const pairSupport = contrast
     ? resampleAlphaArea(contrast, working.width, working.height, model.width, model.height) : null;
-  const nouns = override ? [override] : [...new Set([artifact.subjectPrompt?.toLowerCase(), ...PRODUCT_NOUNS])].filter(noun => noun !== undefined);
 
   try {
     const excluded: Uint8Array[] = [];
