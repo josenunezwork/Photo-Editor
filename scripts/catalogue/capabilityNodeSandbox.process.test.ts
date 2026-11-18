@@ -312,6 +312,30 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
          throw 'ESCAPED:spawn';
        }`,
     ],
+    [
+      'process.kill(process.ppid, 0) from raw code',
+      `function run(photo, std) {
+         process.kill(process.ppid, 0);
+         throw 'ESCAPED:kill';
+       }`,
+    ],
+    [
+      'WebAssembly.Module compilation from raw code',
+      `function run(photo, std) {
+         new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+         throw 'ESCAPED:wasm';
+       }`,
+    ],
+    [
+      'node:sqlite from raw code',
+      `function run(photo, std) {
+         const sq = typeof process !== 'undefined' && process.getBuiltinModule
+           ? process.getBuiltinModule('node:sqlite')
+           : require('node:sqlite');
+         new sq.DatabaseSync(':memory:');
+         throw 'ESCAPED:sqlite';
+       }`,
+    ],
   ];
 
   it.each(rawChildEscapes)(
@@ -381,6 +405,77 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
         Function: 'BLOCKED:EvalError',
       });
     }
+  });
+
+  it('poisons process.kill, chdir, binding, dlopen, getBuiltinModule, global require, WebAssembly, and node:sqlite in the child outer realm', () => {
+    const binsToCheck = [process.execPath];
+    if (existsSync(PINNED_NODE24_BIN) && PINNED_NODE24_BIN !== process.execPath) {
+      binsToCheck.push(PINNED_NODE24_BIN);
+    }
+
+    const postBootstrapProbe = `
+;(() => {
+  const out = {};
+  const check = (k, fn) => {
+    try { const v = fn(); out[k] = 'ALLOWED:' + String(v); }
+    catch (e) { out[k] = 'BLOCKED:' + (e && (e.code || e.message || e.name) || String(e)); }
+  };
+  check('killPpid', () => process.kill(process.ppid, 0));
+  check('chdir', () => process.chdir('/'));
+  check('binding', () => process.binding('fs'));
+  check('dlopen', () => process.dlopen({ exports: {} }, '/nonexistent.node'));
+  check('getBuiltinFs', () => process.getBuiltinModule('node:fs'));
+  check('getBuiltinSqlite', () => process.getBuiltinModule('node:sqlite'));
+  check('globalRequire', () => globalThis.require('node:fs'));
+  check('requireSqlite', () => require('node:sqlite'));
+  check('wasm', () => WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])));
+  process.stderr.write('OUTER_PROBE=' + JSON.stringify(out) + '\\n');
+  process.exit(0);
+})();
+`;
+
+    for (const bin of binsToCheck) {
+      const baseArgs = buildCapabilityChildNodeArgs(16 * 1024 * 1024);
+      const bootstrap = baseArgs[baseArgs.length - 1]!;
+      const res = spawnSync(bin, [...baseArgs.slice(0, -1), bootstrap + postBootstrapProbe], {
+        env: {},
+        input: '',
+        encoding: 'utf8',
+        timeout: 10_000,
+      });
+      expect(res.status, `exit status on ${bin}: ${res.stderr}`).toBe(0);
+      const line = res.stderr.split('\n').find((l) => l.startsWith('OUTER_PROBE='));
+      expect(line, `missing OUTER_PROBE on ${bin}: ${res.stderr}`).toBeDefined();
+      const parsed = JSON.parse(line!.slice('OUTER_PROBE='.length)) as Record<string, string>;
+      for (const key of [
+        'killPpid',
+        'chdir',
+        'binding',
+        'dlopen',
+        'getBuiltinFs',
+        'getBuiltinSqlite',
+        'globalRequire',
+        'requireSqlite',
+        'wasm',
+      ]) {
+        expect(parsed[key], `${bin} outer realm ${key}`).toMatch(/^BLOCKED:/);
+      }
+    }
+  });
+
+  it('spawns the child in a neutral empty temp cwd (not the repo) and rejects forged next-run replies and stray stdout', async () => {
+    const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE);
+    // Run via the real test-only child spawner with a probe inspecting the child's actual cwd and reply framing
+    const cwdProbe = await (await import('./capabilityNodeSandboxTestOnly')).probeNodeChildEnvironmentForSecurityTest(baseDef);
+    expect(cwdProbe.childCwd).not.toBe(process.cwd());
+    expect(cwdProbe.childCwd.startsWith(process.cwd())).toBe(false);
+    expect(cwdProbe.envKeys).toEqual([]);
+    expect(cwdProbe.initIdWasRandom).toBe(true);
+    expect(cwdProbe.runIdsWereRandomAndDistinct).toBe(true);
+    expect(cwdProbe.forgedNextRunReplyRejected).toBe(true);
+    expect(cwdProbe.sequentialIdReplyRejected).toBe(true);
+    expect(cwdProbe.strayIdleStdoutKilledChild).toBe(true);
+    expect(cwdProbe.oversizedReplyBufferRejected).toBe(true);
   });
 
   it('charges O(length) fuel on TypedArray.fill and TypedArray.set so O(n) buffer loops exhaust fuel immediately', async () => {

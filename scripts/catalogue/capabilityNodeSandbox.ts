@@ -16,6 +16,10 @@
  * opaque-origin browser coordinator.
  */
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import { randomInt } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import type { Readable, Writable } from 'node:stream';
 
@@ -58,20 +62,130 @@ export interface CapabilityNodeSession {
   close(): Promise<void>;
 }
 
-const MAX_HEADER_BYTES = 4_096;
-const MAX_FRAME_PAYLOAD_BYTES = CAPABILITY_HARD_CEILINGS.maxInputPixels * 4 + CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes;
+export const MAX_CAPABILITY_HEADER_BYTES = 4_096;
+export const MAX_CAPABILITY_FRAME_PAYLOAD_BYTES =
+  CAPABILITY_HARD_CEILINGS.maxInputPixels * 4 + CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes;
+export const MAX_CAPABILITY_PARENT_READ_BUFFER_BYTES =
+  8 + MAX_CAPABILITY_HEADER_BYTES + MAX_CAPABILITY_FRAME_PAYLOAD_BYTES;
+
+const RANDOM_ID_MAX = 281_474_976_710_655; // 2^48 - 1 (Node crypto.randomInt ceiling)
+
+export function nextRandomCapabilityRunId(): number {
+  return randomInt(1, RANDOM_ID_MAX);
+}
+
+export interface ParentStdoutFrameReader {
+  beginReply(maxPayloadBytes: number): void;
+  cancel(): void;
+  push(chunk: Buffer): void;
+  isAwaitingReply(): boolean;
+}
+
+/**
+ * Strict single-frame binary stdout reader for the Node capability child process.
+ *
+ * Caps buffered bytes to the active request's maximum frame size and treats any byte
+ * outside the single expected reply frame (idle bytes, oversized buffers, malformed lengths,
+ * or trailing/forged bytes after a complete frame) as fatal for that child process.
+ */
+export function createParentStdoutFrameReader(handlers: {
+  readonly onFrame: (headerRaw: string, payload: Buffer) => void;
+  readonly onFatal: (reason: string) => void;
+}): ParentStdoutFrameReader {
+  let awaitingReply = false;
+  let activeMaxPayloadBytes = 0;
+  let activeMaxBufferBytes = 0;
+  let outChunks: Buffer[] = [];
+  let outBuffered = 0;
+
+  const resetBuffers = (): void => {
+    outChunks = [];
+    outBuffered = 0;
+  };
+
+  const fail = (reason: string): void => {
+    awaitingReply = false;
+    resetBuffers();
+    handlers.onFatal(reason);
+  };
+
+  return {
+    beginReply(maxPayloadBytes: number): void {
+      resetBuffers();
+      activeMaxPayloadBytes = Math.min(
+        MAX_CAPABILITY_FRAME_PAYLOAD_BYTES,
+        Math.max(0, Math.floor(maxPayloadBytes)),
+      );
+      activeMaxBufferBytes = Math.min(
+        MAX_CAPABILITY_PARENT_READ_BUFFER_BYTES,
+        8 + MAX_CAPABILITY_HEADER_BYTES + activeMaxPayloadBytes,
+      );
+      awaitingReply = true;
+    },
+
+    cancel(): void {
+      awaitingReply = false;
+      resetBuffers();
+    },
+
+    isAwaitingReply(): boolean {
+      return awaitingReply;
+    },
+
+    push(chunk: Buffer): void {
+      if (chunk.length === 0) return;
+      if (!awaitingReply) {
+        fail('capability-stray-stdout');
+        return;
+      }
+      outBuffered += chunk.length;
+      if (outBuffered > activeMaxBufferBytes) {
+        fail('capability-reply-buffer-exceeded');
+        return;
+      }
+      outChunks.push(chunk);
+      if (outBuffered < 8) return;
+
+      const head = outChunks[0]!.length >= 8 ? outChunks[0]! : Buffer.concat(outChunks, outBuffered);
+      if (outChunks[0] !== head) {
+        outChunks = [head];
+      }
+      const hLen = head.readUInt32BE(0);
+      const pLen = head.readUInt32BE(4);
+      if (hLen === 0 || hLen > MAX_CAPABILITY_HEADER_BYTES || pLen > activeMaxPayloadBytes) {
+        fail('capability-invalid-worker-message');
+        return;
+      }
+      const total = 8 + hLen + pLen;
+      if (outBuffered < total) return;
+      if (outBuffered > total) {
+        // Any extra byte beyond the active frame (including a pre-emitted forged reply for the next run) is fatal.
+        fail('capability-stray-stdout');
+        return;
+      }
+      const merged = outChunks.length === 1 ? outChunks[0]! : Buffer.concat(outChunks, outBuffered);
+      const headerRaw = merged.subarray(8, 8 + hLen).toString('utf8');
+      const payload = merged.subarray(8 + hLen, total);
+      awaitingReply = false;
+      resetBuffers();
+      handlers.onFrame(headerRaw, payload);
+    },
+  };
+}
 
 const CHILD_HOST_BOOTSTRAP = `'use strict';
 (() => {
   const _vm = require('node:vm');
   const _createContext = _vm.createContext;
   let _ScriptCtor = _vm.Script;
+  const _drainScript = new _ScriptCtor('0');
   const _Buffer = Buffer;
   const _BufferAlloc = Buffer.allocUnsafe;
   const _BufferFrom = Buffer.from;
   const _BufferConcat = Buffer.concat;
   const _stdin = process.stdin;
   const _stdout = process.stdout;
+  const _exit = process.exit.bind(process);
   const _jsonParse = JSON.parse;
   const _jsonStringify = JSON.stringify;
 
@@ -80,39 +194,86 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
     try { delete process.env[envKey]; } catch {}
   }
 
-  // Defence in depth on Node 24.20 (where --permission does not yet include --allow-net):
-  // poison outer socket/DNS/HTTP/module APIs before any untrusted code or VM script is loaded.
-  const _denyNet = () => {
-    const err = new Error('capability-child-network-denied');
-    err.code = 'ERR_ACCESS_DENIED';
-    throw err;
+  const _makeDenied = (label) => {
+    const fn = () => {
+      const err = new Error('capability-child-' + label + '-denied');
+      err.code = 'ERR_ACCESS_DENIED';
+      throw err;
+    };
+    return fn;
   };
-  for (const modName of ['node:net', 'node:dgram', 'node:tls', 'node:dns', 'node:http', 'node:https', 'node:http2']) {
+
+  // Defence in depth in the child's outer realm before any capability code or VM script is loaded:
+  // poison network modules (crucial on Node 24.20 where --permission has no --allow-net), sqlite,
+  // WebAssembly, module loaders, global require, and dangerous process methods.
+  const _denyNet = _makeDenied('network');
+  const _poisonModuleExports = (m, denyFn) => {
+    if (!m || (typeof m !== 'object' && typeof m !== 'function')) return;
+    if (m.Socket && m.Socket.prototype) {
+      for (const fn of ['connect', 'bind', 'send']) {
+        if (typeof m.Socket.prototype[fn] === 'function') {
+          try { Object.defineProperty(m.Socket.prototype, fn, { value: denyFn, writable: false, configurable: false }); } catch {}
+        }
+      }
+      try { Object.freeze(m.Socket.prototype); } catch {}
+    }
+    if (m.promises && typeof m.promises === 'object') {
+      for (const pk of Object.keys(m.promises)) {
+        if (typeof m.promises[pk] === 'function') {
+          try { Object.defineProperty(m.promises, pk, { value: denyFn, writable: false, configurable: false }); } catch {}
+        }
+      }
+      try { Object.freeze(m.promises); } catch {}
+    }
+    for (const k of Object.keys(m)) {
+      if (typeof m[k] === 'function' && k !== 'Socket') {
+        try { Object.defineProperty(m, k, { value: denyFn, writable: false, configurable: false }); } catch {}
+      }
+    }
+    try { Object.freeze(m); } catch {}
+  };
+
+  for (const modName of ['node:net', 'node:dgram', 'node:tls', 'node:dns', 'node:dns/promises', 'node:http', 'node:https', 'node:http2']) {
     try {
-      const m = require(modName);
-      if (m && m.Socket && m.Socket.prototype) {
-        for (const fn of ['connect', 'bind', 'send']) {
-          if (typeof m.Socket.prototype[fn] === 'function') {
-            Object.defineProperty(m.Socket.prototype, fn, { value: _denyNet, writable: false, configurable: false });
-          }
-        }
-        Object.freeze(m.Socket.prototype);
-      }
-      for (const k of Object.keys(m)) {
-        if (typeof m[k] === 'function' && k !== 'Socket') {
-          try { Object.defineProperty(m, k, { value: _denyNet, writable: false, configurable: false }); } catch {}
-        }
-      }
+      _poisonModuleExports(require(modName), _denyNet);
     } catch {}
   }
+
+  // Poison node:sqlite exports if available on this Node build, then block module loading altogether.
   try {
-    const Mod = require('node:module');
-    Object.defineProperty(Mod, '_load', {
-      value: () => { throw new Error('capability-child-module-load-denied'); },
-      writable: false,
-      configurable: false,
-    });
+    const _denySqlite = _makeDenied('sqlite');
+    const sqliteMod = require('node:sqlite');
+    if (sqliteMod && typeof sqliteMod === 'object') {
+      for (const k of Object.keys(sqliteMod)) {
+        try { Object.defineProperty(sqliteMod, k, { value: _denySqlite, writable: false, configurable: false }); } catch {}
+      }
+      try { Object.freeze(sqliteMod); } catch {}
+    }
   } catch {}
+
+  try {
+    const _denyMod = _makeDenied('module-load');
+    const Mod = require('node:module');
+    for (const mKey of ['_load', 'createRequire', '_resolveFilename']) {
+      try {
+        Object.defineProperty(Mod, mKey, {
+          value: _denyMod,
+          writable: false,
+          configurable: false,
+        });
+      } catch {}
+    }
+    if (Mod.prototype) {
+      try {
+        Object.defineProperty(Mod.prototype, 'require', {
+          value: _denyMod,
+          writable: false,
+          configurable: false,
+        });
+      } catch {}
+    }
+  } catch {}
+
   for (const gKey of ['fetch', 'WebSocket', 'EventSource', 'XMLHttpRequest']) {
     try { delete globalThis[gKey]; } catch {}
     try {
@@ -122,14 +283,23 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
       });
     } catch {}
   }
-  for (const pKey of ['getBuiltinModule', 'dlopen', 'binding', '_linkedBinding']) {
+
+  for (const gKey of ['require', 'WebAssembly']) {
+    const _denyGlobal = _makeDenied(gKey);
+    try { delete globalThis[gKey]; } catch {}
+    try {
+      Object.defineProperty(globalThis, gKey, {
+        get: _denyGlobal,
+        configurable: false,
+      });
+    } catch {}
+  }
+
+  for (const pKey of ['kill', 'chdir', 'binding', 'dlopen', 'getBuiltinModule', '_linkedBinding', 'report']) {
+    const _denyProc = _makeDenied(pKey);
     try {
       Object.defineProperty(process, pKey, {
-        value: () => {
-          const err = new Error('capability-child-' + pKey + '-denied');
-          err.code = 'ERR_ACCESS_DENIED';
-          throw err;
-        },
+        value: _denyProc,
         writable: false,
         configurable: false,
       });
@@ -176,11 +346,16 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
       return;
     }
 
+    const rawTimeout = headerObj && typeof headerObj.timeoutMs === 'number' ? headerObj.timeoutMs : 1000;
+    const runTimeoutMs = rawTimeout >= 50 && rawTimeout <= 4000 ? (rawTimeout | 0) : 1000;
+
     try {
+      // Isolated microtask queue per run so leftover async work cannot leak onto the outer event loop.
       const ctx = _createContext(Object.create(null), {
         codeGeneration: { strings: false, wasm: false },
+        microtaskMode: 'afterEvaluate',
       });
-      const runner = _compiledVmScript.runInContext(ctx);
+      const runner = _compiledVmScript.runInContext(ctx, { timeout: runTimeoutMs });
       const innerBuffers = runner.alloc(rgbaSlice.length, summarySlice.length);
       if (rgbaSlice.length > 0) {
         _BufferFrom(innerBuffers[0]).set(rgbaSlice);
@@ -195,6 +370,8 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
         headerObj ? (headerObj.height | 0) : 0,
         headerObj ? (headerObj.count | 0) : 0,
       );
+      // Drain and bound any microtasks queued inside ctx before replying.
+      _drainScript.runInContext(ctx, { timeout: Math.min(250, runTimeoutMs) });
       if (out && out[0] === 1) {
         const outBytes = _BufferFrom(out[2]);
         writeFrame(
@@ -208,9 +385,12 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
         writeFrame({ id, ok: false, error: errMsg }, null);
       }
     } catch (err) {
-      const errMsg = err && typeof err.message === 'string' && err.message.length > 0
-        ? err.message.slice(0, 512)
-        : 'capability-execution-error';
+      const isTimeout = err && err.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT';
+      const errMsg = isTimeout
+        ? 'capability-deadline-exceeded'
+        : (err && typeof err.message === 'string' && err.message.length > 0
+            ? err.message.slice(0, 512)
+            : 'capability-execution-error');
       writeFrame({ id, ok: false, error: errMsg }, null);
     }
   };
@@ -238,8 +418,8 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
       const hLen = headChunk.readUInt32BE(0);
       const rLen = headChunk.readUInt32BE(4);
       const sLen = headChunk.readUInt32BE(8);
-      if (hLen === 0 || hLen > ${MAX_HEADER_BYTES} || rLen + sLen > ${MAX_FRAME_PAYLOAD_BYTES}) {
-        process.exit(2);
+      if (hLen === 0 || hLen > ${MAX_CAPABILITY_HEADER_BYTES} || rLen + sLen > ${MAX_CAPABILITY_FRAME_PAYLOAD_BYTES}) {
+        _exit(2);
         return;
       }
       const total = 12 + hLen + rLen + sLen;
@@ -249,7 +429,7 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
       try {
         parsedHeader = _jsonParse(frame.subarray(12, 12 + hLen).toString('utf8'));
       } catch {
-        process.exit(2);
+        _exit(2);
         return;
       }
       const rgbaSlice = frame.subarray(12 + hLen, 12 + hLen + rLen);
@@ -257,7 +437,7 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
       handleFrame(parsedHeader, rgbaSlice, summarySlice);
     }
   });
-  _stdin.on('end', () => process.exit(0));
+  _stdin.on('end', () => _exit(0));
 })();
 `;
 
@@ -325,6 +505,9 @@ type PipedChild = ChildProcessByStdio<Writable, Readable, Readable>;
 
 interface ActiveChildState {
   readonly proc: PipedChild;
+  readonly tempDir: string;
+  readonly reader: ParentStdoutFrameReader;
+  hadStrayStderr: boolean;
   onReply: ((headerRaw: string, payload: Buffer) => void) | null;
   onCrash: ((reason: string) => void) | null;
 }
@@ -367,84 +550,91 @@ export function openNodeCapabilitySandbox(
 
   let activeChild: ActiveChildState | null = null;
   let closed = false;
-  let nextId = 1;
   let queue: Promise<void> = Promise.resolve();
 
   const hardKillChild = async (): Promise<void> => {
     if (!activeChild) return;
     const target = activeChild;
     activeChild = null;
+    target.reader.cancel();
     target.onReply = null;
     target.onCrash = null;
-    if (target.proc.exitCode !== null || target.proc.signalCode !== null) {
-      return;
+    if (target.proc.exitCode === null && target.proc.signalCode === null) {
+      await new Promise<void>((resolveKill) => {
+        const done = () => resolveKill();
+        target.proc.once('close', done);
+        try {
+          target.proc.stdin.destroy();
+        } catch {}
+        try {
+          target.proc.kill('SIGKILL');
+        } catch {
+          resolveKill();
+        }
+      });
     }
-    await new Promise<void>((resolveKill) => {
-      const done = () => resolveKill();
-      target.proc.once('close', done);
-      try {
-        target.proc.stdin.destroy();
-      } catch {}
-      try {
-        target.proc.kill('SIGKILL');
-      } catch {
-        resolveKill();
-      }
-    });
+    try {
+      rmSync(target.tempDir, { recursive: true, force: true });
+    } catch {}
   };
 
   const spawnAndInitChild = async (): Promise<ActiveChildState> => {
     if (closed) throw new Error('capability-session-closed');
-    if (activeChild && activeChild.proc.exitCode === null && activeChild.proc.signalCode === null) {
+    if (
+      activeChild
+      && !activeChild.hadStrayStderr
+      && activeChild.proc.exitCode === null
+      && activeChild.proc.signalCode === null
+    ) {
       return activeChild;
     }
+    await hardKillChild();
 
+    const tempDir = mkdtempSync(join(tmpdir(), 'gimpshop-cap-'));
     const proc = spawn(execPath, spawnArgs, {
+      cwd: tempDir,
       env: {},
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
 
-    const state: ActiveChildState = {
-      proc,
-      onReply: null,
-      onCrash: null,
-    };
-
-    let outChunks: Buffer[] = [];
-    let outBuffered = 0;
     let stderrTail = '';
 
+    const state: ActiveChildState = {
+      proc,
+      tempDir,
+      hadStrayStderr: false,
+      onReply: null,
+      onCrash: null,
+      reader: createParentStdoutFrameReader({
+        onFrame: (headerRaw, payload) => {
+          state.onReply?.(headerRaw, payload);
+        },
+        onFatal: (reason) => {
+          if (state.onCrash) {
+            state.onCrash(reason);
+          } else {
+            // Stray output while idle between runs is immediately fatal for this child.
+            void hardKillChild();
+          }
+        },
+      }),
+    };
+
     proc.stderr.on('data', (chunk: Buffer) => {
+      if (chunk.length === 0) return;
+      state.hadStrayStderr = true;
       if (stderrTail.length < 512) {
         stderrTail = (stderrTail + chunk.toString('utf8')).slice(0, 512);
+      }
+      if (!state.reader.isAwaitingReply()) {
+        // Any stray stderr outside an active run invalidates the reused child immediately.
+        void hardKillChild();
       }
     });
 
     proc.stdout.on('data', (chunk: Buffer) => {
-      outChunks.push(chunk);
-      outBuffered += chunk.length;
-      while (outBuffered >= 8) {
-        const head = outChunks[0]!.length >= 8 ? outChunks[0]! : Buffer.concat(outChunks, outBuffered);
-        if (outChunks[0] !== head) {
-          outChunks = [head];
-        }
-        const hLen = head.readUInt32BE(0);
-        const pLen = head.readUInt32BE(4);
-        if (hLen === 0 || hLen > MAX_HEADER_BYTES || pLen > MAX_FRAME_PAYLOAD_BYTES) {
-          state.onCrash?.('capability-invalid-worker-message');
-          return;
-        }
-        const total = 8 + hLen + pLen;
-        if (outBuffered < total) break;
-        const merged = outChunks.length === 1 ? outChunks[0]! : Buffer.concat(outChunks, outBuffered);
-        const headerRaw = merged.subarray(8, 8 + hLen).toString('utf8');
-        const payload = merged.subarray(8 + hLen, total);
-        const rest = merged.subarray(total);
-        outChunks = rest.length > 0 ? [rest] : [];
-        outBuffered = rest.length;
-        state.onReply?.(headerRaw, payload);
-      }
+      state.reader.push(chunk);
     });
 
     proc.on('error', (err) => {
@@ -455,29 +645,42 @@ export function openNodeCapabilitySandbox(
       const detail = stderrTail.trim()
         ? `${stderrTail.trim()}`
         : `capability-worker-exited:${code ?? signal ?? 'unknown'}`;
-      state.onCrash?.(detail);
+      if (state.onCrash) {
+        state.onCrash(detail);
+      } else {
+        try {
+          rmSync(tempDir, { recursive: true, force: true });
+        } catch {}
+      }
     });
 
     activeChild = state;
 
-    // Frame #0: initialize and pre-compile the VM script once in the child process.
+    // Frame #0: initialize and pre-compile the VM script once in the child process using a random frame id.
+    const initId = nextRandomCapabilityRunId();
     await new Promise<void>((resolveInit, rejectInit) => {
       let settled = false;
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
+        state.reader.cancel();
         void hardKillChild().finally(() => rejectInit(new Error('capability-deadline-exceeded')));
       }, Math.max(2_000, validated.limits.maxMilliseconds * 4));
 
+      state.reader.beginReply(0);
       state.onReply = (headerRaw) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         state.onReply = null;
         state.onCrash = null;
+        if (state.hadStrayStderr) {
+          void hardKillChild().finally(() => rejectInit(new Error('capability-stray-stderr')));
+          return;
+        }
         try {
-          const parsed = JSON.parse(headerRaw) as { ok?: boolean; error?: string };
-          if (parsed && parsed.ok === true) {
+          const parsed = JSON.parse(headerRaw) as { id?: number; ok?: boolean; error?: string };
+          if (parsed && parsed.id === initId && parsed.ok === true) {
             resolveInit();
             return;
           }
@@ -492,12 +695,13 @@ export function openNodeCapabilitySandbox(
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        state.reader.cancel();
         state.onReply = null;
         state.onCrash = null;
         void hardKillChild().finally(() => rejectInit(new Error(reason)));
       };
 
-      writeRequestFrame(proc.stdin, { id: 0, op: 'init' }, vmScriptBytes);
+      writeRequestFrame(proc.stdin, { id: initId, op: 'init' }, vmScriptBytes);
     });
 
     return state;
@@ -515,11 +719,12 @@ export function openNodeCapabilitySandbox(
     summaryBytes: Uint8Array | undefined,
     expectedKind: CapabilityOutputKind | 'set-summary',
     inputByteLength: number,
+    maxExpectedReplyBytes: number,
     timeoutMs: number,
   ): Promise<{ readonly buffer: ArrayBuffer } & CapabilityExecutionMetrics> =>
     enqueue(async () => {
       const child = await spawnAndInitChild();
-      const id = nextId++;
+      const id = nextRandomCapabilityRunId();
       const maxAllowedMemoryBytes = effectiveCapabilityMemoryBytes(
         validated.limits.maxMemoryBytes,
         inputByteLength,
@@ -533,6 +738,7 @@ export function openNodeCapabilitySandbox(
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          child.reader.cancel();
           child.onReply = null;
           child.onCrash = null;
           void hardKillChild().finally(() => reject(new Error(message)));
@@ -542,8 +748,13 @@ export function openNodeCapabilitySandbox(
           finishFailure('capability-deadline-exceeded');
         }, timeoutMs);
 
+        child.reader.beginReply(maxExpectedReplyBytes);
         child.onReply = (headerRaw, payload) => {
           if (settled) return;
+          if (child.hadStrayStderr) {
+            finishFailure('capability-stray-stderr');
+            return;
+          }
           let parsedHeader: Record<string, unknown>;
           try {
             parsedHeader = JSON.parse(headerRaw) as Record<string, unknown>;
@@ -604,7 +815,7 @@ export function openNodeCapabilitySandbox(
           finishFailure(reason);
         };
 
-        writeRequestFrame(child.proc.stdin, { ...header, id }, rgbaBytes, summaryBytes);
+        writeRequestFrame(child.proc.stdin, { ...header, id, timeoutMs }, rgbaBytes, summaryBytes);
       });
     });
 
@@ -622,9 +833,11 @@ export function openNodeCapabilitySandbox(
         undefined,
         'set-summary',
         rasters.rgba.byteLength,
+        CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes,
         Math.min(4_000, Math.max(1_000, validated.limits.maxMilliseconds * 4)),
       );
       if (res.buffer.byteLength > CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes) {
+        await hardKillChild();
         throw new Error('invalid-set-summary');
       }
       return {
@@ -638,6 +851,10 @@ export function openNodeCapabilitySandbox(
     async executePhoto(photo, summary) {
       assertValidPhotoInput(photo, summary);
       const inputBytes = photo.rgba.byteLength + (summary ? summary.byteLength : 0);
+      const maxExpectedReplyBytes = effectiveCapabilityMemoryBytes(
+        validated.limits.maxMemoryBytes,
+        inputBytes,
+      );
       const res = await dispatchOnce(
         {
           op: 'run',
@@ -649,6 +866,7 @@ export function openNodeCapabilitySandbox(
         summary,
         validated.outputKind,
         inputBytes,
+        maxExpectedReplyBytes,
         validated.limits.maxMilliseconds,
       );
       const checked = validateCapabilityOutput(validated, res.buffer, photo.width, photo.height);

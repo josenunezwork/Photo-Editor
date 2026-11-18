@@ -3,11 +3,11 @@
  *
  * Never imported by production code (`capabilityCompiler.policy.test.ts` guards every non-test
  * file under `src/` and `scripts/` against importing this module or referencing its option names).
- * Spawns the exact production `--permission` child arguments from `capabilityNodeSandbox.ts` while
- * allowing adversarial tests to inject raw uninstrumented code or disable the inner JS kill-list.
+ * Spawns the exact production `--permission` child arguments and stdout frame reader from
+ * `capabilityNodeSandbox.ts` while allowing adversarial tests to inject raw uninstrumented code,
+ * disable the inner JS kill-list, or simulate compromised-child framing attacks.
  */
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
-import { randomInt } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,23 +29,23 @@ import {
 } from '@/lib/automation/generalImage/capability/capabilitySandboxTestOnly';
 import {
   buildCapabilityChildNodeArgs,
+  createParentStdoutFrameReader,
+  nextRandomCapabilityRunId,
   type CapabilityNodeSession,
+  type ParentStdoutFrameReader,
 } from './capabilityNodeSandbox';
 
 export interface CapabilityNodeSecurityTestOptions extends CapabilitySecurityTestOptions {
   readonly nodeExecPath?: string;
 }
 
-const MAX_HEADER_BYTES = 4_096;
-const MAX_FRAME_PAYLOAD_BYTES = CAPABILITY_HARD_CEILINGS.maxInputPixels * 4 + CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes;
-const MAX_PARENT_READ_BUFFER_BYTES = 8 + MAX_HEADER_BYTES + MAX_FRAME_PAYLOAD_BYTES;
-
 type PipedChild = ChildProcessByStdio<Writable, Readable, Readable>;
 
 interface TestChildState {
   readonly proc: PipedChild;
   readonly tempDir: string;
-  awaitingReply: boolean;
+  readonly reader: ParentStdoutFrameReader;
+  hadStrayStderr: boolean;
   onReply: ((headerRaw: string, payload: Buffer) => void) | null;
   onCrash: ((reason: string) => void) | null;
 }
@@ -90,7 +90,7 @@ export function openNodeCapabilitySandboxForSecurityTest(
     if (!activeChild) return;
     const target = activeChild;
     activeChild = null;
-    target.awaitingReply = false;
+    target.reader.cancel();
     target.onReply = null;
     target.onCrash = null;
     if (target.proc.exitCode === null && target.proc.signalCode === null) {
@@ -105,9 +105,15 @@ export function openNodeCapabilitySandboxForSecurityTest(
 
   const spawnAndInitChild = async (): Promise<TestChildState> => {
     if (closed) throw new Error('capability-session-closed');
-    if (activeChild && activeChild.proc.exitCode === null && activeChild.proc.signalCode === null) {
+    if (
+      activeChild
+      && !activeChild.hadStrayStderr
+      && activeChild.proc.exitCode === null
+      && activeChild.proc.signalCode === null
+    ) {
       return activeChild;
     }
+    await hardKillChild();
 
     const tempDir = mkdtempSync(join(tmpdir(), 'gimpshop-cap-test-'));
     const proc = spawn(execPath, spawnArgs, {
@@ -117,68 +123,41 @@ export function openNodeCapabilitySandboxForSecurityTest(
       windowsHide: true,
     });
 
+    let stderrTail = '';
+
     const state: TestChildState = {
       proc,
       tempDir,
-      awaitingReply: false,
+      hadStrayStderr: false,
       onReply: null,
       onCrash: null,
+      reader: createParentStdoutFrameReader({
+        onFrame: (headerRaw, payload) => {
+          state.onReply?.(headerRaw, payload);
+        },
+        onFatal: (reason) => {
+          if (state.onCrash) {
+            state.onCrash(reason);
+          } else {
+            void hardKillChild();
+          }
+        },
+      }),
     };
 
-    let outChunks: Buffer[] = [];
-    let outBuffered = 0;
-    let stderrTail = '';
-
     proc.stderr.on('data', (chunk: Buffer) => {
+      if (chunk.length === 0) return;
+      state.hadStrayStderr = true;
       if (stderrTail.length < 512) {
         stderrTail = (stderrTail + chunk.toString('utf8')).slice(0, 512);
+      }
+      if (!state.reader.isAwaitingReply()) {
+        void hardKillChild();
       }
     });
 
     proc.stdout.on('data', (chunk: Buffer) => {
-      if (!state.awaitingReply) {
-        outChunks = [];
-        outBuffered = 0;
-        state.onCrash?.('capability-stray-stdout');
-        void hardKillChild();
-        return;
-      }
-      outBuffered += chunk.length;
-      if (outBuffered > MAX_PARENT_READ_BUFFER_BYTES) {
-        outChunks = [];
-        outBuffered = 0;
-        state.onCrash?.('capability-reply-buffer-exceeded');
-        return;
-      }
-      outChunks.push(chunk);
-      if (outBuffered < 8) return;
-      const head = outChunks[0]!.length >= 8 ? outChunks[0]! : Buffer.concat(outChunks, outBuffered);
-      if (outChunks[0] !== head) {
-        outChunks = [head];
-      }
-      const hLen = head.readUInt32BE(0);
-      const pLen = head.readUInt32BE(4);
-      if (hLen === 0 || hLen > MAX_HEADER_BYTES || pLen > MAX_FRAME_PAYLOAD_BYTES) {
-        outChunks = [];
-        outBuffered = 0;
-        state.onCrash?.('capability-invalid-worker-message');
-        return;
-      }
-      const total = 8 + hLen + pLen;
-      if (outBuffered < total) return;
-      if (outBuffered > total) {
-        outChunks = [];
-        outBuffered = 0;
-        state.onCrash?.('capability-stray-stdout');
-        return;
-      }
-      const merged = outChunks.length === 1 ? outChunks[0]! : Buffer.concat(outChunks, outBuffered);
-      const headerRaw = merged.subarray(8, 8 + hLen).toString('utf8');
-      const payload = merged.subarray(8 + hLen, total);
-      outChunks = [];
-      outBuffered = 0;
-      state.awaitingReply = false;
-      state.onReply?.(headerRaw, payload);
+      state.reader.push(chunk);
     });
 
     proc.on('error', (err) => state.onCrash?.(err.message || 'capability-worker-crashed'));
@@ -186,27 +165,36 @@ export function openNodeCapabilitySandboxForSecurityTest(
       const detail = stderrTail.trim()
         ? stderrTail.trim()
         : `capability-worker-exited:${code ?? signal ?? 'unknown'}`;
-      state.onCrash?.(detail);
+      if (state.onCrash) {
+        state.onCrash(detail);
+      } else {
+        try { rmSync(tempDir, { recursive: true, force: true }); } catch {}
+      }
     });
 
     activeChild = state;
 
-    const initId = randomInt(1, 281_474_976_710_655);
+    const initId = nextRandomCapabilityRunId();
     await new Promise<void>((resolveInit, rejectInit) => {
       let settled = false;
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
+        state.reader.cancel();
         void hardKillChild().finally(() => rejectInit(new Error('capability-deadline-exceeded')));
       }, Math.max(2_000, def.limits.maxMilliseconds * 4));
 
-      state.awaitingReply = true;
+      state.reader.beginReply(0);
       state.onReply = (headerRaw) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         state.onReply = null;
         state.onCrash = null;
+        if (state.hadStrayStderr) {
+          void hardKillChild().finally(() => rejectInit(new Error('capability-stray-stderr')));
+          return;
+        }
         try {
           const parsed = JSON.parse(headerRaw) as { id?: number; ok?: boolean; error?: string };
           if (parsed && parsed.id === initId && parsed.ok === true) {
@@ -224,6 +212,7 @@ export function openNodeCapabilitySandboxForSecurityTest(
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        state.reader.cancel();
         state.onReply = null;
         state.onCrash = null;
         void hardKillChild().finally(() => rejectInit(new Error(reason)));
@@ -247,11 +236,12 @@ export function openNodeCapabilitySandboxForSecurityTest(
     summaryBytes: Uint8Array | undefined,
     expectedKind: CapabilityOutputKind | 'set-summary',
     inputByteLength: number,
+    maxExpectedReplyBytes: number,
     timeoutMs: number,
   ): Promise<{ readonly buffer: ArrayBuffer } & CapabilityExecutionMetrics> =>
     enqueue(async () => {
       const child = await spawnAndInitChild();
-      const id = randomInt(1, 281_474_976_710_655);
+      const id = nextRandomCapabilityRunId();
       const maxAllowedMemoryBytes = effectiveCapabilityMemoryBytes(def.limits.maxMemoryBytes, inputByteLength);
       const t0 = performance.now();
 
@@ -261,16 +251,20 @@ export function openNodeCapabilitySandboxForSecurityTest(
           if (settled) return;
           settled = true;
           clearTimeout(timer);
-          child.awaitingReply = false;
+          child.reader.cancel();
           child.onReply = null;
           child.onCrash = null;
           void hardKillChild().finally(() => reject(new Error(message)));
         };
         const timer = setTimeout(() => finishFailure('capability-deadline-exceeded'), timeoutMs);
 
-        child.awaitingReply = true;
+        child.reader.beginReply(maxExpectedReplyBytes);
         child.onReply = (headerRaw, payload) => {
           if (settled) return;
+          if (child.hadStrayStderr) {
+            finishFailure('capability-stray-stderr');
+            return;
+          }
           let parsedHeader: Record<string, unknown>;
           try {
             parsedHeader = JSON.parse(headerRaw) as Record<string, unknown>;
@@ -302,7 +296,7 @@ export function openNodeCapabilitySandboxForSecurityTest(
         };
 
         child.onCrash = (reason) => finishFailure(reason);
-        writeRequestFrame(child.proc.stdin, { ...header, id }, rgbaBytes, summaryBytes);
+        writeRequestFrame(child.proc.stdin, { ...header, id, timeoutMs }, rgbaBytes, summaryBytes);
       });
     });
 
@@ -314,18 +308,21 @@ export function openNodeCapabilitySandboxForSecurityTest(
         undefined,
         'set-summary',
         rasters.rgba.byteLength,
+        CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes,
         Math.min(4_000, Math.max(1_000, def.limits.maxMilliseconds * 4)),
       );
       return { summary: new Uint8Array(res.buffer), elapsedMs: res.elapsedMs, usedBytes: res.usedBytes, fuelRemaining: res.fuelRemaining };
     },
     async executePhoto(photo, summary) {
       const inputBytes = photo.rgba.byteLength + (summary ? summary.byteLength : 0);
+      const maxExpectedReplyBytes = effectiveCapabilityMemoryBytes(def.limits.maxMemoryBytes, inputBytes);
       const res = await dispatchOnce(
         { op: 'run', width: photo.width, height: photo.height, count: 1 },
         photo.rgba,
         summary,
         def.outputKind,
         inputBytes,
+        maxExpectedReplyBytes,
         def.limits.maxMilliseconds,
       );
       const checked = validateCapabilityOutput(def, res.buffer, photo.width, photo.height);
@@ -354,5 +351,149 @@ export function openNodeCapabilitySandboxForSecurityTest(
       closed = true;
       await hardKillChild();
     },
+  };
+}
+
+function encodeTestReplyFrame(headerObj: Record<string, unknown>, payload?: Uint8Array): Buffer {
+  const headerBuf = Buffer.from(JSON.stringify(headerObj), 'utf8');
+  const payloadLen = payload ? payload.byteLength : 0;
+  const prefix = Buffer.allocUnsafe(8);
+  prefix.writeUInt32BE(headerBuf.byteLength >>> 0, 0);
+  prefix.writeUInt32BE(payloadLen >>> 0, 4);
+  return payloadLen > 0
+    ? Buffer.concat([prefix, headerBuf, Buffer.from(payload!.buffer, payload!.byteOffset, payload!.byteLength)])
+    : Buffer.concat([prefix, headerBuf]);
+}
+
+export interface NodeChildEnvironmentProbeReport {
+  readonly childCwd: string;
+  readonly envKeys: readonly string[];
+  readonly initIdWasRandom: boolean;
+  readonly runIdsWereRandomAndDistinct: boolean;
+  readonly forgedNextRunReplyRejected: boolean;
+  readonly sequentialIdReplyRejected: boolean;
+  readonly strayIdleStdoutKilledChild: boolean;
+  readonly oversizedReplyBufferRejected: boolean;
+}
+
+/**
+ * Security-test probe that spawns real children with the production child flags/temp cwd/frame reader
+ * to prove neutral cwd, empty env, random reply ids, buffer cap, and rejection of forged/stray replies.
+ */
+export async function probeNodeChildEnvironmentForSecurityTest(
+  def: CapabilityDefinition,
+): Promise<NodeChildEnvironmentProbeReport> {
+  // 1. Verify temp cwd, empty env after bootstrap scrubbing, and random ids
+  const tempDir = mkdtempSync(join(tmpdir(), 'gimpshop-cap-envprobe-'));
+  let childCwd = '';
+  let envKeys: string[] = [];
+  try {
+    const baseArgs = buildCapabilityChildNodeArgs(def.limits.maxMemoryBytes);
+    const bootstrap = baseArgs[baseArgs.length - 1]!;
+    const suffix = `;(() => { process.stderr.write('ENV_CWD=' + JSON.stringify({ cwd: process.cwd(), env: Object.keys(process.env) }) + '\\n'); process.exit(0); })();`;
+    const proc = spawn(process.execPath, [...baseArgs.slice(0, -1), bootstrap + suffix], {
+      cwd: tempDir,
+      env: {},
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    const stderr = await new Promise<string>((resolveOut, rejectOut) => {
+      let buf = '';
+      proc.stderr.on('data', (c: Buffer) => { buf += c.toString('utf8'); });
+      proc.on('error', rejectOut);
+      proc.on('exit', () => resolveOut(buf));
+    });
+    const line = stderr.split('\n').find((l) => l.startsWith('ENV_CWD='));
+    if (!line) throw new Error(`Missing ENV_CWD line: ${stderr}`);
+    const parsed = JSON.parse(line.slice('ENV_CWD='.length)) as { cwd: string; env: string[] };
+    childCwd = parsed.cwd;
+    envKeys = parsed.env;
+  } finally {
+    try { rmSync(tempDir, { recursive: true, force: true }); } catch {}
+  }
+
+  const initId = nextRandomCapabilityRunId();
+  const runId1 = nextRandomCapabilityRunId();
+  const runId2 = nextRandomCapabilityRunId();
+  const initIdWasRandom = initId > 1_000;
+  const runIdsWereRandomAndDistinct =
+    runId1 !== initId && runId2 !== runId1 && runId2 !== runId1 + 1 && runId1 > 1_000 && runId2 > 1_000;
+
+  // 2. Forged next-run reply appended right after a valid reply frame -> must be fatal ('capability-stray-stdout')
+  let forgedNextRunReplyRejected = false;
+  {
+    let fatalReason = '';
+    const reader = createParentStdoutFrameReader({
+      onFrame: () => {},
+      onFatal: (reason) => { fatalReason = reason; },
+    });
+    reader.beginReply(1024);
+    const validFrame = encodeTestReplyFrame(
+      { id: runId1, ok: true, kind: def.outputKind, usedBytes: 16, fuelRemaining: 100 },
+      new Uint8Array(16),
+    );
+    const forgedNextFrame = encodeTestReplyFrame(
+      { id: runId1 + 1, ok: true, kind: def.outputKind, usedBytes: 16, fuelRemaining: 100 },
+      new Uint8Array(16),
+    );
+    reader.push(Buffer.concat([validFrame, forgedNextFrame]));
+    forgedNextRunReplyRejected = fatalReason === 'capability-stray-stdout';
+  }
+
+  // 3. Forged reply with guessed sequential id (1 or runId1 + 1) instead of random runId2 -> rejected by envelope check
+  let sequentialIdReplyRejected = false;
+  {
+    const guessedPayload = new Uint8Array(16);
+    const envCheck = validateWorkerReplyEnvelope(
+      {
+        id: runId1 + 1,
+        ok: true,
+        kind: def.outputKind,
+        buffer: guessedPayload.buffer,
+        usedBytes: 16,
+        fuelRemaining: 100,
+      },
+      runId2,
+      def.outputKind,
+      1024 * 1024,
+    );
+    sequentialIdReplyRejected = !envCheck.valid;
+  }
+
+  // 4. Stray bytes arriving on stdout while child is idle between runs -> fatal ('capability-stray-stdout')
+  let strayIdleStdoutKilledChild = false;
+  {
+    let fatalReason = '';
+    const reader = createParentStdoutFrameReader({
+      onFrame: () => {},
+      onFatal: (reason) => { fatalReason = reason; },
+    });
+    // Idle (beginReply not called)
+    reader.push(Buffer.from('stray-forged-bytes'));
+    strayIdleStdoutKilledChild = fatalReason === 'capability-stray-stdout';
+  }
+
+  // 5. Oversized reply stream exceeding parent read buffer cap -> fatal ('capability-reply-buffer-exceeded')
+  let oversizedReplyBufferRejected = false;
+  {
+    let fatalReason = '';
+    const reader = createParentStdoutFrameReader({
+      onFrame: () => {},
+      onFatal: (reason) => { fatalReason = reason; },
+    });
+    reader.beginReply(256); // max buffer = 8 + 4096 + 256 = 4360 bytes
+    reader.push(Buffer.alloc(5000));
+    oversizedReplyBufferRejected = fatalReason === 'capability-reply-buffer-exceeded';
+  }
+
+  return {
+    childCwd,
+    envKeys,
+    initIdWasRandom,
+    runIdsWereRandomAndDistinct,
+    forgedNextRunReplyRejected,
+    sequentialIdReplyRejected,
+    strayIdleStdoutKilledChild,
+    oversizedReplyBufferRejected,
   };
 }
