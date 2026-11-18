@@ -3,6 +3,7 @@ import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from 
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import { RETRY_STALE_PROJECT_LOOK_LABEL, STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
+import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
@@ -216,14 +217,14 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'redone-undo-first': 'This result is redone in the editor but not saved. Undo it in the editor.',
     'keep-storage': 'This photo is too large to keep here. Free up space or open it in the editor.',
     'keep-check-unavailable': 'The editor couldn’t check available space for this photo.',
-    'versions-full': 'This photo has no room for another saved version. Open it in the editor to manage its versions.' },
+    'versions-full': 'This photo has no room for another saved version. Open it in the editor to manage its versions.', ...PROJECT_PHOTO_TAB_COPY },
   undoOutcome: { undone: 'Undone', edited: 'Undo the edits made after Keep in the editor, then try Undo again here.', unavailable: 'This photo could not be undone here. It stayed as it was.',
     'close-editor': 'Close this photo in the editor, then try Undo again here.',
     'editor-busy': 'Nothing was changed. Try again when the editor is free.',
     'storage-refused': 'Undo could not be saved. The photo is still kept. You can try again.',
     'editor-check': 'The project still has the kept photo. The editor is showing the original: press Redo there, or reopen the photo.',
     'journal-check': 'The project still has the kept photo. Reopen Review Results before trying Undo again.',
-    uncertain: 'Undo was interrupted. Check this photo before continuing.' },
+    uncertain: 'Undo was interrupted. Check this photo before continuing.', ...PROJECT_PHOTO_TAB_COPY },
   // Saved list
   version: (n: number) => `Version ${n}`,
   versions: 'Versions',

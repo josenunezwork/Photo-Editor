@@ -6,6 +6,9 @@ export const PROCESS_RESOURCE_NAMES = {
   automationExecution: 'gimpshop-automation-execution',
   agentTasteLedger: 'gimpshop-agent-taste-ledger',
   recoverySessionOwner: 'gimpshop-recovery-session-owner-v1',
+  projectPhotoOpen: 'gimpshop-project-photo-open-v1',
+  projectPhotoWrite: 'gimpshop-project-photo-write-v1',
+  methodKeepItem: 'gimpshop-method-keep-item-v1',
 } as const;
 
 type ProcessResourceName = typeof PROCESS_RESOURCE_NAMES[keyof typeof PROCESS_RESOURCE_NAMES];

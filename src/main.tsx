@@ -4,6 +4,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { applyAppearance, loadAppearance, watchSystemAppearance } from './lib/platform/appearance';
 import { installGlobalErrorHandlers } from './lib/platform/errorLog';
+import { startProjectTabPresence } from './lib/platform/projectTabPresence';
 import { consumeEngineOfferFromLocation } from './lib/shell/engineOffer';
 import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceMode';
 import { hostedAccessConfig } from './lib/hosted/config';
@@ -19,6 +20,7 @@ consumeEngineOfferFromLocation();
 // so even a throw during the very first render is recorded. Never sends data
 // anywhere — the buffer only feeds the user-triggered "Export diagnostics" UI.
 installGlobalErrorHandlers();
+startProjectTabPresence();
 
 // Announce the running build once so a bug report screenshot of the console
 // pins the exact bundle — the PWA can serve a stale shell long after a deploy.

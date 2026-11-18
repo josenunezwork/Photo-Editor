@@ -159,6 +159,7 @@ import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResul
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
   editProjectNotesDraft,
@@ -1121,23 +1122,27 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const confirmRestoreVersion = async (target: ProjectVersionRestoreTarget): Promise<ProjectVersionRestoreOutcome> => {
     const visit = restoreVisitRef.current;
     if (!visit?.active || visit.target !== target) return { status: 'retired' };
-    if (visit.reviewTarget && !versionReview.isSourceCurrent(visit.reviewTarget)) return { status: 'not-restored' };
     const request = selection.reserveWork();
     if (!request) return { status: 'busy' };
     const projectId = target.projectId;
     try {
       const mayRestore = () => request.current() && restoreVisitRef.current === visit && visit.active;
+      const outcome = await withProjectPhotoWrite<ProjectVersionRestoreOutcome>(projectId, target.ref.id, async () => {
+        if (!mayRestore()) return { status: 'retired' };
+        if (visit.reviewTarget && !versionReview.isSourceCurrent(visit.reviewTarget)) return { status: 'not-restored' };
+        const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id, visit.expected, mayRestore);
+        if (result.status === 'conflict') {
+          if (result.reason === 'open-in-editor') return { status: 'busy' };
+          await useLibraryStore.getState().hydrateLibrary();
+          if (result.reason === 'head-moved' || result.reason === 'ref-not-snapshot') {
+            return { status: 'not-restored', reason: PROJECT_LINKED_COPY.stalePhoto };
+          }
+        }
+        return { status: result.status === 'changed' ? 'changed' : 'not-restored' };
+      });
       if (!mayRestore()) return { status: 'retired' };
-      const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id, visit.expected, mayRestore);
-      if (result.status === 'conflict' && result.reason !== 'open-in-editor') {
-        await useLibraryStore.getState().hydrateLibrary();
-      }
-      if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };
-      if (result.status === 'conflict') {
-        if (result.reason === 'open-in-editor') return { status: 'busy' };
-        if (result.reason === 'head-moved' || result.reason === 'ref-not-snapshot') return { status: 'not-restored', reason: PROJECT_LINKED_COPY.stalePhoto };
-      }
-      return { status: result.status === 'changed' ? 'changed' : 'not-restored' };
+      if (typeof outcome === 'string') return { status: outcome === 'editor-busy' ? 'busy' : outcome };
+      return outcome;
     } catch (error) {
       if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };
       return { status: 'unconfirmed', ...(error instanceof Error ? { reason: error.message.slice(0, 1024) } : {}) };

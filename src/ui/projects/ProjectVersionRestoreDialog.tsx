@@ -2,6 +2,9 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_DETAIL_COPY as COPY } from './projectDetailCopy';
+import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
+
+type OtherTabRefusal = keyof typeof PROJECT_PHOTO_TAB_COPY;
 
 export interface ProjectVersionRestoreTarget {
   readonly projectId: string;
@@ -11,12 +14,12 @@ export interface ProjectVersionRestoreTarget {
 }
 
 export type ProjectVersionRestoreOutcome =
-  | { readonly status: 'changed' | 'busy' | 'retired' }
+  | { readonly status: 'changed' | 'busy' | 'retired' | OtherTabRefusal }
   | { readonly status: 'unconfirmed' | 'not-restored'; readonly reason?: string };
 export type ProjectVersionViewOutcome = 'shown' | 'busy' | 'unavailable';
 
 interface RestorePresentation {
-  phase: 'review' | 'pending' | 'not-restored' | 'unconfirmed' | 'busy';
+  phase: 'review' | 'pending' | 'not-restored' | 'unconfirmed' | 'busy' | OtherTabRefusal;
   reason?: string;
   view?: Exclude<ProjectVersionViewOutcome, 'shown'>;
 }
@@ -41,6 +44,8 @@ export function ProjectVersionRestoreDialog({ target, restore, close, viewVersio
 
   const pending = presentation.phase === 'pending';
   const review = presentation.phase === 'review';
+  const otherTabNotice = presentation.phase === 'open-in-other-tab' || presentation.phase === 'peer-tab'
+    ? PROJECT_PHOTO_TAB_COPY[presentation.phase] : undefined;
   const confirm = async (focusOwner: Element | null) => {
     if (attempt.current || !review || !mounted.current) return;
     const request = {};
@@ -64,8 +69,8 @@ export function ProjectVersionRestoreDialog({ target, restore, close, viewVersio
     <div aria-busy={pending} className="mt-3 space-y-2 text-[12px] leading-5 text-secondary">
       <p aria-live="polite" aria-atomic="true">{pending ? COPY.restoreVersionWorking : null}</p>
       {!review && !pending ? <div className="rounded border border-danger bg-danger-surface p-2 text-primary" role="alert">
-        <p>{presentation.phase === 'not-restored' ? COPY.restoreVersionNotRestored
-          : presentation.phase === 'busy' ? COPY.restoreVersionBusy : COPY.restoreVersionUnconfirmed}</p>
+        <p>{otherTabNotice ?? (presentation.phase === 'not-restored' ? COPY.restoreVersionNotRestored
+          : presentation.phase === 'busy' ? COPY.restoreVersionBusy : COPY.restoreVersionUnconfirmed)}</p>
         {presentation.reason ? <p className="mt-1 break-words">{presentation.reason}</p> : null}
       </div> : null}
       {!review && !pending ? <p>{COPY.restoreVersionViewNotice}</p> : null}

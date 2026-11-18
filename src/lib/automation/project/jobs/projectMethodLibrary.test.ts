@@ -8,6 +8,9 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { sha256Text } from '@/lib/automation/core/digest';
+import { projectPhotoLockKey } from '@/lib/library/projectPhotoOpenLock';
+import * as projectTabPresence from '@/lib/platform/projectTabPresence';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { AUTOMATION_METHOD_PUBLICATIONS_STORE } from './database';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { createProjectMethodLibraryPorts } from './projectMethodLibrary';
@@ -71,6 +74,81 @@ function abortProjectWrite(beforeAbort: () => void = () => undefined, projectId?
     return put.apply(this, args);
   });
 }
+
+it.each(['keep', 'undo', 'repeat Keep'] as const)('refuses cross-tab %s before writing an intent or a photo', async action => {
+  const s = await setup();
+  if (action !== 'keep') expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  if (action === 'repeat Keep') expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  const refId = s.project.documents[0]!.id;
+  const foreignLock = { name: `${scopedResourceName(PROCESS_RESOURCE_NAMES.projectPhotoOpen)}:${projectPhotoLockKey(s.project.id, refId)}`,
+    mode: 'shared' as const, clientId: 'another-browser-tab' };
+  const query = navigator.locks.query.bind(navigator.locks);
+  const remote = vi.spyOn(navigator.locks, 'query').mockImplementation(async () => {
+    const snapshot = await query();
+    return { ...snapshot, held: [...(snapshot.held ?? []), foreignLock] };
+  });
+  const before = await loadProject(s.project.id);
+  const write = vi.spyOn(s.database, 'writeMethodKeepJournal');
+  const editor = useEditorStore.getState().document;
+  try {
+    const outcome = action === 'undo' ? [await undoProjectMethodResult('method-job', 0, s.ports)]
+      : await keepProjectMethodResults('method-job', [0], s.ports);
+    expect(outcome).toEqual(['open-in-other-tab']);
+    expect(write).not.toHaveBeenCalled();
+    expect(await loadProject(s.project.id)).toEqual(before);
+    expect(useEditorStore.getState().document).toBe(editor);
+  } finally { remote.mockRestore(); write.mockRestore(); }
+});
+
+it('waits for an in-flight Undo and rereads the settled journal before reconciling', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  let pauseReached!: () => void;
+  let resume!: () => void;
+  const paused = new Promise<void>(resolve => { pauseReached = resolve; });
+  const wait = new Promise<void>(resolve => { resume = resolve; });
+  const undoing = undoProjectMethodResult('method-job', 0, {
+    ...s.ports,
+    undo: (request, start) => s.ports.undo(request, async () => {
+      const started = await start();
+      pauseReached();
+      await wait;
+      return started;
+    }),
+  });
+  let recovering: ReturnType<typeof reconcileProjectMethodUndo> | undefined;
+  try {
+    await Promise.race([paused, undoing.then(outcome => { throw new Error(`Undo did not pause: ${outcome}`); })]);
+    const [item] = (await s.database.listItems('method-job')).items;
+    expect(item!.methodKeep!.state).toBe('undo-intent');
+    expect(await reconcileProjectMethodUndo('method-job', item!, s.ports)).toBe('uncertain');
+    recovering = reconcileProjectMethodUndo('method-job', item!, s.ports, true);
+    const name = `${scopedResourceName(PROCESS_RESOURCE_NAMES.methodKeepItem)}:${JSON.stringify(['method-job', 0])}`;
+    await vi.waitFor(async () => expect((await navigator.locks.query()).pending?.some(lock => lock.name === name)).toBe(true));
+  } finally { resume(); await undoing; await recovering; }
+  expect(await undoing).toBe('undone');
+  expect(await recovering).toBe('undone');
+  expect((await s.database.listItems('method-job')).items[0]?.methodKeep?.state).toBe('undone');
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
+});
+
+it('leaves an Undo intent intact when a peer is detected without Web Locks', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const [kept] = (await s.database.listItems('method-job')).items;
+  const intent = { ...kept!.methodKeep!, state: 'undo-intent' as const };
+  expect((await s.database.writeMethodKeepJournal('method-job', 0, kept!.methodKeep!, intent)).status).toBe('updated');
+  const [interrupted] = (await s.database.listItems('method-job')).items;
+  vi.stubGlobal('navigator', {});
+  const peer = vi.spyOn(projectTabPresence, 'anotherProjectTabDetected').mockResolvedValue(true);
+  try {
+    expect(await reconcileProjectMethodUndo('method-job', interrupted!, s.ports, true)).toBe('uncertain');
+    expect((await s.database.listItems('method-job')).items[0]?.methodKeep).toEqual(intent);
+    peer.mockResolvedValue(false);
+    expect(await reconcileProjectMethodUndo('method-job', interrupted!, s.ports, true)).toBe('kept');
+  } finally { peer.mockRestore(); }
+});
+
 it('publishes one editable version/command and restores the exact project ref and document on explicit Undo', async () => {
   const s = await setup();
   const before = structuredClone((await loadProject(s.project.id))!.documents[0]);
