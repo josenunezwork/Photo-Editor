@@ -8,7 +8,7 @@ import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStor
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { subscribeProjectMethodReview, takeProjectMethodReview } from './projectMethodsRequest';
-import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberClosedProjectMethodRun, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
+import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { clearProjectTriage } from './projectTriageActions';
@@ -97,6 +97,7 @@ import {
   type DocumentSortOrder,
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
+import { useProjectPhotoLookStates } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectGridViewControls } from './ProjectGridViewControls';
 import { projectPhotoHitNeedsReset, type ProjectPhotoQuery } from './projectPhotoQueryModel';
@@ -209,6 +210,7 @@ const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await 
 
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
+const CatalogueCheckDialog = retryableSurface(() => import('@/ui/projects/catalogue-check-lazy/CatalogueCheckDialog'), PROJECT_DETAIL_COPY.catalogueCheck);
 
 
 // ── 2. Project Constants and Visibility ───────────────────────────────────────
@@ -347,6 +349,9 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
   const [methodsOpen, setMethodsOpenState] = useState<OpenProjectMethodsFlow | null>(() => openProjectMethodsFlow(project.id));
   const methodsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [catalogueProjectId, setCatalogueProjectId] = useState<string | null>(null);
+  const catalogueOpen = catalogueProjectId === project.id;
+  const catalogueTriggerRef = useRef<HTMLButtonElement>(null);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
     rememberProjectMethodsFlow(project.id, value);
     setMethodsOpenState(value);
@@ -426,7 +431,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
 
   // Project view preferences stay local and survive editor visits.
   const [docSort, setDocSort] = useState<DocumentSortOrder>(() => readProjectGridView(project.id).sort);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery);
+  const photoLookStates = useProjectPhotoLookStates(project);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoLookStates);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
@@ -588,7 +594,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const productList = useProjectProductListWorkflow(project, working || ingestPhase !== null, selection.reserveWork);
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
-    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || productList.open;
+    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || catalogueOpen || productList.open;
   const tileCull = useProjectTileCullWorkflow({
     projectId: project.id, shown: visibleDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
@@ -713,7 +719,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       if (tile) tile.scrollIntoView({ block: 'center' });
       else grid.revealPhoto(searchHitRefId, 'center');
     };
-    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId)) {
+    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoLookStates)) {
       scrollToHit();
       return undefined;
     }
@@ -840,8 +846,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(duplicatesOpen || productList.open || photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
-  }, [duplicatesOpen, productList.open, photoRename.open, grid.quickLook, saveEditRefId, exportChoice.showing, archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
+    onDialogOpenChange(catalogueOpen || duplicatesOpen || productList.open || photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
+  }, [catalogueOpen, duplicatesOpen, productList.open, photoRename.open, grid.quickLook, saveEditRefId, exportChoice.showing, archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Project size and browser storage ---
@@ -1337,9 +1343,9 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       request,
       progress,
     );
-  const reviewSelectedExport = (refs: readonly LibraryDocumentRef[], initialSettings?: BatchExportSettings) => {
+  const reviewSelectedExport = (refs: readonly LibraryDocumentRef[], initialSettings?: BatchExportSettings, lookName?: string) => {
     if (!actions || documentWorkRef.current || refs.length === 0) return;
-    void batchExportReview.review(refs, hasEdits(refs), initialSettings).then(review => {
+    void batchExportReview.review(refs, hasEdits(refs), initialSettings, lookName).then(review => {
       if (!review || !selection.isCurrentView()) return;
       lastBatchExportSettingsRef.current = review.settings;
       selection.run({ kind: 'export' }, refs, runSelectedExportWithSettings(review.settings, review.destination));
@@ -1620,6 +1626,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const cullWaiting = useMemo(() => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length), [project.documents]);
   const waitingNotice = waiting ?? cullWaiting;
   const hasPhotos = project.documents.length > 0;
+  useLayoutEffect(() => registerProjectMethodImportGuard(project.id,
+    () => !!ingestOwnerRef.current || cardIngest?.hasRequest(project.id) === true), [project.id, cardIngest]);
   const methodsRefusal = project.documents.length < 3 ? PROJECT_DETAIL_COPY.methodsNeedsPhotos : ingestBusy ? PROJECT_DETAIL_COPY.methodsIngestBusy : null;
   const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy);
   // The Project options menu's secondary actions keep the names, refusals and data hooks they had as buttons.
@@ -1774,13 +1782,41 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
       </Suspense> : null}
+      {catalogueOpen ? <CatalogueCheckDialog project={project}
+        onClose={() => setCatalogueProjectId(null)}
+        onSelect={ids => {
+          tileCull.cancelFocus();
+          photoQuery.clear();
+          if (triageResult) clearProjectTriage();
+          selectProjectReviewPhotos(project.id, ids);
+          if (ids[0]) revealGridPhoto(ids[0], 'nearest', { afterCommit: true, minReset: photoQueryResetRef.current + 1 });
+          setCatalogueProjectId(null);
+        }}
+        onMakeConsistent={ids => {
+          rememberDialogOpener(catalogueTriggerRef.current);
+          setCatalogueProjectId(null);
+          setMethodsOpen({ reviewJobId: null, targetPhotoIds: ids });
+        }} /> : null}
       {methodsOpen ? <ProjectMethodsDialog key={methodReviewVisit} actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds}
         onLooksChanged={onLooksChanged}
-        onReviewJob={jobId => setMethodsOpen({ reviewJobId: jobId })}
+        onReviewJob={(jobId, nextTargets) => setMethodsOpen({
+          reviewJobId: jobId,
+          targetPhotoIds: nextTargets === null ? undefined : nextTargets ?? methodsOpen.targetPhotoIds,
+        })}
+        onSelectPhotos={ids => {
+          tileCull.cancelFocus();
+          photoQuery.clear();
+          if (triageResult) clearProjectTriage();
+          selectProjectReviewPhotos(project.id, ids);
+          if (ids[0]) revealGridPhoto(ids[0], 'nearest', { afterCommit: true, minReset: photoQueryResetRef.current + 1 });
+          const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
+          if (active) rememberClosedProjectMethodRun(project.id, active.id);
+          setMethodsOpen(null);
+        }}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
         onOpenInEditor={actions && !openSessionBlocked ? (refId, opener) => {
           const ref = project.documents.find(photo => photo.id === refId);
@@ -1790,6 +1826,20 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           setMethodsOpen(null);
           if (sessions.length) openSession.begin(sessions, opener);
           else void handleOpenDocument(ref);
+        } : undefined}
+        onExportKept={actions ? (photoIds, lookName, hasTransparency) => {
+          const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
+          if (active) rememberClosedProjectMethodRun(project.id, active.id);
+          setMethodsOpen(null);
+          const byId = new Map(project.documents.map(ref => [ref.id, ref]));
+          const refs = photoIds.flatMap(id => {
+            const ref = byId.get(id);
+            return ref && ref.source.kind !== 'placeholder' ? [ref] : [];
+          });
+          if (refs.length === 0) return;
+          void import('@/lib/library/batchExportSettings').then(({ lookBatchExportSettings }) => {
+            reviewSelectedExport(refs, lookBatchExportSettings(hasTransparency), lookName);
+          });
         } : undefined}
         onOpenInAsk={__AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? refId => {
           const current = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
@@ -1883,7 +1933,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           <button
             aria-disabled={ingestBusy || undefined}
             aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
-            className={`focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded border px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 ${hasPhotos ? 'border-border bg-panel-raised text-primary hover:bg-hover' : 'border-action-border bg-action text-white hover:bg-action-hover'}`}
+            className={`focus-ring inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded border px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-10 ${hasPhotos ? 'border-border bg-panel-raised text-primary hover:bg-hover' : 'border-action-border bg-action text-white hover:bg-action-hover'}`}
             data-project-add-photos="true"
             onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
             type="button"
@@ -2018,6 +2068,15 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
                 </button>
               </Tooltip>
             ) : null}
+            <button
+              aria-haspopup="dialog"
+              className="focus-ring inline-flex h-8 items-center rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary"
+              onClick={event => { rememberDialogOpener(event.currentTarget); setCatalogueProjectId(project.id); }}
+              ref={catalogueTriggerRef}
+              type="button"
+            >
+              {PROJECT_DETAIL_COPY.check}
+            </button>
             <div className="flex items-center gap-1.5" data-doc-sort="true">
               <span className="text-[10px] uppercase tracking-wide text-muted">Sort</span>
               <Select
@@ -2184,7 +2243,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss}
         detailsElsewhere={selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
           && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'))} />
-      <ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} progress={selection.progress}
+      <ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
         busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
         onRetry={() => {
           if (selection.result?.operation.kind === 'export' && !actions) return;
@@ -2757,17 +2816,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
 
       {removeTarget ? (
         <ConfirmDialog
-          body={
-            'Remove “' +
-            removeTarget.title +
-            '” from ' +
-            project.name +
-            '? ' +
-            (removeTarget.source.kind === 'snapshot'
-              ? 'Its stored snapshot will be deleted.'
-              : 'The reference is removed; your file stays on your device.')
-          }
-          confirmLabel="Remove Document"
+          body={PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeTarget.title, project.name)}
+          confirmLabel={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
           key={`${project.id}:${removeTarget.id}`}
           onConfirm={confirmRemoveDocument}
           onOpenChange={(open) => {
@@ -2776,7 +2826,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             }
           }}
           open
-          title="Remove Document"
+          title={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
         />
       ) : null}
 

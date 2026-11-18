@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 export const PROJECT_MANAGEMENT_COPY = {
   projectMissing: 'Library project was not found.',
   projectDeleted: 'Restore the project from Recently deleted first.',
@@ -8,6 +10,11 @@ export const PROJECT_MANAGEMENT_COPY = {
   dateInvalid: 'The capture date range is invalid or inverted.',
   cameraInvalid: 'Use any, unknown or a camera: value from the project UI.',
   destinationChanged: 'The destination project changed.',
+  lookProjectReplaced: 'The project was replaced while reading photos. Read the current project and try again.',
+  lookTooManyPhotos: (limit: number) => `Select at most ${countNoun(limit, 'photo')} for one saved look run.`,
+  lookStartAborted: 'Reading photos was interrupted before the saved look job was queued.',
+  lookStartConflict: 'Jobs could not queue the saved look because another submission conflicts with it.',
+  lookAlreadyStarting: 'A saved look run is already reading photos for this project.',
   photoNotAttached: 'The photo was not attached.',
   metadataTargetMissing: 'The project or document disappeared during the update.',
   renameChanged: 'The photo names changed before the rename. Read the project and try again.',

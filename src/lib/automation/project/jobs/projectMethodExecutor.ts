@@ -24,7 +24,8 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   ports: ProjectMethodExecutionPorts, getProject: (id: string) => Promise<LibraryProject | null>, guard: AutomationRunGuard): Promise<void> {
   const { scope, version, proof, projectId } = await readProjectMethodPlan(job.plan);
   await requireCurrentProjectLook(version);
-  const subjectEvidence = scope.browserOnly ? ports.browserSubjectEvidence : ports.subjectEvidence;
+  // The browser port may download model weights. Offline jobs use the installed runner's own subject finder.
+  const subjectEvidence = scope.offlineOnly ? undefined : scope.browserOnly ? ports.browserSubjectEvidence : ports.subjectEvidence;
   let fresh = (await database.load(job.id)).job;
   if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
   const ledger = await database.listItems(job.id);

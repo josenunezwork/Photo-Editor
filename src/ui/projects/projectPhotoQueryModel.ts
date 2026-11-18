@@ -1,3 +1,4 @@
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { documentCamera, documentCapturedAt, documentFlag, documentRating } from './browserModel';
 import { matchesProjectSource, type ProjectSourceCriteria } from './projectSourceDiscoveryModel';
@@ -6,6 +7,9 @@ export const PROJECT_PHOTO_TITLE_LIMIT = 512;
 export type ProjectPhotoFlag = 'any' | 'pick' | 'reject' | 'unflagged';
 export type ProjectPhotoRating = 'any' | 'unrated' | 1 | 2 | 3 | 4 | 5;
 export type ProjectPhotoCapture = 'any' | 'known' | 'unknown';
+export type ProjectPhotoSize = 'any' | 'under-500' | 'under-1000' | '1000-or-larger';
+export type ProjectPhotoShape = 'any' | 'square' | 'wide' | 'tall';
+export type ProjectPhotoLookStateFilter = 'any' | ProjectPhotoLookState;
 
 /** Camera values are prefixed so a camera named “Unknown” stays distinct from missing metadata. */
 export interface ProjectPhotoQuery extends ProjectSourceCriteria {
@@ -14,6 +18,9 @@ export interface ProjectPhotoQuery extends ProjectSourceCriteria {
   rating: ProjectPhotoRating;
   camera: string;
   capture: ProjectPhotoCapture;
+  size: ProjectPhotoSize;
+  shape: ProjectPhotoShape;
+  lookState: ProjectPhotoLookStateFilter;
   from: string;
   to: string;
   fromInvalid: boolean;
@@ -22,6 +29,7 @@ export interface ProjectPhotoQuery extends ProjectSourceCriteria {
 
 export const EMPTY_PROJECT_PHOTO_QUERY: Readonly<ProjectPhotoQuery> = {
   title: '', flag: 'any', rating: 'any', camera: 'any', capture: 'any',
+  size: 'any', shape: 'any', lookState: 'any',
   from: '', to: '', fromInvalid: false, toInvalid: false,
   source: 'any', structure: 'any', versions: 'any',
 };
@@ -60,7 +68,8 @@ export function projectPhotoDateError(query: ProjectPhotoQuery): ProjectPhotoDat
 
 export function projectPhotoQueryActive(query: ProjectPhotoQuery): boolean {
   return query.title.trim().length > 0 || query.flag !== 'any' || query.rating !== 'any'
-    || query.camera !== 'any' || query.capture !== 'any' || query.from !== '' || query.to !== ''
+    || query.camera !== 'any' || query.capture !== 'any' || query.size !== 'any'
+    || query.shape !== 'any' || query.lookState !== 'any' || query.from !== '' || query.to !== ''
     || query.fromInvalid || query.toInvalid || query.source !== 'any' || query.structure !== 'any' || query.versions !== 'any';
 }
 
@@ -80,10 +89,30 @@ function photoMatchesText(ref: LibraryDocumentRef, needle: string): boolean {
   );
 }
 
+function matchesSize(ref: LibraryDocumentRef, size: ProjectPhotoSize): boolean {
+  if (size === 'any') return true;
+  const shortSide = Math.min(ref.width, ref.height);
+  if (!Number.isFinite(shortSide) || shortSide <= 0) return false;
+  if (size === 'under-500') return shortSide < 500;
+  if (size === 'under-1000') return shortSide < 1000;
+  return shortSide >= 1000;
+}
+
+function matchesShape(ref: LibraryDocumentRef, shape: ProjectPhotoShape): boolean {
+  if (shape === 'any') return true;
+  if (!Number.isFinite(ref.width) || !Number.isFinite(ref.height) || ref.width <= 0 || ref.height <= 0) return false;
+  if (shape === 'square') return ref.width === ref.height;
+  if (shape === 'wide') return ref.width > ref.height;
+  return ref.height > ref.width;
+}
+
 function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, title: string,
-  bounds: ReturnType<typeof dateBounds>): boolean {
+  bounds: ReturnType<typeof dateBounds>, lookStates?: ReadonlyMap<string, ProjectPhotoLookState>): boolean {
   if (bounds.error !== null) return false;
   if (!matchesProjectSource(ref, query)) return false;
+  if (!matchesSize(ref, query.size)) return false;
+  if (!matchesShape(ref, query.shape)) return false;
+  if (query.lookState !== 'any' && (lookStates?.get(ref.id) ?? 'none') !== query.lookState) return false;
   if (title && !photoMatchesText(ref, title)) return false;
   const flag = documentFlag(ref);
   if (query.flag !== 'any' && flag !== (query.flag === 'unflagged' ? null : query.flag)) return false;
@@ -106,15 +135,17 @@ function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, title: 
 }
 
 /** Presentation-only reference projection; malformed dates refuse the entire scope. */
-export function filterProjectPhotos(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery): LibraryDocumentRef[] {
+export function filterProjectPhotos(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery,
+  lookStates?: ReadonlyMap<string, ProjectPhotoLookState>): LibraryDocumentRef[] {
   const bounds = dateBounds(query);
   const title = query.title.trim().toLocaleLowerCase();
-  return refs.filter(ref => matchesPhoto(ref, query, title, bounds));
+  return refs.filter(ref => matchesPhoto(ref, query, title, bounds, lookStates));
 }
 
-export function projectPhotoHitNeedsReset(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery, refId: string): boolean {
+export function projectPhotoHitNeedsReset(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery, refId: string,
+  lookStates?: ReadonlyMap<string, ProjectPhotoLookState>): boolean {
   const ref = refs.find(entry => entry.id === refId);
-  return ref !== undefined && !matchesPhoto(ref, query, query.title.trim().toLocaleLowerCase(), dateBounds(query));
+  return ref !== undefined && !matchesPhoto(ref, query, query.title.trim().toLocaleLowerCase(), dateBounds(query), lookStates);
 }
 
 /** Facets use the whole project; a vanished choice remains selectable as an explicit empty scope. */

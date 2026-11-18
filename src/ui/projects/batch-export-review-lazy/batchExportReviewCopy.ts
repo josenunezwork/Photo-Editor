@@ -9,6 +9,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   title: 'Export Selected Photos',
   description: (count: number) =>
     `Review format, size, quality, and file names for ${countNoun(count, 'selected photo')}. Your choices are remembered on this device.`,
+  lookContext: (count: number, lookName: string) =>
+    `${countNoun(count, 'photo')} with “${lookName}”.`,
   sourceLabel: 'Photo source',
   sourceEdited: 'Edited versions (current appearance)',
   sourceOriginals: 'Original files where available',

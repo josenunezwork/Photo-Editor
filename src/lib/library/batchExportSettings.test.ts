@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
   DEFAULT_BATCH_EXPORT_SETTINGS,
+  isTransparentLookBackground,
+  lookBatchExportSettings,
   planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
   resolveBatchExportLongEdgePx,
@@ -232,5 +234,28 @@ describe('batchExportSettings', () => {
         '"evil.jpg","\'=CMD|\' /C calc\'!A0","320","320","320x320"',
       ].join('\r\n') + '\r\n',
     );
+  });
+
+  it('chooses JPEG on white or PNG for transparent look results at native size with original names', () => {
+    expect(isTransparentLookBackground('#ffffff')).toBe(false);
+    expect(isTransparentLookBackground('#ffffff00')).toBe(true);
+    expect(isTransparentLookBackground('transparent')).toBe(true);
+
+    expect(lookBatchExportSettings(false)).toEqual({
+      ...DEFAULT_BATCH_EXPORT_SETTINGS,
+      format: 'jpeg',
+      longEdgePreset: 'full',
+      quality: 90,
+      namingPattern: 'title',
+      sourceChoice: 'edited',
+    });
+    expect(lookBatchExportSettings(true)).toEqual({
+      ...DEFAULT_BATCH_EXPORT_SETTINGS,
+      format: 'png',
+      longEdgePreset: 'full',
+      quality: 90,
+      namingPattern: 'title',
+      sourceChoice: 'edited',
+    });
   });
 });

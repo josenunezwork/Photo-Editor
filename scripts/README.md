@@ -92,6 +92,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `method.ts` | `method` | Provider-free saved-method PNG/JPEG directory runner. Fresh disjoint output only; verified PNG/native-project hashes and per-photo needs-check receipt. Exit 0 all written, 2 partial, 1 invalid/fatal. |
 | `catalogue/methodRun.ts` | *(imported by `method.ts`)* | Serial shared-method runner with original hash checks and exclusive output writes. |
 | `automation-project.ts` | `automation:project` | Run closed local project commands against a loopback editor; file paths become data URLs in Node, exports confirm files written. `--help` lists arguments. |
+| `automation-project-adapter.ts` | — | The importable half of `automation-project.ts`: argument parsing, the bounded wait for a saved-look job and its exit codes. Pipelines import this; the entry file only runs it. |
 | `write-automation-manifest.ts` | `automation:manifest` | Regenerates the canonical `docs/generated/gimpshop-automation-tools.json` and the MCP tool catalog from the command manifest. |
 | `automation-agent-preflight.ts` | `automation:agent-preflight` | Reports installed Codex/Antigravity versions, the 24,000-byte rules pointer and Node pipeline minimum with remedies; only absence of both usable CLI version probes exits nonzero. |
 | `automationAgentKit/smoke-proof.json` | *(measured evidence)* | Exact argv, versions, timings, fixture/output hashes and browser observations from the shared CLI proof. |

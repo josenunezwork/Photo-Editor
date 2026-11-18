@@ -5,6 +5,17 @@
 export const PROJECT_METHODS_LAUNCH = 'Make These Consistent';
 export const PROJECT_METHODS_LAUNCH_HINT = 'Try a look on a few photos, then apply it to the rest. Nothing changes until you keep it.';
 
+const importGuards = new Map<string, () => boolean>();
+
+export function registerProjectMethodImportGuard(projectId: string, isImporting: () => boolean): () => void {
+  importGuards.set(projectId, isImporting);
+  return () => { if (importGuards.get(projectId) === isImporting) importGuards.delete(projectId); };
+}
+
+export function projectMethodImportBusy(projectId: string): boolean {
+  return importGuards.get(projectId)?.() ?? false;
+}
+
 let pending: string | null = null;
 const listeners = new Set<() => void>();
 
@@ -32,6 +43,7 @@ export interface OpenProjectMethodsFlow {
   readonly reviewSection?: ProjectMethodReviewSection;
   readonly newPhotos?: ProjectMethodNewPhotoScope;
   readonly staleLookId?: string;
+  readonly targetPhotoIds?: readonly string[];
 }
 const openFlows = new Map<string, OpenProjectMethodsFlow>();
 export function openProjectMethodsFlow(projectId: string): OpenProjectMethodsFlow | null { return openFlows.get(projectId) ?? null; }

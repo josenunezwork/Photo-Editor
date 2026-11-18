@@ -5,6 +5,8 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
   type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
+import { parseStoredMethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
+import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import { projectSnapshotStorageHeadroom } from '@/lib/library/projectDocuments';
@@ -22,7 +24,12 @@ import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMetho
 import { passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
+import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
+import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
+import { ProjectMethodReviewMenu, ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
 const isPrepared = ({ state }: ProjectMethodResultRow) => state === 'changed' || state === 'kept' || state === 'undone';
@@ -40,6 +47,9 @@ interface ProjectMethodReviewProps {
   readonly onChangeSettings?: () => void;
   readonly onApplyAgain?: (documentRefId: string, undoneOperationId: string) => void;
   readonly onRetryStaleLook?: () => void;
+  readonly onExportKept?: (photoIds: readonly string[], lookName: string, hasTransparency: boolean) => void;
+  readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
+  readonly onSelectInProject?: (photoIds: readonly string[]) => void;
   readonly staleLookUnavailable?: boolean;
 }
 
@@ -58,13 +68,21 @@ function messageForRow(messages: ReadonlyMap<number, ResultMessage>, row: Projec
   return message?.state === row.state && message.undoneOperationId === row.undoneOperationId ? message.text : undefined;
 }
 
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, staleLookUnavailable }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onExportKept, onTryGroupAgain, onSelectInProject, staleLookUnavailable }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const [previews, setPreviews] = useState<ReadonlyMap<number, ReturnType<typeof prepareMethodComparison> | null>>(new Map());
-  const [activity, setActivity] = useState<{ kind: 'keep'; done: number; total: number } | { kind: 'undo' } | null>(null);
+  const [activity, setActivity] = useState<{ kind: 'keep' | 'undo-all'; done: number; total: number } | { kind: 'undo' } | null>(null);
+  const [proofSheetOpen, setProofSheetOpen] = useState(false);
   const busy = activity !== null;
+  const [undoAllPhase, setUndoAllPhase] = useState<ProjectMethodUndoAllPhase | null>(null);
+  const stopUndoAll = useRef(false);
+  // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
+  const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number> } | null>(null);
+  const [showOnly, setShowOnly] = useState<ReadonlySet<number> | null>(null);
+  // Leaving the review stops before the next photo; the photo under way finishes through its own fences.
+  useEffect(() => () => { stopUndoAll.current = true; }, []);
   const [messages, setMessages] = useState<ReadonlyMap<number, ResultMessage>>(new Map());
   const [keepChecks, setKeepChecks] = useState<ReadonlyMap<number, ProjectMethodKeepEstimate>>(new Map());
   const [undoneChecks, setUndoneChecks] = useState<ReadonlyMap<number, {
@@ -87,14 +105,23 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const scope = job?.plan.projectMethod;
   const targets = scope?.targets;
   const versionJson = job?.plan.projectMethod?.versionJson;
+  const proofJson = job?.plan.projectMethod?.proofJson;
   const projectId = project.id;
-  const profile = useMemo(() => {
+  const lookDefinition = useMemo(() => {
     if (!versionJson) return null;
     try {
-      const definition = parseStoredGeneralImageMethodVersion(JSON.parse(versionJson))?.definition;
-      return definition?.schema === 'general-image-method-v6' ? definition.artifact.targetProfile : null;
+      return parseStoredGeneralImageMethodVersion(JSON.parse(versionJson))?.definition ?? null;
     } catch { return null; }
   }, [versionJson]);
+  const proofParameters = useMemo(() => {
+    if (!proofJson) return undefined;
+    try {
+      return parseStoredMethodSampleProof(JSON.parse(proofJson))?.parameters;
+    } catch { return undefined; }
+  }, [proofJson]);
+  const profile = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : null;
+  const lookName = lookDefinition?.name ?? '';
+  const hasTransparency = isTransparentLookBackground(profile?.background);
 
   const refresh = useCallback(async (recoverIntents = false) => {
     const version = ++refreshVersion.current;
@@ -236,6 +263,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const keep = async (ordinals: readonly number[], mode: 'card' | 'ready-only') => {
     if (!actions || busy || !ordinals.length) return;
     setActivity({ kind: 'keep', done: 0, total: ordinals.length });
+    // A Keep changes what the last Undo All summary counted.
+    setUndoAllSummary(null);
+    setShowOnly(null);
     try {
       const outcomes: readonly ProjectMethodKeepOutcome[] = await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), async (_ordinal, _outcome, done) => {
         setActivity({ kind: 'keep', done, total: ordinals.length });
@@ -281,8 +311,47 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       setActivity(null);
     }
   };
+  const undoAll = async (ordinals: readonly number[]) => {
+    if (!actions || busy || !ordinals.length) return;
+    stopUndoAll.current = false;
+    setUndoAllSummary(null);
+    setShowOnly(null);
+    setUndoAllPhase({ kind: 'running', done: 0, total: ordinals.length, stopping: false });
+    setActivity({ kind: 'undo-all', done: 0, total: ordinals.length });
+    const outcomes = new Map<number, string>();
+    try {
+      await undoProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), {
+        shouldStop: () => stopUndoAll.current,
+        onResult: async ({ ordinal, outcome }, done, total) => {
+          outcomes.set(ordinal, outcome);
+          setMessages(current => {
+            const next = new Map(current);
+            if (outcome === 'undone') next.delete(ordinal);
+            else next.set(ordinal, { text: COPY.undoOutcome[outcome], state: 'kept' });
+            return next;
+          });
+          keepRequests.current.delete(ordinal);
+          setKeepChecks(current => { const next = new Map(current); next.delete(ordinal); return next; });
+          setActivity({ kind: 'undo-all', done, total });
+          setUndoAllPhase(phase => phase?.kind === 'running' ? { ...phase, done } : phase);
+          await refresh();
+        },
+      });
+    } finally {
+      setUndoAllSummary({ ordinals, leftKept: new Set(ordinals.filter(ordinal => outcomes.get(ordinal) !== 'undone')) });
+      setUndoAllPhase(null);
+      await refresh();
+      await useAutomationJobsStore.getState().refresh().catch(() => undefined);
+      setAvailableBytes(undefined);
+      refreshHeadroom();
+      setActivity(null);
+    }
+  };
   const prepared = rows.filter(isPrepared);
   const kept = prepared.filter(row => row.state === 'kept').length;
+  const keptOrdinals = prepared.filter(row => row.state === 'kept').map(row => row.ordinal);
+  const shownPrepared = showOnly ? prepared.filter(row => showOnly.has(row.ordinal)) : prepared;
+  const putBackCount = undoAllSummary ? undoAllSummary.ordinals.filter(ordinal => rows.find(row => row.ordinal === ordinal)?.state === 'undone').length : 0;
   const awaitingCapacity = (ordinal: number) => terminal && Boolean(actions && profile && targets?.[ordinal])
     && (!keepChecks.has(ordinal) || (typeof keepChecks.get(ordinal) === 'number' && availableBytes === undefined));
   const refusals = new Map<number, ProjectMethodKeepRefusal | ProjectMethodRekeepRefusal | ProjectMethodRekeepEditorRefusal>();
@@ -332,6 +401,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const total = job?.plan.projectMethod?.targets.length || rows.length;
   const stopped = !blockedByStaleLook && job && projectMethodReviewStopped(job, done, total);
   const refs = new Map(project.documents.map(ref => [ref.id, ref]));
+  const keptIds = rows.filter(row => row.state === 'kept' && refs.has(row.documentRefId)).map(row => row.documentRefId);
   const openEditor = (row: ProjectMethodResultRow) => <button className={BUTTON}
     disabled={busy || !onOpenInEditor || !refs.has(row.documentRefId) || refs.get(row.documentRefId)?.source.kind === 'placeholder'}
     onClick={event => onOpenInEditor?.(row.documentRefId, event.currentTarget)} type="button">{COPY.openInEditor}</button>;
@@ -345,8 +415,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           : terminal ? COPY.notProcessed : row.state === 'running' ? COPY.processing : COPY.waiting;
     return <li className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state} key={row.ordinal}>
       <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
-      <LibraryThumbnailImage alt={title} className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail}
-        wrapperClassName="flex h-28 items-center justify-center overflow-hidden rounded border border-border bg-input" />
+      <figure className="grid min-w-0 grid-cols-1 gap-1">
+        <figcaption className="text-[11px] text-secondary">{COPY.original}</figcaption>
+        <LibraryThumbnailImage alt={title} className="max-h-full max-w-full object-contain"
+          fallback={<span className="px-2 text-center text-[11px] text-secondary">{COPY.samplePreviewUnavailable}</span>}
+          value={ref?.thumbnail}
+          wrapperClassName="flex h-28 items-center justify-center overflow-hidden rounded border border-border bg-input" />
+      </figure>
       <p className="text-[12px] text-secondary" role={row.peerBusy ? 'status' : undefined}>{reason}</p>
       {terminal ? <div className="flex flex-wrap gap-2">
         {openEditor(row)}
@@ -377,8 +452,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       <h4 className="text-[13px] font-semibold text-primary" id="method-review-prepared" ref={initialSection === 'ready' ? setSectionTarget : undefined} tabIndex={-1}>
         {preparedHeading}
       </h4>
+      {undoAllSummary ? <div className="flex flex-wrap items-center gap-2" data-project-method-undo-all-summary="true">
+        <p className="text-[12px] tabular-nums text-primary" role="status">{COPY.undoAllSummary(putBackCount, undoAllSummary.ordinals.length - putBackCount)}</p>
+        {showOnly ? <button className={BUTTON} onClick={() => setShowOnly(null)} type="button">{COPY.undoAllShowAll}</button>
+          : undoAllSummary.leftKept.size > 0 && putBackCount < undoAllSummary.ordinals.length
+            ? <button className={BUTTON} onClick={() => setShowOnly(undoAllSummary.leftKept)} type="button">{COPY.undoAllShowThose}</button> : null}
+      </div> : null}
       <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3">
-        {prepared.map(row => {
+        {shownPrepared.map(row => {
           const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
           const comparison = previews.get(row.ordinal);
           const refusal = refusals.get(row.ordinal);
@@ -424,9 +505,22 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         })}
       </ul>
     </section> : null}
-    {checks.length ? <section aria-labelledby="method-review-checks" className="grid gap-2">
+    {checks.length && !showOnly ? <section aria-labelledby="method-review-checks" className="grid gap-2">
       <h4 className="text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.checksSection(checks.length)}</h4>
-      <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{checks.map(checkCard)}</ul>
+      <ProjectMethodNeedCheckGroups
+        busy={busy}
+        connected={connected}
+        jobId={jobId}
+        lookDefinition={lookDefinition}
+        onOpenInAsk={onOpenInAsk ? documentRefId => { if (engineConnected()) onOpenInAsk(documentRefId); } : undefined}
+        onOpenInEditor={onOpenInEditor}
+        onSelectInProject={onSelectInProject}
+        onTryGroupAgain={onTryGroupAgain}
+        parameters={proofParameters}
+        project={project}
+        rows={checks}
+        terminal={terminal}
+      />
     </section> : null}
     {pending.length ? <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{pending.map(checkCard)}</ul> : null}
     {footerHost ? createPortal(<div className="flex w-full flex-wrap items-center justify-between gap-3" data-project-method-review-footer="true">
@@ -437,15 +531,40 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           <span className="text-[11px] text-secondary" id="method-review-rerun-help">{COPY.changeSettingsHelp}</span>
         </div> : null}
         {activity ? <span className="text-[12px] text-secondary" data-project-method-activity={activity.kind} role="status">{activity.kind === 'undo'
-          ? COPY.undoing : activity.total === 1 ? COPY.keeping : COPY.keepProgress(activity.done, activity.total)}</span> : null}
+          ? COPY.undoing : activity.kind === 'undo-all' ? COPY.undoAllProgress(activity.done, activity.total)
+            : activity.total === 1 ? COPY.keeping : COPY.keepProgress(activity.done, activity.total)}</span> : null}
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
         {terminal ? <p className="pr-1 text-[12px] tabular-nums text-primary" role="status">{COPY.keptCount(kept, prepared.length)}</p> : null}
+        {terminal && keptIds.length > 0 && onExportKept ? <button className={BUTTON} disabled={busy}
+          onClick={() => onExportKept(keptIds, lookName, hasTransparency)} type="button">{COPY.exportKept}</button> : null}
+        {terminal && (kept > 0 || changed.length > 0) ? <button className={BUTTON} data-project-method-proof-sheet="true" disabled={busy}
+          onClick={() => setProofSheetOpen(true)} type="button">{PROOF_SHEET_COPY.launch}</button> : null}
+        {terminal && actions ? <ProjectMethodReviewMenu disabled={busy} items={[
+          ...(keptOrdinals.length ? [{ key: 'undo-all', label: COPY.undoAllKept(keptOrdinals.length), dataAttribute: 'data-project-method-undo-all-kept',
+            onSelect: () => setUndoAllPhase({ kind: 'confirm', count: keptOrdinals.length }) }] : []),
+        ]} /> : null}
         {terminal && actions && prepared.length > 0 ? <button className={PRIMARY} disabled={busy || passing.length === 0 || changed.some(awaitingCapacity)}
           onClick={() => void keep(passing, 'ready-only')} type="button">{COPY.keepPassing(passing.length)}</button> : null}
         <button className={BUTTON} disabled={busy} onClick={onDone} type="button">{COPY.done}</button>
       </div>
     </div>, footerHost) : null}
+    {undoAllPhase ? <ProjectMethodUndoAllDialog phase={undoAllPhase} onConfirm={() => void undoAll(keptOrdinals)}
+      onStop={() => {
+        stopUndoAll.current = true;
+        setUndoAllPhase(phase => phase?.kind === 'running' ? { ...phase, stopping: true } : phase);
+      }}
+      onClose={() => {
+        if (undoAllPhase.kind === 'running') stopUndoAll.current = true;
+        setUndoAllPhase(null);
+      }} /> : null}
+    {proofSheetOpen ? (
+      <ProjectMethodProofSheetDialog
+        onClose={() => setProofSheetOpen(false)}
+        project={project}
+        source={{ kind: 'job', jobId }}
+      />
+    ) : null}
   </section>;
 }

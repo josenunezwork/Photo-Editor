@@ -19,6 +19,7 @@ export const PROJECT_LINKED_COPY = {
   saving: 'Saving edit…', failed: 'The edit could not be saved. It remains in its editor tab.',
   stalePhoto: 'This photo changed in another tab.',
   stalePhotoLocal: 'This photo changed in the project since you opened it.',
+  conflictRecoveryUnavailable: 'Your edit is still in its editor tab.',
   reviewSaveConflict: 'Review Save Conflict',
   reloadLatest: 'Reload Latest', saveAsNewVersion: 'Save as New Version',
   reloadFailed: 'The latest photo could not be opened. Your editor tab is still available.',

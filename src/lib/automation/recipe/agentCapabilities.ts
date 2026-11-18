@@ -4,6 +4,7 @@ import { PROJECT_MANAGEMENT_SCHEMAS, PROJECT_MANAGEMENT_DESCRIPTIONS, PROJECT_MA
  */
 
 import type { AgentCapabilityAvailability } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
+import { AUTOMATION_COMMAND_MANIFEST } from './commandManifest';
 import { AUTOMATION_BROWSER_API_METHODS, AUTOMATION_EVENT_COMMANDS } from './bridge';
 
 type AutomationAgentTransport = 'window-api' | 'dom-event' | 'visible-fallback';
@@ -29,6 +30,27 @@ export interface AutomationAgentCapability {
 }
 
 const ALL_AGENT_TRANSPORTS = ['window-api', 'dom-event', 'visible-fallback'] as const satisfies readonly AutomationAgentTransport[];
+
+const explicitProjectCapabilities = AUTOMATION_COMMAND_MANIFEST.flatMap(entry => {
+  if (!('sideEffect' in entry)) return [];
+  return [{
+    command: entry.command,
+    browserMethod: entry.browserMethod,
+    description: PROJECT_MANAGEMENT_DESCRIPTIONS[entry.command],
+    input: 'See inputSchema',
+    inputSchema: PROJECT_MANAGEMENT_SCHEMAS[entry.command],
+    outputSchema: PROJECT_MANAGEMENT_OUTPUT_SCHEMAS[entry.command],
+    cliRoute: 'npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR',
+    producesRunReport: false,
+    recommendedFor: ['using saved looks on local project photos'],
+    requiresOpenDocument: false,
+    schemaRef: 'schemas/visible-agent-command.schema.json',
+    sideEffect: entry.sideEffect,
+    toolName: 'gimpshop.' + entry.command.replaceAll('-', '_'),
+    transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'parseProjectManagementRequest; saved look and current project membership',
+  } satisfies AutomationAgentCapability];
+});
 
 export const AUTOMATION_AGENT_CAPABILITIES = [
 
@@ -818,4 +840,5 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
     transports: ALL_AGENT_TRANSPORTS,
     validatesWith: 'current project and batch target identity',
   },
+  ...explicitProjectCapabilities,
 ] as const satisfies readonly AutomationAgentCapability[];

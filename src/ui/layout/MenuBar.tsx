@@ -135,12 +135,13 @@ import { ConfirmDialog, Dropdown, Tooltip, type DropdownItem } from '@/ui/primit
 import { menuPhotoActionCommand } from './menuPhotoActionCommand';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
+import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { retryableSurface } from './LazySurfaceBoundary';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
 const MaskCommandDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/MaskCommandDialog')).MaskCommandDialog }), 'Mask Properties');
-const ClearHistoryDialog = retryableSurface(async () => ({
+const ClearHistoryDialog = retryableLazy(async () => ({
   default: (await import('@/ui/dialogs/ClearHistoryDialog')).ClearHistoryDialog,
-}), 'Clear History');
+}));
 import { closeLayerUngroupReview, requestLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
@@ -4410,9 +4411,12 @@ export function MenuBar() {
         </Suspense>
       ) : null}
       {clearHistoryWorkflow.review ? (
-        <HistoryClearLoadBoundary onFailure={clearHistoryWorkflow.failLoad} visit={clearHistoryWorkflow.review.visit}>
+        <HistoryClearLoadBoundary onFailure={(visit) => {
+          ClearHistoryDialog.retry();
+          clearHistoryWorkflow.failLoad(visit);
+        }} visit={clearHistoryWorkflow.review.visit}>
           <Suspense fallback={null}>
-            <ClearHistoryDialog workflow={clearHistoryWorkflow} onLoadClose={() => { if (clearHistoryWorkflow.review) clearHistoryWorkflow.close(clearHistoryWorkflow.review.visit); }} />
+            <ClearHistoryDialog workflow={clearHistoryWorkflow} />
           </Suspense>
         </HistoryClearLoadBoundary>
       ) : null}

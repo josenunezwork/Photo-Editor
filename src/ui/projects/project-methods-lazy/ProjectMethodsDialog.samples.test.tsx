@@ -116,11 +116,7 @@ function stubPickerChecks({ missing, misses = [], clipped, beforeDecode }: {
     finish(data: ProjectSampleSubject | null) { act(() => this.onmessage?.({ data })); }
     reads() { return this.postMessage.mock.calls.map(([request]) => request.id); }
   }
-  const idle = vi.fn<(callback: () => void) => number>().mockReturnValue(1);
-  const cancelIdle = vi.fn();
   vi.stubGlobal('Worker', TestWorker);
-  vi.stubGlobal('requestIdleCallback', idle);
-  vi.stubGlobal('cancelIdleCallback', cancelIdle);
   vi.stubGlobal('Image', class {
     src = '';
     naturalWidth = 32;
@@ -148,7 +144,7 @@ function stubPickerChecks({ missing, misses = [], clipped, beforeDecode }: {
   const photos = { ...project, documents: ['d', 'b', 'c', 'a'].map(id => ({
     ...project.documents.find(ref => ref.id === id)!, thumbnail: `data:image/png;base64,AAA${id}`,
   })) };
-  return { photos, workers, idle, cancelIdle };
+  return { photos, workers };
 }
 
 const suggestions = () => ids.filter(id => within(tile(id)).queryByText(new RegExp(COPY.suggested)));
@@ -176,81 +172,66 @@ it('publishes thumbnail batches and leaves the first batch usable while more thu
   expect(chosen()).toEqual(['d']);
 });
 
-it('waits for originals when quick checks find fewer than three, then suggests an exact match', async () => {
-  const { photos, workers, idle } = stubPickerChecks({ misses: ['b', 'd'] });
+it('suggests three samples at once without waiting for originals, checks only chosen samples, and swaps a refused suggestion', async () => {
+  const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
-  const worker = workers[0]!;
   const proceed = screen.getByRole('button', { name: COPY.continue });
-  expect(proceed).toHaveProperty('disabled', true);
-  expect(suggestions()).toEqual(['a', 'c']);
-  expect(chosen().sort()).toEqual(['a', 'c']);
-  expect(within(tile('d')).getByText(COPY.sampleChecking)).toBeTruthy();
+  expect(proceed).toHaveProperty('disabled', false);
+  expect(suggestions()).toEqual(['a', 'b', 'c']);
+  expect(chosen().sort()).toEqual(['a', 'b', 'c']);
   expect(within(tile('d')).queryByText(warning)).toBeNull();
   expect(screen.queryByText(COPY.fewFindableSamples)).toBeNull();
 
-  worker.finish(found);
-  expect(worker.reads().sort()).toEqual(['a', 'c']);
-  worker.finish(found);
-  act(() => idle.mock.calls[0]![0]());
-  expect(worker.reads().at(-1)).toBe('d');
-  worker.finish(found);
-  expect(within(tile('d')).queryByText(COPY.sampleChecking)).toBeNull();
-  expect(within(tile('d')).queryByText(warning)).toBeNull();
-  expect(suggestions()).toEqual(['a', 'c', 'd']);
-  expect(screen.getByText(COPY.checkingSamplePhotos(3, 4))).toBeTruthy();
-  expect(chosen().sort()).toEqual(['a', 'c', 'd']);
-  expect(proceed).toHaveProperty('disabled', false);
-
-  act(() => idle.mock.calls[1]![0]());
-  worker.finish(refusal);
+  workers[0]!.finish(found);
+  workers[0]!.finish(found);
+  expect(workers[0]!.reads()).toEqual(['a', 'c', 'b']);
+  workers[0]!.finish(refusal);
   expect(within(tile('b')).getByText(warning)).toBeTruthy();
-  expect(screen.queryByText(COPY.checkingSamplePhotos(3, 4))).toBeNull();
+  expect(suggestions()).toEqual(['a', 'c', 'd']);
+  expect(chosen().sort()).toEqual(['a', 'c', 'd']);
+  await waitFor(() => expect(workers.at(-1)?.reads().at(-1)).toBe('d'));
+  workers.at(-1)!.finish(found);
+  expect(workers.at(-1)!.terminate).toHaveBeenCalledOnce();
   fireEvent.click(proceed);
   expect(screen.getByRole('heading', { name: COPY.requestTitle })).toBeTruthy();
-  expect(worker.terminate).toHaveBeenCalledOnce();
 });
 
-it('prioritizes newly chosen photos and keeps an in-flight check across document metadata updates', async () => {
-  const { photos, workers, idle } = stubPickerChecks({ misses: ['b', 'd'] });
+it('checks newly chosen photos, skips unselected ones, and keeps an in-flight check across document metadata updates', async () => {
+  const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
   const dialog = render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
-  await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
+  await waitFor(() => expect(workers[0]?.reads()).toEqual(['a']));
   const worker = workers[0]!;
   const updated = { ...photos, documents: photos.documents.map(ref => ({ ...ref, notes: 'Updated notes' })) };
   dialog.rerender(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={updated} selectedIds={[]} /></TooltipProvider>);
   expect(workers).toHaveLength(1);
   expect(worker.terminate).not.toHaveBeenCalled();
   fireEvent.click(tile('b'));
+  fireEvent.click(tile('d'));
   worker.finish(found);
   worker.finish(found);
-  expect(worker.reads().at(-1)).toBe('b');
+  expect(worker.reads()).toEqual(['a', 'c', 'd']);
   expect(worker.postMessage.mock.lastCall?.[0].documents[0]).toMatchObject({ notes: 'Updated notes' });
   worker.finish(refusal);
-  expect(within(tile('b')).getByText(warning)).toBeTruthy();
-  expect(chosen().sort()).toEqual(['a', 'b', 'c']);
-  act(() => idle.mock.calls[0]![0]());
-  worker.finish(found);
-  expect(suggestions()).toEqual(['a', 'c', 'd']);
-  expect(chosen().sort()).toEqual(['a', 'b', 'c']);
+  expect(within(tile('d')).getByText(warning)).toBeTruthy();
+  expect(chosen().sort()).toEqual(['a', 'c', 'd']);
+  expect(worker.terminate).toHaveBeenCalledOnce();
 });
 
 it.each([['the object model could answer', UNASSESSED_PROJECT_SAMPLE, false], ['the second original is refused', refusal, true]] as const)(
   'accounts for possible samples correctly when %s',
   async (_label, lastResult, showFew) => {
-    const { photos, workers, idle } = stubPickerChecks({ misses: ['b', 'd'] });
+    const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
     render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
     await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
-    const worker = workers[0]!;
-    worker.finish(found);
-    worker.finish(found);
-    act(() => idle.mock.calls[0]![0]());
-    worker.finish(refusal);
+    workers[0]!.finish(found);
+    workers[0]!.finish(found);
+    workers[0]!.finish(refusal);
     expect(screen.queryByText(COPY.fewFindableSamples)).toBeNull();
-    act(() => idle.mock.calls[1]![0]());
-    worker.finish(lastResult);
+    await waitFor(() => expect(workers.at(-1)?.reads().at(-1)).toBe('d'));
+    workers.at(-1)!.finish(lastResult);
     expect(Boolean(screen.queryByText(COPY.fewFindableSamples))).toBe(showFew);
-    expect(suggestions()).toEqual(['a', 'c']);
-    expect(within(tile('b')).queryByText(COPY.sampleChecking)).toBeNull();
+    expect(suggestions()).toEqual(showFew ? ['a', 'c'] : ['a', 'c', 'd']);
   },
 );
 
@@ -258,47 +239,57 @@ it('rechecks transparent photos against the flush-edge choice when returning to 
   const { photos, workers } = stubPickerChecks({ clipped: 'd' });
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
-  expect(within(tile('d')).getByText(COPY.sampleChecking)).toBeTruthy();
+  expect(suggestions()).not.toContain('d');
+  expect(workers[0]!.reads()).not.toContain('d');
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   fireEvent.click(screen.getByRole('checkbox', { name: COPY.anchorClipped }));
   fireEvent.click(screen.getByRole('button', { name: COPY.back }));
-  await waitFor(() => expect(workers.at(-1)?.postMessage.mock.lastCall?.[0].anchorClipped).toBe(true));
-  expect(within(tile('d')).queryByText(COPY.sampleChecking)).toBeNull();
+  await waitForTiles();
+  expect(suggestions()).toContain('d');
+  fireEvent.click(tile('d'));
+  const latest = workers.at(-1)!;
+  while (latest.reads().at(-1) !== 'd') latest.finish(found);
+  expect(latest.postMessage.mock.lastCall?.[0]).toMatchObject({ id: 'd', anchorClipped: true });
 });
 
-it('cancels queued original checks when the picker closes and discards a late worker result', async () => {
-  const { photos, workers, idle, cancelIdle } = stubPickerChecks();
+it('cancels queued chosen checks when the picker closes and discards a late worker result', async () => {
+  const { photos, workers } = stubPickerChecks();
   const dialog = render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={() => dialog.unmount()} project={photos} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(workers[0]?.reads()).toEqual(['a']));
   const worker = workers[0]!;
   worker.finish(found);
-  worker.finish(found);
-  worker.finish(found);
-  expect(idle).toHaveBeenCalledOnce();
+  expect(worker.reads()).toEqual(['a', 'b']);
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(cancelIdle).toHaveBeenCalledWith(1);
   expect(worker.terminate).toHaveBeenCalledOnce();
-  act(() => idle.mock.calls[0]![0]());
   worker.finish(refusal);
-  expect(worker.reads().sort()).toEqual(['a', 'b', 'c']);
+  expect(worker.reads()).toEqual(['a', 'b']);
 });
 
-it('keeps the picker usable when a preview is missing and continues with a chosen check still running', async () => {
+it('keeps Continue and Try on Samples interactive while chosen photos finish measuring beside Margin', async () => {
   const { photos, workers } = stubPickerChecks({ missing: 'a' });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  const documents = photos.documents.map(photo => ({ ...photo, width: 1000, height: 1000 }));
+  const framing = { sourceSize: { width: 1000, height: 1000 }, bounds: { x: 120, y: 120, width: 760, height: 760 } };
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
   expect(within(tile('a')).getByText(COPY.samplePreviewUnavailable)).toBeTruthy();
-  const worker = workers[0]!;
-  const unreadable = worker.reads()[0]!;
-  worker.finish(null);
+  const unreadable = workers[0]!.reads()[0]!;
+  workers[0]!.finish(null);
   expect(within(tile(unreadable)).getByText(COPY.sampleCheckUnavailable)).toBeTruthy();
   expect(within(tile(unreadable)).queryByText(warning)).toBeNull();
-  fireEvent.click(tile(unreadable));
-  expect(worker.reads()).toHaveLength(2);
+  await waitFor(() => expect(chosen()).toHaveLength(3));
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   expect(screen.getByRole('heading', { name: COPY.requestTitle })).toBeTruthy();
-  expect(worker.terminate).toHaveBeenCalledOnce();
+  expect(screen.getByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toHaveProperty('selected', true);
+  expect(screen.getByText(COPY.measuringChosenPhotos)).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
+
+  while (screen.queryByText(COPY.measuringChosenPhotos)) {
+    workers.at(-1)!.finish({ ...found, framing });
+  }
+  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '12');
+  expect(screen.getByText(new RegExp(COPY.measuredMargin))).toBeTruthy();
+  expect(workers.at(-1)!.terminate).toHaveBeenCalledOnce();
 });
 
 it('shows each sample result as it arrives and, after a replacement, tries only the new sample', async () => {
@@ -482,4 +473,38 @@ it('uses original subject bounds for defaults and retries only the enlargement r
     expect(screen.queryByText(COPY.previousSampleSettings)).toBeNull();
     expect(screen.getAllByRole('button', { name: COPY.accept })).toHaveLength(3);
   } finally { canvas.mockRestore(); }
+});
+
+it('prompts before sample selection on mixed sizes, scopes to the chosen group, and counts affected photos when using one size for all', async () => {
+  stubPickerChecks();
+  const documents = [
+    ...Array.from({ length: 43 }, (_, index) => ({
+      id: `m-${index}`, title: `Mailbox ${index}`, width: 1000, height: 1000, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `m-${index}` },
+    })),
+    ...Array.from({ length: 75 }, (_, index) => ({
+      id: `l-${index}`, title: `Locker ${index}`, width: 320, height: 320, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAc', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `l-${index}` },
+    })),
+    {
+      id: 'room-1', title: 'School hallway', width: 2000, height: 1341, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: 'room-1' },
+    },
+  ];
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  await screen.findByText('These photos come in two sizes: 43 at 1000 × 1000 and 75 at 320 × 320. Make a look for each.');
+  expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(0);
+  expect(screen.getByText(COPY.mixedSizesOthers(1))).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Start with the 75' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: COPY.useOneSizeForAll }));
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(118));
+  expect(document.querySelector('[data-project-method-sample-option="room-1"]')).toBeNull();
+  expect(screen.getByText(COPY.smallerThanOriginalPhotos(43, 1000, 1000, 320, 320))).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.makeLookForEachSize }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Start with the 43' }));
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(43));
+  fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+  expect(screen.getByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toHaveProperty('selected', true);
 });

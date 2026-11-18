@@ -13,6 +13,94 @@ Use **Make These Consistent** to review samples and save a look for a set.
 
 ---
 
+## Use a saved project look from the command line
+
+Save a look through **Make These Consistent** first. Put each command below in its own JSON file.
+Use the same loopback origin and Chromium profile that hold your project, and choose a new output
+directory for each call. For example, to list looks from a local development server:
+
+```sh
+npm run automation:project -- --url http://127.0.0.1:38100 --profile ./catalogue-profile --command list.json --out ./list-receipt
+```
+
+The CLI prints JSON with `command`, `elapsedMs`, `result` and `filesWritten` and saves the same
+receipt in the output directory. The examples show the `result` value. Get project and photo IDs
+with `list-projects` or `list-project-documents`.
+
+**List saved looks** with `list.json`. Each look includes its versions, settings and compatibility.
+Coverage counts each eligible photo once across the look's versions.
+
+```json
+{"command":"list-project-looks","payload":{"projectId":"p"}}
+```
+
+```json
+{"projectId":"p","looks":[{"methodId":"studio","name":"Studio","versions":[{"version":1,"name":"Studio","compatible":true,"settings":{"width":800,"height":800,"background":"#ffffff","shadow":"keep","tone":{"mode":"preserve"},"margin":0.15,"anchorClipped":false,"subjectPrompt":null,"parameters":{"margin":0.15}}}],"coverage":{"kept":0,"ready":0,"needsCheck":0,"noLookYet":3,"preparing":0}}]}
+```
+
+**Prepare a look** with `run.json`. Omit `version` for the latest saved version and `documentIds`
+for all eligible photos. One job accepts up to 256 photos. An earlier editor version prompts you to
+try the look on samples again. Unreadable sources are returned by ID if at least one photo can run.
+
+```json
+{"command":"run-project-look","payload":{"projectId":"p","methodId":"studio","version":1,"documentIds":["a","b"]}}
+```
+
+```json
+{"projectId":"p","methodId":"studio","version":1,"jobId":"job-1","unreadableDocumentIds":[]}
+```
+
+The receipt identifies the queued job. The standalone CLI keeps its browser open while the job is
+queued or running, for up to 900 seconds (15 minutes) after printing the receipt. Use
+`--timeout-seconds SECONDS` to set a different wait. Timeout and Ctrl+C leave the job in **Jobs**
+without requesting pause or cancellation. Closing the CLI browser can interrupt a job it was
+running. Reopen **Jobs** to see its state and resume it.
+
+The job prepares separate results on this device. To keep any of them, open **Jobs → Review Results**
+and choose **Keep** in the editor. On a cold cache, preparing a look may fetch the on-device object
+model once from Hugging Face (`huggingface.co`, via `us.aws.cdn.hf.co`), the same download the
+editor uses. The run otherwise makes no external network request. The command-line path skips the
+paired local SAM worker, so an engine-written look that names a product can give different results
+when run in the editor.
+
+| `run-project-look` exit code | Outcome |
+| --- | --- |
+| 0 | The job finished and prepared at least one result. Read results for any photos that need a check. |
+| 1 | CLI usage or infrastructure error. |
+| 2 | The job paused, was interrupted, failed, was cancelled or finished without preparing any results. |
+| 3 | The run was refused before queueing, for example because the look came from an earlier editor version, the selection exceeded 256 photos or none could be read. |
+| 124 | The wait timed out. |
+| 130 | Ctrl+C stopped the wait. |
+
+These exit codes apply to `run-project-look`. Run `npx vite-node scripts/automation-project.ts --help`
+for the CLI arguments and all four saved look commands.
+
+**Read results** with `results.json`. Include `jobId` to inspect the run you just started, or omit
+it for coverage across matching jobs. You can scope the read to one version. Coverage across jobs
+prefers a kept or ready result over an unsuccessful attempt. Photos outside the selected run still
+appear as `no-look-yet`.
+
+```json
+{"command":"get-project-look-results","payload":{"projectId":"p","methodId":"studio","jobId":"job-1"}}
+```
+
+```json
+{"projectId":"p","methodId":"studio","coverage":{"kept":0,"ready":1,"needsCheck":1,"noLookYet":1,"preparing":0},"photos":[{"documentId":"a","state":"ready","reason":null,"jobId":"job-1","version":1},{"documentId":"b","state":"needs-check","reason":"This photo could not be read on the device.","jobId":"job-1","version":1},{"documentId":"c","state":"no-look-yet","reason":null}]}
+```
+
+**Read stored measurements** with `measurements.json`. Dimensions and shape come from the project
+photo. `plainBackground: true` means an existing measurement found usable plain-background
+evidence for this saved source. `null` means the finding is unknown. The command reads metadata
+without decoding a photo or updating the measurement cache.
+
+```json
+{"command":"list-project-photo-measurements","payload":{"projectId":"p"}}
+```
+
+```json
+{"projectId":"p","photos":[{"documentId":"a","width":1000,"height":1000,"shape":"square","plainBackground":true},{"documentId":"b","width":320,"height":320,"shape":"square","plainBackground":null},{"documentId":"c","width":800,"height":600,"shape":"landscape","plainBackground":null}]}
+```
+
 ## Optional General Image Task
 
 **General Image Task** is an optional, local-worker path for a broader request such as

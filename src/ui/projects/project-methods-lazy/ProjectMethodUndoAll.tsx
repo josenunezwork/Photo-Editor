@@ -1,0 +1,71 @@
+import { useEffect, useRef } from 'react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { MoreHorizontal } from 'lucide-react';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { BUTTON, PRIMARY } from './projectMethodsStyles';
+
+/** One secondary review action. Keep stays the only primary action in the footer. */
+export interface ProjectMethodReviewMenuItem {
+  readonly key: string;
+  readonly label: string;
+  readonly disabled?: boolean;
+  readonly dataAttribute: string;
+  readonly onSelect: () => void;
+}
+
+const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover';
+
+/** The review footer's menu of secondary actions; it is absent while it would be empty. */
+export function ProjectMethodReviewMenu({ items, disabled }: { readonly items: readonly ProjectMethodReviewMenuItem[]; readonly disabled?: boolean }) {
+  // An item that opens a dialog keeps the focus that dialog placed instead of handing it back to the trigger.
+  const opensDialog = useRef(false);
+  if (!items.length) return null;
+  return <DropdownMenu.Root modal={false}>
+    <DropdownMenu.Trigger asChild>
+      <button className={`${BUTTON} gap-1.5`} data-project-method-review-menu="true" disabled={disabled} type="button">
+        <MoreHorizontal aria-hidden="true" className="h-4 w-4" />{COPY.reviewMore}
+      </button>
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content align="end" className="z-50 min-w-[220px] rounded border border-border bg-panel-raised p-1 text-[12px] shadow-xl shadow-black/30"
+        onCloseAutoFocus={event => { if (opensDialog.current) { opensDialog.current = false; event.preventDefault(); } }} side="top" sideOffset={4}>
+        {items.map(item => <DropdownMenu.Item className={ITEM} disabled={item.disabled} key={item.key}
+          onSelect={() => { opensDialog.current = true; item.onSelect(); }} {...{ [item.dataAttribute]: 'true' }}>{item.label}</DropdownMenu.Item>)}
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
+  </DropdownMenu.Root>;
+}
+
+export type ProjectMethodUndoAllPhase = { readonly kind: 'confirm'; readonly count: number }
+  | { readonly kind: 'running'; readonly done: number; readonly total: number; readonly stopping: boolean };
+
+interface UndoAllDialogProps {
+  readonly phase: ProjectMethodUndoAllPhase;
+  readonly onConfirm: () => void;
+  readonly onStop: () => void;
+  /** Closing while photos are being put back is a Stop: the photo under way finishes, the rest stay kept. */
+  readonly onClose: () => void;
+}
+
+export function ProjectMethodUndoAllDialog({ phase, onConfirm, onStop, onClose }: UndoAllDialogProps) {
+  const safeChoice = useRef<HTMLButtonElement>(null);
+  const running = phase.kind === 'running';
+  // Confirming replaces Cancel with Stop; focus follows so a keyboard can stop at once.
+  useEffect(() => { if (running) safeChoice.current?.focus(); }, [running]);
+  return <Dialog description={running ? undefined : COPY.undoAllBody(phase.count)} initialFocusRef={safeChoice}
+    onOpenChange={open => { if (!open) onClose(); }} open role="alertdialog" showCloseButton={false} title={COPY.undoAllTitle}>
+    <div className="grid gap-3 pt-3" data-project-method-undo-all={phase.kind}>
+      {running ? <p aria-live="polite" className="text-[12px] tabular-nums text-primary" role="status">
+        {phase.stopping ? COPY.undoAllStopping : COPY.undoAllProgress(phase.done, phase.total)}</p> : null}
+      <div className="flex justify-end gap-2">
+        {running
+          ? <button className={BUTTON} disabled={phase.stopping} onClick={onStop} ref={safeChoice} type="button">{COPY.undoAllStop}</button>
+          : <>
+            <button className={BUTTON} onClick={onClose} ref={safeChoice} type="button">{COPY.cancel}</button>
+            <button className={PRIMARY} onClick={onConfirm} type="button">{COPY.undoAllConfirm}</button>
+          </>}
+      </div>
+    </div>
+  </Dialog>;
+}

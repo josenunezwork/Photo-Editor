@@ -58,7 +58,7 @@ it('offers explicit conflict actions and saves against the head shown when the p
   useDocumentTabsStore.setState({ activeTabId: 'live-tab' });
   try {
     render(<AskProjectSave actions={actions} active />);
-    expect(screen.getByText(PROJECT_LINKED_COPY.stalePhoto)).toBeTruthy();
+    expect(await screen.findByText(PROJECT_LINKED_COPY.stalePhoto)).toBeTruthy();
     expect(screen.getByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest })).toBeTruthy();
     expect(mocks.save).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveAsNewVersion }));

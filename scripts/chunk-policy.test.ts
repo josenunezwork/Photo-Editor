@@ -629,6 +629,7 @@ const REVIEWED_WORKFLOW_FAMILIES = [
   ['library-version-review', chunkPolicy.LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.libraryVersionReviewOnDemandChunkRoot],
   ['saved-selection-management', chunkPolicy.SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.savedSelectionManagementOnDemandChunkRoot],
   ['batch-export-review', chunkPolicy.BATCH_EXPORT_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.batchExportReviewOnDemandChunkRoot],
+  ['catalogue-check', chunkPolicy.CATALOGUE_CHECK_ON_DEMAND_CHUNK_NAMES, chunkPolicy.catalogueCheckOnDemandChunkRoot],
   ['project-methods', chunkPolicy.PROJECT_METHODS_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectMethodsOnDemandChunkRoot],
 ] as const;
 
@@ -683,7 +684,7 @@ describe('marketplace shared numerical leaf', () => {
 describe('editor first-use codec routing', () => {
   it('registers the PSD codec and vendor as independent first-use chunks', () => {
     expect([...chunkPolicy.EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES]).toEqual([
-      'content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint',
+      'content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint', 'automation-panel', 'clear-history', 'project-photo-conflict',
     ]);
   });
 });

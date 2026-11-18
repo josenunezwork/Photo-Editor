@@ -95,3 +95,14 @@ it('names the original size when one result edge is larger and explains padding 
   expect(screen.getByText(reason)).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.accept })).toBeNull();
 });
+
+it('says when a sample result is much smaller than its original and stays quiet for minor trims', async () => {
+  const { trial } = await passedSample();
+  renderSample({ refId: 'Mailbox', witness: { ...trial.sample, width: 1000, height: 1000 }, trial, reason: null }, { width: 320, height: 320 });
+  expect(screen.getByText(COPY.smallerThanOriginal(1000, 1000, 320, 320))).toBeTruthy();
+  expect(COPY.smallerThanOriginal(1000, 1000, 320, 320)).toBe('Smaller than the original (1000 × 1000 → 320 × 320)');
+
+  cleanup();
+  renderSample({ refId: 'Locker', witness: { ...trial.sample, width: 420, height: 420 }, trial, reason: null }, { width: 320, height: 320 });
+  expect(screen.queryByText(/Smaller than the original/)).toBeNull();
+});

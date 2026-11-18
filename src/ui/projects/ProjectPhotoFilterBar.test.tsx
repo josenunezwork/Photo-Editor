@@ -1,20 +1,21 @@
 // @vitest-environment jsdom
 import { createRef, useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
-import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
+import { EMPTY_PROJECT_PHOTO_QUERY, projectPhotoQueryActive } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoShownCount } from './projectPhotoQueryCopy';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 
 afterEach(cleanup);
 
-function Filters({ photosOnly = true, shown = 2 }: { photosOnly?: boolean; shown?: number }) {
+function Filters({ photosOnly = true, shown }: { photosOnly?: boolean; shown?: number }) {
   const [query, setQuery] = useState({ ...EMPTY_PROJECT_PHOTO_QUERY });
   const [expanded, setExpanded] = useState(false);
-  return <ProjectPhotoFilterBar active={Boolean(query.title)} cameraOptions={[]} dateError={null} expanded={expanded}
-    onChange={patch => setQuery(current => ({ ...current, ...patch }))} onClear={vi.fn()}
-    onExpandedChange={setExpanded} photosOnly={photosOnly} query={query} resetVersion={0} shown={shown} sourceInventory={projectSourceInventory([])}
+  const computedShown = shown ?? (query.size === 'under-1000' || query.lookState === 'needs-check' ? 1 : 2);
+  return <ProjectPhotoFilterBar active={projectPhotoQueryActive(query)} cameraOptions={[]} dateError={null} expanded={expanded}
+    onChange={patch => setQuery(current => ({ ...current, ...patch }))} onClear={() => setQuery({ ...EMPTY_PROJECT_PHOTO_QUERY })}
+    onExpandedChange={setExpanded} photosOnly={photosOnly} query={query} resetVersion={0} shown={computedShown} sourceInventory={projectSourceInventory([])}
     titleInputRef={createRef<HTMLInputElement>()} total={2} />;
 }
 
@@ -65,5 +66,28 @@ describe('compact photo filters', () => {
     fireEvent.click(stars);
     expect(stars.getAttribute('aria-pressed')).toBe('false');
     expect(screen.queryByRole('group', { name: COPY.group })).toBeNull();
+  });
+
+  it('exposes size, shape and look filters, shows a count when narrowed, and clears in one click', () => {
+    const { container } = render(<Filters />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
+    expect(screen.getByRole('combobox', { name: COPY.size })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: COPY.shape })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: COPY.lookState })).toBeTruthy();
+
+    const smallChip = screen.getByRole('button', { name: COPY.under1000 });
+    const needsCheckChip = screen.getByRole('button', { name: COPY.needsCheckLook });
+    fireEvent.click(smallChip);
+    fireEvent.click(needsCheckChip);
+    expect(smallChip.getAttribute('aria-pressed')).toBe('true');
+    expect(needsCheckChip.getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector('[data-project-photo-count]')?.textContent).toBe(projectPhotoShownCount(1, 2));
+    expect(container.querySelector('[data-project-photo-summary]')?.textContent).toContain(COPY.under1000);
+    expect(container.querySelector('[data-project-photo-summary]')?.textContent).toContain(COPY.needsCheckLook);
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.clear }));
+    expect(smallChip.getAttribute('aria-pressed')).toBe('false');
+    expect(needsCheckChip.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('button', { name: COPY.clear })).toBeNull();
   });
 });

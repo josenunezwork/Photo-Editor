@@ -17,7 +17,7 @@ A changed title refuses Undo instead of overwriting later work.
 
 The same-device CLI is `npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR`.
 It reuses device-local Library state in that profile. A pipeline with an existing Playwright page can
-call `runProjectCliCommand(page, command, outputDirectory)` from `scripts/automation-project.ts` and
+call `runProjectCliCommand(page, command, outputDirectory)` from `scripts/automation-project-adapter.ts` and
 observe that same live UI. It never scrapes panel text for results. For photo import, the Node-only
 payload `{projectId, paths:["/local/photo.jpg"], storage:"local-original"}` becomes browser image data
 URLs. Omit `storage` for snapshots. Explicit local-original storage retains camera bytes in this
@@ -33,6 +33,10 @@ returns requested download names and per-photo failures; the CLI waits for those
 existing output files, saves bytes and returns `filesWritten`. An export preset such as
 `{format:"jpeg", longEdge:2000, quality:0.92}` is a long-edge ceiling, with no enlargement. A durable
 selection-batch receipt is not proof of completion or that exported files were saved.
+
+Use the [saved project look commands](manual/automation-recipes.md#use-a-saved-project-look-from-the-command-line)
+to inspect saved settings and photo results, read cached photo facts and queue detached results on
+the device. The preparation command returns a Jobs receipt. Only the screen offers Keep.
 
 ## Coding-agent CLI batch work
 

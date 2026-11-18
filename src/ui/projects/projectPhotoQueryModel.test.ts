@@ -80,7 +80,8 @@ describe('compound project photo discovery', () => {
     expect(filterProjectPhotos([known, missing], query({ camera: 'unknown' }))).toEqual([missing]);
   });
 
-  it.each([{ source: 'remote-pending' }, { structure: 'flattened' }, { versions: 'recorded' }] as const)(
+  it.each([{ source: 'remote-pending' }, { structure: 'flattened' }, { versions: 'recorded' },
+    { size: '1000-or-larger' }, { shape: 'square' }, { lookState: 'needs-check' }] as const)(
     'includes each new criterion in active, reveal and focus identity: %j', (patch) => {
       const refs = [ref('target')];
       const narrowed = query(patch);
@@ -95,6 +96,8 @@ describe('compound project photo discovery', () => {
   it('finds photos by matched SKU, product handle, or product title alongside photo title', () => {
     const locker = ref('img-01', {
       title: 'photo-001',
+      width: 1200,
+      height: 1200,
       product: {
         sku: '61362GY-A',
         handle: 'standard-metal-locker-gray',
@@ -103,6 +106,8 @@ describe('compound project photo discovery', () => {
     });
     const mailbox = ref('img-02', {
       title: 'photo-002',
+      width: 480,
+      height: 480,
       product: {
         sku: 'MB-3705D',
         handle: 'vertical-mailbox-3-doors',
@@ -116,5 +121,37 @@ describe('compound project photo discovery', () => {
     expect(filterProjectPhotos(all, query({ title: 'vertical-mailbox' }))).toEqual([mailbox]);
     expect(filterProjectPhotos(all, query({ title: 'Single Tier' }))).toEqual([locker]);
     expect(filterProjectPhotos(all, query({ title: 'band-room' }))).toEqual([unmatched]);
+    expect(filterProjectPhotos(all, query({ title: '61362gy', size: '1000-or-larger', shape: 'square' }))).toEqual([locker]);
+    expect(filterProjectPhotos(all, query({ title: '61362gy', size: 'under-500' }))).toEqual([]);
+  });
+
+  it('filters by shorter-side size, shape and look state and combines with existing criteria', () => {
+    const refs = [
+      ref('tiny-square', { width: 320, height: 320, flag: 'pick' }),
+      ref('med-tall', { width: 543, height: 1000, flag: 'pick' }),
+      ref('large-square', { width: 1000, height: 1000 }),
+      ref('large-wide', { width: 1775, height: 1087 }),
+    ];
+    const lookStates = new Map([
+      ['tiny-square', 'needs-check' as const],
+      ['med-tall', 'ready' as const],
+      ['large-square', 'kept' as const],
+    ]);
+
+    expect(filterProjectPhotos(refs, query({ size: 'under-500' })).map(item => item.id)).toEqual(['tiny-square']);
+    expect(filterProjectPhotos(refs, query({ size: 'under-1000' })).map(item => item.id)).toEqual(['tiny-square', 'med-tall']);
+    expect(filterProjectPhotos(refs, query({ size: '1000-or-larger' })).map(item => item.id)).toEqual(['large-square', 'large-wide']);
+
+    expect(filterProjectPhotos(refs, query({ shape: 'square' })).map(item => item.id)).toEqual(['tiny-square', 'large-square']);
+    expect(filterProjectPhotos(refs, query({ shape: 'wide' })).map(item => item.id)).toEqual(['large-wide']);
+    expect(filterProjectPhotos(refs, query({ shape: 'tall' })).map(item => item.id)).toEqual(['med-tall']);
+
+    expect(filterProjectPhotos(refs, query({ lookState: 'kept' }), lookStates).map(item => item.id)).toEqual(['large-square']);
+    expect(filterProjectPhotos(refs, query({ lookState: 'ready' }), lookStates).map(item => item.id)).toEqual(['med-tall']);
+    expect(filterProjectPhotos(refs, query({ lookState: 'needs-check' }), lookStates).map(item => item.id)).toEqual(['tiny-square']);
+    expect(filterProjectPhotos(refs, query({ lookState: 'none' }), lookStates).map(item => item.id)).toEqual(['large-wide']);
+
+    expect(filterProjectPhotos(refs, query({ size: 'under-1000', shape: 'tall', flag: 'pick', lookState: 'ready' }), lookStates).map(item => item.id))
+      .toEqual(['med-tall']);
   });
 });

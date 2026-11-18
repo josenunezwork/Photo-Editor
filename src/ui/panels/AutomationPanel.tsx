@@ -35,13 +35,8 @@ import {
   automationProjectPhotoMeasurements,
   automationUpdateProjectMetadata,
 } from '@/ui/automation/shared/automationProjectCommands';
-// The OpenAI-shaped provider seat moved to `agent-provider-lazy/` on 2026-09-05
-// (north-star §11.38), so this install-precached panel may not statically
-// import it: `evaluatePrecacheStaticImportBoundary` reds on exactly that edge,
-// and an offline first paint would otherwise fail to resolve a chunk it never
-// warmed. Everything the panel needs synchronously is imported from the two
-// always-precached modules below; everything else is fetched at the
-// asynchronous call site that uses it.
+// Opening Automation only needs the provider defaults and report types. The
+// request implementation loads when someone explicitly starts a provider run.
 import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
 import type { OpenAiAutomationBrowserRunEventDetail } from '@/lib/automation/provider/openaiBrowser';
 import {
@@ -317,7 +312,7 @@ export function AutomationPanel() {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
   const editorCommandRegistry = useEditorCommandRegistry();
   const actions = useCanvasActions();
-  const { submitProjectBatch } = useAutomationJobCoordinator();
+  const { submitProjectBatch, submitProjectMethod } = useAutomationJobCoordinator();
   const document = useEditorStore((state) => state.document);
   const [selectedRecipeId, setSelectedRecipeId] = useState(BUILT_IN_AUTOMATION_RECIPES[0]?.id ?? '');
   const [running, setRunning] = useState(false);
@@ -1250,7 +1245,7 @@ export function AutomationPanel() {
         const module = await import('@/ui/automation/shared/automationProjectManagement');
         const result = command.command === 'run-project-selection'
           ? await module.automationProjectSelection(command.request as import('@/lib/automation/recipe/projectManagement').ProjectManagementRequests['run-project-selection'], submitProjectBatch)
-          : await module.automationProjectManagement(command.command, command.request, actions);
+          : await module.automationProjectManagement(command.command, command.request, actions, submitProjectMethod);
         setAgentCommandResult(agentCommandResultText(result));
       } catch (error) { setAgentCommandErrors([errorMessage(error, PROJECT_MANAGEMENT_COPY.commandFailed)]); }
       return;

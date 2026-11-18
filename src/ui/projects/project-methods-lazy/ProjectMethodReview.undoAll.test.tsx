@@ -1,0 +1,152 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import type { LibraryProject } from '@/lib/library/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import * as snapshots from '@/lib/library/projectDocuments';
+import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+
+const items = vi.hoisted(() => ({ value: [] as unknown[] }));
+const keep = vi.hoisted(() => vi.fn());
+const undo = vi.hoisted(() => vi.fn());
+const ports = vi.hoisted(() => ({ estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }));
+vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
+  listItems: async () => ({ items: items.value, corruptCount: 0 }),
+  readMethodCandidate: async () => ({ candidate: {}, receipt: {} }),
+} }));
+// The real Undo All loop runs; only the per-photo Undo beneath it is replaced.
+vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: undo,
+  reconcileProjectMethodKeep: vi.fn(), reconcileProjectMethodUndo: vi.fn() }));
+vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports, projectMethodRekeepCardState: ports.rekeepCardState }));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
+  get: () => ({ phase: 'absent' }), subscribe: () => () => undefined,
+} }));
+const { ProjectMethodReview } = await import('./ProjectMethodReview');
+
+const IDS = ['a', 'b', 'c', 'd', 'e'];
+const KEPT = IDS.slice(0, 4);
+const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: IDS.map(id => ({ id, title: `Photo ${id}`, width: 10, height: 10,
+  layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `t-${id}` } })) } as LibraryProject;
+const row = (ordinal: number, state: 'kept' | 'undone') => ({ jobId: 'job', ordinal, attachmentId: `m:${ordinal}`, documentRefId: IDS[ordinal],
+  status: 'succeeded', startedAt: 1, endedAt: 2, exportCount: 0, skipReason: null, methodResult: {},
+  methodKeep: state === 'kept' ? { state, operationId: `keep-${ordinal}` } : { state, operationId: `keep-${ordinal}` } });
+const putBack = (ordinal: number) => { items.value[ordinal] = row(ordinal, 'undone'); return 'undone'; };
+
+function renderReview() {
+  const footer = document.createElement('footer');
+  document.body.append(footer);
+  render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} />);
+  return within(footer);
+}
+const card = (title: string) => within(screen.getByRole('heading', { name: title }).closest('li')!);
+
+async function openUndoAll(footer: ReturnType<typeof renderReview>, count: number) {
+  const user = userEvent.setup();
+  await user.click(await footer.findByRole('button', { name: COPY.reviewMore }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.undoAllKept(count) }));
+  const dialog = await screen.findByRole('alertdialog', { name: COPY.undoAllTitle });
+  return { user, dialog: within(dialog) };
+}
+
+beforeEach(async () => {
+  const versionJson = JSON.stringify(await sampleTestVersion());
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  ports.estimatePublication.mockReset().mockResolvedValue(40);
+  ports.checkRekeepSource.mockReset().mockResolvedValue(null);
+  ports.rekeepCardState.mockReset().mockReturnValue(null);
+  items.value = [...KEPT.map((_, ordinal) => row(ordinal, 'kept')), { jobId: 'job', ordinal: 4, attachmentId: 'm:4', documentRefId: 'e', status: 'skipped',
+    startedAt: 1, endedAt: 2, exportCount: 0, needsCheck: true, skipReason: 'x', methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) }];
+  useAutomationJobsStore.setState({ jobs: [{ id: 'job', status: 'succeeded', lease: null, updatedAt: 1,
+    plan: { projectMethod: { versionJson, targets: IDS.map(documentRefId => ({ documentRefId })) } } } as unknown as AutomationJobRecord] });
+});
+afterEach(() => { cleanup(); document.querySelector('footer')?.remove(); vi.restoreAllMocks(); keep.mockReset(); undo.mockReset(); useAutomationJobsStore.setState({ jobs: [] }); });
+
+it('asks once in plain words, then puts back every kept photo in order, each through its own Undo', async () => {
+  undo.mockImplementation(async (_jobId: string, ordinal: number) => putBack(ordinal));
+  const footer = renderReview();
+  const { user, dialog } = await openUndoAll(footer, 4);
+  expect(dialog.getByText(COPY.undoAllBody(4))).toBeTruthy();
+  expect(COPY.undoAllBody(42)).toBe('Put back the original for 42 photos? You can keep any of them again from its card.');
+  expect(COPY.undoAllBody(1)).toBe('Put back the original for 1 photo? You can keep it again from its card.');
+  await user.click(dialog.getByRole('button', { name: COPY.cancel }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(undo).not.toHaveBeenCalled();
+
+  const again = await openUndoAll(footer, 4);
+  await again.user.click(again.dialog.getByRole('button', { name: COPY.undoAllConfirm }));
+  expect(await screen.findByText(COPY.undoAllSummary(4, 0))).toBeTruthy();
+  expect(undo.mock.calls.map(([jobId, ordinal, given]) => [jobId, ordinal, given])).toEqual(KEPT.map((_, ordinal) => ['job', ordinal, ports]));
+  for (const id of KEPT) expect(card(`Photo ${id}`).getByText(COPY.undone)).toBeTruthy();
+  expect(footer.getByText(COPY.keptCount(0, 4))).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.undoAllShowThose })).toBeNull();
+  // Nothing is left to put back, so the menu has nothing to offer.
+  expect(footer.queryByRole('button', { name: COPY.reviewMore })).toBeNull();
+  // Keep All never includes undone results; each can be kept again only from its own card.
+  expect(footer.getByRole('button', { name: COPY.keepPassing(0) }).hasAttribute('disabled')).toBe(true);
+  expect(await card('Photo a').findByRole('button', { name: COPY.keep })).toBeTruthy();
+  expect(keep).not.toHaveBeenCalled();
+});
+
+it('shows each refused photo’s own reason, counts what is still kept, and Show Those filters to them', async () => {
+  undo.mockImplementation(async (_jobId: string, ordinal: number) => ordinal === 1 ? 'edited' : ordinal === 2 ? 'open-in-other-tab' : ordinal === 3 ? 'editor-busy' : putBack(ordinal));
+  const footer = renderReview();
+  const { user, dialog } = await openUndoAll(footer, 4);
+  await user.click(dialog.getByRole('button', { name: COPY.undoAllConfirm }));
+  const summary = await screen.findByText(COPY.undoAllSummary(1, 3));
+  expect(summary.textContent).toBe('1 put back · 3 still kept');
+  expect(undo).toHaveBeenCalledTimes(4);
+  expect(card('Photo b').getByText(COPY.undoOutcome.edited)).toBeTruthy();
+  expect(card('Photo c').getByText(COPY.undoOutcome['open-in-other-tab'])).toBeTruthy();
+  // Another tab holding this result, or an unfinished edit here: the card says both, since neither can be ruled out.
+  expect(card('Photo d').getByText(COPY.undoOutcome['editor-busy'])).toBeTruthy();
+  expect(card('Photo b').getByRole('button', { name: COPY.undo })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: COPY.undoAllShowThose }));
+  expect(screen.queryByRole('heading', { name: 'Photo a' })).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Photo b' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Photo c' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Photo d' })).toBeTruthy();
+  // Show Those shows only those: the photos that need a check wait behind Show All.
+  expect(screen.queryByRole('region', { name: COPY.checksSection(1) })).toBeNull();
+  // Fixing one from the filtered list keeps the count true.
+  undo.mockImplementationOnce(async (_jobId: string, ordinal: number) => putBack(ordinal));
+  await user.click(card('Photo b').getByRole('button', { name: COPY.undo }));
+  expect(await screen.findByText(COPY.undoAllSummary(2, 2))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: COPY.undoAllShowAll }));
+  expect(screen.getAllByRole('heading', { level: 4 }).filter(h => h.textContent?.startsWith('Photo'))).toHaveLength(5);
+  expect(screen.getByRole('region', { name: COPY.checksSection(1) })).toBeTruthy();
+});
+
+for (const how of ['Stop', 'closing the dialog'] as const) {
+  it(`${how} halts before the next photo and leaves the rest kept`, async () => {
+    let finish!: () => void;
+    undo.mockImplementationOnce(async (_jobId: string, ordinal: number) => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      return putBack(ordinal);
+    }).mockImplementation(async (_jobId: string, ordinal: number) => putBack(ordinal));
+    const footer = renderReview();
+    const { user, dialog } = await openUndoAll(footer, 4);
+    await user.click(dialog.getByRole('button', { name: COPY.undoAllConfirm }));
+    await waitFor(() => expect(undo).toHaveBeenCalledTimes(1));
+    expect(footer.getByText(COPY.undoAllProgress(0, 4))).toBeTruthy();
+    if (how === 'Stop') {
+      await user.click(dialog.getByRole('button', { name: COPY.undoAllStop }));
+      expect(dialog.getByText(COPY.undoAllStopping)).toBeTruthy();
+    } else {
+      fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    }
+    await act(async () => { finish(); });
+    expect(await screen.findByText(COPY.undoAllSummary(1, 3))).toBeTruthy();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(card('Photo a').getByText(COPY.undone)).toBeTruthy();
+    for (const id of ['b', 'c', 'd']) expect(card(`Photo ${id}`).getByText(COPY.kept)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: COPY.undoAllShowThose }));
+    expect(screen.queryByRole('heading', { name: 'Photo a' })).toBeNull();
+    expect(footer.getByRole('button', { name: COPY.reviewMore })).toBeTruthy();
+  });
+}

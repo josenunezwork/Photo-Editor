@@ -84,9 +84,17 @@ describe('engine error panel wiring', () => {
   it('classifies every engine failure the canvas reports', () => {
     // A second state that is not set at some call site would strand a stale
     // kind: a render failure after a context loss would then keep the spinner.
-    const setters = [...CANVAS_VIEW.matchAll(/setEngineError\(([^\n]*)\);/g)].map((match) => match[1] ?? '');
+    const setters = [...CANVAS_VIEW.matchAll(/setEngineError\(([\s\S]*?)\);/g)].map((match) => (match[1] ?? '').trim());
 
-    expect(setters.length).toBeGreaterThanOrEqual(8);
+    expect(setters).toEqual(expect.arrayContaining([
+      'null',
+      'engineContextLostState()',
+      'engineContextValidatingState()',
+      "engineDegradedState(contextRestoreFailure ?? 'unknown checkpoint error')",
+      "engineInitFailureState(errorMessage(error, 'Unable to initialize WebGL2.'))",
+      "engineFailureState(errorMessage(error, 'Rendering failed.'))",
+      "engineFailureState(errorMessage(error, 'Releasing idle GPU memory failed.'))",
+    ]));
     for (const argument of setters) {
       expect(
         argument === 'null' ||

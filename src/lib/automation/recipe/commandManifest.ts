@@ -71,6 +71,8 @@ export type AutomationCommandDispatch =
   | 'window-api-only';
 
 export interface AutomationCommandDescriptorShape {
+  /** Explicit effect for commands with a separately generated capability entry. */
+  readonly sideEffect?: 'none' | 'project-library';
   /** Window API method signature, or `null` when the command has no window API method. */
   readonly browserMethod: string | null;
   /** Canonical DOM-event / visible-fallback command name, or `null` for window-API-only methods. */
@@ -378,6 +380,10 @@ export const AUTOMATION_COMMAND_MANIFEST = [
   { browserMethod: 'renameProject(request)', command: 'rename-project', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
   { browserMethod: 'runProjectSelection(request)', command: 'run-project-selection', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
   { browserMethod: 'getProjectBatchStatus(request)', command: 'get-project-batch-status', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'listProjectLooks(request)', command: 'list-project-looks', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS, sideEffect: 'none' },
+  { browserMethod: 'getProjectLookResults(request)', command: 'get-project-look-results', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS, sideEffect: 'none' },
+  { browserMethod: 'listProjectPhotoMeasurements(request)', command: 'list-project-photo-measurements', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS, sideEffect: 'none' },
+  { browserMethod: 'runProjectLook(request)', command: 'run-project-look', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS, sideEffect: 'project-library' },
   // Retired browser provider commands. They stay parseable so callers keep
   // getting the stable "removed" error instead of a generic parse failure, but
   // they are on no transport and are absent from every derived list.
