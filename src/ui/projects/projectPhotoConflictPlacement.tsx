@@ -9,6 +9,25 @@ import { getProjectVersionWorkLease, subscribeProjectVersionWorkLease } from './
 
 export const RELOAD_BUTTON_ID = 'project-photo-conflict-reload';
 export const ProjectPhotoConflictCanvasContext = createContext(false);
+let canvasReloadButton: HTMLButtonElement | null = null;
+const targetListeners = new Set<() => void>();
+
+export function setCanvasConflictReloadButton(button: HTMLButtonElement | null): void {
+  canvasReloadButton = button;
+  for (const listener of targetListeners) listener();
+}
+
+function subscribeCanvasConflictTarget(listener: () => void): () => void {
+  targetListeners.add(listener);
+  return () => { targetListeners.delete(listener); };
+}
+
+const readCanvasConflictTarget = () => canvasReloadButton;
+
+export function useCanvasConflictTarget(): HTMLButtonElement | null {
+  return useSyncExternalStore(subscribeCanvasConflictTarget, readCanvasConflictTarget);
+}
+
 const EditorConflictRecovery = lazy(async () => ({
   default: (await import('./ProjectPhotoConflictNotice')).EditorConflictRecovery,
 }));
@@ -17,7 +36,7 @@ const BUTTON = 'focus-ring min-h-8 rounded border border-border bg-input px-2 py
 export function ProjectPhotoConflictLink({ className = BUTTON }: { className?: string }) {
   const busy = useSyncExternalStore(subscribeProjectVersionWorkLease, getProjectVersionWorkLease) !== null;
   return <button type="button" className={className} disabled={busy}
-    onClick={event => event.currentTarget.ownerDocument.getElementById(RELOAD_BUTTON_ID)?.focus()}>{COPY.reviewSaveConflict}</button>;
+    onClick={() => canvasReloadButton?.focus()}>{COPY.reviewSaveConflict}</button>;
 }
 
 /** Only a stale linked photo needs the save and reload workflow. */

@@ -11,7 +11,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectDocumentLink, projectPhotoIsStale, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
 import { isProjectPhotoConflictMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
-import { RELOAD_BUTTON_ID } from './projectPhotoConflictPlacement';
+import { RELOAD_BUTTON_ID, setCanvasConflictReloadButton } from './projectPhotoConflictPlacement';
 import { refreshProjectPhotoCache, saveProjectEdit } from './saveProjectEdit';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
 import { editableSnapshotDecision } from './projectSnapshotModel';
@@ -85,7 +85,8 @@ export function ProjectPhotoConflictNotice({ actions, project, photo, document, 
     <p role="alert">{projectPhotoConflictMessage(projectPhotoConflictOrigin(project, photo, document))}</p>
     {failure ? <p role="status">{COPY.reloadFailed}</p> : null}
     <div className="flex flex-wrap gap-1.5">
-      <button type="button" id={editor ? RELOAD_BUTTON_ID : undefined} className={BUTTON} disabled={busy || reloading} onClick={() => {
+      <button type="button" id={editor ? RELOAD_BUTTON_ID : undefined} ref={editor ? setCanvasConflictReloadButton : undefined}
+        className={BUTTON} disabled={busy || reloading} onClick={() => {
         setReloading(true); setFailure(false);
         void reloadLatest(actions, project, photo.id, document, tabId)
           .then(reloaded => { if (reloaded) onReloaded?.(); })

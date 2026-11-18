@@ -82,8 +82,28 @@ it('directs Ask to the one canvas notice when both are visible', async () => {
       <ProjectEditorPhotoConflictNotice actions={actions} /><AskProjectSave actions={actions} active />
     </ProjectPhotoConflictCanvasContext.Provider>);
     expect(await screen.findAllByText(PROJECT_LINKED_COPY.stalePhoto)).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: PROJECT_LINKED_COPY.reviewSaveConflict }));
+    fireEvent.click(await screen.findByRole('button', { name: PROJECT_LINKED_COPY.reviewSaveConflict }));
     expect(globalThis.document.activeElement).toBe(screen.getByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest }));
+  } finally {
+    useDocumentTabsStore.setState(tabs, true);
+  }
+});
+
+it('shows recovery inside Ask when its save detects a conflict with no canvas alert mounted', async () => {
+  const tabs = useDocumentTabsStore.getState();
+  useDocumentTabsStore.setState({ activeTabId: 'live-tab' });
+  mocks.save.mockRejectedValue(new Error(PROJECT_LINKED_COPY.stalePhoto));
+  try {
+    render(<ProjectPhotoConflictCanvasContext.Provider value>
+      <ProjectEditorPhotoConflictNotice actions={actions} /><AskProjectSave actions={actions} active />
+    </ProjectPhotoConflictCanvasContext.Provider>);
+    const save = screen.getByRole('button', { name: COPY.save });
+    const ask = save.closest('section')!;
+    fireEvent.click(save);
+    await waitFor(() => expect(ask.querySelector('[role="alert"]')?.textContent).toBe(PROJECT_LINKED_COPY.stalePhoto));
+    expect(screen.getByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest })).toBeTruthy();
+    expect(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveAsNewVersion })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: PROJECT_LINKED_COPY.reviewSaveConflict })).toBeNull();
   } finally {
     useDocumentTabsStore.setState(tabs, true);
   }
