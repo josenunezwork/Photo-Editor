@@ -49,7 +49,7 @@ describe('QR1a-b behavior-bearing hook dependencies', () => {
     const effect = sourceRegion(
       workspace,
       'useEffect(() => {\n    if (!selectedRecipe) {',
-      'useEffect(() => {\n    if (stage === \'queued\')',
+      '\n\n  useEffect(',
     );
 
     expect(effect).toContain(
