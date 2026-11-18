@@ -12,6 +12,7 @@ import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
 
 export const STUDIO_GLASS_SUBJECT_ROUTE = 'plain-background-glass';
+export const LOCAL_OBJECT_ROUTE = 'local-object-model';
 
 export function methodRequiresSubject(artifact: GeneralImageMethodRecipeArtifact): boolean {
   return artifact.helpers.some(h => h.op !== 'measure-source' && h.op !== 'reference-tone')
@@ -46,13 +47,13 @@ export function localMethodWorkingSource(source: { width: number; height: number
 }
 
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
-export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean } {
+export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean } {
   const working = localMethodWorkingSource(source);
   const { width, height, data: rgba } = working;
   let alpha: Uint8Array | null = null, method: SubjectCutoutMethod = 'plain-background', route = 'source-alpha';
-  let hasAlpha = false;
+  let hasAlpha = false, busy = false;
   for (let i = 3; i < source.rgba.length; i += 4) if (source.rgba[i] !== 255) { hasAlpha = true; break; }
-  const result = (evidence: LocalSubjectEvidence) => ({ evidence, working, workingAlpha: alpha, hasAlpha });
+  const result = (evidence: LocalSubjectEvidence) => ({ evidence, working, workingAlpha: alpha, hasAlpha, busy });
   if (hasAlpha) {
     alpha = Uint8Array.from({ length: width * height }, (_, i) => rgba[i * 4 + 3]!);
   } else {
@@ -74,9 +75,10 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
     } else {
       const contrast = contrastSubjectCutout(working);
       if (isBusySceneOrMultiObject(working, contrast)) {
-        const busy = segmentBusySceneSubject(working);
-        if (busy?.status === 'ambiguous') return result({ alpha: null, confidence: 0, reason: busy.reason, route: 'busy-scene', borderContact: 1 });
-        if (busy?.status === 'cutout') { alpha = busy.alpha; route = 'busy-scene'; method = 'contrast'; }
+        busy = true;
+        const scene = segmentBusySceneSubject(working);
+        if (scene?.status === 'ambiguous') return result({ alpha: null, confidence: 0, reason: scene.reason, route: 'busy-scene', borderContact: 1 });
+        if (scene?.status === 'cutout') { alpha = scene.alpha; route = 'busy-scene'; method = 'contrast'; }
       } else if (contrast) { alpha = contrast.alpha; route = 'contrast'; method = 'contrast'; }
     }
   }
@@ -93,6 +95,13 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   return result({ alpha: reason ? null : hasAlpha ? Uint8Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]!)
     : upsampleAlpha8Bilinear(alpha, width, height, source.width, source.height),
   confidence: reason ? 0 : route === 'source-alpha' ? 1 : 0.95, reason, route, borderContact });
+}
+
+/** The object model may answer only an opaque, quiet photo whose classical outline is missing or unreliable. */
+export function localObjectModelMayAnswer(classical: ReturnType<typeof deriveClassicalSubject>): boolean {
+  const reason = classical.evidence.reason;
+  if (!reason || classical.hasAlpha || classical.busy || classical.evidence.route === 'busy-scene') return false;
+  return reason === 'not-separated' || reason === 'no-subject' || reason.startsWith('mask covers');
 }
 
 /** All segmentation is local. A refusal survives every fallback, including a supplied coarse matte. */
@@ -131,10 +140,14 @@ export const SUBJECT_MATTE_ADMISSION = Object.freeze({
    * A sneaker torn apart by a swing tag scored 0.90 and 0.52 while every clean product scored at least 0.97 or 0.88.
    */
   minimumBoxScore: 0.95, minimumTextScore: 0.8,
+  /** The object model's decisiveness over its own matte (see `objectModelDecisiveness`). */
+  minimumObjectScore: 0.9,
   /** A second shoe can be partly occluded. The higher-scoring instance and classical silhouette must corroborate it. */
   minimumPairedTextScore: 0.7,
   /** Intersection over union also catches a plausible contour that leaves part of the product behind. */
   minimumClassicalOverlap: 0.75,
+  /** The object model only rules out gross contradictions of the classical outline. */
+  minimumObjectClassicalOverlap: 0.3,
   /** Two individually plausible masks can still omit a visible attachment from the shared silhouette. */
   minimumPairedClassicalCoverage: 0.9,
   /** Share of the subject a detected person or animal may cover before the matte is refused. */
@@ -255,7 +268,7 @@ export function subjectMaskOverlap(mask: Uint8Array, other: Uint8Array) {
  * Admission checks the contour against the photo and, when available, the non-busy classical silhouette. Only a
  * pair supported by distinct detections can have two pieces.
  */
-export function assessSubjectMatte(working: { width: number; height: number; data: Uint8Array }, alpha: Uint8Array, options: { pieces: number; pair?: boolean; anchorClipped?: boolean; classical?: Uint8Array | null; excluded?: readonly Uint8Array[]; modelScore?: { kind: 'box' | 'text'; value: number } }): { measures: SubjectMatteMeasures; reason: string | null } {
+export function assessSubjectMatte(working: { width: number; height: number; data: Uint8Array }, alpha: Uint8Array, options: { pieces: number; pair?: boolean; anchorClipped?: boolean; classical?: Uint8Array | null; excluded?: readonly Uint8Array[]; modelScore?: { kind: 'box' | 'text' | 'object'; value: number } }): { measures: SubjectMatteMeasures; reason: string | null } {
   const { width, height } = working, n = width * height;
   const on = Uint8Array.from(alpha, v => (v >= 128 ? 1 : 0));
   let area = 0;
@@ -264,21 +277,25 @@ export function assessSubjectMatte(working: { width: number; height: number; dat
   const frameContact = measureMaxSourceEdgeContact(alpha, { width, height });
   const agreement = area ? edgeAgreement(working, on) : 0;
   const comparison = options.classical ? subjectMaskOverlap(alpha, options.classical) : null;
-  const classicalOverlap = comparison?.iou ?? null, classicalCoverage = comparison?.otherInside ?? null;
+  const objectModel = options.modelScore?.kind === 'object';
+  const classicalOverlap = comparison ? (objectModel ? Math.max(comparison.inside, comparison.otherInside) : comparison.iou) : null;
+  const classicalCoverage = comparison?.otherInside ?? null;
   const excludedOverlap = Math.max(0, ...(options.excluded ?? []).map(mask => subjectMaskOverlap(alpha, mask).inside));
   const limits = SUBJECT_MATTE_ADMISSION;
   const model = options.modelScore;
   const clippedSides = options.anchorClipped && options.excluded && model
     ? Object.values(measureSourceEdgeContacts(alpha, working)).filter(contact => contact > METHOD_CLIPPED_CONTACT).length : 0;
   const canAnchor = clippedSides >= 1 && clippedSides <= 2 && excludedOverlap === 0;
-  const minimumScore = model?.kind === 'box' ? limits.minimumBoxScore : options.pair ? limits.minimumPairedTextScore : limits.minimumTextScore;
+  const minimumScore = objectModel ? limits.minimumObjectScore : model?.kind === 'box' ? limits.minimumBoxScore
+    : options.pair ? limits.minimumPairedTextScore : limits.minimumTextScore;
+  const minimumOverlap = objectModel ? limits.minimumObjectClassicalOverlap : limits.minimumClassicalOverlap;
   const reason = model && model.value < minimumScore ? 'model-unsure'
     : options.pieces !== 1 && !(options.pair && options.pieces === 2) ? (options.pieces ? 'split-subject' : 'no-subject')
     : coverage < limits.minimumCoverage || coverage > limits.maximumCoverage ? 'implausible-subject-size'
     : frameContact > limits.maximumFrameContact && !canAnchor ? 'cropped-at-source-frame'
     : excludedOverlap > limits.maximumExcludedOverlap ? 'person-or-animal'
     : agreement < limits.minimumEdgeAgreement ? 'edge-disagreement'
-    : classicalOverlap !== null && classicalOverlap < limits.minimumClassicalOverlap ? 'contradicts-classical-mask'
+    : classicalOverlap !== null && classicalOverlap < minimumOverlap ? 'contradicts-classical-mask'
     : options.pair && (classicalCoverage ?? 0) < limits.minimumPairedClassicalCoverage ? 'incomplete-pair' : null;
   return { measures: { ...(model ? { modelScore: model.value } : {}), pieces: options.pieces, coverage, frameContact, edgeAgreement: agreement, classicalOverlap, classicalCoverage, excludedOverlap }, reason };
 }

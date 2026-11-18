@@ -17,6 +17,7 @@ export function methodErrorDiagnostic(error: unknown): string {
 }
 
 export function reportBrowserMethodError(error: unknown): void {
+  // eslint-disable-next-line no-console -- development-only diagnostic for an unexpected method fault; production shows only the honest reason.
   if (import.meta.env.DEV) console.debug('Method failed unexpectedly.', methodErrorDiagnostic(error));
 }
 

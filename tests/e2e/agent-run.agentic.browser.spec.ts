@@ -338,8 +338,10 @@ test('serves a CSP naming exactly two provider origins and the fixed paired work
     ['_headers', headerPolicy],
   ] as const) {
     const connect = cspDirective(policy, 'connect-src');
-    expect(connect, `${label} connect-src must name only the two ADR 0046 providers and fixed ADR 0090 worker.`).toEqual([
+    expect(connect, `${label} connect-src must name only the pinned model, two providers and fixed local worker.`).toEqual([
       "'self'",
+      'https://huggingface.co/litert-community/DIS-ISNet-LiteRT/resolve/1b966dbe2f33bd5ca1299cf94fbab59265210b6b/dis.tflite',
+      'https://us.aws.cdn.hf.co',
       OPENAI_ORIGIN,
       GEMINI_ORIGIN,
       'http://127.0.0.1:48732',

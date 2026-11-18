@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { pairedProjectMethodSam } from '@/ui/projects/project-methods-lazy/projectMethodSamConnection';
+import { pairedProjectMethodSam, projectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodSamConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
 import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
-import { resolveMethodSamSubject } from '@/lib/automation/generalImage/methodLocalSam';
+import { resolveMethodSubject } from '@/lib/automation/generalImage/methodLocalSam';
 import { catalogueSubjectPhoto, matchingShoes, shelfProducts } from '@/test/localMethodSamFixture';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/sam31Protocol';
 import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
@@ -51,7 +51,7 @@ it('stages the same pair as the local SAM pipe and refuses pets, people and shel
     return Response.json(reply(JSON.parse(init.body as string) as MethodSamRequest, exclude));
   });
   vi.stubGlobal('fetch', fetcher);
-  const { evidence } = await resolveMethodSamSubject(s.version.definition.artifact, pair, { segment: async request => reply(request, null) });
+  const { evidence } = await resolveMethodSubject(s.version.definition.artifact, pair, { segmenter: { segment: async request => reply(request, null) } });
   const direct = await runLocalMethod(s.version.definition, { ...pair, evidence }, s.proof.parameters);
   expect(direct.status).toBe('checks-passed');
   if (direct.status !== 'checks-passed') throw new Error('No direct candidate');
@@ -60,7 +60,7 @@ it('stages the same pair as the local SAM pipe and refuses pets, people and shel
   const readSource = s.publication.readSource;
   await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
     readSource: async (project, id) => { exclude = id === person.identity ? 'person' : id === pet.identity ? 'animal' : null; return readSource(project, id); },
-    getSubjectSegmenter: async () => pairedProjectMethodSam(),
+    subjectEvidence: projectMethodSubjectEvidence,
   }, async () => s.project, { assertActive() {} });
   const items = (await s.database.listItems('method-job')).items.slice(-4);
   expect(items.map(item => item.status), JSON.stringify(items)).toEqual(['succeeded', 'skipped', 'skipped', 'skipped']);
@@ -101,9 +101,14 @@ it('stops an in-flight SAM request and dispatches no further prompts when the jo
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
     notifyEntered(signal);
   }));
+  const getObjectModel = vi.fn();
   const coordinator = new AutomationJobCoordinator({ database: s.database, ownerId: 'worker', heartbeatMs: 20,
     getRuntime: () => null, getProject: async () => s.project,
-    projectMethod: { readSource: s.publication.readSource, getSubjectSegmenter: async () => ({ segment }) },
+    projectMethod: { readSource: s.publication.readSource, async subjectEvidence(definition, source, signal) {
+      if (definition.schema === 'general-image-method-v6') {
+        return (await resolveMethodSubject(definition.artifact, source, { segmenter: { segment }, getObjectModel, signal })).evidence;
+      }
+    } },
   });
   const running = coordinator.runNext();
   const signal = await entered;
@@ -111,5 +116,6 @@ it('stops an in-flight SAM request and dispatches no further prompts when the jo
   await expect(running).resolves.toMatchObject({ status: 'ran' });
   expect(signal.aborted).toBe(true);
   expect(segment).toHaveBeenCalledOnce();
+  expect(getObjectModel).not.toHaveBeenCalled();
   expect((await s.database.load('method-job')).job?.status).toBe('cancelled');
 });

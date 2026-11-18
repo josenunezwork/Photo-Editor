@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
+import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { inspectClientPrivacyDist } from './inspect-client-privacy-dist';
 
 const temporaryDirectories: string[] = [];
@@ -34,7 +35,7 @@ afterEach(() => {
 });
 
 describe('inspectClientPrivacyDist', () => {
-  it('accepts standalone artifacts with same-origin-only connections', () => {
+  it('accepts the standalone policy and pinned model source', () => {
     expect(inspectClientPrivacyDist({ dist: fixture('standalone'), mode: 'standalone' })).toEqual([]);
   });
 
@@ -84,6 +85,21 @@ describe('inspectClientPrivacyDist', () => {
       'Shipped source map is malformed or noncanonical: unknown-payload.js.map',
     ]));
     expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toHaveLength(5);
+  });
+
+  it('allows the pinned file only in first-use scripts and the declared CSP', () => {
+    const dist = fixture('standalone');
+    mkdirSync(resolve(dist, 'segmentation-lazy'));
+    const script = resolve(dist, 'segmentation-lazy/object.js');
+    writeFileSync(script, `fetch("${SALIENT_OBJECT_MODEL.url}");`);
+    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toEqual([]);
+
+    writeFileSync(script, `fetch("${SALIENT_OBJECT_MODEL.url}?source=photo");`);
+    writeFileSync(resolve(dist, 'boot.js'), `fetch("${SALIENT_OBJECT_MODEL.url}");`);
+    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toEqual([
+      'Shipped artifact exposes a remote model or CDN fallback: boot.js',
+      'Shipped artifact exposes a remote model or CDN fallback: segmentation-lazy/object.js',
+    ]);
   });
 
   it('rejects remote model/CDN fallbacks and LiteRT telemetry endpoints', () => {

@@ -10,16 +10,21 @@ export interface CspDirective {
   readonly values: readonly string[];
 }
 
-export const STANDALONE_CONNECT_SOURCES = ["'self'"] as const;
-export const HOSTED_CONNECT_SOURCES = [
+// ADR 0157. The initial request is path-pinned. CSP checks the CDN's origin after the redirect.
+export const STANDALONE_CONNECT_SOURCES = [
   "'self'",
+  'https://huggingface.co/litert-community/DIS-ISNet-LiteRT/resolve/1b966dbe2f33bd5ca1299cf94fbab59265210b6b/dis.tflite',
+  'https://us.aws.cdn.hf.co',
+] as const;
+export const HOSTED_CONNECT_SOURCES = [
+  ...STANDALONE_CONNECT_SOURCES,
   'https://*.supabase.co',
   'wss://*.supabase.co',
   'https://challenges.cloudflare.com',
 ] as const;
 // ADRs 0046 and 0090 enumerate provider and paired compute recipients only in the agentic artifact.
 export const AGENTIC_CONNECT_SOURCES = [
-  "'self'",
+  ...STANDALONE_CONNECT_SOURCES,
   'https://api.openai.com',
   'https://generativelanguage.googleapis.com',
   'http://127.0.0.1:48732',

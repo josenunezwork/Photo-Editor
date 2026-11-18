@@ -5,7 +5,7 @@ import type { ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import { METHOD_MODEL_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
-import { readProjectMethodSource, withProjectMethodSubject } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
@@ -127,13 +127,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const { signal } = trial;
     setEngineSpend(spend);
     setVersion(next); setView('proof'); setTrialProgress(0);
-    const segmenter = __AGENTIC_PROVIDERS__
-      ? await (await import('./projectMethodSamConnection')).pairedProjectMethodSam() : undefined;
-    const results = await tryProjectMethodOnSamples(project, next, {}, ids, async (photoProject, id) => {
-      const source = await reader(photoProject, id);
-      signal.throwIfAborted();
-      return withProjectMethodSubject(next.definition, source, segmenter, signal);
-    }, setTrialProgress, signal);
+    const { projectMethodSubjectEvidence } = await import('./projectMethodSamConnection');
+    const results = await tryProjectMethodOnSamples(project, next, {}, ids, reader, setTrialProgress, signal, projectMethodSubjectEvidence);
     if (signal.aborted) return;
     sampleTrial.current = null;
     setTrials(results); setTrialProgress(null);

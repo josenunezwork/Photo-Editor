@@ -66,6 +66,12 @@ describe('method subject from the local segmenter', () => {
     expect(result).not.toHaveProperty('draft');
     expect(port.segment).not.toHaveBeenCalled();
   });
+  it.each([{ saved: 'product' }, { saved: 'jar', override: 'object' }])('requires real contrast support for a generic noun (%j)', async ({ saved, override }) => {
+    const { port } = segmenter({ product: [{ alpha: disc, score: 0.99 }], text: [{ alpha: disc, score: 0.99 }] });
+    const result = await prepareCatalogueMethod({ method: await promptedMethod(saved), bytes: bytes(), subjectOverride: override, subject: { segmenter: port } });
+    expect(result.status).toBe('needs-check');
+    expect(port.segment).not.toHaveBeenCalled();
+  });
   it('uses the saved noun on a busy background without trying unrelated generic nouns', async () => {
     const saved = segmenter({ text: [{ alpha: disc, score: 0.9 }] });
     const method = await promptedMethod();

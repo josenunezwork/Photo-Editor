@@ -285,13 +285,17 @@ Not verified: paid method authoring, actual authoring invoice, browser/CLI share
 
 Co-Authored-By: Codex <noreply@openai.com>
 
-## Decision 2026-11-17: on-device salient-object model parked (branch cx/cut-local-sod, not merged)
+## Decision 2026-11-17 — on-device salient-object model landed
 
-Decided by the planning session under the owner's delegation. The cut-local-sod lane (Claude Opus 5.5) built a first-use on-device object segmentation fallback for saved-method subject evidence: IS-Net "general-use", Apache-2.0 weights, LiteRT conversion `litert-community/DIS-ISNet-LiteRT@1b966dbe2f33bd5ca1299cf94fbab59265210b6b` `dis.tflite`, 176,223,448 bytes, SHA-256 `0c3c93b6a2a65e7c69137ec82596944e6bfb97d982c75bab03acb0738dbaa087`, on the already-shipped `@litertjs/core`, no new npm dependency. It works in browser and CLI and refuses people, busy scenes and undecided mattes. It is not merged because:
+The owner approved the pinned IS-Net download and accepted the commercial-terms risk associated with DIS5K
+training data. [ADR 0157](../docs/adr/0157-on-device-object-segmentation.md) records the Apache-2.0 weights, the
+176,223,448-byte first-use file, the exact CSP sources and integrity checks, and the browser and CLI caches.
 
-- Benefit on the 71-photo corpus is 4/71 → 5/71 (one clear glass bottle); every food photo is judged busy before the model sees it.
-- Cost is a 176 MB first-use download (no smaller commercial-licence LiteRT file exists; the ONNX conversion is AGPL-3.0) and ~5 s per refused photo on CPU.
-- The standalone build's connect-src blocks the download, so production would need a CSP change to allow huggingface.co and its CDN hosts; the file is too large to self-host on Cloudflare (25 MiB per file).
-- IS-Net was trained on DIS5K; whether its terms allow commercial use of derived weights is unchecked.
+Saved-method sample trials and project jobs can use IS-Net without the engine. The catalogue CLI tries its
+configured native SAM 3.1 runner first when the method names a subject. IS-Net can answer only an eligible
+classical refusal and must pass the same photographic admission checks, the bundled person check and a
+decisiveness threshold of 0.9.
 
-Revisit when a smaller (≤ 50 MB) commercially-clean model exists, or when the corpus shows ≥ 5 photos the model would rescue. Reusable from the branch if revisited: the Node LiteRT runner (`scripts/marketplaceBatch/liteRtNode.ts`), the WebGPU-vs-CPU agreement check, and the service-worker rule that keeps downloaded model caches across deploys.
+On the current 71-photo corpus, IS-Net added zero passes after the clear-glass merge. The existing CLI SAM box
+route still admits one busy scene with a visually incomplete cutout. The control run on `main` produced the same
+matte and PNG bytes.

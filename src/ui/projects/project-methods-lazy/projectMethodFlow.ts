@@ -8,6 +8,7 @@ import { editMethodVersion, methodVersionView } from '@/lib/automation/generalIm
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { methodProductPointDigest } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectMethodSourceReader';
@@ -80,7 +81,7 @@ export interface ProjectSampleTrial {
 /** Runs the version on each sample on this device. Nothing is written, kept or sent. */
 export async function tryProjectMethodOnSamples(project: LibraryProject, version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'],
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number, trial: ProjectSampleTrial) => void,
-  signal?: AbortSignal): Promise<ProjectSampleTrial[]> {
+  signal?: AbortSignal, subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence']): Promise<ProjectSampleTrial[]> {
   const trials: ProjectSampleTrial[] = [];
   for (const refId of refIds) {
     if (signal?.aborted) break;
@@ -89,7 +90,11 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
       const source = await readSource(project, refId);
       if (signal?.aborted) break;
       const witness = await methodSampleWitness(refId, source);
-      const trial = witness ? await runMethodSampleTrial(version, witness, source, parameters) : null;
+      if (signal?.aborted) break;
+      // Samples see the same on-device subject evidence the batch run will, so the proof describes the run.
+      const evidence = witness ? await subjectEvidence?.(version.definition, source, signal) : undefined;
+      if (signal?.aborted) break;
+      const trial = witness ? await runMethodSampleTrial(version, witness, evidence ? { ...source, evidence } : source, parameters) : null;
       result = { refId, witness, trial, reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures) : null };
     } catch (error) {
       if (signal?.aborted) break;

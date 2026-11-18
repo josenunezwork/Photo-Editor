@@ -9,6 +9,7 @@ import {
   workerOutputFileName,
   type WorkerOutputFileKind,
 } from './chunk-policy';
+import { evaluateRemoteModelArtifacts } from './remote-model-artifacts';
 import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -2267,6 +2268,7 @@ function run(): void {
       ),
       ...evaluateWorkerArtifactRouting(javaScriptArtifacts, precachePolicy),
       ...evaluateAgentCompanionArtifactAbsence(javaScriptArtifacts, artifactMode),
+      ...evaluateRemoteModelArtifacts(javaScriptArtifacts),
       ...evaluateCommandPaletteArtifact(dist),
       ...evaluateSegmentationLazyArtifact(dist),
       ...evaluateProjectMissionLazyArtifact(dist),

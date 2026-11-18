@@ -4,9 +4,10 @@ import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation'
 import type { Sam31InteractivePrompts } from '@/lib/segmentation/sam31Protocol';
 import { METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } from './methodSamProtocol';
 import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
+import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
-  admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, deriveClassicalSubject,
+  admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer,
   resampleAlphaArea, subjectMaskOverlap, SUBJECT_MATTE_ADMISSION, type SubjectMatteMeasures,
 } from './methodLocalSubject';
 import type { LocalMethodSource } from './methodLocalRunner';
@@ -14,6 +15,13 @@ import type { GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
 
 export interface MethodSamPort {
   segment(request: MethodSamRequest, signal: AbortSignal): Promise<MethodSamResponse>;
+}
+
+interface MethodSubjectOptions {
+  readonly segmenter?: MethodSamPort;
+  readonly getObjectModel?: () => LocalObjectModelPorts | Promise<LocalObjectModelPorts>;
+  readonly subjectOverride?: string;
+  readonly signal?: AbortSignal;
 }
 
 type Source = Pick<LocalMethodSource, 'width' | 'height' | 'rgba'>;
@@ -84,9 +92,10 @@ export async function refineSamSubjectByBox(top: Detection, size: { width: numbe
     && (!inset || measureMaxSourceEdgeContact(candidate.mask, size) === 0)).sort((a, b) => b.score - a.score)[0] ?? null;
 }
 
-/** Resolves the same pixel-bound matte for browser jobs and the CLI, using only the supplied local SAM port. */
-export async function resolveMethodSamSubject(artifact: GeneralImageMethodRecipeArtifact, source: Source, segmenter?: MethodSamPort,
-  options: { readonly subjectOverride?: string; readonly signal?: AbortSignal } = {}): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord }> {
+/** Resolves pixel-bound subject evidence in the same order for samples, jobs and the CLI. */
+export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArtifact, source: Source,
+  options: MethodSubjectOptions = {}): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord }> {
+  const { segmenter, getObjectModel, subjectOverride, signal: runSignal } = options;
   options.signal?.throwIfAborted();
   const bound = { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba) };
   const attempts: Attempt[] = [];
@@ -100,22 +109,42 @@ export async function resolveMethodSamSubject(artifact: GeneralImageMethodRecipe
   const refuse = (route: string, reason: string) => outcome(route, {
     refusalReason: classicalReason && classicalReason !== reason ? classicalReason + '; ' + reason : reason,
   });
-  const override = options.subjectOverride;
+  const tryObject = async (route: string, samReason?: string) => {
+    const priorReason = samReason ?? classicalReason ?? 'no-subject';
+    // A different model cannot overturn positive evidence of an excluded subject or rival product.
+    const excluded = attempts.find(attempt => (attempt.measures?.excludedOverlap ?? 0) > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap);
+    if (excluded) return refuse(excluded.route, 'person-or-animal');
+    if (!getObjectModel || !localObjectModelMayAnswer(classical)) return refuse(route, priorReason);
+    runSignal?.throwIfAborted();
+    const model = await Promise.all([Promise.resolve().then(getObjectModel), import('@/lib/segmentation/localObjectSubject')]).catch(() => null);
+    runSignal?.throwIfAborted();
+    const object = model && await model[1].resolveLocalObjectSubject(source, classical, model[0], runSignal);
+    runSignal?.throwIfAborted();
+    if (object) {
+      attempts.push(object.attempt);
+      if (object.status === 'admitted') return outcome(LOCAL_OBJECT_ROUTE, { alpha: object.alpha, confidence: object.confidence });
+    } else {
+      attempts.push({ route: LOCAL_OBJECT_ROUTE, reason: 'local-object-model-unavailable' });
+    }
+    const reason = object?.reason ?? 'local-object-model-unavailable';
+    return refuse(LOCAL_OBJECT_ROUTE, samReason && samReason !== classicalReason ? samReason + '; ' + reason : reason);
+  };
   const savedNoun = artifact.subjectPrompt?.toLowerCase();
   const anchoring = anchorClipped && classicalReason === 'cropped-at-source-frame';
-  const explicitSelection = override && !GENERIC_NOUNS.has(override.toLowerCase());
-  if (initial.alpha && !classicalReason && !(explicitSelection && !classical.hasAlpha)) {
+  const explicitSelection = subjectOverride && !GENERIC_NOUNS.has(subjectOverride.toLowerCase());
+  if (initial.alpha && !classicalReason) {
     return outcome(initial.route, { alpha: initial.alpha, confidence: initial.confidence });
   }
   if (anchorClipped && classicalReason === 'more-than-one-product') return refuse(initial.route, classicalReason);
   const recoverable = classicalReason === 'not-separated' || classicalReason === 'no-subject' || anchoring;
-  if (!segmenter || classical.hasAlpha || (!recoverable && !(explicitSelection && (!classicalReason || classicalReason === 'more-than-one-product')))) {
-    return refuse(initial.route, classicalReason ?? 'local-segmenter-unavailable');
+  if (!segmenter || classical.hasAlpha || (!recoverable && !(explicitSelection && classicalReason === 'more-than-one-product'))) {
+    return tryObject(initial.route);
   }
   const outline = initial.route === 'contrast' ? classical.workingAlpha : null;
-  const nouns = override ? [override] : [...new Set([savedNoun, ...(outline && !anchoring ? PRODUCT_NOUNS : [])])]
-    .filter(noun => noun !== undefined);
-  if (!nouns.length) return refuse(initial.route, classicalReason ?? 'no-subject');
+  const allowGeneric = !!outline && !anchoring;
+  const nouns = [...new Set(subjectOverride ? [subjectOverride] : [savedNoun, ...(allowGeneric ? PRODUCT_NOUNS : [])])]
+    .filter((noun): noun is string => noun !== undefined && (allowGeneric || !GENERIC_NOUNS.has(noun.toLowerCase())));
+  if (!nouns.length) return tryObject(initial.route);
 
   const signal = AbortSignal.any([AbortSignal.timeout(180_000), ...(options.signal ? [options.signal] : [])]);
   const { raster: model } = downscaleForSam(source);
@@ -141,7 +170,10 @@ export async function resolveMethodSamSubject(artifact: GeneralImageMethodRecipe
     const excluded: Uint8Array[] = [];
     for (const noun of EXCLUDED_NOUNS) {
       const response = await text(noun);
-      if (response.hasMore) return refuse('sam31-text', 'person-or-animal');
+      if (response.hasMore) {
+        attempts.push({ route: 'sam31-text', reason: 'person-or-animal', prompt: noun });
+        return refuse('sam31-text', 'person-or-animal');
+      }
       excluded.push(...decode(response).map(entry => toWorking(entry.mask)));
     }
     let failure: Attempt = { route: 'sam31-text', reason: 'subject-prompt-not-found' };
@@ -184,9 +216,11 @@ export async function resolveMethodSamSubject(artifact: GeneralImageMethodRecipe
         return outcome(route, { alpha, confidence: admittedMatteConfidence(measures) });
       }
     }
-    return refuse(failure.route, failure.reason ?? 'no-subject');
+    if (!attempts.length) attempts.push(failure);
+    return tryObject(failure.route, failure.reason ?? 'no-subject');
   } catch {
-    options.signal?.throwIfAborted();
-    return refuse(initial.route, 'local-segmenter-unavailable');
+    runSignal?.throwIfAborted();
+    attempts.push({ route: 'sam31-text', reason: 'local-segmenter-unavailable' });
+    return tryObject(initial.route, 'local-segmenter-unavailable');
   }
 }

@@ -1,4 +1,7 @@
-import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
+import { resolveMethodSubject, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
+import { methodRequiresSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 
 /** Reuses the tab’s explicit pairing and reads it again before sending each mask request. */
@@ -16,4 +19,17 @@ export async function pairedProjectMethodSam(): Promise<MethodSamPort | undefine
       },
     };
   } catch { return undefined; }
+}
+
+/** Jobs and sample trials share the current pairing and load the object model only for eligible photos. */
+export async function projectMethodSubjectEvidence(definition: GeneralImageMethodDefinition, source: LocalMethodSource,
+  signal?: AbortSignal): Promise<LocalMethodSource['evidence']> {
+  if (definition.schema !== 'general-image-method-v6' || !methodRequiresSubject(definition.artifact) || source.evidence) return source.evidence;
+  signal?.throwIfAborted();
+  const segmenter = __AGENTIC_PROVIDERS__ ? await pairedProjectMethodSam() : undefined;
+  const { evidence } = await resolveMethodSubject(definition.artifact, source, {
+    segmenter, signal,
+    getObjectModel: async () => (await import('@/ui/canvas/segmentation-lazy/localObjectEvidence')).browserLocalObjectModel(signal),
+  });
+  return evidence;
 }

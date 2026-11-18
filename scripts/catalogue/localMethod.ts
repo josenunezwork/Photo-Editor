@@ -9,24 +9,28 @@ import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/genera
 import {
   admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, methodRequiresSubject, resampleAlphaArea,
 } from '@/lib/automation/generalImage/methodLocalSubject';
-import { resolveMethodSamSubject, type MethodSamPort, type SubjectAdmissionRecord } from '@/lib/automation/generalImage/methodLocalSam';
+import { resolveMethodSubject, type MethodSamPort, type SubjectAdmissionRecord } from '@/lib/automation/generalImage/methodLocalSam';
 import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
 import { SAM31_VERSION } from '@/lib/segmentation/sam31Protocol';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { BrowserColorDecoderUnavailableError, decodeSourceSrgb, type BrowserColorDecoder, type DecodeResult } from '../marketplaceBatch/decode';
 import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/engineSettings';
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
+import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
+import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
 
 export function reportMethodExecutionError(error: unknown): void {
   if (process.env.NODE_ENV === 'development') console.error('Method failed unexpectedly.', methodErrorDiagnostic(error));
 }
 
-/** Local matte sources beyond the classical routes. Both stay on this machine and cost nothing. */
+/** Local matte sources beyond the classical routes. The photos stay on this machine. */
 export interface CatalogueSubjectSupport {
   /** The installed local SAM 3.1 child, used when the classical cutout needs help. */
   readonly segmenter?: MethodSamPort;
   /** A directory of agent-supplied mattes, each named `<sha256 of the original file bytes>.png`. */
   readonly matteDirectory?: string;
+  /** The on-device object model, used after the classical routes and any applicable SAM 3.1 attempt. */
+  readonly objectModel?: LocalObjectModelPorts;
 }
 export interface CatalogueMethodInput {
   readonly method: unknown;
@@ -54,9 +58,8 @@ async function suppliedMatte(directory: string, digest: string, width: number, h
 }
 
 /**
- * Chooses the subject evidence for one source. Classical first; when it refuses, an agent-supplied matte or the local
- * SAM 3.1 answer for the method's subject noun, each admitted only by the photograph's own checks. Every outcome is
- * bound to the decoded pixels, and the receipt names the route.
+ * A digest-bound matte is an explicit answer for that source. Otherwise the shared automatic routes try classical
+ * separation, SAM 3.1 and IS-Net in order. The receipt names the route.
  */
 export async function resolveCatalogueSubject(method: unknown, source: Source, originalByteDigest: string, support: CatalogueSubjectSupport, subjectOverride?: string): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord } | null> {
   const parsed = parseStoredGeneralImageMethodDefinition(method);
@@ -81,7 +84,8 @@ export async function resolveCatalogueSubject(method: unknown, source: Source, o
         : { alpha: supplied, confidence: admittedMatteConfidence(measures) }) }, record };
     }
   }
-  return resolveMethodSamSubject(artifact, source, support.segmenter, { subjectOverride });
+  const { segmenter, objectModel } = support;
+  return resolveMethodSubject(artifact, source, { segmenter, subjectOverride, getObjectModel: objectModel ? () => objectModel : undefined });
 }
 
 /** Detached candidates only. Delivery and native project serialization belong to the explicit CLI destination path. */
@@ -111,7 +115,8 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
 /**
  * Subject support for a method run: the agent's matte directory, and the local SAM 3.1 child when the method needs a
  * subject and `~/.config/gimpshop/engine.json` (or GIMPSHOP_ENGINE_SETTINGS) names an installed runtime. The child
- * starts on first use only and runs over a local pipe: no network, no provider, no spend.
+ * starts on first use over a local pipe. The on-device object model (off with GIMPSHOP_LOCAL_OBJECT_MODEL=off)
+ * also loads on first need. Its only request is the one-time download of the pinned model file.
  */
 export async function openCatalogueSubjectSupport(options: { readonly method: unknown; readonly matteDirectory?: string }): Promise<{ support: CatalogueSubjectSupport; close(): Promise<void> }> {
   const parsed = parseStoredGeneralImageMethodDefinition(options.method);
@@ -121,12 +126,14 @@ export async function openCatalogueSubjectSupport(options: { readonly method: un
     const python = settings['sam31-python'], checkpoint = settings['sam31-checkpoint'], codeRoot = settings['sam31-code-root'];
     if (python && checkpoint && codeRoot) runner = new Sam31Runner({ python, checkpoint, codeRoot });
   }
+  // On by default: it loads only for a photo the classical routes refuse, and its one download carries no photograph.
+  const objectModel = process.env.GIMPSHOP_LOCAL_OBJECT_MODEL === 'off' ? null : openLocalObjectModel();
   return {
     support: { ...(runner ? { segmenter: {
       async segment(request, signal) {
         return { ...await runner!.segment({ ...request, version: SAM31_VERSION }, signal), version: METHOD_SAM_VERSION };
       },
-    } } : {}), ...(options.matteDirectory ? { matteDirectory: options.matteDirectory } : {}) },
-    close: async () => { await runner?.close(); },
+    } } : {}), ...(options.matteDirectory ? { matteDirectory: options.matteDirectory } : {}), ...(objectModel ? { objectModel } : {}) },
+    close: async () => { objectModel?.close(); await runner?.close(); },
   };
 }

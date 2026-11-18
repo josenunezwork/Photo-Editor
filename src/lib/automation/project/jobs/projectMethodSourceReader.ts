@@ -1,7 +1,4 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { resolveMethodSamSubject, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
-import { methodRequiresSubject } from '@/lib/automation/generalImage/methodLocalSubject';
-import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, loadProjectDocumentSnapshotResource } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
@@ -60,11 +57,4 @@ export async function readProjectMethodSource(project: LibraryProject, documentR
       revision: `file:${file.lastModified}:${file.size}`, decoder: PROJECT_METHOD_FILE_DECODER, orientation: 1, profile: 'srgb',
       originalByteDigest: await sha256Bytes(bytes), originalByteLength: bytes.byteLength };
   } finally { bitmap.close(); }
-}
-
-export async function withProjectMethodSubject(definition: GeneralImageMethodDefinition, source: LocalMethodSource, segmenter?: MethodSamPort,
-  signal?: AbortSignal): Promise<LocalMethodSource> {
-  if (!segmenter || definition.schema !== 'general-image-method-v6' || !methodRequiresSubject(definition.artifact) || source.evidence) return source;
-  const { evidence } = await resolveMethodSamSubject(definition.artifact, source, segmenter, { signal });
-  return { ...source, evidence };
 }

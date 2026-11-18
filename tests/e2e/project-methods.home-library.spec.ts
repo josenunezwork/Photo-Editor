@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
+import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { METHOD_MODEL_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
@@ -39,7 +40,12 @@ test.setTimeout(30 * 60_000);
 test('samples → proof → saved method → run → review → Keep → Undo → rerun on new photos, all on this device', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
   const external: string[] = [];
-  page.on('request', request => { const url = new URL(request.url()); if (url.protocol.startsWith('http') && url.hostname !== '127.0.0.1') external.push(url.href); });
+  await page.route(SALIENT_OBJECT_MODEL.url, route => route.fulfill({ status: 503, body: 'Model unavailable' }));
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (!url.protocol.startsWith('http') || url.hostname === '127.0.0.1') return;
+    if (url.href !== SALIENT_OBJECT_MODEL.url || request.method() !== 'GET' || request.postData() !== null) external.push(url.origin + url.pathname);
+  });
   await page.setViewportSize({ width: 1440, height: 900 });
   await openFreshEditor(page);
   const project = await libraryApi(page).createProject('Catalogue Method');

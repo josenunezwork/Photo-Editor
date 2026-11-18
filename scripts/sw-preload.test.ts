@@ -132,3 +132,20 @@ describe('Vite preload integration', () => {
     expect(() => invoke('changed helper', '\0vite/preload-helper.js')).toThrow('Vite preload helper changed');
   });
 });
+
+describe('worker activation', () => {
+  it('drops older deploy caches but keeps downloaded model files', async () => {
+    const handlers = new Map<string, (event: { waitUntil: (promise: Promise<void>) => void }) => void>();
+    const deleted: string[] = [];
+    runInNewContext(readFileSync('public/sw.js', 'utf8'), {
+      self: { addEventListener: (type: string, handler: (event: { waitUntil: (promise: Promise<void>) => void }) => void) => handlers.set(type, handler),
+        location: { origin: 'https://editor.test' }, clients: { claim: async () => undefined } },
+      caches: { keys: async () => ['gimpshop-dev', 'gimpshop-old-build', 'gimpshop-local-models-v1'], delete: async (key: string) => { deleted.push(key); return true; } },
+      URL,
+    });
+    let pending: Promise<void> = Promise.resolve();
+    handlers.get('activate')?.({ waitUntil: (promise) => { pending = promise; } });
+    await pending;
+    expect(deleted).toEqual(['gimpshop-old-build']);
+  });
+});

@@ -77,6 +77,19 @@ describe('project method proof and Save', () => {
     expect(onProgress).not.toHaveBeenCalled();
   });
 
+  it('passes the sample abort signal into subject evidence before running the method', async () => {
+    const { project, version, sources } = await provenOnSamples();
+    const controller = new AbortController();
+    const onProgress = vi.fn();
+    const read = vi.fn(async () => sources[0]!);
+    const subjectEvidence = vi.fn(async () => { controller.abort(); return undefined; });
+    expect(await tryProjectMethodOnSamples(project, version, {}, sources.map(s => s.identity),
+      read, onProgress, controller.signal, subjectEvidence)).toEqual([]);
+    expect(subjectEvidence).toHaveBeenCalledExactlyOnceWith(version.definition, sources[0], controller.signal);
+    expect(read).toHaveBeenCalledOnce();
+    expect(onProgress).not.toHaveBeenCalled();
+  });
+
   it('keeps decoder, stale and unavailable reasons distinct from an internal trial failure and continues', async () => {
     const [source] = await sampleTestSources(1);
     const bytes = encodeRgba8Png({ width: source!.width, height: source!.height, data: source!.rgba });

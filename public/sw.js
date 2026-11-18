@@ -54,8 +54,10 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
+      // Downloaded model files are not part of any deploy: they are pinned by hash, not by build, and a deploy
+      // must not cost the person a fresh download of them.
       await Promise.all(
-        keys.filter((key) => key !== CACHE_VERSION).map((key) => caches.delete(key)),
+        keys.filter((key) => key !== CACHE_VERSION && !key.startsWith('gimpshop-local-models-')).map((key) => caches.delete(key)),
       );
       await self.clients.claim();
     })(),

@@ -11,7 +11,7 @@ const fixtures: string[] = [];
  * The reviewed membership of the segmentation boundary, exactly as the
  * evaluator's own `LOCAL_SEGMENTATION_SOURCES` and the `match: 'exact'` pins in
  * `vite.config.ts` require it. The three CircleIt modules are CR7c Cut 2's
- * additions to that existing root.
+ * additions to that existing root; the last four are the on-device object model for saved methods.
  *
  * ONE LIST, SHARED BY EVERY CASE. The happy path proves the evaluator is
  * satisfied by a complete chunk, and each negative case adds its single
@@ -47,6 +47,10 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx',
   '../../src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts',
   '../../src/ui/canvas/segmentation-lazy/circleItCopy.ts',
+  '../../src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
+  '../../src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
+  '../../src/lib/segmentation/localObjectSubject.ts',
+  '../../src/lib/segmentation/salientObjectModel.ts',
 ] as const;
 
 const WORKER_SOURCES = REVIEWED_LOCAL_SEGMENTATION_SOURCES.filter(source => [

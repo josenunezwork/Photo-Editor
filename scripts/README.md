@@ -60,6 +60,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `psd-package-aliases.ts` | *(imported by `vite.config.ts` and `vitest.config.ts`)* | Shares exact PSD package aliases so builds and tests use the shipped ESM source and the bounded compression adapter. |
 | `check-command-palette-boundary.ts` | *(imported by `check-bundle-budget.ts`; also runnable directly)* | Keeps the Agent Run goal-preflight graph out of the install precache. |
 | `check-project-mission-boundary.ts` | *(imported by `check-bundle-budget.ts`; also runnable directly)* | Keeps Project Mission code out of the eager graph. |
+| `remote-model-artifacts.ts` | *(imported by `check-bundle-budget.ts` and the model loaders)* | Pins each first-use model file (immutable revision URL and SHA-256) and the only chunk allowed to name it. |
 | `check-segmentation-lazy-boundary.ts` | *(imported by `check-bundle-budget.ts`; also runnable directly)* | Keeps the local-segmentation model lazy. |
 | `check-ui-contract.ts` | `ui:contract:check` | UI copy and design-token contract gate. |
 | `check-vendor-bundle-digest.ts` | *(imported by its colocated test)* | Pins the sha256 of the generated Edge Function bundle `supabase/functions/agent-provider-turn/vendor/hosted_agent_turn_core.mjs`. The bundle is excluded from `deno fmt`/`deno lint` and the Deno test task grants no filesystem read, so this Node-side pin is what makes a hand edit fail closed. Regeneration: `supabase/functions/agent-provider-turn/vendor/README.md`. |

@@ -19,6 +19,14 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
+  'src/lib/segmentation/localObjectSubject.ts',
+  'src/lib/segmentation/salientObjectModel.ts',
+  'src/lib/automation/spatial/localSegmentation.ts',
+  'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
+  'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
+  'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts',
+  'scripts/catalogue/localMethod.ts',
+  'scripts/marketplaceBatch/localObjectModel.ts',
   'src/lib/selection/subjectMask.ts',
   'src/lib/selection/subjectMattePreparation.ts',
   'src/lib/selection/subjectBackgroundFill.ts',
@@ -37,12 +45,12 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'c05d59dbe81b1ba796673a95e80c4bf9d8cb97e7b5695ecb782cfd3409814538';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '2aee6b0e09c75b751a76d14bc37595b29674410c41748a0c42bdaacdeb2885fb';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',
-  'subject-evidence': 'Source alpha or plain studio separation, then bounded busy-scene separation, then a digest-bound agent matte or the local SAM 3.1 matte for the method subject noun admitted only by independent piece, frame, size, edge, person and model-confidence checks; refuse multiple products and low-confidence or clipped subjects.',
-  'cutout-subject': 'Only a fresh source-bound host matte with measured confidence; local models only, nothing downloaded or sent.',
+  'subject-evidence': 'Source alpha, studio or bounded scene separation, a digest-bound agent matte, or a locally inferred matte admitted by independent piece, frame, size, edge, exclusion and model-confidence checks. When available, local SAM 3.1 precedes IS-Net on eligible refusals.',
+  'cutout-subject': 'Only a fresh source-bound host matte with measured confidence. On-device inference sends no photo pixels to a provider.',
   'frame-subject': 'Uniform limiting-axis fill 1-2*margin and centre; retain complete source and editable transform.',
   'background-fill': 'Linear-light subject decontamination and background replacement from fresh admitted evidence.',
   shadow: 'Retain grounded contact shadow or remove it; no invented shadow.',
