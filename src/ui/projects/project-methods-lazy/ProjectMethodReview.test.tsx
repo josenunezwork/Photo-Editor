@@ -559,6 +559,22 @@ it('refreshes peer result rows without treating an in-flight Undo as abandoned',
   expect(reconcileKeep).not.toHaveBeenCalled();
 });
 
+it('retires a local Keep refusal when the peer keeps the photo', async () => {
+  const job = await capacityJob([0]);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  keep.mockResolvedValueOnce(['open-in-other-tab']);
+  renderReview();
+  const card = within((await screen.findByText('Photo a')).closest('li')!);
+  const button = card.getByRole<HTMLButtonElement>('button', { name: COPY.keep });
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  await card.findByText(COPY.keepOutcome['open-in-other-tab']);
+  items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+  await act(async () => { useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 2 }] }); });
+  await card.findByText(COPY.kept);
+  expect(card.queryByText(COPY.keepOutcome['open-in-other-tab'])).toBeNull();
+});
+
 it('shows a finished run with a missing result and the actions for that photo', async () => {
   const targets = project.documents.map(ref => ({ documentRefId: ref.id }));
   useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), plan: { projectMethod: { targets } } } as unknown as AutomationJobRecord] });

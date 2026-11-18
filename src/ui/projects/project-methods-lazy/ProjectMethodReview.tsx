@@ -45,6 +45,17 @@ export function ProjectMethodReview(props: ProjectMethodReviewProps) {
   return <ReviewJob key={props.jobId} {...props} />;
 }
 
+interface ResultMessage {
+  text: string;
+  state: ProjectMethodResultRow['state'];
+  undoneOperationId?: string;
+}
+
+function messageForRow(messages: ReadonlyMap<number, ResultMessage>, row: ProjectMethodResultRow): string | undefined {
+  const message = messages.get(row.ordinal);
+  return message?.state === row.state && message.undoneOperationId === row.undoneOperationId ? message.text : undefined;
+}
+
 function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, staleLookUnavailable }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
@@ -52,7 +63,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const [previews, setPreviews] = useState<ReadonlyMap<number, ReturnType<typeof prepareMethodComparison> | null>>(new Map());
   const [activity, setActivity] = useState<{ kind: 'keep'; done: number; total: number } | { kind: 'undo' } | null>(null);
   const busy = activity !== null;
-  const [messages, setMessages] = useState<ReadonlyMap<number, string>>(new Map());
+  const [messages, setMessages] = useState<ReadonlyMap<number, ResultMessage>>(new Map());
   const [keepChecks, setKeepChecks] = useState<ReadonlyMap<number, ProjectMethodKeepEstimate>>(new Map());
   const [undoneChecks, setUndoneChecks] = useState<ReadonlyMap<number, {
     operationId: string; refusal: ProjectMethodRekeepRefusal | null;
@@ -179,7 +190,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       if (keepRequests.current.get(ordinal) !== request) return;
       setKeepChecks(previous => new Map(previous).set(ordinal, estimate));
       setMessages(previous => {
-        const message = previous.get(ordinal);
+        const message = previous.get(ordinal)?.text;
         if (message !== COPY.keepOutcome['keep-storage'] && message !== COPY.keepOutcome['keep-check-unavailable']) return previous;
         const next = new Map(previous);
         next.delete(ordinal);
@@ -217,7 +228,17 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         setActivity({ kind: 'keep', done, total: ordinals.length });
         await refresh();
       }, mode);
-      setMessages(current => { const next = new Map(current); ordinals.forEach((ordinal, i) => next.set(ordinal, COPY.keepOutcome[outcomes[i] ?? 'unavailable'])); return next; });
+      setMessages(current => {
+        const next = new Map(current);
+        ordinals.forEach((ordinal, i) => {
+          const row = rows.find(candidate => candidate.ordinal === ordinal);
+          const outcome = outcomes[i] ?? 'unavailable';
+          if (!row || outcome === 'kept') next.delete(ordinal);
+          else if (outcome === 'already-kept') next.set(ordinal, { text: COPY.keepOutcome[outcome], state: 'kept' });
+          else next.set(ordinal, { text: COPY.keepOutcome[outcome], state: row.state, undoneOperationId: row.undoneOperationId });
+        });
+        return next;
+      });
     } finally {
       await refresh();
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);
@@ -231,7 +252,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     setActivity({ kind: 'undo' });
     try {
       const outcome = await undoProjectMethodResult(jobId, ordinal, projectMethodKeepPorts(actions));
-      setMessages(current => new Map(current).set(ordinal, COPY.undoOutcome[outcome]));
+      setMessages(current => {
+        const next = new Map(current);
+        if (outcome === 'undone') next.delete(ordinal);
+        else next.set(ordinal, { text: COPY.undoOutcome[outcome], state: 'kept' });
+        return next;
+      });
     } finally {
       keepRequests.current.delete(ordinal);
       setKeepChecks(current => { const next = new Map(current); next.delete(ordinal); return next; });
@@ -257,7 +283,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     if (!terminal || row.state === 'kept') continue;
     const estimate = keepChecks.get(ordinal);
     const individuallyShort = typeof estimate === 'number' && availableBytes != null && estimate > availableBytes;
-    const message = messages.get(ordinal);
+    const message = messageForRow(messages, row);
     if (row.state === 'undone') {
       if (!actions) continue;
       const check = undoneCheckCurrent(row);
@@ -347,7 +373,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           const canApplyAgain = Boolean(row.undoneOperationId && onApplyAgain && refs.has(row.documentRefId)
             && (refusal === 'stale-source' || refusal === 'rekeep-fresh'));
           const redone = readyUndone.has(row.ordinal) && undoneEditorStates.get(row.ordinal) === 'redone';
-          const storedMessage = messages.get(row.ordinal);
+          const storedMessage = messageForRow(messages, row);
           const message = refusal === 'stale-source' && !canApplyAgain ? COPY.stalePhoto : refusal ? COPY.keepOutcome[refusal]
             : storedMessage !== COPY.keepOutcome['rekeep-fresh'] && storedMessage !== COPY.keepOutcome['redone-undo-first'] ? storedMessage : undefined;
           const needsEditor = refusal === 'keep-storage' || refusal === 'versions-full'
