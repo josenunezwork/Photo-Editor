@@ -35,7 +35,7 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
   /** Starts the journal only after tab activation and isolation, and restores only if the journal accepts the intent. */
   readonly undo: (request: ProjectMethodUndoRequest, start: () => Promise<boolean>) => Promise<boolean | ProjectMethodUndoRefusal>;
   /**
-   * Read-only checks shared by Review and Keep. Recheck before decoding/reopening a photo or writing an intent.
+   * Read-only check before decoding/reopening a photo or writing an intent.
    */
   readonly refusePublication?: (project: LibraryProject, target: ProjectMethodTarget,
     profile: GeneralImageMethodRecipeArtifact['targetProfile'], availableBytes?: number | null) => Promise<ProjectMethodKeepRefusal | null>;
