@@ -29,6 +29,7 @@ export interface GlobalKeymapActions {
   previewEffectSolo: (target: EffectSoloTarget | null) => boolean;
   openFilePicker: () => Promise<void>;
   saveProject: () => Promise<boolean>;
+  canSaveCurrentDocumentInHub?: () => boolean;
   saveCurrentDocument?: () => Promise<boolean>;
   leaveEditorForProjectHub?: () => Promise<void>;
   copyCompositeToClipboard: () => Promise<void>;
@@ -707,10 +708,11 @@ export interface HubKeymapEvent {
  * - `Cmd/Ctrl+K` — command palette;
  * - `Cmd/Ctrl+N` (no Shift) — new document (Shift+N is New Layer, which needs a
  *   live document and stays gated out);
+ * - `Cmd/Ctrl+S` — save guidance or file copy for the resident project photo;
  * - `Cmd/Ctrl+Shift+P` — toggle the Project Hub;
  * - `?` or `F1` (no command/Alt) — keyboard-shortcuts cheat-sheet.
  */
-export function editorKeymapAllowedInHub(event: HubKeymapEvent): boolean {
+export function editorKeymapAllowedInHub(event: HubKeymapEvent, canSaveProjectPhoto = false): boolean {
   const command = event.metaKey || event.ctrlKey;
   const key = event.key.toLowerCase();
 
@@ -720,6 +722,10 @@ export function editorKeymapAllowedInHub(event: HubKeymapEvent): boolean {
 
   if (command && !event.shiftKey && key === 'n') {
     return true;
+  }
+
+  if (command && !event.shiftKey && !event.altKey && key === 's') {
+    return canSaveProjectPhoto;
   }
 
   if (command && event.shiftKey && key === 'p') {
@@ -763,7 +769,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       // of global chords stays live so hub-focused keys can't mutate the editor
       // behind the hub (zen/colors/tools/opacity). Cmd/Ctrl+K is handled above and
       // is redundantly allowed by the predicate for testability.
-      if (store.hubOpen && !editorKeymapAllowedInHub(event)) {
+      if (store.hubOpen && !editorKeymapAllowedInHub(event, actions?.canSaveCurrentDocumentInHub?.())) {
         return;
       }
 

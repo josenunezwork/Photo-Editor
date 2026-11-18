@@ -399,6 +399,14 @@ describe('editorKeymapAllowedInHub', () => {
     expect(editorKeymapAllowedInHub(evt({ key: 'F1' }))).toBe(true);
   });
 
+  it('allows Save only for a project photo still open behind the hub', () => {
+    expect(editorKeymapAllowedInHub(evt({ key: 's', metaKey: true }), true)).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: 's', ctrlKey: true }), true)).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: 's', metaKey: true }), false)).toBe(false);
+    expect(editorKeymapAllowedInHub(evt({ key: 's', metaKey: true, shiftKey: true }), true)).toBe(false);
+    expect(editorKeymapAllowedInHub(evt({ key: 's', metaKey: true, altKey: true }), true)).toBe(false);
+  });
+
   it('blocks editor mutations that would fire behind the hub', () => {
     // Zen toggle, color swap/reset, tool picks, and layer-opacity digits.
     expect(editorKeymapAllowedInHub(evt({ key: 'f' }))).toBe(false);

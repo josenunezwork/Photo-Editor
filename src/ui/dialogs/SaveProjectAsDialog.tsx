@@ -16,6 +16,7 @@ export function SaveProjectAsDialog({
   onSubmit,
   open,
   projectCopy,
+  copyReason,
 }: {
   fileName: string;
   isCurrentVisit: () => boolean;
@@ -30,6 +31,7 @@ export function SaveProjectAsDialog({
   onSubmit: (onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => Promise<boolean>;
   open: boolean;
   projectCopy?: boolean;
+  copyReason?: string;
 }) {
   const fileNameInputRef = useRef<HTMLInputElement>(null);
   const saveButtonRef = useRef<HTMLButtonElement>(null);
@@ -136,6 +138,7 @@ export function SaveProjectAsDialog({
           void submit();
         }}
       >
+        {copyReason ? <p className="text-[12px] text-primary">{copyReason}</p> : null}
         <div className="grid grid-cols-[88px_1fr] items-center gap-2">
           <label className="text-[11px] text-muted" htmlFor="save-project-file-name">{SAVE_PROJECT_AS_DIALOG_COPY.fileName}</label>
           <div className="min-w-0">

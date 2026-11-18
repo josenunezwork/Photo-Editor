@@ -12,6 +12,7 @@ export interface CloseDocumentRequest {
   canSave: boolean;
   canSwitchToSave?: boolean;
   canSaveCopy?: boolean;
+  copyRequired?: boolean;
   saveToProject?: string;
   leavingEditor?: boolean;
   feedback?: string;
@@ -107,7 +108,7 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
         ) : null}
         {!request?.saveToProject && request?.canSave === false && !request.canSwitchToSave && request.canSaveCopy !== false ? (
           <button className={primaryClass} onClick={() => request.resolve('save-copy')} type="button">
-            {CLOSE_DOCUMENT_DIALOG_COPY.saveCopy}
+            {request.copyRequired ? PROJECT_LINKED_COPY.saveCopy : CLOSE_DOCUMENT_DIALOG_COPY.saveCopy}
           </button>
         ) : null}
         {savePrimary ? null : discardButton}

@@ -22,11 +22,14 @@ import { takeDropProjectRequest } from '@/ui/hub/hubDropProject';
 import { folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
 import { createHistoryState } from '@/state/history';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
-import { recentAssetId } from '@/lib/library/libraryDb';
+import { IDBFactory } from 'fake-indexeddb';
+import { recentAssetId, saveProject as saveLibraryProject } from '@/lib/library/libraryDb';
+import type { LibraryProject } from '@/lib/library/types';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import * as sessionRecovery from '@/lib/platform/sessionRecovery';
 import { admitRecentCapture, isCurrentRecentCapture, retireRecentCapture } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { clearProjectDocumentLinks, forgetProjectDocumentLink, getProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
 import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
@@ -1160,12 +1163,17 @@ describe('useDocumentLifecycle close ordering', () => {
     const captured: { current: CloseDocumentRequest | null } = { current: null };
     const saveLinkedProject = vi.fn().mockResolvedValue(false);
     const originalProjects = useLibraryStore.getState().projects;
-    useLibraryStore.setState({ projects: [{ id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] }] });
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    const project: LibraryProject = { id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1,
+      documents: [{ id: 'photo', title: 'Photo', width: 8, height: 8, layerCount: 1, addedAt: 1, thumbnail: null,
+        source: { kind: 'snapshot', tileDocumentId: 'tile' } }] };
+    await saveLibraryProject(project);
+    useLibraryStore.setState({ projects: [project] });
     try {
       const ports = { ...lifecyclePorts(document, vi.fn(), request => { captured.current = request; }), saveLinkedProject };
       const { result } = renderHook(() => useDocumentLifecycle(ports));
       const pending = leaving ? result.current.leaveEditorForProjectHub() : result.current.closeDocumentTab('source');
-      expect(captured.current).toMatchObject({ saveToProject: 'Catalogue', leavingEditor: leaving });
+      await waitFor(() => expect(captured.current).toMatchObject({ saveToProject: 'Catalogue', leavingEditor: leaving }));
       captured.current!.resolve('save-to-project');
       await pending;
       expect(captured.current).toBeNull();
@@ -1175,6 +1183,43 @@ describe('useDocumentLifecycle close ordering', () => {
     } finally {
       forgetProjectDocumentLink(document.id);
       useLibraryStore.setState({ projects: originalProjects });
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    { removal: 'photo', storagePressure: false },
+    { removal: 'project', storagePressure: true },
+  ])('offers a file copy on close after removal of the $removal', async ({ removal, storagePressure }) => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    const originalProjects = useLibraryStore.getState().projects;
+    const document = createBlankDocument(8, 8, 'Linked photo');
+    useEditorStore.getState().setDocument(document, { dirty: true });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const project: LibraryProject = { id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1,
+      documents: [{ id: 'photo', title: 'Photo', width: 8, height: 8, layerCount: 1, addedAt: 1, thumbnail: null,
+        source: { kind: 'snapshot', tileDocumentId: 'tile' } }] };
+    try {
+      useLibraryStore.setState({ projects: [project] });
+      rememberProjectDocumentLink(document.id, { projectId: project.id, refId: 'photo', projectCreatedAt: project.createdAt });
+      await saveLibraryProject(removal === 'photo' ? { ...project, documents: [] } : { ...project, deletedAt: 2 });
+      const captured: { current: CloseDocumentRequest | null } = { current: null };
+      const saveLinkedProject = vi.fn();
+      const ports = { ...lifecyclePorts(document, vi.fn(), request => { captured.current = request; }), saveLinkedProject };
+      const { result } = renderHook(() => useDocumentLifecycle(ports));
+      const pending = result.current.closeDocumentTab('source', undefined, storagePressure);
+      await waitFor(() => expect(captured.current).toMatchObject({ canSaveCopy: true, canSave: false, storagePressure,
+        copyRequired: true, feedback: PROJECT_LINKED_COPY.photoRemoved('Catalogue') }));
+      expect(captured.current?.saveToProject).toBeUndefined();
+      expect(getProjectDocumentLink(document.id)).toBeUndefined();
+      captured.current!.resolve('cancel');
+      await pending;
+      expect(saveLinkedProject).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(document);
+    } finally {
+      clearProjectDocumentLinks();
+      useLibraryStore.setState({ projects: originalProjects });
+      vi.unstubAllGlobals();
     }
   });
 

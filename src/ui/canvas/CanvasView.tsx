@@ -191,7 +191,7 @@ import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/library
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
-import { saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
+import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import {
   clearHubOpenTransitionFrame,
   getHubOpenTransitionFrame,
@@ -9511,6 +9511,7 @@ export function CanvasView() {
       createNewDocument: createNewDocumentInTab,
       createSample: createSampleInTab,
       saveProject: projectSaveFeedback.save,
+      canSaveCurrentDocumentInHub,
       saveCurrentDocument: requestDocumentSave,
       leaveEditorForProjectHub,
       readProjectSaveDestination,

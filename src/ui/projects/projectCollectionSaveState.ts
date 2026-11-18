@@ -6,7 +6,7 @@ import type { Document } from '@/model/Document';
 import { useDocumentTabsStore, type DocumentTabsState } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { getProjectDocumentLink, projectDocumentsAtOpen } from './projectDocumentLinkState';
+import { detachedProjectPhotos, getProjectDocumentLink, projectDocumentsAtOpen } from './projectDocumentLinkState';
 
 /**
  * Tracks exact immutable {@link Document} savepoints committed to a local
@@ -101,7 +101,11 @@ export function documentTabHasUnsavedWork(
   projects: readonly LibraryProject[],
 ): boolean {
   const document = tab.session?.document;
-  const editedProjectPhoto = document && getProjectDocumentLink(document.id) && !projectDocumentsAtOpen.has(document);
+  const link = document && (getProjectDocumentLink(document.id) ?? detachedProjectPhotos.get(document.id));
+  const opened = document && projectDocumentsAtOpen.get(document);
+  const returnedToOlderHead = !!(link?.head && opened?.head) && (link.head.tileDocumentId !== opened.head.tileDocumentId
+    || link.head.revisionAtAdd !== opened.head.revisionAtAdd);
+  const editedProjectPhoto = link && (!opened || returnedToOlderHead);
   return Boolean(tab.dirty || editedProjectPhoto) && readProjectCollectionSave(document, projects) === null;
 }
 

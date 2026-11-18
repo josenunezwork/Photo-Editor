@@ -9,8 +9,9 @@ import { Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
-import { useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
+import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { readLinkedProjectSaveTarget } from '@/ui/projects/saveLinkedProjectDocument';
 
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
 import { PROJECT_SAVE_DETAILS_COPY as COPY } from './projectSaveDetailsCopy';
@@ -81,10 +82,15 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
       }
     }
   };
-  const openSaveAs = () => {
+  const openSaveAs = async () => {
     if (collectionStatus ? !isCurrentVisit() || pending : !mayRecover()) return;
     const state = useEditorStore.getState();
     if (!state.document) return;
+    const link = getProjectDocumentLink(state.document.id);
+    if (link && collectionStatus?.state === 'detached') {
+      await readLinkedProjectSaveTarget(state.document, link, isCurrentVisit).catch(() => null);
+      if (!isCurrentVisit()) return;
+    }
     const name = state.document.name.trim() || 'Untitled';
     setSaveAsName(state.savedProjectName ?? (/\.gimpshop$/i.test(name) ? name : name + '.gimpshop'));
   };
@@ -105,10 +111,10 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
   if (collectionStatus) {
     const projectName = projectSavePresentationText(collectionStatus.projectName, 256);
     const savingProject = collectionStatus.state === 'saving';
-    return <Dialog open onOpenChange={open => { if (!open) close(); }} title={PROJECT_LINKED_COPY.saveTo(projectName)}
+    return <Dialog open onOpenChange={open => { if (!open) close(); }} title={collectionStatus.state === 'detached' ? COPY.title : PROJECT_LINKED_COPY.saveTo(projectName)}
       initialFocusRef={closeButtonRef} surfaceWidthClass="w-[min(460px,calc(100vw-32px))]">
       <div className="space-y-3 break-words text-[12px] leading-5 text-primary" aria-busy={savingProject}>
-        {collectionStatus.state === 'failed' ? <p role="alert">{collectionStatus.reason}</p>
+        {collectionStatus.state === 'failed' || collectionStatus.state === 'detached' ? <p role="alert">{collectionStatus.reason}</p>
           : <p>{collectionStatus.state === 'saved' ? COPY.collectionSaved(projectName)
             : savingProject ? COPY.saving : COPY.collectionUnsaved}</p>}
         <details className="rounded border border-border bg-input p-3">
@@ -117,17 +123,18 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
         </details>
         <div className={`${DIALOG_FOOTER_CLASS} flex-wrap`}>
           <button type="button" ref={closeButtonRef} className={buttonClass} onClick={close}>{COPY.close}</button>
-          <button type="button" className={buttonClass} aria-disabled={savingProject || pending} onClick={() => { if (!savingProject) openSaveAs(); }}>
+          <button type="button" className={collectionStatus.state === 'detached' ? primaryButtonClass : buttonClass}
+            aria-disabled={savingProject || pending} onClick={() => { if (!savingProject) void openSaveAs(); }}>
             {PROJECT_LINKED_COPY.saveCopy}
           </button>
-          <button type="button" className={primaryButtonClass} aria-disabled={savingProject || pending || collectionStatus.state === 'saved'}
+          {collectionStatus.state !== 'detached' ? <button type="button" className={primaryButtonClass} aria-disabled={savingProject || pending || collectionStatus.state === 'saved'}
             onClick={() => {
               if (!isCurrentVisit() || pending || savingProject || collectionStatus.state === 'saved' || !actions?.saveCurrentDocument) return;
               void actions.saveCurrentDocument();
               close();
             }}>
             {savingProject ? COPY.saving : PROJECT_LINKED_COPY.saveTo(projectName)}
-          </button>
+          </button> : null}
         </div>
       </div>
     </Dialog>;

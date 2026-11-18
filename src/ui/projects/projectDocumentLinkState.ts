@@ -20,6 +20,7 @@ import { create } from 'zustand';
 /** The project + document-ref a live editor document was opened from. */
 export interface ProjectDocumentLink {
   projectId: string;
+  projectName?: string;
   refId: string;
   revisionAtOpen?: number;
   tileDocumentIdAtOpen?: string;
@@ -28,8 +29,17 @@ export interface ProjectDocumentLink {
 }
 
 export const projectDocumentLinks = new Map<string, ProjectDocumentLink>();
-export const projectDocumentsAtOpen = new WeakSet<Document>();
-export const useProjectDocumentLinkStore = create<{ epoch: number }>(() => ({ epoch: 0 }));
+export const projectDocumentsAtOpen = new WeakMap<Document, ProjectDocumentLink>();
+
+export function projectDocumentMatchesOpenHead(document: Document, project: LibraryProject, ref: LibraryDocumentRef): boolean {
+  const opened = projectDocumentsAtOpen.get(document);
+  return !!opened?.head && opened.projectId === project.id && opened.refId === ref.id
+    && opened.projectCreatedAt === project.createdAt && matchesProjectPhotoHead(ref, opened.head);
+}
+export const detachedProjectPhotos = new Map<string, ProjectDocumentLink & { projectName: string }>();
+export const useProjectDocumentLinkStore = create<{ epoch: number; fileCopyRequest: Document | null }>(() => ({
+  epoch: 0, fileCopyRequest: null,
+}));
 const localHeads = new WeakMap<ProjectDocumentLink, { head: ProjectPhotoHead; versionIds: string[] }>();
 
 subscribeLocalProjectWrites((project, previous) => {
@@ -63,6 +73,12 @@ export function projectPhotoConflictOrigin(project: LibraryProject, ref: Library
  */
 export function getProjectDocumentLink(documentId: string): ProjectDocumentLink | undefined {
   return projectDocumentLinks.get(documentId);
+}
+
+export function linkedProjectPhoto(project: LibraryProject | null | undefined, link: ProjectDocumentLink): LibraryDocumentRef | undefined {
+  if (!project || project.deletedAt !== undefined
+    || (link.projectCreatedAt !== undefined && project.createdAt !== link.projectCreatedAt)) return undefined;
+  return project.documents.find(ref => ref.id === link.refId);
 }
 
 export function projectPhotoIsStale(document: Document | null, project: LibraryProject, ref: LibraryDocumentRef): boolean {

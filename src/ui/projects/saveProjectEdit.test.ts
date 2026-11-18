@@ -1,6 +1,6 @@
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAX_DOCUMENT_VERSIONS, saveProject, loadProject, loadTileMaintenanceRecords, mutateProject, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
+import { MAX_DOCUMENT_VERSIONS, saveProject, loadProject, loadTileMaintenanceRecords, mutateProject, refsWithLibraryThumbnailDataUrls, removeProjectDocumentWithTileIntegrity } from '@/lib/library/libraryDb';
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
 import { askLiveBakeScope, clearAskPhotoEditMemory, recordAskPhotoKeep, unmarkAskPhotoKeepsBaked } from '@/lib/library/askPhotoEditMemory';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -14,10 +14,11 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { retainProjectBatchResult } from './retainProjectBatchResult';
 import { saveProjectEdit } from './saveProjectEdit';
 import { addCurrentDocument } from './addCurrentDocument';
-import { rememberProjectDocumentLink, projectDocumentLink, clearProjectDocumentLinks, projectPhotoIsStale } from './projectDocumentLinkage';
+import { rememberProjectDocumentLink, projectDocumentLink, clearProjectDocumentLinks, getProjectDocumentLink, projectPhotoIsStale } from './projectDocumentLinkage';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
-import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
+import { documentTabHasUnsavedWork, readProjectCollectionSaveReceipt } from './projectCollectionSaveState';
 import { saveCurrentDocument } from './saveLinkedProjectDocument';
+import { useProjectDocumentLinkStore } from './projectDocumentLinkState';
 import { resolveProjectCollectionSaveStatus } from './projectCollectionSaveStatus';
 
 const editor = useEditorStore.getState(), library = useLibraryStore.getState();
@@ -61,6 +62,79 @@ describe('save a project photo edit', () => {
     expect(ports.captureLibrarySnapshot).toHaveBeenCalledOnce();
   });
 
+  it.each(['snapshot', 'handle'] as const)('does not write or run capture for an untouched %s photo', async source => {
+    if (source === 'snapshot') ref.source = { kind: 'snapshot', tileDocumentId: 'imported', fidelity: 'editable' };
+    await saveProject(project);
+    rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
+    useEditorStore.setState({ hubOpen: false });
+    const before = await loadProject(project.id);
+    const ports = { ...actions, saveProject: vi.fn(), showToast: vi.fn() };
+
+    await expect(saveCurrentDocument(ports)).resolves.toBe(true);
+
+    expect(ports.showToast).toHaveBeenCalledExactlyOnceWith(COPY.alreadySavedIn('Photos'), 'info');
+    expect(ports.snapshotComposite).not.toHaveBeenCalled();
+    expect(ports.captureLibrarySnapshot).not.toHaveBeenCalled();
+    expect(ports.saveProject).not.toHaveBeenCalled();
+    expect(await loadProject(project.id)).toEqual(before);
+  });
+
+  it('can save the original editor value after Undo when its project head has advanced', async () => {
+    ref.source = { kind: 'snapshot', tileDocumentId: 'open-tile', fidelity: 'editable' };
+    await saveProject(project);
+    rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
+    const edited = { ...document, revision: document.revision + 1 };
+    useEditorStore.setState({ document: edited, hubOpen: false });
+    const ports = { ...actions, saveProject: vi.fn(), showToast: vi.fn() };
+    await expect(saveCurrentDocument(ports)).resolves.toBe(true);
+    useEditorStore.setState({ document });
+    const projects = useLibraryStore.getState().projects;
+    expect(resolveProjectCollectionSaveStatus(document, projects)).toMatchObject({ state: 'unsaved' });
+    expect(documentTabHasUnsavedWork({ dirty: false, session: { document } }, projects)).toBe(true);
+    vi.mocked(ports.captureLibrarySnapshot).mockResolvedValueOnce({ tileDocumentId: 'saved-undo', fidelity: 'editable', estimatedBytes: 16 });
+
+    await expect(saveCurrentDocument(ports)).resolves.toBe(true);
+
+    expect((await loadProject(project.id))?.documents[0].source).toMatchObject({ tileDocumentId: 'saved-undo' });
+    expect(ports.captureLibrarySnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['photo removed', 'project deleted'])('clears the link and offers a copy when the %s in storage', async removal => {
+    ref.source = { kind: 'snapshot', tileDocumentId: 'imported', fidelity: 'editable' };
+    await saveProject(project);
+    rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
+    const edited = { ...document, revision: document.revision + 1 };
+    useEditorStore.setState({ document: edited, hubOpen: true });
+    if (removal === 'photo removed') {
+      await removeProjectDocumentWithTileIntegrity(project.id, ref.id, 2);
+    } else {
+      await mutateProject(project.id, current => ({ ...current, deletedAt: 2 }));
+    }
+    const ports = { ...actions, saveProject: vi.fn(), showToast: vi.fn() };
+    const before = await loadProject(project.id);
+
+    await expect(saveCurrentDocument(ports)).resolves.toBe(false);
+
+    expect(getProjectDocumentLink(document.id)).toBeUndefined();
+    expect(useProjectDocumentLinkStore.getState().fileCopyRequest).toBe(edited);
+    expect(resolveProjectCollectionSaveStatus(edited, [])).toMatchObject({ state: 'detached', reason: COPY.photoRemoved('Photos') });
+    expect(documentTabHasUnsavedWork({ dirty: true, session: { document: edited } }, [])).toBe(true);
+    expect(useEditorStore.getState().document).toBe(edited);
+    expect(ports.captureLibrarySnapshot).not.toHaveBeenCalled();
+    expect(ports.saveProject).not.toHaveBeenCalled();
+    expect(await loadProject(project.id)).toEqual(before);
+  });
+
+  it('tells the person where to save when the hub covers an available photo', async () => {
+    rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
+    useEditorStore.setState({ hubOpen: true });
+    const ports = { ...actions, saveProject: vi.fn(), showToast: vi.fn() };
+    await expect(saveCurrentDocument(ports)).resolves.toBe(false);
+    expect(ports.showToast).toHaveBeenCalledExactlyOnceWith(COPY.saveFromEditor('Photos'), 'info');
+    expect(ports.captureLibrarySnapshot).not.toHaveBeenCalled();
+    expect(ports.saveProject).not.toHaveBeenCalled();
+  });
+
   it('delegates an unlinked editor Save to the existing file writer', async () => {
     const ports = { ...actions, saveProject: vi.fn().mockResolvedValue(true) };
     const before = await loadProject(project.id);
@@ -75,7 +149,8 @@ describe('save a project photo edit', () => {
     ref.source = { kind: 'snapshot', tileDocumentId: 'old-head', fidelity: 'editable' };
     await saveProject(project);
     rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
-    useEditorStore.setState({ hubOpen: false });
+    document = { ...document, revision: document.revision + 1 };
+    useEditorStore.setState({ document, hubOpen: false });
     const winner = { ...ref, revisionAtAdd: 2 };
     const fresh = { ...project, updatedAt: 2, documents: [winner] };
     let committedWinner: LibraryProject | undefined;
@@ -98,6 +173,30 @@ describe('save a project photo edit', () => {
       .toMatchObject({ state: 'failed', reason: COPY.stalePhoto });
     expect(projectPhotoIsStale(document, fresh, winner)).toBe(true);
   });
+  it('keeps the old head and publishes no receipt if IndexedDB aborts after putting the new project row', async () => {
+    const before = await loadProject(project.id);
+    const put = IDBObjectStore.prototype.put;
+    let aborted = false;
+    const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      const request = put.call(this, value, key);
+      if (typeof value === 'object' && value?.id === project.id && !aborted) {
+        request.addEventListener('success', () => {
+          aborted = true;
+          this.transaction.abort();
+        }, { once: true });
+      }
+      return request;
+    });
+    try {
+      await expect(saveProjectEdit(project.id, ref, document, actions)).rejects.toThrow();
+      expect(aborted).toBe(true);
+      expect(readProjectCollectionSaveReceipt(document, project.id, ref.id)).toBeNull();
+      expect(await loadProject(project.id)).toEqual(before);
+    } finally {
+      write.mockRestore();
+    }
+  });
+
   it('installs a linked edit on the same item and retains the original file, rating and flags', async () => {
     ref.rating = 4; ref.flag = 'pick'; await saveProject(project);
     const saved = await saveProjectEdit(project.id, ref, document, actions);

@@ -6,7 +6,10 @@ import type { LibraryProject } from '@/lib/library/types';
 import { createBlankDocument } from '@/model/Document';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { rememberProjectDocumentLink, projectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { readProjectCollectionSaveReceipt, documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
+import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
+import { saveCurrentDocument } from '@/ui/projects/saveLinkedProjectDocument';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_MANAGEMENT_SCHEMAS, type ProjectManagementCommand } from '@/lib/automation/recipe/projectManagement';
 import { automationProjectManagement as run, automationProjectSelection } from './automationProjectManagement';
@@ -100,6 +103,33 @@ describe('project management shared runtime', () => {
     await expect(run('save-document-version', { projectId: 'p', documentId: 'd' }, { captureLibrarySnapshot } as unknown as CanvasActions)).rejects.toThrow(/exact saved project photo/);
     expect(captureLibrarySnapshot).not.toHaveBeenCalled();
   });
+  it('records the exact committed command-line save and makes the next editor Save a no-op', async () => {
+    const before = project();
+    const original = createBlankDocument(40, 30, 'Photo');
+    useEditorStore.setState({ document: original, hubOpen: false });
+    rememberProjectDocumentLink(original.id, projectDocumentLink(before.id, before.documents[0], original.revision, before.createdAt));
+    const edited = { ...original, revision: original.revision + 1 };
+    useEditorStore.setState({ document: edited });
+    const captureLibrarySnapshot = vi.fn(async () => {
+      expect(readProjectCollectionSaveReceipt(edited, before.id, 'd')).toBeNull();
+      return { tileDocumentId: 'cli-edit', estimatedBytes: 1, fidelity: 'editable' as const };
+    });
+    const actions = { captureLibrarySnapshot, showToast: vi.fn(), saveProject: vi.fn(), snapshotComposite: vi.fn() };
+
+    await expect(run('save-document-version', { projectId: before.id, documentId: 'd' }, actions as unknown as CanvasActions))
+      .resolves.toMatchObject({ status: 'saved' });
+
+    expect((await loadProjectStrict(before.id))?.documents[0]).toMatchObject({ source: { tileDocumentId: 'cli-edit' },
+      versions: [{ tileDocumentId: 'pixels-d' }] });
+    const projects = useLibraryStore.getState().projects;
+    expect(readProjectCollectionSaveReceipt(edited, before.id, 'd')).toMatchObject({ tileDocumentId: 'cli-edit' });
+    expect(resolveProjectCollectionSaveStatus(edited, projects)).toMatchObject({ state: 'saved' });
+    expect(documentTabHasUnsavedWork({ dirty: true, session: { document: edited } }, projects)).toBe(false);
+    await expect(saveCurrentDocument(actions)).resolves.toBe(true);
+    expect(captureLibrarySnapshot).toHaveBeenCalledOnce();
+    expect(actions.saveProject).not.toHaveBeenCalled();
+  });
+
   it('refuses publication if the open document changes while version capture awaits', async () => {
     const document = createBlankDocument(4000, 3000, 'Photo');
     useEditorStore.setState({ document }); rememberProjectDocumentLink(document.id, { projectId: 'p', refId: 'd' });

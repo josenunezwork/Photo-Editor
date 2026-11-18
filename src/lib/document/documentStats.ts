@@ -101,7 +101,7 @@ export function documentStructureStatusText(document: Document | null): string {
 
 export type ProjectCollectionSaveStatus = {
   readonly projectName: string;
-} & ({ readonly state: 'saved' | 'unsaved' | 'saving' } | { readonly state: 'failed'; readonly reason: string });
+} & ({ readonly state: 'saved' | 'unsaved' | 'saving' } | { readonly state: 'failed' | 'detached'; readonly reason: string });
 
 export function documentSaveStatusText(
   document: Document | null,
@@ -120,6 +120,7 @@ export function documentSaveStatusText(
       case 'unsaved': return 'Unsaved changes';
       case 'saving': return 'Saving…';
       case 'failed': return 'Could not save';
+      case 'detached': break;
     }
   }
 
@@ -173,7 +174,8 @@ function projectCollectionSaveDetail(projectCollection: ProjectCollectionSaveSta
     case 'saved': return `Saved to this photo in ${collectionName} on this device`;
     case 'unsaved': return `Save to ${collectionName} with this button or the Save shortcut`;
     case 'saving': return `Saving to ${collectionName}`;
-    case 'failed': return projectCollection.reason;
+    case 'failed':
+    case 'detached': return projectCollection.reason;
   }
 }
 

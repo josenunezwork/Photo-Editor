@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
+import { saveProject } from '@/lib/library/libraryDb';
 import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { clearProjectDocumentLinks, forgetProjectDocumentLink, getProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { PROJECT_SAVE_DETAILS_COPY as COPY } from './projectSaveDetailsCopy';
 import { ProjectSaveDetailsDialog } from './ProjectSaveDetailsDialog';
@@ -56,6 +58,34 @@ describe('project save details', () => {
       useLibraryStore.setState({ projects: previousProjects });
     }
   });
+  it('offers only a file copy when the linked photo has been removed', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    const previousDocument = useEditorStore.getState().document;
+    const previousProjects = useLibraryStore.getState().projects;
+    const photo = { ...createBlankDocument(12, 12), id: destination.documentId! };
+    const project = { id: 'project', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
+    await saveProject(project);
+    useEditorStore.setState({ document: photo });
+    useLibraryStore.setState({ projects: [project] });
+    rememberProjectDocumentLink(photo.id, { projectId: project.id, refId: 'photo', projectCreatedAt: 1 });
+    mocks.attempt.mockReturnValue(null);
+    const view = mount();
+    try {
+      expect(screen.getByRole('alert').textContent).toBe(PROJECT_LINKED_COPY.photoRemoved('Catalogue'));
+      expect(screen.queryByRole('button', { name: PROJECT_LINKED_COPY.saveTo('Catalogue') })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveCopy }));
+      await waitFor(() => expect(getProjectDocumentLink(photo.id)).toBeUndefined());
+      expect(await screen.findByRole('textbox')).toHaveProperty('value', 'Untitled.gimpshop');
+      expect(mocks.save).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      clearProjectDocumentLinks();
+      useEditorStore.setState({ document: previousDocument });
+      useLibraryStore.setState({ projects: previousProjects });
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('leads with filename, where it went, when, and size; omits next-step when complete on disk and hides diagnostics behind Details', () => {
     mount();
     const status = screen.getByRole('status');

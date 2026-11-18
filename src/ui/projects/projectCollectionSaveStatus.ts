@@ -2,9 +2,8 @@ import type { ProjectCollectionSaveStatus } from '@/lib/document/documentStats';
 import type { LibraryProject } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
 
-import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { readLinkedProjectSaveAttempt, readProjectCollectionSave } from './projectCollectionSaveState';
-import { getProjectDocumentLink, projectDocumentsAtOpen } from './projectDocumentLinkState';
+import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentMatchesOpenHead } from './projectDocumentLinkState';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 /**
@@ -18,12 +17,18 @@ export function resolveProjectCollectionSaveStatus(
 ): ProjectCollectionSaveStatus | null {
   if (!document) return null;
   const link = getProjectDocumentLink(document.id);
-  if (!link) return null;
-  const project = projects.find((entry) => entry.id === link.projectId && entry.deletedAt === undefined);
-  const ref = project?.documents.find((entry) => entry.id === link.refId);
-  if (!project || !ref || ref.source.kind === 'placeholder') {
-    return { state: 'failed', projectName: project?.name ?? COPY.project, reason: COPY.changed };
+  if (!link) {
+    const name = detachedProjectPhotos.get(document.id)?.projectName;
+    return name ? { state: 'detached', projectName: name, reason: COPY.photoRemoved(name) } : null;
   }
+  const project = projects.find((entry) => entry.id === link.projectId);
+  const ref = linkedProjectPhoto(project, link);
+  if (!project || !ref) {
+    const name = project?.createdAt === link.projectCreatedAt ? project?.name : link.projectName;
+    const projectName = name ?? COPY.project;
+    return { state: 'detached', projectName, reason: COPY.photoRemoved(projectName) };
+  }
+  if (ref.source.kind === 'placeholder') return { state: 'failed', projectName: project.name, reason: COPY.changed };
   const attempt = readLinkedProjectSaveAttempt(document);
   if (attempt?.state === 'saving') return { ...attempt, projectName: project.name };
   const receipt = readProjectCollectionSave(document, projects);
@@ -31,8 +36,7 @@ export function resolveProjectCollectionSaveStatus(
     return { state: 'saved', projectName: project.name };
   }
   if (attempt?.state === 'failed') return { ...attempt, projectName: project.name };
-  const cleanAtHead = projectDocumentsAtOpen.has(document) && !!link.head
-    && project.createdAt === link.projectCreatedAt && matchesProjectPhotoHead(ref, link.head);
+  const cleanAtHead = projectDocumentMatchesOpenHead(document, project, ref);
   return {
     state: cleanAtHead ? 'saved' : 'unsaved',
     projectName: project.name,

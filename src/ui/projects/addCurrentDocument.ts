@@ -20,7 +20,7 @@ import type { LibraryDocumentRef, SnapshotFidelity } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { saveProjectEdit } from './saveProjectEdit';
 import { useLibraryStore } from '@/state/libraryStore';
-import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { getProjectDocumentLink, projectDocumentLink, recordProjectDocumentCommit, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
 export interface AddCurrentDocumentDeps {
   projectId: string;
@@ -81,6 +81,9 @@ export async function addCurrentDocument({
   await addDocumentToProject(projectId, ref);
   // Link the live document to the snapshot ref it was just captured into, so the
   // Pro dock's "Save version" action lights up immediately without a reopen.
-  rememberProjectDocumentLink(document.id, projectDocumentLink(projectId, ref, document.revision, project?.createdAt));
+  rememberProjectDocumentLink(document.id, projectDocumentLink(projectId, ref, document.revision, project?.createdAt), false);
+  const committedProject = useLibraryStore.getState().projects.find(item => item.id === projectId);
+  const committedRef = committedProject?.documents.find(item => item.id === ref.id);
+  if (committedProject && committedRef) recordProjectDocumentCommit(document, committedProject, committedRef);
   return ref;
 }

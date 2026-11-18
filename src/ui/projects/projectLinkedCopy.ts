@@ -2,6 +2,9 @@ import type { ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead'
 
 export const PROJECT_LINKED_COPY = {
   alreadySaved: 'Already saved',
+  alreadySavedIn: (name: string) => `Already saved in ${name}`,
+  photoRemoved: (name: string) => `This photo is no longer in ${name}.`,
+  saveFromEditor: (name: string) => `Return to the editor to save to ${name}.`,
   project: 'Project',
   saveMenu: 'Save',
   saveCopy: 'Save a Copy as File…',

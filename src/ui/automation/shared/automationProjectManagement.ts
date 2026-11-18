@@ -10,7 +10,7 @@ import { parseProjectManagementRequest, type ProjectManagementCommand, type Proj
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { advanceProjectDocumentLink, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { recordProjectDocumentCommit, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoDateError } from '@/ui/projects/projectPhotoQueryModel';
 import { sortDocuments } from '@/ui/projects/browserModel';
 import { ensureLibraryHydrated } from './automationProjectCommands';
@@ -221,7 +221,7 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
         throw new Error(COPY.versionRefused);
       }
       const installed = result.project.documents.find(item => item.id === ref.id);
-      if (installed) advanceProjectDocumentLink(document, result.project, installed);
+      if (installed) recordProjectDocumentCommit(document, result.project, installed);
       return { ...base, documentIds: [ref.id], status: 'saved' };
     }
     case 'restore-version': {

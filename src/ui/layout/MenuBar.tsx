@@ -152,7 +152,7 @@ import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
-import { useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
+import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
@@ -449,6 +449,9 @@ export function MenuBar() {
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
   const projectLinked = useProjectDocumentLinkStore(() => !!document && !!getProjectDocumentLink(document.id));
+  const detachedProjectName = useProjectDocumentLinkStore(() => document && detachedProjectPhotos.get(document.id)?.projectName);
+  const fileCopyRequest = useProjectDocumentLinkStore(state => state.fileCopyRequest);
+  const saveAsSource = useRef<ReturnType<NonNullable<typeof actions>['readProjectSaveDestination']> | null>(null);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const activeTool = useEditorStore((state) => state.activeTool);
   const dirty = useEditorStore((state) => state.dirty);
@@ -1272,11 +1275,32 @@ export function MenuBar() {
       return;
     }
 
+    saveAsSource.current = actions?.readProjectSaveDestination?.() ?? null;
     setSaveAsName(savedProjectName ?? projectFileNameDraft(currentDocument.name));
     saveAsVisitRef.current += 1;
     setSaveAsVisit(saveAsVisitRef.current);
     setSaveAsDialogOpen(true);
-  }, [savedProjectName]);
+  }, [actions, savedProjectName]);
+
+  useEffect(() => {
+    if (!fileCopyRequest || useProjectDocumentLinkStore.getState().fileCopyRequest !== fileCopyRequest) return;
+    useProjectDocumentLinkStore.setState({ fileCopyRequest: null });
+    if (fileCopyRequest === useEditorStore.getState().document) openSaveAsDialog();
+  }, [fileCopyRequest, openSaveAsDialog]);
+
+  const ownsSaveAsDestination = () => {
+    const source = saveAsSource.current;
+    const current = actions?.readProjectSaveDestination?.();
+    return !source || !!current && source.tabId === current.tabId && source.documentId === current.documentId
+      && source.documentEpoch === current.documentEpoch;
+  };
+  const saveAsVisitIsCurrent = saveAsDialogOpen && ownsSaveAsDestination();
+  useEffect(() => {
+    if (saveAsDialogOpen && !saveAsVisitIsCurrent) {
+      saveAsVisitRef.current += 1;
+      setSaveAsDialogOpen(false);
+    }
+  }, [saveAsDialogOpen, saveAsVisitIsCurrent]);
 
   const setScaleAspectLock = useCallback((locked: boolean) => {
     if (locked && scaleHeight > 0) {
@@ -2364,9 +2388,9 @@ export function MenuBar() {
             onSelect: () => actions?.closeDocumentTab(actions.activeDocumentTabId),
           },
           { label: '-' },
-          { label: projectLinked ? PROJECT_LINKED_COPY.saveMenu : 'Save Project', commandId: 'editor.file.save-project', sideEffect: 'external',
+          { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveMenu : 'Save Project', commandId: 'editor.file.save-project', sideEffect: 'external',
             shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => (actions?.saveCurrentDocument ?? actions?.saveProject)?.() },
-          { label: projectLinked ? PROJECT_LINKED_COPY.saveCopy : 'Save Project As…', commandId: 'editor.file.save-project-as',
+          { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveCopy : 'Save Project As…', commandId: 'editor.file.save-project-as',
             sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
           {
             label: 'Layered Interchange',
@@ -3600,7 +3624,7 @@ export function MenuBar() {
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
-    openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, projectLinked,
+    openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked,
     openDocumentNavigator,
     maskClipboard, quickMaskActive,
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
@@ -4346,16 +4370,18 @@ export function MenuBar() {
           <SaveProjectAsDialog
             key={saveAsVisit}
             fileName={saveAsName}
-            isCurrentVisit={() => saveAsVisitRef.current === saveAsVisit}
+            isCurrentVisit={() => saveAsVisitRef.current === saveAsVisit && ownsSaveAsDestination()}
             onFileNameChange={setSaveAsName}
             onOpenChange={(open) => {
               if (saveAsVisitRef.current !== saveAsVisit) return;
               if (!open) saveAsVisitRef.current += 1;
               setSaveAsDialogOpen(open);
             }}
-            onSubmit={async (onRefusal, onOutcome) => actions ? actions.saveProject(saveAsName, onRefusal, onOutcome) : false}
-            open={saveAsDialogOpen}
-            projectCopy={projectLinked}
+            onSubmit={async (onRefusal, onOutcome) =>
+              actions && ownsSaveAsDestination() ? actions.saveProject(saveAsName, onRefusal, onOutcome) : false}
+            open={saveAsVisitIsCurrent}
+            projectCopy={projectLinked || !!detachedProjectName}
+            copyReason={detachedProjectName ? PROJECT_LINKED_COPY.photoRemoved(detachedProjectName) : undefined}
           />
           <PreferencesDialog
             appearance={appearance}
