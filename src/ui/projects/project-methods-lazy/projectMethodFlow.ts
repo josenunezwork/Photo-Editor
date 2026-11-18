@@ -1,7 +1,7 @@
 import type { ProjectMethodKeepReconciliation, ProjectMethodUndoReconciliation } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
-import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod } from '@/lib/automation/generalImage/methodLibrary';
+import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageRecipeSaveOptions } from '@/lib/automation/generalImage/methodLibrary';
 import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
@@ -21,6 +21,7 @@ import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automatio
 import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/ui/projects/projectMethodReviewModel';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
+import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { assessProjectSampleSubject, projectMethodSubjectFraming, UNASSESSED_PROJECT_SAMPLE, type ProjectMethodSubjectFraming, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
@@ -132,14 +133,20 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
 }
 export const acceptProjectSample = (trial: ProjectSampleTrial) => trial.trial ? acceptMethodSampleTrial(trial.trial) : Promise.resolve(false);
 
+const issuedSamplePreviews = new WeakMap<MethodSampleProof, string>();
+
 /** The proof binds the exact context in force when every sample was accepted. */
 export async function proveProjectMethod(version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'], trials: readonly ProjectSampleTrial[], name?: string) {
   if (trials.some(t => !t.trial || !t.witness)) return null;
   const context: MethodProofContext = { version, parameters, samples: trials.map(t => t.witness!) };
   const checked = trials.map(t => t.trial!);
-  if (name !== undefined) return nameMethodSampleProof(context, checked, name);
-  const proof = await createMethodSampleProof(context, checked);
-  return proof ? { context, proof } : null;
+  const proved = name !== undefined ? await nameMethodSampleProof(context, checked, name) : await createMethodSampleProof(context, checked).then(proof => proof ? { context, proof } : null);
+  if (proved) {
+    const passed = checked.find(trial => trial.result.status === 'checks-passed');
+    const preview = passed && passed.result.status === 'checks-passed' ? rgbaPreviewDataUrl(passed.result.candidate.preview) : null;
+    if (preview) issuedSamplePreviews.set(proved.proof, preview);
+  }
+  return proved;
 }
 
 export type ProjectMethodSaveOutcome = 'saved' | 'stale' | 'quota' | 'failed';
@@ -147,7 +154,7 @@ export type ProjectMethodSaveOutcome = 'saved' | 'stale' | 'quota' | 'failed';
  * Save checks the proof against the context the person sees now. A change after the samples were accepted makes the proof
  * stale and nothing is written.
  */
-export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null): Promise<ProjectMethodSaveOutcome> {
+export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null, options?: GeneralImageRecipeSaveOptions): Promise<ProjectMethodSaveOutcome> {
   const existing = await readProjectMethods(projectId);
   if (existing.status !== 'ready' && existing.status !== 'empty') return 'failed';
   const view = await methodVersionView(current, proof, existing.status === 'ready' ? existing.methods : []);
@@ -155,13 +162,19 @@ export async function saveProvenProjectMethod(projectId: string, current: Method
   if (!view.canSave) return view.saved ? 'saved' : 'quota';
   const list = existing.status === 'ready' ? existing : await listProjectMethods(projectId);
   if (list.status !== 'ready') return 'failed';
-  const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true);
+  const trimmedSource = options?.sourceProjectName?.trim().slice(0, 256);
+  const previewUrl = options?.samplePreviewDataUrl ?? issuedSamplePreviews.get(proof);
+  const saveOptions = trimmedSource || previewUrl ? {
+    ...(trimmedSource ? { sourceProjectName: trimmedSource } : {}),
+    ...(previewUrl ? { samplePreviewDataUrl: previewUrl } : {}),
+  } : undefined;
+  const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true, saveOptions);
   return saved.status === 'saved' || saved.status === 'existing' ? 'saved'
     : saved.status === 'quota' ? 'quota' : saved.status === 'invalid' || saved.status === 'stale' ? 'stale' : 'failed';
 }
 
 // ── Saved methods ───────────────────────────────────────────────────────────
-export { readSavedProjectMethods, type SavedProjectMethod } from './projectMethodSavedLooks';
+export { readSavedProjectMethods, type SavedProjectMethod, type SavedProjectMethodVersion } from './projectMethodSavedLooks';
 /** A rename or change makes a successor version; the old version and its proof stay untouched. */
 export async function successorProjectMethod(base: GeneralImageMethodVersion, history: readonly GeneralImageMethodVersion[], next: GeneralImageMethodVersion) {
   const edited = await editMethodVersion(base, history, { definition: next.definition });
