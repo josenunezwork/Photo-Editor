@@ -10,12 +10,15 @@ import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept')));
 const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn() }));
+const pointSource = vi.hoisted(() => vi.fn());
+const stagePoint = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems: async () => ({ items: items.value, corruptCount: 0 }),
   readMethodCandidate: async () => null,
 } }));
 vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: vi.fn() }));
 vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports }));
+vi.mock('./projectMethodPoint', () => ({ readProjectMethodPointSource: pointSource, stageProjectMethodPoint: stagePoint }));
 const { ProjectMethodReview } = await import('./ProjectMethodReview');
 
 const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: ['a', 'b', 'c'].map(id => ({ id, title: `Photo ${id}`, width: 10, height: 10,
@@ -27,7 +30,7 @@ beforeEach(() => {
   items.value = [item(0, 'succeeded'), item(1, 'skipped', { needsCheck: true, skipReason: 'x', methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) }), item(2, 'succeeded')];
   useAutomationJobsStore.setState({ jobs: [{ id: 'job', status: 'succeeded', lease: null, updatedAt: 1, plan: { projectMethod: { targets: [] } } } as unknown as AutomationJobRecord] });
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); keep.mockClear(); useAutomationJobsStore.setState({ jobs: [] }); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); keep.mockClear(); useAutomationJobsStore.setState({ jobs: [] }); });
 
 it('opening a photo that needs a check sends nothing and keeps nothing; Keep All Passing names only passing results', async () => {
   const fetchSpy = vi.fn();
@@ -57,6 +60,31 @@ it('keeps only the photos the person selected', async () => {
   fireEvent.click(screen.getByRole('button', { name: COPY.keepSelected(1) }));
   await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
   expect(keep.mock.calls[0]![1]).toEqual([2]);
+});
+
+it('stages a clicked single product locally and leaves a multi-product click unkeepable', async () => {
+  items.value[1] = item(1, 'skipped', { needsCheck: true, methodFailureJson: JSON.stringify({ failures: ['more-than-one-product'], pixelDigest: 'a'.repeat(64) }) });
+  pointSource.mockResolvedValue({ width: 200, height: 100, rgba: new Uint8Array(80000) });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  stagePoint.mockResolvedValueOnce(false).mockImplementationOnce(async () => {
+    items.value[1] = item(1, 'succeeded');
+    return true;
+  });
+  const fetchSpy = vi.fn();
+  vi.stubGlobal('fetch', fetchSpy);
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" project={project} />);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.clickProduct }));
+  const picker = await screen.findByRole('button', { name: COPY.productPicker('Photo b') });
+  vi.spyOn(picker, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 200, 200, 100));
+  fireEvent.click(picker, { clientX: 200, clientY: 250, detail: 1 });
+  await screen.findByText(COPY.pointRefused);
+  expect(screen.queryByRole('checkbox', { name: COPY.select('Photo b') })).toBeNull();
+  fireEvent.click(picker, { clientX: 150, clientY: 250, detail: 1 });
+  await screen.findByRole('checkbox', { name: COPY.select('Photo b') });
+  expect(stagePoint.mock.calls.map(call => call[1])).toEqual([{ x: 0.5, y: 0.5 }, { x: 0.25, y: 0.5 }]);
+  expect(keep).not.toHaveBeenCalled();
+  expect(ports.publish).not.toHaveBeenCalled();
+  expect(fetchSpy).not.toHaveBeenCalled();
 });
 
 it('never renders a stored thumbnail that is not a bounded local image', async () => {
