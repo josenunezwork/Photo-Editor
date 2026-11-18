@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
-import { methodSampleSelectionView, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
+import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodSampleSelection';
 import type { ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -11,10 +11,10 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCo
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUrl, deleteProjectMethodVersion, projectMethodRunStart,
+import { acceptProjectSample, confirmProjectSampleSubject, consumeProjectMethodRunStart, localThumbnailDataUrl, deleteProjectMethodVersion, projectMethodRunStart,
   projectMethodRunSubmission, projectSampleOption, proveProjectMethod, readSavedProjectMethods, saveProvenProjectMethod,
   startProjectMethodRun, subscribeProjectMethodRunStarts, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
-  type ProjectMethodSourceReader, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
+  type ProjectMethodSourceReader, type ProjectSampleOption, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { ProjectMethodRequest, projectMethodSettingsName, projectMethodSettingsSummary } from './ProjectMethodRequest';
 import { clearLastProjectMethodRun, ProjectMethodRecoveredReceipt, readLastProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
@@ -22,7 +22,7 @@ import { readConfirmedProjectMethodSource } from './projectMethodAuthoringPrevie
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
-import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
 
 export interface ProjectMethodsDialogProps {
@@ -84,8 +84,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [reviewFooterHost, setReviewFooterHost] = useState<HTMLDivElement | null>(null);
   const [saved, setSaved] = useState<readonly SavedProjectMethod[] | null>(null);
   const [loadMessage, setLoadMessage] = useState<string | null>(null);
-  const [options, setOptions] = useState<readonly MethodSampleOption[] | null>(null);
+  const [options, setOptions] = useState<readonly ProjectSampleOption[] | null>(null);
   const [photosRead, setPhotosRead] = useState(0);
+  const [readingOptions, setReadingOptions] = useState<readonly ProjectSampleOption[]>([]);
   const [suggested, setSuggested] = useState<readonly string[]>([]);
   const [samples, setSamples] = useState<readonly string[]>([]);
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ name: '', request: COPY.requestDefault, margin: HAND_BUILT_DEFAULTS.margin, background: HAND_BUILT_DEFAULTS.background, shadow: HAND_BUILT_DEFAULTS.shadow });
@@ -145,28 +146,45 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
   useEffect(() => {
     if (view !== 'samples' || options || scopeIds.length < 3) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     setPhotosRead(0);
+    setReadingOptions([]);
     void (async () => {
-      const built: MethodSampleOption[] = [];
+      const baseline = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: '', request: COPY.requestDefault });
+      const built: ProjectSampleOption[] = [];
       for (const [index, id] of scopeIds.entries()) {
+        if (signal.aborted) return;
         const ref = project.documents.find(item => item.id === id);
         if (ref) {
           const thumbnail = await localThumbnailDataUrl(ref);
           const pixels = await thumbnailPixels(thumbnail);
-          if (cancelled) return;
-          built.push(await projectSampleOption(ref, thumbnail, pixels));
+          if (signal.aborted) return;
+          const option = await projectSampleOption(ref, thumbnail, pixels);
+          try {
+            // File access here is opportunistic. Try can ask for permission after the person chooses the photos.
+            const source = await readProjectMethodSource(project, id);
+            built.push(await confirmProjectSampleSubject(option, baseline, source, signal));
+          } catch {
+            built.push({ ...option, subjectConfidence: null });
+          }
         }
-        if (cancelled) return;
+        if (signal.aborted) return;
         setPhotosRead(index + 1);
+        if (index + 1 < scopeIds.length) {
+          setReadingOptions(built.slice());
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+        }
       }
+      if (signal.aborted) return;
       const picks = suggestProjectSamples(built);
       setOptions(built); setSuggested(picks);
       setSamples(current => current.length ? current : picks);
     })();
-    return () => { cancelled = true; };
-  }, [view, options, scopeIds, project.documents]);
+    return () => controller.abort();
+  }, [view, options, scopeIds, project]);
 
+  const visibleOptions = options ?? readingOptions;
   const selection = options ? methodSampleSelectionView(options, samples) : null;
   const findableOptions = options?.filter(option => (option.subjectConfidence ?? 0) > 0);
   const resetProof = () => { setTrials([]); setDecisions(new Map()); setProof(null); setMessage(null); setEngineSpend(null); setReplacing(false); };
@@ -423,13 +441,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {view === 'samples' ? <section aria-labelledby="project-methods-samples" className={SECTION}>
         <h3 className="text-[13px] font-semibold text-primary" id="project-methods-samples">{COPY.samplesTitle}</h3>
         <p className="text-[12px] text-secondary">{COPY.samplesHelp} {COPY.scope(scopeIds.length, scopeIds.length < project.documents.length)}</p>
-        {scopeIds.length < 3 ? <p className="text-[12px] text-primary">{COPY.tooFewPhotos}</p> : !options ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(photosRead, scopeIds.length)}</p> : <>
+        {scopeIds.length < 3 ? <p className="text-[12px] text-primary">{COPY.tooFewPhotos}</p> : <>
+          {!options ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(photosRead, scopeIds.length)}</p> : null}
           {findableOptions && findableOptions.length < 3 ? <p className="text-[12px] text-secondary">{COPY.fewFindableSamples}</p> : null}
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2">
-            {options.map(option => {
+            {visibleOptions.map(option => {
               const id = option.sample.id, chosen = samples.includes(id), ref = project.documents.find(item => item.id === id);
-              const hasPreview = option.subjectConfidence !== null;
-              const note = !hasPreview ? COPY.samplePreviewUnavailable : option.subjectConfidence === 0 ? COPY.sampleProductNotFound : null;
+              const { hasPreview, subjectRefusal } = option;
+              const note = subjectRefusal ? COPY.sampleNeedsCheck(projectMethodReasonText([subjectRefusal.reason], subjectRefusal.route))
+                : !hasPreview ? COPY.samplePreviewUnavailable : null;
               const noteId = `project-method-sample-note-${id}`;
               const details = [hasPreview ? option.group : null, suggested.includes(id) ? COPY.suggested : null].filter(Boolean).join(' · ');
               return <li key={id}><button aria-describedby={note ? noteId : undefined} aria-label={COPY.chooseSample(ref?.title ?? id)} aria-pressed={chosen}

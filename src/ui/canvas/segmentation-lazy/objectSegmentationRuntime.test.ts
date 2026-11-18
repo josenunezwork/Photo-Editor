@@ -43,6 +43,14 @@ describe('the browser model download', () => {
     expect(stored.size).toBe(0);
   });
 
+  it.each([undefined, new Uint8Array(16)])('leaves first-use downloads and cache repairs to an explicit run', async entry => {
+    const { caches, cache } = fakeCaches(entry);
+    const fetch = vi.fn(async () => new Response('unexpected'));
+    await expect(loadSalientObjectModelBytes({ caches, fetch: fetch as unknown as typeof globalThis.fetch, cachedOnly: true })).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(cache.delete).not.toHaveBeenCalled();
+  });
+
   it('still works without Cache Storage', async () => {
     const fetch = vi.fn(async () => new Response(new Uint8Array(8)));
     await expect(loadSalientObjectModelBytes({ caches: null, fetch: fetch as unknown as typeof globalThis.fetch })).rejects.toBeInstanceOf(LocalObjectModelCorruptError);

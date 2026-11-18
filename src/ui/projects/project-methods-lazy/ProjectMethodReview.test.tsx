@@ -6,7 +6,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_SUBJECT_REASONS } from './projectMethodsCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept')));
@@ -60,7 +60,7 @@ it('groups results in order and Keep All Ready requests only the prepared ordina
   const checks = screen.getByRole('region', { name: COPY.checksSection(1) });
   expect(ready.compareDocumentPosition(checks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(ready).getAllByRole('button', { name: COPY.keep })).toHaveLength(2);
-  expect(within(checks).getByText('The product touches the edge of the photo.')).toBeTruthy();
+  expect(within(checks).getByText(PROJECT_METHOD_SUBJECT_REASONS.cropped)).toBeTruthy();
   expect(within(checks).queryByRole('button', { name: COPY.keep })).toBeNull();
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(keep).not.toHaveBeenCalled();
@@ -275,7 +275,7 @@ it('counts completed photos as running results arrive and reports an interrupted
 it.each([
   ['null', 'Original skip reason'],
   ['{"failures":"cropped-at-source-frame"}', 'Original skip reason'],
-  ['{"failures":[42,"cropped-at-source-frame"]}', 'The product touches the edge of the photo.'],
+  ['{"failures":[42,"cropped-at-source-frame"]}', PROJECT_METHOD_SUBJECT_REASONS.cropped],
 ])('keeps a row reviewable with partial failure data %s', async (methodFailureJson, reason) => {
   items.value[1] = item(1, 'skipped', { needsCheck: true, skipReason: 'Original skip reason', methodFailureJson });
   renderReview({ actions: null, onOpenInAsk: vi.fn() });

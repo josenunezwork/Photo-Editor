@@ -31,7 +31,7 @@ async function intact(bytes: Uint8Array): Promise<boolean> {
  * request carries no credentials, no referrer and nothing about any photograph. Bytes that fail the hash are never
  * cached, and a cached copy that fails it is deleted.
  */
-export async function loadSalientObjectModelBytes(options: { readonly fetch?: typeof fetch; readonly caches?: Pick<CacheStorage, 'open'> | null; readonly signal?: AbortSignal } = {}): Promise<Uint8Array> {
+export async function loadSalientObjectModelBytes(options: { readonly fetch?: typeof fetch; readonly caches?: Pick<CacheStorage, 'open'> | null; readonly signal?: AbortSignal; readonly cachedOnly?: boolean } = {}): Promise<Uint8Array> {
   const storage = options.caches === undefined ? (typeof caches === 'undefined' ? null : caches) : options.caches;
   let cache: Cache | null = null;
   try { cache = storage ? await storage.open(LOCAL_MODEL_CACHE) : null; } catch { cache = null; }
@@ -40,10 +40,11 @@ export async function loadSalientObjectModelBytes(options: { readonly fetch?: ty
     if (hit) {
       const bytes = new Uint8Array(await hit.arrayBuffer());
       if (await intact(bytes)) return bytes;
-      await cache.delete(SALIENT_OBJECT_MODEL.url).catch(() => false);
+      if (!options.cachedOnly) await cache.delete(SALIENT_OBJECT_MODEL.url).catch(() => false);
     }
   }
   options.signal?.throwIfAborted();
+  if (options.cachedOnly) throw new Error('The local object model has not been downloaded.');
   const response = await (options.fetch ?? fetch)(SALIENT_OBJECT_MODEL.url, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', mode: 'cors', ...(options.signal ? { signal: options.signal } : {}) });
   if (!response.ok) throw new Error(`The local object segmentation model could not be downloaded (${response.status}).`);
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -63,12 +64,12 @@ export class ObjectSegmentationRuntime {
   private disposed = false;
   constructor(private readonly options: ObjectSegmentationRuntimeOptions = {}) {}
 
-  private ready(signal?: AbortSignal): Promise<{ module: LiteRtModule; model: CompiledModel; backend: 'webgpu' | 'wasm'; bytes: Uint8Array; checked: boolean }> {
+  private ready(signal?: AbortSignal, cachedOnly = false): Promise<{ module: LiteRtModule; model: CompiledModel; backend: 'webgpu' | 'wasm'; bytes: Uint8Array; checked: boolean }> {
     if (this.disposed) return Promise.reject(new Error('Local object segmentation runtime is disposed.'));
     this.compiled ??= (async () => {
       const module = await (this.options.loadModule ?? (async () => (await import('@litertjs/core')) as unknown as LiteRtModule))();
       await loadWasmOnce(module, this.options.wasmUrl ?? browserUrl('litert-wasm/'));
-      const bytes = this.options.loadModelBytes ? await this.options.loadModelBytes(signal) : await loadSalientObjectModelBytes({ ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}), ...(signal ? { signal } : {}) });
+      const bytes = this.options.loadModelBytes ? await this.options.loadModelBytes(signal) : await loadSalientObjectModelBytes({ ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}), ...(signal ? { signal } : {}), cachedOnly });
       let model: CompiledModel | null = null, backend: 'webgpu' | 'wasm' = 'wasm';
       if (module.isWebGPUSupported()) { try { model = await module.loadAndCompile(bytes, { accelerator: 'webgpu' }) as unknown as CompiledModel; backend = 'webgpu'; } catch { model = null; } }
       model ??= await module.loadAndCompile(bytes, { accelerator: 'wasm' }) as unknown as CompiledModel;
@@ -93,10 +94,10 @@ export class ObjectSegmentationRuntime {
     } finally { outputs?.forEach(output => output.delete()); tensor.delete(); }
   }
 
-  segment(source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, signal?: AbortSignal): Promise<SalientObjectProbability> {
+  segment(source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, signal?: AbortSignal, cachedOnly = false): Promise<SalientObjectProbability> {
     const work = async () => {
       signal?.throwIfAborted();
-      const state = await this.ready(signal);
+      const state = await this.ready(signal, cachedOnly);
       signal?.throwIfAborted();
       const input = preprocessForSalientObject(source.rgba, source.width, source.height);
       if (state.checked) return this.infer(state.module, state.model, input);

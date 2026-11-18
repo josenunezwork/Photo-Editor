@@ -7,13 +7,17 @@ import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
 
-const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), connection: { phase: 'absent' } }));
+const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), assess: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), connection: { phase: 'absent' } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => mocks.connection, subscribe: () => () => undefined, discover: vi.fn(), connect: vi.fn(),
 } }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: mocks.readSaved, tryProjectMethodOnSamples: mocks.tryOnSamples,
-  acceptProjectSample: mocks.accept, proveProjectMethod: mocks.prove, saveProvenProjectMethod: mocks.save,
+  confirmProjectSampleSubject: mocks.assess, acceptProjectSample: mocks.accept, proveProjectMethod: mocks.prove, saveProvenProjectMethod: mocks.save,
+}));
+vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodSourceReader')>(),
+  readProjectMethodSource: mocks.readSource,
 }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({}) }));
 
@@ -25,6 +29,7 @@ let release: (() => void)[] = [];
 beforeEach(() => {
   release = [];
   mocks.readSaved.mockResolvedValue({ methods: [] });
+  mocks.readSource.mockRejectedValue(new Error('Photo unavailable'));
   // Each sample waits for the test to let it finish, as a real photo waits on its own trial.
   mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress: (done: number, trial: ProjectSampleTrial) => void) => {
     const trials: ProjectSampleTrial[] = [];
@@ -42,9 +47,16 @@ const cards = () => [...document.querySelectorAll('[data-project-method-sample]'
 const chosen = () => [...document.querySelectorAll('[data-project-method-sample-option][aria-pressed="true"]')].map(node => node.getAttribute('data-project-method-sample-option')!);
 const next = async () => { await waitFor(() => expect(release.length).toBeGreaterThan(0)); release.shift()!(); };
 
-it('advances the reading count past a failed thumbnail and lets the person choose photos the device could not check', async () => {
+it('advances past an unreadable photo and uses the shared reason only for a confirmed subject refusal', async () => {
   const thumbnail = (id: string) => `data:image/png;base64,AAA${id}`;
   const photos = { ...project, documents: project.documents.map(ref => ({ ...ref, thumbnail: thumbnail(ref.id) })) };
+  mocks.readSource.mockImplementation(async (_project, id) => {
+    if (id === 'a') throw new Error('Photo unavailable');
+    return { identity: id };
+  });
+  mocks.assess.mockImplementation(async (option, _version, source) => source.identity === 'b'
+    ? { ...option, subjectConfidence: 0, subjectRefusal: { reason: 'more-than-one-product' } }
+    : { ...option, subjectConfidence: 0.95 });
   vi.stubGlobal('Image', class {
     src = '';
     naturalWidth = 32;
@@ -61,16 +73,19 @@ it('advances the reading count past a failed thumbnail and lets the person choos
   });
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={ids} /></TooltipProvider>);
   await screen.findByText(COPY.reading(1, 4));
+  expect(screen.getByRole('button', { name: COPY.chooseSample('Photo a') })).toBeTruthy();
   await next();
-  const proceed = await screen.findByRole('button', { name: COPY.continue });
+  await screen.findByText(COPY.fewFindableSamples);
+  const proceed = screen.getByRole('button', { name: COPY.continue });
   expect(screen.getByText(COPY.fewFindableSamples)).toBeTruthy();
   expect(screen.queryByText(COPY.reading(1, 4))).toBeNull();
   const tile = (id: string) => screen.getByRole('button', { name: COPY.chooseSample(`Photo ${id}`) });
   expect(within(tile('a')).getByText(COPY.samplePreviewUnavailable)).toBeTruthy();
-  expect(within(tile('a')).queryByText(COPY.sampleProductNotFound)).toBeNull();
-  expect(within(tile('b')).getByText(COPY.sampleProductNotFound)).toBeTruthy();
-  const unchosen = ids.find(id => !chosen().includes(id))!;
-  fireEvent.click(tile(unchosen));
+  const warning = COPY.sampleNeedsCheck(projectMethodReasonText(['more-than-one-product']));
+  expect(within(tile('a')).queryByText(warning)).toBeNull();
+  expect(within(tile('b')).getByText(warning)).toBeTruthy();
+  expect(within(tile('c')).queryByText(warning)).toBeNull();
+  fireEvent.click(tile('b'));
   fireEvent.click(tile('a'));
   expect(chosen()).toEqual(['b', 'c', 'd']);
   fireEvent.click(proceed);
@@ -79,7 +94,7 @@ it('advances the reading count past a failed thumbnail and lets the person choos
 
 it('shows each sample result as it arrives and, after a replacement, tries only the new sample', async () => {
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
-  await screen.findByRole('button', { name: COPY.continue });
+  await waitFor(() => expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', false));
   for (const id of ids.slice(0, 3)) if (!chosen().includes(id)) fireEvent.click(document.querySelector(`[data-project-method-sample-option="${id}"]`)!);
   for (const id of chosen()) if (!ids.slice(0, 3).includes(id)) fireEvent.click(document.querySelector(`[data-project-method-sample-option="${id}"]`)!);
   expect(chosen()).toEqual(['a', 'b', 'c']);

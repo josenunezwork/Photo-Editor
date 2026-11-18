@@ -6,17 +6,21 @@ import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodT
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { deriveClassicalSubject, localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
+import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import * as localObjectEvidence from '@/ui/canvas/segmentation-lazy/localObjectEvidence';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import * as methodRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
 import type { LibraryProject } from '@/lib/library/types';
-import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, proveProjectMethod,
+import { acceptProjectSample, confirmProjectSampleSubject, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
   consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, subscribeProjectMethodRunStarts,
   tryProjectMethodOnSamples } from './projectMethodFlow';
-import { handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
-import { projectMethodReasonText, projectMethodSampleCheckText } from './projectMethodsCopy';
+import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
+import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
+import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText, projectMethodSampleCheckText, PROJECT_METHOD_SUBJECT_REASONS } from './projectMethodsCopy';
 
 async function provenOnSamples() {
   const sources = await sampleTestSources(3);
@@ -258,10 +262,69 @@ describe('hand-built methods and copy', () => {
     expect(projectSampleFeatures({ width, height, data })).toMatchObject({ group: 'Transparent background', alpha: 0.75, subjectConfidence: 1, materialRisk: null });
   });
   it('turns machine failure codes into plain words', () => {
-    expect(projectMethodReasonText(['cropped-at-source-frame'])).toBe('The product touches the edge of the photo.');
+    expect(projectMethodReasonText(['cropped-at-source-frame'])).toBe(PROJECT_METHOD_SUBJECT_REASONS.cropped);
     expect(projectMethodReasonText(['subject-fill:outside-method-threshold'])).toBe(projectMethodSampleCheckText('subject-fill', '', 'fail'));
-    expect(projectMethodReasonText(['more-than-one-product'])).toBe('More than one product was found.');
+    expect(projectMethodReasonText(['more-than-one-product'])).toBe(PROJECT_METHOD_SUBJECT_REASONS.multiple);
+    expect(projectMethodReasonText(['not-separated'], 'busy-scene')).toBe(PROJECT_METHOD_SUBJECT_REASONS.busy);
+    expect(projectMethodReasonText(['not-separated'], 'contrast')).not.toBe(PROJECT_METHOD_SUBJECT_REASONS.busy);
     expect(projectMethodReasonText(['mask covers 0.9000 of the frame (> 0.85)'])).toMatch(/too small or too large/);
     expect(projectMethodReasonText(['something-new'])).toBe('A required check did not pass.');
   });
 });
+
+it('keeps picker warnings and full-size subject decisions in agreement across studio photos', async () => {
+  const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Studio', request: COPY.requestDefault });
+  if (version.definition.schema !== 'general-image-method-v6') throw new Error('Expected a local recipe');
+  const modelSize = SALIENT_OBJECT_MODEL.size;
+  const model = vi.spyOn(localObjectEvidence, 'browserLocalObjectModel').mockReturnValue({
+    segmentObject: async () => ({ width: modelSize, height: modelSize, alpha: new Uint8Array(modelSize * modelSize).fill(128) }),
+    segmentPeople: async () => null,
+  });
+  try {
+    const cleanThumbnail = localMethodWorkingSource((await sampleTestSources(1))[0]!, 240);
+    for (const kind of ['light', 'dark', 'coloured', 'glass', 'two', 'cropped'] as const) {
+      const width = 480, height = 768, rgba = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) {
+        const level = Math.round(246 - 29 * y / height);
+        for (let x = 0; x < width; x++) {
+          const u = x / width, v = y / height;
+          const dark = kind === 'dark' || kind === 'two';
+          const bg = dark ? [level - 197, level - 197, level - 192]
+            : kind === 'coloured' ? [level - 15, level - 65, level - 50] : [level, level, level];
+          let colour = bg;
+          if (kind === 'glass') {
+            const delta = Math.abs(u - 0.5);
+            const half = Math.min(0.22, 0.09 + Math.max(0, v - 0.28) * 2.2);
+            if (v >= 0.1 && v < 0.86 && delta < half) {
+              const rim = delta > half - 0.015 || v < 0.115 || v > 0.84;
+              colour = v > 0.6 && v < 0.73 && delta < 0.15 ? [193, 132, 104]
+                : bg.map(channel => channel - (rim ? 15 : 4));
+            }
+          } else if (v >= 0.24 && v < 0.77 && (kind === 'two' ? (u > 0.13 && u < 0.37) || (u > 0.62 && u < 0.86)
+            : kind === 'cropped' ? u >= 0.62 : u > 0.28 && u < 0.72)) {
+            colour = dark ? [226, 213, 196] : [70, 38, 27];
+          }
+          rgba.set([...colour, 255], 4 * (y * width + x));
+        }
+      }
+      const source = { width, height, rgba, identity: kind, revision: '1', decoder: 'test', orientation: 1, profile: 'srgb' as const };
+      const ref = { id: kind, title: kind, width, height, layerCount: 1, thumbnail: null, addedAt: 1,
+        source: { kind: 'snapshot' as const, tileDocumentId: kind } };
+      const thumb = localMethodWorkingSource(source, 240);
+      const full = await projectMethodSubjectEvidence(version.definition, source);
+      const shouldFind = kind !== 'two' && kind !== 'cropped';
+      expect(Boolean(full?.alpha), kind).toBe(shouldFind);
+      expect(Boolean(deriveClassicalSubject({ width: thumb.width, height: thumb.height, rgba: thumb.data }).evidence.alpha), kind).toBe(shouldFind);
+
+      // Drop the detail in a successful thumbnail, or give an unsuccessful original a plausible clean thumbnail.
+      const misleading = shouldFind ? { ...thumb, data: new Uint8Array(thumb.data.length).fill(255) } : cleanThumbnail;
+      const options = [await projectSampleOption(ref, null, thumb), await projectSampleOption(ref, null, misleading)];
+      expect(Boolean(options[1]?.subjectConfidence), kind).toBe(!shouldFind);
+      for (const option of options) {
+        const picker = await confirmProjectSampleSubject(option, version, source);
+        expect(picker.subjectRefusal?.reason, kind).toBe(full?.refusalReason);
+        expect((picker.subjectConfidence ?? 0) > 0, kind).toBe(shouldFind);
+      }
+    }
+  } finally { model.mockRestore(); }
+}, 15_000);

@@ -22,9 +22,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   scope: (count: number, selected: boolean) => `${countNoun(count, 'photo')} ${selected ? 'selected' : 'in this project'}`,
   reading: (done: number, total: number) => `Reading photos on this device… ${done} of ${total}`,
   suggested: 'Suggested',
-  sampleProductNotFound: 'Product not found — will need a check',
+  sampleNeedsCheck: (reason: string) => `Will need a check. ${reason}`,
   samplePreviewUnavailable: 'Preview unavailable',
-  fewFindableSamples: 'This device found a product in fewer than 3 previews. You can still try other photos.',
+  fewFindableSamples: 'This device found a product in fewer than 3 photos. You can still try other photos.',
   chooseSample: (title: string) => `Use ${title} as a sample`,
   sampleMinimum: 'Choose at least 3 different photos.',
   sampleMaximum: 'Choose up to 5 photos.',
@@ -208,11 +208,17 @@ export function projectMethodSampleCheckText(metric: string, label: string, stat
     : PROJECT_METHODS_COPY.checkUnavailable(label);
 }
 
+export const PROJECT_METHOD_SUBJECT_REASONS = Object.freeze({
+  cropped: 'The product is cut off by the edge of the photo.',
+  multiple: 'More than one product.',
+  busy: 'The background is too busy.',
+});
+
 const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'stale-sample': 'This photo changed after you reviewed its preview. Choose the samples again.',
   'no-subject': 'The product could not be found.',
   'empty-subject': 'The product could not be found.',
-  'cropped-at-source-frame': 'The product touches the edge of the photo.',
+  'cropped-at-source-frame': PROJECT_METHOD_SUBJECT_REASONS.cropped,
   'not-separated': 'The product could not be separated from its background.',
   'matte-confidence-unavailable': 'The product outline is uncertain.',
   'matte-confidence-too-low': 'The product outline is uncertain.',
@@ -223,7 +229,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'internal-method-error': 'The editor couldn’t process this photo. Try again or replace the sample.',
   'execution-time-limit': 'This photo took too long to process. Try another photo.',
   'stale-subject-evidence': 'The photo changed while it was being checked.',
-  'more-than-one-product': 'More than one product was found.',
+  'more-than-one-product': PROJECT_METHOD_SUBJECT_REASONS.multiple,
   'person-or-animal': 'A person or animal was found. Choose a photo of a product.',
   'contradicts-classical-mask': 'The whole product couldn’t be found.',
   'incomplete-pair': 'Part of the product may be missing from this cutout.',
@@ -232,7 +238,8 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'model-unsure': 'The product outline is uncertain.',
 });
 /** Plain words for a failed check; unknown reasons stay honest rather than guessed. */
-export function projectMethodReasonText(failures: readonly string[]): string {
+export function projectMethodReasonText(failures: readonly string[], subjectRoute?: string): string {
+  if (failures.length === 1 && failures[0] === 'not-separated' && subjectRoute === 'busy-scene') return PROJECT_METHOD_SUBJECT_REASONS.busy;
   for (const failure of failures) {
     for (const reason of failure.split('; ').reverse()) {
       if (Object.hasOwn(REASONS, reason)) return REASONS[reason]!;
