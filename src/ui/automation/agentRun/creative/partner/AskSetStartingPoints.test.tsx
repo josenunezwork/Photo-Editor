@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { loadProject, saveProject } from '@/lib/library/libraryDb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -60,10 +60,23 @@ it('shows the selected photos in a strip and previews each starting point on at 
 });
 
 it('keeps the project tile but offers no drafting starting points while a request cannot be sent', () => {
-  useLibraryStore.setState({ projects: [project(3)] });
+  useLibraryStore.setState({ projects: [project(4)] });
   const view = render(<AskSetStartingPoints label={null} sendable={false} onChoose={vi.fn()} onMakeConsistent={vi.fn()}
     renderChip={starter => <button key={starter.id} type="button">{starter.label}</button>} />);
   expect(view.getAllByRole('button').map(button => button.textContent)).toEqual([PROJECT_METHODS_LAUNCH]);
+});
+
+it('requires three selected photos for Make These Consistent, including photos without thumbnails', () => {
+  const p = project(6);
+  useLibraryStore.setState({ projects: [{ ...p, documents: p.documents.map((doc, index) => index === 2 ? { ...doc, thumbnail: null } : doc) }] });
+  rememberProjectPhotoSelection(p.id, ['p0', 'p1']);
+  const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} onMakeConsistent={vi.fn()}
+    renderChip={() => null} />);
+  expect(view.queryByRole('button', { name: PROJECT_METHODS_LAUNCH })).toBeNull();
+  expect(view.getByText(ASK_SET_START_COPY.consistentMinimum)).toBeTruthy();
+  act(() => rememberProjectPhotoSelection(p.id, ['p0', 'p1', 'p2']));
+  expect(view.getByRole('button', { name: PROJECT_METHODS_LAUNCH })).toBeTruthy();
+  expect(view.queryByText(ASK_SET_START_COPY.consistentMinimum)).toBeNull();
 });
 
 it('shows photos whose stored thumbnails a project read names by reference', async () => {

@@ -1,6 +1,7 @@
 import type { AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import type { AskSetRequest } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
+import type { AskSetReviewSurfaceProps } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ASK_PROJECT_COPY } from './askProjectCopy';
@@ -59,7 +60,8 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
 const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn(), sampleMergedPixels: vi.fn() }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ initialGoal, express, revealAddress }: { initialGoal: string; express?: boolean; revealAddress?: boolean }) => <div data-testid="engine-task" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)}>{initialGoal}</div>,
+  GeneralImageTaskHost: ({ initialGoal, express, revealAddress, reviewBeforeSend }: { initialGoal: string; express?: boolean; revealAddress?: boolean; reviewBeforeSend?: boolean }) =>
+    <div data-testid="engine-task" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-review-before-send={String(!!reviewBeforeSend)}>{initialGoal}</div>,
 }));
 
 // The sheet's own behaviour has its own tests; here only where the host mounts it matters.
@@ -69,8 +71,10 @@ vi.mock('@/ui/automation/agentRun/creative/partner/AskSetSheet', () => ({
 }));
 
 vi.mock('@/ui/automation/agentRun/creative/partner/AskSetRuntime', () => ({
-  AskSetRuntime: ({ request, onReply }: { request: AskSetRequest; onReply: AskSetReplyHandler }) => <>
-    <output data-testid="set-draft">{JSON.stringify(request.intent)}</output>
+  AskSetRuntime: ({ request, visible, engineCost, onReply }: { request: AskSetRequest; visible: boolean; engineCost: AskSetReviewSurfaceProps['engineCost']; onReply: AskSetReplyHandler }) => <>
+    <output data-testid="set-draft" hidden={!visible}>{JSON.stringify(request.intent)}</output>
+    {engineCost?.connectionState === 'connected' && request.intent.engineStepWords && visible
+      ? <button onClick={() => engineCost.onOpenEngine(request.intent.engineStepWords!)}>{ASK_SET_REVIEW_COPY.openEngineButton}</button> : null}
     <button onClick={() => request.onReply?.('Set drafts ready', true)}>Finish set request</button>
     <button onClick={() => onReply('Set kept', false, 'set-keep-action', [{ projectId: 'set-reply-owner', photoId: 'reply-photo-1' }])}>Report set Keep</button>
   </>,
@@ -2630,6 +2634,46 @@ it('retains the submitted request through connection setup when the composer cha
   fireEvent.click(within(document.querySelector('[data-engine-connection="found"]')!).getByRole('button', { name: ENGINE_CONNECTION_COPY.connect }));
   expect((await screen.findByTestId('engine-task')).textContent).toBe(words);
   generalImageSessionSetup.clear();
+});
+
+it('opens engine review from an inline set before sending even when engine options are already kept', async () => {
+  const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+  const project = {
+    id: 'review-engine-project', name: 'Product photos', createdAt: 1, updatedAt: 1,
+    documents: [1, 2, 3].map(n => ({
+      id: `review-engine-photo-${n}`, title: `Photo ${n}`, width: 4000, height: 3000, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `review-engine-tile-${n}` },
+    })),
+  };
+  sessionFixture();
+  useEditorStore.setState({ document: null, hubOpen: true });
+  useLibraryStore.setState({ projects: [project], hubSection: 'projects', hubProjectId: project.id });
+  useAgentWorkspaceStore.getState().openHubProjectAsk(project.id);
+  rememberProjectPhotoSelection(project.id, project.documents.map(photo => photo.id));
+  engineConnection.state = { phase: 'connected', worker: null };
+  generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000,
+    pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+  try {
+    render(<CreativePartnerWorkspaceHost active presentation="sheet-review" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(composer, { target: { value: 'replace the background with a beach' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    const review = await screen.findByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton });
+    const draft = screen.getByTestId('set-draft');
+    const intent = JSON.parse(draft.textContent!) as AskSetRequest['intent'];
+    expect(screen.queryByTestId('engine-task')).toBeNull();
+    fireEvent.click(review);
+    const engine = await screen.findByTestId('engine-task');
+    expect(engine.dataset.express).toBe('false');
+    expect(engine.dataset.reviewBeforeSend).toBe('true');
+    expect(engine.closest('[hidden]')).toBeNull();
+    expect(engine.textContent).toBe(intent.engineStepWords);
+    expect(screen.getByTestId('set-draft')).toBe(draft);
+    expect(draft.hasAttribute('hidden')).toBe(true);
+  } finally {
+    generalImageSessionSetup.clear();
+    rememberProjectPhotoSelection(project.id, []);
+  }
 });
 
 it('updates Ask’s selection label live when the grid selection shrinks without reopening Ask', async () => {

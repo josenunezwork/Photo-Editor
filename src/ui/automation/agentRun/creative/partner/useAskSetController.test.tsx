@@ -92,6 +92,25 @@ function compile(text: string) {
 }
 
 describe('whole-set controller', () => {
+  it('leaves an engine-only set without drafts and lets the next request start a new on-device draft', async () => {
+    const apply = vi.fn();
+    const reply = vi.fn();
+    const { result } = renderHook(() => useAskSetController({ actions: { applyAskSetFullSize: apply } as unknown as CanvasActions, onReply: reply }));
+    rememberProjectPhotoSelection(project.id, project.documents.map(photo => photo.id));
+    await act(() => result.current.startSetDraft(compile('replace the background with a beach')));
+    expect(result.current.view.tiles.map(tile => [tile.status, tile.afterUrl, tile.checked, tile.note]))
+      .toEqual(Array.from({ length: 3 }, () => ['needs-engine', null, false, '']));
+    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.noDraft, false, expect.any(String));
+    await act(() => result.current.keepTile(result.current.view.tiles[0]!.id));
+    expect(apply).not.toHaveBeenCalled();
+    let handled: boolean | undefined;
+    await act(async () => { handled = await result.current.handleFollowUp('make these brighter'); });
+    expect(handled).toBe(false);
+    await act(() => result.current.startSetDraft(compile('make these brighter')));
+    expect(result.current.view.tiles.map(tile => [tile.status, tile.afterUrl, tile.checked]))
+      .toEqual(Array.from({ length: 3 }, () => ['ready', 'blob:preview', true]));
+  });
+
   it('starts with editable project results and retains an explicit one-layer choice', () => {
     const { result } = renderHook(() => useAskSetController({ actions: null }));
     expect(result.current.view.fidelity).toBe('editable');
