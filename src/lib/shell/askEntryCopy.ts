@@ -19,7 +19,7 @@ export const ASK_ENTRY_COPY = Object.freeze({
   searchDescriptionAskSuffix: ' Describe a change in Ask.',
   searchPlaceholder: 'Search commands, presets, tools, and filters…',
   draftTooLong: 'Shorten this request to 2,000 characters before bringing it into Ask.',
-  legacyBusy: 'Finish or stop the current Agent Run before opening Ask',
+  legacyBusy: 'Finish what’s in progress or stop it before opening Ask.',
   draftOccupied: 'Your current Ask draft is still there. Send or clear it before bringing in another request.',
   draftPending: 'Another request is waiting in Ask. Review it before bringing in this request.',
 });

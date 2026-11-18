@@ -9,8 +9,8 @@
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 
-/** The four hub nav-rail sections, in fixed display order. */
-export type HubSection = 'projects' | 'recents' | 'start' | 'review';
+/** The three hub nav-rail sections, in fixed display order. */
+export type HubSection = 'projects' | 'recents' | 'start';
 
 /** Static metadata for a single hub nav-rail entry. Icons are supplied by the React shell. */
 export interface HubSectionMeta {
@@ -28,7 +28,6 @@ export const HUB_SECTION_METAS: readonly HubSectionMeta[] = [
   { section: 'projects', label: 'Projects' },
   { section: 'recents', label: 'Recents' },
   { section: 'start', label: 'Start' },
-  { section: 'review', label: 'Review' },
 ];
 
 /**
@@ -46,7 +45,7 @@ export function initialHubSection(projectCount: number): HubSection {
  * Whether the hub header's quick actions (New/Open/Import) should render for the
  * given section. Hidden on Start — the Start tiles *are* those three actions, so
  * showing them in the header too would duplicate the CTAs (IMP10 dedup rule).
- * Shown on Projects, Recents, and Review, where no such tiles exist.
+ * Shown on Projects and Recents, where no such tiles exist.
  */
 export function showHubQuickActions(section: HubSection): boolean {
   return section !== 'start';

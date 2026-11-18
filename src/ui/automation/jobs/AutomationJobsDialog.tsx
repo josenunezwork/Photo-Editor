@@ -34,10 +34,6 @@ import {
 import {
   automationJobNeedsAttention,
   automationJobsDatabase,
-  automationPlanningReceiptFilename,
-  automationPlanningReceiptIdentity,
-  buildAutomationPlanningReceipt,
-  serializeAutomationPlanningReceipt,
   type AutomationJobArtifact,
   type AutomationJobRecord,
   type AutomationJobStatus,
@@ -63,6 +59,7 @@ import {
   AUTOMATION_JOBS_REFRESH_LABEL,
   AUTOMATION_JOBS_RESUME_SAVED_COPY,
   AUTOMATION_JOBS_RUNNER_AVAILABLE_FOOTER_COPY,
+  ACTIVITY_COPY,
   automationJobsEmptyPresentation,
   automationJobsArtifactPageSummary,
 } from './automationJobsCopy';
@@ -81,7 +78,6 @@ import {
   type AutomationJobNarrationStateV1,
 } from './automationJobNarration';
 import AutomationJobCriticDisclosure, {
-  automationJobCriticDigestLoadedNotifier,
   useAutomationJobTerminalCriticSummary,
 } from './AutomationJobCriticDisclosure';
 import {
@@ -98,7 +94,6 @@ import {
   automationJobModelActivityHandoffText,
   automationJobMissionScopePresentation,
   automationJobOutcomeSummary,
-  automationJobPlanningReceiptsSummary,
   automationJobTechnicalCorrelation,
   automationJobPlannerLine,
   automationJobReportSummary,
@@ -193,8 +188,9 @@ async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> 
 // ── 1. Dialog and Recovery Contracts ──────────────────────────────────────────
 
 export interface AutomationJobsDialogProps {
-  /** A one-use request from Review to expose an exact durable row. */
+  /** A one-use request to expose an exact durable row. */
   exactTarget?: AutomationJobsExactTarget | null;
+  recipeHistoryProjectId?: string | null;
   /** Open at the unresolved attention queue when the global badge prompted the visit. */
   focusAttention?: boolean;
   onOpenChange: (open: boolean) => void;
@@ -203,7 +199,7 @@ export interface AutomationJobsDialogProps {
   /** The foreground coordinator is mounted; controls remain deliberately read-only. */
   runnerConnected?: boolean;
   runner?: AutomationJobRunnerState;
-  onOpenProject?: (projectId: string) => void;
+  onOpenProject?: (projectId: string, reviewJobId?: string) => void;
   onOpenProjects?: () => void;
   onReturnFromTargetResults?: (jobId: string) => void;
 }
@@ -211,7 +207,7 @@ export interface AutomationJobsDialogProps {
 export interface AutomationJobsExactTarget {
   readonly jobId: string;
   readonly requestToken: string;
-  readonly source?: 'job-attention' | 'job-critic' | 'job-results';
+  readonly source?: 'job-results';
 }
 
 const automationJobsOperationalFocusCandidates = [
@@ -437,14 +433,14 @@ export function automationJobsDialogHealthPresentation(
   runnerReason:
     'insecure-context' | 'web-locks-missing' | 'web-locks-rejected' | null,
 ): {
-  heading: 'Jobs Could Not Be Loaded' | 'Jobs Need Attention';
+  heading: 'Could Not Load Activity' | 'Activity Needs Attention';
   bodies: readonly string[];
 } | null {
   if (health.issues.length === 0) return null;
   return {
     heading: health.isFatal
-      ? 'Jobs Could Not Be Loaded'
-      : 'Jobs Need Attention',
+      ? 'Could Not Load Activity'
+      : 'Activity Needs Attention',
     bodies: health.issues.map((issue) =>
       issue === 'runner-unavailable'
         ? automationJobsRunnerUnavailableBody(runnerReason)
@@ -458,12 +454,12 @@ export function automationJobsDialogFooter(
   runnerAvailable: boolean,
 ): string {
   if (health.isFatal)
-    return 'Job status is unavailable. Retry before relying on the current view or runner.';
+    return 'Retry loading activity to check the current status.';
   if (health.issues.length > 0)
-    return 'Jobs are degraded. Review the notices above before relying on the current view or runner.';
+    return 'Check the notices above before continuing.';
   return runnerAvailable
     ? AUTOMATION_JOBS_RUNNER_AVAILABLE_FOOTER_COPY
-    : 'Runner unavailable. Queued Jobs are saved locally and will not run until Web Locks are available.';
+    : 'Queued recipes are saved on this device. They can start when browser coordination is available.';
 }
 
 export interface AutomationJobResumeAvailability {
@@ -495,8 +491,8 @@ export function automationJobResumeAvailability(
 
 export function automationJobsHealthActionLabel(
   health: AutomationJobsHealth,
-): 'Retry Loading Jobs' | 'Refresh Jobs' | null {
-  if (health.isFatal) return 'Retry Loading Jobs';
+): 'Retry Loading Activity' | typeof AUTOMATION_JOBS_REFRESH_LABEL | null {
+  if (health.isFatal) return 'Retry Loading Activity';
   return health.issues.includes('mutation-unconfirmed') ||
     health.issues.includes('snapshot-stale')
     ? AUTOMATION_JOBS_REFRESH_LABEL
@@ -911,7 +907,7 @@ function JobRow({
     jobId: string,
     expected: JobSummaryCopyResult | null,
   ) => void;
-  onOpenProject?: (projectId: string) => void;
+  onOpenProject?: (projectId: string, reviewJobId?: string) => void;
   onOpenTargetResults: (jobId: string, trigger: HTMLElement) => void;
   onOpenCheckpointReview: (jobId: string, trigger: HTMLElement) => void;
   onOpenBatchHistory: (jobId: string, trigger: HTMLElement) => void;
@@ -1028,35 +1024,20 @@ function JobRow({
   const resumeAvailability = automationJobResumeAvailability(runner);
   const resumeUnavailableDescriptionId = `automation-job-${job.id}-resume-unavailable`;
   const requiresReview = automationJobRequiresReview(job);
-  const pausedSeriesProjectReview =
-    job.status === 'paused' &&
-    (job.plan.kind === CREATIVE_SERIES_JOB_KIND ||
-      job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND) &&
-    job.batchSummary !== undefined &&
-    job.batchSummary.resumeSafety === 'safe' &&
-    job.batchSummary.activeOrdinal === null &&
-    project?.available === true &&
-    typeof onOpenProject === 'function';
-  const interruptedLookProjectReview =
-    job.status === 'interrupted' &&
-    job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND &&
-    job.batchSummary !== undefined &&
-    job.batchSummary.resumeSafety === 'safe' &&
-    job.batchSummary.activeOrdinal === null &&
-    project?.available === true &&
-    typeof onOpenProject === 'function';
-  const displayedProgress = batchProgress ?? progress;
-  const progressUnit = batchProgress ? 'targets' : 'steps';
-  const progressLabel = batchProgress
-    ? automationJobBatchProgressLabel(batchProgress)
-    : `${displayedProgress.completed} of ${displayedProgress.total} ${progressUnit} settled`;
+  const isLook = job.plan.kind === 'project-method-v1';
+  const displayedProgress = batchProgress ?? (isLook ? job.batchSummary : undefined) ?? progress;
+  const progressLabel = isLook
+    ? `${displayedProgress.completed} of ${displayedProgress.total} photos`
+    : batchProgress
+      ? automationJobBatchProgressLabel(batchProgress)
+      : `${displayedProgress.completed} of ${displayedProgress.total} steps settled`;
   const progressMaximum = Math.max(displayedProgress.total, 1);
   const liveStatus = automationJobLiveStatus(job);
   const displayName = automationJobDisplayName(job);
   // CR8 — the aggregate pixel-check sentence for a job that settles while this
   // card is mounted. The narration gate decides it rides only the terminal
   // status transition; this hook decides only whether a sentence exists.
-  const criticSummary = useAutomationJobTerminalCriticSummary(job, displayName);
+  const criticSummary = useAutomationJobTerminalCriticSummary(job);
   const resume = (trigger: HTMLElement) => {
     setFeedback(null);
     void onResumeJob(job.id, displayName, trigger);
@@ -1145,7 +1126,7 @@ function JobRow({
           ) : null}
           {interactiveRun.isInteractiveAgentRun ? (
             <p className="mt-1 text-[11px] leading-4 text-secondary">
-              Interactive Agent Run · local recovery checkpoint
+              Editor recovery checkpoint
             </p>
           ) : null}
         </div>
@@ -1176,7 +1157,7 @@ function JobRow({
         status={job.status}
         total={displayedProgress.total}
       />
-      {outcomeSummary ? (
+      {outcomeSummary && !isLook ? (
         <p
           className={
             'mt-3 text-[12px] leading-4 ' +
@@ -1191,10 +1172,7 @@ function JobRow({
       {/* CR8 — the optional pixel-check disclosure sits immediately after the
           outcome sentence and before artifacts. It reads this one job's target
           ledger only when opened; Jobs hydration never scans ledgers. */}
-      <AutomationJobCriticDisclosure
-        job={job}
-        onDigestLoaded={automationJobCriticDigestLoadedNotifier(job, displayName)}
-      />
+      <AutomationJobCriticDisclosure job={job} />
       {seriesProjectId && automationJobAllowsSeriesReviewV1(job) ? (
         <div className="mt-3">
           <button type="button" className="focus-ring min-h-11 rounded border border-border px-3 py-2 text-[12px] text-primary hover:bg-hover"
@@ -1211,14 +1189,16 @@ function JobRow({
       <div className="mt-3">
         <div className="flex justify-between gap-3 text-[11px] text-secondary">
           <span>
-            {batchProgress
-              ? 'Target progress'
+            {isLook || batchProgress
+              ? 'Photo progress'
               : currentStep
                 ? currentStep.label
                 : 'Step progress'}
           </span>
           <span className="shrink-0 numeric">
-            {displayedProgress.completed}/{displayedProgress.total} settled
+            {isLook
+              ? `${displayedProgress.completed} of ${displayedProgress.total}`
+              : `${displayedProgress.completed}/${displayedProgress.total} settled`}
           </span>
         </div>
         <div
@@ -1308,7 +1288,7 @@ function JobRow({
       ) : null}
       {requiresReview && project ? (
         <p className="mt-3 text-[11px] leading-4 text-secondary">
-          Review Before Running Again
+          Review Before Trying Again
           {project.available ? ' in the project.' : ': project is unavailable.'}
         </p>
       ) : null}
@@ -1318,7 +1298,7 @@ function JobRow({
         onPagerFocus={onArtifactPagerFocus}
         page={artifactPage}
       />
-      <div className="mt-3 flex flex-wrap gap-2" aria-label="Job actions" role="group">
+      <div className="mt-3 flex flex-wrap gap-2" aria-label="Activity actions" role="group">
         {job.status === 'queued' && job.plan.kind === 'project-batch-v1' ? (
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
@@ -1394,8 +1374,8 @@ function JobRow({
           >
             <Pause className="h-3.5 w-3.5" />
             {job.control.kind === 'pause'
-              ? 'Pausing After Current Target…'
-              : 'Pause After Current Target'}
+              ? isLook ? ACTIVITY_COPY.pausingLook : 'Pausing After Current Target…'
+              : isLook ? ACTIVITY_COPY.pauseLook : 'Pause After Current Target'}
           </button>
         ) : null}
         {interactiveRun.showGenericRunnerControls && canResumeAutomationJob(job) ? (
@@ -1441,13 +1421,22 @@ function JobRow({
               : 'Cancel'}
           </button>
         ) : null}
-        {project?.available && (requiresReview || pausedSeriesProjectReview || interruptedLookProjectReview) ? (
+        {project?.available && onOpenProject ? (
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
-            onClick={() => onOpenProject?.(project.id)}
+            onClick={() => onOpenProject(project.id)}
             type="button"
           >
-            Review Project
+            {ACTIVITY_COPY.openProject}
+          </button>
+        ) : null}
+        {project?.available && onOpenProject && isLook ? (
+          <button
+            className="focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+            onClick={() => onOpenProject(project.id, job.id)}
+            type="button"
+          >
+            {JOB_OUTCOME_COPY.reviewMethodResults}
           </button>
         ) : null}
         {automationJobNeedsAttention(job) ? (
@@ -1667,8 +1656,18 @@ function JobRow({
  */
 // ── 5. Dialog Store and Render Closure ─────────────────────────────────────────
 
+export function activityJobsForProject(
+  jobs: readonly AutomationJobRecord[],
+  recipeHistoryProjectId: string | null,
+): readonly AutomationJobRecord[] {
+  if (recipeHistoryProjectId === null) return jobs;
+  return jobs.filter(job => job.plan.kind === 'project-batch-v1' && job.plan.target.kind === 'project'
+    && job.plan.target.projectId === recipeHistoryProjectId);
+}
+
 export function AutomationJobsDialog({
   exactTarget = null,
+  recipeHistoryProjectId = null,
   focusAttention = false,
   onExactTargetResolved,
   onOpenChange,
@@ -1682,7 +1681,8 @@ export function AutomationJobsDialog({
   const hydrationState = useAutomationJobsStore(
     (state) => state.hydrationState,
   );
-  const jobs = useAutomationJobsStore((state) => state.jobs);
+  const allJobs = useAutomationJobsStore((state) => state.jobs);
+  const jobs = useMemo(() => activityJobsForProject(allJobs, recipeHistoryProjectId), [allJobs, recipeHistoryProjectId]);
   const corruptCount = useAutomationJobsStore((state) => state.corruptCount);
   const error = useAutomationJobsStore((state) => state.error);
   const refreshError = useAutomationJobsStore((state) => state.refreshError);
@@ -1699,10 +1699,10 @@ export function AutomationJobsDialog({
     exactTargetRequestToken === null ? historyQuery : '',
     projects,
   );
-  const emptyPresentation = automationJobsEmptyPresentation(
-    corruptCount,
-    refreshError !== null,
-  );
+  const emptyPresentation = recipeHistoryProjectId && corruptCount === 0 && refreshError === null
+    ? { heading: ACTIVITY_COPY.emptyRecipeHistory, body: ACTIVITY_COPY.emptyRecipeHistoryHint }
+    : automationJobsEmptyPresentation(corruptCount, refreshError !== null);
+  const historyProject = projects.find(project => project.id === recipeHistoryProjectId);
   useEffect(() => {
     if (exactTargetRequestToken !== null) setHistoryQuery('');
   }, [exactTargetRequestToken]);
@@ -1717,55 +1717,6 @@ export function AutomationJobsDialog({
       setCancelConfirmation(null);
     }
   }, [open]);
-  const planningReceipts = useMemo(
-    () => automationJobPlanningReceiptsSummary(jobs),
-    [jobs],
-  );
-  const planningReceiptExports = useMemo(() => {
-    const exports = new Map<
-      string,
-      {
-        identities: string[];
-        receipt: NonNullable<ReturnType<typeof buildAutomationPlanningReceipt>>;
-        serialized: string;
-      }
-    >();
-    for (const job of jobs) {
-      const receipt = buildAutomationPlanningReceipt(job);
-      const identity = automationPlanningReceiptIdentity(job);
-      const serialized = receipt
-        ? serializeAutomationPlanningReceipt(receipt)
-        : null;
-      if (!receipt || !serialized || !identity) continue;
-      const existing = exports.get(serialized);
-      if (existing) {
-        existing.identities.push(identity);
-        continue;
-      }
-      exports.set(serialized, { identities: [identity], receipt, serialized });
-    }
-    return [...exports.values()]
-      .map((entry) => ({
-        ...entry,
-        identities: [...new Set(entry.identities)].sort(),
-      }))
-      .sort(
-        (left, right) =>
-          left.receipt.planner.providerLabel.localeCompare(
-            right.receipt.planner.providerLabel,
-          ) ||
-          left.receipt.planner.plannerRole.localeCompare(
-            right.receipt.planner.plannerRole,
-          ) ||
-          left.receipt.planner.modelLabel.localeCompare(
-            right.receipt.planner.modelLabel,
-          ) ||
-          left.identities[0]!.localeCompare(right.identities[0]!),
-      );
-  }, [jobs]);
-  const plannerProvenanceCount = jobs.filter(
-    (job) => job.plan.plannerProvenance !== undefined,
-  ).length;
   const jobCount = sections.reduce(
     (total, section) => total + section.jobs.length,
     0,
@@ -1841,12 +1792,13 @@ export function AutomationJobsDialog({
     }
     onOpenChange(nextOpen);
   }, [onOpenChange, retireCheckpointReview, retireHistoryReview, retireStartReview, retireTargetResults]);
-  const handleOpenProject = useCallback((projectId: string) => {
+  const handleOpenProject = useCallback((projectId: string, reviewJobId?: string) => {
     retireTargetResults();
     retireCheckpointReview();
     retireHistoryReview();
     retireStartReview();
-    onOpenProject?.(projectId);
+    if (reviewJobId) onOpenProject?.(projectId, reviewJobId);
+    else onOpenProject?.(projectId);
   }, [onOpenProject, retireCheckpointReview, retireHistoryReview, retireStartReview, retireTargetResults]);
   const handleOpenProjects = useCallback(() => {
     retireTargetResults();
@@ -2065,13 +2017,6 @@ export function AutomationJobsDialog({
   useLayoutEffect(() => {
     retireControlPresentation();
   }, [exactTargetRequestToken, retireControlPresentation]);
-  const [planningReceiptFeedback, setPlanningReceiptFeedback] = useState<{
-    id: number;
-    text: string;
-    serialized: string;
-  } | null>(null);
-  const [planningReceiptPendingSerialized, setPlanningReceiptPendingSerialized] =
-    useState<string | null>(null);
   const clipboardBusyRef = useRef(false);
   const setClipboardLock = useCallback((busy: boolean) => {
     clipboardBusyRef.current = busy;
@@ -2137,60 +2082,6 @@ export function AutomationJobsDialog({
     }, AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS);
     return () => window.clearTimeout(timer);
   }, [dialogAnnouncement, open]);
-  const announcePlanningReceipt = useCallback(
-    (serialized: string, text: string) =>
-      setPlanningReceiptFeedback((current) => ({
-        id: (current?.id ?? 0) + 1,
-        text,
-        serialized,
-      })),
-    [],
-  );
-  const copyPlanningReceipt = useCallback(
-    async (serialized: string) => {
-      if (clipboardBusyRef.current) return;
-      setClipboardLock(true);
-      setPlanningReceiptPendingSerialized(serialized);
-      try {
-        await navigator.clipboard.writeText(serialized);
-        announcePlanningReceipt(
-          serialized,
-          'Planning receipt from a reviewed plan copied. Planner metadata is unverified; actual usage is unavailable.',
-        );
-      } catch {
-        announcePlanningReceipt(
-          serialized,
-          'Could not copy the planning receipt. Download the local JSON instead.',
-        );
-      } finally {
-        setPlanningReceiptPendingSerialized(null);
-        setClipboardLock(false);
-      }
-    },
-    [announcePlanningReceipt, setClipboardLock],
-  );
-  const downloadPlanningReceipt = useCallback(
-    (serialized: string) => {
-      try {
-        saveTextFile(
-          automationPlanningReceiptFilename(),
-          serialized,
-          'application/json;charset=utf-8',
-        );
-        announcePlanningReceipt(
-          serialized,
-          'Planning receipt from a reviewed plan download requested. Confirm it saved. Planner metadata is unverified; actual usage is unavailable.',
-        );
-      } catch {
-        announcePlanningReceipt(
-          serialized,
-          'Could not download the planning receipt. Try Copy Planning Receipt instead.',
-        );
-      }
-    },
-    [announcePlanningReceipt],
-  );
-
   const setContent = useCallback((node: HTMLDivElement | null) => {
     // Radix replays refs while an admitted handoff owns this connected root.
     // A new node or the open visit cleanup still retires that exact owner.
@@ -2928,18 +2819,18 @@ export function AutomationJobsDialog({
           <header className="flex min-h-[56px] shrink-0 items-center justify-between border-b border-border bg-panel-raised px-4 sm:px-5">
             <div className="min-w-0">
               <Dialog.Title className="truncate text-sm font-semibold">
-                Automation Jobs
+                {ACTIVITY_COPY.title}
               </Dialog.Title>
               <Dialog.Description
                 className="mt-0.5 text-[12px] text-secondary"
                 id="automation-jobs-description"
               >
-                Local automation progress, reports, and export metadata.
+                {historyProject ? ACTIVITY_COPY.recipeHistory(historyProject.name) : ACTIVITY_COPY.description}
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
               <button
-                aria-label="Close automation jobs"
+                aria-label={ACTIVITY_COPY.close}
                 className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-secondary transition-colors hover:bg-hover hover:text-primary"
                 type="button"
               >
@@ -2952,7 +2843,7 @@ export function AutomationJobsDialog({
                   it was widened to any `Element` inside the boundary. An
                   `<svg>`/`<path>` is an `SVGElement`, so a click landing on the
                   icon was refused the exemption, cancelled at `pointerdown`, and
-                  never became a `click` at all — the inbox stayed open with no
+                  never became a `click` at all — the dialog stayed open with no
                   actionability error to show for it. Keeping the icon out of
                   hit testing stays right on its own merits: the button is the
                   control, so the button is the target. `AutomationJobsDialog.test.ts`
@@ -2968,9 +2859,9 @@ export function AutomationJobsDialog({
               {dialogAnnouncement ? (
                 <span key={dialogAnnouncement.id}>{dialogAnnouncement.text}</span>
               ) : loading
-                ? 'Loading automation jobs.'
+                ? 'Loading activity.'
                 : error
-                  ? 'Automation jobs need attention.'
+                  ? 'Some activity needs attention.'
                   : `${activeCount} running, ${queuedCount} queued, and ${attentionCount} needing attention.`}
             </div>
             {healthPresentation ? (
@@ -3040,10 +2931,7 @@ export function AutomationJobsDialog({
                   className="mt-0.5 h-4 w-4 shrink-0 text-accent-hover"
                 />
                 <p className="text-[11px] leading-4 text-secondary">
-                  Jobs stay on this device and store reviewed recipe metadata,
-                  progress, report summaries, and export metadata—not source or
-                  output bytes, or provider credentials. Do not put secrets in
-                  recipe names, notes, or variables.
+                  {ACTIVITY_COPY.privacy}
                 </p>
               </div>
             </section>
@@ -3065,7 +2953,7 @@ export function AutomationJobsDialog({
                   className="mr-1 inline h-4 w-4 align-text-bottom"
                 />
                 {corruptCount} unreadable{' '}
-                {corruptCount === 1 ? 'job record was' : 'job records were'}{' '}
+                {corruptCount === 1 ? 'activity entry was' : 'activity entries were'}{' '}
                 skipped to keep the remaining history safe.
               </section>
             ) : null}
@@ -3076,7 +2964,7 @@ export function AutomationJobsDialog({
                   aria-hidden="true"
                   className="h-5 w-5 animate-spin text-accent"
                 />
-                <p>Loading local automation jobs…</p>
+                <p>Loading activity…</p>
               </div>
             ) : null}
             {!loading && !error && jobCount === 0 ? (
@@ -3092,20 +2980,22 @@ export function AutomationJobsDialog({
                 <p className="mt-1 max-w-sm text-[12px] leading-5 text-secondary">
                   {emptyPresentation.body}
                 </p>
-                <button
-                  className="focus-ring mt-3 inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] hover:bg-hover"
-                  onClick={handleOpenProjects}
-                  type="button"
-                >
-                  Open Projects
-                </button>
+                {recipeHistoryProjectId === null ? (
+                  <button
+                    className="focus-ring mt-3 inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] hover:bg-hover"
+                    onClick={handleOpenProjects}
+                    type="button"
+                  >
+                    Open Projects
+                  </button>
+                ) : null}
               </section>
             ) : null}
             {!loading && !error && jobCount > 0 ? (
               <>
                 <section
                   className="mt-4 grid gap-2 rounded border border-border bg-input p-3 text-[11px] text-secondary sm:grid-cols-3"
-                  aria-label="Job summary"
+                  aria-label="Activity summary"
                 >
                   <p>
                     <span className="font-medium text-primary">
@@ -3128,7 +3018,7 @@ export function AutomationJobsDialog({
                 </section>
                 <section
                   className="mt-4 space-y-5"
-                  aria-label="Automation jobs"
+                  aria-label={ACTIVITY_COPY.title}
                 >
                   {sections
                     .filter((section) => section.id !== 'history')
@@ -3202,160 +3092,6 @@ export function AutomationJobsDialog({
                       ) : null,
                     )}
                 </section>
-                {planningReceipts ? (
-                  <section
-                    className="mt-3 rounded border border-border bg-input p-3 text-[11px] leading-4 text-secondary"
-                    aria-labelledby="automation-jobs-planning-receipts"
-                  >
-                    <h2
-                      className="text-[12px] font-medium text-primary"
-                      id="automation-jobs-planning-receipts"
-                    >
-                      Planning Receipts
-                    </h2>
-                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                      <p>
-                        <span className="font-medium text-primary">
-                          {planningReceipts.receiptCount}
-                        </span>{' '}
-                        retained reviewed{' '}
-                        {planningReceipts.receiptCount === 1
-                          ? 'planning receipt'
-                          : 'planning receipts'}
-                      </p>
-                      <p>
-                        <span className="font-medium text-primary">
-                          {planningReceipts.observedRounds.toLocaleString()}/
-                          {planningReceipts.configuredRoundCaps.toLocaleString()}
-                        </span>{' '}
-                        observed/configured planning rounds
-                      </p>
-                    </div>
-                    <p className="mt-1">
-                      Observed/configured planning activity only—not billing or
-                      exact token usage. Configured output token caps are per
-                      provider round; actual usage is unavailable. Reviewed
-                      rollout replay remains local; it makes no per-target
-                      provider calls.
-                    </p>
-                    <p className="mt-1 break-words text-muted">
-                      Unverified Reported Planner:{' '}
-                      {planningReceipts.providerGroups.join(' · ')}
-                    </p>
-                    <p className="mt-1 text-muted">
-                      Planning receipts from reviewed plans:{' '}
-                      {planningReceipts.receiptCount} retained planning{' '}
-                      {planningReceipts.receiptCount === 1
-                        ? 'pass is represented'
-                        : 'passes are represented'}{' '}
-                      by {planningReceiptExports.length} exportable{' '}
-                      {planningReceiptExports.length === 1
-                        ? 'receipt'
-                        : 'receipts'}
-                      . Planner metadata is unverified; actual usage is
-                      unavailable.
-                    </p>
-                    <div className="mt-2 space-y-2">
-                      {planningReceiptExports.map((entry, index) => {
-                        const role =
-                          entry.receipt.planner.plannerRole === 'fast'
-                            ? 'Fast Plan'
-                            : 'Detailed Plan';
-                        const headingId = `planning-receipt-${index + 1}`;
-                        const pending =
-                          planningReceiptPendingSerialized === entry.serialized;
-                        const label = `${entry.receipt.planner.providerLabel} · ${role} · Receipt ${index + 1} of ${planningReceiptExports.length}`;
-                        return (
-                          <section
-                            aria-labelledby={headingId}
-                            className="rounded border border-border bg-panel px-2 py-2"
-                            key={entry.serialized}
-                          >
-                            <h3
-                              className="text-[11px] font-medium text-primary"
-                              id={headingId}
-                            >
-                              {label}
-                            </h3>
-                            <p className="mt-1 text-[11px] text-muted">
-                              Planning receipt from reviewed{' '}
-                              {entry.identities.length === 1 ? 'plan' : 'plans'}
-                              .
-                            </p>
-                            <div className="mt-2 flex flex-wrap gap-2">
-                              <button
-                                aria-busy={pending}
-                                aria-label={`Copy Planning Receipt ${index + 1} of ${planningReceiptExports.length}`}
-                                className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
-                                disabled={clipboardBusy}
-                                onClick={() =>
-                                  void copyPlanningReceipt(entry.serialized)
-                                }
-                                type="button"
-                              >
-                                {pending ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Copy className="h-3.5 w-3.5" />
-                                )}
-                                Copy Planning Receipt
-                              </button>
-                              <button
-                                aria-label={`Download Planning Receipt ${index + 1} of ${planningReceiptExports.length}`}
-                                className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
-                                disabled={clipboardBusy}
-                                onClick={() =>
-                                  downloadPlanningReceipt(entry.serialized)
-                                }
-                                type="button"
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                                Download Planning Receipt
-                              </button>
-                            </div>
-                          </section>
-                        );
-                      })}
-                    </div>
-                    {planningReceiptFeedback && planningReceiptExports.some(
-                      (entry) => entry.serialized === planningReceiptFeedback.serialized,
-                    ) ? (
-                      <p
-                        className="mt-2"
-                        data-planning-receipt-feedback={
-                          planningReceiptFeedback.id
-                        }
-                        key={planningReceiptFeedback.id}
-                        role="status"
-                      >
-                        {planningReceiptFeedback.text}
-                      </p>
-                    ) : null}
-                  </section>
-                ) : (
-                  <section
-                    className="mt-3 rounded border border-border bg-input p-3 text-[11px] leading-4 text-secondary"
-                    aria-labelledby="automation-jobs-planning-receipts"
-                  >
-                    <h2
-                      className="text-[12px] font-medium text-primary"
-                      id="automation-jobs-planning-receipts"
-                    >
-                      Planning Receipts
-                    </h2>
-                    <p className="mt-1">
-                      <span className="font-medium text-primary">0</span>{' '}
-                      retained planning receipts
-                    </p>
-                    <p className="mt-1">
-                      {plannerProvenanceCount > 0
-                        ? 'No observed local-companion planning receipt is available for this imported or legacy planner metadata.'
-                        : 'No Job has eligible local-companion planner provenance.'}{' '}
-                      Actual usage is unavailable; hidden reasoning and raw
-                      provider output are not recorded.
-                    </p>
-                  </section>
-                )}
                 <section
                   className="mt-4 space-y-5"
                   aria-label="Automation history"

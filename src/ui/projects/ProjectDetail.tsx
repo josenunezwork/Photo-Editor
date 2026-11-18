@@ -2,7 +2,8 @@ import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
-import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberClosedProjectMethodRun, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest } from './projectMethodsRequest';
+import { subscribeProjectMethodReview, takeProjectMethodReview } from './projectMethodsRequest';
+import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberClosedProjectMethodRun, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { clearProjectTriage } from './projectTriageActions';
@@ -20,6 +21,7 @@ import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { openHubAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
@@ -196,6 +198,7 @@ const ProjectContextReturnMount = retryableSurface(async () => (await import('@/
 
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
+const ProjectNewPhotosNotice = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectNewPhotosNotice')).ProjectNewPhotosNotice }), PROJECT_METHODS_LAUNCH, 'inline');
 
 
 // ── 2. Project Constants and Visibility ───────────────────────────────────────
@@ -328,8 +331,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const editorTabs = useDocumentTabsStore(state => state.tabs);
   const editorActiveTabId = useDocumentTabsStore(state => state.activeTabId);
   const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
-  const [methodsOpen, setMethodsOpenState] = useState<{ readonly reviewJobId: string | null } | null>(() => openProjectMethodsFlow(project.id));
-  const setMethodsOpen = useCallback((value: { readonly reviewJobId: string | null } | null) => {
+  const [methodsOpen, setMethodsOpenState] = useState<OpenProjectMethodsFlow | null>(() => openProjectMethodsFlow(project.id));
+  const methodsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
     rememberProjectMethodsFlow(project.id, value);
     setMethodsOpenState(value);
   }, [project.id]);
@@ -342,6 +346,17 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     if (takeProjectMethodsRequest(project.id)) openMethods();
     return subscribeProjectMethodsRequest(() => { if (takeProjectMethodsRequest(project.id)) openMethods(); });
   }, [project.id, openMethods]);
+  const [methodReviewVisit, setMethodReviewVisit] = useState(0);
+  useEffect(() => {
+    const openRequestedReview = () => {
+      const reviewJobId = takeProjectMethodReview(project.id);
+      if (reviewJobId === null) return;
+      setMethodReviewVisit(visit => visit + 1);
+      setMethodsOpen({ reviewJobId });
+    };
+    openRequestedReview();
+    return subscribeProjectMethodReview(openRequestedReview);
+  }, [project.id, setMethodsOpen]);
   const exportChoice = useProjectExportChoice(project.id);
   const editSession = (ref: LibraryDocumentRef) => projectEditorSession(project.id, ref.id, editorTabs, editorActiveTabId, activeDocument);
   const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => projectDocumentHasEdits(ref, editSession(ref)));
@@ -1536,6 +1551,12 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       },
     },
     {
+      key: 'recipe-history', label: PROJECT_DETAIL_COPY.recipeHistory, dataAttribute: 'data-project-recipe-history',
+      onSelect: () => window.dispatchEvent(new CustomEvent('gimpshop:open-automation-jobs', {
+        detail: { opener: 'recipe-history', projectId: project.id },
+      })),
+    },
+    {
       key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
       refused: working || ingestBusy,
       onSelect: () => { void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error')); },
@@ -1625,11 +1646,11 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       onDrop={handleIngestDrop}
     >
       <ProjectJobOutcome projectId={project.id} onReviewMethod={jobId => setMethodsOpen({ reviewJobId: jobId })} />
-      {methodsOpen ? <ProjectMethodsDialog actions={actions} onClose={() => {
+      {methodsOpen ? <ProjectMethodsDialog key={methodReviewVisit} actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} newPhotos={methodsOpen.newPhotos}
         onReviewJob={jobId => setMethodsOpen({ reviewJobId: jobId })}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
         onOpenInEditor={actions && !openSessionBlocked ? (refId, opener) => {
@@ -1763,6 +1784,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             aria-label={refusedProjectControlName(PROJECT_METHODS_LAUNCH, methodsRefusal)}
             className="focus-ring inline-flex h-11 shrink-0 items-center rounded border border-action-border bg-action px-3 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
             data-project-methods-open="true"
+            ref={methodsTriggerRef}
             onClick={() => {
               if (methodsRefusal === null && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) setMethodsOpen({ reviewJobId: null });
             }}
@@ -1833,6 +1855,16 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
 
       <ProjectTriageResults projectId={project.id} createdAt={project.createdAt} documents={project.documents} disabled={working}
         onSelect={photos => { selection.clear(); selection.selectShown(photos); if (!selection.enabled) selection.toggleMode(); }} />
+
+      {hasPhotos && !methodsOpen ? <Suspense fallback={null}>
+        <ProjectNewPhotosNotice importing={ingestBusy} loadOpen={!ingestBusy} project={project}
+          onDismiss={() => methodsTriggerRef.current?.focus({ preventScroll: true })}
+          onApply={newPhotos => {
+            if (ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
+            rememberDialogOpener(methodsTriggerRef.current);
+            setMethodsOpen({ reviewJobId: null, newPhotos });
+          }} />
+      </Suspense> : null}
 
       <div className="mt-3">
         {project.documents.length > 0 ? (

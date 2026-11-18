@@ -440,11 +440,11 @@ describe('Jobs degraded-health presentation', () => {
       'web-locks-rejected',
     );
     expect(presentation).toEqual({
-      heading: 'Jobs Need Attention',
+      heading: 'Activity Needs Attention',
       bodies: [
-        'The last Jobs change was not confirmed. Do not assume it took effect; review the saved job before trying again.',
-        'The local runner is unavailable because this browser rejected the Web Locks request. Keep Jobs open and reload in a secure browser context before resuming queued work.',
-        'Jobs could not refresh. This view shows the last saved local snapshot and may be out of date.',
+        'Could not confirm the last change. Check the saved entry before trying again.',
+        'The browser blocked coordination between tabs. Reload in a secure browser context to resume queued work.',
+        'Could not refresh activity. You’re seeing the last saved status.',
       ],
     });
     expect(JSON.stringify(presentation)).not.toContain(
@@ -459,7 +459,7 @@ describe('Jobs degraded-health presentation', () => {
         true,
       ),
     ).toBe(
-      'Jobs are degraded. Review the notices above before relying on the current view or runner.',
+      'Check the notices above before continuing.',
     );
     expect(
       automationJobsDialogFooter(
@@ -467,7 +467,7 @@ describe('Jobs degraded-health presentation', () => {
         true,
       ),
     ).toBe(
-      'Job status is unavailable. Retry before relying on the current view or runner.',
+      'Retry loading activity to check the current status.',
     );
   });
 
@@ -553,7 +553,7 @@ describe('Jobs degraded-health presentation', () => {
           snapshotStale: true,
         }),
       ),
-    ).toBe('Retry Loading Jobs');
+    ).toBe('Retry Loading Activity');
     expect(
       automationJobsHealthActionLabel(
         automationJobsHealth({ ...clear, snapshotStale: true }),
@@ -578,7 +578,7 @@ describe('Jobs degraded-health presentation', () => {
         automationJobsHealth({ ...clear, runnerUnavailable: true }),
       ),
     ).toBeNull();
-    expect(AUTOMATION_JOBS_EMPTY_COPY).toContain('Options → Run Recipe…');
+    expect(AUTOMATION_JOBS_EMPTY_COPY).toContain('Options → Apply Recipe…');
     expect(AUTOMATION_JOBS_EMPTY_COPY).toContain('Make These Consistent');
     expect(AUTOMATION_JOBS_EMPTY_COPY).not.toMatch(/canary|Automate Project/i);
   });
@@ -750,7 +750,7 @@ describe('CR8 — the Jobs card mounts the pixel-check disclosure without changi
     // The aggregate sentence reaches the live region as its own prop; the
     // card never splices it into `liveStatus`, which is also visible copy.
     expect(source).toContain('criticSummary={criticSummary}');
-    expect(source).toContain('useAutomationJobTerminalCriticSummary(job, displayName)');
+    expect(source).toContain('useAutomationJobTerminalCriticSummary(job)');
     expect(source).not.toMatch(/message=\{liveStatus\s*\+/u);
   });
 });
@@ -763,7 +763,7 @@ describe('R74 — the inbox header Close control is reachable while the batch ru
 
   /** The `Dialog.Close` block, from its aria-label to the end of the control. */
   const closeControl = source.slice(
-    source.indexOf('aria-label="Close automation jobs"'),
+    source.indexOf('aria-label={ACTIVITY_COPY.close}'),
     source.indexOf('</Dialog.Close>'),
   );
 
@@ -772,7 +772,7 @@ describe('R74 — the inbox header Close control is reachable while the batch ru
     // globally and exempts only `isAutomationWorkspaceTarget`, which requires an
     // `HTMLElement`. An `<svg>`/`<path>` target is refused the exemption and the
     // press never becomes a click.
-    expect(closeControl).toContain('aria-label="Close automation jobs"');
+    expect(closeControl).toContain('aria-label={ACTIVITY_COPY.close}');
     expect(closeControl).toMatch(/<X\b[^>]*className="[^"]*pointer-events-none/u);
   });
 

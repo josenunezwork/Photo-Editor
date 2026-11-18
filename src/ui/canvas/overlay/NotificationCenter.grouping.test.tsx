@@ -23,3 +23,20 @@ it('shows a repeat count on the live error and keeps individual history entries'
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification: ' + first.message }));
   expect(dismiss).toHaveBeenCalledWith(2);
 });
+
+it('keeps live toasts on the Hub and restores the bell with its history closed in the editor', () => {
+  const notice = { ...operationNotificationPolicy(null, 'info'), createdAt: 1, id: 1, message: 'Added photos', tone: 'info' as const };
+  const props = { active: [notice], history: [notice], onClearHistory: vi.fn(), onDismiss: vi.fn() };
+  const { rerender } = render(<NotificationCenter {...props} />);
+  const bell = { name: /Recent notifications, 1 total/ };
+  fireEvent.click(screen.getByRole('button', bell));
+  expect(screen.getByRole('region', { name: 'Recent notifications' })).toBeTruthy();
+
+  rerender(<NotificationCenter {...props} historyVisible={false} />);
+  expect(screen.getByText(notice.message)).toBeTruthy();
+  expect(screen.queryByRole('button', bell)).toBeNull();
+
+  rerender(<NotificationCenter {...props} />);
+  expect(screen.getByRole('button', bell)).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Recent notifications' })).toBeNull();
+});

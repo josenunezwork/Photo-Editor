@@ -32,16 +32,16 @@ export function automationJobsHealth(input: AutomationJobsHealthInput): Automati
 }
 
 export function automationJobsRunnerUnavailableBody(reason: 'insecure-context' | 'web-locks-missing' | 'web-locks-rejected' | null): string {
-  if (reason === 'insecure-context') return 'The local runner is unavailable because this page is not in a secure browser context. Open GIMPshop Web over HTTPS before resuming queued Jobs.';
-  if (reason === 'web-locks-rejected') return 'The local runner is unavailable because this browser rejected the Web Locks request. Keep Jobs open and reload in a secure browser context before resuming queued work.';
-  return 'The local runner is unavailable because this browser does not provide Web Locks. Open GIMPshop Web in a secure, supported browser before resuming queued Jobs.';
+  if (reason === 'insecure-context') return 'Open GIMPshop Web over HTTPS to resume queued work.';
+  if (reason === 'web-locks-rejected') return 'The browser blocked coordination between tabs. Reload in a secure browser context to resume queued work.';
+  return 'Open GIMPshop Web in a secure browser that supports Web Locks to resume queued work.';
 }
 
 export function automationJobsHealthBody(issue: Exclude<AutomationJobsHealthIssue, 'runner-unavailable'>): string {
   switch (issue) {
-    case 'fatal-load': return 'Local job history could not be loaded. Retry before relying on this view or issuing another Jobs command. This notice does not confirm that work in another tab has stopped.';
-    case 'mutation-unconfirmed': return 'The last Jobs change was not confirmed. Do not assume it took effect; review the saved job before trying again.';
-    case 'runner-stopped': return 'The local runner stopped unexpectedly. Queued Jobs remain saved locally; this tab will retry automatically while it stays open.';
-    case 'snapshot-stale': return 'Jobs could not refresh. This view shows the last saved local snapshot and may be out of date.';
+    case 'fatal-load': return 'Could not load activity history on this device. Retry to check the status. Work in another tab may still be in progress.';
+    case 'mutation-unconfirmed': return 'Could not confirm the last change. Check the saved entry before trying again.';
+    case 'runner-stopped': return 'Work stopped unexpectedly. Queued recipes are saved on this device. This tab will retry while it stays open.';
+    case 'snapshot-stale': return 'Could not refresh activity. You’re seeing the last saved status.';
   }
 }

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
-import { methodSampleSelectionView, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
+import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodSampleSelection';
 import type { ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
@@ -11,25 +12,30 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCo
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
+import type { ProjectMethodNewPhotoScope } from '@/ui/projects/projectMethodsRequest';
+import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
 import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUrl, deleteProjectMethodVersion, projectMethodRunStart,
-  projectMethodRunSubmission, projectSampleOption, proveProjectMethod, readSavedProjectMethods, saveProvenProjectMethod,
+  projectMethodRunSubmission, projectSampleFound, projectSampleOption, proveProjectMethod, readSavedProjectMethods, saveProvenProjectMethod,
   startProjectMethodRun, subscribeProjectMethodRunStarts, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
-  type ProjectMethodSourceReader, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
+  type ProjectMethodSourceReader, type ProjectSampleOption, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { ProjectMethodRequest, projectMethodSettingsName, projectMethodSettingsSummary } from './ProjectMethodRequest';
 import { clearLastProjectMethodRun, ProjectMethodRecoveredReceipt, readLastProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
 import { readConfirmedProjectMethodSource } from './projectMethodAuthoringPreviews';
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
+import { UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
-import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
+import { useProjectSampleSubjectChecks } from './useProjectSampleSubjectChecks';
 
 export interface ProjectMethodsDialogProps {
   readonly project: LibraryProject;
   readonly selectedIds: readonly string[];
   readonly actions: CanvasActions | null;
   readonly reviewJobId?: string | null;
+  readonly newPhotos?: ProjectMethodNewPhotoScope;
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   /** Records the reviewed run so a remounted project page reopens it. */
@@ -40,6 +46,7 @@ type View = 'list' | 'samples' | 'request' | 'proof' | 'run' | 'review';
 const readSource = (project: LibraryProject, id: string) => readProjectMethodSource(project, id, { ensureReadPermission });
 // Small previews lose product edges; bounding the raster keeps busy scenes cheap to check.
 const SAMPLE_PREVIEW_EDGE = 240;
+const SAMPLE_READ_BATCH = 4;
 
 function engineLookName(request: string): string {
   return request.trim().split(/\s+/).slice(0, 7).join(' ').slice(0, 80).trim() || COPY.engineNameFallback;
@@ -73,22 +80,28 @@ function withAuthoredSettings(current: HandBuiltMethodSettings, authored: Genera
   return mapped ? { ...mapped, name: current.name, request: current.request } : current;
 }
 
-export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, onOpenInAsk, onOpenInEditor, onReviewJob, onClose }: ProjectMethodsDialogProps) {
+export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, newPhotos, onOpenInAsk, onOpenInEditor, onReviewJob, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
+  const documentById = useMemo(() => new Map(project.documents.map(ref => [ref.id, ref])), [project.documents]);
   const scopeIds = useMemo(() => {
-    const selected = selectedIds.filter(id => project.documents.some(ref => ref.id === id));
+    const selected = selectedIds.filter(id => documentById.has(id));
     return selected.length >= 3 ? selected : project.documents.map(ref => ref.id);
-  }, [project.documents, selectedIds]);
+  }, [documentById, project.documents, selectedIds]);
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
-  const [view, setView] = useState<View>(() => start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : 'list');
+  const [view, setView] = useState<View>(() => start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
   const [reviewFooterHost, setReviewFooterHost] = useState<HTMLDivElement | null>(null);
   const [saved, setSaved] = useState<readonly SavedProjectMethod[] | null>(null);
+  const coverage = useProjectMethodCoverage(project, saved, view === 'list');
+  const newPhotoLimit = useMemo(() => newPhotos && new Set(newPhotos.photoIds), [newPhotos]);
+  const initialMethodId = useRef(newPhotos?.methodId);
   const [loadMessage, setLoadMessage] = useState<string | null>(null);
-  const [options, setOptions] = useState<readonly MethodSampleOption[] | null>(null);
+  const [inventory, setInventory] = useState<{ anchorClipped: boolean; options: readonly ProjectSampleOption[] } | null>(null);
   const [photosRead, setPhotosRead] = useState(0);
-  const [suggested, setSuggested] = useState<readonly string[]>([]);
-  const [samples, setSamples] = useState<readonly string[]>([]);
+  const [readingOptions, setReadingOptions] = useState<readonly ProjectSampleOption[]>([]);
+  const [manualSamples, setManualSamples] = useState<readonly string[] | null>(null);
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ name: '', request: COPY.requestDefault, margin: HAND_BUILT_DEFAULTS.margin, background: HAND_BUILT_DEFAULTS.background, shadow: HAND_BUILT_DEFAULTS.shadow });
+  const anchorClipped = settings.anchorClipped === true;
+  const options = inventory?.anchorClipped === anchorClipped ? inventory.options : null;
   const handSettingsEdited = useRef(false);
   const [authoredSettings, setAuthoredSettings] = useState<GeneralImageMethodVersion | null>(null);
   const [base, setBase] = useState<SavedProjectMethod | null>(null);
@@ -112,11 +125,17 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const acceptingNow = useRef(false);
   const savingNow = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [runTarget, setRunTarget] = useState<{ version: GeneralImageMethodVersion; proof: MethodSampleProof } | null>(null);
+  const [runTarget, setRunTarget] = useState<{ version: GeneralImageMethodVersion; proof: MethodSampleProof; newPhotoIds?: readonly string[] } | null>(null);
   const [runScope, setRunScope] = useState<'selection' | 'project'>(selectedIds.length ? 'selection' : 'project');
+  const scopedRunIds = useMemo(() => {
+    if (!runTarget?.newPhotoIds) return null;
+    const requested = new Set(runTarget.newPhotoIds);
+    return projectMethodPhotos(project).filter(photo => requested.has(photo.id)).map(photo => photo.id);
+  }, [project, runTarget]);
   const runProgress = start?.state === 'reading' ? start : null;
   const [jobId, setJobId] = useState<string | null>(reviewJobId);
   const reviewedPlan = useAutomationJobsStore(state => state.jobs.find(job => job.id === jobId)?.plan);
+  const scoped = newPhotos || scopedRunIds || (view === 'review' && reviewedPlan?.projectMethod?.browserOnly);
   const reviewedMethod = saved?.find(method => method.methodId === reviewedPlan?.recipeId);
   const reviewedVersion = reviewedMethod?.versions.find(entry => String(entry.version.version) === reviewedPlan?.recipeVersion);
   const [renaming, setRenaming] = useState<{ method: SavedProjectMethod; name: string } | null>(null);
@@ -137,38 +156,83 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const reload = async () => {
     const result = await readSavedProjectMethods(project.id);
     if (!live.current) return;
-    if (!result) { setSaved([]); setLoadMessage(COPY.loadFailed); return; }
+    const directMethodId = initialMethodId.current;
+    initialMethodId.current = undefined;
+    if (!result) {
+      setSaved([]);
+      setLoadMessage(COPY.loadFailed);
+      if (directMethodId && !start) setView('list');
+      return;
+    }
     setSaved(result.methods);
-    if (!result.methods.length && view === 'list') setView('samples');
+    if (directMethodId && newPhotos && !start) {
+      const latest = result.methods.find(method => method.methodId === directMethodId)?.versions.at(-1);
+      if (latest) { setRunTarget({ ...latest, newPhotoIds: newPhotos.photoIds }); setView('run'); }
+      else { setLoadMessage(COPY.newScopeUnavailable); setView('list'); }
+    } else if (!result.methods.length && view === 'list' && !newPhotos) setView('samples');
   };
   useEffect(() => { void reload(); }, [project.id]); // eslint-disable-line react-hooks/exhaustive-deps -- the list reloads only for a new project.
 
   useEffect(() => {
     if (view !== 'samples' || options || scopeIds.length < 3) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     setPhotosRead(0);
+    setReadingOptions([]);
     void (async () => {
-      const built: MethodSampleOption[] = [];
+      const built: ProjectSampleOption[] = [];
+      let nextTileBatch = SAMPLE_READ_BATCH;
       for (const [index, id] of scopeIds.entries()) {
-        const ref = project.documents.find(item => item.id === id);
+        if (signal.aborted) return;
+        const ref = documentById.get(id);
         if (ref) {
           const thumbnail = await localThumbnailDataUrl(ref);
           const pixels = await thumbnailPixels(thumbnail);
-          if (cancelled) return;
-          built.push(await projectSampleOption(ref, thumbnail, pixels));
+          if (signal.aborted) return;
+          built.push(await projectSampleOption(ref, thumbnail, pixels, anchorClipped));
         }
-        if (cancelled) return;
-        setPhotosRead(index + 1);
+        if (signal.aborted) return;
+        const done = index + 1;
+        // Doubling the published prefix bounds the total number of options copied.
+        if (done === nextTileBatch && done < scopeIds.length) {
+          setReadingOptions(built.slice());
+          nextTileBatch *= 2;
+        }
+        if (done % SAMPLE_READ_BATCH === 0 && done < scopeIds.length) {
+          setPhotosRead(done);
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+        }
       }
-      const picks = suggestProjectSamples(built);
-      setOptions(built); setSuggested(picks);
-      setSamples(current => current.length ? current : picks);
+      if (signal.aborted) return;
+      setInventory({ anchorClipped, options: built });
     })();
-    return () => { cancelled = true; };
-  }, [view, options, scopeIds, project.documents]);
+    return () => controller.abort();
+  }, [view, options, scopeIds, documentById, anchorClipped]);
 
-  const selection = options ? methodSampleSelectionView(options, samples) : null;
-  const findableOptions = options?.filter(option => (option.subjectConfidence ?? 0) > 0);
+  const quickPicks = useMemo(() => options ? suggestProjectSamples(options.filter(projectSampleFound), options.length) : [], [options]);
+  const exactSubjects = useProjectSampleSubjectChecks(view === 'samples', options, manualSamples ?? quickPicks, project.documents, anchorClipped);
+  const assessedOptions = useMemo(() => options?.map(option => {
+    const subject = exactSubjects?.get(option.sample.id);
+    return subject === undefined ? option : { ...option, ...(subject ?? UNASSESSED_PROJECT_SAMPLE) };
+  }), [options, exactSubjects]);
+  const findableOptions = useMemo(() => assessedOptions?.filter(projectSampleFound) ?? [], [assessedOptions]);
+  const suggested = useMemo(() => {
+    const found = new Set(findableOptions.map(option => option.sample.id));
+    const picks = quickPicks.filter(id => found.has(id));
+    for (const [id] of exactSubjects ?? []) {
+      if (picks.length >= 3) break;
+      if (found.has(id) && !picks.includes(id)) picks.push(id);
+    }
+    return picks;
+  }, [quickPicks, exactSubjects, findableOptions]);
+  const samples = manualSamples ?? suggested;
+  const alternative = manualSamples && (replacing || assessedOptions?.some(option => option.subjectRefusal && samples.includes(option.sample.id)))
+    && suggested.every(id => samples.includes(id))
+    ? findableOptions.find(option => !samples.includes(option.sample.id))?.sample.id : undefined;
+  const visibleOptions = assessedOptions ?? readingOptions;
+  const selection = assessedOptions ? methodSampleSelectionView(assessedOptions, samples) : null;
+  const definitelyRefused = assessedOptions?.filter(option => option.subjectRefusal).length ?? 0;
+  const photosChecked = exactSubjects?.size ?? 0;
   const resetProof = () => { setTrials([]); setDecisions(new Map()); setProof(null); setMessage(null); setEngineSpend(null); setReplacing(false); };
   const acceptedCount = samples.filter(id => decisions.get(id) === 'accepted').length;
   const allAccepted = trialProgress === null && trials.length === samples.length && samples.length >= 3 && acceptedCount === samples.length;
@@ -254,7 +318,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const next = new Map(decisionsNow.current); next.delete(refId);
     setDecisions(next); setProof(null); setMessage(null);
     setTrials(current => current.filter(t => t.refId !== refId));
-    setSamples(current => current.filter(id => id !== refId));
+    setManualSamples(samples.filter(id => id !== refId));
     setReplacing(true); setView('samples');
   };
   const keptTrials = replacing && version ? trials.filter(t => samples.includes(t.refId)) : [];
@@ -288,10 +352,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const run = async () => {
     if (!runTarget || runProgress) return;
-    const ids = runScope === 'selection' && selectedIds.length ? selectedIds.filter(id => project.documents.some(ref => ref.id === id)) : project.documents.map(ref => ref.id);
+    const ids = scopedRunIds ?? (runScope === 'selection' && selectedIds.length ? selectedIds.filter(id => project.documents.some(ref => ref.id === id)) : project.documents.map(ref => ref.id));
+    if (!ids.length) return;
     setMessage(null);
     await startProjectMethodRun(project.id, ids.length, async progress => {
-      const { submission, unreadable } = await projectMethodRunSubmission(project, runTarget.version, runTarget.proof, ids, readSource, progress);
+      const { submission, unreadable } = await projectMethodRunSubmission(project, runTarget.version, runTarget.proof, ids, readSource, progress,
+        scopedRunIds ? true : undefined);
       const result = await coordinator.submitProjectMethod(submission);
       if (result.status === 'conflict') throw new Error('conflict');
       return { jobId: result.job.id, unreadable };
@@ -314,7 +380,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (!previous) return;
     resetProof(); setBase(reviewedMethod); setAuthoredSettings(null); setSettings(previous);
     const ids = reviewedVersion.proof.trials.map(trial => trial.sample.id).filter(id => scopeIds.includes(id));
-    setSamples(ids); setOptions(null); setSuggested([]);
+    setManualSamples(ids.length ? ids : null); setInventory(null);
     setView(ids.length >= 3 ? 'request' : 'samples');
   };
   const startRename = async () => {
@@ -328,7 +394,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       const next = await successorProjectMethod(latest.version, renaming.method.versions.map(v => v.version), renamed);
       if (!next) { setMessage(COPY.saveRefused); return; }
       const ids = latest.proof.trials.map(trial => trial.sample.id);
-      setBase(renaming.method); setRenaming(null); setSamples(ids); setLookName(next.definition.name);
+      setBase(renaming.method); setRenaming(null); setManualSamples(ids); setLookName(next.definition.name);
       await tryVersion(next, ids);
       return;
     }
@@ -336,12 +402,13 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     handSettingsEdited.current = true;
     setAuthoredSettings(null);
     setSettings({ ...fromSaved, name: renaming.name });
-    setSamples(latest.proof.trials.map(t => t.sample.id).filter(id => project.documents.some(ref => ref.id === id)));
+    setManualSamples(latest.proof.trials.map(t => t.sample.id).filter(id => documentById.has(id)));
     setRenaming(null); resetProof();
     setView('request');
   };
 
-  const back = view === 'request' ? 'samples' : view === 'proof' ? 'request' : view === 'samples' && saved?.length ? 'list' : view === 'run' || view === 'review' ? 'list' : null;
+  const back = view === 'request' ? 'samples' : view === 'proof' ? 'request' : view === 'samples' && saved?.length ? 'list'
+    : (view === 'run' && (runTarget || runProgress)) || view === 'review' ? 'list' : null;
   const proofBusy = accepting || saving;
   const saveBlocked = !lookName.trim() ? COPY.saveNameNeeded : !allAccepted ? COPY.saveAcceptNeeded : !proof ? COPY.saveChecking : null;
   const proofStatus = saving ? COPY.saving : accepting ? COPY.accepting : message ?? saveBlocked;
@@ -366,34 +433,43 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       data-project-methods-message={message ? 'true' : undefined} role="status">{proofStatus}</p> : null}
   </div>;
 
-  return <Dialog open title={COPY.title} description={COPY.description} surfaceWidthClass="w-[min(1120px,calc(100vw-32px))]"
+  return <Dialog open title={COPY.title} description={scoped ? undefined : COPY.description} surfaceWidthClass="w-[min(1120px,calc(100vw-32px))]"
     footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : undefined} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); onClose(); } }}>
     <div className={`grid gap-3 py-3 ${view === 'proof' || view === 'review' ? '' : 'max-h-[calc(100vh-180px)] overflow-y-auto pr-1'}`} data-project-methods-view={view}>
-      {__AGENTIC_PROVIDERS__ && lastEngineRun && view !== 'review' ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
+      {__AGENTIC_PROVIDERS__ && lastEngineRun && view !== 'review' && !scoped ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
         showSettled={view === 'request'} onRecovered={setLastEngineRun} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
       {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} onClick={() => { sampleTrial.current?.abort(); setMessage(null); setReplacing(false); if (view === 'review') onReviewJob?.(null); setView(back); }} type="button">{COPY.back}</button> : null}
 
       {view === 'list' ? <section aria-labelledby="project-methods-saved" className={SECTION}>
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-[13px] font-semibold text-primary" id="project-methods-saved">{COPY.savedTitle}</h3>
-          <button className={PRIMARY} onClick={() => { setBase(null); setAuthoredSettings(null); setSettings(current => ({ ...current, name: '' })); resetProof(); setView('samples'); }} type="button">{COPY.newMethod}</button>
+          {!newPhotoLimit ? <button className={PRIMARY} onClick={() => { setBase(null); setAuthoredSettings(null); setSettings(current => ({ ...current, name: '' })); resetProof(); setView('samples'); }} type="button">{COPY.newMethod}</button> : null}
         </div>
         {loadMessage ? <p className="text-[12px] text-primary" role="status">{loadMessage}</p> : null}
         {saved && !saved.length ? <p className="text-[12px] text-secondary">{COPY.noSaved}</p> : null}
         <ul className="grid gap-2">
           {(saved ?? []).map(method => {
             const latest = method.versions.at(-1)!;
+            const progress = coverage?.get(method.methodId);
+            const newPhotoIds = progress?.newPhotoIds.filter(id => !newPhotoLimit || newPhotoLimit.has(id));
             return <li className="grid gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-saved={method.methodId} key={method.methodId}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-[12px] font-medium text-primary">{method.name}</p>
                   <p className="text-[11px] text-secondary">{COPY.version(latest.version.version)} · {COPY.provenOn(latest.proof.trials.length)}</p>
+                  {progress ? <p className="text-[11px] text-secondary">{COPY.coverage(progress.kept, progress.total, progress.prepared, newPhotoIds?.length ?? 0)}</p> : null}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  <button className={BUTTON} onClick={() => { setRunTarget(latest); setView('run'); }} type="button">{COPY.rerun}</button>
-                  <button className={BUTTON} onClick={() => setRenaming({ method, name: method.name })} type="button">{COPY.rename}</button>
-                  <button aria-expanded={expanded === method.methodId} className={BUTTON} onClick={() => setExpanded(expanded === method.methodId ? null : method.methodId)} type="button">{COPY.versions}</button>
+                  {newPhotoIds?.length ? <button className={BUTTON} onClick={() => { setRunTarget({ ...latest, newPhotoIds }); setView('run'); }} type="button">
+                    {COPY.applyNew(newPhotoIds.length)}
+                  </button> : null}
+                  {!newPhotoLimit ? <button className={BUTTON} onClick={() => { setRunScope('project'); setRunTarget(latest); setView('run'); }} type="button">{COPY.applyAll}</button> : null}
+                  {!newPhotoLimit && selectedIds.length ? <button className={BUTTON} onClick={() => { setRunScope('selection'); setRunTarget(latest); setView('run'); }} type="button">{COPY.applySelected}</button> : null}
+                  {!newPhotoLimit ? <>
+                    <button className={BUTTON} onClick={() => setRenaming({ method, name: method.name })} type="button">{COPY.rename}</button>
+                    <button aria-expanded={expanded === method.methodId} className={BUTTON} onClick={() => setExpanded(expanded === method.methodId ? null : method.methodId)} type="button">{COPY.versions}</button>
+                  </> : null}
                 </div>
               </div>
               {renaming?.method === method ? <div className="grid gap-2">
@@ -423,19 +499,23 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {view === 'samples' ? <section aria-labelledby="project-methods-samples" className={SECTION}>
         <h3 className="text-[13px] font-semibold text-primary" id="project-methods-samples">{COPY.samplesTitle}</h3>
         <p className="text-[12px] text-secondary">{COPY.samplesHelp} {COPY.scope(scopeIds.length, scopeIds.length < project.documents.length)}</p>
-        {scopeIds.length < 3 ? <p className="text-[12px] text-primary">{COPY.tooFewPhotos}</p> : !options ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(photosRead, scopeIds.length)}</p> : <>
-          {findableOptions && findableOptions.length < 3 ? <p className="text-[12px] text-secondary">{COPY.fewFindableSamples}</p> : null}
+        {scopeIds.length < 3 ? <p className="text-[12px] text-primary">{COPY.tooFewPhotos}</p> : <>
+          {!options ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(photosRead, scopeIds.length)}</p> : null}
+          {options && photosChecked < options.length ? <p className="text-[12px] text-secondary" data-project-method-sample-check-progress="true" role="status">{COPY.checkingSamplePhotos(photosChecked, options.length)}</p> : null}
+          {assessedOptions && assessedOptions.length - definitelyRefused < 3 ? <p className="text-[12px] text-secondary">{COPY.fewFindableSamples}</p> : null}
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2">
-            {options.map(option => {
-              const id = option.sample.id, chosen = samples.includes(id), ref = project.documents.find(item => item.id === id);
-              const hasPreview = option.subjectConfidence !== null;
-              const note = !hasPreview ? COPY.samplePreviewUnavailable : option.subjectConfidence === 0 ? COPY.sampleProductNotFound : null;
+            {visibleOptions.map(option => {
+              const id = option.sample.id, chosen = samples.includes(id), ref = documentById.get(id);
+              const { hasPreview, subjectRefusal } = option;
+              const exact = exactSubjects?.get(id);
+              const note = subjectRefusal ? COPY.sampleNeedsCheck(projectMethodReasonText([subjectRefusal.reason], subjectRefusal.route))
+                : exact === null ? COPY.sampleCheckUnavailable : exact === undefined && !projectSampleFound(option) ? COPY.sampleChecking : null;
               const noteId = `project-method-sample-note-${id}`;
-              const details = [hasPreview ? option.group : null, suggested.includes(id) ? COPY.suggested : null].filter(Boolean).join(' · ');
+              const details = [hasPreview ? option.group : COPY.samplePreviewUnavailable, suggested.includes(id) || id === alternative ? COPY.suggested : null].filter(Boolean).join(' · ');
               return <li key={id}><button aria-describedby={note ? noteId : undefined} aria-label={COPY.chooseSample(ref?.title ?? id)} aria-pressed={chosen}
                 className={`focus-ring grid h-full w-full content-start gap-1 rounded border p-1.5 text-left ${chosen ? 'border-accent bg-accent-surface' : 'border-border bg-panel-raised hover:bg-hover'}`}
                 data-project-method-sample-option={id}
-                onClick={() => setSamples(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])} type="button">
+                onClick={() => setManualSamples(chosen ? samples.filter(item => item !== id) : [...samples, id])} type="button">
                 <span className="grid h-[96px] place-items-center overflow-hidden rounded bg-input">{hasPreview ? <LibraryThumbnailImage className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" /> : null}</span>
                 <span className="truncate text-[11px] text-primary">{ref?.title ?? id}</span>
                 {details ? <span className="text-[10px] text-secondary">{details}</span> : null}
@@ -444,12 +524,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             })}
           </ul>
           <p aria-live="polite" className="text-[12px] text-primary" role="status">{COPY.sampleCount(samples.length)}{selection && !selection.canTry ? ` · ${samples.length > 5 ? COPY.sampleMaximum : COPY.sampleMinimum}` : ''}</p>
-          {findableOptions?.some(option => selection?.uncoveredGroups.includes(option.group)) ? <p className="text-[11px] text-secondary">{selection?.coverageMessage}</p> : null}
+          {findableOptions.some(option => selection?.uncoveredGroups.includes(option.group)) ? <p className="text-[11px] text-secondary">{selection?.coverageMessage}</p> : null}
           {keptTrials.length && version ? <>
             <p className="text-[11px] text-secondary">{COPY.replacingHelp}</p>
             <button className={`${PRIMARY} w-fit`} data-project-method-try-new="true" disabled={!selection?.canTry} type="button"
               onClick={() => void tryVersion(version, samples, readSource, engineSpend, keptTrials)}>{newSampleCount ? COPY.tryNewSample(newSampleCount) : COPY.continue}</button>
-          </> : <button className={`${PRIMARY} w-fit`} disabled={!selection?.canTry} onClick={() => setView('request')} type="button">{COPY.continue}</button>}
+          </> : <button className={`${PRIMARY} w-fit`} disabled={!selection?.canTry} onClick={() => { setManualSamples(samples); setView('request'); }} type="button">{COPY.continue}</button>}
         </>}
       </section> : null}
 
@@ -488,20 +568,22 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         </ul>
       </section> : null}
 
-      {view === 'run' && (runTarget || runProgress) ? <section aria-labelledby="project-methods-run" className={SECTION}>
+      {view === 'run' ? <section aria-labelledby="project-methods-run" className={SECTION}>
         <h3 className="text-[13px] font-semibold text-primary" id="project-methods-run">{COPY.runTitle}</h3>
+        {!runTarget && !runProgress ? <p className="text-[12px] text-secondary" role="status">{COPY.loadingSavedLook}</p> : null}
         {runTarget ? <p className="text-[12px] text-primary">{runTarget.version.definition.name} · {COPY.version(runTarget.version.version)} · {COPY.provenOn(runTarget.proof.trials.length)}</p> : null}
-        {runTarget && !runProgress ? <fieldset className="grid gap-1 text-[12px] text-primary">
+        {runTarget && !runProgress && !scopedRunIds ? <fieldset className="grid gap-1 text-[12px] text-primary">
           {selectedIds.length ? <label className="flex items-center gap-1.5"><input checked={runScope === 'selection'} name="project-method-scope" onChange={() => setRunScope('selection')} type="radio" />{COPY.runSelection(selectedIds.length)}</label> : null}
           <label className="flex items-center gap-1.5"><input checked={runScope === 'project'} name="project-method-scope" onChange={() => setRunScope('project')} type="radio" />{COPY.runProject(project.documents.length)}</label>
         </fieldset> : null}
+        {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length ? COPY.runNew(scopedRunIds.length) : COPY.newScopeUnavailable}</p> : null}
         <p className="text-[11px] text-secondary">{COPY.runHelp}</p>
         {runProgress ? <p className="text-[12px] text-primary" role="status">{runProgress.done === runProgress.total ? COPY.starting : COPY.reading(runProgress.done, runProgress.total)}</p> : null}
-        {runTarget && !runProgress ? <button className={`${PRIMARY} w-fit`} onClick={() => void run()} type="button">{COPY.run}</button> : null}
+        {runTarget && !runProgress ? <button className={`${PRIMARY} w-fit`} disabled={scopedRunIds?.length === 0} onClick={() => void run()} type="button">{COPY.run}</button> : null}
       </section> : null}
 
       {view === 'review' && jobId ? <ProjectMethodReview actions={actions} footerHost={reviewFooterHost} jobId={jobId} onDone={onClose} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
-        onChangeSettings={reviewedVersion && handBuiltSettingsOf(reviewedVersion.version) ? editReviewedSettings : undefined} /> : null}
+        onChangeSettings={!scoped && reviewedVersion && handBuiltSettingsOf(reviewedVersion.version) ? editReviewedSettings : undefined} /> : null}
 
       {message && view !== 'proof' ? <p aria-live="polite" className="text-[12px] text-primary" data-project-methods-message="true" role="status">{message}</p> : null}
     </div>

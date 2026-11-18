@@ -926,6 +926,7 @@ async function loadResourceBuffer(
   tileDocumentId: string,
   resourceId: string,
   knownRecord?: TileDocumentRecord<ProjectDocumentSnapshotPayload> | null,
+  maxPixels = Infinity,
 ): Promise<PixelBuffer | null> {
   const record = knownRecord === undefined
     ? await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId)
@@ -933,7 +934,7 @@ async function loadResourceBuffer(
   const resourceRefs = record?.payload?.resourceRefs;
   if (resourceRefs !== undefined) {
     const ref = resourceRefs[resourceId];
-    if (!isValidSnapshotResourceRef(ref)) {
+    if (!isValidSnapshotResourceRef(ref) || ref.width * ref.height > maxPixels) {
       return null;
     }
     const loaded = await snapshotStore.loadCasResource(ref.contentHash);
@@ -950,7 +951,7 @@ async function loadResourceBuffer(
 
   const loaded = await snapshotStore.loadLayer(tileDocumentId, resourceId);
 
-  if (!loaded) {
+  if (!loaded || loaded.manifest.width * loaded.manifest.height > maxPixels) {
     return null;
   }
 
@@ -965,10 +966,11 @@ async function loadResourceBuffer(
 export async function loadProjectDocumentSnapshotResource(
   tileDocumentId: string,
   resourceId: string,
+  maxPixels?: number,
 ): Promise<PixelBuffer | null> {
   if (!idbAvailable()) return null;
   await snapshotMutationQueue;
-  return loadResourceBuffer(tileDocumentId, resourceId);
+  return loadResourceBuffer(tileDocumentId, resourceId, undefined, maxPixels);
 }
 
 /**

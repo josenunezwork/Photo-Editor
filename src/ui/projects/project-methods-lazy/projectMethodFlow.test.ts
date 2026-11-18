@@ -1,22 +1,29 @@
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBDatabase, IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
+import { projectHasImageMethodRows, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
+import { listProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
 import { sampleTestSources, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
+import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import * as localObjectEvidence from '@/ui/canvas/segmentation-lazy/localObjectEvidence';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import * as methodRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
 import type { LibraryProject } from '@/lib/library/types';
-import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, proveProjectMethod,
+import { catalogueSubjectPhoto, matchingShoes } from '@/test/localMethodSamFixture';
+import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
   consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, subscribeProjectMethodRunStarts,
   tryProjectMethodOnSamples } from './projectMethodFlow';
-import { handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
-import { projectMethodReasonText, projectMethodSampleCheckText } from './projectMethodsCopy';
+import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
+import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
+import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
+import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText, projectMethodSampleCheckText, PROJECT_METHOD_SUBJECT_REASONS } from './projectMethodsCopy';
 
 async function provenOnSamples() {
   const sources = await sampleTestSources(3);
@@ -38,6 +45,27 @@ describe('project method proof and Save', () => {
     await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [] });
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it('reads the latest saved looks in readonly transactions even before the first Save', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    const transactions = vi.spyOn(IDBDatabase.prototype, 'transaction');
+    expect(await projectHasImageMethodRows('project')).toBe(false);
+    expect(await readSavedProjectMethods('project')).toEqual({ methods: [] });
+    expect(await rows()).toEqual([]);
+    expect(transactions).toHaveBeenCalled();
+    expect(transactions.mock.calls.every(([, mode]) => mode === 'readonly')).toBe(true);
+    await listProjectMethods('project');
+    expect(await projectHasImageMethodRows('project')).toBe(false);
+    const { context, proof } = await provenOnSamples();
+    expect(await saveProvenProjectMethod('project', context, proof)).toBe('saved');
+    const before = await rows();
+    transactions.mockClear();
+    expect(await projectHasImageMethodRows('project')).toBe(true);
+    expect(await projectHasImageMethodRows('project-copy')).toBe(false);
+    expect((await readSavedProjectMethods('project'))?.methods).toHaveLength(1);
+    expect(await rows()).toEqual(before);
+    expect(transactions.mock.calls.every(([, mode]) => mode === 'readonly')).toBe(true);
+  });
 
   it('refuses Save when the method changed after its samples were accepted, and writes nothing', async () => {
     const { version, proof, context } = await provenOnSamples();
@@ -166,7 +194,9 @@ describe('project method runs', () => {
   it('a Run changes no project head or History until Keep, and Keep then Undo restores exactly', async () => {
     const s = await methodJobTestSetup();
     const before = structuredClone(s.project);
-    const { submission } = await projectMethodRunSubmission(s.project, s.version, s.proof, s.project.documents.map(d => d.id), s.publication.readSource);
+    const ids = s.project.documents.slice(1).map(d => d.id);
+    const { submission } = await projectMethodRunSubmission(s.project, s.version, s.proof, ids, s.publication.readSource, undefined, true);
+    expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, targets: ids.map(documentRefId => ({ documentRefId })) });
     expect(await sha256Text(methodJobJson(submission.plan))).toBe(await sha256Text(methodJobJson(JSON.parse(JSON.stringify(submission.plan)))));
     const created = await s.database.submit({ ...submission, id: 'run-two' });
     expect(created.status).toBe('created');
@@ -174,14 +204,16 @@ describe('project method runs', () => {
     expect(s.project).toEqual(before);
     expect(s.commands()).toBe(0);
     const results = await projectMethodResultRows(s.database, 'run-two');
-    expect(results.map(row => row.state)).toEqual(['changed', 'changed', 'changed']);
+    expect(results.map(row => row.documentRefId)).toEqual(ids);
+    expect(results.map(row => row.state)).toEqual(['changed', 'changed']);
     expect(await keepProjectMethodResults('run-two', passingOrdinals(results).slice(0, 1), { database: s.database, ...s.publication })).toEqual(['kept']);
     expect(s.commands()).toBe(1);
-    expect(s.project.documents[0]).not.toEqual(before.documents[0]);
+    expect(s.project.documents[0]).toEqual(before.documents[0]);
+    expect(s.project.documents[1]).not.toEqual(before.documents[1]);
     expect((await projectMethodResultRows(s.database, 'run-two'))[0]!.state).toBe('kept');
     expect(await undoProjectMethodResult('run-two', 0, { database: s.database, ...s.publication })).toBe('undone');
     expect(s.project).toEqual(before);
-    expect(passingOrdinals(await projectMethodResultRows(s.database, 'run-two'))).toEqual([1, 2]);
+    expect(passingOrdinals(await projectMethodResultRows(s.database, 'run-two'))).toEqual([1]);
   });
 
   it.each(['cannot-open', 'keep-storage'] as const)('refuses %s before reading the candidate or writing a Keep intent', async refusal => {
@@ -257,17 +289,116 @@ describe('hand-built methods and copy', () => {
     expect(projectSampleFeatures(null)).toMatchObject({ group: 'Unknown', alpha: null, tone: null, subjectConfidence: null });
     const width = 32, height = 32;
     const data = new Uint8ClampedArray(width * height * 4).fill(255);
-    expect(projectSampleFeatures({ width, height, data })).toMatchObject({ group: 'Plain background', alpha: 0, subjectConfidence: 0, materialRisk: null });
+    expect(projectSampleFeatures({ width, height, data })).toMatchObject({ group: 'Plain background', alpha: 0, ...UNASSESSED_PROJECT_SAMPLE, materialRisk: null });
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       if (x < 8 || x >= 24 || y < 8 || y >= 24) data[(y * width + x) * 4 + 3] = 0;
     }
     expect(projectSampleFeatures({ width, height, data })).toMatchObject({ group: 'Transparent background', alpha: 0.75, subjectConfidence: 1, materialRisk: null });
   });
+  it('honors flush edges at both thumbnail and original size', () => {
+    const width = 300, height = 240;
+    const rgba = new Uint8Array(width * height * 4);
+    for (let y = 60; y < 180; y++) for (let x = 0; x < 150; x++) rgba[(y * width + x) * 4 + 3] = 255;
+    const source = { width, height, rgba };
+    const thumb = localMethodWorkingSource(source, 240);
+    expect(projectSampleFeatures(thumb)).toMatchObject(UNASSESSED_PROJECT_SAMPLE);
+    expect(projectSampleFeatures(thumb, true)).toMatchObject({ subjectConfidence: 1, subjectRefusal: null });
+    expect(assessProjectSampleSubject(source, true).subjectRefusal?.reason).toBe('cropped-at-source-frame');
+    expect(assessProjectSampleSubject(source, true, true)).toEqual({ subjectConfidence: 1, subjectRefusal: null });
+  });
   it('turns machine failure codes into plain words', () => {
-    expect(projectMethodReasonText(['cropped-at-source-frame'])).toBe('The product touches the edge of the photo.');
+    expect(projectMethodReasonText(['cropped-at-source-frame'])).toBe(PROJECT_METHOD_SUBJECT_REASONS.cropped);
     expect(projectMethodReasonText(['subject-fill:outside-method-threshold'])).toBe(projectMethodSampleCheckText('subject-fill', '', 'fail'));
-    expect(projectMethodReasonText(['more-than-one-product'])).toBe('More than one product was found.');
+    expect(projectMethodReasonText(['more-than-one-product'])).toBe(PROJECT_METHOD_SUBJECT_REASONS.multiple);
+    expect(projectMethodReasonText(['not-separated'], 'busy-scene')).toBe(PROJECT_METHOD_SUBJECT_REASONS.busy);
+    expect(projectMethodReasonText(['not-separated'], 'contrast')).not.toBe(PROJECT_METHOD_SUBJECT_REASONS.busy);
     expect(projectMethodReasonText(['mask covers 0.9000 of the frame (> 0.85)'])).toMatch(/too small or too large/);
     expect(projectMethodReasonText(['something-new'])).toBe('A required check did not pass.');
   });
+});
+
+it('uses originals to clear thumbnail misses and preserves studio refusals', async () => {
+  const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Studio', request: COPY.requestDefault });
+  if (version.definition.schema !== 'general-image-method-v6') throw new Error('Expected a local recipe');
+  const modelSize = SALIENT_OBJECT_MODEL.size;
+  const model = vi.spyOn(localObjectEvidence, 'browserLocalObjectModel').mockReturnValue({
+    segmentObject: async () => ({ width: modelSize, height: modelSize, alpha: new Uint8Array(modelSize * modelSize).fill(128) }),
+    segmentPeople: async () => null,
+  });
+  try {
+    for (const kind of ['light', 'dark', 'coloured', 'glass', 'two'] as const) {
+      const width = 480, height = 768, rgba = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) {
+        const level = Math.round(246 - 29 * y / height);
+        for (let x = 0; x < width; x++) {
+          const u = x / width, v = y / height;
+          const dark = kind === 'dark' || kind === 'two';
+          const bg = dark ? [level - 197, level - 197, level - 192]
+            : kind === 'coloured' ? [level - 15, level - 65, level - 50] : [level, level, level];
+          let colour = bg;
+          if (kind === 'glass') {
+            const delta = Math.abs(u - 0.5);
+            const half = Math.min(0.22, 0.09 + Math.max(0, v - 0.28) * 2.2);
+            if (v >= 0.1 && v < 0.86 && delta < half) {
+              const rim = delta > half - 0.015 || v < 0.115 || v > 0.84;
+              colour = v > 0.6 && v < 0.73 && delta < 0.15 ? [193, 132, 104]
+                : bg.map(channel => channel - (rim ? 15 : 4));
+            }
+          } else if (v >= 0.24 && v < 0.77 && (kind === 'two' ? (u > 0.13 && u < 0.37) || (u > 0.62 && u < 0.86)
+            : u > 0.28 && u < 0.72)) {
+            colour = kind === 'two' && u > 0.5 ? [153, 179, 232] : dark ? [226, 213, 196] : [70, 38, 27];
+          }
+          rgba.set([...colour, 255], 4 * (y * width + x));
+        }
+      }
+      const source = { width, height, rgba, identity: kind, revision: '1', decoder: 'test', orientation: 1, profile: 'srgb' as const };
+      const ref = { id: kind, title: kind, width, height, layerCount: 1, thumbnail: null, addedAt: 1,
+        source: { kind: 'snapshot' as const, tileDocumentId: kind } };
+      const thumb = localMethodWorkingSource(source, 240);
+      const full = await projectMethodSubjectEvidence(version.definition, source);
+      const quick = await projectSampleOption(ref, null, thumb);
+      expect(quick, kind).toMatchObject(UNASSESSED_PROJECT_SAMPLE);
+      const confirmed = assessProjectSampleSubject(source, true);
+      if (kind === 'light' || kind === 'glass') {
+        expect(confirmed, kind).toEqual({ subjectConfidence: full?.confidence, subjectRefusal: null });
+        expect(confirmed.subjectConfidence, kind).toBeGreaterThan(0);
+      } else if (kind === 'two') {
+        expect(confirmed.subjectRefusal?.reason).toBe('more-than-one-product');
+        expect(confirmed.subjectRefusal?.reason).toBe(full?.refusalReason);
+      } else {
+        expect(confirmed, kind).toEqual(UNASSESSED_PROJECT_SAMPLE);
+        expect(full?.refusalReason, kind).toContain('not-separated');
+      }
+    }
+  } finally { model.mockRestore(); }
+}, 15_000);
+
+it('caps linked-original picker reads using the current file header before decoding', async () => {
+  const header = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0x23, 0x28, 0, 0, 0x23, 0x28]);
+  const file = new File([header], 'large.png', { type: 'image/png' });
+  const readBytes = vi.spyOn(file, 'arrayBuffer');
+  const handle = { getFile: async () => file } as FileSystemFileHandle;
+  const document = { id: 'linked', title: 'Linked', width: 16, height: 16, layerCount: 1, thumbnail: null, addedAt: 1,
+    source: { kind: 'handle' as const, handle } };
+  await expect(readProjectMethodSource({ documents: [document] }, document.id, { maxPixels: 64_000_000 }))
+    .rejects.toThrow('project-photo-decode-limit');
+  expect(readBytes).not.toHaveBeenCalled();
+});
+
+it('leaves an eligible photo unmarked even with a local model available for the run', async () => {
+  const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Studio', request: COPY.requestDefault });
+  const model = vi.spyOn(localObjectEvidence, 'browserLocalObjectModel').mockReturnValue({
+    segmentObject: async () => ({ width: SALIENT_OBJECT_MODEL.size, height: SALIENT_OBJECT_MODEL.size,
+      alpha: new Uint8Array(SALIENT_OBJECT_MODEL.size ** 2).fill(128) }),
+    segmentPeople: async () => null,
+  });
+  try {
+    const source = { ...(await sampleTestSources(1))[0]!, ...catalogueSubjectPhoto(matchingShoes) };
+    const thumbnail = localMethodWorkingSource(source, 240);
+    expect(projectSampleFeatures(thumbnail)).toMatchObject(UNASSESSED_PROJECT_SAMPLE);
+    expect(assessProjectSampleSubject(source, true)).toEqual(UNASSESSED_PROJECT_SAMPLE);
+    expect(model).not.toHaveBeenCalled();
+    await projectMethodSubjectEvidence(version.definition, source);
+    expect(model).toHaveBeenCalledOnce();
+  } finally { model.mockRestore(); }
 });

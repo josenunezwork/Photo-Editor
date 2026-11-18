@@ -736,6 +736,16 @@ export function imageMethodProjectId(key: IDBValidKey): string | null {
   } catch { return null; }
 }
 
+/** Checking for saved looks needs only the project-bound key, including on projects with an empty write fence. */
+export async function projectHasImageMethodRows(projectId: string): Promise<boolean> {
+  requireIdb('check for saved looks');
+  const prefix = `["image-method",${JSON.stringify(projectId)},`;
+  return libraryDb.transact(IMAGE_METHODS_STORE, 'readonly', async tx => (
+    await idbRequestResult(tx.objectStore(IMAGE_METHODS_STORE).getKey(IDBKeyRange.bound(prefix, prefix + '\uffff')),
+      'Failed to check for saved looks.')
+  ) !== undefined);
+}
+
 /** Project identity, forget fence and method writes share a transaction with project deletion. */
 export async function runImageMethodTransaction<T>(projectId: string, mode: IDBTransactionMode, work: (incarnation: string | null, rows: readonly unknown[], store: IDBObjectStore) => T): Promise<T> {
   requireIdb('access project image methods');
