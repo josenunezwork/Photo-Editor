@@ -6,6 +6,7 @@ import { generalImageReceiptFromResult, parseGeneralImageImageReceipt } from '@/
 import { GENERAL_IMAGE_REGION_LIMITS } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageImageReceipt, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from '@/lib/automation/generalImage/localCriticTypes';
+import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
 import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
 import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
@@ -1600,7 +1601,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         // A frame is cropped only for a page that negotiated the check and a prompt that asked for no framing; an older page
         // or a framing word leaves a padded-looking result as it came, reported uncertain.
         const frameIntent: GeneralImageFrameIntent = !requestsLocalCritic ? 'unknown' : generalImageFrameIntentOf(parsed.prompt);
-        const critic = parsedResult ? runGeneralImageLocalCritic({ source: outbound.source, result: parsedResult.pixels, mask: restoreMask ?? null, frameIntent, ...(restoreMask ? { restore: restoreOutside } : {}) }) : null;
+        // The planner may reword or translate the request, so use the person's directions alongside the edit prompt.
+        const context = grant.workingContext;
+        const flatFillIntent = requestsLocalCritic ? generalImageFlatFillIntentOf(parsed.prompt, ...(context ? [context.goal, ...context.userDirections] : [])) : 'unknown';
+        const critic = parsedResult ? runGeneralImageLocalCritic({ source: outbound.source, result: parsedResult.pixels, mask: restoreMask ?? null, frameIntent, flatFillIntent, ...(restoreMask ? { restore: restoreOutside } : {}) }) : null;
         const checkedPixels = parsedResult && restoreMask && !critic ? restoreOutside(parsedResult.pixels) : null;
         const result = !parsedResult ? null : critic ? { ...parsedResult, pixels: critic.pixels, ...(requestsLocalCritic ? { localCritic: critic.report } : {}) } : restoreMask ? checkedPixels ? {...parsedResult,pixels:checkedPixels} : null : parsedResult;
         if (reservation && !observedReceipt) await reservation.settle(ceiling);

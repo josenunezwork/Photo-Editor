@@ -6,13 +6,14 @@
  * one case only: a padded frame whose content is the whole photo drawn smaller is cropped and scaled back into place, and
  * only when the request is known not to have asked for any framing (a requested border, mat, letterbox or zoom-out looks
  * exactly like padding). Pixels outside the allowed region are restored by the caller's own mask rule. The verdict is
- * `broken` only for defects no prompt intends; a clean verdict never stands in for a review of the goal.
+ * `broken` only for a painted checkerboard or an accidental blank; a clean verdict never stands in for a review of the goal.
  *
  * Measurements run on a point-sampled copy of at most about one megapixel, so a full-size draft costs a fraction of a
  * second; the crop itself, when it happens, runs at full resolution. The source's analysis is cached, since every result
  * of a task is checked against the same source.
  */
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImageFlatFillIntent } from '@/lib/automation/generalImage/flatFillIntent';
 import {
   GENERAL_IMAGE_LOCAL_CRITIC_SUMMARY_CHARACTERS,
   type GeneralImageLocalCriticDefect,
@@ -91,6 +92,8 @@ export interface GeneralImageLocalCriticInput {
   readonly restore?: (pixels: GeneralImagePixels) => GeneralImagePixels | null;
   /** Defaults to `unknown`, which never crops. */
   readonly frameIntent?: GeneralImageFrameIntent;
+  /** Defaults to `unknown`, which reports a flat result for review. */
+  readonly flatFillIntent?: GeneralImageFlatFillIntent;
 }
 
 export interface GeneralImageLocalCriticOutcome {
@@ -394,10 +397,9 @@ export function runGeneralImageLocalCritic(input: GeneralImageLocalCriticInput):
   if (checkerFraction >= CHECKER_REPORTED_FRACTION) { defects.add('checkerboard'); notes.push(`${percent(checkerFraction)} of the result is a two-tone grey checkerboard${painted ? ', painted where the photo was' : ''}.`); }
   if (alphaLostFraction >= ALPHA_LOST_FRACTION) { defects.add('transparent'); notes.push(`${percent(alphaLostFraction)} of the photo's opaque pixels became transparent.`); }
   const blank = deviation < BLANK_STDDEV && source.deviation >= BLANK_SOURCE_STDDEV;
-  if (blank) { defects.add('blank'); notes.push('The result is a single flat colour.'); }
+  if (blank && input.flatFillIntent !== 'intended') { defects.add('blank'); notes.push('The result is a single flat colour.'); }
 
-  // Only defects no prompt intends refuse a result; the rest go to the paid critic exactly as before.
-  const broken = painted || blank;
+  const broken = painted || (blank && input.flatFillIntent === 'not-intended');
   const open = [...defects].filter(defect => !(defect === 'frame' && cropped) && !(defect === 'outside-change' && input.restore));
   const verdict: GeneralImageLocalCriticReport['verdict'] = broken ? 'broken' : open.length === 0 ? 'clean' : 'uncertain';
   const summary = (notes.length === 0 ? 'The local check found no frame, checkerboard, transparency or outside-region defect.' : notes.join(' ')).slice(0, GENERAL_IMAGE_LOCAL_CRITIC_SUMMARY_CHARACTERS);
