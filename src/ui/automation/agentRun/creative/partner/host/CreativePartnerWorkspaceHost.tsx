@@ -1332,7 +1332,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return document !== null && (autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
       || creativeAssignmentFollowUpV1(text)?.kind === 'undo'
-      || photo !== null && askOnDeviceServesV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null));
+      || photo !== null && askOnDeviceServesV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null,
+        readCreativeAssignmentEarlierReferenceV1(text) ? readEarlierKeep() : null));
   };
   useEffect(() => {
     const unsubscribe = subscribeAskAreaPendingRequestComplete((completed) => {
