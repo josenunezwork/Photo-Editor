@@ -21,7 +21,8 @@ import { retryableSurface } from './LazySurfaceBoundary';
 import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
-import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/ProjectPhotoConflictNotice';
+import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type {
   AgentWorkspaceSheetMode,
@@ -1317,6 +1318,7 @@ export function AppShell() {
                       <DocumentTabStrip />
                     </Suspense>
                   )}
+                  {hubOpen || creativeStudioOpen || agentWorkspaceModalActive ? null : <CanvasProjectPhotoConflict />}
                   <CanvasView />
                 </div>
                 <div
@@ -1378,16 +1380,18 @@ export function AppShell() {
                           />
                         }
                       >
-                        <AgentWorkspaceShell
-                          active={agentWorkspaceOpen && agentWorkspaceActive}
-                          editorPanelsVisible={agentManualPanelsActive}
-                          onClose={closeAgentWorkspace}
-                          onRequestSheetMode={requestAgentSheetMode}
-                          presentation={agentWorkspacePresentation}
-                          returnFocusRef={agentWorkspaceReturnFocusRef}
-                          modalFrameRef={agentWorkspaceModalFrameRef}
-                          sheetMode={effectiveAgentSheetMode}
-                        />
+                        <ProjectPhotoConflictCanvasContext.Provider value={!hubOpen && !creativeStudioOpen && !agentWorkspaceModalActive}>
+                          <AgentWorkspaceShell
+                            active={agentWorkspaceOpen && agentWorkspaceActive}
+                            editorPanelsVisible={agentManualPanelsActive}
+                            onClose={closeAgentWorkspace}
+                            onRequestSheetMode={requestAgentSheetMode}
+                            presentation={agentWorkspacePresentation}
+                            returnFocusRef={agentWorkspaceReturnFocusRef}
+                            modalFrameRef={agentWorkspaceModalFrameRef}
+                            sheetMode={effectiveAgentSheetMode}
+                          />
+                        </ProjectPhotoConflictCanvasContext.Provider>
                       </Suspense>
                     </AskWorkspaceLoadBoundary></AgentWorkspaceModalFrame>
                   </div>
@@ -1730,6 +1734,10 @@ function HistoryTransitionAnnouncer() {
       {announcement}
     </span>
   );
+}
+
+function CanvasProjectPhotoConflict() {
+  return <ProjectEditorPhotoConflictNotice actions={useOptionalCanvasActions()} />;
 }
 
 function ServiceWorkerUpdateBanner() {

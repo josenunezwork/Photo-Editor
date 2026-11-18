@@ -35,7 +35,7 @@ interface VersionFocusClaim {
   stop: () => void;
 }
 interface VersionOwner {
-  expectedHead: ProjectPhotoHead; projectCreatedAt: number; saveAsNew: boolean;
+  expectedHead: ProjectPhotoHead; projectCreatedAt: number;
   active: boolean; reserved: boolean; running: boolean; dispatched: boolean;
   document: WeakRef<Document>;
   history: WeakRef<ReturnType<typeof useEditorStore.getState>['history']>;
@@ -197,8 +197,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
           throw new Error(PROJECT_LINKED_COPY.stalePhoto);
         }
       }
-      publish(attempt, { ...attempt.view, phase: 'not-attached', message: attempt.saveAsNew
-        && result?.status === 'refused' && result.reason === 'version-slots-full' ? PROJECT_LINKED_COPY.full : COPY.notAttached });
+      publish(attempt, { ...attempt.view, phase: 'not-attached', message: COPY.notAttached });
     } finally {
       if (!committed) await discardFreshProjectDocumentSnapshotV1(saved);
     }
@@ -212,7 +211,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     const linkedRef = useLibraryStore.getState().projects
       .find(candidate => candidate.id === attempt.view.projectId)?.documents.find(ref => ref.id === attempt.view.refId);
     if (linkedRef && !matchesProjectPhotoHead(linkedRef, attempt.expectedHead)) throw new Error(PROJECT_LINKED_COPY.stalePhoto);
-    if (!evictionOptions && !attempt.saveAsNew) {
+    if (!evictionOptions) {
       const liveRef = useLibraryStore.getState().projects
         .find(candidate => candidate.id === attempt.view.projectId)
         ?.documents.find(candidate => candidate.id === attempt.view.refId);
@@ -273,7 +272,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
       if (!attempt.active && owner.current === attempt) owner.current = null;
     }
   };
-  const begin = (project: LibraryProject, ref: LibraryDocumentRef, opener: HTMLButtonElement, expectedHead?: ProjectPhotoHead) => {
+  const begin = (project: LibraryProject, ref: LibraryDocumentRef, opener: HTMLButtonElement) => {
     const state = useEditorStore.getState();
     const document = state.document;
     const sourceActions = ports.current.actions;
@@ -285,13 +284,13 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
       || (sheet && sheet.getAttribute('data-narrow-panel-sheet') !== 'open')
       || link?.projectId !== project.id || link.refId !== ref.id || ref.source.kind === 'placeholder'
       || library.projects.find(candidate => candidate.id === project.id)?.documents.find(candidate => candidate.id === ref.id) !== ref) return;
-    const head = expectedHead ?? link.head ?? projectPhotoHead(ref);
+    const head = link.head ?? projectPhotoHead(ref);
     if (!head) return;
     const releaseWork = ports.current.work.claim();
     if (!releaseWork) return;
     if (owner.current) retire(owner.current);
     const attempt: VersionOwner = { expectedHead: head, projectCreatedAt: link.projectCreatedAt ?? project.createdAt,
-      saveAsNew: expectedHead !== undefined, active: true, reserved: true, running: false, dispatched: false,
+      active: true, reserved: true, running: false, dispatched: false,
       document: new WeakRef(document), history: new WeakRef(state.history), epoch: state.documentReplacementEpoch,
       captureSnapshot: new WeakRef(sourceActions.captureLibrarySnapshot), opener: new WeakRef(opener), unsubscribe: () => {}, current: () => false,
       releaseWork, focus: null,

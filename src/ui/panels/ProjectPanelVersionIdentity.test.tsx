@@ -90,11 +90,10 @@ vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({
   assessProjectSnapshotCapacity: mocks.assessCapacity,
   projectDocumentToFile: mocks.projectDocumentToFile,
 }));
-vi.mock('@/ui/projects/projectDocumentLinkage', async importOriginal => ({
-  ...(await importOriginal<typeof import('@/ui/projects/projectDocumentLinkage')>()),
-  getProjectDocumentLink: () => mocks.link.current,
-  rememberProjectDocumentLink: vi.fn(),
-}));
+vi.mock('@/ui/projects/projectDocumentLinkage', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/ui/projects/projectDocumentLinkage')>();
+  return { ...actual, getProjectDocumentLink: (id: string) => actual.getProjectDocumentLink(id) ?? mocks.link.current };
+});
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
@@ -103,6 +102,8 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { ProjectEditorPhotoConflictNotice } from '@/ui/projects/ProjectPhotoConflictNotice';
+import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ProjectPanel } from './ProjectPanel';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { PROJECT_VERSION_SAVE_COPY } from '@/ui/projects/projectVersionSaveCopy';
@@ -397,6 +398,7 @@ describe('ProjectPanel save-version document identity', () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     const open = createBlankDocument(2, 2, 'Hero retouch');
     useEditorStore.setState({ document: open });
+    rememberProjectDocumentLink(open.id, projectDocumentLink(CAMPAIGN.id, HEAD_REF, open.revision, CAMPAIGN.createdAt));
     const winner: LibraryDocumentRef = { ...HEAD_REF, source: { kind: 'snapshot', tileDocumentId: 'tab-b-head' } };
     const capture = vi.fn(async () => {
       const pixels = { width: 2, height: 2, data: new Uint8Array(16).fill(255) };
@@ -407,17 +409,26 @@ describe('ProjectPanel save-version document identity', () => {
     });
     await saveProject(CAMPAIGN);
     useLibraryStore.setState({ pushDocumentVersionIfCapacity: originalLibraryActions.pushDocumentVersionIfCapacity });
-    mocks.actions.current = makeActions(capture);
+    const actions = makeActions(capture);
+    mocks.actions.current = actions;
     const tabs = useDocumentTabsStore.getState();
     useDocumentTabsStore.setState({ activeTabId: 'photo-tab' });
     try {
       const user = userEvent.setup();
-      render(<ProjectPanel />);
+      render(<><main aria-label="Canvas"><ProjectEditorPhotoConflictNotice actions={actions} /></main><ProjectPanel /></>);
       await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
-      await screen.findByText(PROJECT_LINKED_COPY.stalePhoto);
+      const canvas = within(screen.getByRole('main', { name: 'Canvas' }));
+      expect((await canvas.findByRole('alert')).textContent).toBe(PROJECT_LINKED_COPY.stalePhoto);
+      expect(screen.getAllByText(PROJECT_LINKED_COPY.stalePhoto)).toHaveLength(1);
+      const conflictLink = screen.getByRole<HTMLButtonElement>('button', { name: PROJECT_LINKED_COPY.reviewSaveConflict });
+      await waitFor(() => expect(conflictLink.disabled).toBe(false));
+      await user.click(conflictLink);
+      expect(document.activeElement).toBe(canvas.getByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest }));
+      expect(canvas.getByRole('button', { name: PROJECT_LINKED_COPY.saveAsNewVersion })).toBeTruthy();
       expect((await loadProject(CAMPAIGN.id))?.documents[0].source).toEqual(winner.source);
       expect(await loadProjectDocumentSnapshotHeader('tab-a-staged')).toBeNull();
     } finally {
+      clearProjectDocumentLinks();
       useDocumentTabsStore.setState(tabs, true);
     }
   });

@@ -1,5 +1,4 @@
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { ProjectPhotoConflictNotice } from '@/ui/projects/ProjectPhotoConflictNotice';
+import { ProjectPhotoConflictLink } from '@/ui/projects/ProjectPhotoConflictNotice';
 import { ProjectDeletionNotice } from '@/ui/projects/ProjectLifecycleArea';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
@@ -97,7 +96,6 @@ export function ProjectPanel() {
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
 
   const actions = useCanvasActions();
-  const activeTabId = useDocumentTabsStore(state => state.activeTabId);
   const activeDocument = useEditorStore((state) => state.document);
 
   const creation = useProjectCreationWorkflow('dock');
@@ -506,12 +504,7 @@ export function ProjectPanel() {
                   </button>
                 </Tooltip>
               </div>
-              {actions && linkedRef ? <div className="px-2.5 empty:hidden">
-                <ProjectPhotoConflictNotice actions={actions} project={project} photo={linkedRef} document={activeDocument}
-                  tabId={activeTabId} busy={working}
-                  forced={versionSave.view?.phase === 'stale-head' && versionSave.view.refId === linkedRef.id}
-                  onSaveAsNew={(head, event) => versionSave.begin(project, linkedRef, event.currentTarget, head)} />
-              </div> : null}
+              {stale ? <div className="px-2.5"><ProjectPhotoConflictLink /></div> : null}
 
               {project.documents.length === 0 ? (
                 <div

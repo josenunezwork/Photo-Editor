@@ -6,6 +6,7 @@ export const PROJECT_LINKED_COPY = {
   saveMeaning: 'Save a version of this photo. Existing versions and the original file stay available.',
   saving: 'Saving edit…', failed: 'The edit could not be saved. It remains in its editor tab.',
   stalePhoto: 'This photo changed in another tab.',
+  reviewSaveConflict: 'Review Save Conflict',
   reloadLatest: 'Reload Latest', saveAsNewVersion: 'Save as New Version',
   reloadFailed: 'The latest photo could not be opened. Your editor tab is still available.',
   changed: 'The photo or project changed. Review it and try again.', full: 'This photo has no free version slots. Existing versions were kept.',

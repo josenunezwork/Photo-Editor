@@ -1,7 +1,7 @@
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
-import { ProjectPhotoConflictNotice } from '@/ui/projects/ProjectPhotoConflictNotice';
-import { useEffect, useRef, useState } from 'react';
+import { ProjectPhotoConflictCanvasContext, ProjectPhotoConflictLink, ProjectPhotoConflictNotice } from '@/ui/projects/ProjectPhotoConflictNotice';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -14,6 +14,7 @@ import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 
 /** Ask's post-Keep save uses the project save path; leaving Ask or opening the hub fences publication. */
 export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasActions | null; active: boolean }>) {
+  const noticeOnCanvas = useContext(ProjectPhotoConflictCanvasContext);
   const document = useEditorStore(state => state.document);
   const tabId = useDocumentTabsStore(state => state.activeTabId);
   const projects = useLibraryStore(state => state.projects);
@@ -51,7 +52,7 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
   };
   return <section data-ask-project-save="true" className="grid shrink-0 gap-1 border-b border-border px-3 py-2 text-[11px] text-secondary">
     <p>{COPY.meaning(project.name)}</p>
-    {stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
+    {stale && noticeOnCanvas ? <ProjectPhotoConflictLink className={`${ASK_CONTROL_CLASS} w-fit`} /> : stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
       busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={busy} onClick={() => { void save(); }}>{busy ? COPY.saving : COPY.save}</button>}
     {notice && notice !== PROJECT_LINKED_COPY.stalePhoto ? <p role="status">{notice}</p> : null}
   </section>;
