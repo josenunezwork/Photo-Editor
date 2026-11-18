@@ -60,12 +60,16 @@ export async function newProjectMethodVersion(definition: GeneralImageMethodDefi
   return version;
 }
 /** Reads the person-facing settings back from a saved version, so a rename or change starts from them. */
-export function handBuiltSettingsOf(version: GeneralImageMethodVersion): HandBuiltMethodSettings | null {
+export function handBuiltSettingsOf(version: GeneralImageMethodVersion, fallback: Pick<HandBuiltMethodSettings, 'margin' | 'background' | 'shadow' | 'anchorClipped'> = HAND_BUILT_DEFAULTS): HandBuiltMethodSettings | null {
   const d = version.definition;
   if (d.schema !== 'general-image-method-v6') return null;
-  const margin = d.parameters.find(p => p.name === 'margin');
-  const background = d.artifact.targetProfile.background;
-  return { name: d.name, request: d.purpose, margin: margin?.type === 'number' ? margin.default as number : HAND_BUILT_DEFAULTS.margin,
-    ...(d.artifact.helpers.find(h => h.op === 'frame-subject')?.edgeClipped === 'anchor-flush' ? { anchorClipped: true } : {}),
-    background: background === '#f2f2f2' ? '#f2f2f2' : '#ffffff', shadow: d.artifact.targetProfile.shadow === 'remove' ? 'remove' : 'keep' };
+  const frame = d.artifact.helpers.find(h => h.op === 'frame-subject');
+  const binding = frame?.margin;
+  const margin = typeof binding === 'number' ? binding : d.parameters.find(p => p.name === (binding?.parameter ?? 'margin'))?.default;
+  const { background, shadow } = d.artifact.targetProfile;
+  const anchorClipped = frame ? frame.edgeClipped === 'anchor-flush' : fallback.anchorClipped;
+  return { name: d.name, request: d.purpose, margin: typeof margin === 'number' && margin >= 0.05 && margin <= 0.2 ? margin : fallback.margin,
+    ...(anchorClipped ? { anchorClipped: true } : {}),
+    background: background === '#f2f2f2' || background === '#ffffff' ? background : fallback.background,
+    shadow: shadow === 'remove' || shadow === 'keep' ? shadow : fallback.shadow };
 }

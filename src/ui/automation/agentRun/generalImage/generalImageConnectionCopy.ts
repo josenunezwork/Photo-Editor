@@ -20,6 +20,7 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   absent: 'Could not reach the image engine on this computer. Start it, then check the connection again.',
   originRefused: 'An image engine is running but refuses this page’s origin. Restart it with the command below to allow this editor address.',
   interrupted: 'The connection to the image engine was interrupted. Checking again…',
+  connectionLost: 'The connection to the image engine was interrupted.',
   modelMissing: 'The engine is running but has no image model set up.',
   providerSetup: 'Sign in to a model provider in the engine, then check the connection again.',
   imageServiceOff: 'The planner is connected, but the image service is disabled. It cannot generate or fill photo content.',

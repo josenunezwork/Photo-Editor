@@ -81,11 +81,8 @@ test('samples → proof → saved method → run → review → Keep → Undo �
       await tryNew.click();
     } else {
       await dialog.getByRole('button', { name: COPY.continue }).click();
-      // With no engine connected the choice is one line: no cost sheet, and nothing that could confirm a send.
-      const engine = dialog.locator('[data-project-method-engine-choice]');
-      await expect(engine).toContainText(COPY.engineTitle);
-      await expect(engine).not.toContainText(COPY.engineCap);
-      await expect(engine.getByRole('button', { name: COPY.engineConfirm })).toHaveCount(0);
+      await expect(dialog.locator('[data-project-method-engine-choice]')).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: COPY.engineConfirm })).toHaveCount(0);
       await expect(dialog.getByRole('textbox', { name: COPY.nameLabel })).toHaveCount(0);
       const trySamples = dialog.getByRole('button', { name: COPY.tryOnSamples });
       await expect(trySamples).toBeEnabled();

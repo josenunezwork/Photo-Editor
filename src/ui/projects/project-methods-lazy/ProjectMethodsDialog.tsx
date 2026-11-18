@@ -15,7 +15,7 @@ import { acceptProjectSample, localThumbnailDataUrl, deleteProjectMethodVersion,
   type ProjectMethodSourceReader, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { ProjectMethodRequest, projectMethodSettingsName, projectMethodSettingsSummary } from './ProjectMethodRequest';
-import { ProjectMethodRecoveredReceipt, readLastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
+import { clearLastProjectMethodRun, ProjectMethodRecoveredReceipt, readLastProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
 import { readConfirmedProjectMethodSource } from './projectMethodAuthoringPreviews';
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
@@ -72,11 +72,14 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [suggested, setSuggested] = useState<readonly string[]>([]);
   const [samples, setSamples] = useState<readonly string[]>([]);
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ name: '', request: COPY.requestDefault, margin: HAND_BUILT_DEFAULTS.margin, background: HAND_BUILT_DEFAULTS.background, shadow: HAND_BUILT_DEFAULTS.shadow });
+  const setByPersonOrMethod = useRef({ background: false, shadow: false });
   const [base, setBase] = useState<SavedProjectMethod | null>(null);
   const [version, setVersion] = useState<GeneralImageMethodVersion | null>(null);
   const [trials, setTrials] = useState<readonly ProjectSampleTrial[]>([]);
   const [engineBusy, setEngineBusy] = useState(false);
-  const [lastEngineRun, setLastEngineRun] = useState(() => readLastProjectMethodRun(project.id));
+  const [engineReceipt, setEngineReceipt] = useState(() => ({ projectId: project.id, run: __AGENTIC_PROVIDERS__ ? readLastProjectMethodRun(project.id) : null }));
+  const lastEngineRun = engineReceipt.projectId === project.id ? engineReceipt.run : null;
+  const setLastEngineRun = (run: LastProjectMethodRun | null) => setEngineReceipt({ projectId: project.id, run });
   const [engineSpend, setEngineSpend] = useState<ProjectMethodAuthoringSpend | null>(null);
   const [trialProgress, setTrialProgress] = useState<number | null>(null);
   const [decisions, setDecisionsState] = useState<ReadonlyMap<string, 'accepted' | 'rejected'>>(new Map());
@@ -105,6 +108,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     live.current = true;
     return () => { live.current = false; sampleTrial.current?.abort(); };
   }, [project.id]);
+  useEffect(() => {
+    if (__AGENTIC_PROVIDERS__) setEngineReceipt({ projectId: project.id, run: readLastProjectMethodRun(project.id) });
+  }, [project.id, view]);
 
   const reload = async () => {
     const result = await readSavedProjectMethods(project.id);
@@ -179,6 +185,18 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setTrials(inOrder()); setTrialProgress(null);
   };
   const requestBlockedReason = samples.length < 3 || samples.length > 5 ? COPY.requestSamplesNeeded : null;
+  const updateSettings = (next: HandBuiltMethodSettings) => {
+    if (next.background !== settings.background) setByPersonOrMethod.current.background = true;
+    if (next.shadow !== settings.shadow) setByPersonOrMethod.current.shadow = true;
+    setSettings(next);
+  };
+  const suggestOnDeviceSettings = () => {
+    // Suggestions only fill untouched settings. A later fallback keeps the person’s edits and the method’s choices.
+    const { background, shadow } = setByPersonOrMethod.current;
+    setSettings(current => ({ ...current,
+      background: !background && /\b(?:grey|gray) background\b/i.test(current.request) ? '#f2f2f2' : current.background,
+      shadow: !shadow && /\b(?:no|remove) (?:contact )?shadows?\b/i.test(current.request) ? 'remove' : current.shadow }));
+  };
   const tryOnSamples = async () => {
     if (startingTrial.current || engineBusy || requestBlockedReason) return;
     startingTrial.current = true;
@@ -281,6 +299,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       return;
     }
     setBase(renaming.method);
+    setByPersonOrMethod.current = { background: true, shadow: true };
     setSettings({ ...fromSaved, name: renaming.name });
     setSamples(latest.proof.trials.map(t => t.sample.id).filter(id => project.documents.some(ref => ref.id === id)));
     setRenaming(null); resetProof();
@@ -316,7 +335,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     footer={view === 'proof' ? proofFooter : undefined} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); onClose(); } }}>
     <div className={`grid gap-3 py-3 ${view === 'proof' ? '' : 'max-h-[calc(100vh-180px)] overflow-y-auto pr-1'}`} data-project-methods-view={view}>
-      {lastEngineRun ? <ProjectMethodRecoveredReceipt run={lastEngineRun} /> : null}
+      {__AGENTIC_PROVIDERS__ && lastEngineRun ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
+        showSettled={view === 'request'} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
       {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || proofBusy || trialProgress !== null} onClick={() => { sampleTrial.current?.abort(); setMessage(null); setReplacing(false); setView(back); }} type="button">{COPY.back}</button> : null}
 
       {view === 'list' ? <section aria-labelledby="project-methods-saved" className={SECTION}>
@@ -400,9 +420,17 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {view === 'request' ? <ProjectMethodRequest project={project} samples={samples} readSource={readSource}
         settings={settings} engineBusy={engineBusy} blockedReason={requestBlockedReason}
-        onSettingsChange={setSettings} onTry={() => void tryOnSamples()} onBusy={setEngineBusy} onRunStart={() => setLastEngineRun(null)}
+        onSettingsChange={updateSettings} onTry={() => void tryOnSamples()} onBusy={setEngineBusy} onRunChange={setLastEngineRun}
+        onUseOnDevice={suggestOnDeviceSettings}
+        onReturnToResults={version && trials.length === samples.length && trials.length > 0 && trials.every(trial => samples.includes(trial.refId))
+          ? () => setView('proof') : undefined}
         onAuthored={async (result, previews) => {
           const authored = await newProjectMethodVersion(result.method, result.model);
+          const mapped = handBuiltSettingsOf(authored, settings);
+          if (mapped) {
+            setByPersonOrMethod.current = { background: true, shadow: true };
+            setSettings(previous => ({ ...mapped, request: previous.request }));
+          }
           const current = base?.versions.at(-1)?.version;
           if (current?.contentDigest === authored.contentDigest) return 'matches-current';
           const next = current && base ? await successorProjectMethod(current, base.versions.map(v => v.version), authored) : authored;

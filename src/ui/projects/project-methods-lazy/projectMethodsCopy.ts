@@ -1,8 +1,9 @@
-import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
+import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRefusal, type ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
+const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
 
 export const PROJECT_METHODS_COPY = Object.freeze({
   title: 'Make These Consistent',
@@ -35,41 +36,50 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   requestDefault: 'White background, product centred, same margin on every photo',
   requestSamplesNeeded: 'Go back and choose 3–5 sample photos.',
   engineTitle: 'Image Engine',
-  engineSends: (count: number, edge: number) => `Shares ${countNoun(count, 'sample preview')} up to ${edge} px on the long edge, along with your description above.`,
-  engineCap: 'Reserves up to $2.00 · at most 4 model calls · no image generation',
-  engineCapHelp: 'Up to 20 minutes. OpenAI may report a higher charge, in which case the engine stops.',
-  engineRest: 'Originals and all other photos stay on this device.',
-  engineRecipient: 'The local image engine sends the previews and description to OpenAI.',
+  engineSends: (count: number, edge: number) => `The engine shares ${countNoun(count, 'sample preview')} up to ${edge} px on the long edge and your description with OpenAI. Originals and other photos stay on this device.`,
+  engineCap: (capMicros: number) => `Up to ${dollars(capMicros)} in all, at most ${dollars(PROJECT_METHOD_AUTHORING.reserveMicros)} per step, at most ${countNoun(PROJECT_METHOD_AUTHORING.calls, 'step')}. No image generation.`,
+  engineCapHelp: `Up to ${PROJECT_METHOD_AUTHORING.milliseconds / 60_000} minutes. If OpenAI reports a charge above the step limit, the engine stops and shows the reported charge.`,
+  engineNoBudget: 'Your Engine Options spending limit is $0.00. Set up the method on this device or change the limit in Engine Options.',
   engineConfirm: 'Share Samples and Write',
   engineConnect: 'Connect Image Engine',
   engineCheck: 'Check Engine Connection',
-  engineReviewShare: 'Review Previews',
-  engineReviewFirst: 'Review the previews before sharing.',
+  engineReviewShare: 'Review Sample Previews',
+  engineCancelPreviews: 'Cancel Previews',
   engineDescriptionNeeded: 'Describe the look before sharing.',
   engineNotConnected: 'Connect the image engine for help setting up your look.',
   engineAbsent: 'This version of the editor uses the settings on this device.',
-  engineChecking: 'Checking for the local image engine…',
-  engineUnavailable: 'This engine can’t set up the look with OpenAI. You can use the controls on this device.',
-  enginePreviewFailed: 'A sample preview couldn’t be prepared. Try again or use the controls on this device.',
-  engineInterrupted: 'The engine stopped responding. Check its connection or use the controls on this device.',
-  engineNothingSent: 'No model calls were sent. You can try again or build a method on this device.',
-  engineInterruptedCharge: (calls: number, upperMicros: number) =>
-    `${countNoun(calls, 'model call')} ${calls === 1 ? 'was' : 'were'} sent. Up to ${authoringMoney.format(upperMicros / 1_000_000)} may have been charged.`,
+  engineChecking: 'Checking whether the engine can write methods…',
+  engineUnavailable: 'This engine cannot write methods with OpenAI. You can still build a method on this device.',
+  enginePreviewFailed: 'A sample preview could not be prepared. Try again or build a method on this device.',
+  engineInterrupted: 'The engine stopped responding. Check its connection before trying again. You can still build a method on this device.',
+  engineNoPaidCalls: 'The engine recorded no paid model calls. OpenAI may have received the previews and description to count tokens.',
+  engineInterruptedCharge: (calls: number, reservedMicros: number) =>
+    `${countNoun(calls, 'model call')} ${calls === 1 ? 'was' : 'were'} recorded. ${dollars(reservedMicros)} was reserved or reported so far. The final charge may differ.`,
   engineLastRun: 'Last engine run',
+  engineDismissReceipt: 'Dismiss',
+  engineRecovering: 'Checking what OpenAI charged…',
+  engineFinishing: 'The engine is still finishing this run.',
   engineReceiptUnavailable: 'The engine’s receipt isn’t available yet.',
   engineReceiptRetry: 'Check Receipt',
   engineReceiptStorageFailed: 'This browser couldn’t remember the engine run. You can use the controls on this device.',
   engineMatchesCurrent: 'The engine returned the same look as the current version.',
   engineProofUnavailable: 'The editor couldn’t try the engine’s look on your samples. Try the controls on this device.',
   enginePreparing: 'Preparing previews on this device…',
+  enginePreparingTrial: 'Preparing the method for the sample trial…',
+  engineStop: 'Stop',
+  engineStopped: 'Stopped waiting for the method. OpenAI may still charge for steps already sent. Check the last engine run for the charge.',
+  engineOnDevice: 'Set it up yourself, on this device',
+  engineReturnToSamples: 'Return to Sample Results',
   engineWriting: (calls: number) => `Writing method — ${countNoun(calls, 'model call')} sent`,
+  enginePreflightRefused: 'The estimated cost or input size for one step exceeded its limit. OpenAI may have received the previews and description to count tokens. No paid model calls were made. Nothing was charged.',
+  engineCannotReserve: `The spending limit is too low to reserve ${dollars(PROJECT_METHOD_AUTHORING.reserveMicros)} for one step. No previews or description were sent to OpenAI. Nothing was charged.`,
   engineSpend: ({ calls, actualMicros, unsettledMicros }: ProjectMethodAuthoringSpend) =>
     `${countNoun(calls, 'model call')}${actualMicros || !unsettledMicros ? ` · reported spend ${authoringMoney.format(actualMicros / 1_000_000)}` : ''}${unsettledMicros ? ` · counted as ${authoringMoney.format(unsettledMicros / 1_000_000)} (usage not confirmed)` : ''}`,
   engineRefusal: {
     unavailable: 'This engine can’t set up a look with OpenAI. You can use the controls on this device.',
     invalid: 'The engine couldn’t use the sample details. Review the previews again or use the controls on this device.',
     'already-started': 'This sharing choice was already used. Review the previews again before starting a new run.',
-    'cap-exceeded': 'The engine stopped at the spending limit. You can still build a method on this device.',
+    'cap-exceeded': 'The engine stopped at a spending or usage limit. See the last engine run for the charge.',
     'proposal-rejected': 'After four tries, OpenAI didn’t return a look this editor could use. You can use the controls on this device.',
     'provider-failed': 'The engine couldn’t finish setting up the look with OpenAI. You can use the controls on this device.',
   } satisfies Record<ProjectMethodAuthoringRefusal, string>,
