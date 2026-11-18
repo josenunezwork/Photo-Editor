@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-16T01:56:51.864Z",
-  "commit": "20177719f81a05c2198515612c3aa51f3eccb5f6",
+  "generatedAt": "2026-11-18T13:03:20.063Z",
+  "commit": "a528d62d0807cb1820380fd271c69252a0e65123",
   "platform": "darwin",
   "contexts": {
     "desk1440": {
@@ -51,21 +51,6 @@
           "viewBarOneRow": true
         },
         "hub.Start": {
-          "status": "ok",
-          "tightInputs": 0,
-          "truncated": 0,
-          "clipped": 0,
-          "unspaced": 0,
-          "lowContrast": 0,
-          "unnamed": 0,
-          "titleOnly": 0,
-          "errors": 0,
-          "overlaps": 0,
-          "collisions": [],
-          "hOverflow": 0,
-          "viewBarOneRow": true
-        },
-        "hub.Review": {
           "status": "ok",
           "tightInputs": 0,
           "truncated": 0,
@@ -232,13 +217,13 @@
         }
       },
       "menus": {
-        "File": 577,
+        "File": 605,
         "Edit": 609,
-        "Image": 587,
-        "Layer": 810,
+        "Image": 615,
+        "Layer": 614,
         "Select": 631,
         "Filter": 176,
-        "View": 713,
+        "View": 627,
         "Window": 319,
         "Help": 64
       },
@@ -316,21 +301,6 @@
           "hOverflow": 0,
           "viewBarOneRow": true
         },
-        "hub.Review": {
-          "status": "ok",
-          "tightInputs": 0,
-          "truncated": 0,
-          "clipped": 0,
-          "unspaced": 0,
-          "lowContrast": 0,
-          "unnamed": 0,
-          "titleOnly": 0,
-          "errors": 0,
-          "overlaps": 0,
-          "collisions": [],
-          "hOverflow": 0,
-          "viewBarOneRow": true
-        },
         "hub.ask": {
           "status": "ok",
           "tightInputs": 0,
@@ -380,7 +350,7 @@
           "status": "ok",
           "tightInputs": 0,
           "truncated": 0,
-          "clipped": 2,
+          "clipped": 0,
           "unspaced": 0,
           "lowContrast": 0,
           "unnamed": 0,
@@ -483,13 +453,13 @@
         }
       },
       "menus": {
-        "File": 577,
+        "File": 605,
         "Edit": 609,
-        "Image": 587,
-        "Layer": 810,
+        "Image": 615,
+        "Layer": 614,
         "Select": 631,
         "Filter": 176,
-        "View": 713,
+        "View": 627,
         "Window": 319,
         "Help": 64
       },
@@ -567,21 +537,6 @@
           "hOverflow": 0,
           "viewBarOneRow": true
         },
-        "hub.Review": {
-          "status": "ok",
-          "tightInputs": 0,
-          "truncated": 0,
-          "clipped": 0,
-          "unspaced": 0,
-          "lowContrast": 0,
-          "unnamed": 0,
-          "titleOnly": 0,
-          "errors": 0,
-          "overlaps": 0,
-          "collisions": [],
-          "hOverflow": 0,
-          "viewBarOneRow": true
-        },
         "hub.ask": {
           "status": "ok",
           "tightInputs": 0,
@@ -734,13 +689,13 @@
         }
       },
       "menus": {
-        "File": 577,
+        "File": 605,
         "Edit": 609,
-        "Image": 587,
-        "Layer": 810,
+        "Image": 615,
+        "Layer": 614,
         "Select": 631,
         "Filter": 176,
-        "View": 713,
+        "View": 627,
         "Window": 319,
         "Help": 64
       },
@@ -804,21 +759,6 @@
           "viewBarOneRow": true
         },
         "hub.Start": {
-          "status": "ok",
-          "tightInputs": 0,
-          "truncated": 0,
-          "clipped": 0,
-          "unspaced": 0,
-          "lowContrast": 0,
-          "unnamed": 0,
-          "titleOnly": 0,
-          "errors": 0,
-          "overlaps": 0,
-          "collisions": [],
-          "hOverflow": 0,
-          "viewBarOneRow": true
-        },
-        "hub.Review": {
           "status": "ok",
           "tightInputs": 0,
           "truncated": 0,
@@ -1019,21 +959,6 @@
           "hOverflow": 0,
           "viewBarOneRow": true
         },
-        "hub.Review": {
-          "status": "ok",
-          "tightInputs": 0,
-          "truncated": 0,
-          "clipped": 0,
-          "unspaced": 0,
-          "lowContrast": 0,
-          "unnamed": 0,
-          "titleOnly": 0,
-          "errors": 0,
-          "overlaps": 0,
-          "collisions": [],
-          "hOverflow": 0,
-          "viewBarOneRow": true
-        },
         "hub.ask": {
           "status": "ok",
           "tightInputs": 0,
@@ -1083,7 +1008,7 @@
           "status": "ok",
           "tightInputs": 0,
           "truncated": 0,
-          "clipped": 7,
+          "clipped": 2,
           "unspaced": 0,
           "lowContrast": 0,
           "unnamed": 0,
@@ -1186,13 +1111,13 @@
         }
       },
       "menus": {
-        "File": 577,
+        "File": 605,
         "Edit": 609,
-        "Image": 587,
-        "Layer": 810,
+        "Image": 615,
+        "Layer": 614,
         "Select": 631,
         "Filter": 176,
-        "View": 713,
+        "View": 627,
         "Window": 319,
         "Help": 64
       },
