@@ -31,7 +31,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Check the Samples** fits three cards across on desktop, shows whole photos without cropping, and keeps Save in reach. Checks start collapsed, and you name the look when you save it.
 - The project header gives **Make These Consistent** the main action. **Options → Run Recipe…** opens saved recipes, and saved Ask context is under **Options**.
 - **Ask** opens beside the project grid with the selected photos. The selection bar puts **Ask** and **Make These Consistent** ahead of **Selection Actions**.
-- Project screens share one image engine status and setup. Before requesting a look, you can see both spending limits. The lower limit applies, you can stop the request, and your on-device settings are ready when you return.
+- Project screens share one image engine status and setup. Before requesting a look, you can see the total and per-step spending limits. The engine respects a lower session limit, and you can stop the request and return to your on-device settings.
 - The project toolbar labels photo sets as photos and shows the visible count when the grid hides items. Thumbnail size, crop and shortcuts are available from toolbar controls.
 - Project cards show a mosaic of the set, a photo count and what is waiting for review.
 - The project footer summarizes the set in one line. **Details** opens the device information, and the storage bar appears when space needs attention.
