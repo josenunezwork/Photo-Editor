@@ -547,6 +547,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     match: 'exact' as const,
     path,
   })),
+  // These helpers call back into editor-core's effect registry and editor store.
+  // Leaving them in the shared shell chunk makes it and editor-core import each
+  // other, so keymap can read the Ask shortcuts before they initialize.
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/effect/effectHistoryCopy.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerDuplicateRequest.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   // Layered Export opens only from File > Export Layered, after a click, behind the same
   // retryable seat as Export; its copy stays precached because useDocumentIO reads it.
