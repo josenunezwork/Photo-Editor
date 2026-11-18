@@ -5,9 +5,12 @@ import { sampleTestSources, sampleTestVersion } from '@/lib/automation/generalIm
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import * as methodRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
 import type { LibraryProject } from '@/lib/library/types';
-import { acceptProjectSample, passingOrdinals, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, proveProjectMethod,
+import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, proveProjectMethod,
   readSavedProjectMethods, saveProvenProjectMethod, tryProjectMethodOnSamples } from './projectMethodFlow';
 import { handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
 import { projectMethodReasonText } from './projectMethodsCopy';
@@ -56,6 +59,32 @@ describe('project method proof and Save', () => {
     expect(trial!.trial?.result.status).toBe('needs-check');
     expect(trial!.reason).toBeTruthy();
     expect(await acceptProjectSample(trial!)).toBe(false);
+  });
+
+  it('keeps decoder, stale and unavailable reasons distinct from an internal trial failure and continues', async () => {
+    const [source] = await sampleTestSources(1);
+    const bytes = encodeRgba8Png({ width: source!.width, height: source!.height, data: source!.rgba });
+    const file = new File([new Uint8Array(bytes.subarray(0, bytes.length - 1))], 'broken.png', { type: 'image/png' });
+    const handle = { kind: 'file', name: file.name, getFile: async () => file } as FileSystemFileHandle;
+    const project: LibraryProject = { id: 'project', name: 'P', createdAt: 1, updatedAt: 1, documents: [
+      { id: 'broken', title: file.name, width: source!.width, height: source!.height, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'handle', handle } },
+    ] };
+    vi.stubGlobal('createImageBitmap', vi.fn());
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    vi.spyOn(methodRunner, 'runLocalMethod').mockRejectedValueOnce(new TypeError('private implementation detail'));
+    const progress = vi.fn();
+    const trials = await tryProjectMethodOnSamples(project, await sampleTestVersion(), {}, ['broken', 'missing', 'stale', 'bug', 'good'], async (p, id) => {
+      if (id === 'stale') throw new ProjectMethodStaleSampleError();
+      return ['bug', 'good'].includes(id) ? source! : readProjectMethodSource(p, id);
+    }, progress);
+    expect(trials.map(t => t.reason)).toEqual([
+      ...['unsupported-source-intake', 'source-unavailable', 'stale-sample', 'internal-method-error'].map(code => projectMethodReasonText([code])),
+      null,
+    ]);
+    expect(new Set(trials.map(t => t.reason)).size).toBe(trials.length);
+    expect(trials[4]?.trial?.result.status).toBe('checks-passed');
+    expect(progress).toHaveBeenCalledTimes(5);
+    expect(debug.mock.calls).toEqual([['Method failed unexpectedly.', 'TypeError']]);
   });
 });
 

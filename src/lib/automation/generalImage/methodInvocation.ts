@@ -1,10 +1,24 @@
-import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
+import { AutomationCoreValidationError, canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from './methodProtocol';
 import { localMethodCatalog } from './methodLocalCatalog';
 
 const canonicalStableJson = (value: unknown) => stableJson(value, { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 });
 
 export type LocalMethodParameters = Readonly<Record<string, number | boolean | string>>;
+export const INTERNAL_METHOD_ERROR = 'internal-method-error';
+
+/** Diagnostics can identify the failure without printing provider data, filenames or stack traces. */
+export function methodErrorDiagnostic(error: unknown): string {
+  if (error instanceof AutomationCoreValidationError) return error.message;
+  if (error instanceof TypeError) return 'TypeError';
+  if (error instanceof RangeError) return 'RangeError';
+  if (error instanceof Error) return 'Error';
+  return typeof error;
+}
+
+export function reportBrowserMethodError(error: unknown): void {
+  if (import.meta.env.DEV) console.debug('Method failed unexpectedly.', methodErrorDiagnostic(error));
+}
 
 /** Admission runs before decoding, creating destinations, or invoking pixel helpers. */
 export async function resolveLocalMethodInvocation(raw: unknown, parameters: LocalMethodParameters = {}) {

@@ -1,4 +1,5 @@
 import { sha256Text } from '@/lib/automation/core/digest';
+import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
 import { listProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
 import { acceptMethodSampleTrial, createMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
@@ -8,6 +9,7 @@ import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/me
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
@@ -85,7 +87,12 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
       const witness = await methodSampleWitness(refId, source);
       const trial = witness ? await runMethodSampleTrial(version, witness, source, parameters) : null;
       result = { refId, witness, trial, reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures) : null };
-    } catch (error) { result = { refId, witness: null, trial: null, reason: projectMethodReasonText([error instanceof ProjectMethodStaleSampleError ? 'stale-sample' : 'unsupported-source-intake']) }; }
+    } catch (error) {
+      const reason = error instanceof ProjectMethodStaleSampleError ? 'stale-sample'
+        : error instanceof ProjectMethodSourceError ? error.reason : INTERNAL_METHOD_ERROR;
+      if (reason === INTERNAL_METHOD_ERROR) reportBrowserMethodError(error);
+      result = { refId, witness: null, trial: null, reason: projectMethodReasonText([reason]) };
+    }
     trials.push(result);
     onProgress?.(trials.length, result);
     await new Promise<void>(resolve => setTimeout(resolve, 0));

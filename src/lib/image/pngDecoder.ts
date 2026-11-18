@@ -1,6 +1,8 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import type { Rgba8Pixels } from '@/lib/export/pngWriter';
 
+export class PngDecodeError extends Error {}
+
 const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, index) => {
   let value = index;
@@ -84,7 +86,7 @@ export function isRgba8Png(bytes: Uint8Array): boolean {
  * to the interchange decoder.
  */
 export async function decodeRgba8Png(bytes: Uint8Array): Promise<Rgba8Pixels> {
-  if (!isRgba8Png(bytes)) throw new Error('Expected a non-interlaced RGBA8 PNG image.');
+  if (!isRgba8Png(bytes)) throw new PngDecodeError('Expected a non-interlaced RGBA8 PNG image.');
   return decodePngPixels(bytes);
 }
 
@@ -158,7 +160,7 @@ export function canDecodePngWithoutColorConversion(bytes: Uint8Array): boolean {
 /** Walk and validate every chunk once, collecting what the pixel pass needs. */
 function parsePngStructure(bytes: Uint8Array): ParsedPng {
   if (bytes.length < 33 || !SIGNATURE.every((byte, index) => bytes[index] === byte)) {
-    throw new Error('Expected a PNG image.');
+    throw new PngDecodeError('Expected a PNG image.');
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -171,42 +173,42 @@ function parsePngStructure(bytes: Uint8Array): ParsedPng {
   let compressedLength = 0;
 
   for (let offset = 8; offset < bytes.length;) {
-    if (offset + 12 > bytes.length) throw new Error('Truncated PNG chunk.');
+    if (offset + 12 > bytes.length) throw new PngDecodeError('Truncated PNG chunk.');
     const length = view.getUint32(offset);
     const end = offset + 12 + length;
-    if (end > bytes.length) throw new Error('Truncated PNG chunk.');
+    if (end > bytes.length) throw new PngDecodeError('Truncated PNG chunk.');
     const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
     if (crc32(bytes.subarray(offset + 4, end - 4)) !== view.getUint32(end - 4)) {
-      throw new Error('PNG chunk checksum does not match.');
+      throw new PngDecodeError('PNG chunk checksum does not match.');
     }
-    if (!header && type !== 'IHDR') throw new Error('PNG header must be first.');
+    if (!header && type !== 'IHDR') throw new PngDecodeError('PNG header must be first.');
     if (type === 'IHDR') {
-      if (header || length !== 13) throw new Error('Invalid PNG header.');
+      if (header || length !== 13) throw new PngDecodeError('Invalid PNG header.');
       header = readHeader(view, offset + 8);
     } else if (type === 'IDAT') {
-      if (endedData) throw new Error('PNG image data must be consecutive.');
+      if (endedData) throw new PngDecodeError('PNG image data must be consecutive.');
       if (firstDataOffset === 0) firstDataOffset = offset;
       compressedLength += length;
     } else {
       if (firstDataOffset !== 0) endedData = true;
       if (type === 'IEND') {
-        if (length !== 0 || end !== bytes.length) throw new Error('Invalid PNG end chunk.');
+        if (length !== 0 || end !== bytes.length) throw new PngDecodeError('Invalid PNG end chunk.');
         sawEnd = true;
       } else if (type === 'PLTE') {
-        if (palette || length === 0 || length % 3 !== 0) throw new Error('Invalid PNG palette.');
+        if (palette || length === 0 || length % 3 !== 0) throw new PngDecodeError('Invalid PNG palette.');
         palette = bytes.subarray(offset + 8, end - 4);
       } else if (type === 'tRNS') {
         transparency = bytes.subarray(offset + 8, end - 4);
       } else if ((bytes[offset + 4]! & 32) === 0) {
-        throw new Error('Unsupported critical PNG chunk.');
+        throw new PngDecodeError('Unsupported critical PNG chunk.');
       }
     }
     offset = end;
   }
 
-  if (!header) throw new Error('PNG header must be first.');
-  if (!sawEnd || compressedLength === 0) throw new Error('PNG image data is incomplete.');
-  if (header.colorType === 3 && !palette) throw new Error('Invalid PNG palette.');
+  if (!header) throw new PngDecodeError('PNG header must be first.');
+  if (!sawEnd || compressedLength === 0) throw new PngDecodeError('PNG image data is incomplete.');
+  if (header.colorType === 3 && !palette) throw new PngDecodeError('Invalid PNG palette.');
 
   return { header, palette, transparency, firstDataOffset };
 }
@@ -223,7 +225,7 @@ function readHeader(view: DataView, offset: number): PngHeader {
   if (!SUPPORTED_DEPTHS[header.colorType]?.includes(header.bitDepth)
     || view.getUint8(offset + 10) !== 0 || view.getUint8(offset + 11) !== 0 || header.interlace > 1) {
     // 16-bit samples land here deliberately: see SUPPORTED_DEPTHS.
-    throw new Error('Unsupported PNG image format.');
+    throw new PngDecodeError('Unsupported PNG image format.');
   }
 
   return header;
@@ -293,9 +295,12 @@ async function inflateImageData(bytes: Uint8Array, firstDataOffset: number, expe
   const reader = compressed.pipeThrough(new DecompressionStream('deflate')).getReader();
   try {
     while (true) {
-      const part = await reader.read();
+      const part = await reader.read().catch((error: unknown) => {
+        if (error instanceof TypeError) throw new PngDecodeError('Invalid compressed PNG data.', { cause: error });
+        throw error;
+      });
       if (part.done) break;
-      if (written + part.value.length > expected) throw new Error('PNG decoded data exceeds its dimensions.');
+      if (written + part.value.length > expected) throw new PngDecodeError('PNG decoded data exceeds its dimensions.');
       scanlines.set(part.value, written);
       written += part.value.length;
     }
@@ -303,7 +308,7 @@ async function inflateImageData(bytes: Uint8Array, firstDataOffset: number, expe
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
-  if (written !== expected) throw new Error('PNG decoded data does not match its dimensions.');
+  if (written !== expected) throw new PngDecodeError('PNG decoded data does not match its dimensions.');
 
   return scanlines;
 }
@@ -322,7 +327,7 @@ function unfilterPass(
 
   for (let y = 0; y < pass.height; y += 1) {
     const filter = scanlines[source++]!;
-    if (filter > 4) throw new Error('Invalid PNG scanline filter.');
+    if (filter > 4) throw new PngDecodeError('Invalid PNG scanline filter.');
     const row = rawOffset + y * rowBytes;
     if (filter === 0) {
       raw.set(scanlines.subarray(source, source + rowBytes), row);
@@ -423,7 +428,7 @@ function expandPass(
 
       if (colorType === 3) {
         const index = readSample(raw, row, first, bitDepth);
-        if (!palette || index * 3 + 2 >= palette.length) throw new Error('PNG palette index is out of range.');
+        if (!palette || index * 3 + 2 >= palette.length) throw new PngDecodeError('PNG palette index is out of range.');
         red = palette[index * 3]!;
         green = palette[index * 3 + 1]!;
         blue = palette[index * 3 + 2]!;

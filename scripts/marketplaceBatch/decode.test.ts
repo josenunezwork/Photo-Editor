@@ -40,6 +40,19 @@ describe('offline browser colour pixel transfer', () => {
     } finally { await decoder.close(); }
     expect(browser.close).toHaveBeenCalledOnce();
   });
+  it('returns a decode refusal only when the browser rejects the photo data', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('test')));
+    const bitmap = vi.fn()
+      .mockRejectedValueOnce(new DOMException('The source image could not be decoded.', 'InvalidStateError'))
+      .mockRejectedValueOnce(new TypeError('unexpected decoder error'));
+    vi.stubGlobal('createImageBitmap', bitmap);
+    const decoder = await startBrowserColorDecoder();
+    try {
+      const bytes = new Uint8Array([0xff, 0xd8, 0xff]);
+      await expect(decoder.decodeToSrgb(bytes, 'jpeg')).resolves.toEqual({ ok: false, reason: 'decode-failed: invalid image data' });
+      await expect(decoder.decodeToSrgb(bytes, 'jpeg')).rejects.toThrow('unexpected decoder error');
+    } finally { await decoder.close(); }
+  });
   it('withholds incomplete pixels even when each request received a successful response', async () => {
     const pixels = new Uint8Array(8 * 8 * 4).fill(255);
     const originalFetch = globalThis.fetch;
@@ -54,8 +67,8 @@ describe('offline browser colour pixel transfer', () => {
     });
     const decoder = await startBrowserColorDecoder();
     try {
-      expect(await decoder.decodeToSrgb(new Uint8Array([0xff, 0xd8, 0xff]), 'jpeg'))
-        .toMatchObject({ ok: false, reason: 'decode-failed: sRGB pixel buffer size mismatch' });
+      await expect(decoder.decodeToSrgb(new Uint8Array([0xff, 0xd8, 0xff]), 'jpeg'))
+        .rejects.toThrow('sRGB pixel buffer size mismatch');
     } finally { await decoder.close(); }
   });
 

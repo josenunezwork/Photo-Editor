@@ -67,6 +67,23 @@ it('continues after corrupt, unsupported and symlink inputs without touching the
   expect(result.rows.filter(row => row.status === 'needs-check').every(row => row.outputs.length === 0)).toBe(true);
   expect(await readFile(join(fixture.input, 'notes.txt'), 'utf8')).toBe('private');
 });
+it('journals a corrupt photo separately from an internal method error and writes the next photo', async () => {
+  const fixture = await setup();
+  const broken = fixture.bytes.slice();
+  broken[broken.length - 1] ^= 1;
+  await writeFile(join(fixture.input, 'a-broken.png'), broken);
+  await writeFile(join(fixture.input, 'b-internal.png'), fixture.bytes);
+  const execute = vi.fn(executeMethodWork)
+    .mockImplementationOnce(executeMethodWork)
+    .mockRejectedValueOnce(new TypeError('private implementation detail'));
+  const result = await runMethodFiles({ ...fixture, execute });
+  expect(result.rows.map(row => row.failures)).toEqual([
+    ['decode-failed: invalid PNG data'], ['internal-method-error'], [],
+  ]);
+  expect(result.rows.map(row => row.status)).toEqual(['needs-check', 'needs-check', 'written']);
+  expect(await readFile(join(fixture.out, 'receipt.json'), 'utf8')).not.toContain('private implementation detail');
+  expect(await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).not.toContain('private implementation detail');
+});
 it('refuses an existing destination without overwriting any previous output', async () => {
   const fixture = await setup(); await mkdir(fixture.out); await writeFile(join(fixture.out, '0001-product.png-result.png'), 'prior');
   await expect(runMethodFiles(fixture)).rejects.toThrow();

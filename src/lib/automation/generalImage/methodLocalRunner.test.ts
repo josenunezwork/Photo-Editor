@@ -1,7 +1,8 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
+import * as renderer from './methodLocalPixels';
 
 export async function whiteMethod() {
   const catalog = await localMethodCatalog();
@@ -34,6 +35,18 @@ export function product(width = 200, height = 160): LocalMethodSource {
 }
 
 describe('local frozen method execution', () => {
+  it('returns a stable internal-error receipt when execution throws', async () => {
+    const error = new TypeError('private implementation detail');
+    const render = vi.spyOn(renderer, 'renderLocalBackground').mockRejectedValueOnce(error);
+    const report = vi.fn();
+    try {
+      const result = await runLocalMethod(await whiteMethod(), product(), {}, report);
+      expect(result).toMatchObject({ status: 'needs-check', receipt: { failures: ['internal-method-error'] } });
+      expect(result).not.toHaveProperty('draft');
+      expect(JSON.stringify(result.receipt)).not.toContain(error.message);
+      expect(report).toHaveBeenCalledExactlyOnceWith(error);
+    } finally { render.mockRestore(); }
+  });
   it('derives new geometry per source, preserves original pixels and returns editable structure', async () => {
     const method = await whiteMethod();
     const source = product(), original = source.rgba.slice();
