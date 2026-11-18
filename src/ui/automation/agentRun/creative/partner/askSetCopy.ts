@@ -182,3 +182,10 @@ export const ASK_SET_COMPARE_COPY = {
   badgeLabel: (badge: string, ordinal: number, name: string, detail: string) => `${badge}: inspect #${ordinal} ${name} at 100%. ${detail}`,
   notCompared: 'Not compared',
 } as const;
+
+/** Ask opened on a set, before any request: the photos it covers and its starting points. */
+export const ASK_SET_START_COPY = {
+  photos: 'Photos in this set',
+  morePhotos: (count: number) => `+${count.toString()}`,
+  morePhotosLabel: (count: number) => `and ${countNoun(count, 'more photo')}`,
+};
