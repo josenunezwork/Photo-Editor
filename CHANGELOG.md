@@ -15,6 +15,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- **Proof Sheet…** in the look review’s **More** menu, the saved-looks list, and the `method` command prepares before-and-after contact sheets on this device (6 or 12 pairs per page across kept, kept-and-ready, or all results) and saves them as PDF, PNG, or JPEG without changing the project.
+- **Use a Look from Another Project…** and **Open a Look File…** try another project’s saved look or a JSON look file on sample photos in the current project, and **Save Look to a File…** saves any saved look’s settings to share.
+- Project **Filters** add **Size** (smaller than 500 px, smaller than 1000 px, or 1000 px and larger), **Shape** (square, wide, or tall), and **Look** state (**Has a kept look**, **Ready to keep**, **Needs a check**, or **No look yet**). Plain-background product sets in **Ask** also offer shop starting points (**White background**, **Even out the lighting**, and **Sharper**) and show sharpening in set previews.
 - **Undo All Kept** in the look review's **More** menu puts back every kept result of that look after one confirmation, with a moving count, **Stop**, and a summary that lists any photos still kept.
 - **Export Kept Photos…** in the look review and **Export Photos with This Look…** in the saved-looks list open the usual export with just those photos.
 - **Make These Consistent…** from a Check group works only on that group's photos, on this device, from samples to results.
@@ -36,6 +39,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- The **Automation** panel, the **Clear History** confirmation, and the project save-conflict controls load when first used instead of during initial installation, reducing the offline install download.
 - A new look's output size and margin start from the photos themselves, so ordinary catalogue photos pass with the default settings. A sample refused for its size offers the fix in one click, photos smaller than the output are counted before anything runs with a way to select them, and sample cards no longer overlap.
 - **Save** saves a photo opened from a project as a new version in that project. The editor shows where it saved, and **Save a Copy as File…** writes a separate file.
 - Photo removal names the project, explains what happens to files on your computer, and puts the list of selected photos under **Details**.
