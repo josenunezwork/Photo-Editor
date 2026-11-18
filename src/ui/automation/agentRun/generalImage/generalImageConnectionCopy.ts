@@ -28,6 +28,7 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   imageServiceSetup: 'To enable image generation, choose an image provider with --image-provider openai (with the OpenAI planner) or --image-provider gemini, and add --image-cost-micros <your per-request ceiling in micro-dollars> to the start command. One dollar is 1000000 micro-dollars. Restart the engine, then check the connection. Sending a photo still requires your choice and a spending limit in the editor.',
   checkAgain: 'Check Connection',
   showSetup: 'Set Up Engine…',
+  hideSetup: 'Hide Setup',
   setup: 'Start the image engine on this computer',
   prerequisites: 'Requires Docker or a compatible runtime, plus a provider sign-in. Run in Terminal.',
   repositoryLocation: repositoryFolder === null ? 'Replace /path/to/gimpshop-web with your repository folder’s location.' : null,

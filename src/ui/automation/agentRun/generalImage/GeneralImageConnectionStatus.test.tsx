@@ -26,7 +26,7 @@ it('explains the optional engine and reports clipboard failure with a next step'
   fireEvent.click(screen.getByRole('button', { name: COPY.copy }));
   expect(await screen.findByText(COPY.copyFailed)).toBeTruthy();
   expect(writeText).toHaveBeenCalledExactlyOnceWith(COPY.command);
-  fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.hideSetup }));
   expect(screen.queryByText(COPY.command)).toBeNull();
 });
 
@@ -206,7 +206,7 @@ it.each(STATES)('uses the same %s state in the project badge and disclosure', (s
     return;
   }
   fireEvent.click(screen.getByRole('button', { name: label }));
-  const details = within(screen.getByRole('dialog', { name: COPY.idle }));
+  const details = within(screen.getByRole('region', { name: COPY.idle }));
   expect(details.getByRole('status').textContent).toBe(sentence);
   expect(details.queryAllByRole('button').filter(button => !button.closest('details:not([open])')).map(button => button.textContent)).toEqual(buttons);
 });
@@ -220,7 +220,7 @@ it('probes on header open and checks before it offers an explicit connection', a
   vi.mocked(generalImageConnection.connect).mockImplementationOnce(async () => {
     absent.phase = 'connected'; absent.worker = candidateFixtureStatus;
   });
-  render(<GeneralImageConnectionStatus variant="badge" probeOnOpen onConnected={onConnected} />);
+  render(<GeneralImageConnectionStatus variant="header" onConnected={onConnected} />);
   expect(generalImageConnection.discover).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: COPY.idle }));
   const details = within(screen.getByRole('dialog', { name: COPY.idle }));
