@@ -109,10 +109,32 @@ export interface LocalMethodCheckResult {
 export interface LocalMethodDerivedSummary {
   readonly transform: LayoutTransform;
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
-  readonly enlargement?: number;
-  readonly marginAdjusted?: true;
+  readonly enlargement: number;
+  readonly marginAdjusted: boolean;
   readonly effectiveMargin?: number;
-  readonly markAction?: 'kept' | 'removed' | 'replaced';
+  readonly markAction: 'kept' | 'removed' | 'replaced' | 'none';
+}
+export function localMethodPlanPayload(input: {
+  readonly methodDigest: string | null;
+  readonly invocationDigest: string | null;
+  readonly pixelDigest: string | null;
+  readonly maskDigest: string | undefined;
+  readonly transform: LayoutTransform;
+  readonly background: readonly [number, number, number] | null;
+  readonly shadow: 'keep' | 'none';
+  readonly effects: readonly AdjustmentNode[];
+  readonly derived: Pick<LocalMethodDerivedSummary, 'enlargement' | 'marginAdjusted' | 'effectiveMargin' | 'markAction'>;
+  readonly logo?: { readonly width: number; readonly height: number; readonly box: Rect; readonly rgbaDigest: string };
+}) {
+  const { derived, logo, ...base } = input;
+  return {
+    ...base,
+    enlargement: derived.enlargement,
+    marginAdjusted: derived.marginAdjusted,
+    ...(derived.effectiveMargin !== undefined ? { effectiveMargin: derived.effectiveMargin } : {}),
+    markAction: derived.markAction,
+    ...(logo ? { logo } : {}),
+  };
 }
 export interface LocalMethodReceipt {
   readonly methodDigest: string | null;
@@ -143,6 +165,9 @@ function cloneMarkEvidence(raw: LocalMethodMarkEvidence | undefined): LocalMetho
   const mark = raw.mark && typeof raw.mark === 'object'
     ? {
         ...raw.mark,
+        templateBox: raw.mark.templateBox && typeof raw.mark.templateBox === 'object' ? { ...raw.mark.templateBox } : raw.mark.templateBox,
+        templatePatchRgba: raw.mark.templatePatchRgba instanceof Uint8Array ? raw.mark.templatePatchRgba.slice() : raw.mark.templatePatchRgba,
+        templatePatchInk: raw.mark.templatePatchInk instanceof Uint8Array ? raw.mark.templatePatchInk.slice() : raw.mark.templatePatchInk,
         box: raw.mark.box && typeof raw.mark.box === 'object' ? { ...raw.mark.box } : raw.mark.box,
         ink: raw.mark.ink instanceof Uint8Array ? raw.mark.ink.slice() : raw.mark.ink,
       }
@@ -427,8 +452,11 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     receipt = { ...receipt, pixelDigest };
     const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, markEvidenceSnapshot);
     if (!validatedMark.ok) return refuse(validatedMark.reason);
-    if (validatedMark.overlayHigh) return refuse('overlay-text');
-    if (validatedMark.mark && !validatedMark.mark.onPlainBackground) return refuse('mark-not-on-plain-background');
+    if (validatedMark.overlayText === 'high') return refuse('overlay-text');
+    if (validatedMark.overlayText === 'low') return refuse('possible-overlay-text');
+    if (validatedMark.mark && !validatedMark.mark.onPlainBackground && !validatedMark.mark.hasUnexplainedInk) {
+      return refuse('mark-not-on-plain-background');
+    }
 
     const target = artifact.targetProfile;
     const logosPolicy = artifact.logos?.policy ?? 'keep';
@@ -436,15 +464,16 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       ? await prepareReplacementLogoLayer(artifact.logos.mark, target)
       : null;
     if (artifact.logos?.policy === 'replace' && !replacementLogo) return refuse('invalid-replacement-mark');
-    const keptMarkBox = logosPolicy === 'keep' && validatedMark.mark ? keptMarkTargetBox(validatedMark.mark, source, target) : null;
-    if (logosPolicy === 'keep' && validatedMark.mark && !keptMarkBox) return refuse('mark-overlap');
+    const verifiedPlainMark = validatedMark.mark?.onPlainBackground ? validatedMark.mark : null;
+    const keptMarkBox = logosPolicy === 'keep' && verifiedPlainMark ? keptMarkTargetBox(verifiedPlainMark, source, target) : null;
+    if (logosPolicy === 'keep' && verifiedPlainMark && !keptMarkBox) return refuse('mark-overlap');
 
     if (input.evidence && (input.evidence.pixelDigest !== pixelDigest || input.evidence.width !== source.width || input.evidence.height !== source.height)) return refuse('stale-subject-evidence');
-    const cleanSource = validatedMark.mark?.cleanedRgba ? { ...source, rgba: validatedMark.mark.cleanedRgba } : source;
+    const cleanSource = verifiedPlainMark?.cleanedRgba ? { ...source, rgba: verifiedPlainMark.cleanedRgba } : source;
     let admitted: LocalSubjectEvidence | undefined;
     if (input.evidence) {
       let admittedAlpha = input.evidence.alpha ? input.evidence.alpha.slice() : null;
-      if (admittedAlpha && validatedMark.mark?.onPlainBackground) clearMarkFromAlpha(admittedAlpha, source.width, validatedMark.mark);
+      if (admittedAlpha && verifiedPlainMark) clearMarkFromAlpha(admittedAlpha, source.width, verifiedPlainMark);
       admitted = { alpha: admittedAlpha, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: input.evidence.route ?? 'admitted-matte', borderContact: 0 };
     }
     const requiresSubject = methodRequiresSubject(artifact);
@@ -452,12 +481,14 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const subject = requiresSubject ? deriveLocalSubjectEvidence(cleanSource, admitted, frame?.edgeClipped === 'anchor-flush') : null;
     if (subject) { const { alpha: _alpha, ...summary } = subject; receipt = { ...receipt, subject: summary }; }
     if (requiresSubject && !subject?.alpha) return refuse(subject?.reason ?? 'subject-evidence-unavailable');
+    if (validatedMark.mark && !validatedMark.mark.onPlainBackground) return refuse('mark-not-on-plain-background');
+    if (logosPolicy === 'remove' && !verifiedPlainMark) return refuse('mark-not-found');
     for (const helper of artifact.helpers) {
       if ((helper.op === 'subject-evidence' || helper.op === 'cutout-subject') && helper.policy === 'admitted-matte' && !input.evidence?.alpha) return refuse('admitted-matte-required');
       if (helper.op === 'cutout-subject' && (subject?.confidence ?? 0) < numeric(helper.minimumConfidence)) return refuse('matte-confidence-too-low');
     }
     const mask = subject?.alpha ? subject.alpha.slice() : new Uint8Array(n).fill(255);
-    if (subject?.alpha && validatedMark.mark?.onPlainBackground) clearMarkFromAlpha(mask, source.width, validatedMark.mark);
+    if (subject?.alpha && verifiedPlainMark) clearMarkFromAlpha(mask, source.width, verifiedPlainMark);
     const margin = frame ? numeric(frame.margin) : 0;
     const box = frame ? wholeProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };
     if (!box) return refuse('empty-subject');
@@ -510,8 +541,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
 
     const logo: LocalMethodLogoLayer | null = logosPolicy === 'replace'
       ? replacementLogo
-      : logosPolicy === 'keep' && validatedMark.mark && keptMarkBox
-        ? extractKeptLogoLayer(source, validatedMark.mark, keptMarkBox, background)
+      : logosPolicy === 'keep' && verifiedPlainMark && keptMarkBox
+        ? extractKeptLogoLayer(source, verifiedPlainMark, keptMarkBox, background)
         : null;
     if (logo && !logoVisibleOnBackground(logo, background)) return refuse('mark-not-visible');
 
@@ -564,21 +595,23 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     });
 
     const previewRgba = logo ? compositeLogoOverPreview(rendered.rgba, rendered.width, logo) : rendered.rgba;
+    const enlargement = transform.scale > 1.000001 ? Math.round(transform.scale * 1000) / 1000 : 1;
     const marginAdjusted = framingOptions ? isLocalMethodMarginAdjusted(box, source, target, margin, clippedEdges, framingOptions) : false;
     const fillX = (transform.placedBox.right - transform.placedBox.left) / target.width;
     const fillY = (transform.placedBox.bottom - transform.placedBox.top) / target.height;
     const effectiveMargin = Math.round(Math.max(0, (1 - Math.max(fillX, fillY)) / 2) * 10000) / 10000;
     const markAction: LocalMethodDerivedSummary['markAction'] = logosPolicy === 'replace'
       ? 'replaced'
-      : validatedMark.mark
+      : verifiedPlainMark
         ? (logosPolicy === 'remove' ? 'removed' : 'kept')
-        : undefined;
+        : 'none';
     const derived: LocalMethodDerivedSummary = {
       transform,
       operations,
-      ...(transform.scale > 1.000001 ? { enlargement: Math.round(transform.scale * 1000) / 1000 } : {}),
-      ...(marginAdjusted ? { marginAdjusted: true as const, effectiveMargin } : {}),
-      ...(markAction ? { markAction } : {}),
+      enlargement,
+      marginAdjusted,
+      ...(marginAdjusted ? { effectiveMargin } : {}),
+      markAction,
     };
     const logoDigest = logo ? await sha256Bytes(logo.rgba) : undefined;
     receipt = { ...receipt, checks, derived, outputPixelDigest: await sha256Bytes(previewRgba), ...(logoDigest ? { logoDigest } : {}) };
@@ -594,7 +627,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     receipt = {
       ...receipt,
       maskDigest,
-      planDigest: await sha256Text(canonicalStableJson({
+      planDigest: await sha256Text(canonicalStableJson(localMethodPlanPayload({
         methodDigest: receipt.methodDigest,
         invocationDigest: receipt.invocationDigest,
         pixelDigest,
@@ -603,8 +636,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
         background,
         shadow,
         effects,
+        derived,
         ...(logo && logoDigest ? { logo: { width: logo.width, height: logo.height, box: logo.box, rgbaDigest: logoDigest } } : {}),
-      })),
+      }))),
     };
     if (performance.now() - start > artifact.limits.milliseconds) return refuse('execution-time-limit');
     const failures = checks.filter(c => c.required && c.status !== 'pass').map(c => `${c.metric}:${c.reason}`);

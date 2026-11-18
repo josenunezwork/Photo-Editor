@@ -12,7 +12,7 @@ describe('local method sample proof', () => {
 });
 
 import { acceptMethodSampleTrial, createMethodSampleProof, isIssuedMethodSampleProof, nameMethodSampleProof, parseStoredMethodSampleProof, runMethodSampleTrial, verifyMethodSampleProof } from './methodSampleProof';
-import { sampleTestProof, sampleTestVersion } from './methodSampleTestFixtures';
+import { sampleTestProof, sampleTestSources, sampleTestVersion } from './methodSampleTestFixtures';
 import { digestGeneralImageMethodDefinition } from './methodProtocol';
 
 it.each([3, 4, 5])('qualifies exactly %i source-bound accepted runner results', async count => {
@@ -107,6 +107,57 @@ it('rejects a changed editable plan even when the inspection pixels have not cha
   if (!trial || trial.result.status !== 'checks-passed') throw new Error('Missing candidate');
   Object.assign(trial.result.candidate.transform, { scale: 100 });
   expect(await acceptMethodSampleTrial(trial)).toBe(false);
+});
+
+it('binds markAction, enlargement, and marginAdjusted into planDigest on candidate validation', async () => {
+  const { trials } = await sampleTestProof(await sampleTestVersion());
+  const first = trials[0]!;
+  if (first.result.status !== 'checks-passed') throw new Error('Missing candidate');
+  expect(first.result.receipt.derived).toMatchObject({ enlargement: 1, marginAdjusted: false, markAction: 'none' });
+  const { createMethodCandidateRecord, methodCandidatePayloadDigest, validateMethodCandidate } = await import('@/lib/automation/project/jobs/projectMethodCandidate');
+  const { createProjectMethodSubmission } = await import('@/lib/automation/project/jobs/projectMethodPlan');
+  const { context, proof } = await sampleTestProof(await sampleTestVersion());
+  const project = {
+    id: 'p',
+    name: 'P',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: context.samples.map(s => ({
+      id: s.id,
+      title: s.id,
+      width: s.width,
+      height: s.height,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: s.id },
+    })),
+  };
+  const submission = await createProjectMethodSubmission({
+    dedupeKey: 'k',
+    project,
+    version: context.version,
+    proof,
+    targets: context.samples.map(s => ({ documentRefId: s.id, source: s })),
+  });
+  const [firstSource] = await sampleTestSources(1);
+  const okTrial = await runMethodSampleTrial(context.version, context.samples[0]!, firstSource!);
+  if (!okTrial || okTrial.result.status !== 'checks-passed') throw new Error('Missing candidate');
+  const record = await createMethodCandidateRecord('job-1', 0, okTrial.result);
+  expect(await validateMethodCandidate(submission.plan, record)).toBe(true);
+  for (const mutatedDerived of [
+    { ...record.receipt.derived!, markAction: 'removed' as const },
+    { ...record.receipt.derived!, enlargement: 1.25 },
+    { ...record.receipt.derived!, marginAdjusted: true },
+  ]) {
+    const tamperedReceipt = { ...record.receipt, derived: mutatedDerived };
+    const tampered = {
+      ...record,
+      receipt: tamperedReceipt,
+      payloadDigest: await methodCandidatePayloadDigest(record.candidate, tamperedReceipt, record.nativePixels),
+    };
+    expect(await validateMethodCandidate(submission.plan, tampered)).toBe(false);
+  }
 });
 
 import * as catalogModule from './methodLocalCatalog';

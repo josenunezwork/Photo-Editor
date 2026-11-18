@@ -254,8 +254,9 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(sharp.status).toBe('checks-passed');
     if (sharp.status === 'checks-passed') {
       expect(sharp.candidate.transform.scale).toBe(1);
-      expect(sharp.receipt.derived?.enlargement).toBeUndefined();
+      expect(sharp.receipt.derived?.enlargement).toBe(1);
       expect(sharp.receipt.derived?.marginAdjusted).toBe(true);
+      expect(sharp.receipt.derived?.markAction).toBe('none');
       expect(sharp.receipt.derived?.effectiveMargin).toBeCloseTo((1 - 48 / 120) / 2, 3);
     }
   });
@@ -276,7 +277,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(result.receipt.failures).toEqual(['more-than-one-product']);
   });
 
-  it('handles corner logos under keep, remove, and replace policies and refuses collisions or invisible marks', async () => {
+  it('handles corner logos under omitted logos (keep default), keep, remove, and replace policies and binds derived notes into planDigest', async () => {
     const s1 = studioProductWithCornerMark({ productBox: { x: 44, y: 24, w: 152, h: 168 } });
     const s2 = studioProductWithCornerMark({ productBox: { x: 80, y: 50, w: 80, h: 100, rgb: [130, 60, 50] } });
     const s3 = studioProductWithCornerMark({ productBox: { x: 48, y: 70, w: 130, h: 70, rgb: [40, 110, 75] } });
@@ -288,6 +289,19 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     method.artifact.targetProfile.height = 240;
     const markEvidence = await buildLocalMethodMarkEvidence(s1, markSet);
     expect(markEvidence?.mark?.onPlainBackground).toBe(true);
+
+    // 0. A look without `logos` behaves as `keep`: excludes mark from product matte and leaves it in its corner.
+    const noLogosMethod = { ...method, artifact: { ...method.artifact, maxEnlargement: 1.25 } };
+    expect(noLogosMethod.artifact.logos).toBeUndefined();
+    const implicitKept = await runLocalMethod(noLogosMethod, { ...s1, markEvidence });
+    expect(implicitKept.status).toBe('checks-passed');
+    if (implicitKept.status === 'checks-passed') {
+      expect(implicitKept.candidate.logo).toBeDefined();
+      expect(implicitKept.receipt.derived?.markAction).toBe('kept');
+      expect(implicitKept.receipt.derived?.marginAdjusted).toBe(false);
+      const badgePixel = (s1.height - 18) * s1.width + (s1.width - 40);
+      expect(implicitKept.candidate.mask[badgePixel]).toBe(0);
+    }
 
     // 1. keep: centres product in free area, keeps untouched mark pixels on its own logo layer.
     const keepMethod = { ...method, artifact: { ...method.artifact, logos: { policy: 'keep' as const }, maxEnlargement: 1.25 } };
@@ -304,17 +318,35 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(mb.x + mb.width).toBeGreaterThanOrEqual(checkX);
     }
 
-    // 2. remove: fills plain-background mark with target background and emits no logo layer.
+    // 2. remove: fills plain-background mark with target background and emits no logo layer; refuses when no mark was learned/found.
     const removeMethod = { ...method, artifact: { ...method.artifact, logos: { policy: 'remove' as const }, maxEnlargement: 1.25 } };
     const removed = await runLocalMethod(removeMethod, { ...s1, markEvidence });
     expect(removed.status).toBe('checks-passed');
     if (removed.status === 'checks-passed') {
       expect(removed.candidate.logo).toBeUndefined();
       expect(removed.receipt.derived?.markAction).toBe('removed');
+      expect(removed.receipt.planDigest).not.toBe(kept.receipt.planDigest);
       const checkX = s1.width - 56 + 4, checkY = s1.height - 22 + 4;
       const pIdx = (checkY * 240 + checkX) * 4;
       expect(Array.from(removed.candidate.preview.rgba.slice(pIdx, pIdx + 4))).toEqual([255, 255, 255, 255]);
     }
+
+    // Corner ink touching the product with NO learned mark: keep leaves as-is with markAction='none'; remove refuses mark-not-found.
+    const touchingUnlearned = studioProductWithCornerMark({ productBox: { x: 40, y: 30, w: 152, h: 192 }, withMark: true });
+    const keptUnlearned = await runLocalMethod(noLogosMethod, touchingUnlearned);
+    expect(keptUnlearned.status).toBe('checks-passed');
+    if (keptUnlearned.status === 'checks-passed') {
+      expect(keptUnlearned.candidate.logo).toBeUndefined();
+      expect(keptUnlearned.receipt.derived?.markAction).toBe('none');
+    }
+    const removeUnlearned = await runLocalMethod(removeMethod, touchingUnlearned);
+    expect(removeUnlearned.status).toBe('needs-check');
+    expect(removeUnlearned.receipt.failures).toEqual(['mark-not-found']);
+
+    // Detached corner ink with NO learned mark still triggers more-than-one-product even under logos: 'remove'.
+    const detachedUnlearned = await runLocalMethod(removeMethod, s1);
+    expect(detachedUnlearned.status).toBe('needs-check');
+    expect(detachedUnlearned.receipt.failures).toEqual(['more-than-one-product']);
 
     // 3. replace: removes old mark and places supplied PNG mark as editable logo layer; invisible mark is refused.
     const shopRgba = new Uint8Array(40 * 16 * 4);
@@ -335,27 +367,65 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect((await runLocalMethod(invisibleMethod, { ...s1, markEvidence })).receipt.failures).toEqual(['mark-not-visible']);
 
     // 4. collision: when target canvas is too small for the kept mark to leave room without >25% squeeze, refuses mark-overlap.
-    const tinyTarget = { ...keepMethod, artifact: { ...keepMethod.artifact, targetProfile: { ...keepMethod.artifact.targetProfile, width: 120, height: 90 } } };
+    const tinyTarget = { ...keepMethod, artifact: { ...keepMethod.artifact, targetProfile: { ...keepMethod.artifact.targetProfile, width: 110, height: 80 } } };
     expect((await runLocalMethod(tinyTarget, { ...s1, markEvidence })).receipt.failures).toEqual(['mark-overlap']);
   });
 
-  it('validates markEvidence fail-closed and enforces high- vs low-confidence overlay text', async () => {
-    const s = studioProductWithCornerMark();
-    const digest = await sha256Bytes(s.rgba);
+  it('validates template correlation and explained ink fail-closed and refuses both high- and low-confidence overlay text on every run', async () => {
+    const s1 = studioProductWithCornerMark({ productBox: { x: 44, y: 24, w: 152, h: 168 } });
+    const s2 = studioProductWithCornerMark({ productBox: { x: 80, y: 50, w: 80, h: 100, rgb: [130, 60, 50] } });
+    const s3 = studioProductWithCornerMark({ productBox: { x: 48, y: 70, w: 130, h: 70, rgb: [40, 110, 75] } });
+    const markSet = learnBrandMarks([s1, s2, s3]);
+    const validEvidence = (await buildLocalMethodMarkEvidence(s1, markSet))!;
+    const tmpl = markSet.templates[0]!;
+    const digest = await sha256Bytes(s1.rgba);
     const method = await whiteMethod();
     method.artifact.targetProfile.width = 240;
     method.artifact.targetProfile.height = 240;
-    const removeMethod = { ...method, artifact: { ...method.artifact, logos: { policy: 'remove' as const } } };
+    const removeMethod = { ...method, artifact: { ...method.artifact, logos: { policy: 'remove' as const }, maxEnlargement: 1.25 } };
 
     // Stale pixelDigest
-    expect((await runLocalMethod(removeMethod, { ...s, markEvidence: { width: s.width, height: s.height, pixelDigest: '0'.repeat(64) } })).receipt.failures)
+    expect((await runLocalMethod(removeMethod, { ...s1, markEvidence: { width: s1.width, height: s1.height, pixelDigest: '0'.repeat(64) } })).receipt.failures)
       .toEqual(['stale-mark-evidence']);
 
-    // Out-of-bounds or oversized box
+    // Out-of-bounds or missing-template mark evidence
     const ink = new Uint8Array(20 * 10).fill(255);
     expect((await runLocalMethod(removeMethod, {
-      ...s,
-      markEvidence: { width: s.width, height: s.height, pixelDigest: digest, mark: { template: 't', corner: 'bottom-right', box: { x: 230, y: 220, width: 20, height: 10 }, ink, onPlainBackground: true, confidence: 0.9 } },
+      ...s1,
+      markEvidence: {
+        width: s1.width,
+        height: s1.height,
+        pixelDigest: digest,
+        mark: {
+          template: 't',
+          corner: 'bottom-right',
+          templateBox: { x: 230, y: 220, width: 20, height: 10 },
+          templatePatchRgba: tmpl.patchRgba,
+          templatePatchInk: tmpl.patchInk,
+          box: { x: 230, y: 220, width: 20, height: 10 },
+          ink,
+          onPlainBackground: true,
+          confidence: 0.9,
+        },
+      },
+    })).receipt.failures).toEqual(['invalid-mark-evidence']);
+
+    // Non-matching corner pixels (product without mark, claiming template match) -> rejected by template correlation floor!
+    const markless = studioProductWithCornerMark({ withMark: false });
+    const marklessDigest = await sha256Bytes(markless.rgba);
+    expect((await runLocalMethod(removeMethod, {
+      ...markless,
+      markEvidence: { ...validEvidence, pixelDigest: marklessDigest },
+    })).receipt.failures).toEqual(['invalid-mark-evidence']);
+
+    // Tampered ink trying to erase pixels outside the template's verified strokes + 2-px fringe -> invalid-mark-evidence!
+    const expandedBox = { x: s1.width - 70, y: s1.height - 30, width: 62, height: 24 };
+    expect((await runLocalMethod(removeMethod, {
+      ...s1,
+      markEvidence: {
+        ...validEvidence,
+        mark: { ...validEvidence.mark!, box: expandedBox, ink: new Uint8Array(expandedBox.width * expandedBox.height).fill(255) },
+      },
     })).receipt.failures).toEqual(['invalid-mark-evidence']);
 
     // Forged onPlainBackground: true over a non-plain dark backdrop is caught on source.rgba and never masked!
@@ -367,13 +437,44 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
         width: dark.width,
         height: dark.height,
         pixelDigest: darkDigest,
-        mark: { template: 't', corner: 'bottom-right', box: { x: dark.width - 56, y: dark.height - 22, width: 48, height: 16 }, ink: new Uint8Array(48 * 16).fill(255), onPlainBackground: true, confidence: 0.95 },
+        mark: { ...validEvidence.mark!, onPlainBackground: true },
       },
     });
     expect(forged.status).toBe('needs-check');
     expect(forged.receipt.failures).toEqual(['mark-not-on-plain-background']);
 
-    // High-confidence overlay text refuses overlay-text; low-confidence advisory evidence passes unchanged.
+    // Synthetic screw inside a gapped logo's box -> mark is NOT cleared and normal checks refuse more-than-one-product.
+    function gappedMarkPhoto(px: number, py: number, pw: number, ph: number, prgb: readonly [number, number, number], extra?: 'screw' | 'leg'): LocalMethodSource {
+      const w = 320, h = 320, rgba = new Uint8Array(w * h * 4).fill(255);
+      const paint = (x0: number, y0: number, bw: number, bh: number, rgb: readonly [number, number, number]) => {
+        for (let y = y0; y < y0 + bh; y++) for (let x = x0; x < x0 + bw; x++) rgba.set([rgb[0], rgb[1], rgb[2], 255], (y * w + x) * 4);
+      };
+      paint(px, py, pw, ph, prgb);
+      paint(232, 286, 84, 14, [28, 64, 124]);
+      paint(257, 311, 34, 5, [70, 78, 92]);
+      if (extra === 'screw') paint(234, 309, 10, 6, [48, 52, 58]);
+      if (extra === 'leg') paint(212, 240, 28, 75, prgb); // leg enters templateBox (232..315, 286..315)
+      return { width: w, height: h, rgba, identity: 'gapped', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' };
+    }
+    const gappedSet = learnBrandMarks([
+      gappedMarkPhoto(70, 36, 130, 210, [105, 118, 132]),
+      gappedMarkPhoto(86, 46, 124, 204, [133, 118, 132]),
+      gappedMarkPhoto(102, 56, 118, 198, [161, 118, 132]),
+    ]);
+    const method320 = { ...method, artifact: { ...method.artifact, targetProfile: { ...method.artifact.targetProfile, width: 320, height: 320 }, maxEnlargement: 1.25 } };
+    const screwPhoto = gappedMarkPhoto(84, 40, 120, 190, [95, 110, 126], 'screw');
+    const screwEv = await buildLocalMethodMarkEvidence(screwPhoto, gappedSet);
+    const screwRun = await runLocalMethod(method320, { ...screwPhoto, markEvidence: screwEv });
+    expect(screwRun.status).toBe('needs-check');
+    expect(screwRun.receipt.failures).toEqual(['more-than-one-product']);
+
+    const legPhoto = gappedMarkPhoto(84, 40, 140, 210, [48, 82, 118], 'leg');
+    const legEv = await buildLocalMethodMarkEvidence(legPhoto, gappedSet);
+    const legRun = await runLocalMethod(method320, { ...legPhoto, markEvidence: legEv });
+    expect(legRun.status).toBe('needs-check');
+    expect(legRun.receipt.failures).toEqual(['mark-not-on-plain-background']);
+
+    // High- AND low-confidence overlay text both refuse, even when `logos` and `markEvidence` are omitted!
     const clean = studioProductWithCornerMark({ productBox: { x: 24, y: 24, w: 192, h: 192 }, withMark: false });
     const cleanDigest = await sha256Bytes(clean.rgba);
     expect((await runLocalMethod(method, {
@@ -383,6 +484,21 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect((await runLocalMethod(method, {
       ...clean,
       markEvidence: { width: clean.width, height: clean.height, pixelDigest: cleanDigest, overlayText: { confidence: 'low' } },
-    })).status).toBe('checks-passed');
+    })).receipt.failures).toEqual(['possible-overlay-text']);
+
+    // Direct source pixels with in-bounds red promo script (`mailboxes/02` class) refuse under `keep-size` and `replace` WITHOUT `markEvidence`!
+    const inBoundsPromo = studioProductWithCornerMark({ width: 400, height: 400, productBox: { x: 120, y: 50, w: 160, h: 300, rgb: [48, 52, 58] }, withMark: false });
+    for (let y = 90; y < 310; y++) for (let x = 132; x < 268; x++) inBoundsPromo.rgba.set([242, 244, 246, 255], (y * 400 + x) * 4);
+    for (let k = 0; k < 6; k++) {
+      for (let y = 175; y < 179; y++) for (let x = 150 + k * 16; x < 160 + k * 16; x++) inBoundsPromo.rgba.set([210, 80, 82, 255], (y * 400 + x) * 4);
+      for (let y = 179; y < 193; y++) for (let x = 150 + k * 16; x < 154 + k * 16; x++) inBoundsPromo.rgba.set([210, 80, 82, 255], (y * 400 + x) * 4);
+    }
+    const keepSize400 = { ...method, artifact: { ...method.artifact, targetProfile: { ...method.artifact.targetProfile, width: 400, height: 400 }, whenTooSmall: 'keep-size' as const } };
+    expect((await runLocalMethod(keepSize400, inBoundsPromo)).receipt.failures).toEqual(['possible-overlay-text']);
+    const shopRgba = new Uint8Array(40 * 16 * 4);
+    for (let i = 0; i < 40 * 16; i++) shopRgba.set([24, 48, 96, 255], i * 4);
+    const shopMark = await encodeReplacementMarkPng({ width: 40, height: 16, rgba: shopRgba, corner: 'bottom-right', size: 0.2 });
+    const replace400 = { ...keepSize400, artifact: { ...keepSize400.artifact, logos: { policy: 'replace' as const, mark: shopMark } } };
+    expect((await runLocalMethod(replace400, inBoundsPromo)).receipt.failures).toEqual(['possible-overlay-text']);
   });
 });

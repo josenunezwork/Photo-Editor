@@ -105,13 +105,29 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
-  if (validatedMark.overlayHigh) {
+  if (validatedMark.overlayText === 'high') {
     return {
       evidence: { ...bound, refusalReason: 'overlay-text', route: 'mark-evidence' },
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
+  if (validatedMark.overlayText === 'low') {
+    return {
+      evidence: { ...bound, refusalReason: 'possible-overlay-text', route: 'mark-evidence' },
+      record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
+    };
+  }
+  const anchorClipped = artifact.helpers.find(h => h.op === 'frame-subject')?.edgeClipped === 'anchor-flush';
   if (validatedMark.mark && !validatedMark.mark.onPlainBackground) {
+    if (validatedMark.mark.hasUnexplainedInk) {
+      const uncleaned = deriveClassicalSubject(source, anchorClipped);
+      const reason = uncleaned.evidence.reason ?? 'mark-not-on-plain-background';
+      const route = uncleaned.evidence.reason ? uncleaned.evidence.route : 'mark-evidence';
+      return {
+        evidence: { ...bound, refusalReason: reason, route },
+        record: { route, classicalReason: uncleaned.evidence.reason, attempts: [] },
+      };
+    }
     return {
       evidence: { ...bound, refusalReason: 'mark-not-on-plain-background', route: 'mark-evidence' },
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
@@ -121,7 +137,6 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     ? { width: source.width, height: source.height, rgba: validatedMark.mark.cleanedRgba }
     : source;
   const attempts: Attempt[] = [];
-  const anchorClipped = artifact.helpers.find(h => h.op === 'frame-subject')?.edgeClipped === 'anchor-flush';
   const classical = deriveClassicalSubject(cleanSource, anchorClipped);
   const { evidence: initial, working } = classical;
   const classicalReason = initial.reason;

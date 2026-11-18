@@ -1,5 +1,6 @@
 import {
   analyzePhotoForBrandMarks,
+  BRAND_MARK_RULES,
   buildLocalMethodMarkEvidence,
   learnBrandMarks,
   type BrandMarkRaster,
@@ -56,12 +57,20 @@ export async function learnProjectBrandMarks(
   readSource: ProjectMethodSourceReader,
   signal?: AbortSignal,
 ): Promise<BrandMarkSet> {
+  signal?.throwIfAborted();
+  const docs = project.documents.slice(0, MAX_PROJECT_METHOD_TARGETS);
+  if (docs.length < BRAND_MARK_RULES.minimumWitnesses) {
+    return { templates: [], photos: docs.length };
+  }
   const key = projectCacheKey(project);
   const existing = learnedMarkCache.get(key);
-  if (existing && !signal) return existing;
+  if (existing) {
+    const resolved = await existing;
+    signal?.throwIfAborted();
+    return resolved;
+  }
 
   const compute = async (): Promise<BrandMarkSet> => {
-    const docs = project.documents.slice(0, MAX_PROJECT_METHOD_TARGETS);
     const images: BrandMarkRaster[] = [];
     for (let i = 0; i < docs.length; i++) {
       signal?.throwIfAborted();
@@ -92,7 +101,7 @@ export async function learnProjectBrandMarks(
   return promise;
 }
 
-/** Produces per-photo mark and overlay-text evidence when the look declares a `logos` policy or a `markSet` is supplied. */
+/** Produces per-photo mark and overlay-text evidence for every on-device v6 look unless explicitly disabled (`null`). */
 export async function projectMethodMarkEvidence(
   project: LibraryProject,
   definition: GeneralImageMethodDefinition,
@@ -101,25 +110,24 @@ export async function projectMethodMarkEvidence(
   signal?: AbortSignal,
   prelearnedMarkSet?: BrandMarkSet | null,
 ): Promise<LocalMethodSource['markEvidence']> {
-  const active = prelearnedMarkSet !== undefined && prelearnedMarkSet !== null
-    || (definition.schema === 'general-image-method-v6' && definition.artifact.logos !== undefined);
-  if (!active) return undefined;
+  if (prelearnedMarkSet === null || definition.schema !== 'general-image-method-v6') return undefined;
   const markSet = prelearnedMarkSet ?? await learnProjectBrandMarks(project, readSource, signal);
   return buildLocalMethodMarkEvidence(source, markSet);
 }
 
-/** Sample-picker helper that excludes verified plain-background marks and surfaces high-confidence overlay text. */
+/** Sample-picker helper that excludes verified plain-background marks and surfaces high- and low-confidence overlay text. */
 export function assessProjectSampleWithBrandMarks(
   pixels: ThumbnailPixels | null,
   markSet: BrandMarkSet | null | undefined,
   anchorClipped = false,
 ) {
-  if (!pixels || !markSet || pixels.width < 32 || pixels.height < 32 || pixels.data.length !== pixels.width * pixels.height * 4) {
+  if (!pixels || pixels.width < 32 || pixels.height < 32 || pixels.data.length !== pixels.width * pixels.height * 4) {
     return projectSampleFeatures(pixels, anchorClipped);
   }
+  const effectiveSet: BrandMarkSet = markSet ?? { templates: [], photos: 0 };
   const rgba = new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength);
-  const analysis = analyzePhotoForBrandMarks({ width: pixels.width, height: pixels.height, rgba }, markSet);
-  if (analysis.overlayText?.confidence === 'high') {
+  const analysis = analyzePhotoForBrandMarks({ width: pixels.width, height: pixels.height, rgba }, effectiveSet);
+  if (analysis.overlayText) {
     const base = projectSampleFeatures(pixels, anchorClipped);
     return {
       ...base,
@@ -127,7 +135,10 @@ export function assessProjectSampleWithBrandMarks(
       subjectCoverage: null,
       subjectAspectRatio: null,
       subjectCenterOffset: null,
-      subjectRefusal: { reason: 'overlay-text', route: 'mark-evidence' },
+      subjectRefusal: {
+        reason: analysis.overlayText.confidence === 'high' ? 'overlay-text' : 'possible-overlay-text',
+        route: 'mark-evidence',
+      },
     };
   }
   if (!analysis.mark?.onPlainBackground) return projectSampleFeatures(pixels, anchorClipped);
@@ -141,10 +152,14 @@ export function assessProjectSampleWithBrandMarks(
       mark: {
         template: analysis.mark.template,
         corner: analysis.mark.corner,
+        templateBox: analysis.mark.templateBox,
+        templatePatchRgba: analysis.mark.templatePatchRgba,
+        templatePatchInk: analysis.mark.templatePatchInk,
         box: analysis.mark.box,
         ink: analysis.mark.ink,
         onPlainBackground: analysis.mark.onPlainBackground,
         touchesProduct: analysis.mark.touchesProduct,
+        hasUnexplainedInk: analysis.mark.hasUnexplainedInk,
         confidence: analysis.mark.confidence,
       },
     },

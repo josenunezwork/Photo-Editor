@@ -2,7 +2,7 @@ import { prepareProjectMethodNativePixels, type ProjectMethodNativePixels } from
 import { projectMethodSource } from './projectMethodTypes';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
-import type { LocalMethodResult } from '@/lib/automation/generalImage/methodLocalRunner';
+import { localMethodPlanPayload, type LocalMethodResult } from '@/lib/automation/generalImage/methodLocalRunner';
 import { STUDIO_GLASS_SUBJECT_ROUTE } from '@/lib/automation/generalImage/methodLocalSubject';
 import { readProjectMethodPlan, methodJobJson } from './projectMethodPlan';
 import type { AutomationJobPlan } from './types';
@@ -47,10 +47,14 @@ export async function validateMethodCandidate(plan: AutomationJobPlan, record: P
       || r.checks.some((check, i) => check.metric !== artifact.checks[i]?.metric || check.required !== artifact.checks[i]?.required || check.required && check.status !== 'pass')
       || methodJobJson(await methodSampleWitness(projectMethodSource(target).id, c.source)) !== methodJobJson(projectMethodSource(target))
       || r.pixelDigest !== projectMethodSource(target).pixelDigest || await sha256Bytes(c.preview.rgba) !== r.outputPixelDigest
-      || await sha256Bytes(c.mask) !== r.maskDigest) return false;
-    const planDigest = await sha256Text(methodJobJson({ methodDigest: r.methodDigest, invocationDigest: r.invocationDigest, pixelDigest: r.pixelDigest,
-      maskDigest: r.maskDigest, transform: c.transform, background: c.background, shadow: c.shadow, effects: c.effects,
-      ...(c.logo && r.logoDigest ? { logo: { width: c.logo.width, height: c.logo.height, box: c.logo.box, rgbaDigest: r.logoDigest } } : {}) }));
+      || await sha256Bytes(c.mask) !== r.maskDigest
+      || !r.derived || typeof r.derived.enlargement !== 'number' || !Number.isFinite(r.derived.enlargement)
+      || typeof r.derived.marginAdjusted !== 'boolean'
+      || (r.derived.effectiveMargin !== undefined && (typeof r.derived.effectiveMargin !== 'number' || !Number.isFinite(r.derived.effectiveMargin)))
+      || !['kept', 'removed', 'replaced', 'none'].includes(r.derived.markAction)) return false;
+    const planDigest = await sha256Text(methodJobJson(localMethodPlanPayload({ methodDigest: r.methodDigest, invocationDigest: r.invocationDigest, pixelDigest: r.pixelDigest,
+      maskDigest: r.maskDigest, transform: c.transform, background: c.background, shadow: c.shadow, effects: c.effects, derived: r.derived,
+      ...(c.logo && r.logoDigest ? { logo: { width: c.logo.width, height: c.logo.height, box: c.logo.box, rgbaDigest: r.logoDigest } } : {}) })));
     return planDigest === r.planDigest && record.payloadDigest === await methodCandidatePayloadDigest(c, r, record.nativePixels);
   } catch { return false; }
 }

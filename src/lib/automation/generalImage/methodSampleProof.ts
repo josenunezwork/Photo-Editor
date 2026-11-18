@@ -3,7 +3,7 @@ import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from './methodProtocol';
 import { localMethodCatalog, LOCAL_METHOD_CHECK_DESCRIPTIONS } from './methodLocalCatalog';
-import type { LocalMethodResult, LocalMethodSource } from './methodLocalRunner';
+import { localMethodPlanPayload, type LocalMethodResult, type LocalMethodSource } from './methodLocalRunner';
 import { METHOD_MODEL_COPY, METHOD_CHECK_COPY } from './methodModelCopy';
 import type { GeneralImageMethodScalar, GeneralImageMethodVersion } from './methodTypes';
 
@@ -123,9 +123,10 @@ export async function runMethodSampleTrial(version: GeneralImageMethodVersion, s
 }
 function samplePlanJson(result: Extract<LocalMethodResult, { status: 'checks-passed' }>, methodDigest: string | null) {
   const { candidate: c, receipt: r } = result;
-  return json({ methodDigest, invocationDigest: r.invocationDigest, pixelDigest: r.pixelDigest,
-    maskDigest: r.maskDigest, transform: c.transform, background: c.background, shadow: c.shadow, effects: c.effects,
-    ...(c.logo && r.logoDigest ? { logo: { width: c.logo.width, height: c.logo.height, box: c.logo.box, rgbaDigest: r.logoDigest } } : {}) });
+  if (!r.derived) return null;
+  return json(localMethodPlanPayload({ methodDigest, invocationDigest: r.invocationDigest, pixelDigest: r.pixelDigest,
+    maskDigest: r.maskDigest, transform: c.transform, background: c.background, shadow: c.shadow, effects: c.effects, derived: r.derived,
+    ...(c.logo && r.logoDigest ? { logo: { width: c.logo.width, height: c.logo.height, box: c.logo.box, rgbaDigest: r.logoDigest } } : {}) }));
 }
 
 /** Called by the person's acceptance action after inspecting this exact candidate. It publishes nothing. */
@@ -137,8 +138,9 @@ export async function acceptMethodSampleTrial(trial: MethodSampleTrial): Promise
     const maskDigest = await sha256Bytes(candidate.mask);
     if (Boolean(candidate.logo) !== Boolean(result.receipt.logoDigest)) return false;
     if (candidate.logo && await sha256Bytes(candidate.logo.rgba) !== result.receipt.logoDigest) return false;
-    if (maskDigest !== result.receipt.maskDigest || result.receipt.pixelDigest !== trial.sample.pixelDigest
-      || await sha256Text(samplePlanJson(result, result.receipt.methodDigest)) !== result.receipt.planDigest) return false;
+    const planJson = samplePlanJson(result, result.receipt.methodDigest);
+    if (!planJson || maskDigest !== result.receipt.maskDigest || result.receipt.pixelDigest !== trial.sample.pixelDigest
+      || await sha256Text(planJson) !== result.receipt.planDigest) return false;
     if (await sha256Bytes(result.candidate.preview.rgba) !== result.receipt.outputPixelDigest
       || await sha256Bytes(result.candidate.source.rgba) !== trial.sample.pixelDigest
       || issuedTrials.get(trial) !== trialSnapshot(trial)) return false;
@@ -229,10 +231,10 @@ async function issueMethodSampleProof(context: MethodProofContext, trials: reado
       // The accepted receipt authenticates the original plan before it is bound to the new name.
       let planDigest = r.planDigest;
       if (named !== version) {
-        const [original, renamed] = await Promise.all([
-          sha256Text(samplePlanJson(trial.result, version.contentDigest)),
-          sha256Text(samplePlanJson(trial.result, contentDigest)),
-        ]);
+        const originalPlan = samplePlanJson(trial.result, version.contentDigest);
+        const renamedPlan = samplePlanJson(trial.result, contentDigest);
+        if (!originalPlan || !renamedPlan) return null;
+        const [original, renamed] = await Promise.all([sha256Text(originalPlan), sha256Text(renamedPlan)]);
         if (original !== r.planDigest || acceptedTrials.get(trial) !== trialSnapshot(trial)) return null;
         planDigest = renamed;
       }

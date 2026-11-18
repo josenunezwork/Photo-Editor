@@ -84,10 +84,14 @@ export async function buildLocalMethodMarkEvidence(
       ? {
           template: mark.template,
           corner: mark.corner,
+          templateBox: mark.templateBox,
+          templatePatchRgba: mark.templatePatchRgba,
+          templatePatchInk: mark.templatePatchInk,
           box: mark.box,
           ink: mark.ink,
           onPlainBackground: mark.onPlainBackground,
           touchesProduct: mark.touchesProduct,
+          hasUnexplainedInk: mark.hasUnexplainedInk,
           confidence: mark.confidence,
         }
       : null,
@@ -286,12 +290,13 @@ export interface MethodResultCardNotes {
 /** Extracts display-ready enlargement, native-size margin, and logo-treatment facts from a method receipt. */
 export function describeMethodResultNotes(derived: LocalMethodDerivedSummary | undefined): MethodResultCardNotes {
   const enlargement = typeof derived?.enlargement === 'number' && derived.enlargement > 1.000001 ? derived.enlargement : null;
+  const markAction = derived?.markAction && derived.markAction !== 'none' ? derived.markAction : null;
   return {
     enlargement,
     enlargementLabel: enlargement ? formatEnlargementFactor(enlargement) : null,
     marginAdjusted: derived?.marginAdjusted === true,
     effectiveMargin: typeof derived?.effectiveMargin === 'number' ? derived.effectiveMargin : null,
-    markAction: derived?.markAction ?? null,
+    markAction,
   };
 }
 
