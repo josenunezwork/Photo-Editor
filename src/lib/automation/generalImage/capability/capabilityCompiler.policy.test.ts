@@ -313,6 +313,72 @@ describe('capabilityCompiler red-team bypass regressions', () => {
   });
 });
 
+describe('capabilityCompiler operator-chain and emitter depth limits (16 KB shapes)', () => {
+  const LIM = 16_000;
+  const fillToLimit = (prefix: string, unit: string, suffix: string): string => {
+    const n = Math.floor((LIM - prefix.length - suffix.length) / unit.length);
+    return prefix + unit.repeat(n) + suffix;
+  };
+
+  const deepChainCases: ReadonlyArray<readonly [string, string]> = [
+    ['16KB binary + chain', fillToLimit('function run(p, s) { let a = 1; let b = a', '+a', '; return s.u8(1); }')],
+    ['16KB binary mixed -* chain', fillToLimit('function run(p, s) { let a = 1; let b = a', '-a*a', '; return s.u8(1); }')],
+    ['16KB assignment chain', fillToLimit('function run(p, s) { let a = 0; a', ' = a', ' = 1; return s.u8(1); }')],
+    ['16KB ternary chain', fillToLimit('function run(p, s) { let a = 1; let b = ', 'a ? a : ', 'a; return s.u8(1); }')],
+    ['16KB unary chain', fillToLimit('function run(p, s) { let a = 1; let b = ', '- ', 'a; return s.u8(1); }')],
+    ['16KB method call chain', fillToLimit('function run(p, s) { const m = s.u8(4); const r = m', '.fill(0)', '; return r; }')],
+    ['16KB member chain', fillToLimit('function run(p, s) { let a = p', '.rgba.length', '; return s.u8(1); }')],
+    ['16KB nested parens', fillToLimit('function run(p, s) { let a = ', '(', '1' + ')'.repeat(Math.floor((LIM - 60) / 2)) + '; return s.u8(1); }')],
+    ['16KB else-if chain', fillToLimit('function run(p, s) { let a = 1; if (a) {} ', 'else if (a) {} ', 'return s.u8(1); }')],
+    ['1000-level binary + chain (V8-unparseable if accepted)', `function run(p, s) { let a = 1; let b = a${'+a'.repeat(1000)}; return s.u8(1); }`],
+    ['65-level binary + chain (just over MAX_CAPABILITY_AST_DEPTH)', `function run(p, s) { let a = 1; let b = a${'+a'.repeat(65)}; return s.u8(1); }`],
+    ['65-level assignment chain', `function run(p, s) { let a = 0; a${' = a'.repeat(65)} = 1; return s.u8(1); }`],
+    ['65-level ternary chain', `function run(p, s) { let a = 1; let b = ${'a ? a : '.repeat(65)}a; return s.u8(1); }`],
+    ['65-level method chain', `function run(p, s) { const m = s.u8(4); const r = m${'.fill(0)'.repeat(65)}; return r; }`],
+  ];
+
+  it.each(deepChainCases)('rejects %s with CapabilityCompileError (never raw RangeError)', (_label, source) => {
+    let caught: unknown;
+    try {
+      compileCapabilityFunction(source, 'run');
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(CapabilityCompileError);
+    expect((caught as CapabilityCompileError).reason.length).toBeGreaterThan(5);
+  });
+
+  it('accepts moderate operator chains within MAX_CAPABILITY_AST_DEPTH and emits V8-parseable JS', () => {
+    const src = `function run(p, s) { let a = 1; let b = a${'+a'.repeat(32)}; return s.u8(b > 0 ? 1 : 1); }`;
+    const compiled = compileCapabilityFunction(src, 'run');
+    expect(() => new Function('_cap_idx', '_cap_step', `'use strict';\n${compiled}`)).not.toThrow();
+  });
+
+  it('bounds AST depth inside emitPureCapabilityProgram even for synthetically deep ASTs', () => {
+    const base = parseCapabilityProgram('function run(p, s) { let a = 1; return s.u8(a); }', 'run');
+    const ident = { kind: 'IdentExpr' as const, originalName: 'a', emittedName: 'u_3', line: 1 };
+    let deepExpr: import('./capabilityCompiler').CapabilityExprAst = ident;
+    for (let i = 0; i < 200; i += 1) {
+      deepExpr = { kind: 'BinaryExpr', operator: '+', left: deepExpr, right: ident, line: 1 };
+    }
+    const syntheticAst: import('./capabilityCompiler').CapabilityProgramAst = {
+      ...base,
+      functions: [
+        {
+          ...base.functions[0]!,
+          body: {
+            ...base.functions[0]!.body,
+            statements: [
+              { kind: 'ReturnStmt', argument: deepExpr, line: 1 },
+            ],
+          },
+        },
+      ],
+    };
+    expect(() => emitPureCapabilityProgram(syntheticAst)).toThrow(CapabilityCompileError);
+  });
+});
+
 describe('capabilityCompiler 250+ hostile operator-pair, comment, unicode, and ASI round-trip fuzz suite', () => {
   const opTokens = [
     '+', '-', '*', '/', '%', '&', '|', '^', '~', '!', '<', '>', '=',

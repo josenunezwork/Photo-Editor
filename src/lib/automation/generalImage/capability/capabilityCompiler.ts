@@ -18,6 +18,7 @@
 import { CAPABILITY_HARD_CEILINGS, utf8ByteLength } from './capabilityProtocol';
 
 export const MAX_CAPABILITY_AST_DEPTH = 64;
+const MAX_CAPABILITY_EMIT_DEPTH = MAX_CAPABILITY_AST_DEPTH + 8;
 
 export const FORBIDDEN_IDENTIFIERS: ReadonlySet<string> = new Set([
   'var',
@@ -295,6 +296,19 @@ export class CapabilityCompileError extends Error {
     this.line = line;
     this.reason = reason;
   }
+}
+
+function wrapUnexpectedCompileError(err: unknown): never {
+  if (err instanceof CapabilityCompileError) {
+    throw err;
+  }
+  if (err instanceof RangeError) {
+    throw new CapabilityCompileError(
+      `Maximum syntax nesting depth (${MAX_CAPABILITY_AST_DEPTH}) exceeded.`,
+      1,
+    );
+  }
+  throw new CapabilityCompileError('Capability source could not be compiled safely.', 1);
 }
 
 const MULTI_PUNCT = [
@@ -595,6 +609,18 @@ export function parseCapabilityProgramWithBindings(
   expectedEntryName: 'run' | 'reduceSet',
   options?: ParseCapabilityOptions,
 ): { readonly ast: CapabilityProgramAst; readonly nextVarIndex: number } {
+  try {
+    return parseCapabilityProgramWithBindingsInner(source, expectedEntryName, options);
+  } catch (err) {
+    wrapUnexpectedCompileError(err);
+  }
+}
+
+function parseCapabilityProgramWithBindingsInner(
+  source: string,
+  expectedEntryName: 'run' | 'reduceSet',
+  options?: ParseCapabilityOptions,
+): { readonly ast: CapabilityProgramAst; readonly nextVarIndex: number } {
   const tokens = tokenizeCapabilitySource(source, options?.maxCodeBytes);
   let pos = 0;
   let depth = 0;
@@ -799,15 +825,20 @@ export function parseCapabilityProgramWithBindings(
         if (binding.declKind === 'const') {
           throw new CapabilityCompileError(`Cannot reassign 'const ${lhs.node.originalName}'.`, opTok.line);
         }
-        const rhs = parseAssignment();
-        assertNotBareMethodOrFunction(rhs);
-        if (op === '=' && binding.valueKind !== rhs.valueKind) {
-          binding.valueKind = binding.valueKind === 'any' ? rhs.valueKind : 'any';
+        enterDepth(opTok.line);
+        try {
+          const rhs = parseAssignment();
+          assertNotBareMethodOrFunction(rhs);
+          if (op === '=' && binding.valueKind !== rhs.valueKind) {
+            binding.valueKind = binding.valueKind === 'any' ? rhs.valueKind : 'any';
+          }
+          return {
+            node: { kind: 'AssignExpr', operator: op, target: lhs.node, value: rhs.node, line: opTok.line },
+            valueKind: op === '=' ? rhs.valueKind : 'number',
+          };
+        } finally {
+          leaveDepth();
         }
-        return {
-          node: { kind: 'AssignExpr', operator: op, target: lhs.node, value: rhs.node, line: opTok.line },
-          valueKind: op === '=' ? rhs.valueKind : 'number',
-        };
       }
       // IndexExpr target: must be `local[index]` on a local variable of typedarray/any kind
       if (lhs.node.object.kind !== 'IdentExpr') {
@@ -823,12 +854,17 @@ export function parseCapabilityProgramWithBindings(
           lhs.node.line,
         );
       }
-      const rhs = parseAssignment();
-      assertNotBareMethodOrFunction(rhs);
-      return {
-        node: { kind: 'AssignExpr', operator: op, target: lhs.node, value: rhs.node, line: opTok.line },
-        valueKind: 'number',
-      };
+      enterDepth(opTok.line);
+      try {
+        const rhs = parseAssignment();
+        assertNotBareMethodOrFunction(rhs);
+        return {
+          node: { kind: 'AssignExpr', operator: op, target: lhs.node, value: rhs.node, line: opTok.line },
+          valueKind: 'number',
+        };
+      } finally {
+        leaveDepth();
+      }
     }
     return lhs;
   }
@@ -839,22 +875,27 @@ export function parseCapabilityProgramWithBindings(
     if (q && q.kind === 'punct' && q.value === '?') {
       const qTok = consume();
       assertNotBareMethodOrFunction(test);
-      const consequent = parseAssignment();
-      assertNotBareMethodOrFunction(consequent);
-      expectPunct(':', "Incomplete ternary '?' expression: expected ':'.");
-      const alternate = parseAssignment();
-      assertNotBareMethodOrFunction(alternate);
-      const mergedKind = consequent.valueKind === alternate.valueKind ? consequent.valueKind : 'any';
-      return {
-        node: {
-          kind: 'ConditionalExpr',
-          test: test.node,
-          consequent: consequent.node,
-          alternate: alternate.node,
-          line: qTok.line,
-        },
-        valueKind: mergedKind,
-      };
+      enterDepth(qTok.line);
+      try {
+        const consequent = parseAssignment();
+        assertNotBareMethodOrFunction(consequent);
+        expectPunct(':', "Incomplete ternary '?' expression: expected ':'.");
+        const alternate = parseAssignment();
+        assertNotBareMethodOrFunction(alternate);
+        const mergedKind = consequent.valueKind === alternate.valueKind ? consequent.valueKind : 'any';
+        return {
+          node: {
+            kind: 'ConditionalExpr',
+            test: test.node,
+            consequent: consequent.node,
+            alternate: alternate.node,
+            line: qTok.line,
+          },
+          valueKind: mergedKind,
+        };
+      } finally {
+        leaveDepth();
+      }
     }
     return test;
   }
@@ -865,28 +906,39 @@ export function parseCapabilityProgramWithBindings(
     resultKind: 'number' | 'boolean' | 'preserve',
   ): ParsedExpr {
     let left = nextTier();
-    while (true) {
-      const tok = peek();
-      if (!tok || tok.kind !== 'punct' || !ops.has(tok.value as CapabilityBinaryOp)) break;
-      const opTok = consume();
-      assertNotBareMethodOrFunction(left);
-      const right = nextTier();
-      assertNotBareMethodOrFunction(right);
-      const outKind: CapabilityValueKind = resultKind === 'preserve'
-        ? (left.valueKind === right.valueKind ? left.valueKind : 'any')
-        : resultKind;
-      left = {
-        node: {
-          kind: 'BinaryExpr',
-          operator: opTok.value as CapabilityBinaryOp,
-          left: left.node,
-          right: right.node,
-          line: opTok.line,
-        },
-        valueKind: outKind,
-      };
+    let opsEntered = 0;
+    try {
+      while (true) {
+        const tok = peek();
+        if (!tok || tok.kind !== 'punct' || !ops.has(tok.value as CapabilityBinaryOp)) break;
+        const opTok = consume();
+        // Each chained binary operator adds one real AST level and one pair of emitted parentheses,
+        // so left-deep chains must count against MAX_CAPABILITY_AST_DEPTH just like explicit nesting.
+        enterDepth(opTok.line);
+        opsEntered += 1;
+        assertNotBareMethodOrFunction(left);
+        const right = nextTier();
+        assertNotBareMethodOrFunction(right);
+        const outKind: CapabilityValueKind = resultKind === 'preserve'
+          ? (left.valueKind === right.valueKind ? left.valueKind : 'any')
+          : resultKind;
+        left = {
+          node: {
+            kind: 'BinaryExpr',
+            operator: opTok.value as CapabilityBinaryOp,
+            left: left.node,
+            right: right.node,
+            line: opTok.line,
+          },
+          valueKind: outKind,
+        };
+      }
+      return left;
+    } finally {
+      for (let i = 0; i < opsEntered; i += 1) {
+        leaveDepth();
+      }
     }
-    return left;
   }
 
   const OR_OPS: ReadonlySet<CapabilityBinaryOp> = new Set(['||']);
@@ -1001,42 +1053,125 @@ export function parseCapabilityProgramWithBindings(
 
   function parsePostfix(): ParsedExpr {
     let expr = parsePrimary();
+    let stepsEntered = 0;
 
-    while (true) {
-      const next = peek();
-      if (!next || next.kind !== 'punct') break;
+    try {
+      while (true) {
+        const next = peek();
+        if (!next || next.kind !== 'punct') break;
 
-      if (next.value === '.') {
-        const dotTok = consume();
-        assertNotBareMethodOrFunction(expr);
-        const propTok = peek();
-        if (!propTok || propTok.kind !== 'ident') {
-          throw new CapabilityCompileError(
-            'Dot operator must be followed by an allowed property name.',
-            dotTok.line,
-          );
-        }
-        consume();
-        const prop = propTok.value;
-        if (!ALLOWED_DOT_PROPERTIES.has(prop)) {
-          throw new CapabilityCompileError(`Disallowed property access '.${prop}'.`, propTok.line);
-        }
-
-        const afterProp = peek();
-        // Check mutation immediately so `std.u8 = ...` or `++photo.width` produces a clear property-mutation message.
-        if (afterProp && afterProp.kind === 'punct' && (ASSIGN_OPS.has(afterProp.value) || afterProp.value === '++' || afterProp.value === '--')) {
-          throw new CapabilityCompileError(`Cannot assign to or mutate property '.${prop}'.`, propTok.line);
-        }
-
-        if (afterProp && afterProp.kind === 'punct' && afterProp.value === '(') {
-          const methodReturn = lookupMethodProperty(expr.valueKind, prop);
-          if (methodReturn === null) {
+        if (next.value === '.') {
+          const dotTok = consume();
+          enterDepth(dotTok.line);
+          stepsEntered += 1;
+          assertNotBareMethodOrFunction(expr);
+          const propTok = peek();
+          if (!propTok || propTok.kind !== 'ident') {
             throw new CapabilityCompileError(
-              `Disallowed method call '.${prop}(...)' on receiver of kind '${expr.valueKind}'.`,
+              'Dot operator must be followed by an allowed property name.',
+              dotTok.line,
+            );
+          }
+          consume();
+          const prop = propTok.value;
+          if (!ALLOWED_DOT_PROPERTIES.has(prop)) {
+            throw new CapabilityCompileError(`Disallowed property access '.${prop}'.`, propTok.line);
+          }
+
+          const afterProp = peek();
+          // Check mutation immediately so `std.u8 = ...` or `++photo.width` produces a clear property-mutation message.
+          if (afterProp && afterProp.kind === 'punct' && (ASSIGN_OPS.has(afterProp.value) || afterProp.value === '++' || afterProp.value === '--')) {
+            throw new CapabilityCompileError(`Cannot assign to or mutate property '.${prop}'.`, propTok.line);
+          }
+
+          if (afterProp && afterProp.kind === 'punct' && afterProp.value === '(') {
+            const methodReturn = lookupMethodProperty(expr.valueKind, prop);
+            if (methodReturn === null) {
+              throw new CapabilityCompileError(
+                `Disallowed method call '.${prop}(...)' on receiver of kind '${expr.valueKind}'.`,
+                propTok.line,
+              );
+            }
+            const openParen = consume();
+            const args: CapabilityExprAst[] = [];
+            if (!(peek()?.kind === 'punct' && peek()?.value === ')')) {
+              while (true) {
+                const arg = parseExpression();
+                assertNotBareMethodOrFunction(arg);
+                args.push(arg.node);
+                if (peek()?.kind === 'punct' && peek()?.value === ',') {
+                  consume();
+                  continue;
+                }
+                break;
+              }
+            }
+            expectPunct(')', `Expected ')' after arguments to '.${prop}(...)'.`);
+            expr = {
+              node: {
+                kind: 'CallExpr',
+                callee: { kind: 'MemberExpr', object: expr.node, property: prop, line: propTok.line },
+                args,
+                line: openParen.line,
+              },
+              valueKind: methodReturn,
+            };
+            continue;
+          }
+
+          // Value property read (`photo.width`, `photo.rgba`, `cc.labels`, `arr.length`, ...)
+          const valKind = lookupValueProperty(expr.valueKind, prop);
+          if (valKind === null) {
+            throw new CapabilityCompileError(
+              `Disallowed property access '.${prop}' on receiver of kind '${expr.valueKind}'.`,
               propTok.line,
             );
           }
+          expr = {
+            node: { kind: 'MemberExpr', object: expr.node, property: prop, line: propTok.line },
+            valueKind: valKind,
+          };
+          continue;
+        }
+
+        if (next.value === '[') {
+          const bracketTok = consume();
+          enterDepth(bracketTok.line);
+          stepsEntered += 1;
+          assertNotBareMethodOrFunction(expr);
+          if (expr.valueKind !== 'typedarray' && expr.valueKind !== 'any') {
+            throw new CapabilityCompileError(
+              `Bracket indexing requires a typed array (got '${expr.valueKind}').`,
+              bracketTok.line,
+            );
+          }
+          const indexExpr = parseExpression();
+          assertNotBareMethodOrFunction(indexExpr);
+          expectPunct(']', "Expected ']' after array index expression.");
+          expr = {
+            node: { kind: 'IndexExpr', object: expr.node, index: indexExpr.node, line: bracketTok.line },
+            valueKind: 'number',
+          };
+          continue;
+        }
+
+        if (next.value === '(') {
           const openParen = consume();
+          enterDepth(openParen.line);
+          stepsEntered += 1;
+          if (expr.node.kind !== 'IdentExpr') {
+            throw new CapabilityCompileError(
+              'Only named functions and allowed std/typed-array methods may be called.',
+              openParen.line,
+            );
+          }
+          const fnBinding = resolveBinding(expr.node.originalName);
+          if (!fnBinding || fnBinding.declKind !== 'function') {
+            throw new CapabilityCompileError(
+              `'${expr.node.originalName}' is not a declared function.`,
+              openParen.line,
+            );
+          }
           const args: CapabilityExprAst[] = [];
           if (!(peek()?.kind === 'punct' && peek()?.value === ')')) {
             while (true) {
@@ -1050,114 +1185,46 @@ export function parseCapabilityProgramWithBindings(
               break;
             }
           }
-          expectPunct(')', `Expected ')' after arguments to '.${prop}(...)'.`);
+          expectPunct(')', `Expected ')' after arguments to '${expr.node.originalName}(...)'.`);
           expr = {
             node: {
               kind: 'CallExpr',
-              callee: { kind: 'MemberExpr', object: expr.node, property: prop, line: propTok.line },
+              callee: expr.node,
               args,
               line: openParen.line,
             },
-            valueKind: methodReturn,
+            valueKind: functionReturnKinds.get(expr.node.originalName) ?? 'any',
           };
           continue;
         }
 
-        // Value property read (`photo.width`, `photo.rgba`, `cc.labels`, `arr.length`, ...)
-        const valKind = lookupValueProperty(expr.valueKind, prop);
-        if (valKind === null) {
-          throw new CapabilityCompileError(
-            `Disallowed property access '.${prop}' on receiver of kind '${expr.valueKind}'.`,
-            propTok.line,
-          );
+        if (next.value === '++' || next.value === '--') {
+          const opTok = consume();
+          enterDepth(opTok.line);
+          stepsEntered += 1;
+          const checkedTarget = validateUpdateTarget(expr, opTok.line);
+          expr = {
+            node: {
+              kind: 'UpdateExpr',
+              operator: opTok.value as CapabilityUpdateOp,
+              prefix: false,
+              argument: checkedTarget,
+              line: opTok.line,
+            },
+            valueKind: 'number',
+          };
+          continue;
         }
-        expr = {
-          node: { kind: 'MemberExpr', object: expr.node, property: prop, line: propTok.line },
-          valueKind: valKind,
-        };
-        continue;
+
+        break;
       }
 
-      if (next.value === '[') {
-        const bracketTok = consume();
-        assertNotBareMethodOrFunction(expr);
-        if (expr.valueKind !== 'typedarray' && expr.valueKind !== 'any') {
-          throw new CapabilityCompileError(
-            `Bracket indexing requires a typed array (got '${expr.valueKind}').`,
-            bracketTok.line,
-          );
-        }
-        const indexExpr = parseExpression();
-        assertNotBareMethodOrFunction(indexExpr);
-        expectPunct(']', "Expected ']' after array index expression.");
-        expr = {
-          node: { kind: 'IndexExpr', object: expr.node, index: indexExpr.node, line: bracketTok.line },
-          valueKind: 'number',
-        };
-        continue;
+      return expr;
+    } finally {
+      for (let i = 0; i < stepsEntered; i += 1) {
+        leaveDepth();
       }
-
-      if (next.value === '(') {
-        const openParen = consume();
-        if (expr.node.kind !== 'IdentExpr') {
-          throw new CapabilityCompileError(
-            'Only named functions and allowed std/typed-array methods may be called.',
-            openParen.line,
-          );
-        }
-        const fnBinding = resolveBinding(expr.node.originalName);
-        if (!fnBinding || fnBinding.declKind !== 'function') {
-          throw new CapabilityCompileError(
-            `'${expr.node.originalName}' is not a declared function.`,
-            openParen.line,
-          );
-        }
-        const args: CapabilityExprAst[] = [];
-        if (!(peek()?.kind === 'punct' && peek()?.value === ')')) {
-          while (true) {
-            const arg = parseExpression();
-            assertNotBareMethodOrFunction(arg);
-            args.push(arg.node);
-            if (peek()?.kind === 'punct' && peek()?.value === ',') {
-              consume();
-              continue;
-            }
-            break;
-          }
-        }
-        expectPunct(')', `Expected ')' after arguments to '${expr.node.originalName}(...)'.`);
-        expr = {
-          node: {
-            kind: 'CallExpr',
-            callee: expr.node,
-            args,
-            line: openParen.line,
-          },
-          valueKind: functionReturnKinds.get(expr.node.originalName) ?? 'any',
-        };
-        continue;
-      }
-
-      if (next.value === '++' || next.value === '--') {
-        const opTok = consume();
-        const checkedTarget = validateUpdateTarget(expr, opTok.line);
-        expr = {
-          node: {
-            kind: 'UpdateExpr',
-            operator: opTok.value as CapabilityUpdateOp,
-            prefix: false,
-            argument: checkedTarget,
-            line: opTok.line,
-          },
-          valueKind: 'number',
-        };
-        continue;
-      }
-
-      break;
     }
-
-    return expr;
   }
 
   function parsePrimary(): ParsedExpr {
@@ -1638,20 +1705,33 @@ interface EmitOptions {
   readonly instrumentRuntimeHooks: boolean;
 }
 
+function assertEmitDepth(depth: number, line: number): void {
+  if (depth > MAX_CAPABILITY_EMIT_DEPTH) {
+    throw new CapabilityCompileError(
+      `Maximum syntax nesting depth (${MAX_CAPABILITY_AST_DEPTH}) exceeded during emission.`,
+      line,
+    );
+  }
+}
+
 function emitTarget(
   target: Extract<CapabilityExprAst, { kind: 'IdentExpr' | 'IndexExpr' }>,
   opts: EmitOptions,
+  depth: number,
 ): string {
+  assertEmitDepth(depth, target.line);
   if (target.kind === 'IdentExpr') {
     return target.emittedName;
   }
-  const idxInner = emitExpr(target.index, opts);
+  const idxInner = emitExpr(target.index, opts, depth + 1);
   return opts.instrumentRuntimeHooks
-    ? `(${emitExpr(target.object, opts)})[_cap_idx(${idxInner})]`
-    : `(${emitExpr(target.object, opts)})[${idxInner}]`;
+    ? `(${emitExpr(target.object, opts, depth + 1)})[_cap_idx(${idxInner})]`
+    : `(${emitExpr(target.object, opts, depth + 1)})[${idxInner}]`;
 }
 
-function emitExpr(expr: CapabilityExprAst, opts: EmitOptions): string {
+function emitExpr(expr: CapabilityExprAst, opts: EmitOptions, depth: number): string {
+  assertEmitDepth(depth, expr.line);
+  const next = depth + 1;
   switch (expr.kind) {
     case 'NumberLiteral':
       return expr.raw;
@@ -1660,101 +1740,109 @@ function emitExpr(expr: CapabilityExprAst, opts: EmitOptions): string {
     case 'IdentExpr':
       return expr.emittedName;
     case 'MemberExpr':
-      return `((${emitExpr(expr.object, opts)}).${expr.property})`;
+      return `((${emitExpr(expr.object, opts, next)}).${expr.property})`;
     case 'IndexExpr': {
-      const idxInner = emitExpr(expr.index, opts);
+      const idxInner = emitExpr(expr.index, opts, next);
       return opts.instrumentRuntimeHooks
-        ? `((${emitExpr(expr.object, opts)})[_cap_idx(${idxInner})])`
-        : `((${emitExpr(expr.object, opts)})[${idxInner}])`;
+        ? `((${emitExpr(expr.object, opts, next)})[_cap_idx(${idxInner})])`
+        : `((${emitExpr(expr.object, opts, next)})[${idxInner}])`;
     }
     case 'CallExpr': {
-      const argText = expr.args.map((a) => `(${emitExpr(a, opts)})`).join(', ');
+      const argText = expr.args.map((a) => `(${emitExpr(a, opts, next)})`).join(', ');
       if (expr.callee.kind === 'IdentExpr') {
         return `(${expr.callee.emittedName}(${argText}))`;
       }
-      return `((${emitExpr(expr.callee.object, opts)}).${expr.callee.property}(${argText}))`;
+      return `((${emitExpr(expr.callee.object, opts, next)}).${expr.callee.property}(${argText}))`;
     }
     case 'UnaryExpr':
-      return `(${expr.operator}(${emitExpr(expr.argument, opts)}))`;
+      return `(${expr.operator}(${emitExpr(expr.argument, opts, next)}))`;
     case 'UpdateExpr':
       return expr.prefix
-        ? `(${expr.operator}${emitTarget(expr.argument, opts)})`
-        : `(${emitTarget(expr.argument, opts)}${expr.operator})`;
+        ? `(${expr.operator}${emitTarget(expr.argument, opts, next)})`
+        : `(${emitTarget(expr.argument, opts, next)}${expr.operator})`;
     case 'BinaryExpr':
-      return `((${emitExpr(expr.left, opts)}) ${expr.operator} (${emitExpr(expr.right, opts)}))`;
+      return `((${emitExpr(expr.left, opts, next)}) ${expr.operator} (${emitExpr(expr.right, opts, next)}))`;
     case 'ConditionalExpr':
-      return `((${emitExpr(expr.test, opts)}) ? (${emitExpr(expr.consequent, opts)}) : (${emitExpr(expr.alternate, opts)}))`;
+      return `((${emitExpr(expr.test, opts, next)}) ? (${emitExpr(expr.consequent, opts, next)}) : (${emitExpr(expr.alternate, opts, next)}))`;
     case 'AssignExpr':
-      return `(${emitTarget(expr.target, opts)} ${expr.operator} (${emitExpr(expr.value, opts)}))`;
+      return `(${emitTarget(expr.target, opts, next)} ${expr.operator} (${emitExpr(expr.value, opts, next)}))`;
   }
 }
 
-function emitVarDecl(stmt: CapabilityVarDeclStmtAst, withTrailingSemi: boolean, opts: EmitOptions): string {
+function emitVarDecl(stmt: CapabilityVarDeclStmtAst, withTrailingSemi: boolean, opts: EmitOptions, depth: number): string {
+  assertEmitDepth(depth, stmt.line);
   const list = stmt.declarations
-    .map((d) => (d.init ? `${d.emittedName} = (${emitExpr(d.init, opts)})` : d.emittedName))
+    .map((d) => (d.init ? `${d.emittedName} = (${emitExpr(d.init, opts, depth + 1)})` : d.emittedName))
     .join(', ');
   return `${stmt.declKind} ${list}${withTrailingSemi ? ';' : ''}`;
 }
 
-function emitBlock(block: CapabilityBlockStmtAst, opts: EmitOptions): string {
+function emitBlock(block: CapabilityBlockStmtAst, opts: EmitOptions, depth: number): string {
+  assertEmitDepth(depth, block.line);
   const lines: string[] = ['{'];
   if (opts.instrumentRuntimeHooks && block.injectFuel) {
     lines.push('_cap_step();');
   }
   for (let i = 0; i < block.statements.length; i += 1) {
-    lines.push(emitStmt(block.statements[i]!, opts));
+    lines.push(emitStmt(block.statements[i]!, opts, depth + 1));
   }
   lines.push('}');
   return lines.join('\n');
 }
 
-function emitIf(stmt: CapabilityIfStmtAst, opts: EmitOptions): string {
-  let out = `if (${emitExpr(stmt.test, opts)}) ${emitBlock(stmt.consequent, opts)}`;
+function emitIf(stmt: CapabilityIfStmtAst, opts: EmitOptions, depth: number): string {
+  assertEmitDepth(depth, stmt.line);
+  let out = `if (${emitExpr(stmt.test, opts, depth + 1)}) ${emitBlock(stmt.consequent, opts, depth + 1)}`;
   if (stmt.alternate) {
     out += stmt.alternate.kind === 'IfStmt'
-      ? ` else ${emitIf(stmt.alternate, opts)}`
-      : ` else ${emitBlock(stmt.alternate, opts)}`;
+      ? ` else ${emitIf(stmt.alternate, opts, depth + 1)}`
+      : ` else ${emitBlock(stmt.alternate, opts, depth + 1)}`;
   }
   return out;
 }
 
-function emitStmt(stmt: CapabilityStmtAst, opts: EmitOptions): string {
+function emitStmt(stmt: CapabilityStmtAst, opts: EmitOptions, depth: number): string {
+  assertEmitDepth(depth, stmt.line);
   switch (stmt.kind) {
     case 'VarDeclStmt':
-      return emitVarDecl(stmt, true, opts);
+      return emitVarDecl(stmt, true, opts, depth);
     case 'IfStmt':
-      return emitIf(stmt, opts);
+      return emitIf(stmt, opts, depth);
     case 'ForStmt': {
       const initText = stmt.init === null
         ? ''
         : stmt.init.kind === 'VarDeclStmt'
-          ? emitVarDecl(stmt.init, false, opts)
-          : emitExpr(stmt.init, opts);
-      const testText = stmt.test ? emitExpr(stmt.test, opts) : '';
-      const updateText = stmt.update ? emitExpr(stmt.update, opts) : '';
-      return `for (${initText}; ${testText}; ${updateText}) ${emitBlock(stmt.body, opts)}`;
+          ? emitVarDecl(stmt.init, false, opts, depth + 1)
+          : emitExpr(stmt.init, opts, depth + 1);
+      const testText = stmt.test ? emitExpr(stmt.test, opts, depth + 1) : '';
+      const updateText = stmt.update ? emitExpr(stmt.update, opts, depth + 1) : '';
+      return `for (${initText}; ${testText}; ${updateText}) ${emitBlock(stmt.body, opts, depth + 1)}`;
     }
     case 'WhileStmt':
-      return `while (${emitExpr(stmt.test, opts)}) ${emitBlock(stmt.body, opts)}`;
+      return `while (${emitExpr(stmt.test, opts, depth + 1)}) ${emitBlock(stmt.body, opts, depth + 1)}`;
     case 'ReturnStmt':
-      return stmt.argument ? `return (${emitExpr(stmt.argument, opts)});` : 'return;';
+      return stmt.argument ? `return (${emitExpr(stmt.argument, opts, depth + 1)});` : 'return;';
     case 'BreakStmt':
       return 'break;';
     case 'ContinueStmt':
       return 'continue;';
     case 'ExprStmt':
-      return `${emitExpr(stmt.expression, opts)};`;
+      return `${emitExpr(stmt.expression, opts, depth + 1)};`;
   }
 }
 
 export function emitPureCapabilityProgram(ast: CapabilityProgramAst): string {
-  const opts: EmitOptions = { instrumentRuntimeHooks: false };
-  return ast.functions
-    .map((fn) => {
-      const params = fn.params.map((p) => p.emittedName).join(', ');
-      return `function ${fn.emittedName}(${params}) ${emitBlock(fn.body, opts)}`;
-    })
-    .join('\n');
+  try {
+    const opts: EmitOptions = { instrumentRuntimeHooks: false };
+    return ast.functions
+      .map((fn) => {
+        const params = fn.params.map((p) => p.emittedName).join(', ');
+        return `function ${fn.emittedName}(${params}) ${emitBlock(fn.body, opts, 0)}`;
+      })
+      .join('\n');
+  } catch (err) {
+    wrapUnexpectedCompileError(err);
+  }
 }
 
 /** Strips source line numbers and original user names so re-parsed ASTs compare by pure semantics. */
@@ -1881,20 +1969,24 @@ export function compileCapabilityUnit(
   expectedEntryName: 'run' | 'reduceSet',
   startVarIndex = 0,
 ): CompiledCapabilityUnit {
-  const { ast, nextVarIndex } = parseCapabilityProgramWithBindings(source, expectedEntryName, { startVarIndex });
-  const opts: EmitOptions = { instrumentRuntimeHooks: true };
-  const code = ast.functions
-    .map((fn) => {
-      const params = fn.params.map((p) => p.emittedName).join(', ');
-      return `function ${fn.emittedName}(${params}) ${emitBlock(fn.body, opts)}`;
-    })
-    .join('\n');
-  return {
-    code,
-    entryIdent: ast.entryEmittedName,
-    nextVarIndex,
-    ast,
-  };
+  try {
+    const { ast, nextVarIndex } = parseCapabilityProgramWithBindings(source, expectedEntryName, { startVarIndex });
+    const opts: EmitOptions = { instrumentRuntimeHooks: true };
+    const code = ast.functions
+      .map((fn) => {
+        const params = fn.params.map((p) => p.emittedName).join(', ');
+        return `function ${fn.emittedName}(${params}) ${emitBlock(fn.body, opts, 0)}`;
+      })
+      .join('\n');
+    return {
+      code,
+      entryIdent: ast.entryEmittedName,
+      nextVarIndex,
+      ast,
+    };
+  } catch (err) {
+    wrapUnexpectedCompileError(err);
+  }
 }
 
 export function compileCapabilityFunction(source: string, expectedEntryName: 'run' | 'reduceSet'): string {

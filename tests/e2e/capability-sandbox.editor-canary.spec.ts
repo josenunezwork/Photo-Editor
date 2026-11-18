@@ -106,6 +106,36 @@ test('Chromium opaque-origin iframe + Blob Worker blocks all 34 attacks, raw ori
       await modSandbox.runCapabilitySelfTestsInBrowser(modFixtures.SAMPLE_MEASUREMENT_CAPABILITY);
       await modSandbox.runCapabilitySelfTestsInBrowser(modFixtures.SAMPLE_VERDICT_CAPABILITY);
 
+      // 1b. Main-thread browser stack test for every 16 KB operator-chain shape
+      const fill16k = (prefix: string, unit: string, suffix: string): string => {
+        const n = Math.floor((16_000 - prefix.length - suffix.length) / unit.length);
+        return prefix + unit.repeat(n) + suffix;
+      };
+      const mainThreadDeepShapes: Array<readonly [string, string]> = [
+        ['binary_plus', fill16k('function run(p, s) { let a = 1; let b = a', '+a', '; return s.u8(1); }')],
+        ['binary_mixed', fill16k('function run(p, s) { let a = 1; let b = a', '-a*a', '; return s.u8(1); }')],
+        ['assign_chain', fill16k('function run(p, s) { let a = 0; a', ' = a', ' = 1; return s.u8(1); }')],
+        ['ternary_chain', fill16k('function run(p, s) { let a = 1; let b = ', 'a ? a : ', 'a; return s.u8(1); }')],
+        ['unary_chain', fill16k('function run(p, s) { let a = 1; let b = ', '- ', 'a; return s.u8(1); }')],
+        ['method_chain', fill16k('function run(p, s) { const m = s.u8(4); const r = m', '.fill(0)', '; return r; }')],
+        ['paren_deep', fill16k('function run(p, s) { let a = ', '(', '1' + ')'.repeat(7900) + '; return s.u8(1); }')],
+        ['ifelse_chain', fill16k('function run(p, s) { let a = 1; if (a) {} ', 'else if (a) {} ', 'return s.u8(1); }')],
+      ];
+      const deepChainOutcomes: Array<{ name: string; ok: boolean; errorName: string }> = [];
+      for (const [name, src] of mainThreadDeepShapes) {
+        try {
+          modCompiler.compileCapabilityFunction(src, 'run');
+          deepChainOutcomes.push({ name, ok: false, errorName: 'UNEXPECTED_COMPILE_SUCCESS' });
+        } catch (err) {
+          const isCompileErr = err instanceof modCompiler.CapabilityCompileError;
+          deepChainOutcomes.push({
+            name,
+            ok: isCompileErr,
+            errorName: err instanceof Error ? err.name : String(err),
+          });
+        }
+      }
+
       // 2. All 34 adversarial attacks + post-attack clean recovery
       const outcomes: Array<{
         id: string;
@@ -359,6 +389,7 @@ test('Chromium opaque-origin iframe + Blob Worker blocks all 34 attacks, raw ori
       ).valid;
 
       return {
+        deepChainOutcomes,
         outcomes,
         rawBoundary: {
           rawIdbResult,
@@ -378,6 +409,10 @@ test('Chromium opaque-origin iframe + Blob Worker blocks all 34 attacks, raw ori
 
     // Zero HTTP/WS/import requests ever escaped the sandboxed Worker's CSP!
     expect(hitPaths).toEqual([]);
+
+    for (const shape of browserReport.deepChainOutcomes) {
+      expect(shape.ok, `browser main-thread 16KB depth guard for ${shape.name} got ${shape.errorName}`).toBe(true);
+    }
 
     // Opaque-origin and CSP assertions with inner kill-list disabled:
     expect(browserReport.rawBoundary.rawIdbResult).not.toContain('LEAKED');
