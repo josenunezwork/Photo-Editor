@@ -349,24 +349,28 @@ export function findBrandMark(image: BrandMarkRaster, set: BrandMarkSet): BrandM
     if (direct) consider(template, direct.box, shiftedAgreement(template.patchRgba, direct.patch));
   }
   if (!best || (best as Match).correlation < 0.94) {
-    for (const template of set.templates) for (const anchor of template.scaleAnchors) {
-      for (const [sx, sy] of [[1, 1], [1.01, 0.92], [0.95, 0.95], [1.05, 1.05]] as const) {
-        const bw = Math.max(16, Math.round(image.width * anchor.widthFraction * sx)), bh = Math.max(8, Math.round(image.height * anchor.heightFraction * sy));
-        const insetX = Math.round(image.width * anchor.insetXFraction), insetY = Math.round(image.height * anchor.insetYFraction);
-        const baseX = right(template.corner) ? image.width - bw - insetX : insetX, baseY = bottom(template.corner) ? image.height - bh - insetY : insetY;
-        const stepX = Math.max(1, Math.round(image.width * 0.003)), stepY = Math.max(1, Math.round(image.height * 0.003));
-        for (let ky = -5; ky <= 5; ky++) {
-          const y = baseY + ky * stepY;
-          if (y < 0 || y + bh > image.height) continue;
-          for (let kx = -5; kx <= 5; kx++) {
-            const x = baseX + kx * stepX;
-            if (x < 0 || x + bw > image.width) continue;
-            const box = { x, y, width: bw, height: bh };
-            consider(template, box, patchAgreement(template.patchRgba, canonicalPatch(image, box)));
+    const searchScales = (scales: readonly (readonly [number, number])[]) => {
+      for (const template of set.templates) for (const anchor of template.scaleAnchors) {
+        for (const [sx, sy] of scales) {
+          const bw = Math.max(16, Math.round(image.width * anchor.widthFraction * sx)), bh = Math.max(8, Math.round(image.height * anchor.heightFraction * sy));
+          const insetX = Math.round(image.width * anchor.insetXFraction), insetY = Math.round(image.height * anchor.insetYFraction);
+          const baseX = right(template.corner) ? image.width - bw - insetX : insetX, baseY = bottom(template.corner) ? image.height - bh - insetY : insetY;
+          const stepX = Math.max(1, Math.round(image.width * 0.003)), stepY = Math.max(1, Math.round(image.height * 0.003));
+          for (let ky = -5; ky <= 5; ky++) {
+            const y = baseY + ky * stepY;
+            if (y < 0 || y + bh > image.height) continue;
+            for (let kx = -5; kx <= 5; kx++) {
+              const x = baseX + kx * stepX;
+              if (x < 0 || x + bw > image.width) continue;
+              const box = { x, y, width: bw, height: bh };
+              consider(template, box, patchAgreement(template.patchRgba, canonicalPatch(image, box)));
+            }
           }
         }
       }
-    }
+    };
+    searchScales([[1, 1]]);
+    if (!best) searchScales([[1.01, 0.92], [0.95, 0.95], [1.05, 1.05]]);
     const found = best as Match | null;
     if (found) {
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
@@ -398,8 +402,9 @@ function describeFinding(image: BrandMarkRaster, template: BrandMarkTemplate, bo
     const cy = Math.min(PH - 1, Math.max(0, Math.floor((y - box.y + 0.5) * PH / box.height)));
     for (let x = Math.max(0, box.x - pad); x <= Math.min(width - 1, box.x + box.width - 1 + pad); x++) {
       const cx = Math.min(PW - 1, Math.max(0, Math.floor((x - box.x + 0.5) * PW / box.width)));
-      if (template.patchInk[cy * PW + cx]) coreInk[y * width + x] = 1;
-      if (grown[cy * PW + cx]) recordInk(x, y);
+      const dist = channelDistance(rgba, (y * width + x) * 4, cornerRgb);
+      if (template.patchInk[cy * PW + cx] && dist > 38) coreInk[y * width + x] = 1;
+      if (grown[cy * PW + cx] && (dist > R.inkDistance || template.patchInk[cy * PW + cx])) recordInk(x, y);
     }
   }
   // Absorb 1-px crop jitter or JPEG ringing of the mark itself inside the padded box without reaching detached parts.
@@ -460,13 +465,18 @@ function describeFinding(image: BrandMarkRaster, template: BrandMarkTemplate, bo
   }
   const finalBox = maxX < 0 ? box : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
   const coreCoords: [number, number][] = [];
+  let coreMinX = width, coreMinY = height, coreMaxX = -1, coreMaxY = -1;
   for (let y = finalBox.y; y < finalBox.y + finalBox.height; y++) for (let x = finalBox.x; x < finalBox.x + finalBox.width; x++) {
-    if (coreInk[y * width + x]) coreCoords.push([x, y]);
+    if (coreInk[y * width + x]) {
+      coreCoords.push([x, y]);
+      coreMinX = Math.min(coreMinX, x); coreMaxX = Math.max(coreMaxX, x);
+      coreMinY = Math.min(coreMinY, y); coreMaxY = Math.max(coreMaxY, y);
+    }
   }
   let insideBox = 0, haloContacts = 0;
   for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
     if (!realIds.has(nearbyParts.labels[(y - ry0) * rw + (x - rx0)]!)) continue;
-    if (x > box.x && x < box.x + box.width - 1 && y > box.y && y < box.y + box.height - 1) insideBox++;
+    if (coreMaxX >= coreMinX && x > coreMinX && x < coreMaxX && y > coreMinY && y < coreMaxY) insideBox++;
     if ((x > 0 && coreHalo[y * width + x - 1]) || (x + 1 < width && coreHalo[y * width + x + 1])
       || (y > 0 && coreHalo[(y - 1) * width + x]) || (y + 1 < height && coreHalo[(y + 1) * width + x])) haloContacts++;
     for (const [cx, cy] of coreCoords) {
