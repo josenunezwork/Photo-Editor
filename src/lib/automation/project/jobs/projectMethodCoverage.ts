@@ -1,4 +1,4 @@
-import { postReplaceTileDocumentIds } from '@/lib/library/projectPhotoHead';
+import { matchesProjectPhotoHead, postReplaceTileDocumentIds } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { AutomationJobsDatabase } from './database';
 import { PROJECT_METHOD_JOB_KIND, type ProjectMethodKeepJournal, type ProjectMethodTarget } from './projectMethodTypes';
@@ -48,12 +48,20 @@ function itemKeptCoversPhoto(
   return target?.headTileDocumentId != null && postReplace.has(target.headTileDocumentId);
 }
 
-function itemSupersededByReplacement(
+/**
+ * Unkept results (`PREPARED`, `needs-check`, queued) remain valid only while
+ * the photo stays on the exact target head and version count that `projectMethodTargetCurrent`
+ * requires for Keep; any head or version-shelf change makes the draft stale.
+ */
+function itemMatchesTargetCurrent(
   target: ProjectMethodTarget | undefined,
-  postReplace: ReadonlySet<string> | null,
+  ref: LibraryDocumentRef,
 ): boolean {
-  if (!postReplace) return false;
-  return target?.headTileDocumentId == null || !postReplace.has(target.headTileDocumentId);
+  if (!target) return false;
+  return matchesProjectPhotoHead(ref, {
+    tileDocumentId: target.headTileDocumentId,
+    revisionAtAdd: target.revisionAtAdd,
+  }) && (target.versionCount === undefined || (ref.versions?.length ?? 0) === target.versionCount);
 }
 
 function itemCoverage(
@@ -65,7 +73,7 @@ function itemCoverage(
 ): number {
   const keep = item.methodKeep;
   if (itemKeptCoversPhoto(keep, target, ref, postReplace)) return KEPT;
-  if (itemSupersededByReplacement(target, postReplace)) return 0;
+  if (!itemMatchesTargetCurrent(target, ref)) return 0;
   if (item.status === 'succeeded' && item.methodResult && !keep) return PREPARED;
   if (projectMethodItemHasStaleLook(item)) return 0;
   // An unfinished run already owns its queued targets. A stopped run can leave untouched items in the ledger.
@@ -159,7 +167,7 @@ function itemLookStateRank(
   if (itemKeptCoversPhoto(keep, target, ref, postReplace)) {
     return LOOK_STATE_RANK.kept;
   }
-  if (itemSupersededByReplacement(target, postReplace)) return LOOK_STATE_RANK.none;
+  if (!itemMatchesTargetCurrent(target, ref)) return LOOK_STATE_RANK.none;
   if (item.status === 'succeeded' && item.methodResult && !keep) return LOOK_STATE_RANK.ready;
   if (projectMethodItemHasStaleLook(item) || keep?.state === 'undone') return LOOK_STATE_RANK.none;
   if (!active && (item.status === 'skipped' || item.status === 'uncertain'

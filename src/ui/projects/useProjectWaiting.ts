@@ -93,8 +93,13 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
       const { look, photoIds } = projectNewLookPhotos(looks, coverage);
       if (!current) return;
       if (!photoIds.length) { setNewPhotos(undefined); return; }
-      const replacements = new Map(project.documents.map(ref => [ref.id, readPhotoReplacement(ref)?.tileDocumentId ?? null]));
-      const signature = await sha256Text(JSON.stringify([project.createdAt, [...photoIds].sort().map(id => [id, replacements.get(id) ?? null])]));
+      const heads = new Map(project.documents.map(ref => [ref.id, [
+        ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
+        ref.revisionAtAdd ?? null,
+        ref.versions?.length ?? 0,
+        readPhotoReplacement(ref)?.tileDocumentId ?? null,
+      ]]));
+      const signature = await sha256Text(JSON.stringify([project.createdAt, [...photoIds].sort().map(id => [id, heads.get(id) ?? null])]));
       if (current) setNewPhotos({ project, looks, waiting: { label: COPY.newPhotos(photoIds.length, look?.name),
         destination: { kind: 'new-photos', methodId: look?.methodId, photoIds, signature } } });
     })().catch(() => { if (current) setNewPhotos(undefined); });

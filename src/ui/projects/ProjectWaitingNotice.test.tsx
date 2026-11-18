@@ -176,3 +176,49 @@ it('offers the saved look again when a previously kept photo gets a replaced hea
   fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(1) }));
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['sku-1'] } });
 });
+
+it('drops a ready waiting prompt and re-offers the saved look as new when an unkept photo is edited', async () => {
+  const singleProject: LibraryProject = {
+    id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1,
+    documents: [{ id: 'sku-1', title: 'sku-1', width: 320, height: 320, thumbnail: null, addedAt: 1,
+      layerCount: 1, revisionAtAdd: 1, source: { kind: 'snapshot', tileDocumentId: 'orig-320' } }],
+  };
+  const job = {
+    id: 'run-ready', status: 'succeeded', createdAt: 2, updatedAt: 2,
+    plan: {
+      kind: 'project-method-v1', recipeId: 'white', target: { kind: 'project', projectId: singleProject.id },
+      projectMethod: { projectCreatedAt: singleProject.createdAt, targets: [{ documentRefId: 'sku-1', headTileDocumentId: 'orig-320', revisionAtAdd: 1, versionCount: 0, sourceJson: '{}' }] },
+    },
+    batchSummary: { processed: 1, needsCheck: 0, nextOrdinal: 1 },
+  } as unknown as AutomationJobRecord;
+  listItems.mockResolvedValue({
+    items: [{ ordinal: 0, documentRefId: 'sku-1', startedAt: 2, status: 'succeeded', methodResult: {} } as unknown as AutomationJobItem],
+    corruptCount: 0,
+  });
+
+  function DynamicNotice({ current, onOpen }: { current: LibraryProject; onOpen: ReturnType<typeof vi.fn> }) {
+    const { waiting, dismissNewPhotos } = useProjectWaiting(current, { jobs: [job], looks }, true);
+    return waiting ? <ProjectWaitingNotice waiting={waiting} onOpen={destination => onOpen(projectWaitingMethodsFlow(destination))}
+      onDismissNewPhotos={dismissNewPhotos} /> : null;
+  }
+
+  const onOpen = vi.fn();
+  const { rerender } = render(<DynamicNotice current={singleProject} onOpen={onOpen} />);
+  await screen.findByRole('group', { name: COPY.ready(1) });
+
+  const edited: LibraryProject = {
+    ...singleProject,
+    updatedAt: 2,
+    documents: [{
+      ...singleProject.documents[0]!,
+      revisionAtAdd: 2,
+      source: { kind: 'snapshot', tileDocumentId: 'cropped-320' },
+      versions: [{ id: 'crop-archive', tileDocumentId: 'orig-320', savedAt: 2, estimatedBytes: 100, revisionAtSave: 1 }],
+    }],
+  };
+  rerender(<DynamicNotice current={edited} onOpen={onOpen} />);
+  const notice = await screen.findByRole('group', { name: COPY.newPhotos(1, looks[0].name) });
+  expect(screen.queryByRole('group', { name: COPY.ready(1) })).toBeNull();
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(1) }));
+  expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['sku-1'] } });
+});

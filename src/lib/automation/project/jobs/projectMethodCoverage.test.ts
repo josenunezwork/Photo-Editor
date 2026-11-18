@@ -3,10 +3,23 @@ import { expect, it, vi } from 'vitest';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { sampleTestProof } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
-import { planProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
+import { planProjectDocumentVersionV1, planRestoreProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
+import {
+  replaceProjectImportUpgrades,
+  undoProjectImportUpgrades,
+  type ImportUpgradeActionPorts,
+} from '@/lib/library/organization-lazy/projectImportUpgradeActions';
+import { findImportUpgradeMatches } from '@/lib/library/organization-lazy/projectImportUpgradeMatch';
+import type { LibraryProject } from '@/lib/library/types';
 import { keepProjectMethodResults, undoProjectMethodResult } from './projectMethodKeep';
 import { createProjectMethodSubmission } from './projectMethodPlan';
-import { readProjectKeptLooks, readProjectMethodCoverage, readProjectMethodKeptPhotoIds, readProjectPhotoLookStates } from './projectMethodCoverage';
+import {
+  readProjectKeptLooks,
+  readProjectMethodCoverage,
+  readProjectMethodKeptPhotoIds,
+  readProjectPhotoLookStates,
+  type ProjectPhotoLookState,
+} from './projectMethodCoverage';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 
 it('counts distinct current photos per saved look using the run and Keep ledgers', async () => {
@@ -253,3 +266,251 @@ it('validates replacedSource on write and ignores malformed replacedSource marke
     vi.unstubAllGlobals();
   }
 });
+
+type TruthTableTransition =
+  | 'no-change'
+  | 'later-keep-other-look'
+  | 'crop-save'
+  | 'replaced'
+  | 'replaced-then-keep-a'
+  | 'undo-replace'
+  | 'restore-pre-replace';
+
+type LookCoverageCell = 'kept' | 'ready' | 'attempted' | 'new';
+
+interface TruthTableRowExpectation {
+  readonly coverage: Record<'kept' | 'ready' | 'needs-check', LookCoverageCell>;
+  readonly lookAState: Record<'kept' | 'ready' | 'needs-check', ProjectPhotoLookState>;
+  readonly readyKeepOutcome?: 'kept' | 'stale-source';
+}
+
+const TRUTH_TABLE: Record<TruthTableTransition, TruthTableRowExpectation> = {
+  'no-change': {
+    coverage: { kept: 'kept', ready: 'ready', 'needs-check': 'attempted' },
+    lookAState: { kept: 'kept', ready: 'ready', 'needs-check': 'needs-check' },
+    readyKeepOutcome: 'kept',
+  },
+  'later-keep-other-look': {
+    coverage: { kept: 'kept', ready: 'new', 'needs-check': 'new' },
+    lookAState: { kept: 'kept', ready: 'none', 'needs-check': 'none' },
+    readyKeepOutcome: 'stale-source',
+  },
+  'crop-save': {
+    coverage: { kept: 'kept', ready: 'new', 'needs-check': 'new' },
+    lookAState: { kept: 'kept', ready: 'none', 'needs-check': 'none' },
+    readyKeepOutcome: 'stale-source',
+  },
+  replaced: {
+    coverage: { kept: 'new', ready: 'new', 'needs-check': 'new' },
+    lookAState: { kept: 'none', ready: 'none', 'needs-check': 'none' },
+    readyKeepOutcome: 'stale-source',
+  },
+  'replaced-then-keep-a': {
+    coverage: { kept: 'kept', ready: 'kept', 'needs-check': 'kept' },
+    lookAState: { kept: 'kept', ready: 'kept', 'needs-check': 'kept' },
+  },
+  'undo-replace': {
+    coverage: { kept: 'kept', ready: 'ready', 'needs-check': 'attempted' },
+    lookAState: { kept: 'kept', ready: 'ready', 'needs-check': 'needs-check' },
+    readyKeepOutcome: 'kept',
+  },
+  'restore-pre-replace': {
+    coverage: { kept: 'kept', ready: 'new', 'needs-check': 'new' },
+    lookAState: { kept: 'kept', ready: 'none', 'needs-check': 'none' },
+    readyKeepOutcome: 'stale-source',
+  },
+};
+
+function memoryUpgradePorts(project: LibraryProject, now: () => number): ImportUpgradeActionPorts {
+  return {
+    loadProject: async id => (id === project.id ? structuredClone(project) : null),
+    mutateTileReferences: async (id, mutate, _reason, _now, _a, _b, onCommit) => {
+      if (id !== project.id) {
+        onCommit?.(false);
+        return { status: 'missing' as const };
+      }
+      const next = mutate(structuredClone(project));
+      if (!next) {
+        onCommit?.(false);
+        return { status: 'no-op' as const, project: structuredClone(project) };
+      }
+      project.documents = next.documents;
+      project.updatedAt = next.updatedAt;
+      onCommit?.(true);
+      return { status: 'changed' as const, project: structuredClone(project) };
+    },
+    withPhotoWrite: async (_projectId, _refId, run) => run(),
+    isPhotoOpenInCurrentTab: () => false,
+    isCloudBacked: () => false,
+    verifySnapshotExists: async () => true,
+    resolveThumbnailDataUrl: async value => value,
+    onProjectCommitted: () => {},
+    now,
+    pause: async () => {},
+  };
+}
+
+it.each(Object.keys(TRUTH_TABLE) as TruthTableTransition[])(
+  'matches the look coverage and photo look-state truth table across %s',
+  async transition => {
+    const { project, database, coordinator, version: lookA, proof: proofA, publication, sources } = await methodJobTestSetup();
+    const [keptRef, readyRef, checkRef] = project.documents;
+    const originalIds = [keptRef!.id, readyRef!.id, checkRef!.id];
+
+    publication.readSource.mockImplementation(async (_proj, id) => {
+      if (id === checkRef!.id) throw new Error('Unavailable');
+      return sources.find(source => source.identity === id)!;
+    });
+    await coordinator.runNext();
+    expect(await keepProjectMethodResults('method-job', [0], { database, ...publication })).toEqual(['kept']);
+    publication.readSource.mockImplementation(async (_proj, id) => sources.find(source => source.identity === id)!);
+
+    let clock = 20;
+    const upgradePorts = memoryUpgradePorts(project, () => ++clock);
+
+    const runReplaceAll = async () => {
+      const priorDocumentIds = new Set(project.documents.map(doc => doc.id));
+      for (const [index, id] of originalIds.entries()) {
+        const existing = project.documents.find(doc => doc.id === id)!;
+        existing.title = `SKU-${index}`;
+        project.documents.push({
+          ...existing,
+          id: `incoming-${index}`,
+          title: `SKU-${index}`,
+          width: 1200,
+          height: 1200,
+          revisionAtAdd: 1,
+          versions: undefined,
+          replacedSource: undefined,
+          source: { kind: 'snapshot', tileDocumentId: `upgraded-${index}`, fidelity: 'editable' },
+        });
+      }
+      const pairs = await findImportUpgradeMatches({ documents: project.documents, priorDocumentIds });
+      expect(pairs).toHaveLength(3);
+      const replaced = await replaceProjectImportUpgrades(
+        { projectId: project.id, projectCreatedAt: project.createdAt, pairs },
+        upgradePorts,
+      );
+      expect(replaced.replacedCount).toBe(3);
+      return replaced.undoReceipt!;
+    };
+
+    const witnesses = await Promise.all(sources.map(source => methodSampleWitness(source.identity, source)));
+
+    if (transition === 'later-keep-other-look') {
+      const lookB = { ...lookA, methodId: 'studio-other' };
+      const { proof: proofB } = await sampleTestProof(lookB);
+      await database.submit(await createProjectMethodSubmission({
+        id: 'method-job-b',
+        dedupeKey: 'run-b',
+        project,
+        version: lookB,
+        proof: proofB,
+        targets: originalIds.map((documentRefId, index) => ({ documentRefId, source: witnesses[index]! })),
+      }));
+      await coordinator.runNext();
+      expect(await keepProjectMethodResults('method-job-b', [0, 1, 2], { database, ...publication }))
+        .toEqual(['kept', 'kept', 'kept']);
+    } else if (transition === 'crop-save') {
+      for (const [index, id] of originalIds.entries()) {
+        const saved = planProjectDocumentVersionV1(
+          project,
+          id,
+          {
+            tileDocumentId: `cropped-${index}`,
+            estimatedBytes: 2048,
+            fidelity: 'editable',
+            width: 48,
+            height: 48,
+            layerCount: 1,
+            revision: 9 + index,
+          },
+          `crop-ver-${index}`,
+          ++clock,
+          20,
+        )!;
+        project.documents = saved.documents;
+        project.updatedAt = saved.updatedAt;
+      }
+    } else if (transition === 'replaced') {
+      await runReplaceAll();
+    } else if (transition === 'replaced-then-keep-a') {
+      await runReplaceAll();
+      await database.submit(await createProjectMethodSubmission({
+        id: 'method-job-a-2',
+        dedupeKey: 'run-a-2',
+        project,
+        version: lookA,
+        proof: proofA,
+        targets: originalIds.map((documentRefId, index) => ({ documentRefId, source: witnesses[index]! })),
+      }));
+      await coordinator.runNext();
+      expect(await keepProjectMethodResults('method-job-a-2', [0, 1, 2], { database, ...publication }))
+        .toEqual(['kept', 'kept', 'kept']);
+    } else if (transition === 'undo-replace') {
+      const receipt = await runReplaceAll();
+      const undone = await undoProjectImportUpgrades(receipt, upgradePorts);
+      expect(undone).toMatchObject({ status: 'undone', restoredCount: 3, skippedTitles: [] });
+    } else if (transition === 'restore-pre-replace') {
+      await runReplaceAll();
+      for (const [index, id] of originalIds.entries()) {
+        const ref = project.documents.find(doc => doc.id === id)!;
+        const versionId = ref.replacedSource!.archivedVersionId;
+        const restored = planRestoreProjectDocumentVersionV1(
+          project,
+          id,
+          versionId,
+          `outgoing-${index}`,
+          ++clock,
+        );
+        expect(restored.conflict).toBeNull();
+        project.documents = restored.project!.documents;
+        project.updatedAt = restored.project!.updatedAt;
+      }
+    }
+
+    const scopedProject: LibraryProject = {
+      ...project,
+      documents: project.documents.filter(doc => originalIds.includes(doc.id)),
+    };
+    const lookADatabase = {
+      list: async () => {
+        const listed = await database.list();
+        return { ...listed, jobs: listed.jobs.filter(job => job.plan.recipeId === lookA.methodId) };
+      },
+      listItems: (jobId: string) => database.listItems(jobId),
+    };
+
+    const classifyCoverage = async (photoId: string): Promise<LookCoverageCell> => {
+      const single: LibraryProject = {
+        ...scopedProject,
+        documents: scopedProject.documents.filter(doc => doc.id === photoId),
+      };
+      const cov = (await readProjectMethodCoverage(single, [lookA.methodId], database)).get(lookA.methodId)!;
+      if (cov.kept === 1) return 'kept';
+      if (cov.prepared === 1) return 'ready';
+      if (cov.newPhotoIds.includes(photoId)) return 'new';
+      return 'attempted';
+    };
+
+    const actualCoverage = {
+      kept: await classifyCoverage(keptRef!.id),
+      ready: await classifyCoverage(readyRef!.id),
+      'needs-check': await classifyCoverage(checkRef!.id),
+    };
+    const expected = TRUTH_TABLE[transition];
+    expect(actualCoverage).toEqual(expected.coverage);
+
+    const lookAStates = await readProjectPhotoLookStates(scopedProject, lookADatabase);
+    expect({
+      kept: lookAStates.get(keptRef!.id) ?? 'none',
+      ready: lookAStates.get(readyRef!.id) ?? 'none',
+      'needs-check': lookAStates.get(checkRef!.id) ?? 'none',
+    }).toEqual(expected.lookAState);
+
+    if (expected.readyKeepOutcome) {
+      expect(await keepProjectMethodResults('method-job', [1], { database, ...publication }))
+        .toEqual([expected.readyKeepOutcome]);
+    }
+  },
+);
