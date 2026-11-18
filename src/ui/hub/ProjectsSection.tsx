@@ -13,6 +13,8 @@ import {
   listOpenableFilesInDirectory,
 } from '@/lib/platform/fsAccess';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
+import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
+import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openHubAskEntry } from '@/lib/shell/askEntryRouting';
@@ -510,51 +512,64 @@ export function ProjectsSection() {
     setDropLanding({ id: landingId, projectId: null, name: reservation.name, total: drop.files.length, added: 0, phase: 'adding', openInTabs });
 
     const staged: LibraryDocumentRef[] = [];
+    // Pixels saved for photos without a file handle; reclaimed if the project is never saved.
+    const receipts: AuthoritativeSavedProjectDocumentSnapshot[] = [];
     const sources: IngestSource[] = drop.files.map((file, index) => {
       const handle = drop.handles[index];
       return handle ? { file, handle } : { file };
     });
+    let bulkIngest: typeof import('@/lib/library/bulkIngest') | null = null;
+    const abandon = async () => {
+      reservation.release();
+      if (bulkIngest && receipts.length > 0) await bulkIngest.discardIngestedSnapshots(receipts.splice(0));
+    };
     let summary: IngestSummary;
-    let summarize: (summary: IngestSummary) => string;
     try {
-      const bulkIngest = await import('@/lib/library/bulkIngest');
-      summarize = bulkIngest.ingestSummaryToast;
-      // The project id is not known yet: the import writes into the staging list instead.
-      const stage = async (_projectId: string, refs: readonly LibraryDocumentRef[]) => { staged.push(...refs); };
+      bulkIngest = await import('@/lib/library/bulkIngest');
+      // The project id is not known yet: the import writes into the staging list instead. The list
+      // refuses what one project could not hold, so the import stops with its own sentence and
+      // reclaims the pixels of the photos past the limit.
+      const stage = async (_projectId: string, refs: readonly LibraryDocumentRef[]) => {
+        if (staged.length + refs.length > MAX_LIBRARY_PROJECT_DOCUMENTS) throw new Error(LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
+        staged.push(...refs);
+      };
       summary = await bulkIngest.ingestFilesToProject(sources, DROP_STAGING_PROJECT_ID, {
         addDocumentToProject: (projectId, ref) => stage(projectId, [ref]),
         addDocumentsToProject: stage,
-      }, { signal: controller.signal });
+      }, {
+        signal: controller.signal,
+        onWritten: (written) => { for (const entry of written) if (entry.receipt) receipts.push(entry.receipt); },
+      });
     } catch {
-      reservation.release();
+      await abandon();
       if (controller.signal.aborted) return;
       clearLanding();
       projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
       return;
     }
-    // Chose tabs while the photos were being read: no project. A snapshot already saved for a
-    // photo that is never referenced is reclaimed by tile maintenance after its grace period.
+    // Chose tabs while the photos were being read: no project, and no pixels kept for it.
     if (controller.signal.aborted) {
-      reservation.release();
+      await abandon();
       return;
     }
     if (staged.length === 0) {
-      reservation.release();
+      await abandon();
       clearLanding();
-      projectImportFeedback(() => actions?.showToast(`${START_SECTION_COPY.dropProjectFailed} ${summarize(summary)}`, 'error', toastAction));
+      projectImportFeedback(() => actions?.showToast(`${START_SECTION_COPY.dropProjectFailed} ${bulkIngest.ingestSummaryToast(summary)}`, 'error', toastAction));
       return;
     }
 
     let project: LibraryProject;
     try {
       project = await useLibraryStore.getState().createProject(reservation.name, staged);
-    } catch {
+    } catch (error) {
+      const cause = await bulkIngest.ingestSaveFailureSentence(error);
+      await abandon();
       clearLanding();
-      projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
+      projectImportFeedback(() => actions?.showToast(cause ? `${START_SECTION_COPY.dropProjectFailed} ${cause}` : START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
       return;
-    } finally {
-      reservation.release();
     }
+    reservation.release();
     publishedId = project.id;
     // The person chose tabs during the save itself: the project is complete, so it stays, but they
     // are not taken to it.
@@ -562,10 +577,13 @@ export function ProjectsSection() {
 
     // Every staged photo was saved, so the import's own count is the project's count.
     const added = staged.length;
+    const summarize = bulkIngest.ingestSummaryToast;
     if (added < summary.total || summary.skipped.length > 0 || summary.stopped) {
       publishImportResult(captureImportResult(project.id, 'detail-drop'), { kind: 'returned', summary, sources, scanLimitReached: false });
       projectImportFeedback(() => actions?.showToast(summarize(summary), 'info', toastAction));
     }
+    // A newer drop owns the notice and the landing; this project is saved and listed, nothing more.
+    if (dropLandingSequenceRef.current !== landingId) return;
     const navigation = useLibraryStore.getState();
     const stillOnProjects = useEditorStore.getState().hubOpen && navigation.hubSection === 'projects' && navigation.hubProjectId === null;
     if (stillOnProjects) navigation.selectHubProject(project.id);

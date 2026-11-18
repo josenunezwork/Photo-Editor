@@ -94,6 +94,38 @@ export interface IngestOptions {
   onProgress?: (done: number, total: number) => void;
   /** Aborts the batch at the next file boundary, so nothing is left half-written. */
   signal?: AbortSignal;
+  /**
+   * Fired after each write that landed, with the receipt of any snapshot a photo saved. A caller that
+   * writes somewhere it may later abandon (a project not saved yet) keeps these to hand to
+   * {@link discardIngestedSnapshots} if the photos are never kept.
+   */
+  onWritten?: (written: readonly IngestWritten[]) => void;
+}
+
+/** A photo whose ref was written, with the snapshot it saved when it had no file handle. */
+export interface IngestWritten {
+  readonly ref: LibraryDocumentRef;
+  readonly receipt?: AuthoritativeSavedProjectDocumentSnapshot;
+}
+
+/** Reclaims snapshots saved for photos whose refs were written but are not kept after all. */
+export async function discardIngestedSnapshots(receipts: readonly AuthoritativeSavedProjectDocumentSnapshot[]): Promise<void> {
+  for (const receipt of receipts) {
+    try {
+      await discardFreshProjectDocumentSnapshotV1(receipt);
+    } catch {
+      // Tile maintenance reclaims an unreferenced snapshot after its grace period.
+    }
+  }
+}
+
+/**
+ * Why saving imported photos failed, as a sentence for the person, when storage or a project limit
+ * refused it; `null` for any other failure.
+ */
+export async function ingestSaveFailureSentence(error: unknown): Promise<string | null> {
+  const sentence = await storageFullSentence(error, {});
+  return sentence === null ? null : sentence.replace(/^Stopped\. /u, '');
 }
 
 /** The openable file kinds, mirroring `isOpenableFileName` (CanvasView). */
@@ -144,6 +176,10 @@ export async function ingestFilesToProject(
     : deps.addDocumentToProject(projectId, refs[0]!));
 
   // A photo whose ref never lands must not keep the pixels it saved.
+  const written = (entries: readonly PendingRef[]) => {
+    opts.onWritten?.(entries.map((entry) => (entry.receipt ? { ref: entry.ref, receipt: entry.receipt } : { ref: entry.ref })));
+  };
+
   const notAdded = async (entries: readonly PendingRef[], reason: string): Promise<void> => {
     for (const entry of entries) {
       skipped.push({ name: entry.name, reason });
@@ -167,6 +203,7 @@ export async function ingestFilesToProject(
       try {
         await write(group.map((entry) => entry.ref));
         added += group.length;
+        written(group);
         return;
       } catch {
         // Fall through to single writes, which find exactly where it stops.
@@ -177,6 +214,7 @@ export async function ingestFilesToProject(
       try {
         await write([entry.ref]);
         added += 1;
+        written([entry]);
       } catch (error) {
         const full = await storageFullSentence(error, deps);
         if (full) {
@@ -233,7 +271,7 @@ export async function ingestFilesToProject(
  * `null` when `error` is an ordinary per-file failure. Browser quota errors
  * report how much room the browser says is left, when it says.
  */
-async function storageFullSentence(error: unknown, deps: IngestDeps): Promise<string | null> {
+async function storageFullSentence(error: unknown, deps: Pick<IngestDeps, 'estimateStorage'>): Promise<string | null> {
   const message = error instanceof Error ? error.message : '';
   const name = error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;
   if (name === LIBRARY_PROJECT_MISSING_ERROR) return PROJECT_REMOVED_SENTENCE;

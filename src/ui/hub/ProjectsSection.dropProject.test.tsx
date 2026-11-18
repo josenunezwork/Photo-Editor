@@ -26,18 +26,29 @@ vi.mock('@/lib/library/storageUsage', async (importOriginal) => ({
   browserStoragePersisted: vi.fn(async () => false),
 }));
 
-vi.mock('@/lib/library/bulkIngest', () => ({
+vi.mock('@/lib/library/bulkIngest', async (importOriginal) => ({
   ingestFilesToProject: vi.fn(),
   ingestSummaryToast: vi.fn(() => 'Added files.'),
+  discardIngestedSnapshots: vi.fn(async () => undefined),
+  ingestSaveFailureSentence: (await importOriginal<typeof import('@/lib/library/bulkIngest')>()).ingestSaveFailureSentence,
 }));
 
-import { ingestFilesToProject } from '@/lib/library/bulkIngest';
+const { showToast } = vi.hoisted(() => ({ showToast: vi.fn() }));
+vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/canvas/CanvasActionsContext')>()),
+  useCanvasActions: () => ({ showToast }),
+}));
+
+import { discardIngestedSnapshots, ingestFilesToProject } from '@/lib/library/bulkIngest';
+import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
 import { requestDropProject, takeDropProjectRequest } from './hubDropProject';
 import { ProjectsSection } from './ProjectsSection';
 import { START_SECTION_COPY } from './startSectionCopy';
 
 const ingest = vi.mocked(ingestFilesToProject);
+const discard = vi.mocked(discardIngestedSnapshots);
+const receipt = (id: string) => ({ tileDocumentId: id, estimatedBytes: 64, fidelity: 'editable' }) as never;
 const originalLibrary = useLibraryStore.getState();
 const originalWorkspace = useAgentWorkspaceStore.getState();
 
@@ -67,6 +78,8 @@ let created: LibraryProject[] = [];
 
 beforeEach(() => {
   ingest.mockReset();
+  discard.mockClear();
+  showToast.mockClear();
   takeDropProjectRequest();
   created = [];
   useEditorStore.getState().setHubOpen(true);
@@ -276,6 +289,89 @@ describe('several photos dropped on the hub', () => {
     });
     await waitFor(() => expect(created).toHaveLength(2));
     expect(new Set(created.map((project) => project.name))).toEqual(new Set(['Shoot', 'Shoot (2)']));
+  });
+
+  it('discards the pixels already saved for photos read before the person chose tabs', async () => {
+    const pending = deferredIngest();
+    ingest.mockImplementation(async (_sources, projectId, deps, options) => {
+      const refs = [ref('doc-a'), ref('doc-b')];
+      await deps.addDocumentsToProject!(projectId, refs);
+      options?.onWritten?.([{ ref: refs[0]!, receipt: receipt('tile-a') }, { ref: refs[1]! }]);
+      return pending.promise;
+    });
+    requestDropProject({ files: photos(3), handles: [null, null, null], folderName: null, openInTabs: vi.fn() });
+    renderProjects();
+
+    fireEvent.click(await screen.findByRole('button', { name: START_SECTION_COPY.openInTabs }));
+    await act(async () => pending.resolve({ added: 2, skipped: [], total: 3, stopped: true }));
+
+    await waitFor(() => expect(discard).toHaveBeenCalledWith([receipt('tile-a')]));
+    expect(created).toHaveLength(0);
+  });
+
+  it('discards the read photos and names the real cause when the project cannot be saved', async () => {
+    ingest.mockImplementation(async (_sources, projectId, deps, options) => {
+      const refs = [ref('doc-a'), ref('doc-b')];
+      await deps.addDocumentsToProject!(projectId, refs);
+      options?.onWritten?.([{ ref: refs[0]!, receipt: receipt('tile-a') }, { ref: refs[1]!, receipt: receipt('tile-b') }]);
+      return { added: 2, skipped: [], total: 2, stopped: false };
+    });
+    useLibraryStore.setState({ createProject: vi.fn(async () => { throw new DOMException('Quota exceeded.', 'QuotaExceededError'); }) });
+    requestDropProject({ files: photos(2), handles: [null, null], folderName: null, openInTabs: vi.fn() });
+    renderProjects();
+
+    await waitFor(() => expect(discard).toHaveBeenCalledWith([receipt('tile-a'), receipt('tile-b')]));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    const message = showToast.mock.calls.at(-1)![0] as string;
+    expect(message).toContain(START_SECTION_COPY.dropProjectFailed);
+    expect(message).toContain('This browser has no room left to save more photos');
+    expect(document.querySelector('[data-hub-drop-project]')).toBeNull();
+  });
+
+  it('refuses photos past the per-project limit while reading, so the first ones are still saved', async () => {
+    let refused: unknown = null;
+    ingest.mockImplementation(async (_sources, projectId, deps) => {
+      const full = Array.from({ length: MAX_LIBRARY_PROJECT_DOCUMENTS }, (_, index) => ref(`doc-${index.toString()}`));
+      await deps.addDocumentsToProject!(projectId, full);
+      await deps.addDocumentsToProject!(projectId, [ref('one-too-many')]).catch((error: unknown) => { refused = error; });
+      return { added: MAX_LIBRARY_PROJECT_DOCUMENTS, skipped: [{ name: 'extra.jpg', reason: 'Stopped. ' + LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE }], total: MAX_LIBRARY_PROJECT_DOCUMENTS + 1, stopped: true };
+    });
+    requestDropProject({ files: photos(2), handles: [null, null], folderName: 'Huge', openInTabs: vi.fn() });
+    renderProjects();
+
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect((refused as Error | null)?.message).toBe(LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
+    expect(created[0]!.documents).toHaveLength(MAX_LIBRARY_PROJECT_DOCUMENTS);
+  });
+
+  it('lands only the newest drop when an earlier one finishes while the newer is still reading', async () => {
+    const first = deferredIngest();
+    const second = deferredIngest();
+    ingest
+      .mockImplementationOnce(async (_sources, projectId, deps) => {
+        await deps.addDocumentsToProject!(projectId, [ref('one-a'), ref('one-b')]);
+        return first.promise;
+      })
+      .mockImplementationOnce(async (_sources, projectId, deps) => {
+        await deps.addDocumentsToProject!(projectId, [ref('two-a'), ref('two-b')]);
+        return second.promise;
+      });
+    renderProjects();
+
+    requestDropProject({ files: photos(2), handles: [null, null], folderName: 'First', openInTabs: vi.fn() });
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    requestDropProject({ files: photos(2), handles: [null, null], folderName: 'Second', openInTabs: vi.fn() });
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(2));
+
+    await act(async () => first.resolve({ added: 2, skipped: [], total: 2, stopped: false }));
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(useLibraryStore.getState().hubProjectId).toBeNull();
+
+    await act(async () => second.resolve({ added: 2, skipped: [], total: 2, stopped: false }));
+    await waitFor(() => expect(created).toHaveLength(2));
+    const newest = created.find((project) => project.name === 'Second')!;
+    await waitFor(() => expect(useLibraryStore.getState().hubProjectId).toBe(newest.id));
+    await waitFor(() => expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, projectScopeId: newest.id }));
   });
 
   it('does not open Ask when the person moved to another project during the import', async () => {
