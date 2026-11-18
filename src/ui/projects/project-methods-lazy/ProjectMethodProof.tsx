@@ -25,7 +25,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   const comparison = useMemo(() => candidate ? prepareMethodComparison(candidate, 512, bounds, passed) : null, [candidate, bounds, passed]);
   const original = trial.witness ?? ref;
   const larger = original && targetSize && (targetSize.width > original.width || targetSize.height > original.height);
-  return <li className="grid min-w-0 content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-sample={trial.refId}
+  return <li className="grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-sample={trial.refId}
     data-project-method-sample-state={accepted ? 'accepted' : rejected ? 'rejected' : passed ? 'checks-passed' : 'needs-check'}>
     <ProjectMethodComparison afterFallback={COPY.noSampleResult} comparison={comparison} thumbnail={ref?.thumbnail} title={title} />
     {larger ? <p className="text-[11px] text-secondary">{COPY.largerThanOriginal(original.width, original.height)}

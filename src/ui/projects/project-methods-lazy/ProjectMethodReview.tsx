@@ -24,7 +24,7 @@ import { projectMethodKeepPorts, projectMethodRekeepCardState, type ProjectMetho
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 
-const CARD = 'grid min-w-0 content-start gap-2 rounded border border-border bg-panel-raised p-3';
+const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
 const isPrepared = ({ state }: ProjectMethodResultRow) => state === 'changed' || state === 'kept' || state === 'undone';
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
 

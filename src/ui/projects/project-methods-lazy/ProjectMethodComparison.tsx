@@ -49,26 +49,26 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
   const pair = actual || comparison?.whole;
   const photoLabel = (side: string) => `${title} ${side}${actual ? ` ${COPY.actual}` : ''}`;
   return <>
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
       <h4 className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
       {comparison?.detail ? <div aria-label={COPY.viewLabel(title)} className="flex gap-1" role="group">
         <button aria-pressed={!zoom} className={TOGGLE} onClick={() => setZoom(false)} type="button">{COPY.whole}</button>
         <button aria-pressed={zoom} className={TOGGLE} onClick={() => setZoom(true)} type="button">{COPY.actual}</button>
       </div> : null}
     </div>
-    <div className="grid grid-cols-2 gap-2">
-      <figure className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 grid-cols-2 gap-2">
+      <figure className="grid min-w-0 grid-cols-1 gap-1">
         <figcaption className="text-[11px] text-secondary">{COPY.before}</figcaption>
         <div className={IMAGE_FRAME}>
           {pair ? <RgbaView actual={Boolean(actual)} className={actual ? DETAIL_IMAGE : FITTED_IMAGE} label={photoLabel(COPY.before)} pixels={pair.before} />
             : <LibraryThumbnailImage alt={photoLabel(COPY.before)} className={FITTED_IMAGE} fallback={null} value={thumbnail} />}
         </div>
       </figure>
-      <figure className="grid min-w-0 gap-1">
+      <figure className="grid min-w-0 grid-cols-1 gap-1">
         <figcaption className="text-[11px] text-secondary">{COPY.after}</figcaption>
         <div className={IMAGE_FRAME}>
           {pair ? <RgbaView actual={Boolean(actual)} className={actual ? DETAIL_IMAGE : FITTED_IMAGE} label={photoLabel(COPY.after)} pixels={pair.after} />
-            : <p className="grid h-full place-items-center px-2 text-center text-[12px] text-secondary">{afterFallback}</p>}
+            : <p className="flex h-full min-w-0 items-center justify-center break-words px-2 text-center text-[12px] text-secondary">{afterFallback}</p>}
         </div>
       </figure>
     </div>
