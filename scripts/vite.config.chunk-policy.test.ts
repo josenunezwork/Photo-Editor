@@ -370,6 +370,20 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     }
   });
 
+  it('loads the saved method SAM adapter and raster with their protocol at first use', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const path of [
+        'src/lib/segmentation/localSamRaster.ts',
+        'src/lib/automation/generalImage/methodSamProtocol.ts',
+        'src/lib/automation/generalImage/methodLocalSam.ts',
+        'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts',
+      ]) {
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('agent-image-task');
+      }
+    }
+    expect(emittedChunkFileName('agent-image-task')).toBe('agent-lazy/[name]-[hash].js');
+  });
+
   it('defers the other-photo review and recipe saver until its sheet opens', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const file of ['AskSetSheet.tsx', 'askSetRecipe.ts']) {
@@ -1239,6 +1253,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/dialogs/colorRangeSelection.ts': ['native-selection', 'color-range-dialog'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts': ['local-segmentation', 'marketplace-batch'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts': ['segmentation-worker-math', 'marketplace-batch'],
+  'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts': ['agent-image-task', 'project-methods'],
   'src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts': ['snapshot-open-identity', 'library-snapshot-open'],
 } as const;
 

@@ -20,6 +20,7 @@ import { ProjectMethodRecoveredReceipt, readLastProjectMethodRun } from './Proje
 import { readConfirmedProjectMethodSource } from './projectMethodAuthoringPreviews';
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
+import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
 
@@ -127,7 +128,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const { signal } = trial;
     setEngineSpend(spend);
     setVersion(next); setView('proof'); setTrialProgress(0);
-    const { projectMethodSubjectEvidence } = await import('./projectMethodSamConnection');
     const results = await tryProjectMethodOnSamples(project, next, {}, ids, reader, setTrialProgress, signal, projectMethodSubjectEvidence);
     if (signal.aborted) return;
     sampleTrial.current = null;
