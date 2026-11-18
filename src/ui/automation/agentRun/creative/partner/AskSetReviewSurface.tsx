@@ -40,12 +40,11 @@ export interface AskSetReviewSurfaceProps {
 
 type PhotoPoint = { readonly x: number; readonly y: number };
 
-/** Maps a click to normalized photo coordinates, honouring object-contain letterboxing; null outside the photo. */
+/** Maps a click to normalized photo coordinates, honouring object-contain letterboxing; null outside or before decode. */
 function photoPointFromClick(img: HTMLImageElement | null, clientX: number, clientY: number): PhotoPoint | null {
   if (!img) return null;
   const rect = img.getBoundingClientRect();
-  const naturalWidth = img.naturalWidth || rect.width;
-  const naturalHeight = img.naturalHeight || rect.height;
+  const { naturalWidth, naturalHeight } = img;
   if (rect.width <= 0 || rect.height <= 0 || naturalWidth <= 0 || naturalHeight <= 0) return null;
   const scale = Math.min(rect.width / naturalWidth, rect.height / naturalHeight);
   const width = naturalWidth * scale, height = naturalHeight * scale;
@@ -78,11 +77,19 @@ function InspectionOverlay({
   const scrollRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const [showingBefore, setShowingBefore] = useState(false);
+  const [loadedImageKey, setLoadedImageKey] = useState<string | null>(null);
   const pan = useScrollViewportPan(scrollRef, !inspection.loading);
   const index = tiles.findIndex(tile => tile.id === inspection.tileId);
   const tile = index >= 0 ? tiles[index] : undefined;
+  const activeUrl = showingBefore ? inspection.beforeUrl : inspection.afterUrl;
+  const activeImageKey = activeUrl ? `${inspection.tileId}:${showingBefore ? 'before' : 'after'}:${activeUrl}` : null;
+  useEffect(() => {
+    const img = imageRef.current;
+    if (activeImageKey && img?.complete && img.naturalWidth > 0) setLoadedImageKey(activeImageKey);
+  }, [activeImageKey]);
+  const beforeLoaded = Boolean(showingBefore && activeImageKey && loadedImageKey === activeImageKey);
   const needsCheck = Boolean(!disabled && onPointFix && tile && tile.status === 'ready' && tile.matteConfidence === 'low' && !tile.skipped);
-  const pointable = !disabled && Boolean(onPointFix) && canPointFix(tile) && showingBefore && !inspection.loading;
+  const pointable = !disabled && Boolean(onPointFix) && canPointFix(tile) && beforeLoaded && !inspection.loading;
   // Once a point fixes this tile's cutout, show the new After rather than leaving the person on Before.
   const checkRef = useRef({ tileId: inspection.tileId, needsCheck });
   const fixed = tile?.matteConfidence === 'high';
@@ -119,8 +126,6 @@ function InspectionOverlay({
       jumpRef.current('center');
     }
   }, [inspection.loading, imageWidth, inspection.tileId, showingBefore]);
-
-  const activeUrl = showingBefore ? inspection.beforeUrl : inspection.afterUrl;
 
   return (
     <section
@@ -211,9 +216,12 @@ function InspectionOverlay({
           </p>
         ) : activeUrl ? (
           <img
+            key={activeImageKey ?? undefined}
             ref={imageRef}
             draggable={false}
             src={activeUrl}
+            onLoad={() => setLoadedImageKey(activeImageKey)}
+            onError={() => setLoadedImageKey(null)}
             alt={`#${inspection.ordinal} ${inspection.name} (${showingBefore ? COPY.beforeTag : COPY.afterTag})`}
             width={imageWidth}
             height={imageHeight}
@@ -249,8 +257,14 @@ function SetTileCard({
   readonly onPointFix?: (point: PhotoPoint) => void;
 }) {
   const beforeImageRef = useRef<HTMLImageElement>(null);
+  const [loadedBeforeUrl, setLoadedBeforeUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const img = beforeImageRef.current;
+    if (tile.beforeUrl && img?.complete && img.naturalWidth > 0) setLoadedBeforeUrl(tile.beforeUrl);
+  }, [tile.beforeUrl]);
+  const beforeLoaded = Boolean(tile.beforeUrl && loadedBeforeUrl === tile.beforeUrl);
   const needsCheck = tile.matteConfidence === 'low' && !tile.skipped && tile.status !== 'kept';
-  const pointable = Boolean(onPointFix && tile.beforeUrl) && canPointFix(tile) && !disabled && !keepLocked;
+  const pointable = Boolean(onPointFix && beforeLoaded) && canPointFix(tile) && !disabled && !keepLocked;
   const cardBorder = tile.status === 'kept'
     ? 'border-ask'
     : needsCheck
@@ -311,6 +325,8 @@ function SetTileCard({
               src={tile.beforeUrl}
               alt=""
               decoding="async"
+              onLoad={() => setLoadedBeforeUrl(tile.beforeUrl)}
+              onError={() => setLoadedBeforeUrl(null)}
               className="h-full w-full object-contain"
             />
           ) : null}

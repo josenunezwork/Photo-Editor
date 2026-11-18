@@ -329,10 +329,14 @@ it('redoes a needs-check cutout from the product point clicked on its Before pho
   const tile1 = document.querySelector('[data-ask-set-tile="1"]') as HTMLElement;
   expect(within(tile1).queryByRole('button', { name: ASK_SET_REVIEW_COPY.pointFixLabel(1, 'shoe-01.jpg') })).toBeNull();
   const tile2 = document.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
+  // Before the thumbnail decodes, pointing is withheld so clicks cannot map against unknown dimensions.
+  expect(within(tile2).queryByRole('button', { name: ASK_SET_REVIEW_COPY.pointFixLabel(2, 'busy-portrait.jpg') })).toBeNull();
+  const beforeImg = tile2.querySelector('img') as HTMLImageElement;
+  placeImage(beforeImg, { left: 100, top: 50, width: 200, height: 150 }, { width: 400, height: 200 });
+  fireEvent.load(beforeImg);
   const point = within(tile2).getByRole('button', { name: ASK_SET_REVIEW_COPY.pointFixLabel(2, 'busy-portrait.jpg') });
   expect(within(tile2).getByText(ASK_SET_REVIEW_COPY.pointHint)).toBeTruthy();
   // A 2:1 photo letterboxed in a 200 × 150 box occupies y 25–125.
-  placeImage(tile2.querySelector('img') as HTMLImageElement, { left: 100, top: 50, width: 200, height: 150 }, { width: 400, height: 200 });
   fireEvent.click(point, { detail: 1, clientX: 150, clientY: 50 + 25 + 75 });
   expect(props.onFixTileAtPoint).toHaveBeenCalledExactlyOnceWith('t-2', { x: 0.25, y: 0.75 });
   fireEvent.click(point, { detail: 1, clientX: 150, clientY: 60 });
@@ -341,7 +345,7 @@ it('redoes a needs-check cutout from the product point clicked on its Before pho
   expect(props.onFixTileAtPoint).toHaveBeenLastCalledWith('t-2', { x: 0.5, y: 0.5 });
 });
 
-it('points at the product on the 100% Before view of a needs-check tile, but never on After or after a pan', () => {
+it('points at the product on the 100% Before view only after Before loads, and never on After or after a pan', () => {
   vi.stubGlobal('PointerEvent', MouseEvent);
   const originalScroll = HTMLElement.prototype.scrollTo;
   HTMLElement.prototype.scrollTo = vi.fn();
@@ -359,7 +363,14 @@ it('points at the product on the 100% Before view of a needs-check tile, but nev
     expect(props.onFixTileAtPoint).not.toHaveBeenCalled();
     fireEvent.click(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectShowBefore }));
     expect(within(overlay).getByText(ASK_SET_REVIEW_COPY.inspectPointHint(true))).toBeTruthy();
-    placeImage(overlay.querySelector('img') as HTMLImageElement, { left: 0, top: 0, width: 400, height: 300 }, { width: 400, height: 300 });
+    const beforeImg = overlay.querySelector('img') as HTMLImageElement;
+    placeImage(beforeImg, { left: 0, top: 0, width: 400, height: 300 }, { width: 400, height: 300 });
+    // Clicking during a slow After → Before swap before the Before image finishes loading does nothing.
+    expect(viewport.className).not.toContain('cursor-crosshair');
+    fireEvent.click(viewport, { clientX: 100, clientY: 225 });
+    expect(props.onFixTileAtPoint).not.toHaveBeenCalled();
+    fireEvent.load(beforeImg);
+    expect(viewport.className).toContain('cursor-crosshair');
     fireEvent.pointerDown(viewport, { button: 0, clientX: 100, clientY: 100 });
     fireEvent.pointerMove(viewport, { clientX: 140, clientY: 130 });
     fireEvent.pointerUp(viewport);

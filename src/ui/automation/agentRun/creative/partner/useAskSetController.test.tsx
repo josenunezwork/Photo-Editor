@@ -13,7 +13,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { replanSetToneAdjustments, useAskSetController, type AskSetReplanTileData } from './useAskSetController';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 
@@ -29,10 +29,19 @@ vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
   },
 }));
 
-const storage = vi.hoisted(() => ({ available: 0, materialize: vi.fn(), composite: null as null | ((id: string) => Uint8Array) }));
+const storage = vi.hoisted(() => ({
+  available: 0,
+  size: { width: 20, height: 20 },
+  materialize: vi.fn(),
+  composite: null as null | ((id: string) => Uint8Array),
+}));
 vi.mock('@/ui/projects/saveProjectEdit', () => ({ saveProjectEdit: vi.fn(async (_project: string, ref: LibraryDocumentRef) => ref) }));
 vi.mock('@/lib/library/projectDocumentAccess', () => ({ loadProjectDocuments: async () => ({
-  loadProjectDocumentComposite: async (id: string) => ({ width: 20, height: 20, data: storage.composite?.(id) ?? new Uint8Array(1600).fill(160) }),
+  loadProjectDocumentComposite: async (id: string) => ({
+    width: storage.size.width,
+    height: storage.size.height,
+    data: storage.composite?.(id) ?? new Uint8Array(storage.size.width * storage.size.height * 4).fill(160),
+  }),
   projectSnapshotStorageHeadroom: async () => storage.available,
   projectDocumentToFile: storage.materialize,
 }) }));
@@ -44,6 +53,7 @@ beforeEach(() => {
   segmentation.face = null;
   segmentation.cutout = null;
   storage.composite = null;
+  storage.size = { width: 20, height: 20 };
   useAgentWorkspaceStore.setState({ projectScopeId: null });
   useEditorStore.setState({ document: null });
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
@@ -321,7 +331,10 @@ function distinctPreviewUrls() {
 }
 
 function snapshotKeepActions() {
-  const apply = vi.fn(async (_request: { readonly operations: readonly unknown[] }) => createBlankDocument(20, 20, 'Kept'));
+  const apply = vi.fn(
+    async (_request: { readonly label: string; readonly operations: readonly { readonly kind: string }[] }) =>
+      createBlankDocument(20, 20, 'Kept'),
+  );
   const visit = vi.fn(async (_source: unknown, callback: () => Promise<unknown>) => callback());
   return { apply, actions: { applyAskSetFullSize: apply, withTransientLibrarySnapshotDocument: visit } as unknown as CanvasActions };
 }
@@ -509,12 +522,8 @@ it('refuses point repair when the guided mask still holds two touching products 
     sampleAskSetDocument: vi.fn(),
     applyAskSetFullSize: vi.fn(),
   } as unknown as CanvasActions;
-  const accessMod = await import('@/lib/library/projectDocumentAccess');
-  vi.spyOn(accessMod, 'loadProjectDocuments').mockResolvedValue({
-    loadProjectDocumentComposite: async () => ({ width, height, data: twoProductsRgba.slice() }),
-    projectSnapshotStorageHeadroom: async () => Infinity,
-    projectDocumentToFile: storage.materialize,
-  });
+  storage.size = { width, height };
+  storage.composite = () => twoProductsRgba.slice();
 
   segmentation.cutout = () => ({ alpha: mergedAlpha.slice(), seedAlpha: mergedAlpha.slice(), method: 'contrast' as const });
   const { result } = renderHook(() => useAskSetController({ actions }));
@@ -535,11 +544,7 @@ it('refuses point repair when the guided mask still holds two touching products 
       singleAlpha[y * width + x] = 255;
     }
   }
-  vi.spyOn(accessMod, 'loadProjectDocuments').mockResolvedValue({
-    loadProjectDocumentComposite: async () => ({ width, height, data: singleRgba.slice() }),
-    projectSnapshotStorageHeadroom: async () => Infinity,
-    projectDocumentToFile: storage.materialize,
-  });
+  storage.composite = () => singleRgba.slice();
   segmentation.cutout = () => ({ alpha: singleAlpha.slice(), seedAlpha: singleAlpha.slice(), method: 'contrast' as const });
   await act(() => result.current.startSetDraft(compile('put every product on white')));
   expect(result.current.view.tiles[1]?.matteConfidence).toBe('low');
@@ -692,7 +697,6 @@ it('preserves kept records across scope changes and completes a Keep â†’ Undo â†
     const prevTileId = beforeRef.source.kind === 'snapshot' ? beforeRef.source.tileDocumentId : 'handle';
     const savedRef: LibraryDocumentRef = {
       ...beforeRef,
-      updatedAt: 10 + saveCounter,
       revisionAtAdd: saveCounter,
       source: { kind: 'snapshot', tileDocumentId: `${prevTileId}-kept-${saveCounter}` },
       versions: [
@@ -809,4 +813,72 @@ it('binds Keep All to its original review and tile revision when a replacement r
   // and does not mark the replacement cooler tiles as kept.
   expect(apply).toHaveBeenCalledOnce();
   expect(result.current.view.tiles.every(t => t.status === 'ready')).toBe(true);
+});
+
+it('binds 100% inspection and point repair to the prepared source revision and refuses stale clicks when the source changed', async () => {
+  useLibraryStore.setState({ projects: [], hubProjectId: null });
+  const width = 24, height = 24;
+  const sceneRgba = new Uint8Array(width * height * 4).fill(238);
+  for (let i = 3; i < sceneRgba.length; i += 4) sceneRgba[i] = 255;
+  const productAlpha = new Uint8Array(width * height);
+  for (let y = 6; y < 18; y += 1) {
+    for (let x = 7; x < 17; x += 1) {
+      sceneRgba.set([46, 38, 32, 255], (y * width + x) * 4);
+      productAlpha[y * width + x] = 255;
+    }
+  }
+  segmentation.cutout = () => ({ alpha: productAlpha.slice(), seedAlpha: productAlpha.slice(), method: 'contrast' as const });
+
+  const doc1 = createBlankDocument(width, height, 'Tab 1');
+  const doc2 = createBlankDocument(width, height, 'Tab 2');
+  useEditorStore.setState({ document: doc1 });
+  const sess1 = useEditorStore.getState().captureDocumentSession();
+  useEditorStore.setState({ document: doc2 });
+  const sess2 = useEditorStore.getState().captureDocumentSession();
+  useEditorStore.setState({ document: doc1 });
+  useDocumentTabsStore.setState({
+    activeTabId: 'tab-1',
+    tabs: [
+      { ...createEmptyDocumentTab('tab-1'), kind: 'document' as const, title: 'Tab 1', session: sess1 },
+      { ...createEmptyDocumentTab('tab-2'), kind: 'document' as const, title: 'Tab 2', session: sess2 },
+    ],
+  });
+
+  const inspectPair = vi.fn(async () => ({
+    width,
+    height,
+    beforeWidth: width,
+    beforeHeight: height,
+    beforePng: new Uint8Array([1, 2, 3]),
+    afterPng: new Uint8Array([4, 5, 6]),
+  }));
+  const actions = {
+    sampleAskSetDocument: vi.fn(async () => ({ width, height, data: sceneRgba.slice() })),
+    inspectAskSetFullSize: inspectPair,
+    applyAskSetFullSize: vi.fn(),
+  } as unknown as CanvasActions;
+
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('put all open photos on white')));
+  expect(result.current.view.tiles.every(t => t.matteConfidence === 'low')).toBe(true);
+
+  // Unchanged source on tab-2 inspects cleanly and repairs at the pointed coordinate.
+  await act(() => result.current.inspectTile100('tab-2'));
+  expect(result.current.view.inspection?.error).toBeNull();
+  expect(result.current.view.inspection?.beforeUrl).toBeTruthy();
+  await act(() => result.current.fixTileAtPoint('tab-2', { x: 0.5, y: 0.5 }));
+  expect(result.current.view.tiles[1]?.matteConfidence).toBe('high');
+
+  // Rotate/edit tab-1 after preparation so its live document revision and dimensions no longer match cached pixels.
+  useEditorStore.setState({ document: { ...doc1, width: height, height: width, revision: doc1.revision + 1 } });
+  inspectPair.mockClear();
+  await act(() => result.current.inspectTile100('tab-1'));
+  expect(inspectPair).not.toHaveBeenCalled();
+  expect(result.current.view.inspection?.beforeUrl).toBeNull();
+  expect(result.current.view.inspection?.error).toBe(ASK_SET_COPY.changed);
+
+  await act(() => result.current.fixTileAtPoint('tab-1', { x: 0.5, y: 0.5 }));
+  expect(result.current.view.tiles[0]?.matteConfidence).toBe('low');
+  expect(result.current.view.tiles[0]?.checked).toBe(false);
+  expect(result.current.view.tiles[0]?.note).toBe(ASK_SET_COPY.changed);
 });
