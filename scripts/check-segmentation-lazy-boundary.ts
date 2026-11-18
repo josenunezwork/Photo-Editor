@@ -45,6 +45,11 @@ const LOCAL_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx',
   'src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts',
   'src/ui/canvas/segmentation-lazy/circleItCopy.ts',
+  // The on-device object model for saved methods; its model file is fetched on first use and is not a build artifact.
+  'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
+  'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
+  'src/lib/segmentation/localObjectSubject.ts',
+  'src/lib/segmentation/salientObjectModel.ts',
 ] as const;
 
 // Workers and the selection UI share these numerical modules without evaluating the UI in a worker.

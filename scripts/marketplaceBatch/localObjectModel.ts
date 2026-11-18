@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import type { LocalObjectModelPorts } from '@/lib/automation/generalImage/methodLocalObject';
+import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { LOCAL_SEGMENTATION_MODEL, createLocalSegmentationSelectionCandidate, preprocessRgba8ForLocalSegmentation, readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
 import { SALIENT_OBJECT_MODEL, preprocessForSalientObject, salientObjectProbability } from '@/lib/segmentation/salientObjectModel';
 import { loadLiteRtInNode, type LiteRtNodeCompiledModel, type LiteRtNodeModule } from './liteRtNode';

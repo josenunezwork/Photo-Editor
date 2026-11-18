@@ -14,7 +14,7 @@ import { decodeSourceSrgb, type BrowserColorDecoder, type DecodeResult } from '.
 import { segmentPromptedSubject, type SegmenterPorts } from '../marketplaceBatch/segmentation';
 import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/engineSettings';
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
-import { LOCAL_OBJECT_ROUTE, resolveLocalObjectSubject, type LocalObjectModelPorts } from '@/lib/automation/generalImage/methodLocalObject';
+import { LOCAL_OBJECT_ROUTE, resolveLocalObjectSubject, type LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
 
 /** Local matte sources beyond the classical routes. Both stay on this machine and cost nothing. */

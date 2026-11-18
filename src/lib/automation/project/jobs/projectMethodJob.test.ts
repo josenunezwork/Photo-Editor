@@ -2,6 +2,8 @@ import { expect, it, describe, vi } from 'vitest';
 import { methodJobTestSetup as setup } from './projectMethodTestFixtures';
 import { keepProjectMethodResults, undoProjectMethodResult } from './projectMethodKeep';
 import { automationJobOutcomeLabel } from './jobOutcomeCopy';
+import { AutomationJobCoordinator } from './coordinator';
+import { sha256Bytes } from '@/lib/automation/core/digest';
 describe('saved local method Jobs', () => {
   it('stages frozen candidates without heads, versions, History or provider authority, then keeps only named results once', async () => {
     const s = await setup(); const before = structuredClone(s.project);
@@ -31,6 +33,22 @@ describe('saved local method Jobs', () => {
     });
     expect(await keepProjectMethodResults('method-job', [1], { database: s.database, ...s.publication })).toEqual(['uncertain']);
     expect(s.commands()).toBe(0);
+  });
+  it('hands each photo to the on-device subject evidence port and keeps the classical result when that port fails', async () => {
+    const s = await setup();
+    const subjectEvidence = vi.fn(async (_definition: unknown, source: (typeof s.sources)[number]) => {
+      if (source.identity === s.sources[0]!.identity) throw new Error('model download failed');
+      if (source.identity === s.sources[1]!.identity) return { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba), refusalReason: 'model-refused' };
+      return undefined;
+    });
+    const coordinator = new AutomationJobCoordinator({ database: s.database, ownerId: 'tab', getRuntime: () => null, getProject: async () => s.project,
+      projectMethod: { readSource: s.publication.readSource, subjectEvidence } });
+    await coordinator.runNext();
+    expect(subjectEvidence).toHaveBeenCalledTimes(3);
+    expect(subjectEvidence.mock.calls[0]![0]).toEqual(s.version.definition);
+    const items = (await s.database.listItems('method-job')).items;
+    expect(items.map(item => item.status)).toEqual(['succeeded', 'skipped', 'succeeded']);
+    expect(JSON.stringify(items[1])).toContain('model-refused');
   });
   it('continues after a failed target and reports needs-check durably', async () => {
     const s = await setup(); s.sources[0]!.rgba.fill(255);

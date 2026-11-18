@@ -1,6 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
-import { methodRequiresSubject, resolveLocalObjectSubject, type LocalObjectModelPorts } from '@/lib/automation/generalImage/methodLocalObject';
+import { methodRequiresSubject, resolveLocalObjectSubject, type LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import { readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
 import { LocalSegmentationRuntime } from './localSegmentationRuntime';

@@ -1,9 +1,9 @@
 import { SALIENT_OBJECT_MODEL, type SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
-import { parseStoredGeneralImageMethodDefinition } from './methodProtocol';
+import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import {
   admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, resampleAlphaArea, type deriveClassicalSubject, type SubjectMatteMeasures,
-} from './methodLocalSubject';
+} from '@/lib/automation/generalImage/methodLocalSubject';
 
 /**
  * The on-device object model as a subject evidence source for saved methods, in the browser and on the command line.
