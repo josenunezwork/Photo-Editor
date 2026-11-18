@@ -2,8 +2,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
+import type { GeneralImageCanvasReview } from './GeneralImageCanvasResult';
 import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
 
 afterEach(() => { cleanup(); document.body.innerHTML = ''; });
@@ -16,15 +18,20 @@ function props(overrides: Partial<GeneralImageActionBarProps> = {}): GeneralImag
 }
 
 /** The panel Ask hosts the engine in, and the result layer over the photo with its option strip. */
-function mount(input: GeneralImageActionBarProps, extra: { onDiscard?: () => void; resultOnPhoto?: boolean } = {}) {
-  const rendered = render(<div data-ask-experience="true" data-automation-workspace-host="true"><button type="button">Panel control</button>
-    <GeneralImageActionBar {...input} onDiscard={extra.onDiscard} resultOnPhoto={extra.resultOnPhoto} /></div>);
+function mount(input: GeneralImageActionBarProps, extra: { onDiscard?: () => void; onSelectOption?: (step: 1 | -1) => void } = {}) {
   const layer = document.createElement('section');
   layer.setAttribute('data-general-image-canvas-result', 'candidate-1');
   layer.innerHTML = '<div data-general-image-canvas-result-bar="true"><button type="button" aria-pressed="false" id="before">Before</button>'
     + '<div data-general-image-filmstrip="true"><button type="button" aria-pressed="true" id="o1">1</button><button type="button" aria-pressed="false" id="o2">2</button><button type="button" aria-pressed="false" id="o3">3</button></div></div>';
   document.body.append(layer);
-  return { rendered, layer, panelControl: screen.getByRole('button', { name: 'Panel control' }) };
+  const holdBefore = vi.fn();
+  const canvasReviewRef = { current: { element: layer, before: false, holdBefore } as GeneralImageCanvasReview | null };
+  const reviewProps = { canvasReviewRef, ...extra };
+  const component = (current: GeneralImageActionBarProps) => <div data-ask-experience="true" data-automation-workspace-host="true"><button type="button">Panel control</button>
+    <GeneralImageActionBar {...current} {...reviewProps} /></div>;
+  const rendered = render(component(input));
+  return { rendered, rerender: (current: GeneralImageActionBarProps) => rendered.rerender(component(current)),
+    layer, canvasReviewRef, holdBefore, panelControl: screen.getByRole('button', { name: 'Panel control' }) };
 }
 
 describe('engine result review keys', () => {
@@ -40,10 +47,14 @@ describe('engine result review keys', () => {
 
   it('never fires while typing in the direction box, on a chord, or with nothing selected', () => {
     const input = props({ direction: 'warmer' });
-    const { panelControl, rendered } = mount(input, { onDiscard: vi.fn() });
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'k' });
+    const onDiscard = vi.fn(), onSelectOption = vi.fn();
+    const { panelControl, rendered, holdBefore } = mount(input, { onDiscard, onSelectOption });
+    for (const key of ['k', 'Escape', 'h', ']', '[']) fireEvent.keyDown(screen.getByRole('textbox'), { key });
     fireEvent.keyDown(panelControl, { key: 'k', ctrlKey: true });
     expect(input.onKeep).not.toHaveBeenCalled();
+    expect(onDiscard).not.toHaveBeenCalled();
+    expect(onSelectOption).not.toHaveBeenCalled();
+    expect(holdBefore).not.toHaveBeenCalled();
     rendered.unmount(); document.body.innerHTML = '';
     const none = props({ selected: null });
     const second = mount(none);
@@ -60,20 +71,68 @@ describe('engine result review keys', () => {
     expect(fireEvent.keyDown(outside, { key: 'k' })).toBe(true);
   });
 
-  it('] and [ step through the options; H holds the photo’s Before until released', () => {
-    const { layer, panelControl } = mount(props(), { resultOnPhoto: true });
-    const clicks: string[] = [];
-    layer.querySelectorAll('[data-general-image-filmstrip] button').forEach(button => button.addEventListener('click', () => clicks.push(button.id)));
-    fireEvent.keyDown(panelControl, { key: ']' });
-    fireEvent.keyDown(panelControl, { key: '[' });
-    expect(clicks).toEqual(['o2', 'o3']);
-    const presses: string[] = [];
-    const before = layer.querySelector('#before')!;
-    for (const type of ['keydown', 'keyup']) before.addEventListener(type, event => presses.push(`${type}:${(event as KeyboardEvent).key}`));
-    fireEvent.keyDown(panelControl, { key: 'h' });
+  it('calls review controls directly and keeps the editor from seeing the keys', () => {
+    const onSelectOption = vi.fn();
+    const { layer, panelControl, holdBefore } = mount(props(), { onSelectOption });
+    const synthetic = vi.fn();
+    layer.querySelectorAll('button').forEach(button => {
+      button.addEventListener('click', synthetic);
+      button.addEventListener('keydown', synthetic);
+      button.addEventListener('keyup', synthetic);
+    });
+    const editor = vi.fn();
+    window.addEventListener('keydown', editor);
+    try {
+      expect(fireEvent.keyDown(panelControl, { key: ']' })).toBe(false);
+      expect(fireEvent.keyDown(panelControl, { key: '[' })).toBe(false);
+      expect(fireEvent.keyDown(panelControl, { key: 'h' })).toBe(false);
+    } finally { window.removeEventListener('keydown', editor); }
     fireEvent.keyDown(panelControl, { key: 'h', repeat: true });
+    expect(fireEvent.keyUp(screen.getByRole('textbox'), { key: 'h' })).toBe(false);
+    expect(onSelectOption.mock.calls).toEqual([[1], [-1]]);
+    expect(holdBefore.mock.calls).toEqual([[true], [false]]);
+    expect(synthetic).not.toHaveBeenCalled();
+    expect(editor).not.toHaveBeenCalled();
+  });
+
+  it('releases the canvas that started Before when the result changes or the window blurs', () => {
+    const { canvasReviewRef, panelControl, holdBefore, layer } = mount(props());
+    fireEvent.keyDown(panelControl, { key: 'h' });
+    const nextHold = vi.fn();
+    canvasReviewRef.current = { element: layer, before: false, holdBefore: nextHold };
     fireEvent.keyUp(panelControl, { key: 'h' });
-    expect(presses).toEqual(['keydown: ', 'keyup: ']);
+    expect(holdBefore.mock.calls).toEqual([[true], [false]]);
+    expect(nextHold).not.toHaveBeenCalled();
+    fireEvent.keyDown(panelControl, { key: 'h' });
+    fireEvent.blur(window);
+    expect(nextHold.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('keeps review focus when the photo controls unmount to render the next option', () => {
+    const onSelectOption = vi.fn();
+    const { layer, canvasReviewRef } = mount(props(), { onSelectOption });
+    const option = layer.querySelector<HTMLButtonElement>('#o1')!;
+    option.focus();
+    fireEvent.keyDown(option, { key: ']' });
+    layer.remove();
+    canvasReviewRef.current = null;
+    const actions = screen.getByRole('region', { name: ACTION_COPY.taskActions });
+    expect(document.activeElement).toBe(actions);
+    fireEvent.keyDown(actions, { key: '[' });
+    expect(onSelectOption.mock.calls).toEqual([[1], [-1]]);
+  });
+
+  it('uses the current result and cannot Keep while Before is on the photo', () => {
+    const input = props();
+    const { canvasReviewRef, layer, panelControl, rerender, holdBefore } = mount(input);
+    canvasReviewRef.current = { element: layer, before: true, holdBefore };
+    fireEvent.keyDown(panelControl, { key: 'k' });
+    expect(input.onKeep).not.toHaveBeenCalled();
+    const next = props({ selected: { ...candidate, id: 'candidate-2', review: 'accepted', reviewRevision: 0 } });
+    rerender(next);
+    canvasReviewRef.current = { element: layer, before: false, holdBefore };
+    fireEvent.keyDown(panelControl, { key: 'k' });
+    expect(next.onKeep).toHaveBeenCalledExactlyOnceWith(undefined);
   });
 
   it('names the keys on its own Keep and Discard', () => {

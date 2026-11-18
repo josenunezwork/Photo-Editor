@@ -31,7 +31,7 @@ import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { GeneralImageRetry } from './GeneralImageRetry';
 import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
-import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImageCanvasResult } from './GeneralImageCanvasResult';
+import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImageCanvasResult, type GeneralImageCanvasReview } from './GeneralImageCanvasResult';
 import { IMAGE_ENGINE_QUICK_PREVIEW_LABEL, imageEngineQuickVersionWords } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -160,6 +160,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [detailsOpen, setDetailsOpen] = useState(readTaskDetailsOpen);
   // What the layers over the photo report as mounted; the panel repeats neither the result nor the photo while they are.
   const [resultLayerId, setResultLayerId] = useState<string | null>(null);
+  const canvasReviewRef = useRef<GeneralImageCanvasReview | null>(null);
   const [progressLayerShown, setProgressLayerShown] = useState(false);
   const [panelElement, setPanelElement] = useState<HTMLElement | null>(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
@@ -651,7 +652,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     }
   }
   async function keepCandidate(review?: 'human') {
-    if (!state.controller) return;
+    if (!state.controller || !selected) return;
+    // The controller can advance before React presents its new selection. Keep must apply the result the person saw.
+    const live = state.controller.getSnapshot();
+    if (live.taskId !== state.view?.taskId || live.selectedCandidateId !== selected.id) return;
     if (revisionHandoff) {
       await revisionHandoff.session.keep(state.controller, review);
       if (mounted.current) setHasRevisionReplacement(revisionHandoff.session.canAddReplacement());
@@ -917,6 +921,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     state.controller?.setPace(nextPace);
   }
   const view = state.view;
+  const selectOption = selected && view?.humanCandidates && view.candidates.length > 1 ? (step: 1 | -1) => {
+    const { candidates } = view;
+    const index = candidates.findIndex(candidate => candidate.id === selected.id);
+    state.controller?.selectCandidate(candidates[(index + step + candidates.length) % candidates.length]!.id);
+  } : undefined;
   useEffect(() => {
     generalImageConnection.setWorking(ACTIVE.has(view?.phase ?? 'idle'));
     return () => generalImageConnection.setWorking(false);
@@ -1154,6 +1163,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         sourceCapture={sourceCapture}
         regions={view.regions ?? []} sourceSize={view.source} /> : null}
       {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped'].includes(view.phase)) ? <GeneralImageCanvasResult key={`${view.taskId}-${String(followups?.snapshot().selected ?? 0)}`}
+        reviewRef={canvasReviewRef}
         options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={!ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : undefined}
         candidateId={selected.id} pixels={(sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
@@ -1170,6 +1180,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         onDiscard={discardResult} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
       {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
+        canvasReviewRef={canvasReviewRef} onSelectOption={selectOption}
         onDirectionChange={setDirection} startDisabledReason={startDisabledReason}
         onStart={() => void start()} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
         onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)}
