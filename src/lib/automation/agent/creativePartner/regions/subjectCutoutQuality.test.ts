@@ -141,4 +141,29 @@ describe('source-supported cutout quality', () => {
     for (let y = 60; y < 100; y++) for (let x = 55; x < 105; x++) f.rgba.set([255, 255, 255, 255], (y * 160 + x) * 4);
     expect(assessSubjectMatteConfidenceV1(f)).toBe('high');
   });
+
+  it('accepts a faint rim above the lighting fit’s noise while rejecting a shifted rim', () => {
+    const { width, height, rgba, subjectAlpha } = glassBottle();
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const index = y * width + x;
+      const background = 232 + Math.round(22 * y / height);
+      rgba.fill(background - (subjectAlpha[index] ? 8 : 0), index * 4, index * 4 + 3);
+    }
+    const sweep = { ...estimateStudioSweepField({ width, height, data: rgba })!, noiseSigma: 4, fieldRms: 2.6 };
+    const shifted = new Uint8Array(subjectAlpha.length);
+    shifted.set(subjectAlpha.subarray(0, subjectAlpha.length - 8), 8);
+    expect(measureStudioRimAgreement(width, height, rgba, subjectAlpha, sweep)).toBeGreaterThanOrEqual(STUDIO_GLASS_MIN_RIM_AGREEMENT);
+    expect(measureStudioRimAgreement(width, height, rgba, shifted, sweep)).toBeLessThan(STUDIO_GLASS_MIN_RIM_AGREEMENT);
+  });
+
+  it.each([[239, 'high'], [238, 'low'], [80, 'low']] as const)(
+    'distinguishes an antialiased backdrop slit from a hole in the product at level %i', (value, expected) => {
+      const f = fixture();
+      for (let y = 70; y < 90; y++) for (let x = 78; x < 81; x++) {
+        const i = y * 160 + x;
+        f.subjectAlpha[i] = 0;
+        if (value !== 80) f.rgba.set([value, value, value, 255], i * 4);
+      }
+      expect(assessSubjectMatteConfidenceV1(f)).toBe(expected);
+    });
 });

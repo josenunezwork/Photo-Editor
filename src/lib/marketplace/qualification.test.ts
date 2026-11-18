@@ -98,6 +98,21 @@ describe('post-encoding product qualification', () => {
     expect(result.reasons).toEqual([]);
   });
 
+  it('measures the whole object on a narrow sweep with enough short-edge detail', () => {
+    const original = createSyntheticClearBottleOnSweep();
+    const crop = (width: number) => {
+      const left = Math.floor((original.width - width) / 2);
+      const data = new Uint8Array(width * original.height * 4);
+      for (let y = 0; y < original.height; y++) {
+        const start = (y * original.width + left) * 4;
+        data.set(original.data.subarray(start, start + 4 * width), y * width * 4);
+      }
+      return { width, height: original.height, data };
+    };
+    expect(measureSourceObjectEnvelope(crop(150))?.bbox.height).toBeGreaterThan(0.75);
+    expect(measureSourceObjectEnvelope(crop(95))).toBeNull();
+  });
+
   it('catches the synthetic label-only bottle failure even when 85% fill and pure white pass', () => {
     const source = createSyntheticClearBottleOnSweep();
     const envelope = measureSourceObjectEnvelope(source);

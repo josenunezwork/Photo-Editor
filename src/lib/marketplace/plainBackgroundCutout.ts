@@ -128,12 +128,17 @@ export function assessCutout(alpha: Uint8Array, width: number, height: number): 
   return { valid: perimeter / Math.sqrt(binary.length - tail) <= 12, coverage, mainBodyShare };
 }
 
+// A long frame edge gives the lighting fit enough samples, but the short edge still needs room for the rim and backdrop.
+export function hasStudioSweepExtent(width: number, height: number): boolean {
+  return Math.max(width, height) >= 160 && Math.min(width, height) >= 96;
+}
+
 /**
  * Admits multi-piece studio product sets (such as a pair of shoes or cosmetic bottles on a clean sweep)
  * when up to six compact components account for the foreground without touching the frame excessively.
  */
 function assessStudioProductSet(alpha: Uint8Array, width: number, height: number): boolean {
-  if (width < 160 || height < 160 || alpha.length !== width * height) return false;
+  if (!hasStudioSweepExtent(width, height) || alpha.length !== width * height) return false;
   const sanity = maskSanity(alpha, { width, height });
   if (!sanity.sane || sanity.coverage < 0.01 || sanity.coverage > 0.85 || sanity.borderContact > 0.12) return false;
   const binary = Uint8Array.from(alpha, v => v >= 128 ? 1 : 0);
@@ -151,12 +156,12 @@ function assessStudioProductSet(alpha: Uint8Array, width: number, height: number
 }
 
 /**
- * Fits a smooth harmonic illumination field to a pale studio sweep whose lighting falloff
- * exceeds constant-border thresholds while staying locally smooth along the frame perimeter.
+ * Fits a smooth harmonic illumination field to a plain studio sweep (light, dark, or coloured) whose
+ * lighting falloff exceeds constant-border thresholds while staying locally smooth along the perimeter.
  */
 export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField | null {
   const { width, height, data: rgba } = source;
-  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 160 || height < 160 || rgba.length !== width * height * 4) {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || !hasStudioSweepExtent(width, height) || rgba.length !== width * height * 4) {
     return null;
   }
   const n = width * height;
@@ -179,7 +184,7 @@ export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField 
     return 255;
   }) as [number, number, number];
   const borderChroma = Math.max(...borderRgb) - Math.min(...borderRgb);
-  if (Math.min(...borderRgb) < 150 || borderChroma > 34) return null;
+  const minBorderChannel = Math.min(...borderRgb);
 
   const win = Math.max(4, Math.min(32, Math.round(m / 160)));
   const pref = [new Float64Array(2 * m + 1), new Float64Array(2 * m + 1), new Float64Array(2 * m + 1)];
@@ -189,7 +194,7 @@ export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField 
   }
   const borderClean = new Uint8Array(m);
   const cleanDevs: number[] = [];
-  let cleanBorderCount = 0;
+  let cleanBorderCount = 0, severeOutliers = 0;
   for (let k = 0; k < m; k += 1) {
     const p = ring[k]! * 4, center = k + m, span = 2 * win + 1;
     let localDiff = 0, globalDiff = 0;
@@ -199,13 +204,15 @@ export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField 
       localDiff = Math.max(localDiff, Math.abs(rgba[p + c]! - mean));
       globalDiff = Math.max(globalDiff, Math.abs(rgba[p + c]! - borderRgb[c]!));
     }
+    if (globalDiff > 48) severeOutliers += 1;
     if (localDiff <= 8 && globalDiff <= 32 && Math.abs((pixMax - pixMin) - borderChroma) <= 12) {
       borderClean[k] = 1;
       cleanBorderCount += 1;
       cleanDevs.push(localDiff);
     }
   }
-  if (cleanBorderCount / m < 0.72) return null;
+  // Strong colour jumps on the perimeter indicate something other than smooth lighting falloff.
+  if (cleanBorderCount / m < 0.72 || severeOutliers / m > 0.02) return null;
   cleanDevs.sort((a, b) => a - b);
   const localP90 = cleanDevs[Math.floor(cleanDevs.length * 0.9)]!;
   if (localP90 > 6) return null;
@@ -377,25 +384,28 @@ export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField 
   }
 
   const sweepShadow = cleanSweep.slice();
-  head = 0; tail = 0;
-  for (let i = 0; i < n; i += 1) if (cleanSweep[i]) queue[tail++] = i;
-  while (head < tail) {
-    const i = queue[head++]!, x = i % width;
-    for (let d = 0; d < 4; d += 1) {
-      const nx = x + (d === 0 ? -1 : d === 1 ? 1 : 0);
-      if (nx < 0 || nx >= width) continue;
-      const j = i + (d === 0 ? -1 : d === 1 ? 1 : d === 2 ? -width : width);
-      if (j < 0 || j >= n || sweepShadow[j]) continue;
-      const jy = (j - nx) / width, p = j * 4;
-      sampleStudioSweepAt(fieldBase as StudioSweepField, nx, jy, bPix);
-      let rMin = Infinity, rMax = -Infinity;
-      for (let c = 0; c < 3; c += 1) {
-        const ratio = rgba[p + c]! / Math.max(1, bPix[c]!);
-        rMin = Math.min(rMin, ratio); rMax = Math.max(rMax, ratio);
-      }
-      if (rMax <= 1.02 && rMin >= 0.45 && rMax - rMin <= 0.055) {
-        sweepShadow[j] = 1;
-        queue[tail++] = j;
+  // Proportional cast-shadow ratios require non-dark backdrop levels so near-black products are not absorbed as shadow.
+  if (minBorderChannel >= 80) {
+    head = 0; tail = 0;
+    for (let i = 0; i < n; i += 1) if (cleanSweep[i]) queue[tail++] = i;
+    while (head < tail) {
+      const i = queue[head++]!, x = i % width;
+      for (let d = 0; d < 4; d += 1) {
+        const nx = x + (d === 0 ? -1 : d === 1 ? 1 : 0);
+        if (nx < 0 || nx >= width) continue;
+        const j = i + (d === 0 ? -1 : d === 1 ? 1 : d === 2 ? -width : width);
+        if (j < 0 || j >= n || sweepShadow[j]) continue;
+        const jy = (j - nx) / width, p = j * 4;
+        sampleStudioSweepAt(fieldBase as StudioSweepField, nx, jy, bPix);
+        let rMin = Infinity, rMax = -Infinity;
+        for (let c = 0; c < 3; c += 1) {
+          const ratio = rgba[p + c]! / Math.max(1, bPix[c]!);
+          rMin = Math.min(rMin, ratio); rMax = Math.max(rMax, ratio);
+        }
+        if (rMax <= 1.02 && rMin >= 0.45 && rMax - rMin <= 0.055) {
+          sweepShadow[j] = 1;
+          queue[tail++] = j;
+        }
       }
     }
   }
@@ -415,6 +425,7 @@ export function studioSweepCutout(source: PixelBuffer, sweep = estimateStudioSwe
   const bPix = new Float64Array(3);
   const fgSeed = new Uint8Array(n);
   const strictThreshold = Math.min(sweep.sweepThreshold, 11);
+  const canDistinguishShadow = Math.min(...sweep.borderRgb) >= 80;
 
   for (let y = 0; y < height; y += 1) {
     const yu = Math.max(0, y - span), yd = Math.min(height - 1, y + span);
@@ -437,7 +448,7 @@ export function studioSweepCutout(source: PixelBuffer, sweep = estimateStudioSwe
       }
       // Sharp refractive glass rims have a step gradient even when their neutral darkening overlaps floor-shadow levels.
       const rimEdge = grad >= 6 && diff >= 4;
-      const softFloorShadow = !rimEdge && grad < 6 && minDrop >= -2 && maxDrop <= 32 && (rMax - rMin) <= 0.055;
+      const softFloorShadow = canDistinguishShadow && !rimEdge && grad < 6 && minDrop >= -2 && maxDrop <= 32 && (rMax - rMin) <= 0.055;
       if (rimEdge || (diff > strictThreshold && !softFloorShadow)) fgSeed[i] = 1;
     }
   }
@@ -635,7 +646,10 @@ export function studioSweepCutout(source: PixelBuffer, sweep = estimateStudioSwe
   const unfeathered = Uint8Array.from(selection.data, v => Math.round(v * 255));
   const feathered = featherSelection(selection, 1).data;
   const alpha = Uint8Array.from(feathered, v => Math.round(v * 255));
-  if (!assessCutout(alpha, width, height).valid && !assessStudioProductSet(alpha, width, height)) return null;
+  // Only pale neutral sweeps carry the evidence used to treat separate pieces as one product set.
+  const paleNeutralSweep = Math.min(...sweep.borderRgb) >= 150
+    && Math.max(...sweep.borderRgb) - Math.min(...sweep.borderRgb) <= 34;
+  if (!assessCutout(alpha, width, height).valid && !(paleNeutralSweep && assessStudioProductSet(alpha, width, height))) return null;
   if (!maskSanity(alpha, { width, height }).sane) return null;
   return { alpha, unfeathered, sweep };
 }
@@ -654,7 +668,9 @@ export function studioGlassContour(source: PixelBuffer, studio: NonNullable<Retu
 { alpha: Uint8Array; widenedBase: boolean } | null {
   const { width, height, data } = source;
   const { unfeathered, sweep } = studio;
-  if (sweep.noiseSigma > 2.5) return null;
+  // Thumbnail compression can raise the exterior noise estimate on a smooth sweep.
+  // The separate rim and base checks still require the outline to follow the photo.
+  if (sweep.noiseSigma > 4.5) return null;
   const { components, labels } = labelComponents(Uint8Array.from(unfeathered, a => a >= 128 ? 1 : 0), width, height, 8);
   const largest = components.reduce<(typeof components)[number] | null>((a, b) => !a || b.pixels > a.pixels ? b : a, null);
   if (!largest || largest.touchesFrame || components.some(part => part !== largest && part.pixels > largest.pixels * 0.01)) return null;
@@ -677,10 +693,12 @@ export function studioGlassContour(source: PixelBuffer, studio: NonNullable<Retu
   if (neckR - neckL > bodyWidth * 0.74 || Math.abs(neckL + neckR - bodyL - bodyR) > bodyWidth * 0.13) return null;
 
   const backdrop = new Float64Array(3);
+  // Include the clear shoulder and the glass beside the label, even on a narrow preview.
+  const bodyMargin = Math.max(2, Math.min(8, Math.round(bodyWidth * 0.04)));
   let clear = 0, samples = 0;
-  for (let row = sampleRow(0.4); row < sampleRow(0.92); row += 2) {
+  for (let row = sampleRow(0.3); row < sampleRow(0.92); row += 2) {
     const y = box.y + row;
-    for (let x = bodyL + 8; x < bodyR - 8; x += 2) {
+    for (let x = bodyL + bodyMargin; x < bodyR - bodyMargin; x += 2) {
       sampleStudioSweepAt(sweep, x, y, backdrop);
       const p = (y * width + x) * 4;
       const r = data[p]! - backdrop[0]!, g = data[p + 1]! - backdrop[1]!, b = data[p + 2]! - backdrop[2]!;
@@ -784,7 +802,7 @@ export function chooseMarketplaceCutout(
     // When a studio-sweep product carries a printed face or mascot on its label, the portrait model
     // can select only that graphic while the plain-background cutout encloses the whole container.
     // A detected human face confirms an actual portrait so partial room walls never override the person.
-    if (!options?.hasFace && source.width >= 160 && source.height >= 160) {
+    if (!options?.hasFace && hasStudioSweepExtent(source.width, source.height)) {
       const plain = computePlainBackgroundCutoutPair(source);
       if (plain) {
         let portraitCount = 0, plainCount = 0, overlap = 0;
