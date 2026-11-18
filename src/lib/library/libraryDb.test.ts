@@ -23,6 +23,7 @@ import {
   deleteProject,
   failTileDeletion,
   duplicateProjectWithTileIntegrity,
+  createProjectSubsetWithTileIntegrity,
   loadProject,
   loadProjectStrict,
   loadProjects,
@@ -48,6 +49,7 @@ import {
   saveRecentAsset,
   installRemoteProjectLocalOnlyV1,
 } from './libraryDb';
+import { reserveProjectName } from './projectNames';
 import { TILE_EXPLICIT_DELETE_GRACE_MS, TILE_PROVISIONING_GRACE_MS, TILE_REPAIR_ORPHAN_GRACE_MS } from './tileIntegrity';
 import type {
   LibraryProject,
@@ -181,6 +183,54 @@ describe('recentAssetId', () => {
 describe('libraryDb projects', () => {
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+
+  it('honors a pending drop name across duplicate, subset, download, upsert and rename', async () => {
+    const source = makeProject({ id: 'source', name: 'Shoot' });
+    await saveProject(source);
+    const sourceIncarnation = await readProjectIncarnationV1(source.id);
+    const base = 'Shoot copy';
+    const reservation = reserveProjectName(base, []);
+    try {
+      const duplicate = await duplicateProjectWithTileIntegrity(source.id, (project) => ({ ...project, id: 'duplicate', name: base }));
+      expect(duplicate?.name).toBe('Shoot copy (2)');
+      const subset = await createProjectSubsetWithTileIntegrity({
+        sourceProjectId: source.id,
+        sourceIncarnation: sourceIncarnation!,
+        destinationId: 'subset',
+        destinationIncarnation: 'subset-incarnation',
+        name: base,
+        members: [{ sourceId: source.documents[0]!.id, destinationId: 'subset-doc' }],
+      });
+      expect(subset).toMatchObject({ status: 'created', project: { name: 'Shoot copy (3)' } });
+      const installed = await installRemoteProjectLocalOnlyV1(makeProject({ id: 'download', name: base, documents: [] }));
+      expect(installed).toMatchObject({ status: 'changed', project: { name: 'Shoot copy (4)' } });
+      const upserted = await replaceProjectWithTileIntegrity(makeProject({ id: 'upsert', name: base, documents: [] }));
+      expect(upserted.name).toBe('Shoot copy (5)');
+      const renamed = await mutateProject(source.id, (project) => ({ ...project, name: base }));
+      expect(renamed).toMatchObject({ status: 'changed', project: { name: 'Shoot copy (6)' } });
+      const dropped = await saveProject(makeProject({ id: 'drop', name: base, documents: [] }), reservation);
+      expect(dropped.name).toBe(base);
+      expect((await loadProjects()).map((project) => project.name).sort()).toEqual([
+        base, 'Shoot copy (2)', 'Shoot copy (3)', 'Shoot copy (4)', 'Shoot copy (5)', 'Shoot copy (6)',
+      ]);
+    } finally {
+      reservation.release();
+    }
+  });
+
+  it('checks durable names again when committing a drop reserved from an older Library view', async () => {
+    await saveProject(makeProject({ id: 'other-writer', name: 'Shoot', documents: [] }));
+    const reservation = reserveProjectName('Shoot', []);
+    try {
+      expect(reservation.name).toBe('Shoot');
+      const saved = await saveProject(makeProject({ id: 'drop', name: reservation.name, documents: [] }), reservation);
+      expect(saved.name).toBe('Shoot (2)');
+      expect((await loadProject('other-writer'))?.name).toBe('Shoot');
+      expect((await loadProject('drop'))?.name).toBe('Shoot (2)');
+    } finally {
+      reservation.release();
+    }
   });
 
   it('round-trips a project through save/load/delete', async () => {

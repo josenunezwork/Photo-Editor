@@ -75,12 +75,13 @@ describe('drop project request hand-off', () => {
     return { files: [new File(['x'], name)], handles: [null], folderName: null, openInTabs: vi.fn() };
   }
 
-  it('holds one request until it is taken, and a newer drop replaces an untaken one', () => {
+  it('holds every request until it is taken, in arrival order', () => {
     const listener = vi.fn();
     const unsubscribe = subscribeDropProjectRequest(listener);
     requestDropProject(request('first.jpg'));
     requestDropProject(request('second.jpg'));
     expect(listener).toHaveBeenCalledTimes(2);
+    expect(takeDropProjectRequest()?.files[0]?.name).toBe('first.jpg');
     expect(takeDropProjectRequest()?.files[0]?.name).toBe('second.jpg');
     expect(takeDropProjectRequest()).toBeNull();
     unsubscribe();

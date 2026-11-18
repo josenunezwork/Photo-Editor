@@ -48,7 +48,7 @@ import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNoti
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { writeProjectGridView } from '@/ui/projects/projectGridViewState';
 import { HubPhotoEntry } from './HubPhotoEntry';
-import { DROP_STAGING_PROJECT_ID, reserveDropProjectName, subscribeDropProjectRequest, takeDropProjectRequest, type DropProjectRequest } from './hubDropProject';
+import { DROP_STAGING_PROJECT_ID, hasPendingDropProjectRequest, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropProjectRequest } from './hubDropProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
 import { projectImportFeedback, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
@@ -106,16 +106,28 @@ interface CardIngestState {
 
 /** The project a hub drop makes, from reading its photos to the moment Ask opens on it. */
 interface DropLanding {
-  /** Which drop this is; a later drop replaces the notice and an earlier one no longer updates it. */
+  /** Guards the notice against a stale action, such as a toast from an earlier drop. */
   readonly id: number;
   /** `null` until the photos are read and the project is saved with them. */
   readonly projectId: string | null;
   readonly name: string;
   readonly total: number;
+  readonly done: number;
+  readonly omitted: number;
   readonly added: number;
-  /** `adding`: photos are being read, no project exists yet; `returned`: saved, the photos wait to be selected; `landed`: nothing further happens on its own. */
-  readonly phase: 'adding' | 'returned' | 'landed';
+  /** A saved project is `returned` until its photos can be selected and Ask can open. */
+  readonly phase: 'adding' | 'stopping' | 'saving' | 'returned' | 'landed';
+  readonly stop: () => void;
   readonly openInTabs: () => void;
+}
+
+function dropLandingStatus(landing: DropLanding): string {
+  switch (landing.phase) {
+    case 'adding': return START_SECTION_COPY.dropProjectAdding(landing.done, landing.total, landing.name);
+    case 'stopping': return START_SECTION_COPY.dropProjectStopping;
+    case 'saving': return START_SECTION_COPY.dropProjectSaving(landing.name);
+    default: return START_SECTION_COPY.dropProjectAdded(landing.added, landing.name);
+  }
 }
 
 /**
@@ -499,17 +511,29 @@ export function ProjectsSection() {
     });
     const controller = new AbortController();
     let publishedId: string | null = null;
+    let switchedToTabs = false;
+    const clearLanding = () => setDropLanding((current) => (current?.id === landingId ? null : current));
     const openInTabs = () => {
+      if (switchedToTabs) return;
+      switchedToTabs = true;
       controller.abort();
       if (publishedId !== null && useAgentWorkspaceStore.getState().hubAskProjectId === publishedId) {
         useAgentWorkspaceStore.getState().retireHubProjectAsk();
       }
-      setDropLanding((current) => (current?.id === landingId ? null : current));
+      clearLanding();
       drop.openInTabs();
     };
+    const stop = () => {
+      controller.abort();
+      setDropLanding((current) => (current?.id === landingId && current.phase === 'adding'
+        ? { ...current, phase: 'stopping' }
+        : current));
+    };
     const toastAction = { label: START_SECTION_COPY.openInTabs, run: openInTabs };
-    const clearLanding = () => setDropLanding((current) => (current?.id === landingId ? null : current));
-    setDropLanding({ id: landingId, projectId: null, name: reservation.name, total: drop.files.length, added: 0, phase: 'adding', openInTabs });
+    setDropLanding({
+      id: landingId, projectId: null, name: reservation.name, total: drop.files.length, done: 0,
+      omitted: drop.omitted ?? 0, added: 0, phase: 'adding', stop, openInTabs,
+    });
 
     const staged: LibraryDocumentRef[] = [];
     // Pixels saved for photos without a file handle; reclaimed if the project is never saved.
@@ -538,30 +562,38 @@ export function ProjectsSection() {
         addDocumentsToProject: stage,
       }, {
         signal: controller.signal,
+        onProgress: (done) => setDropLanding((current) => (current?.id === landingId && current.phase === 'adding'
+          ? { ...current, done }
+          : current)),
         onWritten: (written) => { for (const entry of written) if (entry.receipt) receipts.push(entry.receipt); },
       });
     } catch {
       await abandon();
-      if (controller.signal.aborted) return;
+      if (switchedToTabs) return;
       clearLanding();
       projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
       return;
     }
     // Chose tabs while the photos were being read: no project, and no pixels kept for it.
-    if (controller.signal.aborted) {
+    if (switchedToTabs) {
       await abandon();
       return;
     }
     if (staged.length === 0) {
       await abandon();
       clearLanding();
-      projectImportFeedback(() => actions?.showToast(`${START_SECTION_COPY.dropProjectFailed} ${bulkIngest.ingestSummaryToast(summary)}`, 'error', toastAction));
+      if (controller.signal.aborted && !summary.storageFull) {
+        projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectStoppedEmpty, 'info', toastAction));
+      } else {
+        projectImportFeedback(() => actions?.showToast(`${START_SECTION_COPY.dropProjectFailed} ${bulkIngest.ingestSummaryToast(summary)}`, 'error', toastAction));
+      }
       return;
     }
 
+    setDropLanding((current) => (current?.id === landingId ? { ...current, phase: 'saving' } : current));
     let project: LibraryProject;
     try {
-      project = await useLibraryStore.getState().createProject(reservation.name, staged);
+      project = await useLibraryStore.getState().createProject(reservation.name, staged, reservation);
     } catch (error) {
       const cause = await bulkIngest.ingestSaveFailureSentence(error);
       await abandon();
@@ -573,7 +605,7 @@ export function ProjectsSection() {
     publishedId = project.id;
     // The person chose tabs during the save itself: the project is complete, so it stays, but they
     // are not taken to it.
-    if (controller.signal.aborted) return;
+    if (switchedToTabs) return;
 
     // Every staged photo was saved, so the import's own count is the project's count.
     const added = staged.length;
@@ -582,13 +614,16 @@ export function ProjectsSection() {
       publishImportResult(captureImportResult(project.id, 'detail-drop'), { kind: 'returned', summary, sources, scanLimitReached: false });
       projectImportFeedback(() => actions?.showToast(summarize(summary), 'info', toastAction));
     }
-    // A newer drop owns the notice and the landing; this project is saved and listed, nothing more.
-    if (dropLandingSequenceRef.current !== landingId) return;
+    // When more drops are waiting, keep the grid available for the next progress notice.
+    if (hasPendingDropProjectRequest()) {
+      clearLanding();
+      return;
+    }
     const navigation = useLibraryStore.getState();
     const stillOnProjects = useEditorStore.getState().hubOpen && navigation.hubSection === 'projects' && navigation.hubProjectId === null;
     if (stillOnProjects) navigation.selectHubProject(project.id);
     setDropLanding((current) => (current?.id === landingId
-      ? { ...current, projectId: project.id, added, phase: stillOnProjects ? 'returned' : 'landed' }
+      ? { ...current, projectId: project.id, name: project.name, added, phase: stillOnProjects ? 'returned' : 'landed' }
       : current));
   };
   const startDropProjectRef = useRef(startDropProject);
@@ -597,12 +632,10 @@ export function ProjectsSection() {
   // request waits in `hubDropProject` until the projects are known.
   useEffect(() => {
     if (!hydrated) return;
-    const take = () => {
-      const drop = takeDropProjectRequest();
-      if (drop) void startDropProjectRef.current(drop);
-    };
+    const take = () => { void processNextDropProject(startDropProjectRef.current); };
+    const unsubscribe = subscribeDropProjectRequest(take);
     take();
-    return subscribeDropProjectRequest(take);
+    return unsubscribe;
   }, [hydrated]);
   // Runs after the commit that shows the imported photos, so both stored grid
   // view state and any mounted grid hold the selection before Ask opens beside it.
@@ -771,13 +804,16 @@ export function ProjectsSection() {
       {dropLanding && (dropLanding.projectId === null ? !selectedProject : selectedProject?.id === dropLanding.projectId) ? (
         <section aria-label={START_SECTION_COPY.dropProjectRegion} data-hub-drop-project={dropLanding.phase}
           className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-panel px-4 py-1.5 text-[12px]">
-          <p className="min-w-0 flex-1 text-primary" role="status">
-            {dropLanding.phase === 'adding'
-              ? START_SECTION_COPY.dropProjectAdding(dropLanding.total, dropLanding.name)
-              : START_SECTION_COPY.dropProjectAdded(dropLanding.added, dropLanding.name)}
-          </p>
+          <p className="min-w-0 flex-1 text-primary" role="status">{dropLandingStatus(dropLanding)}</p>
+          {dropLanding.phase === 'adding' || dropLanding.phase === 'stopping' ? (
+            <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+              disabled={dropLanding.phase === 'stopping'} onClick={dropLanding.stop} type="button">{START_SECTION_COPY.dropProjectStop}</button>
+          ) : null}
           <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
             data-hub-drop-open-tabs="true" onClick={dropLanding.openInTabs} type="button">{START_SECTION_COPY.openInTabs}</button>
+          {dropLanding.omitted > 0 ? (
+            <p className="basis-full text-secondary">{START_SECTION_COPY.dropProjectLimit(MAX_LIBRARY_PROJECT_DOCUMENTS, dropLanding.omitted)}</p>
+          ) : null}
         </section>
       ) : null}
       {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={reviewedImportResult.id}

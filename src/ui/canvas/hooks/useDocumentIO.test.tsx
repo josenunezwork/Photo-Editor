@@ -1951,6 +1951,24 @@ describe('hub drop of several photos', () => {
     expect(takeDropProjectRequest()?.files).toHaveLength(2);
   });
 
+  it('passes only the first 5,000 loose photos and their matching handles to the drop project', async () => {
+    useEditorStore.getState().setHubOpen(true);
+    const { result, openImage, showToast } = renderDropHook();
+    const files = photos(5_002);
+    const handle = { kind: 'file', name: files[4_999]!.name } as FileSystemFileHandle;
+    const handles = files.map((_, index) => Promise.resolve(index === 4_999 ? handle : null));
+
+    await result.current.handleCanvasDrop(files, handles);
+
+    const request = takeDropProjectRequest();
+    expect(request?.files).toEqual(files.slice(0, 5_000));
+    expect(request?.handles).toHaveLength(5_000);
+    expect(request?.handles.at(-1)).toBe(handle);
+    expect(request).toMatchObject({ omitted: 2 });
+    expect(openImage).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   it('keeps the tabs path for a closed hub, a single photo and a drop holding a layered document', async () => {
     const { result, openImage, openPhotoshop } = renderDropHook();
     useEditorStore.getState().setDocument(createBlankDocument(8, 8));

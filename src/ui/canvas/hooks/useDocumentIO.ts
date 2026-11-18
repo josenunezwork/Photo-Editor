@@ -1,4 +1,5 @@
 import { recentLibraryHandle } from '@/lib/library/recentAssetView';
+import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
@@ -3724,8 +3725,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         ? (dropHandles.find((handle): handle is FileSystemDirectoryHandle => handle?.kind === 'directory')?.name ?? null)
         : null;
     if (routesToProject) {
-      const photos = openable.map((entry) => entry.file);
-      const photoHandles = openable.map((entry) => entry.handle);
+      const admitted = openable.slice(0, MAX_LIBRARY_PROJECT_DOCUMENTS);
+      const photos = admitted.map((entry) => entry.file);
+      const photoHandles = admitted.map((entry) => entry.handle);
       const library = useLibraryStore.getState();
       library.selectHubProject(null);
       library.setHubSection('projects');
@@ -3733,6 +3735,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         files: photos,
         handles: photoHandles,
         folderName: singleFolderName,
+        omitted: openable.length - admitted.length,
         openInTabs: () => { void openFileList([...photos], {}, photoHandles); },
       });
       return;

@@ -14,7 +14,7 @@ export type ProjectSubsetResult =
 
 export interface ProjectSubsetPorts {
   transact: <T>(work: (projects: readonly LibraryProject[], incarnation: (id: string) => string | null,
-    insert: (project: LibraryProject, incarnation: string) => void) => T) => Promise<T>;
+    insert: (project: LibraryProject, incarnation: string) => LibraryProject) => T) => Promise<T>;
 }
 
 /** Membership, source identity and all tile references share the insertion transaction. */
@@ -46,7 +46,6 @@ export function createProjectSubset(request: ProjectSubsetRequest, ports: Projec
     const now = Date.now();
     const project: LibraryProject = { id: request.destinationId, name: request.name.trim(),
       createdAt: now, updatedAt: now, documents };
-    insert(project, request.destinationIncarnation);
-    return { status: 'created', project };
+    return { status: 'created', project: insert(project, request.destinationIncarnation) };
   });
 }

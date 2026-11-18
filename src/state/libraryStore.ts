@@ -54,6 +54,7 @@ import {
   type VersionSaveEvictionOptionsV1,
 } from '@/lib/library/libraryDb';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
+import type { ProjectNameReservation } from '@/lib/library/projectNames';
 import type {
   LibraryDocumentRef,
   LibraryProject,
@@ -328,7 +329,7 @@ interface LibraryState {
    * Creates, persists, and caches a new project; returns the record. `documents` are written in the
    * same save, so a project made from already-read photos is never seen empty or half filled.
    */
-  createProject: (name: string, documents?: readonly LibraryDocumentRef[]) => Promise<LibraryProject>;
+  createProject: (name: string, documents?: readonly LibraryDocumentRef[], nameReservation?: ProjectNameReservation) => Promise<LibraryProject>;
   /** Renames a project (bumps `updatedAt`) and persists it. No-op if missing. */
   renameProject: (id: string, name: string) => Promise<ProjectMutationResult>;
   /**
@@ -709,16 +710,15 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }
   },
 
-  createProject: async (name, documents = []) => {
+  createProject: async (name, documents = [], nameReservation) => {
     const now = Date.now();
-    const project: LibraryProject = {
+    const project = await saveProject({
       id: createId('library-project'),
       name,
       createdAt: now,
       updatedAt: now,
       documents: [...documents],
-    };
-    await saveProject(project);
+    }, nameReservation);
     set((state) => ({ projects: upsertProject(state.projects, project) }));
     return project;
   },
@@ -1240,8 +1240,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   applyRemoteProjectMetadata: async (project) => {
-    await replaceProjectWithTileIntegrity(project, 'project-replace');
-    set((state) => ({ projects: upsertProject(state.projects, project) }));
+    const saved = await replaceProjectWithTileIntegrity(project, 'project-replace');
+    set((state) => ({ projects: upsertProject(state.projects, saved) }));
   },
 
   materializeRemotePendingDocument: async (projectId, documentId, saved, expectedIncarnation, onAttached) => {
