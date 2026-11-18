@@ -15,6 +15,7 @@ import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 export interface ProjectMethodExecutionPorts {
   readonly readSource: (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
   readonly subjectEvidence?: (definition: GeneralImageMethodDefinition, source: LocalMethodSource, signal?: AbortSignal) => Promise<LocalMethodSource['evidence']>;
+  readonly browserSubjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
 }
 function requireWrite(result: AutomationJobMutationResult): void {
   if (result.status !== 'updated') throw new Error(COPY.checkpointRefused);
@@ -22,6 +23,7 @@ function requireWrite(result: AutomationJobMutationResult): void {
 export async function runProjectMethodJob(job: AutomationJobRecord, fence: AutomationJobFence, database: AutomationJobsDatabase,
   ports: ProjectMethodExecutionPorts, getProject: (id: string) => Promise<LibraryProject | null>, guard: AutomationRunGuard): Promise<void> {
   const { scope, version, proof, projectId } = await readProjectMethodPlan(job.plan);
+  const subjectEvidence = scope.browserOnly ? ports.browserSubjectEvidence : ports.subjectEvidence;
   let fresh = (await database.load(job.id)).job;
   if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
   const ledger = await database.listItems(job.id);
@@ -47,7 +49,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         guard.assertActive();
         if (methodJobJson(await methodSampleWitness(projectMethodSource(target).id, source)) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
         else {
-          const evidence = await ports.subjectEvidence?.(version.definition, source, guard.signal).catch(() => undefined);
+          const evidence = await subjectEvidence?.(version.definition, source, guard.signal).catch(() => undefined);
           guard.assertActive();
           result = await runLocalMethod(version.definition, evidence ? { ...source, evidence } : source, proof.parameters);
           reason = COPY.failedChecks;

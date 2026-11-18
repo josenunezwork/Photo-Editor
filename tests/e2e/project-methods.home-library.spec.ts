@@ -2,10 +2,10 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
+import { PROJECT_NEW_PHOTOS_COPY as NOTICE } from '@/ui/projects/projectNewPhotosCopy';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { automationJobPhotoCountsLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
-import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
 
 // Real product photographs are git-ignored; the journey runs only where they are present on this device.
@@ -202,33 +202,24 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(dialog).toHaveCount(0);
   await expect(detail).toBeVisible();
 
-  // Two new photos alone are below the selection minimum. Include one earlier photo and rerun just that selection.
+  // New arrivals go straight to a run of those exact photos, with no change before Keep.
   await dropPhotos(page, detail, photos.slice(8, 10));
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(10, { timeout: 180_000 });
-  await page.mouse.move(0, 0);
-  await page.screenshot({ path: testInfo.outputPath('project-grid-1440.png') });
-  const ids = (await storedRefs(page, project.id)).map(ref => ref.id).filter(id => !before.some(ref => ref.id === id));
+  const beforeRerun = await storedRefs(page, project.id);
+  const ids = beforeRerun.map(ref => ref.id).filter(id => !before.some(ref => ref.id === id));
   expect(ids).toHaveLength(2);
-  await page.locator(`[data-project-photo-target="${ids[0]}"]`).click();
-  const toggle = process.platform === 'darwin' ? 'Meta' : 'Control';
-  await page.locator(`[data-project-photo-target="${ids[1]}"]`).click({ modifiers: [toggle] });
-  const selectionCount = page.locator('[data-project-selection-count]');
-  const selectionMethods = page.locator('[data-project-selection-methods]');
-  await expect(selectionCount).toHaveText(PROJECT_DOCUMENT_SELECTION_COPY.selected(2, 0));
-  await expect(selectionMethods).toBeDisabled();
-  await expect(selectionMethods).toHaveAccessibleDescription(PROJECT_DOCUMENT_SELECTION_COPY.consistencySelectionMinimum);
-  await page.locator(`[data-project-photo-target="${before[0]!.id}"]`).click({ modifiers: [toggle] });
-  await expect(selectionCount).toHaveText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0));
-  await selectionMethods.click();
+  const notice = detail.locator('[data-project-new-photos]');
+  await expect(notice).toContainText(NOTICE.newPhotosNotice(2, 'White Catalogue'));
+  await page.screenshot({ path: testInfo.outputPath('project-grid-1440.png') });
+  await notice.getByRole('button', { name: NOTICE.applyToPhotos(2) }).click();
   const rerun = page.getByRole('dialog', { name: COPY.title });
-  const savedRow = rerun.locator('[data-project-method-saved]');
-  await expect(savedRow).toHaveCount(1);
-  await expect(savedRow).toContainText('White Catalogue');
-  await savedRow.getByRole('button', { name: COPY.rerun }).first().click();
-  await rerun.getByRole('radio', { name: COPY.runSelection(3) }).check();
+  await expect(rerun.getByRole('heading', { name: COPY.runTitle })).toBeVisible();
+  await expect(rerun.getByText(COPY.runNew(2))).toBeVisible();
   await rerun.getByRole('button', { name: COPY.run }).click();
   await expect(rerun.locator('[data-project-method-review]')).toHaveAttribute('data-project-method-review', 'ready', { timeout: 900_000 });
-  await expect(rerun.locator('[data-project-method-result]')).toHaveCount(3);
+  await expect(rerun.locator('[data-project-method-result]')).toHaveCount(2);
+  for (const id of ids) await expect(rerun.locator(`[data-project-method-result="${id}"]`)).toBeVisible();
+  expect(await storedRefs(page, project.id)).toEqual(beforeRerun);
   await page.screenshot({ path: testInfo.outputPath('rerun-1440.png') });
 
   expect(external).toEqual([]);
