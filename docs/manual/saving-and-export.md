@@ -1,14 +1,17 @@
 # Saving, exporting, and delivery
 
-**Quick start:** save `.gimpshop` while you are editing, select **Export for Web…** for a flattened delivery file, and open the delivered file in its destination when fidelity matters.
+Use **File ▸ Save** or **Cmd/Ctrl+S** to keep edits to a photo you opened from a project. For a
+separate editable `.gimpshop` file, choose **Save a Copy as File…**. Use **Export…** for a flattened
+delivery file, then open the delivered file in its destination when fidelity matters.
 
 This chapter covers everything that turns work in the editor into a file: the native `.gimpshop`
 project, the **Export for Web** delivery workspace, every raster format the app can write, the
 layered interchange formats, flattened snapshots, clipboard delivery, and project-level export from
 the Library. It also states, for each path, what survives and what does not.
 
-One fact governs all of it: **there is no save server.** Exports and **Save Project As…** produce
-browser downloads. **Save Project** can instead write back to an opened `.gimpshop` when the browser
+Project photo versions are saved in the Library on this device. Exports, **Save a Copy as File…**
+and **Save Project As…** produce browser downloads. For a document opened outside a project,
+**Save Project** can write back to an opened `.gimpshop` when the browser
 provided a retained, writable File System Access handle and you grant write permission; without that
 handle it also downloads a copy. A completed browser download request is not proof that a file
 reached disk, so the app names the destination in its success message.
@@ -17,8 +20,9 @@ reached disk, so the app names the destination in its success message.
 
 | You want | Use | Keeps layers? |
 | --- | --- | --- |
-| To keep editing this document later | **File ▸ Save Project** (`Cmd+S`) | Yes — full fidelity |
-| A finished image for the web, print, or a client | **File ▸ Export for Web…** (`Shift+Cmd+E`) | No — flattened |
+| Keep editing a photo in its project | **File ▸ Save** (`Cmd/Ctrl+S`) | Yes, as a project version |
+| Keep a separate editable document | **Save a Copy as File…** for a project photo, or **Save Project** for a standalone document | Yes |
+| A finished image for the web, print, or a client | **File ▸ Export…** or **Export for Web…** (`Shift+Cmd+E`) | No, flattened |
 | The fastest possible flattened PNG | **File ▸ Quick Export PNG** | No |
 | To hand layers to GIMP, Krita, MyPaint | **File ▸ Layered Interchange ▸ Export OpenRaster (.ora)** | Approximated |
 | To hand layers to Photoshop | **File ▸ Layered Interchange ▸ Export Photoshop (.psd)** | Approximated |
@@ -70,7 +74,17 @@ that a marketplace will accept it.
 
 ### How do I save?
 
-**File ▸ Save Project** (`Cmd+S`) writes the current document as a `.gimpshop` archive. If this tab
+For a photo opened from a project, **File ▸ Save**, **Cmd/Ctrl+S**, and the status bar's **Save to**
+action save an editable version of that photo. The status bar shows the project name when the
+save finishes. The photo keeps its earlier versions. To see or restore one, return to the
+project and open **Versions** from the photo's details. If the photo changed in another browser tab,
+review the conflict and choose **Reload Latest** or **Save as New Version**.
+
+When you close the photo's editor tab or return to the hub with unsaved edits, the editor offers
+to save to the project. Closing the browser tab uses the browser's own leave prompt.
+
+For a document opened outside a project, **File ▸ Save Project** (`Cmd/Ctrl+S`) writes the
+current document as a `.gimpshop` archive. If this tab
 retains the writable handle for the `.gimpshop` it opened, Save requests permission and writes that
 file in place; otherwise it downloads a copy. **File ▸ Save Project As…** always opens a small dialog
 with a **File name** field, a preview line ("Downloads as …") shown only when the download name
@@ -93,7 +107,8 @@ from the new saved identity.
 
 ### Inspecting ordinary Save
 
-The status bar's save-state control opens **Project Save Details**. It separates **Next Save**
+For a standalone document, the status bar's save-state control opens **Project Save Details**.
+It separates **Next Save**
 (opened file or browser download), **Last Savepoint**, and **Latest Ordinary Save Attempt**.
 Reading these details does not request permission or read a device file.
 

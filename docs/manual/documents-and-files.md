@@ -346,6 +346,11 @@ Transient documents also refuse to start while other work owns the canvas, with 
 
 ### Saving
 
+**File ▸ Save** (Cmd/Ctrl+S) saves a photo opened from a project as a version in that project.
+Choose **Save a Copy as File…** to download an editable `.gimpshop` copy of that photo.
+
+For documents opened outside a Library project, use these file commands.
+
 - **File ▸ Save Project** (Cmd/Ctrl+S) writes the archive using the current project file name. It
   writes back to a retained writable `.gimpshop` handle when one exists and permission is granted;
   otherwise it downloads a copy.
