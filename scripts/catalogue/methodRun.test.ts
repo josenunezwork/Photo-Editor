@@ -10,6 +10,8 @@ import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { parseAutomationCommand } from '@/lib/automation/recipe/commands';
 import { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAutomation';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { executeMethodWork, methodWorkerCount } from './methodWorker';
 import { assertMethodDestination, runMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
 
@@ -56,7 +58,9 @@ it('executes identical method bytes through the command parser and CLI with veri
   expect(parsedProject.document.layers[1]!.quad).toEqual(manifest.layers[1].quad);
   expect(parsedProject.document.layers[1]!.sourceSize).toEqual({ w: fixture.source.width, h: fixture.source.height });
   expect(await readFile(join(fixture.input, 'product.png'))).toEqual(before);
-  expect(JSON.parse(await readFile(join(fixture.out, 'receipt.json'), 'utf8'))).toEqual(cli);
+  const stored: unknown = JSON.parse(await readFile(join(fixture.out, 'receipt.json'), 'utf8'));
+  expect(stored).toEqual(cli);
+  expect(await digestCanonicalJson(cli, AUTOMATION_CORE_BUDGETS.parser)).toBe(await digestCanonicalJson(stored, AUTOMATION_CORE_BUDGETS.parser));
   expect(fetch).not.toHaveBeenCalled();
 });
 it('continues after corrupt, unsupported and symlink inputs without touching them', async () => {
@@ -81,6 +85,8 @@ it('journals a corrupt photo separately from an internal method error and writes
     ['decode-failed: invalid PNG data'], ['internal-method-error'], [],
   ]);
   expect(result.rows.map(row => row.status)).toEqual(['needs-check', 'needs-check', 'written']);
+  const rowLedger: unknown[] = (await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line));
+  expect(await digestCanonicalJson(result.rows, AUTOMATION_CORE_BUDGETS.parser)).toBe(await digestCanonicalJson(rowLedger, AUTOMATION_CORE_BUDGETS.parser));
   expect(await readFile(join(fixture.out, 'receipt.json'), 'utf8')).not.toContain('private implementation detail');
   expect(await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).not.toContain('private implementation detail');
 });

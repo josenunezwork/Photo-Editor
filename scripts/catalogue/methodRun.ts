@@ -202,7 +202,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
               outputs.push({ path: outputPath, sha256: output.sha256, verified: true });
             }
             await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
-            row = { source: name, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check', failures: result.receipt.failures,
+            row = { source: name, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check', failures: [...result.receipt.failures],
               outputs, execution, thresholdDistance: distance };
           }
         } catch (error) {
@@ -210,7 +210,8 @@ export async function runMethodFiles(options: MethodRunOptions) {
             try { await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes); originalUnchanged = true; }
             catch { originalUnchanged = false; }
           }
-          row = { source: name, sourceSha256, originalUnchanged, status: 'needs-check', failures: [error instanceof Error ? error.message : 'local-execution-failed'], outputs, execution };
+          row = { source: name, sourceSha256, originalUnchanged, status: 'needs-check', failures: [error instanceof Error ? error.message : 'local-execution-failed'],
+            outputs, ...(execution === undefined ? {} : { execution }) };
         }
         rows[index] = row;
         append = append.then(async () => {

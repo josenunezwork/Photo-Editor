@@ -6,6 +6,8 @@ import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodT
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { sha256Text } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import * as methodRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
@@ -93,6 +95,7 @@ describe('project method runs', () => {
     const s = await methodJobTestSetup();
     const before = structuredClone(s.project);
     const { submission } = await projectMethodRunSubmission(s.project, s.version, s.proof, s.project.documents.map(d => d.id), s.publication.readSource);
+    expect(await sha256Text(methodJobJson(submission.plan))).toBe(await sha256Text(methodJobJson(JSON.parse(JSON.stringify(submission.plan)))));
     const created = await s.database.submit({ ...submission, id: 'run-two' });
     expect(created.status).toBe('created');
     while ((await s.coordinator.runNext()).status === 'ran') { /* Both queued runs finish. */ }

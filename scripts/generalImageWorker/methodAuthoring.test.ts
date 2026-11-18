@@ -1,5 +1,7 @@
 import Ajv from 'ajv';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
 import { createMethodAuthoringRun, prepareMethodAuthoringContract, projectMethodAuthoringImages, validateAuthoredMethod } from './methodAuthoring';
 import { createOpenAIMethodAuthor } from './methodAuthoringProvider';
@@ -16,6 +18,15 @@ const method = () => ({ schema: 'general-image-method-v6', name: 'Product size c
 const signal = () => new AbortController().signal;
 
 describe('sample-only method authoring', () => {
+  it('hashes preflight and generation contracts together as independent data', async () => {
+    const admission = input();
+    const contracts = [
+      prepareMethodAuthoringContract(admission, samples, 'preflight'),
+      prepareMethodAuthoringContract(admission, samples, 'generation'),
+    ];
+    const budget = AUTOMATION_CORE_BUDGETS.parser;
+    expect(await digestCanonicalJson(contracts, budget)).toBe(await digestCanonicalJson(JSON.parse(JSON.stringify(contracts)), budget));
+  });
   it('offers a closed provider schema that matches the strict v6 reader', () => {
     const contract = prepareMethodAuthoringContract(input(), samples, 'preflight');
     const validate = new Ajv().compile(contract.schema);
