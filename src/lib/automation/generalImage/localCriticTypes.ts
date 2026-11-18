@@ -4,6 +4,9 @@
  */
 export const GENERAL_IMAGE_LOCAL_CRITIC_FEATURE = 'general-image-local-critic-v1' as const;
 
+/** Advertised in the worker status only when the page asks for it, so an older page never sees an unknown field. */
+export interface GeneralImageLocalCriticCapability { readonly version: typeof GENERAL_IMAGE_LOCAL_CRITIC_FEATURE; readonly ready: boolean }
+
 /** A defect the check measured, whether or not a local repair then removed it. */
 export type GeneralImageLocalCriticDefect = 'frame' | 'checkerboard' | 'transparent' | 'blank' | 'outside-change' | 'cast-drift' | 'softness';
 /** A repair made on the worker before the result left it. */

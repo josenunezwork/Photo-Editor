@@ -4,6 +4,8 @@ import {
   GENERAL_IMAGE_LOCAL_CRITIC_MEASUREMENTS,
   GENERAL_IMAGE_LOCAL_CRITIC_REPAIRS,
   GENERAL_IMAGE_LOCAL_CRITIC_SUMMARY_CHARACTERS,
+  GENERAL_IMAGE_LOCAL_CRITIC_FEATURE,
+  type GeneralImageLocalCriticCapability,
   type GeneralImageLocalCriticDefect,
   type GeneralImageLocalCriticReport,
   type GeneralImageLocalCriticRepair,
@@ -26,4 +28,9 @@ export function parseGeneralImageLocalCriticReport(value: unknown): GeneralImage
   const entries = Object.entries(m as Record<string, unknown>);
   if (entries.length > GENERAL_IMAGE_LOCAL_CRITIC_MEASUREMENTS || !entries.every(([key, number]) => /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(key) && typeof number === 'number' && Number.isFinite(number))) return null;
   return Object.freeze({ verdict: v.verdict, defects, repairs, measurements: Object.freeze(Object.fromEntries(entries) as Record<string, number>), summary: v.summary });
+}
+
+export function parseGeneralImageLocalCriticCapability(value: unknown): GeneralImageLocalCriticCapability | null {
+  const v = readExactDataRecord(value, { required: ['version', 'ready'] });
+  return v?.version === GENERAL_IMAGE_LOCAL_CRITIC_FEATURE && typeof v.ready === 'boolean' ? Object.freeze({ version: GENERAL_IMAGE_LOCAL_CRITIC_FEATURE, ready: v.ready }) : null;
 }

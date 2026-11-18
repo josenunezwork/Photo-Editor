@@ -37,6 +37,15 @@ describe('the worker\'s local critic before the paid review', () => {
     controller.dispose();
   });
 
+  it('sends a result marked broken for any other defect to the paid critic: only a painted checkerboard or a blank frame is refused', async () => {
+    const { worker, controller, input } = fixture();
+    vi.mocked(worker.imageEdit).mockResolvedValueOnce({ ...result, localCritic: { verdict: 'broken', defects: ['frame'], repairs: [], measurements: {}, summary: 'Padded.' } });
+    await controller.start(input);
+    expect(worker.imageEdit).toHaveBeenCalledOnce();
+    expect(critics(worker)).toHaveLength(1);
+    controller.dispose();
+  });
+
   it.each(['clean', 'uncertain'] as const)('still sends a %s result to the paid critic: the local check never judges the goal', async verdict => {
     const { worker, controller, input } = fixture();
     vi.mocked(worker.imageEdit).mockResolvedValueOnce({ ...result, localCritic: report(verdict) });

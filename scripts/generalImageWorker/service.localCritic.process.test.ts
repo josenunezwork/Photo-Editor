@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION as revision } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE as feature } from '@/lib/automation/generalImage/localCriticTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 import { ImageServiceFailure } from './imageServiceFailure';
 
@@ -56,7 +56,15 @@ async function fixture() {
 const meanDifference = (a: Uint8Array, b: Uint8Array): number => { let sum = 0; for (let i = 0; i < a.length; i++) if (i % 4 !== 3) sum += Math.abs(a[i]! - b[i]!); return sum / (a.length * 0.75); };
 
 describe('the worker checks every image result before it leaves', () => {
-  it('crops a padded result back into place and reports it when the page asked', async () => {
+  it('advertises the check in its status only when the page asks', async () => {
+    const { call } = await fixture();
+    const asked = await (await call(`status?features=${feature},${GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA}`)).json();
+    expect(asked).toMatchObject({ localCritic: { version: feature, ready: true } });
+    expect(await (await call(`status?features=${GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA}`)).json()).not.toHaveProperty('localCritic');
+    expect(await (await call('status')).json()).not.toHaveProperty('localCritic');
+  });
+
+  it('crops a padded result back into place and reports it when the page asked and the prompt asked for no framing', async () => {
     const { backend, call } = await fixture();
     vi.mocked(backend.imageEdit).mockResolvedValueOnce(resultOf(padded()));
     const response = await call(`image-edit?features=${revision},${feature}`, edit);
@@ -69,13 +77,20 @@ describe('the worker checks every image result before it leaves', () => {
     expect(backend.propose).toHaveBeenCalledTimes(1);
   });
 
-  it('repairs for an older page too but never sends it the report', async () => {
+  it('never crops for an older page, and never sends it the report', async () => {
     const { backend, call } = await fixture();
     vi.mocked(backend.imageEdit).mockResolvedValueOnce(resultOf(padded()));
-    const response = await call(`image-edit?features=${revision}`, edit);
-    const body = await response.json() as { pixels: { width: number; height: number; rgbaBase64: string } };
+    const body = await (await call(`image-edit?features=${revision}`, edit)).json() as { pixels: { width: number; height: number; rgbaBase64: string } };
     expect(body).not.toHaveProperty('localCritic');
-    expect(meanDifference(decodeGeneralImagePixels(body.pixels)!, sourceBytes)).toBeLessThan(meanDifference(padded(), sourceBytes) / 4);
+    expect(decodeGeneralImagePixels(body.pixels)).toEqual(padded());
+  });
+
+  it.each(['Add a thin white border', 'Letterbox it with black bars', 'Zoom out and give the product room on the backdrop'])('leaves a frame the prompt asked for unchanged and uncertain (%s)', async prompt => {
+    const { backend, call } = await fixture();
+    vi.mocked(backend.imageEdit).mockResolvedValueOnce(resultOf(padded()));
+    const body = await (await call(`image-edit?features=${revision},${feature}`, { ...edit, prompt })).json() as { pixels: { width: number; height: number; rgbaBase64: string }; localCritic: { verdict: string; defects: string[]; repairs: string[] } };
+    expect(body.localCritic).toMatchObject({ verdict: 'uncertain', defects: expect.arrayContaining(['frame']), repairs: [] });
+    expect(decodeGeneralImagePixels(body.pixels)).toEqual(padded());
   });
 
   it('marks a painted checkerboard broken', async () => {

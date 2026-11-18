@@ -2993,7 +2993,7 @@ export function createGeneralImageTaskController(
           if (workingBase && !preservesGeneralImageWorkingInput(source, workingBase, service.pixels, mask, repairSelection ? repairSelection.footprint : mask)) { const detail = repairSelection ? REPAIR_COPY.protection : WORKING_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, detail); journal('failure', detail); feedback = detail; continue; }
           // A defect no prompt intends (a painted checkerboard, a blank frame) is refused here on the worker's measurements, so
           // it never buys a paid review; every other result still goes to the critic exactly as before.
-          if (service.localCritic?.verdict === 'broken') {
+          if (service.localCritic?.verdict === 'broken' && service.localCritic.defects.some(defect => defect === 'checkerboard' || defect === 'blank')) {
             const detail = `${LOCAL_CRITIC_REFUSED} ${service.localCritic.summary}`;
             if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'failed-here', { reason: 'hard-check-failed', summary: detail }); pendingMethod = null; syncMethods(); }
             recordAttempt(attemptKind, 'invalid', claimed, null, detail); journal('failure', detail); feedback = detail; continue;
