@@ -1,4 +1,5 @@
-import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRefusal, type ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
+import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringLimits';
+import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 
