@@ -566,6 +566,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       frameSubject: true, margin, shadow }, hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
       targetSize: { width: target.width, height: target.height }, transform });
     if (logo && renderedSubjectOverlapsLogo(rendered.alpha, rendered.width, rendered.height, logo)) return refuse('mark-overlap');
+    if (requiresSubject && 'shadowStrokeDetected' in rendered && rendered.shadowStrokeDetected) {
+      return refuse('adjacent-text-or-marks');
+    }
     if (requiresSubject && findRenderedDetachedIslands(rendered.rgba, rendered.alpha, rendered.width, rendered.height, background, maxMainPieces)) {
       return refuse('detached-ink-islands');
     }

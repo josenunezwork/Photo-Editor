@@ -40,6 +40,8 @@ export interface SubjectBackgroundFillResult {
   readonly foreground: Uint8Array;
   /** `1` where a kept or rebuilt contact shadow darkens the background. */
   readonly shadowFootprint: Uint8Array;
+  /** True when sharp stroke-like structure (text or rules) was found inside the would-be shadow zone. */
+  readonly shadowStrokeDetected?: boolean;
 }
 
 export interface FramedSubjectInput extends SubjectBackgroundFillOptions {
@@ -56,6 +58,8 @@ export interface FramedSubjectResult {
   readonly rgba: Uint8Array;
   readonly alpha: Float32Array;
   readonly shadowFootprint: Uint8Array;
+  /** True when sharp stroke-like structure (text or rules) was found inside the would-be shadow zone. */
+  readonly shadowStrokeDetected?: boolean;
   readonly resampledSource: Uint8Array;
   readonly transform: LayoutTransform;
   /** Full source-grid product bounds including thin/translucent parts (`alpha >= 0.12`). */
@@ -306,6 +310,160 @@ function buildRebuiltShadowField(alpha: Float32Array, width: number, height: num
   return darkening;
 }
 
+/**
+ * Filters a candidate studio-sweep darkening field so only genuine smooth contact shadows survive:
+ * (a) connected to the product silhouette through continuous darkening,
+ * (b) low spatial frequency — sharp bidirectional stroke structure (grey text or rules) is detected across the
+ *     entire would-be shadow zone, excluded from copying, and reported via `shadowStrokeDetected`,
+ * (c) below or beside the product, never above `productTop`.
+ */
+function filterKeptStudioShadowField(input: {
+  readonly darkening: Float32Array;
+  readonly srgbDrop: Float32Array;
+  readonly alpha: Float32Array;
+  readonly distSq: Float32Array;
+  readonly maxReach: number;
+  readonly productTop: number;
+  readonly width: number;
+  readonly height: number;
+}): { readonly shadowStrokeDetected: boolean } {
+  const { darkening, srgbDrop, alpha, distSq, maxReach, productTop, width, height } = input;
+  const n = width * height;
+  const maxReachSq = maxReach * maxReach;
+  const ridgeRadius = Math.max(7, Math.min(18, Math.round(Math.max(width, height) * 0.016)));
+
+  // 1) Detect sharp bidirectional stroke structure (text glyphs, rules) anywhere in the would-be shadow zone.
+  const strokeMask = new Uint8Array(n);
+  let anyStroke = false;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const i = row + x;
+      if (alpha[i]! >= 0.15 || distSq[i]! <= 2 || distSq[i]! > maxReachSq) continue;
+      const d0 = srgbDrop[i]!;
+      if (d0 < 14) continue;
+
+      let maxStep = 0;
+      const sy0 = Math.max(0, y - 1), sy1 = Math.min(height - 1, y + 1);
+      const sx0 = Math.max(0, x - 1), sx1 = Math.min(width - 1, x + 1);
+      for (let ny = sy0; ny <= sy1; ny += 1) {
+        const nrow = ny * width;
+        for (let nx = sx0; nx <= sx1; nx += 1) {
+          const ni = nrow + nx;
+          if (alpha[ni]! >= 0.15) continue;
+          const v = srgbDrop[ni]!;
+          if (nx + 1 < width && alpha[ni + 1]! < 0.15) {
+            const s = Math.abs(v - srgbDrop[ni + 1]!);
+            if (s > maxStep) maxStep = s;
+          }
+          if (ny + 1 < height && alpha[ni + width]! < 0.15) {
+            const s = Math.abs(v - srgbDrop[ni + width]!);
+            if (s > maxStep) maxStep = s;
+          }
+        }
+      }
+      if (maxStep < 10) continue;
+
+      let minL = d0, minR = d0;
+      for (let dx = 1; dx <= ridgeRadius && x - dx >= 0; dx += 1) {
+        const ni = row + x - dx;
+        if (alpha[ni]! >= 0.15) break;
+        if (srgbDrop[ni]! < minL) minL = srgbDrop[ni]!;
+      }
+      for (let dx = 1; dx <= ridgeRadius && x + dx < width; dx += 1) {
+        const ni = row + x + dx;
+        if (alpha[ni]! >= 0.15) break;
+        if (srgbDrop[ni]! < minR) minR = srgbDrop[ni]!;
+      }
+      let isStroke = d0 - minL >= 12 && d0 - minR >= 12;
+      if (!isStroke) {
+        let minU = d0, minD = d0;
+        for (let dy = 1; dy <= ridgeRadius && y - dy >= 0; dy += 1) {
+          const ni = (y - dy) * width + x;
+          if (alpha[ni]! >= 0.15) break;
+          if (srgbDrop[ni]! < minU) minU = srgbDrop[ni]!;
+        }
+        for (let dy = 1; dy <= ridgeRadius && y + dy < height; dy += 1) {
+          const ni = (y + dy) * width + x;
+          if (alpha[ni]! >= 0.15) break;
+          if (srgbDrop[ni]! < minD) minD = srgbDrop[ni]!;
+        }
+        isStroke = d0 - minU >= 12 && d0 - minD >= 12;
+      }
+      if (isStroke) {
+        strokeMask[i] = 1;
+        anyStroke = true;
+      }
+    }
+  }
+
+  let shadowStrokeDetected = false;
+  if (anyStroke) {
+    const labeled = labelComponents(strokeMask, width, height, 8);
+    const strokeComps = labeled.components.filter(c => c.pixels >= 3);
+    const totalStrokePx = strokeComps.reduce((sum, c) => sum + c.pixels, 0);
+    shadowStrokeDetected = (strokeComps.length >= 3 && totalStrokePx >= 12)
+      || strokeComps.some(c => c.pixels >= 16 && Math.max(c.box.width, c.box.height) >= 12);
+    if (strokeComps.length > 0) {
+      const strokeIds = new Set(strokeComps.map(c => c.id));
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          if (!strokeIds.has(labeled.labels[y * width + x]!)) continue;
+          const y0 = Math.max(0, y - 2), y1 = Math.min(height - 1, y + 2);
+          const x0 = Math.max(0, x - 2), x1 = Math.min(width - 1, x + 2);
+          for (let ny = y0; ny <= y1; ny += 1) {
+            const nrow = ny * width;
+            for (let nx = x0; nx <= x1; nx += 1) darkening[nrow + nx] = 0;
+          }
+        }
+      }
+    }
+  }
+
+  // 2) Never copy darkening above the product's top.
+  const topCutoff = Math.max(0, Math.floor(productTop));
+  for (let y = 0; y < topCutoff; y += 1) {
+    darkening.fill(0, y * width, (y + 1) * width);
+  }
+
+  // 3) Retain only darkening connected to the product silhouette through continuous darkening.
+  const connected = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  for (let y = topCutoff; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const i = row + x;
+      if (alpha[i]! >= 0.05) {
+        connected[i] = 1;
+        queue[tail++] = i;
+      }
+    }
+  }
+  while (head < tail) {
+    const cur = queue[head++]!;
+    const cx = cur % width;
+    const cy = (cur - cx) / width;
+    const y0 = Math.max(topCutoff, cy - 1), y1 = Math.min(height - 1, cy + 1);
+    const x0 = Math.max(0, cx - 1), x1 = Math.min(width - 1, cx + 1);
+    for (let ny = y0; ny <= y1; ny += 1) {
+      const nrow = ny * width;
+      for (let nx = x0; nx <= x1; nx += 1) {
+        const ni = nrow + nx;
+        if (!connected[ni] && darkening[ni]! > 0) {
+          connected[ni] = 1;
+          queue[tail++] = ni;
+        }
+      }
+    }
+  }
+  for (let i = topCutoff * width; i < n; i += 1) {
+    if (!connected[i]) darkening[i] = 0;
+  }
+
+  return { shadowStrokeDetected };
+}
+
 function applyShadowToBackground(
   rgba: Uint8Array,
   alpha: Float32Array,
@@ -369,6 +527,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
   }
 
   let footprint: Uint8Array = new Uint8Array(n);
+  let shadowStrokeDetected = false;
   if (shadow === 'rebuild') {
     const darkening = buildRebuiltShadowField(alpha, width, height);
     footprint = applyShadowToBackground(out, alpha, foreground, darkening, background, width, height);
@@ -379,6 +538,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
     const bbox = alphaBoundingBox(subjectAlpha, { width, height }, 30);
     const maxReach = bbox ? Math.max(8, Math.round(Math.max(bbox.width, bbox.height) * 0.065)) : 24;
     const darkening = new Float32Array(n);
+    const srgbDrop = new Float32Array(n);
     const bPix = new Float64Array(3);
     const deadband = Math.max(0.018, (sweep.noiseSigma * 2.0) / 255);
     for (let y = 0; y < height; y += 1) {
@@ -390,7 +550,6 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
         if (d > maxReach) continue;
         const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width));
         const wi = wy * sweep.width + wx;
-        if (!sweep.sweepShadow[wi]) continue;
         sampleStudioSweepAt(sweep, wx, wy, bPix);
         const p = i * 4;
         let ratioSum = 0, rMin = Infinity, rMax = -Infinity;
@@ -400,6 +559,12 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
           const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
           ratioSum += SRGB8_TO_LINEAR[rgba[p + c]!]! / Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
         }
+        if (rMax <= 1.02 && rMax - rMin <= 0.08) {
+          const bLum = 0.299 * bPix[0]! + 0.587 * bPix[1]! + 0.114 * bPix[2]!;
+          const pLum = 0.299 * rgba[p]! + 0.587 * rgba[p + 1]! + 0.114 * rgba[p + 2]!;
+          if (bLum > pLum) srgbDrop[i] = bLum - pLum;
+        }
+        if (!sweep.sweepShadow[wi]) continue;
         if (rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055) continue;
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
         const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
@@ -407,9 +572,28 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
         darkening[i] = rawDrop * reachFade * cleanFade * (1 - alpha[i]!);
       }
     }
+    const filtered = filterKeptStudioShadowField({
+      darkening,
+      srgbDrop,
+      alpha,
+      distSq,
+      maxReach,
+      productTop: bbox ? bbox.y : 0,
+      width,
+      height,
+    });
+    shadowStrokeDetected = filtered.shadowStrokeDetected;
     footprint = applyShadowToBackground(out, alpha, foreground, darkening, background, width, height);
   }
-  return { width, height, rgba: out, alpha, foreground, shadowFootprint: footprint };
+  return {
+    width,
+    height,
+    rgba: out,
+    alpha,
+    foreground,
+    shadowFootprint: footprint,
+    ...(shadowStrokeDetected ? { shadowStrokeDetected: true } : {}),
+  };
 }
 
 interface AxisWeights {
@@ -573,6 +757,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
   }
 
   let shadowFootprint: Uint8Array = new Uint8Array(dn);
+  let shadowStrokeDetected = false;
   if (shadow === 'rebuild') {
     const darkening = buildRebuiltShadowField(outAlpha, dw, dh);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh);
@@ -586,6 +771,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
     );
     const maxReach = Math.max(8, Math.round(placedLongest * 0.065));
     const darkening = new Float32Array(dn);
+    const srgbDrop = new Float32Array(dn);
     const bPix = new Float64Array(3);
     const deadband = Math.max(0.018, (sweep.noiseSigma * 2.0) / 255);
 
@@ -596,7 +782,6 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
       // shadow there so its upper edge cannot create a straight line across the sweep.
       const grounding = input.refractiveTrimap
         ? smoothstep(0.92, 1, (sy - sourceBbox.y) / sourceBbox.height) : 1;
-      if (grounding === 0) continue;
       const wy = Math.min(sweep.height - 1, Math.floor((sy + 0.5) * sweep.height / sh));
       for (let dx = 0; dx < dw; dx += 1) {
         const di = dy * dw + dx;
@@ -607,7 +792,6 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
         if (sx < 0 || sx >= sw) continue;
         const wx = Math.min(sweep.width - 1, Math.floor((sx + 0.5) * sweep.width / sw));
         const wi = wy * sweep.width + wx;
-        if (!sweep.sweepShadow[wi]) continue;
         sampleStudioSweepAt(sweep, wx, wy, bPix);
         const sp = (sy * sw + sx) * 4;
         let ratioSum = 0, rMin = Infinity, rMax = -Infinity;
@@ -617,6 +801,13 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
           const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
           ratioSum += SRGB8_TO_LINEAR[rgba[sp + c]!]! / Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
         }
+        if (grounding === 0) continue;
+        if (rMax <= 1.02 && rMax - rMin <= 0.08) {
+          const bLum = 0.299 * bPix[0]! + 0.587 * bPix[1]! + 0.114 * bPix[2]!;
+          const pLum = 0.299 * rgba[sp]! + 0.587 * rgba[sp + 1]! + 0.114 * rgba[sp + 2]!;
+          if (bLum > pLum) srgbDrop[di] = bLum - pLum;
+        }
+        if (!sweep.sweepShadow[wi]) continue;
         if (rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055) continue;
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
         const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
@@ -624,6 +815,17 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
         darkening[di] = rawDrop * reachFade * cleanFade * grounding * (1 - outAlpha[di]!);
       }
     }
+    const filtered = filterKeptStudioShadowField({
+      darkening,
+      srgbDrop,
+      alpha: outAlpha,
+      distSq,
+      maxReach,
+      productTop: transform.placedBox.top,
+      width: dw,
+      height: dh,
+    });
+    shadowStrokeDetected = filtered.shadowStrokeDetected;
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh);
   }
 
@@ -652,6 +854,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
     rgba: outRgba,
     alpha: outAlpha,
     shadowFootprint,
+    ...(shadowStrokeDetected ? { shadowStrokeDetected: true } : {}),
     resampledSource,
     transform,
     sourceBbox,

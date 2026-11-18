@@ -239,4 +239,111 @@ describe('subjectBackgroundFill', () => {
     expect(nearestBackgroundColourLabel(254, 254, 254, false)).toBe('White');
     expect(nearestBackgroundColourLabel(0, 0, 0, true)).toBe('Transparent');
   });
+
+  it('never copies grey text as studio shadow above the product, against its base, or bridged by shadow, and flags adjacent stroke structure', () => {
+    const FONT: Record<string, readonly number[]> = {
+      ' ': [0, 0, 0, 0, 0, 0, 0],
+      A: [14, 17, 17, 31, 17, 17, 17],
+      E: [31, 16, 16, 30, 16, 16, 31],
+      L: [16, 16, 16, 16, 16, 16, 31],
+      N: [17, 25, 21, 19, 17, 17, 17],
+      O: [14, 17, 17, 17, 17, 17, 14],
+      S: [15, 16, 16, 14, 1, 1, 30],
+      W: [17, 17, 17, 21, 21, 27, 17],
+    };
+    const paintText = (rgba: Uint8Array, w: number, h: number, x0: number, y0: number, text: string, grey: number, scale = 2) => {
+      let cx = x0;
+      for (const ch of text) {
+        const glyph = FONT[ch] ?? FONT[' ']!;
+        for (let gy = 0; gy < 7; gy++) {
+          for (let gx = 0; gx < 5; gx++) {
+            if ((glyph[gy]! & (1 << (4 - gx))) === 0) continue;
+            for (let sy = 0; sy < scale; sy++) {
+              for (let sx = 0; sx < scale; sx++) {
+                const px = cx + gx * scale + sx;
+                const py = y0 + gy * scale + sy;
+                if (px < 0 || py < 0 || px >= w || py >= h) continue;
+                const p = (py * w + px) * 4;
+                rgba[p] = grey;
+                rgba[p + 1] = grey;
+                rgba[p + 2] = grey;
+                rgba[p + 3] = 255;
+              }
+            }
+          }
+        }
+        cx += 6 * scale;
+      }
+    };
+
+    const buildScene = (placement: 'above' | 'base' | 'bridged-bottom') => {
+      const width = 320, height = 320;
+      const rgba = new Uint8Array(width * height * 4);
+      const subjectAlpha = new Uint8Array(width * height);
+      const bg = 248;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = y * width + x, p = i * 4;
+          const inProd = x >= 88 && x < 232 && y >= 56 && y < 252;
+          if (inProd) {
+            rgba.set([76, 108, 142, 255], p);
+            subjectAlpha[i] = 255;
+          } else {
+            // Smooth grounded studio shadow beneath the base (y=252..276).
+            const shadowRamp = placement === 'bridged-bottom' && y >= 252 && y <= 278 && x >= 76 && x <= 244
+              ? Math.round(24 * Math.max(0, 1 - (y - 252) / 28) * Math.max(0, 1 - Math.abs(x - 160) / 110))
+              : 0;
+            const v = bg - shadowRamp;
+            rgba.set([v, v, v, 255], p);
+          }
+        }
+      }
+      // Paint neutral grey "SALE NOW" (width ~94px, height 14px) within `maxReach` (~13px of product).
+      if (placement === 'above') {
+        paintText(rgba, width, height, 112, 41, 'SALE NOW', 188, 2);
+      } else if (placement === 'base') {
+        paintText(rgba, width, height, 112, 252, 'SALE NOW', 184, 2);
+      } else {
+        paintText(rgba, width, height, 112, 256, 'SALE NOW', 176, 2);
+      }
+      const sweep = estimateStudioSweepField({ width, height, data: rgba });
+      return { width, height, rgba, subjectAlpha, sweep };
+    };
+
+    for (const placement of ['above', 'base', 'bridged-bottom'] as const) {
+      const scene = buildScene(placement);
+      expect(scene.sweep).not.toBeNull();
+      const framed = frameSubjectOnBackground({
+        width: scene.width,
+        height: scene.height,
+        rgba: scene.rgba,
+        subjectAlpha: scene.subjectAlpha,
+        sweep: scene.sweep,
+        targetSize: { width: scene.width, height: scene.height },
+        targetFill: 0.85,
+        shadow: 'keep',
+      });
+      const replaced = replaceSubjectBackground({
+        width: scene.width,
+        height: scene.height,
+        rgba: scene.rgba,
+        subjectAlpha: scene.subjectAlpha,
+        sweep: scene.sweep,
+        shadow: 'keep',
+      });
+      // Both framing and 1:1 replacement must flag the adjacent stroke structure and refuse to copy the grey text.
+      expect(framed.shadowStrokeDetected, `framed ${placement}`).toBe(true);
+      expect(replaced.shadowStrokeDetected, `replaced ${placement}`).toBe(true);
+      if (placement === 'above') {
+        // Above the product's top: zero shadow pixels copied above placedBox.top.
+        let aboveShadow = 0;
+        for (let y = 0; y < Math.floor(framed.transform.placedBox.top); y++) {
+          for (let x = 0; x < framed.width; x++) {
+            if (framed.shadowFootprint[y * framed.width + x]) aboveShadow++;
+          }
+        }
+        expect(aboveShadow).toBe(0);
+      }
+    }
+  });
 });

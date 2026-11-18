@@ -590,4 +590,114 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const dupEvidence = await buildLocalMethodMarkEvidence(a, dupSet);
     expect(dupEvidence?.notCheckedReason).toBe('too-few-photos');
   });
+
+  it('refuses neutral-grey text beside the product (above, against base, or bridged by shadow) instead of copying it as studio shadow', async () => {
+    const FONT: Record<string, readonly number[]> = {
+      ' ': [0, 0, 0, 0, 0, 0, 0],
+      A: [14, 17, 17, 31, 17, 17, 17],
+      E: [31, 16, 16, 30, 16, 16, 31],
+      L: [16, 16, 16, 16, 16, 16, 31],
+      N: [17, 25, 21, 19, 17, 17, 17],
+      O: [14, 17, 17, 17, 17, 17, 14],
+      S: [15, 16, 16, 14, 1, 1, 30],
+      W: [17, 17, 17, 21, 21, 27, 17],
+    };
+    const paintText = (rgba: Uint8Array, w: number, h: number, x0: number, y0: number, text: string, grey: number, scale = 2) => {
+      let cx = x0;
+      for (const ch of text) {
+        const glyph = FONT[ch] ?? FONT[' ']!;
+        for (let gy = 0; gy < 7; gy++) {
+          for (let gx = 0; gx < 5; gx++) {
+            if ((glyph[gy]! & (1 << (4 - gx))) === 0) continue;
+            for (let sy = 0; sy < scale; sy++) {
+              for (let sx = 0; sx < scale; sx++) {
+                const px = cx + gx * scale + sx;
+                const py = y0 + gy * scale + sy;
+                if (px < 0 || py < 0 || px >= w || py >= h) continue;
+                rgba.set([grey, grey, grey, 255], (py * w + px) * 4);
+              }
+            }
+          }
+        }
+        cx += 6 * scale;
+      }
+    };
+
+    const baseMethod = await whiteMethod();
+    const method = {
+      ...baseMethod,
+      artifact: {
+        ...baseMethod.artifact,
+        targetProfile: { ...baseMethod.artifact.targetProfile, width: 240, height: 240 },
+        maxEnlargement: 1.25,
+      },
+    };
+    for (const placement of ['above', 'base', 'bridged-bottom'] as const) {
+      const w = 320, h = 320, bg = placement === 'bridged-bottom' ? 254 : 248;
+      const rgba = new Uint8Array(w * h * 4);
+      const subjectAlpha = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x, p = i * 4;
+          const inProd = x >= 88 && x < 232 && y >= 56 && y < 252;
+          if (inProd) {
+            rgba.set([76, 108, 142, 255], p);
+            subjectAlpha[i] = 255;
+          } else {
+            const shadowRamp = placement === 'bridged-bottom' && y >= 252 && y <= 284 && x >= 76 && x <= 244
+              ? Math.round(10 * Math.max(0, 1 - (y - 252) / 32) * Math.max(0, 1 - Math.abs(x - 160) / 110))
+              : 0;
+            const v = bg - shadowRamp;
+            rgba.set([v, v, v, 255], p);
+          }
+        }
+      }
+      // Faint neutral grey on a studio sweep (`255 - 229 = 26`, below single-photo margin-text's >26 floor)
+      // so the test specifically exercises the studio-shadow copying path and adjacent-stroke refusal.
+      if (placement === 'above') paintText(rgba, w, h, 112, 42, 'SALE NOW', 229, 2);
+      else if (placement === 'base') paintText(rgba, w, h, 112, 252, 'SALE NOW', 229, 2);
+      else paintText(rgba, w, h, 112, 256, 'SALE NOW', 229, 2);
+
+      const pixelDigest = await sha256Bytes(rgba);
+      const photo: LocalMethodSource = {
+        width: w, height: h, rgba, identity: `grey-text-${placement}`, revision: '1',
+        decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+        evidence: { width: w, height: h, pixelDigest, alpha: subjectAlpha, confidence: 0.99, route: 'admitted-matte' },
+      };
+      const res = await runLocalMethod(method, photo);
+      expect(res.status, placement).toBe('needs-check');
+      expect(res.receipt.failures, placement).toEqual(['adjacent-text-or-marks']);
+    }
+
+    // Also verify without supplied subject evidence (classical cutout on a studio sweep): grey text above, at base,
+    // or bridged by shadow must never pass.
+    for (const placement of ['above', 'base', 'bridged-bottom'] as const) {
+      const w = 320, h = 320;
+      const rgba = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        const bgY = Math.round(248 - (y / (h - 1)) * 6);
+        for (let x = 0; x < w; x++) {
+          const p = (y * w + x) * 4;
+          const inProd = x >= 88 && x < 232 && y >= 56 && y < 252;
+          if (inProd) {
+            rgba.set([76, 108, 142, 255], p);
+          } else {
+            const shadowRamp = placement === 'bridged-bottom' && y >= 252 && y <= 284 && x >= 76 && x <= 244
+              ? Math.round(10 * Math.max(0, 1 - (y - 252) / 32) * Math.max(0, 1 - Math.abs(x - 160) / 110))
+              : 0;
+            const v = bgY - shadowRamp;
+            rgba.set([v, v, v, 255], p);
+          }
+        }
+      }
+      if (placement === 'above') paintText(rgba, w, h, 112, 36, 'SALE NOW', 226, 2);
+      else if (placement === 'base') paintText(rgba, w, h, 112, 256, 'SALE NOW', 222, 2);
+      else paintText(rgba, w, h, 112, 258, 'SALE NOW', 214, 2);
+      const resNoEvidence = await runLocalMethod(method, {
+        width: w, height: h, rgba, identity: `grey-text-raw-${placement}`, revision: '1',
+        decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      });
+      expect(resNoEvidence.status, `${placement}-raw`).toBe('needs-check');
+    }
+  });
 });
