@@ -101,8 +101,8 @@ export function parseProductNameStem(rawTitle: string): ProductNameStem {
   if (/(?:options?\d*|^surface$|^recess$|^freestanding$)$/iu.test(core)) {
     return {
       skuCode: null,
-      seriesKey: 'stem:mounting-diagram',
-      label: 'Mounting Diagrams',
+      seriesKey: null,
+      label: base,
       category: 'diagram',
       genericName: false,
     };
@@ -139,6 +139,15 @@ export function parseProductNameStem(rawTitle: string): ProductNameStem {
     .toLowerCase();
 
   const rawTokens = expanded.split(/[^a-z0-9]+/u).filter(Boolean);
+  if (rawTokens.some(token => token === 'room' || token === 'corridor' || token === 'hallway' || token === 'club' || token === 'gym')) {
+    return {
+      skuCode: null,
+      seriesKey: null,
+      label: base,
+      category: 'other',
+      genericName: false,
+    };
+  }
   const hasEnclosure = rawTokens.includes('enclosure') || rawTokens.includes('enclosures');
   const hasCellPhone = rawTokens.includes('cell') && rawTokens.includes('phone');
   const category: ProductFamilyCategory =

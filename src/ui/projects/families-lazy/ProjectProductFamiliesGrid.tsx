@@ -271,13 +271,17 @@ export function ProjectProductFamiliesGrid({
               <DropdownMenu.Trigger asChild>
                 <button
                   aria-label={COPY.movePhotoLabel(photo.title)}
-                  className="focus-ring inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-transparent px-1.5 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:opacity-40"
+                  className={
+                    'focus-ring inline-flex min-h-6 shrink-0 items-center justify-center gap-1 rounded border border-transparent text-[10px] text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:opacity-40 '
+                    + (owningFamily ? 'w-6' : 'px-1.5')
+                  }
                   data-product-family-move={photo.id}
                   disabled={working}
+                  title={owningFamily ? COPY.moveTo : undefined}
                   type="button"
                 >
                   <ArrowRightLeft aria-hidden="true" className="h-3 w-3" />
-                  <span>{COPY.moveTo}</span>
+                  {owningFamily ? null : <span>{COPY.moveTo}</span>}
                 </button>
               </DropdownMenu.Trigger>
               <DropdownMenu.Portal>
@@ -376,29 +380,21 @@ export function ProjectProductFamiliesGrid({
           <ul className="mt-2 flex flex-wrap gap-1.5">
             {projection.flaggedFamilies.map(family => (
               <li
-                className="inline-flex items-center gap-1.5 rounded border border-border bg-panel px-2 py-1 text-[11px] text-primary"
                 data-project-families-finding-item={family.id}
                 key={family.id}
               >
                 <button
                   aria-label={COPY.jumpToFamilyLabel(family.label)}
-                  className="focus-ring rounded font-medium text-primary hover:underline"
-                  onClick={() => rowRefs.current.get(family.id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })}
-                  type="button"
-                >
-                  {family.label} ({family.photos.length.toString()})
-                </button>
-                <button
-                  aria-disabled={working || methodsRefusal !== null || undefined}
-                  aria-label={COPY.makeFamilyConsistentLabel(family.label)}
-                  className="focus-ring rounded border border-action-border bg-action px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                  data-project-family-consistent-banner={family.id}
-                  onClick={event => {
-                    if (!working && methodsRefusal === null) onMakeFamilyConsistent(family.photos, event.currentTarget);
+                  className="focus-ring inline-flex items-center gap-1.5 rounded border border-border bg-panel px-2 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+                  onClick={() => {
+                    const row = rowRefs.current.get(family.id);
+                    row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                    row?.querySelector<HTMLButtonElement>('[data-product-family-make-consistent]')?.focus({ preventScroll: true });
                   }}
                   type="button"
                 >
-                  {COPY.makeConsistent}
+                  <span>{family.label}</span>
+                  <span className="numeric text-[10px] text-secondary">{family.photos.length.toString()}</span>
                 </button>
               </li>
             ))}
