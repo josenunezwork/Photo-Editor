@@ -233,10 +233,11 @@ it.each([
 async function localProposal() {
   const { definition } = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Sample proposal', request: 'Centre products' });
   if (definition.schema !== 'general-image-method-v6') throw new Error('Fixture must be v6.');
-  const catalog = await import('./methodAuthoring').then(({ installedMethodAuthoringCatalog }) => installedMethodAuthoringCatalog());
-  const residual = catalog.checks.find(check => check.metric === 'background-residual')!;
-  return { ...definition, artifact: { ...definition.artifact, checks: [...definition.artifact.checks,
-    { ...residual, required: true, scope: 'background', unit: 'channel-rms', maximum: 4 }] } };
+  // Browser proof uses a stricter residual threshold than the hand-built method.
+  const checks = definition.artifact.checks.map(check => check.metric === 'background-residual'
+    ? { ...check, maximum: 4 }
+    : check);
+  return { ...definition, artifact: { ...definition.artifact, checks } };
 }
 
 it('returns only a validated inert method and its settled receipt', async () => {
