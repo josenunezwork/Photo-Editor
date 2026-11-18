@@ -9,6 +9,7 @@ import { assessSubjectMatteConfidenceV1, assessSubjectMattePlacementV1 } from '@
 import { measureStudioRimAgreement, studioBaseHasResidual, STUDIO_GLASS_MIN_RIM_AGREEMENT } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
+import type { LocalObjectMatte } from '@/lib/segmentation/localObjectSubject';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
 
 export const STUDIO_GLASS_SUBJECT_ROUTE = 'plain-background-glass';
@@ -305,4 +306,50 @@ export function admittedMatteConfidence(measures: SubjectMatteMeasures): number 
   const floor = SUBJECT_MATTE_ADMISSION.minimumEdgeAgreement;
   return 0.95 + 0.04 * Math.max(0, Math.min(1, (measures.edgeAgreement - floor) / (1 - floor)));
 }
+interface LocalObjectAttempt {
+  readonly route: typeof LOCAL_OBJECT_ROUTE;
+  readonly reason: string | null;
+  readonly measures?: SubjectMatteMeasures;
+}
+
+type LocalObjectOutcome =
+  | { readonly status: 'admitted'; readonly alpha: Uint8Array; readonly confidence: number; readonly attempt: LocalObjectAttempt }
+  | { readonly status: 'refused'; readonly reason: string; readonly attempt: LocalObjectAttempt };
+
+/**
+ * Share of the matte's own area where the model was decisive (probability outside 0.15..0.85). Clean single products
+ * measured 0.97 to 0.98; a crowded display the model was unsure about measured 0.85, and grass, water or a busy
+ * shelf lower still.
+ */
+function objectModelDecisiveness(probability: Uint8Array): number {
+  let on = 0, unsure = 0;
+  for (const v of probability) { if (v >= 128) on++; if (v > 38 && v < 217) unsure++; }
+  return on ? Math.max(0, 1 - unsure / on) : 0;
+}
+
+/** A local model can propose the contour; the project method owns the decision to admit it. */
+export function assessLocalObjectMatte(
+  source: { width: number; height: number },
+  classical: ReturnType<typeof deriveClassicalSubject>,
+  matte: LocalObjectMatte | null,
+): LocalObjectOutcome {
+  const refuse = (reason: string, measures?: SubjectMatteMeasures): LocalObjectOutcome => ({ status: 'refused', reason, attempt: { route: LOCAL_OBJECT_ROUTE, reason, ...(measures ? { measures } : {}) } });
+  if (!matte) return refuse('local-object-model-unavailable');
+  const { probability, people } = matte;
+  const { working } = classical;
+  const small = resampleAlphaArea(probability.alpha, probability.width, probability.height, working.width, working.height);
+  const consolidated = consolidateSubjectMatte(small, working.width, working.height);
+  const excluded = people ? [people] : [];
+  const { measures, reason } = assessSubjectMatte(working, consolidated.mask, {
+    pieces: consolidated.pieces, classical: classical.workingAlpha, excluded, modelScore: { kind: 'object', value: objectModelDecisiveness(small) },
+  });
+  if (reason) return refuse(reason, measures);
+  // The assessed piece at full size, with the model's own soft edge inside it: specks the consolidation removed stay out.
+  const keep = upsampleAlpha8Bilinear(consolidated.mask, working.width, working.height, source.width, source.height);
+  const soft = upsampleAlpha8Bilinear(probability.alpha, probability.width, probability.height, source.width, source.height);
+  const alpha = new Uint8Array(keep.length);
+  for (let i = 0; i < alpha.length; i++) alpha[i] = Math.min(keep[i]!, soft[i]!);
+  return { status: 'admitted', alpha, confidence: admittedMatteConfidence(measures), attempt: { route: LOCAL_OBJECT_ROUTE, reason: null, measures } };
+}
+
 export { estimateStudioSweepField };

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { buildCspMetaValue } from '@/lib/security/cspPolicy';
 
 const dist = resolve(process.cwd(), 'dist');
@@ -111,30 +111,42 @@ function nativeSamLeaks(directory: string): string[] {
   return leaked;
 }
 
-/** Follow static dependencies even through neutral shared chunks; worker math must never evaluate UI. */
-function workerMathReachesUi(distPath: string, entry: string): boolean {
+/** Follow emitted static imports and re-exports through shared chunks without following dynamic imports. */
+function staticChunkReaches(
+  distPath: string,
+  entry: string,
+  forbidden: (file: string) => boolean,
+  refuseUnresolved = false,
+): boolean {
   const pending = [resolve(distPath, entry)];
   const visited = new Set<string>();
   while (pending.length) {
     const file = pending.pop()!;
     if (visited.has(file)) continue;
-    if (!existsSync(file)) return true;
     visited.add(file);
-    if (file.endsWith('.js.map')) continue;
-    const map = `${file}.map`;
-    if (existsSync(map)) {
-      const parsed = JSON.parse(readFileSync(map, 'utf8')) as { sources?: string[] };
-      if (parsed.sources?.some(source => /\.tsx$|\/src\/state\/|node_modules\/(?:react|react-dom|@radix-ui)\//u.test(source))) return true;
+    if (forbidden(file)) return true;
+    if (!existsSync(file)) {
+      if (refuseUnresolved) return true;
+      continue;
     }
     const code = readFileSync(file, 'utf8');
-    const specifiers = [...code.matchAll(/\bfrom\s*["']([^"']+)["']|\bimport\s*["']([^"']+)["']/gu)];
-    for (const match of specifiers) {
-      const specifier = match[1] ?? match[2]!;
-      if (!specifier.startsWith('.')) return true;
-      pending.push(resolve(dirname(file), specifier));
+    for (const match of code.matchAll(/\b(?:from|import)\s*["']([^"']+)["']/gu)) {
+      const specifier = match[1]!;
+      if (specifier.startsWith('.')) pending.push(resolve(dirname(file), specifier));
+      else if (specifier.startsWith('/')) pending.push(resolve(distPath, '.' + specifier));
+      else if (refuseUnresolved) return true;
     }
   }
   return false;
+}
+
+function workerMathReachesUi(distPath: string, entry: string): boolean {
+  return staticChunkReaches(distPath, entry, file => {
+    const map = `${file}.map`;
+    if (!existsSync(map)) return false;
+    const parsed = JSON.parse(readFileSync(map, 'utf8')) as { sources?: string[] };
+    return parsed.sources?.some(source => /\.tsx$|\/src\/state\/|node_modules\/(?:react|react-dom|@radix-ui)\//u.test(source)) ?? false;
+  }, true);
 }
 
 /** Proves the shipped first-use root, not merely the manual-chunk source rule. */
@@ -156,11 +168,9 @@ export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
   const worker = files.find((file) => /^segmentation-worker-math-[^/]+\.js$/.test(file));
   const litert = files.find((file) => /^litert-runtime-[^/]+\.js$/.test(file));
   if (!local || !worker || !litert) return ['Segmentation lazy boundary: missing reviewed local-segmentation, segmentation-worker-math or litert-runtime chunk'];
-  const localCode = readFileSync(resolve(root, local), 'utf8');
-  if (/\b(?:from|import)\s*["'][^"']*\/agent-lazy\//u.test(localCode)) {
-    errors.push('Segmentation lazy boundary: local selection statically imports the Agent bundle');
+  if (staticChunkReaches(distPath, `segmentation-lazy/${local}`, file => relative(distPath, file).startsWith(`agent-lazy${sep}`))) {
+    errors.push('Segmentation lazy boundary: local selection statically reaches the Agent bundle');
   }
-
 
   const localSources = sourcesFor(distPath, local);
   const workerSources = sourcesFor(distPath, worker);
