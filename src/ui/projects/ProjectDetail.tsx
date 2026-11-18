@@ -2347,6 +2347,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             projectId={project.id}
             selectedIds={selection.ids}
             selectionMode={selection.enabled}
+            showProductSlot={hasProductMatches}
             square={grid.scope.square}
             tileSize={grid.size}
             working={working}
