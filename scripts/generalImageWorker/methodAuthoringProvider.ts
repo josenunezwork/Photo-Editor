@@ -1,14 +1,10 @@
 import { isRecord } from '@/lib/guards';
+import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { MethodAuthoringBeforePaidDispatch, prepareMethodAuthoringContract, type MethodAuthorTransport, type MethodAuthorUsage } from './methodAuthoring';
-import { latestOpenAIModelAlias, OPENAI_MODEL_TOKEN_LIMITS, readOpenAIModelIds } from './providerRouting';
+import { latestOpenAIModelAlias, OPENAI_MODEL_TOKEN_LIMITS, openAIModelCostMicros, readOpenAIModelIds } from './providerRouting';
 import { boundedGeminiJson } from './geminiProviderRouting';
 
-// OpenAI's default-tier rates in tenths of a microdollar per token.
-// https://developers.openai.com/api/docs/models/gpt-6.1-sol
-// https://openai.com/index/introducing-gpt-6-2-astra-sol/
-const standardSolRates = { input: 20, cached: 1, write: 25, upperInput: 50, output: 100 };
-const authorRates: Readonly<Partial<Record<string, typeof standardSolRates>>> = { 'gpt-6.1-sol': standardSolRates, 'gpt-6.2-sol': standardSolRates };
-const reserveMicros = 500_000;
+const { reserveMicros } = PROJECT_METHOD_AUTHORING;
 const usageCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 10_000_000;
 
@@ -24,12 +20,13 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
         if (!options.key) throw new MethodAuthoringBeforePaidDispatch('Method author provider unavailable.');
         const contract = prepareMethodAuthoringContract(admission, images, 'preflight');
         const model = resolved ?? latestOpenAIModelAlias(await readOpenAIModelIds(fetcher, options.key, signal), 'sol');
-        const rates = model ? authorRates[model] : undefined;
-        if (!model || !rates) throw new MethodAuthoringBeforePaidDispatch('The latest Sol model has no reviewed authoring price.');
-        resolved ??= model;
+        if (!model) throw new MethodAuthoringBeforePaidDispatch('The latest Sol model has no reviewed authoring price.');
+        // Both Sol aliases use the same conservative ceiling for admission and settlement.
+        const pricingModel = model === 'gpt-6.2-sol' ? 'gpt-6.1-sol' : model;
         const { input: maxInputTokens, output: maxOutputTokens } = OPENAI_MODEL_TOKEN_LIMITS;
-        const upperCostMicros = (inputTokens: number) => Math.ceil((inputTokens * rates.upperInput + maxOutputTokens * rates.output) / 10);
+        const upperCostMicros = (inputTokens: number) => openAIModelCostMicros(pricingModel, inputTokens, maxOutputTokens);
         if (upperCostMicros(maxInputTokens) > reserveMicros) throw new MethodAuthoringBeforePaidDispatch('The resolved author model exceeds the reservation.', true);
+        resolved ??= model;
         const content = [{ type: 'input_text', text: contract.metadata }, ...contract.images.flatMap(image => [
           { type: 'input_text', text: JSON.stringify({ id: image.id, role: image.role, sampleId: image.sampleId, width: image.width, height: image.height, evidence: image.evidence }) },
           { type: 'input_image', image_url: image.dataUrl, detail: 'high' },
@@ -68,7 +65,7 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
             && usageCount(cached) && usageCount(written) && cached + written <= input) {
             usage = { inputTokens: input, outputTokens: output, cachedInputTokens: cached, cacheWriteTokens: written };
             exceededTokenLimits = input > maxInputTokens || output > maxOutputTokens;
-            actualMicros = Math.ceil(((input - cached - written) * rates.input + cached * rates.cached + written * rates.write + output * rates.output) / 10);
+            actualMicros = openAIModelCostMicros(pricingModel, input, output);
           }
         }
         let result: unknown = null;

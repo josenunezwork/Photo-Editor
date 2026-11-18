@@ -25,10 +25,14 @@ function option(value: number | undefined, fallback: number, max: number): numbe
   if (!Number.isSafeInteger(value) || value < 1 || value > max) throw new Error('Invalid model routing configuration.');
   return value;
 }
-export function upperModelCostMicros(model: string, inputTokens: number, outputTokens: number): number {
-  const price = prices[model];
-  if (!price || !Number.isSafeInteger(inputTokens) || inputTokens < 0 || inputTokens > DEFAULT_MAX_INPUT || !Number.isSafeInteger(outputTokens) || outputTokens < 0 || outputTokens > DEFAULT_MAX_OUTPUT) throw new Error('Model pricing or token limits are unavailable.');
+export function openAIModelCostMicros(model: string, inputTokens: number, outputTokens: number): number {
+  if (!Object.hasOwn(prices, model)) throw new Error('Model pricing is unavailable.');
+  const price = prices[model]!;
   return Math.ceil(inputTokens * price.input + outputTokens * price.output);
+}
+export function upperModelCostMicros(model: string, inputTokens: number, outputTokens: number): number {
+  if (!Number.isSafeInteger(inputTokens) || inputTokens < 0 || inputTokens > DEFAULT_MAX_INPUT || !Number.isSafeInteger(outputTokens) || outputTokens < 0 || outputTokens > DEFAULT_MAX_OUTPUT) throw new Error('Model pricing or token limits are unavailable.');
+  return openAIModelCostMicros(model, inputTokens, outputTokens);
 }
 function ceiling(model: string, value: number): number { const unit = model === 'gpt-6-luna' ? 1000 : 10000; return Math.ceil(value / unit) * unit; }
 export function latestOpenAIModelAlias(ids: readonly string[], family: 'luna' | 'terra' | 'sol'): string | null {
