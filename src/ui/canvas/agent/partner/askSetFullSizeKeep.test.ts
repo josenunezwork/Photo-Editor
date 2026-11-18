@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -22,6 +22,26 @@ describe('set Keep at full size', () => {
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
   });
+
+  it('leaves a replacement document untouched if it arrives during regional tone preparation', async () => {
+    const document = createDocument({ name: 'Photo', width: 8, height: 8 });
+    const replacement = createDocument({ name: 'Another photo', width: 8, height: 8 });
+    useEditorStore.setState({ document });
+    const ensureLayerTexture = vi.fn();
+    const renderer = {
+      captureCompositeSample: () => ({ width: 8, height: 8, data: new Uint8Array(256).fill(125) }),
+      resources: { ensureLayerTexture, dispose: vi.fn() }, uploadMaskDataTopDown: vi.fn(), invalidate: vi.fn(),
+    } as unknown as Compositor;
+    const keep = applyAskSetFullSizeToActiveDocument(renderer, {
+      label: 'Product tone', operations: [],
+      toneAdjustment: { id: 'product', regional: true, identity: false, exposureEv: 0.25, wbGains: [1, 1, 1] },
+    });
+    useEditorStore.setState({ document: replacement });
+    expect(await keep).toBeNull();
+    expect(ensureLayerTexture).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(replacement);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
 });
 
 describe('square catalogue publication', () => {
@@ -39,16 +59,19 @@ describe('square catalogue publication', () => {
       alpha[y * width + x] = subject ? 255 : 0;
     }
     const uploads: { id: string; width: number; height: number; pixels: Uint8Array }[] = [];
+    const uploadMaskDataTopDown = vi.fn();
     const renderer = {
       readCompositePixelsSrgb: () => ({ width, height, data }),
       captureCompositeSample: () => ({ width, height, data }),
       uploadPixelsToLayer: (id: string, w: number, h: number, pixels: Uint8Array) => { uploads.push({ id, width: w, height: h, pixels: pixels.slice() }); },
+      uploadMaskDataTopDown,
+      resources: { ensureLayerTexture: vi.fn(), dispose: vi.fn() },
       invalidate: () => undefined,
     } as unknown as Compositor;
     const cutout = { workingWidth: width, workingHeight: height, workingAlpha: alpha, seed: null, seedGrid: null,
       details: null, hasFace: false, matteConfidence: 'high' as const, sourceBorderContact: 0 };
     useEditorStore.getState().setDocument(document);
-    return { document, renderer, cutout, uploads, data };
+    return { document, renderer, cutout, uploads, data, uploadMaskDataTopDown };
   }
 
   it('changes frame size and pixels with exactly one Keep and restores the original document on Undo', async () => {
@@ -70,6 +93,26 @@ describe('square catalogue publication', () => {
     useEditorStore.getState().redo();
     expect(useEditorStore.getState().document?.width).toBe(50);
     expect(uploads[1]!.pixels).toEqual(uploads[0]!.pixels);
+  });
+
+  it('keeps the framed subject correction as a masked adjustment above the replacement backdrop', async () => {
+    const { document, renderer, cutout, uploadMaskDataTopDown } = setup();
+    const after = await applyAskSetFullSizeToActiveDocument(renderer, {
+      label: 'Square catalogue', operations: [],
+      backgroundFill: { ...white, frameShape: 'square', frameToShorterSide: true, margin: 0.1 }, cutout,
+      toneAdjustment: {
+        id: 'product', regional: true, identity: false, exposureEv: 0.25, wbGains: [1, 1, 1],
+        backdrop: { identity: false, exposureEv: -0.25, wbGains: [1, 1, 1] },
+      },
+    });
+    expect(after?.layers.slice(1).map(layer => [layer.type, layer.hasMask])).toEqual([['raster', false], ['adjustment', true]]);
+    expect(uploadMaskDataTopDown).toHaveBeenCalledOnce();
+    const coverage = uploadMaskDataTopDown.mock.calls[0]![3] as Float32Array;
+    expect(coverage[0]).toBe(0);
+    expect(coverage[25 * 50 + 25]).toBe(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
   });
 
   it('inspects the changed frame without publishing a document or History command', async () => {

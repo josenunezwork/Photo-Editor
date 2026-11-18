@@ -392,11 +392,6 @@ export function toneAdjustmentToShaderControls(
   };
 }
 
-export function toneMatchedBackground(adjustment?: ImageToneAdjustment | null): ToneCorrection | null {
-  const correction = adjustment?.backdrop;
-  return correction && !correction.identity ? correction : null;
-}
-
 /**
  * Builds three 256-entry sRGB8 lookup tables with a C1 monotonic rational highlight shoulder
  * above `HIGHLIGHT_KNEE_Y` so unclipped highlights (`0..254`) never clip to `255`.
