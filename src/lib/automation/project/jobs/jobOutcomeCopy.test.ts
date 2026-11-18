@@ -37,3 +37,8 @@ it('does not claim an export-only recipe changed the photo', () => {
     steps: [{ type: 'export' as const, export: { format: 'png' as const, fileSuffix: 'proof' } }] } } };
   expect(automationJobOutcomeLabel(exportOnly)).toBe('Done: 14 processed, 4 skipped, 2 need a check');
 });
+
+it('calls finished project method results prepared because a run never keeps photos', () => {
+  const method = { ...source, plan: { ...source.plan, kind: 'project-method-v1' as const } };
+  expect(automationJobOutcomeLabel(method)).toBe('Done: 14 results prepared, 4 skipped, 2 need a check');
+});

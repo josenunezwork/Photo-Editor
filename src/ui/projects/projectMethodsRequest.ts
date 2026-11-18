@@ -26,6 +26,13 @@ export function openProjectMethodsFlow(projectId: string): { readonly reviewJobI
 export function rememberProjectMethodsFlow(projectId: string, value: { readonly reviewJobId: string | null } | null): void {
   if (value) openFlows.set(projectId, value); else openFlows.delete(projectId);
 }
+const closedRuns = new Map<string, string>();
+export function rememberClosedProjectMethodRun(projectId: string, jobId: string): void { closedRuns.set(projectId, jobId); }
+export function takeClosedProjectMethodRun(projectId: string): string | null {
+  const jobId = closedRuns.get(projectId) ?? null;
+  closedRuns.delete(projectId);
+  return jobId;
+}
 export function subscribeProjectMethodsRequest(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

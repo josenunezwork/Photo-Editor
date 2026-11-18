@@ -13,7 +13,7 @@ import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/
 import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { methodProductPointDigest } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectMethodSourceReader';
-import type { AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
+import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
@@ -172,6 +172,34 @@ export async function deleteProjectMethodVersion(projectId: string, version: Gen
 }
 
 // ── Run ─────────────────────────────────────────────────────────────────────
+type ProjectMethodRunStart = { readonly state: 'reading'; readonly done: number; readonly total: number }
+  | { readonly state: 'submitted'; readonly jobId: string; readonly unreadable: readonly string[] }
+  | { readonly state: 'failed' };
+const runStarts = new Map<string, ProjectMethodRunStart>();
+const runStartListeners = new Set<() => void>();
+export const projectMethodRunStart = (projectId: string) => runStarts.get(projectId) ?? null;
+export function subscribeProjectMethodRunStarts(listener: () => void): () => void {
+  runStartListeners.add(listener);
+  return () => { runStartListeners.delete(listener); };
+}
+function setRunStart(projectId: string, run: ProjectMethodRunStart | null): void {
+  if (run) runStarts.set(projectId, run); else runStarts.delete(projectId);
+  for (const listener of runStartListeners) listener();
+}
+export function consumeProjectMethodRunStart(projectId: string, run: ProjectMethodRunStart): void {
+  if (run.state !== 'reading' && runStarts.get(projectId) === run) setRunStart(projectId, null);
+}
+
+/** Reading source photos begins with Run Method and continues if the dialog is closed. */
+export async function startProjectMethodRun(projectId: string, total: number,
+  submit: (progress: (done: number) => void) => Promise<{ readonly jobId: string; readonly unreadable: readonly string[] }>): Promise<void> {
+  if (runStarts.get(projectId)?.state === 'reading') return;
+  const progress = (done: number) => setRunStart(projectId, { state: 'reading', done, total });
+  progress(0);
+  try { setRunStart(projectId, { state: 'submitted', ...await submit(progress) }); }
+  catch { setRunStart(projectId, { state: 'failed' }); }
+}
+
 /**
  * Freezes each target's exact source into a Job. The run stages results detached from the project; nothing reaches a
  * project head or History until the person keeps a result.
@@ -200,13 +228,28 @@ export interface ProjectMethodResultRow {
   readonly state: 'pending' | 'running' | 'changed' | 'needs-check' | 'kept' | 'undone' | 'uncertain';
   readonly reason: string | null;
   readonly canPoint: boolean;
+  readonly missing?: true;
   /** For a photo that needs a check: the first failed check and what was measured. */
   readonly exception: MethodException | null;
 }
-export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string): Promise<ProjectMethodResultRow[]> {
+export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string, options: {
+  readonly finishedTargets?: readonly { documentRefId: string }[];
+  readonly reconcileUndo?: (item: AutomationJobItem) => Promise<'kept' | 'undone' | 'uncertain'>;
+} = {}): Promise<ProjectMethodResultRow[]> {
   const { items } = await database.listItems(jobId);
-  return items.map(item => {
-    const keep = item.methodKeep?.state;
+  const { finishedTargets, reconcileUndo } = options;
+  const byOrdinal = new Map(items.map(item => [item.ordinal, item]));
+  const review = finishedTargets?.length ? finishedTargets.map((target, ordinal) => ({
+    ordinal, documentRefId: target.documentRefId, item: byOrdinal.get(ordinal),
+  })) : items.map(item => ({ ordinal: item.ordinal, documentRefId: item.documentRefId, item }));
+  const rows: ProjectMethodResultRow[] = [];
+  for (const { ordinal, documentRefId, item } of review) {
+    if (!item || item.documentRefId !== documentRefId || finishedTargets?.length && item.status === 'succeeded' && !item.methodResult) {
+      rows.push({ ordinal, documentRefId, state: 'needs-check', reason: null, missing: true,
+        canPoint: false, exception: methodExceptionFromReceipt(documentRefId, null, ['source-unavailable']) });
+      continue;
+    }
+    const keep = item.methodKeep?.state === 'undo-intent' && reconcileUndo ? await reconcileUndo(item) : item.methodKeep?.state;
     let failures: string[] = [], receipt: unknown = null;
     try {
       receipt = item.methodFailureJson ? JSON.parse(item.methodFailureJson) as unknown : null;
@@ -216,11 +259,12 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
     const state: ProjectMethodResultRow['state'] = keep === 'kept' ? 'kept' : keep === 'undone' ? 'undone' : keep ? 'uncertain'
       : item.status === 'succeeded' ? 'changed' : item.status === 'skipped' ? 'needs-check' : item.status === 'running' ? 'running'
         : item.status === 'uncertain' ? 'uncertain' : 'pending';
-    return { ordinal: item.ordinal, documentRefId: item.documentRefId, state,
+    rows.push({ ordinal, documentRefId, state,
       canPoint: state === 'needs-check' && item.needsCheck === true && methodProductPointDigest(item.methodFailureJson) !== null,
       reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures) : item.skipReason) : null,
-      exception: state === 'needs-check' ? methodExceptionFromReceipt(item.documentRefId, receipt, receipt ? [] : ['source-unavailable']) : null };
-  });
+      exception: state === 'needs-check' ? methodExceptionFromReceipt(documentRefId, receipt, receipt ? [] : ['source-unavailable']) : null });
+  }
+  return rows;
 }
 /** The photos this run could not finish, in run order: what "Send these to the engine" would name. */
 export function projectMethodExceptions(rows: readonly ProjectMethodResultRow[]): MethodException[] {

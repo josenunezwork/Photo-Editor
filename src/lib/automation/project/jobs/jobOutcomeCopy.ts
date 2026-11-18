@@ -25,18 +25,18 @@ export function automationJobOutcomeLabel(job: OutcomeJob): string {
   const report = job.artifacts.find(artifact => artifact.kind === 'report' && artifact.metrics);
   const counts = job.batchSummary ?? (report?.kind === 'report' ? report.metrics : undefined);
   if (!counts) return job.plan.kind === 'generic-v1' || job.plan.kind === 'interactive-agent-run-v1' ? JOB_OUTCOME_COPY.done : JOB_OUTCOME_COPY.legacyDone;
-  const editsPhotos = job.plan.kind === 'project-method-v1' || job.plan.recipeSnapshot.steps.some(step => !['export', 'operator-note', 'fit-to-window', 'set-foreground-color', 'set-background-color'].includes(step.type));
-  return automationJobPhotoCountsLabel(counts, editsPhotos);
+  if (job.plan.kind === 'project-method-v1') return automationJobPhotoCountsLabel(counts, 'prepared');
+  const editsPhotos = job.plan.recipeSnapshot.steps.some(step => !['export', 'operator-note', 'fit-to-window', 'set-foreground-color', 'set-background-color'].includes(step.type));
+  return automationJobPhotoCountsLabel(counts, editsPhotos ? 'changed' : 'processed');
 }
 
 export function automationJobPhotoCountsLabel(
   counts: Pick<AutomationJobBatchSummary, 'processed' | 'skipped' | 'needsCheck'>,
-  editsPhotos: boolean,
+  outcome: 'changed' | 'processed' | 'prepared',
 ): string {
   const needsCheck = counts.needsCheck ?? 0;
   const skipped = counts.skipped - needsCheck;
-  const processedLabel = editsPhotos ? 'changed' : 'processed';
-  const parts = [countNoun(counts.processed, processedLabel, processedLabel)];
+  const parts = [outcome === 'prepared' ? countNoun(counts.processed, 'result prepared', 'results prepared') : countNoun(counts.processed, outcome, outcome)];
   if (skipped > 0) parts.push(countNoun(skipped, 'skipped', 'skipped'));
   if (needsCheck > 0) parts.push(countNoun(needsCheck, 'needs a check', 'need a check'));
   return `${JOB_OUTCOME_COPY.done}: ${parts.join(', ')}`;

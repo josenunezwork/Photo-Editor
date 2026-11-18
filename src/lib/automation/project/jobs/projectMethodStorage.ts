@@ -95,7 +95,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           ? { ...summary, processed: summary.processed + 1, skipped: summary.skipped - 1, needsCheck: summary.needsCheck! - 1 }
           : { ...summary, completed: summary.completed + 1, processed: summary.processed + 1, nextOrdinal: candidate.ordinal + 1, activeOrdinal: null, activeTimeMs: null };
         const artifacts = reviewing ? record.artifacts.map(artifact => artifact.kind === 'report' && artifact.id === `report:${jobId}`
-          ? { ...artifact, summary: automationJobPhotoCountsLabel(nextSummary, true),
+          ? { ...artifact, summary: automationJobPhotoCountsLabel(nextSummary, 'prepared'),
             metrics: { processed: nextSummary.processed, skipped: nextSummary.skipped, exported: nextSummary.exported } }
           : artifact) : record.artifacts;
         const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now), batchSummary: nextSummary, artifacts });
@@ -157,7 +157,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           from.state === 'intent' && ['kept', 'uncertain'].includes(captured.state)
           || from.state === 'uncertain' && !from.publication && captured.state === 'kept'
           || from.state === 'kept' && captured.state === 'undo-intent'
-          || from.state === 'undo-intent' && ['undone', 'uncertain'].includes(captured.state));
+          || from.state === 'undo-intent' && ['kept', 'undone', 'uncertain'].includes(captured.state));
         if (!allowed || from?.publication && canonicalJson(from.publication) !== canonicalJson(captured.publication)) return { status: 'invalid-transition' };
         const next = validateRecord({ ...record, updatedAt: bumpedTime(record, ports.now()) });
         await requestResult(items.put({ ...item, methodKeep: captured }));
