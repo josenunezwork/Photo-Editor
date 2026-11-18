@@ -148,12 +148,14 @@ test('populated Project Hub and culling stay reachable at phone widths', async (
       await expectInViewport(page, detail.locator('[data-project-detail-title]'), 'project title editor');
       await expectInViewport(page, detail.locator('[data-project-add-photos]'), 'add photos action');
       await expectTouchTarget(detail.locator('[data-project-add-photos]'), 'add photos action');
-      await expectInViewport(page, detail.locator('[data-project-automation-open]'), 'automate project action');
+      await expectInViewport(page, detail.locator('[data-project-methods-open]'), 'consistency action');
+      await expectTouchTarget(detail.locator('[data-project-methods-open]'), 'consistency action');
       await expectInViewport(page, detail.locator('[data-cull-open]'), 'cull project action');
       // Add files and Export are items of the one Project options menu.
       await expectInViewport(page, detail.getByRole('button', { name: 'Project options' }), 'project options menu');
       await expectTouchTarget(detail.getByRole('button', { name: 'Project options' }), 'project options menu');
       await detail.getByRole('button', { name: 'Project options' }).click();
+      await expectInViewport(page, page.locator('[data-project-automation-open]'), 'run recipe action');
       await expectInViewport(page, page.locator('[data-project-ingest-add-files]'), 'add files action');
       await expectInViewport(page, page.locator('[data-project-export-archive]'), 'export project action');
       await page.keyboard.press('Escape');

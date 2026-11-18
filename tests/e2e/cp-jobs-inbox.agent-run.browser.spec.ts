@@ -1,19 +1,8 @@
+import { PROJECT_AUTOMATION_LOCAL_COPY as RECIPE_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { automationJobPhotoCountsLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { collectBrowserErrors, dropImagePngsOnto, libraryApi, openFreshEditor } from './helpers';
-
-/**
- * R74 — the Jobs inbox must close from its own header control when it was
- * opened by the planner's `View Jobs` deep link.
- *
- * The inbox is reached two ways: from the global Jobs launcher, and from the
- * planner deep link, which leaves the `Automate Project` dialog mounted behind
- * it. Only the launcher route was ever proven; on the deep-link route the
- * header's `Close automation jobs` did nothing, and `Escape` was used instead.
- * These cases drive the deep-link route with a real pointer press on the header
- * control, and require the planner to survive it.
- */
 
 async function openProjectDetail(page: Page, projectId: string): Promise<Locator> {
   const detail = page.locator(`[data-project-detail="${projectId}"]`);
@@ -39,19 +28,20 @@ async function prepareProject(page: Page, name: string): Promise<Locator> {
   return detail;
 }
 
-/** Queue a real durable Batch Treatment, so the inbox has a job to show. */
+/** Queue a real recipe so the inbox has a job to show. */
 async function queueBatchTreatment(page: Page, detail: Locator): Promise<Locator> {
-  const trigger = detail.locator('[data-project-automation-open="true"]');
+  await detail.getByRole('button', { name: 'Project options' }).click();
+  const trigger = page.locator('[data-project-automation-open="true"]');
   await expect(trigger).toBeVisible();
   await trigger.click();
-  const planner = page.getByRole('dialog', { name: 'Automate Project' });
+  const planner = page.getByRole('dialog', { name: RECIPE_COPY.title });
   await expect(planner).toBeVisible();
 
   await expect(planner.locator('#project-automation-recipe')).toHaveValue('social-pack-starter');
-  const queue = planner.getByRole('button', { name: 'Queue Automation' });
+  const queue = planner.getByRole('button', { name: RECIPE_COPY.queue });
   await expect(queue).toBeEnabled();
   await queue.click();
-  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible({ timeout: 60_000 });
+  await expect(planner.getByRole('heading', { name: RECIPE_COPY.queued })).toBeVisible({ timeout: 60_000 });
   return planner;
 }
 
@@ -150,11 +140,7 @@ test('CP15 Jobs inbox: the header Close control dismisses the inbox opened by th
   await expect(jobs).toHaveCount(0);
   await expect(planner).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Project title' })).toHaveValue('Jobs inbox deep link');
-  // The opener lived in the replaced planner, so focus must land on a real control in the Project Hub, never be lost.
-  await expect.poll(() => page.evaluate(() => {
-    const active = document.activeElement;
-    return active !== null && active !== document.body && document.querySelector('[aria-label="Project Hub"], section[aria-label="Project Hub"], [role="region"][aria-label="Project Hub"]')?.contains(active) === true;
-  })).toBe(true);
+  await expect(detail.getByRole('button', { name: 'Project options' })).toBeFocused();
   errors.assertClean();
 });
 
@@ -198,7 +184,7 @@ test('CP15 Jobs inbox: the header Close control still dismisses the inbox opened
   // icon-only control's SVG is no longer cancelled at pointerdown. Escape was
   // the only way out before that; the case above still pins Escape for the
   // inbox, so both routes stay attributable.
-  const closePlanner = planner.getByRole('button', { name: 'Close project automation' });
+  const closePlanner = planner.getByRole('button', { name: RECIPE_COPY.close });
   await expect(closePlanner).toBeEnabled();
   await closePlanner.click();
   await expect(planner).toHaveCount(0);

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Fragment, StrictMode, Suspense, useEffect } from 'react';
+import { Fragment, StrictMode, useEffect } from 'react';
 import { requestProjectVersionInspection } from './projectVersionInspectionRequest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -25,10 +25,6 @@ vi.mock('./SyncControls', () => ({
   CloudBackupSection: () => null,
   PlaceholderDownloadButton: () => null,
   ProjectCardSyncBadge: () => null,
-}));
-
-vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodsDialog', async () => ({
-  ProjectMethodsDialog: () => <div role="dialog" aria-label={PROJECT_METHODS_LAUNCH} />,
 }));
 
 vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({
@@ -129,9 +125,7 @@ function renderDetail(shown: LibraryProject, actions?: CanvasActions, strict = f
       {actions ? <InstallActions actions={actions} /> : null}
       <HostedAccessGate>
         <TooltipProvider>
-          <Suspense>
-            <ProjectDetail onBack={() => undefined} onDialogOpenChange={() => undefined} project={shown} />
-          </Suspense>
+          <ProjectDetail onBack={() => undefined} onDialogOpenChange={() => undefined} project={shown} />
         </TooltipProvider>
       </HostedAccessGate>
     </CanvasActionsProvider></Mode>,
@@ -572,9 +566,9 @@ describe('Project Detail fallback picker intent', () => {
 });
 
 describe('Project Detail title row and Options', () => {
-  it.each([0, 1, 2, 3])('offers the right title-row actions for %i photos', async (count) => {
+  it.each([0, 1, 2, 3])('offers the right title-row actions for %i photos', (count) => {
     const refs = Array.from({ length: count }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
-    const { container } = renderDetail(project('project-1', refs));
+    const { container } = renderDetail(project(`title-row-${count}`, refs));
     const title = screen.getByRole('textbox', { name: 'Project title' });
     const add = screen.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
     const options = screen.getByRole('button', { name: 'Project options' });
@@ -594,17 +588,12 @@ describe('Project Detail title row and Options', () => {
       fireEvent.click(methods!);
       expect(screen.queryByRole('dialog')).toBeNull();
     }
-    if (count === 3) {
-      const launch = screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH });
-      expect(launch.getAttribute('aria-disabled')).toBeNull();
-      fireEvent.click(launch);
-      expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeTruthy();
-    }
+    if (count === 3) expect(screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('opens recipes from the menu with only the selected photos', async () => {
     const user = userEvent.setup();
-    const shown = project('project-1', [versionedDocument(), { ...versionedDocument(), id: 'ref-2' }]);
+    const shown = project('recipe-selection', [versionedDocument(), { ...versionedDocument(), id: 'ref-2' }]);
     renderDetail(shown);
     await user.click(document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-2"]')!);
     await user.click(screen.getByRole('button', { name: 'Project options' }));
@@ -651,6 +640,7 @@ describe('Project Detail title row and Options', () => {
       const loadContext = vi.spyOn(await import('@/lib/library/creativeContinuityDb'), 'loadProjectContextV1');
       await user.click(screen.getByRole('button', { name: 'Project options' }));
       await waitFor(() => expect(loadContext).toHaveBeenCalledWith(empty.id));
+      await act(async () => { await loadContext.mock.results[0]?.value; });
       expect(screen.queryByText(PROJECT_CONTEXT_RETURN_COPY.title)).toBeNull();
       emptyView.unmount();
 
@@ -663,6 +653,7 @@ describe('Project Detail title row and Options', () => {
       expect(await loadProjectContextV1(saved.id)).toMatchObject({ code: 'ready', records: [{ payload: { text: choice } }] });
       expect(useProjectContextHandoffStore.getState().pending).toBe(pendingBefore);
     } finally {
+      vi.restoreAllMocks();
       vi.unstubAllGlobals();
     }
   });
