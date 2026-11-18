@@ -32,6 +32,7 @@ vi.mock('@/ui/canvas/CanvasView', () => ({
   CanvasView: () => <div id="canvas-workspace" />,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
+  useOptionalCanvasActions: () => null,
   CanvasActionsProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),

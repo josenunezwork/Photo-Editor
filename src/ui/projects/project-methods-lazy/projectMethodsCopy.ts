@@ -3,6 +3,8 @@ import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from 
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import { RETRY_STALE_PROJECT_LOOK_LABEL, STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
+import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
+import { projectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
@@ -210,20 +212,24 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   openInAsk: 'Ask about this photo',
   openInAskHelp: 'Opening a photo sends nothing. Ask shows its own sharing choice before anything leaves this device.',
   stalePhoto: 'This photo changed since this result was made.',
+  editorConflictNext: 'Open the photo in the editor and choose Reload Latest or Save as New Version.',
+  peerBusy: 'Being changed in another tab…',
   redoneCanKeep: 'This result is redone in the editor but not saved. Keep it here to save it, or undo it in the editor.',
   keepOutcome: { kept: 'Kept', 'already-kept': 'Already kept', 'stale-source': 'This photo changed since this result was made. Apply the look again to keep it.', 'storage-refused': 'The saved result could not be read safely.', unavailable: 'This result is not available to keep.', uncertain: 'Keep was interrupted. Check this photo before continuing.', 'not-kept': 'Keep could not finish on this device, so nothing changed. You can try again.', 'cannot-open': 'This photo is larger than this device’s graphics can edit, so it was not changed. Keep it on a device that can open it.', 'editor-busy': 'Nothing was changed. Try again when the editor is free.',
+    'editor-conflict-local': projectPhotoConflictMessage('local'),
+    'editor-conflict-peer': projectPhotoConflictMessage('peer'),
     'rekeep-fresh': 'Close this photo in the editor, then apply the look again.',
     'redone-undo-first': 'This result is redone in the editor but not saved. Undo it in the editor.',
     'keep-storage': 'This photo is too large to keep here. Free up space or open it in the editor.',
     'keep-check-unavailable': 'The editor couldn’t check available space for this photo.',
-    'versions-full': 'This photo has no room for another saved version. Open it in the editor to manage its versions.' },
+    'versions-full': 'This photo has no room for another saved version. Open it in the editor to manage its versions.', ...PROJECT_PHOTO_TAB_COPY },
   undoOutcome: { undone: 'Undone', edited: 'Undo the edits made after Keep in the editor, then try Undo again here.', unavailable: 'This photo could not be undone here. It stayed as it was.',
     'close-editor': 'Close this photo in the editor, then try Undo again here.',
     'editor-busy': 'Nothing was changed. Try again when the editor is free.',
     'storage-refused': 'Undo could not be saved. The photo is still kept. You can try again.',
     'editor-check': 'The project still has the kept photo. The editor is showing the original: press Redo there, or reopen the photo.',
     'journal-check': 'The project still has the kept photo. Reopen Review Results before trying Undo again.',
-    uncertain: 'Undo was interrupted. Check this photo before continuing.' },
+    uncertain: 'Undo was interrupted. Check this photo before continuing.', ...PROJECT_PHOTO_TAB_COPY },
   // Saved list
   version: (n: number) => `Version ${n}`,
   versions: 'Versions',
@@ -237,6 +243,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   rerun: 'Run…',
   rename: 'Rename…',
   renameHelp: 'A new name makes a new version. Check the same samples before saving it.',
+  renameUnavailable: 'This look was removed. You can copy the name you entered.',
   renameTo: 'New name',
   renameContinue: 'Try New Version',
   deleteVersion: 'Delete Version…',

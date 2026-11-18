@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ComponentProps } from 'react';
+import { StrictMode, type ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -386,7 +386,7 @@ it('shows Undo when reopening a committed Keep with a lost acknowledgement', asy
   reconcileKeep.mockResolvedValue('kept');
   renderReview();
   expect(await screen.findByRole('button', { name: COPY.undo })).toBeTruthy();
-  expect(reconcileKeep).toHaveBeenCalledWith('job', 0, expect.anything());
+  expect(reconcileKeep).toHaveBeenCalledWith('job', 0, expect.anything(), 'review');
   expect(keep).not.toHaveBeenCalled();
 });
 
@@ -538,10 +538,64 @@ it.each(['editor-busy', 'editor-check'] as const)('shows the %s recovery instruc
 it('reconciles a stale Undo record when the review opens', async () => {
   items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'undo-intent' } });
   reconcileUndo.mockResolvedValue('kept');
-  renderReview();
+  render(<StrictMode><ProjectMethodReview actions={{} as CanvasActions} footerHost={null} jobId="job" onDone={vi.fn()} project={project} /></StrictMode>);
   expect(await screen.findByRole('button', { name: COPY.undo })).toBeTruthy();
-  expect(reconcileUndo).toHaveBeenCalledWith('job', items.value[0], expect.anything());
+  expect(reconcileUndo).toHaveBeenCalledExactlyOnceWith('job', items.value[0], expect.anything(), 'review');
   expect(undo).not.toHaveBeenCalled();
+});
+
+it('shows a busy peer row without blocking other results and refreshes on lock release', async () => {
+  items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'kept' } });
+  items.value[2] = item(2, 'succeeded', { methodKeep: { state: 'kept' } });
+  renderReview();
+  expect(await screen.findAllByRole('button', { name: COPY.undo })).toHaveLength(2);
+  reconcileUndo.mockResolvedValue('peer-busy');
+  items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'undo-intent', operationId: 'operation' } });
+  await act(async () => {
+    useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), updatedAt: 2 }] });
+  });
+  const busy = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
+  expect(await busy.findByText(COPY.peerBusy)).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: COPY.undo })).toHaveLength(1);
+
+  reconcileUndo.mockResolvedValue('undone');
+  expect(await screen.findByText(COPY.undone)).toBeTruthy();
+  expect(screen.queryByText(COPY.peerBusy)).toBeNull();
+  expect(reconcileKeep).not.toHaveBeenCalled();
+});
+
+it.each(['editor-conflict-local', 'editor-conflict-peer'] as const)('gives the editor recovery actions for %s', async outcome => {
+  await capacityJob([0]);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  keep.mockResolvedValueOnce([outcome]);
+  const onOpenInEditor = vi.fn();
+  renderReview({ onOpenInEditor });
+  const card = within((await screen.findByText('Photo a')).closest('li')!);
+  const button = card.getByRole<HTMLButtonElement>('button', { name: COPY.keep });
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  expect(await card.findByText(COPY.keepOutcome[outcome])).toBeTruthy();
+  expect(card.getByText(COPY.editorConflictNext)).toBeTruthy();
+  const open = card.getByRole<HTMLButtonElement>('button', { name: COPY.openInEditor });
+  await waitFor(() => expect(open.disabled).toBe(false));
+  fireEvent.click(open);
+  expect(onOpenInEditor).toHaveBeenCalledWith('a', open);
+});
+
+it('retires a local Keep refusal when the peer keeps the photo', async () => {
+  const job = await capacityJob([0]);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  keep.mockResolvedValueOnce(['open-in-other-tab']);
+  renderReview();
+  const card = within((await screen.findByText('Photo a')).closest('li')!);
+  const button = card.getByRole<HTMLButtonElement>('button', { name: COPY.keep });
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  await card.findByText(COPY.keepOutcome['open-in-other-tab']);
+  items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+  await act(async () => { useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 2 }] }); });
+  await card.findByText(COPY.kept);
+  expect(card.queryByText(COPY.keepOutcome['open-in-other-tab'])).toBeNull();
 });
 
 it('shows a finished run with a missing result and the actions for that photo', async () => {

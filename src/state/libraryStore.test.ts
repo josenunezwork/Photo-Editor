@@ -201,6 +201,27 @@ describe('useLibraryStore', () => {
     expect(await loadProject(project.id)).toEqual(project);
   });
 
+  it('hydrates the complete Library alongside interleaved project upserts', async () => {
+    const older = await useLibraryStore.getState().createProject('Older');
+    const untouched = await useLibraryStore.getState().createProject('Untouched');
+    useLibraryStore.setState({ projects: [], hydrated: false });
+    let finishRead!: (projects: LibraryProject[]) => void;
+    vi.spyOn(libraryDb, 'loadProjectsStrict').mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve; }));
+
+    const hydration = useLibraryStore.getState().hydrateLibrary();
+    const added = await useLibraryStore.getState().createProject('Added during boot');
+    await useLibraryStore.getState().renameProject(older.id, 'New name');
+    finishRead([older, untouched]);
+    await hydration;
+
+    expect(useLibraryStore.getState()).toMatchObject({
+      hydrated: true,
+      hydrationStatus: 'ready',
+    });
+    expect(useLibraryStore.getState().projects.map(({ name }) => name).sort())
+      .toEqual([added.name, 'New name', untouched.name].sort());
+  });
+
   it('opens and closes the ephemeral project automation route', async () => {
     const project = await useLibraryStore.getState().createProject('Automate');
 
@@ -1522,7 +1543,7 @@ describe('project deletion cleanup disposition', () => {
 
   it('does not resurrect a deleted project or erase its notice with an older hydration result', async () => {
     const project = await useLibraryStore.getState().createProject('Deleted during hydration');
-    vi.spyOn(libraryDb, 'loadProjectsStrict').mockResolvedValue([project]);
+    vi.spyOn(libraryDb, 'loadProjectsStrict').mockResolvedValueOnce([project]).mockResolvedValue([]);
     vi.spyOn(libraryDb, 'deleteProjectWithTileIntegrity').mockRejectedValue(
       new libraryDb.ProjectDeletionCleanupPendingError(project, 'new-operation', new Error('Jobs unavailable')),
     );

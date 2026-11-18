@@ -2,6 +2,7 @@ import type { ProjectMethodNativePixels } from './projectMethodNativePixels';
 import { readExactDataRecord, readDenseDataArray } from '@/lib/automation/core/exactData';
 import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
 
 export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
 export const projectMethodPublicationId = (operationId: string): string => `publication-attempt:${operationId}`;
@@ -22,6 +23,12 @@ export class ProjectMethodNotPublishedError extends Error {
   /** True when a publication receipt was written and the Library transaction then committed no change. */
   constructor(message: string, readonly markerWritten = false, readonly editorBusy = false, readonly storageFull = false,
     readonly staleSource = false, readonly rekeepRefusal?: ProjectMethodRekeepEditorRefusal) { super(message); }
+}
+
+export class ProjectMethodEditorConflictError extends ProjectMethodNotPublishedError {
+  constructor(readonly origin: ProjectPhotoConflictOrigin) {
+    super('The editor is open on a different project photo head.');
+  }
 }
 
 export interface ProjectMethodTarget {

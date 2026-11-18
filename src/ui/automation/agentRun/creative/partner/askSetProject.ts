@@ -4,7 +4,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
-import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
 
 /** Opens for preview only; the look and Library publication wait for the sheet's Keep. */
@@ -30,6 +30,6 @@ export async function openAskSetProjectPhoto(project: LibraryProject, refId: str
   const document = useEditorStore.getState().document;
   const tabId = useDocumentTabsStore.getState().activeTabId;
   if (!opened || !document || document === before || !tabId || useDocumentTabsStore.getState().tabs.find(tab => tab.id === tabId)?.session?.document !== document) throw new Error(COPY.capacity);
-  rememberProjectDocumentLink(document.id, { projectId: project.id, refId: ref.id, revisionAtOpen: document.revision });
+  rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
   return { id: tabId, name: ref.title, document, projectRefId: ref.id };
 }

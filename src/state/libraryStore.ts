@@ -29,6 +29,7 @@ import {
   readProjectSubsetDestination,
   isLibraryStorageUnavailableError,
   LIBRARY_DB_MESSAGES,
+  loadProjectStrict,
   loadProjectsStrict,
   loadPendingProjectSeriesCleanupV1,
   ProjectDeletionCleanupPendingError,
@@ -49,10 +50,13 @@ import {
   saveProject,
   saveRecentAsset,
   type CapacitySafeVersionOptionsV1,
+  type RestoreProjectDocumentVersionExpectationV1,
+  type RestoreProjectDocumentVersionResultV1,
   type CapacitySafeVersionResultV1,
   type ProjectMutationResult,
   type VersionSaveEvictionOptionsV1,
 } from '@/lib/library/libraryDb';
+import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { markedProject, unmarkedProject, type ReviewMark, type ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
 import type { ProjectNameReservation } from '@/lib/library/projectNames';
@@ -442,6 +446,7 @@ interface LibraryState {
       layerCount?: number;
       revision?: number;
     },
+    options?: CapacitySafeVersionOptionsV1,
   ) => Promise<CapacitySafeVersionResultV1>;
   /**
    * The same capacity-safe operation in one of its two rollout modes: the caller
@@ -474,7 +479,8 @@ interface LibraryState {
    * no tiles are deleted. Bumps `updatedAt`. No-op unless the ref exists with a
    * `snapshot` source and `versionId` names one of its versions.
    */
-  restoreDocumentVersion: (projectId: string, refId: string, versionId: string) => Promise<ProjectMutationResult>;
+  restoreDocumentVersion: (projectId: string, refId: string, versionId: string,
+    expected?: RestoreProjectDocumentVersionExpectationV1, assertMayRestore?: () => boolean) => Promise<RestoreProjectDocumentVersionResultV1>;
   /** Persists and caches a recent-asset side-table record under `id`. */
   putRecentAsset: (id: string, asset: RecentAsset) => Promise<void>;
   /** Synchronous cache read for a recent asset by id. */
@@ -612,6 +618,19 @@ function upsertProject(projects: LibraryProject[], next: LibraryProject): Librar
   return sortByUpdatedDesc([...without, next]);
 }
 
+function mergeHydratedProjects(stored: LibraryProject[], before: LibraryProject[], current: LibraryProject[]): LibraryProject[] {
+  if (before === current) return sortByUpdatedDesc(stored);
+  const byId = new Map(stored.map(project => [project.id, project]));
+  const baseline = new Map(before.map(project => [project.id, project]));
+  for (const project of current) {
+    const read = byId.get(project.id);
+    if (project !== baseline.get(project.id) && (!read || project.updatedAt >= read.updatedAt)) {
+      byId.set(project.id, project);
+    }
+  }
+  return sortByUpdatedDesc([...byId.values()]);
+}
+
 /** Keeps edit ordering monotonic even when rapid callers captured the same clock tick. */
 function bumpedUpdatedAt(project: LibraryProject, now: number): number {
   return Math.max(now, project.updatedAt + 1);
@@ -637,6 +656,56 @@ function applyProjectMutation(
 
 // Prevent a read begun before a committed deletion from resurrecting its cache row.
 let projectDeletionRevision = 0;
+
+/** Refresh only the project cache. Editor tabs and Hub interaction state have their own owners. */
+export function subscribeLibraryProjectRefresh(): () => void {
+  const pending = new Set<string>();
+  let refreshAll = false;
+  let active = true;
+  let reading = false;
+  let timer: number | undefined;
+
+  const schedule = () => {
+    if (!active || reading || timer !== undefined || (!refreshAll && !pending.size)) return;
+    timer = window.setTimeout(() => { timer = undefined; void refresh(); }, 100);
+  };
+  const refresh = async () => {
+    reading = true;
+    const all = refreshAll || !useLibraryStore.getState().hydrated;
+    const ids = [...pending];
+    refreshAll = false;
+    pending.clear();
+    const before = useLibraryStore.getState().projects;
+    try {
+      const projects = all ? await loadProjectsStrict() : [
+        ...before.filter(project => !ids.includes(project.id)),
+        ...(await Promise.all(ids.map(loadProjectStrict))).filter(project => project !== null),
+      ];
+      if (!active) return;
+      if (useLibraryStore.getState().projects === before) {
+        useLibraryStore.setState({ projects: sortByUpdatedDesc(projects) });
+      } else {
+        // A local write or hydration won the race. Read again from the new cache baseline.
+        refreshAll ||= all;
+        for (const id of ids) pending.add(id);
+      }
+    } catch { /* Leave the last usable cache in place for a later hint or return to the tab. */ }
+    finally {
+      reading = false;
+      schedule();
+    }
+  };
+  const unsubscribe = subscribeLibraryChanges(change => {
+    if (!change) refreshAll = true;
+    else if (change.kind === 'project-changed' || change.kind === 'photo-head-changed') pending.add(change.projectId);
+    schedule();
+  });
+  return () => {
+    active = false;
+    if (timer !== undefined) window.clearTimeout(timer);
+    unsubscribe();
+  };
+}
 
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrated: false,
@@ -667,12 +736,20 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       return { projects: new WeakRef(state.projects), recentAssets: new WeakRef(state.recentAssets) };
     })() : null;
     const cleanupAtStart = get().pendingProjectCleanup;
-    const deletionsAtStart = projectDeletionRevision;
+    let projectsAtStart = get().projects;
+    let deletionsAtStart = projectDeletionRevision;
     if (!isCurrent) set({ hydrationStatus: 'loading', hydrationFailure: null });
     try {
-      const [projects, recentAssets, pendingProjectCleanup] = await Promise.all([
+      const [stored, recentAssets, pendingProjectCleanup] = await Promise.all([
         loadProjectsStrict(), loadRecentAssetsStrict(), loadPendingProjectSeriesCleanupV1(),
       ]);
+      let projects = stored;
+      // A lifecycle change can remove a row absent from the boot cache. Re-read before merging.
+      while (!isCurrent && projectDeletionRevision !== deletionsAtStart) {
+        projectsAtStart = get().projects;
+        deletionsAtStart = projectDeletionRevision;
+        projects = await loadProjectsStrict();
+      }
       const byId: Record<string, RecentAsset> = {};
       for (const asset of recentAssets) {
         byId[asset.id] = asset;
@@ -686,7 +763,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           hydrated: true,
           hydrationStatus: 'ready',
           hydrationFailure: null,
-          projects: projectDeletionRevision === deletionsAtStart ? sortByUpdatedDesc(projects) : state.projects,
+          projects: mergeHydratedProjects(projects, projectsAtStart, state.projects),
           recentAssets: byId,
           // A deletion/retry can settle while hydration reads an older journal.
           pendingProjectCleanup: state.pendingProjectCleanup === cleanupAtStart
@@ -829,7 +906,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   setProjectEditingSession: async (id, session) => {
-    const result = await mutateProject(id, project => ({ ...project, editingSession: session }));
+    const result = await mutateProject(id, project => ({ ...project, editingSession: session }), undefined, false);
     set(state => ({ projects: applyProjectMutation(state.projects, id, result, true) }));
   },
 
@@ -1047,7 +1124,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     return result;
   },
 
-  pushDocumentVersionIfCapacity: async (projectId, refId, next) => {
+  pushDocumentVersionIfCapacity: async (projectId, refId, next, options) => {
     const now = Date.now();
     const versionId = createId('library-doc-version');
     const result = await pushProjectDocumentVersionIfCapacityV1(
@@ -1056,6 +1133,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       next,
       versionId,
       now,
+      options,
     );
     // A refusal changed nothing durable, so it must change nothing in the
     // cache either: reconciling a refusal against `applyProjectMutation`
@@ -1079,7 +1157,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     return result;
   },
 
-  restoreDocumentVersion: async (projectId, refId, versionId) => {
+  restoreDocumentVersion: async (projectId, refId, versionId, expected, assertMayRestore) => {
     const now = Date.now();
     const archivedHeadId = createId('library-doc-version');
     let restoredThumbnail: string | undefined;
@@ -1088,13 +1166,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         .find((project) => project.id === projectId)
         ?.documents.find((candidate) => candidate.id === refId)
         ?.versions?.find((version) => version.id === versionId);
-      if (target) {
+      const tileDocumentId = expected?.expectedVersionTileDocumentId ?? target?.tileDocumentId;
+      if (tileDocumentId) {
         try {
           const [{ loadProjectDocumentFittedComposite }, { pixelsToLibraryThumbnail }] = await Promise.all([
             loadProjectDocuments(),
             import('@/lib/library/thumbnailSizing'),
           ]);
-          const fitted = await loadProjectDocumentFittedComposite(target.tileDocumentId, 192);
+          const fitted = await loadProjectDocumentFittedComposite(tileDocumentId, 192);
           const rendered = pixelsToLibraryThumbnail(fitted?.pixels ?? null);
           if (rendered !== null) {
             restoredThumbnail = rendered;
@@ -1104,17 +1183,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         }
       }
     }
-    const result = await restoreProjectDocumentVersion(
-      projectId,
-      refId,
-      versionId,
-      archivedHeadId,
-      now,
-      undefined,
-      undefined,
-      restoredThumbnail,
-    );
-    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    const result = expected
+      ? await restoreProjectDocumentVersion(projectId, refId, versionId, archivedHeadId, now, expected, assertMayRestore, restoredThumbnail)
+      : await restoreProjectDocumentVersion(projectId, refId, versionId, archivedHeadId, now, undefined, undefined, restoredThumbnail);
+    if (result.status !== 'conflict') {
+      set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    }
     return result;
   },
 

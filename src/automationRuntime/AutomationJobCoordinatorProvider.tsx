@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { getPreset } from '@/engine/ops/presets';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
+import { publishLibraryChange, subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import type { LibraryProject } from '@/lib/library/types';
 import {
   AutomationJobCoordinator,
@@ -49,7 +50,7 @@ import {
   AutomationJobCoordinatorContext,
   publishAutomationJobCoordinator,
 } from '@/automationRuntime/automationJobCoordinatorStore';
-import { createAutomationJobNotifications, type AutomationJobNotifications } from './automationJobNotifications';
+import { subscribeLegacyAutomationJobNotifications } from './automationJobNotifications';
 
 // Re-exported so every existing consumer keeps importing the hook from the
 // provider module. The hook's implementation lives in the entry-safe store so
@@ -330,6 +331,7 @@ export async function persistJobControlWithResumeLock<T>(
 }
 
 const FALLBACK_POLL_MS = 8_000;
+const FOREGROUND_CLAIM_GRACE_MS = 250;
 const JOB_CHANGE_REFRESH_MS = 100;
 
 function resolveCurrentLookPreset(presetId: string) {
@@ -465,10 +467,10 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
   const runtime = useAutomationRuntime();
   const runtimeRef = useRef(runtime);
   runtimeRef.current = runtime;
-  const notificationsRef = useRef<AutomationJobNotifications | null>(null);
   const mountedRef = useRef(true);
   const pumpRunningRef = useRef(false);
   const pumpScheduledRef = useRef<number | null>(null);
+  const pumpDelayedRef = useRef(false);
   const pumpRef = useRef<() => Promise<void>>(async () => undefined);
   const refreshRef = useRef<() => Promise<void>>(async () => undefined);
   const pendingJobChangeIdsRef = useRef(new Set<string>());
@@ -486,11 +488,17 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
   };
 
   const schedulePump = useCallback(() => {
-    if (!mountedRef.current || pumpScheduledRef.current !== null) return;
+    if (!mountedRef.current) return;
+    const hidden = document.visibilityState === 'hidden';
+    if (pumpScheduledRef.current !== null) {
+      if (hidden || !pumpDelayedRef.current) return;
+      window.clearTimeout(pumpScheduledRef.current);
+    }
+    pumpDelayedRef.current = hidden;
     pumpScheduledRef.current = window.setTimeout(() => {
       pumpScheduledRef.current = null;
       void pumpRef.current();
-    }, 0);
+    }, hidden ? FOREGROUND_CLAIM_GRACE_MS : 0);
   }, []);
 
   const publishJobChange = useCallback((jobId: string, urgent: boolean) => {
@@ -502,7 +510,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       if (!mountedRef.current || ids.length === 0) return;
       void refreshRef.current();
       schedulePump();
-      for (const changedJobId of ids) notificationsRef.current?.publish(changedJobId);
+      for (const jobId of ids) publishLibraryChange({ kind: 'job-changed', jobId });
     };
     pendingJobChangeIdsRef.current.add(jobId);
     if (urgent) {
@@ -520,6 +528,13 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       ownerId: ownerIdRef.current,
       getProject: (projectId) => loadProjectStrict(projectId),
       getRuntime: () => runtimeWhenExecutionAvailable(automationExecutionGate.getCapability(), runtimeRef.current),
+      canClaim: job => {
+        if (job.plan.kind !== 'project-method-v1' || document.visibilityState !== 'hidden'
+          || Date.now() >= job.createdAt + FOREGROUND_CLAIM_GRACE_MS) return true;
+        // A poll or an already queued Web Lock may reach a just-submitted job before the hint.
+        schedulePump();
+        return false;
+      },
       materialization: { ensureReadPermission: queryOnlyReadPermission },
       resolveLookPreset: resolveCurrentLookPreset,
       runProjectBatch: runAutomationProjectBatchWhileExclusive,
@@ -615,12 +630,17 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       void refreshRef.current();
       schedulePump();
     }, FALLBACK_POLL_MS);
-    const notifications = createAutomationJobNotifications(() => {
+    const onJobChange = () => {
       if (!active) return;
       void refreshRef.current();
       schedulePump();
+    };
+    const unsubscribe = subscribeLibraryChanges(change => {
+      if (!change || change.kind === 'job-changed') onJobChange();
+      else if (change.kind === 'look-results-changed') void refreshRef.current();
     });
-    notificationsRef.current = notifications;
+    // Already-open editor versions publish on this wire until their next reload.
+    const unsubscribeLegacy = subscribeLegacyAutomationJobNotifications(onJobChange);
 
     return () => {
       active = false;
@@ -633,8 +653,8 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       jobChangeTimerRef.current = null;
       pendingJobChangeIds.clear();
       window.clearInterval(pollId);
-      notificationsRef.current = null;
-      notifications.close();
+      unsubscribe();
+      unsubscribeLegacy();
     };
   }, [publishJobChange, schedulePump]);
 
@@ -651,7 +671,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       submit: (durableSubmission) => useAutomationJobsStore.getState().submit(durableSubmission),
     });
     schedulePump();
-    notificationsRef.current?.publish(receipt.jobId);
+    publishLibraryChange({ kind: 'job-changed', jobId: receipt.jobId });
     return receipt;
   }, [schedulePump]);
 
@@ -668,7 +688,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
 
   const announceMutation = useCallback((jobId: string) => {
     schedulePump();
-    notificationsRef.current?.publish(jobId);
+    publishLibraryChange({ kind: 'job-changed', jobId });
   }, [schedulePump]);
 
   const announceUpdated = useCallback(async (
@@ -701,7 +721,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     const result = await useAutomationJobsStore.getState().submit(submission);
     if (result.status !== 'conflict') {
       schedulePump();
-      notificationsRef.current?.publish(result.job.id);
+      publishLibraryChange({ kind: 'job-changed', jobId: result.job.id });
     }
     return result;
   }, [schedulePump]);

@@ -1,3 +1,5 @@
+import type { ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
+
 export const PROJECT_LINKED_COPY = {
   alreadySaved: 'Already saved',
   edited: 'Edited', save: 'Save edit to project', saved: 'Edit saved to this photo in the project.',
@@ -5,8 +7,21 @@ export const PROJECT_LINKED_COPY = {
   renderedMeaning: 'A rendered version keeps the appearance in one layer. The original file stays available.',
   saveMeaning: 'Save a version of this photo. Existing versions and the original file stay available.',
   saving: 'Saving edit…', failed: 'The edit could not be saved. It remains in its editor tab.',
+  stalePhoto: 'This photo changed in another tab.',
+  stalePhotoLocal: 'This photo changed in the project since you opened it.',
+  reviewSaveConflict: 'Review Save Conflict',
+  reloadLatest: 'Reload Latest', saveAsNewVersion: 'Save as New Version',
+  reloadFailed: 'The latest photo could not be opened. Your editor tab is still available.',
   changed: 'The photo or project changed. Review it and try again.', full: 'This photo has no free version slots. Existing versions were kept.',
   exportTitle: 'Export edited versions or originals?', exportEdited: 'Export Edited Versions', exportOriginals: 'Export Originals',
   exportMeaning: 'Edited versions use the current editor appearance, including edits not yet saved to the project. Originals use the linked files where available.',
   cancel: 'Cancel', close: 'Close',
 };
+
+export function projectPhotoConflictMessage(origin: ProjectPhotoConflictOrigin): string {
+  return origin === 'local' ? PROJECT_LINKED_COPY.stalePhotoLocal : PROJECT_LINKED_COPY.stalePhoto;
+}
+
+export function isProjectPhotoConflictMessage(message: string | null): boolean {
+  return message === PROJECT_LINKED_COPY.stalePhoto || message === PROJECT_LINKED_COPY.stalePhotoLocal;
+}

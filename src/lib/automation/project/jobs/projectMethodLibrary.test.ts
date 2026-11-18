@@ -8,10 +8,14 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { sha256Text } from '@/lib/automation/core/digest';
+import { projectPhotoLockKey } from '@/lib/library/projectPhotoOpenLock';
+import * as projectTabPresence from '@/lib/library/libraryNotifications';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { AUTOMATION_METHOD_PUBLICATIONS_STORE } from './database';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { createProjectMethodLibraryPorts } from './projectMethodLibrary';
 import { keepProjectMethodResults, undoProjectMethodResult, reconcileProjectMethodKeep, reconcileProjectMethodUndo } from './projectMethodKeep';
+import { ProjectMethodEditorConflictError } from './projectMethodTypes';
 
 const initial = useEditorStore.getState();
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
@@ -43,6 +47,7 @@ async function setup(handleSource = false, storeOriginal = false) {
   await saveProject(s.project);
   useEditorStore.getState().setDocument(before);
   let open = true; let active = true;
+  let editorConflict: ProjectMethodEditorConflictError | null = null;
   const readCompositePixelsSrgb = vi.fn(() => ({ width: source.width, height: source.height, data: source.rgba.slice() }));
   const uploadAndVerifyPixelsToLayerChecked = vi.fn(() => true);
   const renderer = { readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked, uploadMaskDataTopDown: () => undefined,
@@ -52,6 +57,7 @@ async function setup(handleSource = false, storeOriginal = false) {
     ({ tileDocumentId: String(crypto.randomUUID()), estimatedBytes: 1000, fidelity: 'editable' }));
   const ports = createProjectMethodLibraryPorts({ database: s.database, readSource: s.publication.readSource, getProject: loadProject,
     withPhoto: async (_projectId, _refId, run) => {
+      if (editorConflict) throw editorConflict;
       if (!active) throw new Error('Editor tab switch refused');
       return run({ document: useEditorStore.getState().document!, renderer, assertActive: () => active, captureSnapshot, captureThumbnail });
     },
@@ -60,6 +66,7 @@ async function setup(handleSource = false, storeOriginal = false) {
   let background: { document: typeof before; history: typeof initial.history } | null = null;
   return { ...s, before, ports, captureSnapshot, readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked,
     setActive: (v: boolean) => { active = v; }, setOpen: (v: boolean) => { open = v; },
+    setEditorConflict: (error: ProjectMethodEditorConflictError) => { editorConflict = error; },
     setBackground: (v: typeof background) => { background = v; } };
 }
 function abortProjectWrite(beforeAbort: () => void = () => undefined, projectId?: string) {
@@ -71,6 +78,91 @@ function abortProjectWrite(beforeAbort: () => void = () => undefined, projectId?
     return put.apply(this, args);
   });
 }
+
+it.each(['keep', 'undo', 'repeat Keep'] as const)('refuses cross-tab %s before writing an intent or a photo', async action => {
+  const s = await setup();
+  if (action !== 'keep') expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  if (action === 'repeat Keep') expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  const refId = s.project.documents[0]!.id;
+  const foreignLock = { name: `${scopedResourceName(PROCESS_RESOURCE_NAMES.projectPhotoOpen)}:${projectPhotoLockKey(s.project.id, refId)}`,
+    mode: 'shared' as const, clientId: 'another-browser-tab' };
+  const query = navigator.locks.query.bind(navigator.locks);
+  const remote = vi.spyOn(navigator.locks, 'query').mockImplementation(async () => {
+    const snapshot = await query();
+    return { ...snapshot, held: [...(snapshot.held ?? []), foreignLock] };
+  });
+  const before = await loadProject(s.project.id);
+  const write = vi.spyOn(s.database, 'writeMethodKeepJournal');
+  const editor = useEditorStore.getState().document;
+  try {
+    const outcome = action === 'undo' ? [await undoProjectMethodResult('method-job', 0, s.ports)]
+      : await keepProjectMethodResults('method-job', [0], s.ports);
+    expect(outcome).toEqual(['open-in-other-tab']);
+    expect(write).not.toHaveBeenCalled();
+    expect(await loadProject(s.project.id)).toEqual(before);
+    expect(useEditorStore.getState().document).toBe(editor);
+  } finally { remote.mockRestore(); write.mockRestore(); }
+});
+
+it('skips the busy Undo row and rereads its settled journal after lock release', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  let pauseReached!: () => void;
+  let resume!: () => void;
+  const paused = new Promise<void>(resolve => { pauseReached = resolve; });
+  const wait = new Promise<void>(resolve => { resume = resolve; });
+  const undoing = undoProjectMethodResult('method-job', 0, {
+    ...s.ports,
+    undo: (request, start) => s.ports.undo(request, async () => {
+      const started = await start();
+      pauseReached();
+      await wait;
+      return started;
+    }),
+  });
+  let interrupted: Awaited<ReturnType<typeof s.database.listItems>>['items'][number] | undefined;
+  try {
+    await Promise.race([paused, undoing.then(outcome => { throw new Error(`Undo did not pause: ${outcome}`); })]);
+    const [item] = (await s.database.listItems('method-job')).items;
+    interrupted = item;
+    expect(item!.methodKeep!.state).toBe('undo-intent');
+    expect(await reconcileProjectMethodUndo('method-job', item!, s.ports)).toBe('uncertain');
+    expect(await reconcileProjectMethodUndo('method-job', item!, s.ports, 'review')).toBe('peer-busy');
+    const name = `${scopedResourceName(PROCESS_RESOURCE_NAMES.methodKeepItem)}:${JSON.stringify(['method-job', 0])}`;
+    expect((await navigator.locks.query()).pending?.some(lock => lock.name === name)).toBe(false);
+  } finally { resume(); await undoing; }
+  expect(await undoing).toBe('undone');
+  expect(await reconcileProjectMethodUndo('method-job', interrupted!, s.ports, 'review')).toBe('undone');
+  expect((await s.database.listItems('method-job')).items[0]?.methodKeep?.state).toBe('undone');
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
+});
+
+it('leaves an Undo intent intact when a peer is detected without Web Locks', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const [kept] = (await s.database.listItems('method-job')).items;
+  const intent = { ...kept!.methodKeep!, state: 'undo-intent' as const };
+  expect((await s.database.writeMethodKeepJournal('method-job', 0, kept!.methodKeep!, intent)).status).toBe('updated');
+  const [interrupted] = (await s.database.listItems('method-job')).items;
+  vi.stubGlobal('navigator', {});
+  const peer = vi.spyOn(projectTabPresence, 'anotherProjectTabDetected').mockResolvedValue(true);
+  try {
+    expect(await reconcileProjectMethodUndo('method-job', interrupted!, s.ports, 'review')).toBe('peer-busy');
+    expect((await s.database.listItems('method-job')).items[0]?.methodKeep).toEqual(intent);
+    peer.mockResolvedValue(false);
+    expect(await reconcileProjectMethodUndo('method-job', interrupted!, s.ports, 'review')).toBe('kept');
+  } finally { peer.mockRestore(); }
+});
+
+it.each(['local', 'peer'] as const)('preserves a %s editor conflict before Keep starts its journal', async origin => {
+  const s = await setup();
+  s.setEditorConflict(new ProjectMethodEditorConflictError(origin));
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual([`editor-conflict-${origin}`]);
+  expect(s.captureSnapshot).not.toHaveBeenCalled();
+  expect((await s.database.listItems('method-job')).items[0]?.methodKeep).toBeUndefined();
+  expect((await loadProject(s.project.id))?.documents[0]).toEqual(s.project.documents[0]);
+});
+
 it('publishes one editable version/command and restores the exact project ref and document on explicit Undo', async () => {
   const s = await setup();
   const before = structuredClone((await loadProject(s.project.id))!.documents[0]);

@@ -1,3 +1,4 @@
+import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
@@ -21,7 +22,7 @@ export interface ProjectMethodEnqueueRequest {
 export function projectMethodTargetCurrent(project: LibraryProject | null, scope: ProjectMethodScope, target: ProjectMethodTarget): boolean {
   const matches = project?.documents.filter(row => row.id === target.documentRefId) ?? [];
   const ref = matches.length === 1 ? matches[0] : undefined;
-  return !!project && project.createdAt === scope.projectCreatedAt && !!ref && (target.headTileDocumentId === null ? ref.source.kind === 'handle' : ref.source.kind === 'snapshot' && ref.source.tileDocumentId === target.headTileDocumentId) && (ref.revisionAtAdd ?? null) === target.revisionAtAdd
+  return !!project && project.createdAt === scope.projectCreatedAt && !!ref && matchesProjectPhotoHead(ref, { tileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd })
     && (ref.versions?.length ?? 0) === target.versionCount;
 }
 export async function readProjectMethodPlan(plan: AutomationJobPlan) {

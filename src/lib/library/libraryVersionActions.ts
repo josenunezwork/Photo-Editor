@@ -14,6 +14,20 @@ import type {
   SnapshotFidelity,
 } from './types';
 
+import { matchesProjectPhotoHead, type ProjectPhotoHead } from './projectPhotoHead';
+
+interface ProjectPhotoWriteExpectation {
+  readonly expectedHead?: ProjectPhotoHead;
+  readonly expectedProjectCreatedAt?: number;
+  readonly assertMaySave?: () => boolean;
+}
+
+function mayWritePhoto(project: LibraryProject, ref: LibraryDocumentRef, expected?: ProjectPhotoWriteExpectation): boolean {
+  return project.deletedAt === undefined
+    && (expected?.expectedProjectCreatedAt === undefined || expected.expectedProjectCreatedAt === project.createdAt)
+    && (!expected?.expectedHead || matchesProjectPhotoHead(ref, expected.expectedHead));
+}
+
 export type CapacitySafeVersionRefusalV1 =
   | 'version-slots-full'
   | 'source-moved'
@@ -30,7 +44,7 @@ export type CapacitySafeVersionResultV1 =
   | { readonly status: 'refused'; readonly reason: CapacitySafeVersionRefusalV1 }
   | { readonly status: 'unchanged' };
 
-export interface CapacitySafeVersionOptionsV1 {
+export interface CapacitySafeVersionOptionsV1 extends ProjectPhotoWriteExpectation {
   /** Live source/Keep fence, evaluated synchronously against the transaction preimage. */
   readonly assertMaySave?: () => boolean;
   readonly mode: 'archive-head' | 'preserve-head' | 'install-head';
@@ -64,7 +78,7 @@ export interface ProjectDocumentVersionNextV1 {
   revision?: number;
 }
 
-export interface VersionSaveEvictionOptionsV1 {
+export interface VersionSaveEvictionOptionsV1 extends ProjectPhotoWriteExpectation {
   /** Pin this existing version (“keep forever”) in the same transaction so it is never auto-removed. */
   readonly pinVersionId?: string;
   /** Exact unpinned version id confirmed by the user for replacement; mismatches refuse to evict. */
@@ -100,7 +114,8 @@ export function planProjectDocumentVersionV1(
   options?: VersionSaveEvictionOptionsV1,
 ): LibraryProject | null {
   const ref = project.documents.find((document) => document.id === refId);
-  if (!ref || ref.source.kind !== 'snapshot') return null;
+  if (!ref || ref.source.kind !== 'snapshot' || !mayWritePhoto(project, ref, options)
+    || options?.assertMaySave?.() === false) return null;
   const priorVersions = options?.pinVersionId
     ? (ref.versions ?? []).map((version) =>
         version.id === options.pinVersionId ? { ...version, pinned: true } : version)
@@ -173,6 +188,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
 ): CapacitySafeVersionPlanV1 {
   const ref = project.documents.find((document) => document.id === refId);
   if (!ref) return { project: null, refusal: null };
+  if (!mayWritePhoto(project, ref, options)) return { project: null, refusal: 'head-moved' };
   if (ref.source.kind !== 'snapshot') return { project: null, refusal: 'ref-not-snapshot' };
 
   const retained = ref.versions ?? [];
@@ -189,12 +205,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
       return { project: null, refusal: 'source-moved' };
     }
   }
-  if (options?.expectedHeadTileDocumentId !== undefined
-    && options.expectedHeadTileDocumentId !== ref.source.tileDocumentId) {
-    return { project: null, refusal: 'head-moved' };
-  }
-  if (options?.expectedHeadRevisionAtAdd !== undefined
-    && options.expectedHeadRevisionAtAdd !== (ref.revisionAtAdd ?? null)) {
+  if (!matchesProjectPhotoHead(ref, { tileDocumentId: options?.expectedHeadTileDocumentId, revisionAtAdd: options?.expectedHeadRevisionAtAdd })) {
     return { project: null, refusal: 'head-moved' };
   }
   if (options?.expectedVersionCount !== undefined && options.expectedVersionCount !== retained.length) {
@@ -301,7 +312,8 @@ export function planCapacitySafeProjectDocumentVersionV1(
 
 export interface RestoreProjectDocumentVersionExpectationV1 {
   readonly expectedProjectIncarnation?: string;
-  readonly expectedProjectUpdatedAt: number;
+  readonly expectedProjectUpdatedAt?: number;
+  readonly expectedProjectCreatedAt?: number;
   readonly expectedHeadTileDocumentId: string;
   readonly expectedHeadRevisionAtAdd: number | undefined;
   readonly expectedVersionTileDocumentId: string;
@@ -338,13 +350,17 @@ export function planRestoreProjectDocumentVersionV1(
   const ref = project.documents.find((document) => document.id === refId);
   if (expected) {
     if (assertMayRestore && !assertMayRestore()) return { project: null, conflict: 'open-in-editor' };
-    if (project.updatedAt !== expected.expectedProjectUpdatedAt) {
+    if (project.deletedAt !== undefined
+      || expected.expectedProjectCreatedAt !== undefined && project.createdAt !== expected.expectedProjectCreatedAt) {
+      return { project: null, conflict: 'project-incarnation-moved' };
+    }
+    if (expected.expectedProjectUpdatedAt !== undefined && project.updatedAt !== expected.expectedProjectUpdatedAt) {
       return { project: null, conflict: 'project-chain-moved' };
     }
     if (!ref) return { project: null, conflict: 'ref-missing' };
     if (ref.source.kind !== 'snapshot') return { project: null, conflict: 'ref-not-snapshot' };
-    if (ref.source.tileDocumentId !== expected.expectedHeadTileDocumentId
-      || ref.revisionAtAdd !== expected.expectedHeadRevisionAtAdd) {
+    if (!matchesProjectPhotoHead(ref, { tileDocumentId: expected.expectedHeadTileDocumentId,
+      revisionAtAdd: expected.expectedHeadRevisionAtAdd ?? null })) {
       return { project: null, conflict: 'head-moved' };
     }
   }

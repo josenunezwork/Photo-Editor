@@ -90,18 +90,22 @@ vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({
   assessProjectSnapshotCapacity: mocks.assessCapacity,
   projectDocumentToFile: mocks.projectDocumentToFile,
 }));
-vi.mock('@/ui/projects/projectDocumentLinkage', () => ({
-  getProjectDocumentLink: () => mocks.link.current,
-  rememberProjectDocumentLink: vi.fn(),
-}));
+vi.mock('@/ui/projects/projectDocumentLinkage', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/ui/projects/projectDocumentLinkage')>();
+  return { ...actual, getProjectDocumentLink: (id: string) => actual.getProjectDocumentLink(id) ?? mocks.link.current };
+});
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
 import { createBlankDocument } from '@/model/Document';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { ProjectEditorPhotoConflictNotice } from '@/ui/projects/projectPhotoConflictPlacement';
+import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ProjectPanel } from './ProjectPanel';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { PROJECT_VERSION_SAVE_COPY } from '@/ui/projects/projectVersionSaveCopy';
 
 const originalLibraryActions = {
@@ -249,6 +253,7 @@ describe('ProjectPanel save-version document identity', () => {
       documentId: open.id,
       expectedDocument: open,
       expectedRevision: open.revision,
+      ownedFresh: true,
     });
   });
 
@@ -296,6 +301,7 @@ describe('ProjectPanel save-version document identity', () => {
       documentId: open.id,
       expectedDocument: open,
       expectedRevision: open.revision,
+      ownedFresh: true,
     });
     await waitFor(() => expect(capture).toHaveBeenCalledOnce());
     expect(errorToasts(actions)).toHaveLength(0);
@@ -329,7 +335,7 @@ describe('ProjectPanel save-version document identity', () => {
       revision: open.revision,
       tileDocumentId: 'tiles/flat-head',
       width: 800,
-    }));
+    }, expect.objectContaining({ expectedHead: { tileDocumentId: 'tiles/snapshot-ref', revisionAtAdd: 0 } })));
     expect(errorToasts(actions)).toHaveLength(0);
   });
 
@@ -382,6 +388,49 @@ describe('ProjectPanel save-version document identity', () => {
     });
     await waitFor(() => expect(container.querySelector('[data-project-document-thumbnail="snapshot-ref"]')?.getAttribute('src'))
       .toBe(nextThumb));
+  });
+
+  it('reclaims its own staged snapshot and reports the same-tab conflict after another write wins the head', async () => {
+    const { IDBFactory, IDBKeyRange } = await import('fake-indexeddb');
+    const { loadProject, saveProject } = await import('@/lib/library/libraryDb');
+    const { loadProjectDocumentSnapshotHeader, saveProjectDocumentSnapshotAtIdV1 } = await import('@/lib/library/projectDocuments');
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    const open = createBlankDocument(2, 2, 'Hero retouch');
+    useEditorStore.setState({ document: open });
+    rememberProjectDocumentLink(open.id, projectDocumentLink(CAMPAIGN.id, HEAD_REF, open.revision, CAMPAIGN.createdAt));
+    const winner: LibraryDocumentRef = { ...HEAD_REF, source: { kind: 'snapshot', tileDocumentId: 'local-head' } };
+    const capture = vi.fn(async () => {
+      const pixels = { width: 2, height: 2, data: new Uint8Array(16).fill(255) };
+      const staged = await saveProjectDocumentSnapshotAtIdV1({ document: open, composite: pixels,
+        readLayerPixels: () => pixels, fidelity: 'editable' }, 'staged-edit');
+      await saveProject({ ...CAMPAIGN, updatedAt: CAMPAIGN.updatedAt + 1, documents: [winner] });
+      return staged;
+    });
+    await saveProject(CAMPAIGN);
+    useLibraryStore.setState({ pushDocumentVersionIfCapacity: originalLibraryActions.pushDocumentVersionIfCapacity });
+    const actions = makeActions(capture);
+    mocks.actions.current = actions;
+    const tabs = useDocumentTabsStore.getState();
+    useDocumentTabsStore.setState({ activeTabId: 'photo-tab' });
+    try {
+      const user = userEvent.setup();
+      render(<><main aria-label="Canvas"><ProjectEditorPhotoConflictNotice actions={actions} /></main><ProjectPanel /></>);
+      await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+      const canvas = within(screen.getByRole('main', { name: 'Canvas' }));
+      expect((await canvas.findByRole('alert')).textContent).toBe(PROJECT_LINKED_COPY.stalePhotoLocal);
+      expect(screen.getAllByText(PROJECT_LINKED_COPY.stalePhotoLocal)).toHaveLength(1);
+      const conflictLink = screen.getByRole<HTMLButtonElement>('button', { name: PROJECT_LINKED_COPY.reviewSaveConflict });
+      await waitFor(() => expect(conflictLink.disabled).toBe(false));
+      await user.click(conflictLink);
+      expect(document.activeElement).toBe(canvas.getByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest }));
+      expect(canvas.getByRole('button', { name: PROJECT_LINKED_COPY.saveAsNewVersion })).toBeTruthy();
+      expect((await loadProject(CAMPAIGN.id))?.documents[0].source).toEqual(winner.source);
+      expect(await loadProjectDocumentSnapshotHeader('staged-edit')).toBeNull();
+    } finally {
+      clearProjectDocumentLinks();
+      useDocumentTabsStore.setState(tabs, true);
+    }
   });
 
   it('retains all six saved versions without dropping the oldest', async () => {
@@ -550,6 +599,6 @@ describe('ProjectPanel save-version document identity', () => {
     await waitFor(() => expect(pushDocumentVersionIfCapacity).toHaveBeenCalledWith('project-1', 'snapshot-ref', expect.objectContaining({
       tileDocumentId: 'tiles/retried-head',
       fidelity: 'editable',
-    })));
+    }), expect.objectContaining({ expectedHead: { tileDocumentId: 'tiles/snapshot-ref', revisionAtAdd: 0 } })));
   });
 });

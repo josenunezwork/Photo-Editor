@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   mutateProject,
@@ -57,6 +58,7 @@ function transactionHarness(
     requestError?: DOMException;
     workError?: unknown;
     abortThrows?: boolean;
+    listenerThrows?: boolean;
   }> = {},
 ): Readonly<{
   abort: ReturnType<typeof vi.fn>;
@@ -65,6 +67,7 @@ function transactionHarness(
   marker: ReturnType<typeof vi.fn>;
   run: () => Promise<unknown>;
   tx: IDBTransaction;
+  finish: (kind: 'complete' | 'abort') => void;
   transaction: ReturnType<typeof vi.fn>;
 }> {
   const marker = vi.fn();
@@ -94,7 +97,12 @@ function transactionHarness(
   const abort = vi.fn(() => {
     if (options.abortThrows) throw new DOMException('already inactive', 'InvalidStateError');
   });
+  const events = new EventTarget();
   const tx = {
+    addEventListener: vi.fn((...args: Parameters<EventTarget['addEventListener']>) => {
+      if (options.listenerThrows) throw new Error('Notifications unavailable');
+      events.addEventListener(...args);
+    }),
     abort,
     error: null,
     objectStore: vi.fn((name: string) => {
@@ -126,13 +134,24 @@ function transactionHarness(
       return 'saved';
     });
   };
-  return { abort, close, db, marker, run, tx, transaction };
+  const finish = (kind: 'complete' | 'abort') => {
+    const event = new Event(kind);
+    tx[kind === 'complete' ? 'oncomplete' : 'onabort']?.(event);
+    events.dispatchEvent(event);
+  };
+  return { abort, close, db, marker, run, tx, finish, transaction };
 }
 
 describe('custom Library transaction lifecycle', () => {
+  const postMessage = vi.fn();
   beforeEach(() => {
-    vi.unstubAllGlobals();
+    postMessage.mockClear();
+    vi.stubGlobal('BroadcastChannel', class {
+      postMessage = postMessage;
+      close() {}
+    });
   });
+  afterEach(() => vi.unstubAllGlobals());
 
   it.each<TransactionPath>(['project rows', 'project mutation', 'creative companions'])(
     'closes %s after an exact transaction-constructor failure',
@@ -203,11 +222,34 @@ describe('custom Library transaction lifecycle', () => {
       await vi.waitFor(() => expect(harness.marker).toHaveBeenCalled());
       expect(settled).toBe(false);
       expect(harness.close).not.toHaveBeenCalled();
+      expect(postMessage).not.toHaveBeenCalled();
 
-      harness.tx.oncomplete?.(new Event('complete'));
+      harness.finish('complete');
       await pending;
       expect(settled).toBe(true);
       expect(harness.close).toHaveBeenCalledTimes(1);
+      if (path === 'creative companions') expect(postMessage).not.toHaveBeenCalled();
+      else expect(postMessage).toHaveBeenCalledExactlyOnceWith({ kind: 'project-changed', projectId: 'project' });
     },
   );
+
+  it.each<TransactionPath>(['project rows', 'project mutation'])('sends no hint when %s aborts', async path => {
+    const harness = transactionHarness(path);
+    const pending = expect(harness.run()).rejects.toThrow('Library transaction aborted.');
+    await vi.waitFor(() => expect(harness.tx.addEventListener).toHaveBeenCalledTimes(1));
+    harness.finish('abort');
+    await pending;
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
+  it.each<TransactionPath>(['project rows', 'project mutation'])('commits %s when hint registration throws', async path => {
+    const harness = transactionHarness(path, { listenerThrows: true });
+    const pending = harness.run();
+    void pending.catch(() => {});
+    await vi.waitFor(() => expect(harness.tx.addEventListener).toHaveBeenCalledTimes(1));
+    harness.finish('complete');
+    await expect(pending).resolves.toMatchObject(path === 'project rows' ? { id: 'project' } : { status: 'changed' });
+    expect(harness.abort).not.toHaveBeenCalled();
+    expect(postMessage).not.toHaveBeenCalled();
+  });
 });

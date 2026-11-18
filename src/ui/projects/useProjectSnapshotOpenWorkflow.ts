@@ -100,7 +100,7 @@ export function useProjectSnapshotOpenWorkflow(projectId: string, bindings: Port
     const targets: SnapshotOpenTarget[] = bounded ? ids.map(id => {
       const refs = project.documents.filter(ref => ref.id === id);
       const ref = refs.length === 1 ? refs[0] : undefined;
-      return ref ? { id, title: ref.title, identity: identity(ref), kind: ref.source.kind,
+      return ref ? { id, title: ref.title, identity: identity(ref), kind: ref.source.kind, revisionAtAdd: ref.revisionAtAdd,
         tileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
         ...(ref.source.kind === 'snapshot' ? { fidelity: ref.source.fidelity } : {}) }
         : { id, title: id, identity: '', kind: 'missing', tileDocumentId: null };

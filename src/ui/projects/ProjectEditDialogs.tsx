@@ -5,9 +5,12 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import type { ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { ProjectPhotoConflictNotice } from './ProjectPhotoConflictNotice';
+import { projectPhotoIsStale } from './projectDocumentLinkage';
 import { projectEditorSession } from './projectEditorSession';
 import { saveProjectEdit } from './saveProjectEdit';
-import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+import { isProjectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 const BUTTON = 'focus-ring rounded border border-border bg-input px-3 py-2 text-[12px] hover:bg-hover disabled:opacity-50';
 export type ProjectExportChoice = 'edited' | 'originals' | null;
@@ -16,17 +19,23 @@ export function ProjectEditSaveDialog({ project, refId, actions, onClose }: { pr
   const [fidelity, setFidelity] = useState<SnapshotFidelity>('editable');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const save = async () => {
+  const liveDocument = useEditorStore(state => state.document);
+  const tabs = useDocumentTabsStore(state => state.tabs);
+  const activeTabId = useDocumentTabsStore(state => state.activeTabId);
+  const freshProject = useLibraryStore(state => state.projects.find(item => item.id === project.id)) ?? project;
+  const photo = freshProject.documents.find(item => item.id === refId);
+  const currentSession = projectEditorSession(project.id, refId, tabs, activeTabId, liveDocument);
+  const stale = isProjectPhotoConflictMessage(message) || !!photo && projectPhotoIsStale(currentSession?.document ?? null, freshProject, photo);
+  const save = async (expectedHead?: ProjectPhotoHead) => {
     if (busy) return;
     setBusy(true); setMessage(COPY.saving);
     try {
-      const tabs = useDocumentTabsStore.getState();
-      const session = projectEditorSession(project.id, refId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
+      const session = currentSession;
       const ref = useLibraryStore.getState().projects.find(item => item.id === project.id)?.documents.find(item => item.id === refId);
       if (!session || !ref) throw new Error(COPY.changed);
       await actions.switchDocumentTab(session.tabId);
       if (useEditorStore.getState().document !== session.document) throw new Error(COPY.changed);
-      const saved = await saveProjectEdit(project.id, ref, session.document, actions, fidelity);
+      const saved = await saveProjectEdit(project.id, ref, session.document, actions, fidelity, { expectedHead });
       setMessage(saved === ref ? COPY.alreadySaved : COPY.saved);
     } catch (error) { setMessage(error instanceof Error ? error.message : COPY.failed); }
     finally { setBusy(false); }
@@ -38,8 +47,11 @@ export function ProjectEditSaveDialog({ project, refId, actions, onClose }: { pr
       </select>
       {fidelity === 'flattened' ? COPY.renderedMeaning : COPY.saveMeaning}
     </label>
-    {message ? <p role="status" className="mt-3 text-[12px]">{message}</p> : null}
-    <div className="mt-4 flex gap-2"><button type="button" className={BUTTON} disabled={busy || (message === COPY.saved || message === COPY.alreadySaved)} onClick={() => { void save(); }}>{COPY.save}</button>
+    {stale && photo ? <div className="mt-3"><ProjectPhotoConflictNotice actions={actions} project={freshProject}
+      photo={photo} document={currentSession?.document ?? null} tabId={currentSession?.tabId ?? null} busy={busy}
+      forced={stale} onSaveAsNew={head => { void save(head); }} onReloaded={onClose} /></div> : null}
+    {message && !isProjectPhotoConflictMessage(message) ? <p role="status" className="mt-3 text-[12px]">{message}</p> : null}
+    <div className="mt-4 flex gap-2"><button type="button" className={BUTTON} disabled={stale || busy || (message === COPY.saved || message === COPY.alreadySaved)} onClick={() => { void save(); }}>{COPY.save}</button>
       <button type="button" className={BUTTON} disabled={busy} onClick={onClose}>{COPY.close}</button></div>
   </Dialog>;
 }

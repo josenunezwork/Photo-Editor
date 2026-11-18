@@ -5,6 +5,7 @@ import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readExactDataRecord, type ExactDataRecord } from '@/lib/automation/core/exactData';
 import { readProjectIncarnationV1, runImageMethodTransaction } from '@/lib/library/libraryDb';
+import { publishLibraryChange } from '@/lib/library/libraryNotifications';
 import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion, type GeneralImageMethodEvidence, type GeneralImageSelectedMethodEvidence, type GeneralImageSelectedMethodLearning } from './methodTypes';
 import { digestGeneralImageMethodDefinition, parseGeneralImageMethodVersion, parseStoredGeneralImageMethodVersion } from './methodProtocol';
 import { GENERAL_IMAGE_METHOD_LEARNING_LIMITS, parseGeneralImageMethodLearningObservations, retainGeneralImageMethodLearningObservation, type GeneralImageMethodLearningObservation } from './methodLearning';
@@ -261,7 +262,7 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
     const snapshotHashes = await Promise.all(snapshotEvidenceRows.map(async item => item.summary.sourceDigest || item.summary.sampleProof ? `${item.methodId}:${item.contentDigest}:${await evidenceDigest(snapshotVersions.find(method => method.methodId === item.methodId && method.contentDigest === item.contentDigest)!, item.summary)}` : `${item.methodId}:${item.contentDigest}:legacy`));
     const snapshotBytes = snapshotVersions.map(item => JSON.stringify(item)).sort().join('\n');
     const snapshotEvidence = snapshotEvidenceRows.map(item => JSON.stringify(item)).sort().join('\n');
-    return await runImageMethodTransaction(projectId, 'readwrite', (incarnation, rows, store): GeneralImageMethodSave => {
+    const result = await runImageMethodTransaction(projectId, 'readwrite', (incarnation, rows, store): GeneralImageMethodSave => {
       if (!incarnation) return { status: 'project-missing' };
       if (incarnation !== fence.incarnation || epochOf(rows, projectId) !== fence.epoch || !stillAuthorized()) return { status: 'stale' };
       if (recipeContext && canonicalStableJson(recipeContext, { ...EVIDENCE_CANONICAL_BUDGET, maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 }) !== recipeContextBytes) return { status: 'stale' };
@@ -291,6 +292,8 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
       store.put({ id: key(projectId, version.methodId, version.contentDigest), projectId, version, evidence, evidenceDigest: evidenceHash });
       return { status: 'saved' };
     });
+    if (result.status === 'saved' || result.status === 'existing' && !localRecipe) publishLibraryChange({ kind: 'looks-changed', projectId });
+    return result;
   } catch { return { status: 'unavailable' }; }
 }
 
@@ -303,7 +306,7 @@ export async function deleteProjectMethod(projectId: string, fenceInput: General
   const fence = { ...fenceInput };
   if (!validId(projectId) || !validId(fence?.incarnation) || !validId(fence?.epoch) || !validId(methodId) || !digest(contentDigest)) return { status: 'invalid' };
   try {
-    return await runImageMethodTransaction(projectId, 'readwrite', (incarnation, rows, store): GeneralImageMethodDelete => {
+    const result = await runImageMethodTransaction(projectId, 'readwrite', (incarnation, rows, store): GeneralImageMethodDelete => {
       if (!incarnation) return { status: 'project-missing' };
       if (incarnation !== fence.incarnation || epochOf(rows, projectId) !== fence.epoch) return { status: 'stale' };
       const rowKey = key(projectId, methodId, contentDigest);
@@ -313,6 +316,8 @@ export async function deleteProjectMethod(projectId: string, fenceInput: General
       store.delete(rowKey);
       return { status: 'deleted' };
     });
+    if (result.status === 'deleted') publishLibraryChange({ kind: 'looks-changed', projectId });
+    return result;
   } catch { return { status: 'unavailable' }; }
 }
 

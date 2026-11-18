@@ -2,10 +2,14 @@
 export const PROCESS_RESOURCE_NAMES = {
   tileIntegrity: 'gimpshop-library-tile-integrity-v1',
   creativeContext: 'gimpshop-creative-context-v1',
+  libraryChanges: 'gimpshop-library-v1',
   automationJobs: 'gimpshop-automation-jobs-v1',
   automationExecution: 'gimpshop-automation-execution',
   agentTasteLedger: 'gimpshop-agent-taste-ledger',
   recoverySessionOwner: 'gimpshop-recovery-session-owner-v1',
+  projectPhotoOpen: 'gimpshop-project-photo-open-v1',
+  projectPhotoWrite: 'gimpshop-project-photo-write-v1',
+  methodKeepItem: 'gimpshop-method-keep-item-v1',
 } as const;
 
 type ProcessResourceName = typeof PROCESS_RESOURCE_NAMES[keyof typeof PROCESS_RESOURCE_NAMES];

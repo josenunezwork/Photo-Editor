@@ -3,11 +3,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import type { LibraryProject } from '@/lib/library/types';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { AskProjectSave } from './AskProjectSave';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 
@@ -44,6 +46,67 @@ it('offers the same Save to Project control for a saved snapshot photo', () => {
   useLibraryStore.setState({ projects: [{ ...project, documents: [{ ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'head', fidelity: 'editable' } }] }] });
   render(<AskProjectSave actions={actions} active />);
   expect(screen.getByRole('button', { name: COPY.save })).toBeTruthy();
+});
+
+it('offers explicit conflict actions and saves against the head shown when the person chooses a new version', async () => {
+  const tabs = useDocumentTabsStore.getState();
+  const previous = project.documents[0];
+  rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, previous, document.revision, project.createdAt));
+  const newer: LibraryProject['documents'][number] = { ...previous, revisionAtAdd: 3,
+    source: { kind: 'snapshot', tileDocumentId: 'other-tab' } };
+  useLibraryStore.setState({ projects: [{ ...project, updatedAt: 2, documents: [newer] }] });
+  useDocumentTabsStore.setState({ activeTabId: 'live-tab' });
+  try {
+    render(<AskProjectSave actions={actions} active />);
+    expect(screen.getByText(PROJECT_LINKED_COPY.stalePhoto)).toBeTruthy();
+    expect(screen.getByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest })).toBeTruthy();
+    expect(mocks.save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveAsNewVersion }));
+    await screen.findByText(PROJECT_LINKED_COPY.saved);
+    expect(mocks.save).toHaveBeenCalledWith(project.id, newer, document, actions, 'editable',
+      { assertMaySave: expect.any(Function), expectedHead: { tileDocumentId: 'other-tab', revisionAtAdd: 3 } });
+  } finally {
+    useDocumentTabsStore.setState(tabs, true);
+  }
+});
+
+it('directs Ask to the one canvas notice when both are visible', async () => {
+  const tabs = useDocumentTabsStore.getState();
+  const previous = project.documents[0];
+  rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, previous, document.revision, project.createdAt));
+  const newer: LibraryProject['documents'][number] = { ...previous, source: { kind: 'snapshot', tileDocumentId: 'other-tab' } };
+  useLibraryStore.setState({ projects: [{ ...project, documents: [newer] }] });
+  useDocumentTabsStore.setState({ activeTabId: 'live-tab' });
+  try {
+    render(<ProjectPhotoConflictCanvasContext.Provider value>
+      <ProjectEditorPhotoConflictNotice actions={actions} /><AskProjectSave actions={actions} active />
+    </ProjectPhotoConflictCanvasContext.Provider>);
+    expect(await screen.findAllByText(PROJECT_LINKED_COPY.stalePhoto)).toHaveLength(1);
+    fireEvent.click(await screen.findByRole('button', { name: PROJECT_LINKED_COPY.reviewSaveConflict }));
+    expect(globalThis.document.activeElement).toBe(screen.getByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest }));
+  } finally {
+    useDocumentTabsStore.setState(tabs, true);
+  }
+});
+
+it('shows recovery inside Ask when its save detects a conflict with no canvas alert mounted', async () => {
+  const tabs = useDocumentTabsStore.getState();
+  useDocumentTabsStore.setState({ activeTabId: 'live-tab' });
+  mocks.save.mockRejectedValue(new Error(PROJECT_LINKED_COPY.stalePhoto));
+  try {
+    render(<ProjectPhotoConflictCanvasContext.Provider value>
+      <ProjectEditorPhotoConflictNotice actions={actions} /><AskProjectSave actions={actions} active />
+    </ProjectPhotoConflictCanvasContext.Provider>);
+    const save = screen.getByRole('button', { name: COPY.save });
+    const ask = save.closest('section')!;
+    fireEvent.click(save);
+    await waitFor(() => expect(ask.querySelector('[role="alert"]')?.textContent).toBe(PROJECT_LINKED_COPY.stalePhoto));
+    expect(screen.getByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest })).toBeTruthy();
+    expect(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveAsNewVersion })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: PROJECT_LINKED_COPY.reviewSaveConflict })).toBeNull();
+  } finally {
+    useDocumentTabsStore.setState(tabs, true);
+  }
 });
 
 it('fences publication after leaving Ask', async () => {
