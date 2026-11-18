@@ -35,12 +35,9 @@ import {
   type CapabilityOutputKind,
   type CapabilityValidatedResult,
 } from '@/lib/automation/generalImage/capability/capabilityProtocol';
-import {
-  buildCapabilityWorkerSource,
-  type CapabilityWorkerInternalTestOptions,
-} from '@/lib/automation/generalImage/capability/capabilityWorkerSource';
+import { buildCapabilityWorkerSource } from '@/lib/automation/generalImage/capability/capabilityWorkerSource';
 
-export interface CapabilityNodeSandboxOptions extends CapabilityWorkerInternalTestOptions {
+export interface CapabilityNodeSandboxOptions {
   readonly freshWorkerPerRun?: boolean;
   /** Optional explicit Node binary path (for testing Node 24.20 vs active `process.execPath`). */
   readonly nodeExecPath?: string;
@@ -358,13 +355,12 @@ export function openNodeCapabilitySandbox(
   def: CapabilityDefinition,
   options?: CapabilityNodeSandboxOptions,
 ): CapabilityNodeSession {
-  const bypass = options?.rawUninstrumentedBypassForAttackTest;
-  const validated = bypass ? def : parseCapabilityDefinition(def);
+  const validated = parseCapabilityDefinition(def);
   if (!validated) {
     throw new Error('Invalid capability definition.');
   }
 
-  const vmScriptSource = buildCapabilityWorkerSource(validated, 'node', options);
+  const vmScriptSource = buildCapabilityWorkerSource(validated, 'node');
   const vmScriptBytes = new TextEncoder().encode(vmScriptSource);
   const execPath = options?.nodeExecPath ?? process.execPath;
   const spawnArgs = buildCapabilityChildNodeArgs(validated.limits.maxMemoryBytes);

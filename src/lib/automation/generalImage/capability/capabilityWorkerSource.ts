@@ -23,13 +23,6 @@ import {
 } from './capabilityProtocol';
 import { CAPABILITY_STD_FACTORY_SOURCE } from './capabilityStd';
 
-export interface CapabilityWorkerInternalTestOptions {
-  /** Security-test seam: injects raw JS in place of compiler output to prove runtime defence in depth. */
-  readonly rawUninstrumentedBypassForAttackTest?: string;
-  /** Security-test seam: skips the inner JS global kill-list so outer OS/iframe/CSP gates are proven directly. */
-  readonly disableInnerKillListForBoundaryTest?: boolean;
-}
-
 const KILL_LIST_GLOBALS = [
   'Function', 'eval', 'WebAssembly', 'Proxy', 'Reflect', 'Math', 'Iterator',
   'globalThis', 'self', 'window', 'document', 'frames', 'top', 'parent', 'global',
@@ -57,22 +50,7 @@ const KILL_LIST_GLOBALS = [
 
 function buildCapFactorySource(
   validated: CapabilityDefinition,
-  bypass: string | undefined,
 ): { readonly capFactoryExpr: string; readonly hasReducer: boolean } {
-  if (bypass !== undefined) {
-    return {
-      capFactoryExpr: `(function(_cap_std, _cap_idx, _cap_step) {
-  'use strict';
-  ${bypass}
-  return {
-    run: typeof run === 'function' ? run : null,
-    reduceSet: typeof reduceSet === 'function' ? reduceSet : null,
-  };
-})`,
-      hasReducer: Boolean(validated.setReducerSource),
-    };
-  }
-
   const runUnit = compileCapabilityUnit(validated.source, 'run', 0);
   const reduceUnit = validated.setReducerSource
     ? compileCapabilityUnit(validated.setReducerSource, 'reduceSet', runUnit.nextVarIndex)
@@ -94,7 +72,6 @@ ${reduceUnit ? reduceUnit.code : ''}
 
 function buildRealmLockdownPreamble(
   validated: CapabilityDefinition,
-  disableKillList: boolean,
 ): string {
   const expectedOutputCtor = validated.outputKind === 'measurement' ? '_Float64Array' : '_Uint8Array';
 
@@ -243,117 +220,115 @@ function buildRealmLockdownPreamble(
       Math,
     ].filter(Boolean);
 
-    if (!${disableKillList ? 'true' : 'false'}) {
-      // Allow-list %TypedArray%.prototype down to length and byteLength only; poison every other method, getter, and symbol.
-      for (const key of _getOwnPropertyNames(_TypedArrayProto)) {
-        if (key === 'length') {
-          try { _defineProperty(_TypedArrayProto, 'length', { get: _TypedArrayLengthGetter, configurable: false }); } catch {}
-          continue;
-        }
-        if (key === 'byteLength') {
-          try { _defineProperty(_TypedArrayProto, 'byteLength', { get: _TypedArrayByteLengthGetter, configurable: false }); } catch {}
-          continue;
-        }
-        const label = key === 'constructor' ? 'TypedArray.constructor' : ('TypedArray.' + key);
-        try { delete _TypedArrayProto[key]; } catch {}
-        try {
-          _defineProperty(_TypedArrayProto, key, {
-            get() { throw new _Error('capability-sandbox-blocked:' + label); },
-            configurable: false,
-          });
-        } catch {}
+    // Allow-list %TypedArray%.prototype down to length and byteLength only; poison every other method, getter, and symbol.
+    for (const key of _getOwnPropertyNames(_TypedArrayProto)) {
+      if (key === 'length') {
+        try { _defineProperty(_TypedArrayProto, 'length', { get: _TypedArrayLengthGetter, configurable: false }); } catch {}
+        continue;
       }
-      for (const sym of _getOwnPropertySymbols(_TypedArrayProto)) {
-        try { delete _TypedArrayProto[sym]; } catch {}
+      if (key === 'byteLength') {
+        try { _defineProperty(_TypedArrayProto, 'byteLength', { get: _TypedArrayByteLengthGetter, configurable: false }); } catch {}
+        continue;
       }
-
-      const _allowedTaSet = [_Uint8Array, _Int32Array, _Float32Array, _Float64Array];
-      for (let i = 0; i < _allTypedArrayCtors.length; i++) {
-        const Ctor = _allTypedArrayCtors[i];
-        const proto = Ctor.prototype;
-        for (const key of _getOwnPropertyNames(proto)) {
-          if (key === 'constructor') continue;
-          try { delete proto[key]; } catch {}
-        }
-        for (const sym of _getOwnPropertySymbols(proto)) {
-          try { delete proto[sym]; } catch {}
-        }
-        try {
-          _defineProperty(proto, 'constructor', {
-            get() { throw new _Error('capability-sandbox-blocked:TypedArray.constructor'); },
-            configurable: false,
-          });
-        } catch {}
-        if (_allowedTaSet.indexOf(Ctor) !== -1) {
-          _defineProperty(proto, 'fill', { value: _protoFill, writable: false, configurable: false });
-          _defineProperty(proto, 'set', { value: _protoSet, writable: false, configurable: false });
-          _defineProperty(proto, 'subarray', { value: _protoSubarray, writable: false, configurable: false });
-        }
-      }
-
-      for (const bufProto of [_ArrayBuffer.prototype, _DataView.prototype]) {
-        try {
-          _defineProperty(bufProto, 'constructor', {
-            get() { throw new _Error('capability-sandbox-blocked:TypedArray.constructor'); },
-            configurable: false,
-          });
-        } catch {}
-      }
-      for (const fnProto of _fnProtos) {
-        try {
-          _defineProperty(fnProto, 'constructor', {
-            get() { throw new _Error('capability-sandbox-blocked:Function.constructor'); },
-            configurable: false,
-          });
-        } catch {}
-      }
+      const label = key === 'constructor' ? 'TypedArray.constructor' : ('TypedArray.' + key);
+      try { delete _TypedArrayProto[key]; } catch {}
       try {
-        _defineProperty(Promise.prototype, 'then', {
-          get() { throw new _Error('capability-sandbox-blocked:Promise.then'); },
+        _defineProperty(_TypedArrayProto, key, {
+          get() { throw new _Error('capability-sandbox-blocked:' + label); },
           configurable: false,
         });
       } catch {}
+    }
+    for (const sym of _getOwnPropertySymbols(_TypedArrayProto)) {
+      try { delete _TypedArrayProto[sym]; } catch {}
+    }
+
+    const _allowedTaSet = [_Uint8Array, _Int32Array, _Float32Array, _Float64Array];
+    for (let i = 0; i < _allTypedArrayCtors.length; i++) {
+      const Ctor = _allTypedArrayCtors[i];
+      const proto = Ctor.prototype;
+      for (const key of _getOwnPropertyNames(proto)) {
+        if (key === 'constructor') continue;
+        try { delete proto[key]; } catch {}
+      }
+      for (const sym of _getOwnPropertySymbols(proto)) {
+        try { delete proto[sym]; } catch {}
+      }
       try {
-        delete Math.random;
-        _defineProperty(Math, 'random', {
-          get() { throw new _Error('capability-sandbox-blocked:Math.random'); },
+        _defineProperty(proto, 'constructor', {
+          get() { throw new _Error('capability-sandbox-blocked:TypedArray.constructor'); },
           configurable: false,
         });
       } catch {}
-
-      const _root = typeof self !== 'undefined' ? self : globalThis;
-      const _killList = ${JSON.stringify(KILL_LIST_GLOBALS)};
-      const _poisonTarget = (obj) => {
-        for (let i = 0; i < _killList.length; i++) {
-          const k = _killList[i];
-          try { delete obj[k]; } catch {}
-          try {
-            _defineProperty(obj, k, {
-              get() { throw new _Error('capability-sandbox-blocked:' + k); },
-              configurable: false,
-            });
-          } catch {}
-        }
-      };
-      let _cursor = _root;
-      while (_cursor && _cursor !== _Object.prototype) {
-        _poisonTarget(_cursor);
-        _cursor = _getPrototypeOf(_cursor);
+      if (_allowedTaSet.indexOf(Ctor) !== -1) {
+        _defineProperty(proto, 'fill', { value: _protoFill, writable: false, configurable: false });
+        _defineProperty(proto, 'set', { value: _protoSet, writable: false, configurable: false });
+        _defineProperty(proto, 'subarray', { value: _protoSubarray, writable: false, configurable: false });
       }
+    }
 
-      const _everyFreezeTarget = [
-        ..._miscFreezeTargets,
-        ..._fnCtorObjects,
-        ..._fnProtos,
-        ..._iterProtos,
-        ..._allTypedArrayCtors,
-        ..._allTypedArrayCtors.map((c) => c.prototype),
-        ..._errorCtors,
-        ..._errorCtors.map((c) => c.prototype),
-      ];
-      for (let i = 0; i < _everyFreezeTarget.length; i++) {
-        try { _freeze(_everyFreezeTarget[i]); } catch {}
+    for (const bufProto of [_ArrayBuffer.prototype, _DataView.prototype]) {
+      try {
+        _defineProperty(bufProto, 'constructor', {
+          get() { throw new _Error('capability-sandbox-blocked:TypedArray.constructor'); },
+          configurable: false,
+        });
+      } catch {}
+    }
+    for (const fnProto of _fnProtos) {
+      try {
+        _defineProperty(fnProto, 'constructor', {
+          get() { throw new _Error('capability-sandbox-blocked:Function.constructor'); },
+          configurable: false,
+        });
+      } catch {}
+    }
+    try {
+      _defineProperty(Promise.prototype, 'then', {
+        get() { throw new _Error('capability-sandbox-blocked:Promise.then'); },
+        configurable: false,
+      });
+    } catch {}
+    try {
+      delete Math.random;
+      _defineProperty(Math, 'random', {
+        get() { throw new _Error('capability-sandbox-blocked:Math.random'); },
+        configurable: false,
+      });
+    } catch {}
+
+    const _root = typeof self !== 'undefined' ? self : globalThis;
+    const _killList = ${JSON.stringify(KILL_LIST_GLOBALS)};
+    const _poisonTarget = (obj) => {
+      for (let i = 0; i < _killList.length; i++) {
+        const k = _killList[i];
+        try { delete obj[k]; } catch {}
+        try {
+          _defineProperty(obj, k, {
+            get() { throw new _Error('capability-sandbox-blocked:' + k); },
+            configurable: false,
+          });
+        } catch {}
       }
+    };
+    let _cursor = _root;
+    while (_cursor && _cursor !== _Object.prototype) {
+      _poisonTarget(_cursor);
+      _cursor = _getPrototypeOf(_cursor);
+    }
+
+    const _everyFreezeTarget = [
+      ..._miscFreezeTargets,
+      ..._fnCtorObjects,
+      ..._fnProtos,
+      ..._iterProtos,
+      ..._allTypedArrayCtors,
+      ..._allTypedArrayCtors.map((c) => c.prototype),
+      ..._errorCtors,
+      ..._errorCtors.map((c) => c.prototype),
+    ];
+    for (let i = 0; i < _everyFreezeTarget.length; i++) {
+      try { _freeze(_everyFreezeTarget[i]); } catch {}
     }
 
     const _DECLARED_MAX_MEM = ${validated.limits.maxMemoryBytes};
@@ -432,9 +407,6 @@ function buildRealmLockdownPreamble(
           ? new _Uint8Array(summaryBuf)
           : new _Uint8Array(0);
         const res = cap.run(photo, std, summary);
-        if (${disableKillList ? 'true' : 'false'} && res && typeof res.then === 'function') {
-          return [2, res];
-        }
         if (!(res instanceof _EXPECTED_CTOR)) {
           throw new _Error('invalid-output-type');
         }
@@ -459,18 +431,13 @@ function buildRealmLockdownPreamble(
  */
 export function buildCapabilityNodeVmScriptSource(
   def: CapabilityDefinition,
-  internalTestOptions?: CapabilityWorkerInternalTestOptions,
 ): string {
-  const bypass = internalTestOptions?.rawUninstrumentedBypassForAttackTest;
-  const validated = bypass ? def : parseCapabilityDefinition(def);
+  const validated = parseCapabilityDefinition(def);
   if (!validated) {
     throw new Error('Cannot build VM source for an invalid capability definition.');
   }
-  const { capFactoryExpr } = buildCapFactorySource(validated, bypass);
-  const preamble = buildRealmLockdownPreamble(
-    validated,
-    Boolean(internalTestOptions?.disableInnerKillListForBoundaryTest),
-  );
+  const { capFactoryExpr } = buildCapFactorySource(validated);
+  const preamble = buildRealmLockdownPreamble(validated);
 
   return `'use strict';
 (() => {
@@ -509,23 +476,18 @@ export function buildCapabilityNodeVmScriptSource(
 export function buildCapabilityWorkerSource(
   def: CapabilityDefinition,
   target: 'browser' | 'node',
-  internalTestOptions?: CapabilityWorkerInternalTestOptions,
 ): string {
   if (target === 'node') {
-    return buildCapabilityNodeVmScriptSource(def, internalTestOptions);
+    return buildCapabilityNodeVmScriptSource(def);
   }
 
-  const bypass = internalTestOptions?.rawUninstrumentedBypassForAttackTest;
-  const validated = bypass ? def : parseCapabilityDefinition(def);
+  const validated = parseCapabilityDefinition(def);
   if (!validated) {
     throw new Error('Cannot build Worker source for an invalid capability definition.');
   }
 
-  const { capFactoryExpr } = buildCapFactorySource(validated, bypass);
-  const preamble = buildRealmLockdownPreamble(
-    validated,
-    Boolean(internalTestOptions?.disableInnerKillListForBoundaryTest),
-  );
+  const { capFactoryExpr } = buildCapFactorySource(validated);
+  const preamble = buildRealmLockdownPreamble(validated);
 
   return `'use strict';
 (() => {
@@ -550,18 +512,6 @@ export function buildCapabilityWorkerSource(
           msg ? msg.rgbaBuffer : null,
           msg ? msg.summaryBuffer : null,
         );
-        if (res[0] === 2) {
-          res[1].then(
-            (val) => {
-              _hostPostMessage({ id: _id, ok: false, error: 'OUTCOME:' + String(val).slice(0, 480) }, []);
-            },
-            (err) => {
-              const em = err && err.name ? (err.name + ':' + err.message) : String(err);
-              _hostPostMessage({ id: _id, ok: false, error: 'ERR:' + em.slice(0, 480) }, []);
-            },
-          );
-          return;
-        }
         _hostPostMessage(
           { id: _id, ok: true, kind: res[1], buffer: res[2], usedBytes: res[3], fuelRemaining: res[4] },
           [res[2]],

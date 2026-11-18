@@ -24,6 +24,7 @@ import {
   runCapabilitySelfTestsInNode,
   runNodeCapabilityOnce,
 } from './capabilityNodeSandbox';
+import { openNodeCapabilitySandboxForSecurityTest } from './capabilityNodeSandboxTestOnly';
 
 const PINNED_NODE24_BIN = join(
   homedir(),
@@ -135,7 +136,7 @@ describe('capabilityNodeSandbox execution and self-tests', () => {
     const cleanPhoto = { width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(42) };
 
     // Clean-only baseline
-    const cleanOnlySession = openNodeCapabilitySandbox(baseDef, {
+    const cleanOnlySession = openNodeCapabilitySandboxForSecurityTest(baseDef, {
       rawUninstrumentedBypassForAttackTest: rawSameCode,
     });
     let cleanOnlySha = '';
@@ -148,7 +149,7 @@ describe('capabilityNodeSandbox execution and self-tests', () => {
     }
 
     // Hostile Run 1 -> Clean Run 2 on the same session
-    const sharedSession = openNodeCapabilitySandbox(baseDef, {
+    const sharedSession = openNodeCapabilitySandboxForSecurityTest(baseDef, {
       rawUninstrumentedBypassForAttackTest: rawSameCode,
     });
     try {
@@ -181,11 +182,11 @@ describe('capabilityNodeSandbox 34-attack adversarial suite', () => {
         compileRejected ? CLEAN_ZERO_CAPABILITY_SOURCE : atk.candidateSource,
         atk.defOverrides,
       );
-      const bypassOpt = atk.rawRuntimeBypassSource
-        ? { rawUninstrumentedBypassForAttackTest: atk.rawRuntimeBypassSource }
-        : undefined;
-
-      const session = openNodeCapabilitySandbox(baseDef, bypassOpt);
+      const session = atk.rawRuntimeBypassSource
+        ? openNodeCapabilitySandboxForSecurityTest(baseDef, {
+            rawUninstrumentedBypassForAttackTest: atk.rawRuntimeBypassSource,
+          })
+        : openNodeCapabilitySandbox(baseDef);
       let blockedError: string | undefined;
       try {
         await session.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4) });
@@ -239,7 +240,7 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
 
     // Even with compiler bypassed, _HARD_MAX_MEM is not in lexical scope so 1 GiB allocation still hits memory limit
     const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE);
-    const session = openNodeCapabilitySandbox(baseDef, {
+    const session = openNodeCapabilitySandboxForSecurityTest(baseDef, {
       rawUninstrumentedBypassForAttackTest: `
         function _HARD_MAX_MEM() { }
         function run(p, s) {
@@ -318,7 +319,7 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
     async (_label, rawBypass) => {
       const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE);
       for (const disableKillList of [false, true]) {
-        const session = openNodeCapabilitySandbox(baseDef, {
+        const session = openNodeCapabilitySandboxForSecurityTest(baseDef, {
           rawUninstrumentedBypassForAttackTest: rawBypass,
           disableInnerKillListForBoundaryTest: disableKillList,
           ...(existsSync(PINNED_NODE24_BIN) ? { nodeExecPath: PINNED_NODE24_BIN } : {}),

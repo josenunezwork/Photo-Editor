@@ -91,6 +91,9 @@ test('Chromium opaque-origin iframe + Blob Worker blocks all 34 attacks, raw ori
       const modSandbox = await (0, eval)(
         'import("/src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts")',
       ) as typeof import('@/lib/automation/generalImage/capability/capabilityBrowserSandbox');
+      const modTestSandbox = await (0, eval)(
+        'import("/src/lib/automation/generalImage/capability/capabilitySandboxTestOnly.ts")',
+      ) as typeof import('@/lib/automation/generalImage/capability/capabilitySandboxTestOnly');
       const modFixtures = await (0, eval)(
         'import("/src/lib/automation/generalImage/capability/capabilityTestFixtures.ts")',
       ) as typeof import('@/lib/automation/generalImage/capability/capabilityTestFixtures');
@@ -160,11 +163,11 @@ test('Chromium opaque-origin iframe + Blob Worker blocks all 34 attacks, raw ori
           compileRejected ? modFixtures.CLEAN_ZERO_CAPABILITY_SOURCE : atk.candidateSource,
           atk.defOverrides,
         );
-        const bypassOpt = atk.rawRuntimeBypassSource
-          ? { rawUninstrumentedBypassForAttackTest: atk.rawRuntimeBypassSource }
-          : undefined;
-
-        const session = modSandbox.openBrowserCapabilitySandbox(baseDef, bypassOpt);
+        const session = atk.rawRuntimeBypassSource
+          ? modTestSandbox.openBrowserCapabilitySandboxForSecurityTest(baseDef, {
+              rawUninstrumentedBypassForAttackTest: atk.rawRuntimeBypassSource,
+            })
+          : modSandbox.openBrowserCapabilitySandbox(baseDef);
         let browserBlocked = false;
         let browserError = '';
         const t0 = performance.now();
@@ -223,7 +226,7 @@ test('Chromium opaque-origin iframe + Blob Worker blocks all 34 attacks, raw ori
             ${asyncBody}
           }
         `;
-        const session = modSandbox.openBrowserCapabilitySandbox(probeDef, {
+        const session = modTestSandbox.openBrowserCapabilitySandboxForSecurityTest(probeDef, {
           rawUninstrumentedBypassForAttackTest: rawWorkerBody,
           disableInnerKillListForBoundaryTest: true,
         });
@@ -321,7 +324,7 @@ test('Chromium opaque-origin iframe + Blob Worker blocks all 34 attacks, raw ori
         }
       `;
       const probeDef = modFixtures.makeProbeCapabilityDefinition(modFixtures.CLEAN_ZERO_CAPABILITY_SOURCE);
-      const cleanSessionBaseline = modSandbox.openBrowserCapabilitySandbox(probeDef, {
+      const cleanSessionBaseline = modTestSandbox.openBrowserCapabilitySandboxForSecurityTest(probeDef, {
         rawUninstrumentedBypassForAttackTest: crossRunRaw,
       });
       let baselineSha = '';
@@ -335,7 +338,7 @@ test('Chromium opaque-origin iframe + Blob Worker blocks all 34 attacks, raw ori
       let crossRunFreshIdentical = false;
       let crossRunSharedIdentical = false;
       for (const fresh of [true, false]) {
-        const s = modSandbox.openBrowserCapabilitySandbox(probeDef, {
+        const s = modTestSandbox.openBrowserCapabilitySandboxForSecurityTest(probeDef, {
           rawUninstrumentedBypassForAttackTest: crossRunRaw,
           freshWorkerPerRun: fresh,
         });
@@ -456,11 +459,14 @@ test('standalone, hosted, and agentic CSP policies allow the opaque-origin srcdo
   const { buildCapabilityWorkerSource } = await import(
     '@/lib/automation/generalImage/capability/capabilityWorkerSource'
   );
+  const { buildCapabilityWorkerSourceForSecurityTest } = await import(
+    '@/lib/automation/generalImage/capability/capabilitySandboxTestOnly'
+  );
   const cleanScript = buildCapabilityWorkerSource(
     makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE),
     'browser',
   );
-  const evalProbeScript = buildCapabilityWorkerSource(
+  const evalProbeScript = buildCapabilityWorkerSourceForSecurityTest(
     makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE),
     'browser',
     {
@@ -539,7 +545,7 @@ test('standalone, hosted, and agentic CSP policies allow the opaque-origin srcdo
     const port = (server.address() as { port: number }).port;
     const context = await browser.newContext({ serviceWorkers: 'block' });
     try {
-      const fetchProbeScript = buildCapabilityWorkerSource(
+      const fetchProbeScript = buildCapabilityWorkerSourceForSecurityTest(
         makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE),
         'browser',
         {

@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
@@ -495,5 +497,56 @@ describe('capabilityCompiler 250+ hostile operator-pair, comment, unicode, and A
 
     expect(rejectedCount).toBeGreaterThan(200);
     expect(acceptedAndRoundTrippedCount).toBeGreaterThan(20);
+  });
+});
+
+describe('capability sandbox production vs test-only entry boundary guard', () => {
+  const repoRoot = resolve(import.meta.dirname, '../../../../..');
+  const testOnlyModuleNames = [
+    'capabilitySandboxTestOnly',
+    'capabilityNodeSandboxTestOnly',
+  ];
+  const forbiddenProdSymbols = [
+    'rawUninstrumentedBypassForAttackTest',
+    'disableInnerKillListForBoundaryTest',
+  ];
+
+  function collectProductionFiles(dir: string, acc: string[]): void {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === 'dist') continue;
+        collectProductionFiles(full, acc);
+        continue;
+      }
+      if (!/\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/.test(entry.name)) continue;
+      if (/\.test\.[cm]?[tj]sx?$/.test(entry.name)) continue;
+      if (testOnlyModuleNames.some((m) => entry.name === `${m}.ts`)) continue;
+      acc.push(full);
+    }
+  }
+
+  it('forbids importing test-only capability sandbox entries or referencing attack-bypass options outside tests', () => {
+    const prodFiles: string[] = [];
+    collectProductionFiles(join(repoRoot, 'src'), prodFiles);
+    collectProductionFiles(join(repoRoot, 'scripts'), prodFiles);
+
+    const violations: string[] = [];
+    for (const file of prodFiles) {
+      const content = readFileSync(file, 'utf8');
+      const rel = relative(repoRoot, file).replaceAll('\\', '/');
+      for (const modName of testOnlyModuleNames) {
+        if (content.includes(modName)) {
+          violations.push(`${rel} references test-only module '${modName}'`);
+        }
+      }
+      for (const sym of forbiddenProdSymbols) {
+        if (content.includes(sym)) {
+          violations.push(`${rel} references test-only option '${sym}'`);
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
   });
 });

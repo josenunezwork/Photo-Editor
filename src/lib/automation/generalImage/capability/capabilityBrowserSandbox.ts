@@ -26,10 +26,7 @@ import {
   type CapabilityOutputKind,
   type CapabilityValidatedResult,
 } from './capabilityProtocol';
-import {
-  buildCapabilityWorkerSource,
-  type CapabilityWorkerInternalTestOptions,
-} from './capabilityWorkerSource';
+import { buildCapabilityWorkerSource } from './capabilityWorkerSource';
 
 export const CAPABILITY_IFRAME_BRIDGE_SCRIPT = `"use strict";(()=>{if(self.origin!=="null"||window===window.top||!window.parent||window.parent===window)return;let b="",f=true,s=null,p=null;const k=()=>{if(s){const w=s;s=null;w.terminate();}};const r=(q)=>{const id=q&&typeof q.id==="number"?q.id:0;let w;try{w=f?new Worker(b):(s||(s=new Worker(b)));}catch(e){p.postMessage({id,ok:false,error:e&&e.message?String(e.message).slice(0,512):"capability-worker-init-failed"});return;}let d=false;const fin=(m,x,bad)=>{if(d)return;d=true;w.removeEventListener("message",onM);w.removeEventListener("error",onE);w.removeEventListener("messageerror",onME);if(f||bad){if(w===s)s=null;w.terminate();}p.postMessage(m,x);};const onM=(ev)=>{const v=ev.data;const x=v&&v.buffer instanceof ArrayBuffer?[v.buffer]:[];fin(v,x,!(v&&v.ok===true));};const onE=(ev)=>{if(ev&&ev.preventDefault)ev.preventDefault();fin({id,ok:false,error:ev&&ev.message?String(ev.message).slice(0,512):"capability-worker-crashed"},[],true);};const onME=()=>{fin({id,ok:false,error:"capability-worker-message-error"},[],true);};w.addEventListener("message",onM);w.addEventListener("error",onE);w.addEventListener("messageerror",onME);const ix=[];if(q&&q.rgbaBuffer instanceof ArrayBuffer)ix.push(q.rgbaBuffer);if(q&&q.summaryBuffer instanceof ArrayBuffer)ix.push(q.summaryBuffer);w.postMessage(q,ix);};const onI=(ev)=>{if(ev.source!==window.parent)return;const d=ev.data;if(!d||d.op!=="init"||typeof d.workerSource!=="string"||!ev.ports||!ev.ports[0])return;window.removeEventListener("message",onI);f=d.freshWorkerPerRun!==false;b=URL.createObjectURL(new Blob([d.workerSource],{type:"text/javascript"}));p=ev.ports[0];p.onmessage=(pev)=>{const c=pev.data;if(c&&c.op==="close"){k();if(b){URL.revokeObjectURL(b);b="";}p.close();return;}r(c);};p.postMessage({ready:true});};window.addEventListener("message",onI);})();`;
 
@@ -66,7 +63,7 @@ export interface CapabilityMaskRunOutput extends CapabilityExecutionMetrics {
   readonly changedFraction: number;
 }
 
-export interface CapabilityBrowserSandboxOptions extends CapabilityWorkerInternalTestOptions {
+export interface CapabilityBrowserSandboxOptions {
   /** Defaults to `true` (one fresh `Blob` Worker per photo run inside the opaque-origin iframe). */
   readonly freshWorkerPerRun?: boolean;
 }
@@ -151,13 +148,12 @@ export function openBrowserCapabilitySandbox(
   def: CapabilityDefinition,
   options?: CapabilityBrowserSandboxOptions,
 ): CapabilityBrowserSession {
-  const bypass = options?.rawUninstrumentedBypassForAttackTest;
-  const validated = bypass ? def : parseCapabilityDefinition(def);
+  const validated = parseCapabilityDefinition(def);
   if (!validated) {
     throw new Error('Invalid capability definition.');
   }
 
-  const workerSource = buildCapabilityWorkerSource(validated, 'browser', options);
+  const workerSource = buildCapabilityWorkerSource(validated, 'browser');
   const freshWorkerPerRun = options?.freshWorkerPerRun ?? true;
 
   let mounted: MountedSandboxFrame | null = null;
