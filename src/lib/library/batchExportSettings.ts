@@ -183,40 +183,63 @@ export interface BatchExportListRow {
   readonly height: number;
 }
 
+const WINDOWS_RESERVED_STEM = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/iu;
+
+function normalizedNameKey(name: string): string {
+  return name.normalize('NFC').toLowerCase();
+}
+
+function escapeWindowsReservedStem(stem: string): string {
+  const dot = stem.indexOf('.');
+  const head = dot >= 0 ? stem.slice(0, dot) : stem;
+  if (!WINDOWS_RESERVED_STEM.test(head)) return stem;
+  return dot >= 0 ? `${head}_${stem.slice(dot)}` : `${stem}_`;
+}
+
 /**
  * Preserves shop SKU hyphens and underscores while stripping path separators,
- * control bytes, and reserved filename characters.
+ * control bytes, and reserved filename characters, and suffixes Windows device stems.
  */
 export function batchExportSkuStem(raw: string): string {
-  return raw
+  const cleaned = raw
     .trim()
     .replace(/[\\/:*?"<>|\u0000-\u001f\u007f\s]+/gu, '-')
     .replace(/-+/gu, '-')
     .replace(/^[._-]+|[._-]+$/gu, '')
     .slice(0, 120);
+  return cleaned.length > 0 ? escapeWindowsReservedStem(cleaned) : '';
 }
 
-function reserveDashSuffixedName(
+function reserveUnderscoreSuffixedName(
   stem: string,
   extension: string,
-  startSuffix: number,
-  usedLower: Set<string>,
+  preferredPosition: number | undefined,
+  allowPrimary: boolean,
+  usedKeys: Set<string>,
 ): string {
-  if (startSuffix <= 1) {
+  if (allowPrimary) {
     const primary = `${stem}${extension}`;
-    if (!usedLower.has(primary.toLowerCase())) {
-      usedLower.add(primary.toLowerCase());
+    const key = normalizedNameKey(primary);
+    if (!usedKeys.has(key)) {
+      usedKeys.add(key);
       return primary;
     }
   }
-  let suffix = Math.max(2, startSuffix);
-  for (;;) {
-    const candidate = `${stem}-${suffix.toString()}${extension}`;
-    if (!usedLower.has(candidate.toLowerCase())) {
-      usedLower.add(candidate.toLowerCase());
+  if (preferredPosition !== undefined && preferredPosition >= 2) {
+    const positioned = `${stem}_${preferredPosition.toString()}${extension}`;
+    const key = normalizedNameKey(positioned);
+    if (!usedKeys.has(key)) {
+      usedKeys.add(key);
+      return positioned;
+    }
+  }
+  for (let suffix = 2; ; suffix += 1) {
+    const candidate = `${stem}_${suffix.toString()}${extension}`;
+    const key = normalizedNameKey(candidate);
+    if (!usedKeys.has(key)) {
+      usedKeys.add(key);
       return candidate;
     }
-    suffix += 1;
   }
 }
 
@@ -225,7 +248,7 @@ function planSkuBatchExportNames(
   extension: string,
 ): BatchExportPlanEntry[] {
   const fileNames = new Array<string>(subjects.length);
-  const usedLower = new Set<string>();
+  const usedKeys = new Set<string>();
   const groups = new Map<
     string,
     { index: number; stem: string; position?: number }[]
@@ -236,7 +259,7 @@ function planSkuBatchExportNames(
     const rawCode = subject.product?.sku ?? subject.product?.handle;
     const skuStem = rawCode ? batchExportSkuStem(rawCode) : '';
     if (skuStem.length > 0) {
-      const key = skuStem.toLowerCase();
+      const key = normalizedNameKey(skuStem);
       const bucket = groups.get(key) ?? [];
       bucket.push({
         index,
@@ -247,10 +270,12 @@ function planSkuBatchExportNames(
       });
       groups.set(key, bucket);
     } else {
-      fallbacks.push({ index, stem: batchExportBaseName(subject.title) });
+      fallbacks.push({ index, stem: escapeWindowsReservedStem(batchExportBaseName(subject.title)) });
     }
   });
 
+  // Sort each SKU's photos by CSV image position first, then reserve every real SKU's primary name
+  // before numbering any duplicate so a duplicate never collides with another product's own SKU.
   for (const members of groups.values()) {
     members.sort((left, right) => {
       if (left.position !== undefined && right.position !== undefined && left.position !== right.position) {
@@ -260,24 +285,31 @@ function planSkuBatchExportNames(
       if (left.position === undefined && right.position !== undefined) return 1;
       return left.index - right.index;
     });
-    members.forEach((member, rank) => {
-      fileNames[member.index] = reserveDashSuffixedName(
+    const first = members[0]!;
+    fileNames[first.index] = reserveUnderscoreSuffixedName(first.stem, extension, undefined, true, usedKeys);
+  }
+
+  for (const members of groups.values()) {
+    for (let rank = 1; rank < members.length; rank += 1) {
+      const member = members[rank]!;
+      fileNames[member.index] = reserveUnderscoreSuffixedName(
         member.stem,
         extension,
-        rank + 1,
-        usedLower,
+        member.position,
+        false,
+        usedKeys,
       );
-    });
+    }
   }
 
   for (const item of fallbacks) {
-    fileNames[item.index] = reserveDashSuffixedName(item.stem, extension, 1, usedLower);
+    fileNames[item.index] = reserveUnderscoreSuffixedName(item.stem, extension, undefined, true, usedKeys);
   }
 
   return subjects.map((subject, index) => ({
     id: subject.id,
     title: subject.title,
-    fileName: fileNames[index] ?? `${batchExportBaseName(subject.title)}${extension}`,
+    fileName: fileNames[index] ?? `${escapeWindowsReservedStem(batchExportBaseName(subject.title))}${extension}`,
   }));
 }
 
@@ -287,9 +319,9 @@ function buildStem(
   sequenceLabel: string,
   settings: BatchExportSettings,
 ): string {
-  const safeTitle = batchExportBaseName(title);
-  const safeProject = batchExportBaseName(projectName);
-  const safePrefix = batchExportBaseName(settings.customPrefix || DEFAULT_BATCH_EXPORT_SETTINGS.customPrefix);
+  const safeTitle = escapeWindowsReservedStem(batchExportBaseName(title));
+  const safeProject = escapeWindowsReservedStem(batchExportBaseName(projectName));
+  const safePrefix = escapeWindowsReservedStem(batchExportBaseName(settings.customPrefix || DEFAULT_BATCH_EXPORT_SETTINGS.customPrefix));
 
   switch (settings.namingPattern) {
     case 'project-seq':

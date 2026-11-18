@@ -42,7 +42,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     'prefix-title': 'Custom prefix + photo name — prefix_name.ext',
     'prefix-seq': 'Custom prefix + sequence — prefix_001.ext',
   } satisfies Record<BatchExportNamingPattern, string>,
-  skuNamingHelp: 'Uses each photo’s matched SKU (adding -2, -3 in product list order), or its photo name when unmatched.',
+  skuNamingHelp: 'Uses each photo’s matched SKU (adding _2, _3 in product list order), or its photo name when unmatched.',
   includeExportListLabel: 'Also write a list (CSV) of what was exported',
   includeExportListHelp: 'Includes file name, SKU, and pixel size.',
   prefixLabel: 'Custom prefix',

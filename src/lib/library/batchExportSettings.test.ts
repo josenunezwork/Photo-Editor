@@ -126,12 +126,12 @@ describe('batchExportSettings', () => {
     ]);
   });
 
-  it('names files by SKU with -2, -3 suffixes in CSV imagePosition order and serializes formula-safe export list CSVs', () => {
+  it('reserves every real SKU first, numbers duplicates with _2 / imagePosition without colliding with real SKUs, and suffixes Windows reserved names', () => {
     const subjects = [
       {
         id: 'detail-shot',
         title: '05-vertical-mailbox-detail',
-        product: { sku: 'MB-3705D', imagePosition: 2 },
+        product: { sku: 'MB-3705D', imagePosition: 4 },
       },
       {
         id: 'hero-shot',
@@ -156,10 +156,55 @@ describe('batchExportSettings', () => {
     });
 
     expect(planned).toEqual([
-      { id: 'detail-shot', title: '05-vertical-mailbox-detail', fileName: 'MB-3705D-2.jpg' },
+      { id: 'detail-shot', title: '05-vertical-mailbox-detail', fileName: 'MB-3705D_4.jpg' },
       { id: 'hero-shot', title: '05-vertical-mailbox-main', fileName: 'MB-3705D.jpg' },
-      { id: 'extra-shot', title: '05-vertical-mailbox-back', fileName: 'MB-3705D-3.jpg' },
+      { id: 'extra-shot', title: '05-vertical-mailbox-back', fileName: 'MB-3705D_2.jpg' },
       { id: 'unmatched-room', title: '67-band-room-1', fileName: '67_band_room_1.jpg' },
+    ]);
+
+    // Real SKUs X, X-2, and X_2 each keep their own primary name even when X has duplicates.
+    const collisionSubjects = [
+      { id: 'x-first', title: 'x-front', product: { sku: 'X', imagePosition: 1 } },
+      { id: 'x-second', title: 'x-side', product: { sku: 'X', imagePosition: 2 } },
+      { id: 'real-x-dash-2', title: 'x-dash-2', product: { sku: 'X-2' } },
+      { id: 'real-x-under-2', title: 'x-under-2', product: { sku: 'X_2' } },
+    ];
+    expect(
+      planConfiguredBatchExportNames(collisionSubjects, 'Lockers', {
+        ...DEFAULT_BATCH_EXPORT_SETTINGS,
+        format: 'jpeg',
+        namingPattern: 'sku',
+      }).map((entry) => ({ id: entry.id, fileName: entry.fileName })),
+    ).toEqual([
+      { id: 'x-first', fileName: 'X.jpg' },
+      { id: 'x-second', fileName: 'X_3.jpg' },
+      { id: 'real-x-dash-2', fileName: 'X-2.jpg' },
+      { id: 'real-x-under-2', fileName: 'X_2.jpg' },
+    ]);
+
+    // Windows reserved device names get an underscore suffix.
+    const reservedSubjects = ['CON', 'nul', 'PRN', 'AUX', 'COM1', 'COM9', 'LPT1', 'LPT9'].map(
+      (code, idx) => ({
+        id: `win-${idx.toString()}`,
+        title: `photo-${idx.toString()}`,
+        product: { sku: code },
+      }),
+    );
+    expect(
+      planConfiguredBatchExportNames(reservedSubjects, 'Catalogue', {
+        ...DEFAULT_BATCH_EXPORT_SETTINGS,
+        format: 'jpeg',
+        namingPattern: 'sku',
+      }).map((entry) => entry.fileName),
+    ).toEqual([
+      'CON_.jpg',
+      'nul_.jpg',
+      'PRN_.jpg',
+      'AUX_.jpg',
+      'COM1_.jpg',
+      'COM9_.jpg',
+      'LPT1_.jpg',
+      'LPT9_.jpg',
     ]);
 
     const storage = memoryStorage();
