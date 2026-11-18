@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { AskSetReviewSurface } from './AskSetReviewSurface';
-import { ASK_SET_COPY, ASK_SET_REVIEW_COPY } from './askSetCopy';
+import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY } from './askSetCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
 afterEach(() => {
@@ -478,4 +478,25 @@ it('renders inside the active sheet instead of portalling into an inert canvas b
   } finally {
     sheetHost.remove();
   }
+});
+
+it('switches between Results and an on-demand Compare view without leaving the review', async () => {
+  const props = { view: makeView(), onKeepTile: vi.fn(), onKeepAll: vi.fn(), onToggleChecked: vi.fn(),
+    onToggleSkipTile: vi.fn(), onUndoTile: vi.fn(), onInspectTile100: vi.fn(), onCloseInspection: vi.fn(),
+    onChangeScope: vi.fn(), onChangeFidelity: vi.fn(), onStop: vi.fn(), onClose: vi.fn() };
+  const mounted = render(<AskSetReviewSurface {...props} />);
+  const results = screen.getByRole('button', { name: ASK_SET_COMPARE_COPY.results });
+  const compare = screen.getByRole('button', { name: ASK_SET_COMPARE_COPY.compare });
+  expect(results.getAttribute('aria-pressed')).toBe('true');
+  expect(mounted.container.querySelector('[data-ask-set-compare]')).toBeNull();
+
+  fireEvent.click(compare);
+  expect(compare.getAttribute('aria-pressed')).toBe('true');
+  await screen.findByText(ASK_SET_COMPARE_COPY.informationOnly);
+  expect(mounted.container.querySelectorAll('[data-ask-set-compare-cell]')).toHaveLength(3);
+  expect(mounted.container.querySelector('[data-ask-set-tile]')).toBeNull();
+
+  fireEvent.click(results);
+  expect(mounted.container.querySelectorAll('[data-ask-set-tile]')).toHaveLength(3);
+  expect(mounted.container.querySelector('[data-ask-set-compare]')).toBeNull();
 });

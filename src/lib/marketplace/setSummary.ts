@@ -10,12 +10,15 @@ import { median } from './color';
 import type { MarketplaceImageMetrics } from './checker';
 import type { Verdict } from './types';
 
+/** The measurements the set summary reads; any caller that has them can summarize a set. */
+export type SetSummaryMetrics = Pick<MarketplaceImageMetrics, 'fillLongest' | 'centreOffset' | 'groundline' | 'bgExact255Fraction'>;
+
 export interface SetSummaryItem {
   readonly stem: string;
   readonly presetHash: string;
   /** Hash of the layout options; optional for callers with one fixed layout. */
   readonly layoutHash?: string;
-  readonly metrics: MarketplaceImageMetrics;
+  readonly metrics: SetSummaryMetrics;
 }
 
 export interface SetSummaryOptions {
