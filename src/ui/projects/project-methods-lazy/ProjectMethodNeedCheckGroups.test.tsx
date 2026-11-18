@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
+import { BUTTON } from './projectMethodsStyles';
 import {
   PROJECT_METHODS_COPY as COPY,
   PROJECT_METHOD_NEED_CHECK_GROUPS,
@@ -153,12 +154,16 @@ describe('ProjectMethodNeedCheckGroups', () => {
     ]);
     expect(groupEls.every(el => el.open)).toBe(true);
 
-    // 3-photo enlarge group: both Try Again and Select are shown and pass exact group IDs.
+    // 3-photo enlarge group: both Try Again and Select are shown as plain buttons and pass exact group IDs.
     const enlargeGroup = within(groupEls[0]!);
     expect(enlargeGroup.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['would-enlarge'].title, 3))).toBeTruthy();
-    fireEvent.click(enlargeGroup.getByRole('button', { name: COPY.tryGroupAgain(3) }));
+    const tryAgainButton = enlargeGroup.getByRole('button', { name: COPY.tryGroupAgain(3) });
+    const selectEnlargeButton = enlargeGroup.getByRole('button', { name: COPY.selectGroupInProject(3) });
+    expect(tryAgainButton.className).toBe(BUTTON);
+    expect(selectEnlargeButton.className).toBe(BUTTON);
+    fireEvent.click(tryAgainButton);
     expect(onTryGroupAgain).toHaveBeenCalledExactlyOnceWith(['s1', 's2', 's3']);
-    fireEvent.click(enlargeGroup.getByRole('button', { name: COPY.selectGroupInProject(3) }));
+    fireEvent.click(selectEnlargeButton);
     expect(onSelectInProject).toHaveBeenCalledWith(['s1', 's2', 's3']);
 
     // 3-photo busy-scene group: settings cannot fix a busy scene, so only Select in Project is shown.

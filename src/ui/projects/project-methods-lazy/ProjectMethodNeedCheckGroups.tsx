@@ -22,7 +22,7 @@ import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { BUTTON } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
@@ -220,7 +220,7 @@ export function ProjectMethodNeedCheckGroups({
                 <div className="flex flex-wrap items-center gap-2">
                   {canTrySettings ? (
                     <button
-                      className={PRIMARY}
+                      className={BUTTON}
                       disabled={busy}
                       onClick={() => onTryGroupAgain?.(groupPhotoIds)}
                       type="button"
