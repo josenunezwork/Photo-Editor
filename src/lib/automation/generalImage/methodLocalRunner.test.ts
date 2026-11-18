@@ -292,7 +292,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
 
     // 0. A look without `logos` behaves as `keep`: excludes mark from product matte and leaves it in its corner.
     const noLogosMethod = { ...method, artifact: { ...method.artifact, maxEnlargement: 1.25 } };
-    expect(noLogosMethod.artifact.logos).toBeUndefined();
+    expect('logos' in noLogosMethod.artifact).toBe(false);
     const implicitKept = await runLocalMethod(noLogosMethod, { ...s1, markEvidence });
     expect(implicitKept.status).toBe('checks-passed');
     if (implicitKept.status === 'checks-passed') {
