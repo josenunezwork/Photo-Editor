@@ -84,6 +84,15 @@ it('does not send a saved-method raster to a non-loopback pairing address', asyn
   expect(fetcher).not.toHaveBeenCalled();
 });
 
+it('does not authorize a method SAM request with an unused pairing offer', async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  generalImageSessionSetup.offer(token);
+  expect(generalImageSessionSetup.getOffer()).toBe(token);
+  expect(await pairedProjectMethodSam()).toBeUndefined();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 it('stops an in-flight SAM request and dispatches no further prompts when the job is cancelled', async () => {
   const s = await methodJobTestSetup(undefined, false, [photo('pair', matchingShoes)]);
   let notifyEntered!: (signal: AbortSignal) => void;
