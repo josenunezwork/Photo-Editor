@@ -6,6 +6,7 @@ import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/a
 import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationJobRecord, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
+import { subscribeProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
@@ -174,4 +175,23 @@ it('opens Samples directly from the stale look waiting action without starting a
 
   await screen.findByRole('heading', { name: COPY.samplesTitle });
   expect(ports.submit).not.toHaveBeenCalled();
+});
+
+it('counts smaller photos in the run scope and selects just those photos without starting a job', async () => {
+  const { ids, project } = await catalogue();
+  const documents = project.documents.map((photo, index) => ({ ...photo, width: index < 2 ? 16 : 32, height: 32 }));
+  const close = vi.fn();
+  const select = vi.fn();
+  const unsubscribe = subscribeProjectReviewPhotos(select);
+  try {
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={close} project={{ ...project, documents }} selectedIds={ids.slice(2)} /></TooltipProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.applySelected }));
+    expect(screen.queryByRole('button', { name: COPY.selectSmallerPhotos })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: COPY.runProject(5) }));
+    expect(screen.getByText(COPY.smallerPhotos(2, 32, 32))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.selectSmallerPhotos }));
+    expect(select).toHaveBeenCalledExactlyOnceWith(project.id, ids.slice(0, 2));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(ports.submit).not.toHaveBeenCalled();
+  } finally { unsubscribe(); }
 });

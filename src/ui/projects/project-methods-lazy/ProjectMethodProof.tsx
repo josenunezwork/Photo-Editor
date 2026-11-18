@@ -21,7 +21,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   const checks = view?.checks ?? [];
   const issues = checks.filter(check => check.status === 'fail' || (candidate && check.status === 'unavailable'));
   const checkedAll = checks.length > 0 && checks.every(check => check.status === 'pass');
-  const reason = trial.reason ?? COPY.noSampleResult;
+  const reason = fix ? COPY.sampleWouldEnlarge : trial.reason ?? COPY.noSampleResult;
   const passed = result?.status === 'checks-passed';
   const bounds = passed ? result.receipt.measurements?.sourceBounds : undefined;
   const comparison = useMemo(() => candidate ? prepareMethodComparison(candidate, 512, bounds, passed) : null, [candidate, bounds, passed]);

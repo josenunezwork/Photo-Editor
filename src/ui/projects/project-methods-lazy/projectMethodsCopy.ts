@@ -149,6 +149,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   viewLabel: (title: string) => `${title} view`,
   accept: 'Accept', accepted: 'Accepted', reject: 'Reject', rejected: 'Rejected',
   replace: 'Replace Sample',
+  sampleWouldEnlarge: 'This size and margin would enlarge the product.',
   fixSampleSize: (width: number, height: number) => `Use ${dimensionText(width, height)} for this look`,
   fixSampleMargin: (percent: number) => `Use a wider margin (${percent}%)`,
   previousSampleSettings: 'This result used the previous settings.',
