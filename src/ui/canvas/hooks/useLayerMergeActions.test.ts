@@ -161,7 +161,7 @@ describe('useLayerMergeActions', () => {
       } finally { close(); }
     });
 
-    it('lets Redo publish when a linked project lookup throws', async () => {
+    it('lets Redo notify later History listeners when a linked project lookup throws', async () => {
       const { key, close } = openRememberedPhoto();
       try {
         flattenWithMenu();
@@ -169,11 +169,16 @@ describe('useLayerMergeActions', () => {
         const state = useEditorStore.getState();
         state.undo();
         const lookup = vi.spyOn(useLibraryStore, 'getState').mockImplementationOnce(() => { throw new Error('Library unavailable'); });
+        const published = vi.fn();
+        const unsubscribe = useEditorStore.subscribe((next, previous) => {
+          if (next.history !== previous.history && next.history.undoStack.at(-1)?.label === 'Flatten image') published();
+        });
         try {
           expect(state.redo).not.toThrow();
           expect(lookup).toHaveBeenCalled();
           expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Flatten image');
-        } finally { lookup.mockRestore(); }
+          expect(published).toHaveBeenCalledOnce();
+        } finally { unsubscribe(); lookup.mockRestore(); }
       } finally { close(); }
     });
 
