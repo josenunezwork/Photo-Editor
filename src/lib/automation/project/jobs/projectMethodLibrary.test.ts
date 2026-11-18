@@ -1,6 +1,9 @@
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { loadProject, saveProject, mutateProject } from '@/lib/library/libraryDb';
+import { libraryThumbnailDataUrl, loadProject, saveProject, mutateProject } from '@/lib/library/libraryDb';
+import { loadProjectDocumentSnapshotResource, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
+import * as snapshots from '@/lib/library/projectDocuments';
+import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -24,23 +27,31 @@ async function putLegacyRow(project: unknown) {
     };
   });
 }
-async function setup(handleSource = false) {
-  const s = await methodJobTestSetup(undefined, handleSource); await s.coordinator.runNext(); await saveProject(s.project);
+async function setup(handleSource = false, storeOriginal = false) {
+  const s = await methodJobTestSetup(undefined, handleSource); await s.coordinator.runNext();
   const source = s.sources[0]!;
   const before = createDocument({ name: 'Photo', width: source.width, height: source.height,
     layers: [createRasterLayer({ name: 'Original', width: source.width, height: source.height })] });
   before.revision = 1;
+  if (storeOriginal) {
+    const original = { width: source.width, height: source.height, data: source.rgba };
+    await saveProjectDocumentSnapshotAtIdV1({ document: before, composite: original, readLayerPixels: () => original, fidelity: 'editable' }, 'head-0');
+    s.project.documents[0]!.thumbnail = 'data:image/png;base64,iVBORw0KGgo=';
+  }
+  await saveProject(s.project);
   useEditorStore.getState().setDocument(before);
   let open = true; let active = true;
   const readCompositePixelsSrgb = vi.fn(() => ({ width: source.width, height: source.height, data: source.rgba.slice() }));
   const uploadAndVerifyPixelsToLayerChecked = vi.fn(() => true);
   const renderer = { readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked, uploadMaskDataTopDown: () => undefined,
     disposeLayerResource: vi.fn(), invalidate: () => undefined };
-  const captureSnapshot = vi.fn(async () => ({ tileDocumentId: String(crypto.randomUUID()), estimatedBytes: 1000, fidelity: 'editable' as const }));
+  const captureThumbnail = vi.fn(async () => storeOriginal ? 'data:image/png;base64,iVBORw0KGgoA' : null);
+  const captureSnapshot = vi.fn(async (_document: typeof before): Promise<snapshots.AuthoritativeSavedProjectDocumentSnapshot> =>
+    ({ tileDocumentId: String(crypto.randomUUID()), estimatedBytes: 1000, fidelity: 'editable' }));
   const ports = createProjectMethodLibraryPorts({ database: s.database, readSource: s.publication.readSource, getProject: loadProject,
     withPhoto: async (_projectId, _refId, run) => {
       if (!active) throw new Error('Editor tab switch refused');
-      return run({ document: useEditorStore.getState().document!, renderer, assertActive: () => active, captureSnapshot });
+      return run({ document: useEditorStore.getState().document!, renderer, assertActive: () => active, captureSnapshot, captureThumbnail });
     },
     openPhotoHistory: () => open ? background ?? { document: useEditorStore.getState().document!, history: useEditorStore.getState().history } : null,
     onProjectChanged: () => undefined, cloudBackupEnabled: () => false });
@@ -49,10 +60,12 @@ async function setup(handleSource = false) {
     setActive: (v: boolean) => { active = v; }, setOpen: (v: boolean) => { open = v; },
     setBackground: (v: typeof background) => { background = v; } };
 }
-function abortProjectWrite(beforeAbort: () => void = () => undefined) {
+function abortProjectWrite(beforeAbort: () => void = () => undefined, projectId?: string) {
   const put = IDBObjectStore.prototype.put;
   return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
-    if (this.name === 'projects') { beforeAbort(); throw new Error('Save failed'); }
+    if (this.name === 'projects' && (projectId === undefined || (args[0] as { id: string }).id === projectId)) {
+      beforeAbort(); throw new Error('Save failed');
+    }
     return put.apply(this, args);
   });
 }
@@ -66,6 +79,59 @@ it('publishes one editable version/command and restores the exact project ref an
   expect((await loadProject(s.project.id))!.documents[0]).toEqual(before);
   expect(useEditorStore.getState().document).toBe(s.before);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});
+
+it('keeps within mocked large-photo capacity and undoes to the exact stored original after a failed write and retry', async () => {
+  const s = await setup(false, true);
+  const original = (await loadProject(s.project.id))!.documents[0]!;
+  const resource = () => loadProjectDocumentSnapshotResource('head-0', PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
+  const beforePixels = (await resource())!.data;
+  const record = (await s.database.readMethodCandidate('method-job', 0))!;
+  const candidate = { ...record.candidate, shadowAlpha: new Uint8Array(record.candidate.mask.length).fill(10) };
+  const readCandidate = vi.spyOn(s.database, 'readMethodCandidate').mockResolvedValue({ ...record, candidate });
+  const fullShadow = (document: typeof s.before) =>
+    document.layers.find(layer => layer.name === COPY.shadow)?.sourceSize.w === s.before.width;
+  const resident = vi.spyOn(snapshots, 'estimateProjectSnapshotBytes').mockImplementation(document =>
+    snapshots.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES + (fullShadow(document) ? 1 : -1));
+  const staged: string[] = [];
+  s.captureSnapshot.mockImplementation(async document => {
+    if (fullShadow(document)) throw new snapshots.ProjectSnapshotCapacityError('The full-size shadow does not fit.');
+    const composite = { width: document.width, height: document.height, data: candidate.preview.rgba };
+    const solid = (width: number, height: number) => ({ width, height, data: new Uint8Array(width * height * 4).fill(255) });
+    const id = crypto.randomUUID();
+    const saved = await saveProjectDocumentSnapshotAtIdV1({ document, composite, fidelity: 'editable',
+      readLayerPixels: layer => solid(layer.sourceSize.w, layer.sourceSize.h),
+      readMaskPixels: layer => solid(layer.sourceSize.w, layer.sourceSize.h) }, id);
+    staged.push(id);
+    return saved;
+  });
+  try {
+    const abort = abortProjectWrite(undefined, s.project.id);
+    try {
+      expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['not-kept']);
+    } finally { abort.mockRestore(); }
+    expect(staged).toHaveLength(1);
+    expect(await loadProjectDocumentSnapshotResource(staged[0]!, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID)).toBeNull();
+    expect((await loadProject(s.project.id))!.documents[0]).toEqual(original);
+    expect((await resource())!.data).toEqual(beforePixels);
+    expect(useEditorStore.getState().document).toBe(s.before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+    expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    const kept = (await loadProject(s.project.id))!.documents[0]!;
+    expect(kept.source).toMatchObject({ tileDocumentId: staged[1], fidelity: 'editable' });
+    expect(kept.versions).toMatchObject([{ tileDocumentId: 'head-0' }]);
+    expect(kept.thumbnail).not.toEqual(original.thumbnail);
+    expect(s.captureSnapshot).toHaveBeenCalledTimes(2);
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+    const restored = (await loadProject(s.project.id))!.documents[0]!;
+    expect(await libraryThumbnailDataUrl(restored.thumbnail)).toBe('data:image/png;base64,iVBORw0KGgo=');
+    expect({ ...restored, thumbnail: original.thumbnail }).toEqual(original);
+    expect((await resource())!.data).toEqual(beforePixels);
+    expect(useEditorStore.getState().document).toBe(s.before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  } finally { resident.mockRestore(); readCandidate.mockRestore(); }
 });
 it('refuses a head changed during capture and compensates only its own History command', async () => {
   const s = await setup();

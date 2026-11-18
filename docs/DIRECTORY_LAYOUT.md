@@ -68,8 +68,9 @@ src/
     dialogs/         # shared editor dialogs
     hooks/           # shared React UI hooks
     hosted/          # optional hosted-access and Cloud-backup UI
-    hub/             # eager Project Hub shell and sections
+    hub/             # eager Project Hub shell, photo entry, and library navigation
     projects/        # project detail, culling, sync, and archive UI
+      project-methods-lazy/ # sample checks, saved looks, result review, and Keep
   lib/               # shared domain helpers, file IO, math primitives, and persistence
     automation/      # UI-neutral automation contracts and execution boundaries
       agent/          # bounded agent contracts, path-held wire modules, and canvas port
@@ -94,7 +95,7 @@ src/
         plan/         # plan records, edits, presets, and scorecards
         project/      # project fan-out plans, ledgers, and persistence
         recipe/       # photo-action conversion, agent recipe actions, and document builders
-        review/       # run observations, outcome verification, repair decisions, and review-inbox projections
+        review/       # run observations, outcome verification, and repair decisions
         run/          # conversations, checkpoints, history, receipts, replay, retries, and continuation
         selection/    # color-range and saved-selection proposals, brief bindings, and execution
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence

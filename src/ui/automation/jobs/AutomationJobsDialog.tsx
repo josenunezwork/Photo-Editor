@@ -41,11 +41,7 @@ import {
 import { saveTextFile } from '@/lib/export/encode';
 import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
-import {
-  automationJobAllowsSeriesReviewV1,
-  CREATIVE_SERIES_JOB_KIND,
-  PROJECT_LOOK_ROLLOUT_JOB_KIND,
-} from '@/lib/automation/project/jobs/types';
+import { automationJobAllowsSeriesReviewV1 } from '@/lib/automation/project/jobs/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
@@ -1027,10 +1023,10 @@ function JobRow({
   const isLook = job.plan.kind === 'project-method-v1';
   const displayedProgress = batchProgress ?? (isLook ? job.batchSummary : undefined) ?? progress;
   const progressLabel = isLook
-    ? `${displayedProgress.completed} of ${displayedProgress.total} photos`
+    ? `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'photo')}`
     : batchProgress
       ? automationJobBatchProgressLabel(batchProgress)
-      : `${displayedProgress.completed} of ${displayedProgress.total} steps settled`;
+      : `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'step')} settled`;
   const progressMaximum = Math.max(displayedProgress.total, 1);
   const liveStatus = automationJobLiveStatus(job);
   const displayName = automationJobDisplayName(job);

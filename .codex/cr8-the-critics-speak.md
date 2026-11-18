@@ -142,7 +142,13 @@ The exact strings sit at `OutcomeVerdictBadge.tsx:125` (`Matched expectation`), 
 
 ### 1.11 Review Inbox currently means a decision is waiting
 
-Review Inbox sources and destinations are closed at `src/lib/automation/agent/review/agentReviewInbox.ts:9-34`; the Jobs row projects canonical `automationJobNeedsAttention` records at `src/ui/automation/agentRun/AgentReviewInboxPanel.tsx:51-113`; navigation opens Jobs/Agent Run at `src/ui/automation/agentRun/agentReviewInboxNavigation.ts:7-21`. A succeeded target with an advisory critic finding is not in Needs Attention, and an always-derived durable `job-critic` row would resurface forever without acknowledgement state.
+The Review Inbox used a closed set of sources and destinations. The Jobs row projected canonical
+`automationJobNeedsAttention` records, and navigation opened Jobs or Agent Run.
+[Sources and destinations](https://github.com/josenunezwork/Photo-Editor/blob/a1a77e10d1f3a2247ab4322b11822939b81f9e78/src/lib/automation/agent/review/agentReviewInbox.ts#L9-L34) ·
+[Jobs row](https://github.com/josenunezwork/Photo-Editor/blob/a1a77e10d1f3a2247ab4322b11822939b81f9e78/src/ui/automation/agentRun/AgentReviewInboxPanel.tsx#L51-L113) ·
+[Navigation](https://github.com/josenunezwork/Photo-Editor/blob/a1a77e10d1f3a2247ab4322b11822939b81f9e78/src/ui/automation/agentRun/agentReviewInboxNavigation.ts#L7-L21)
+
+A succeeded target with an advisory critic finding is not in Needs Attention, and an always-derived durable `job-critic` row would resurface forever without acknowledgement state.
 
 CR8 therefore introduces `job-critic` only as a session notification emitted when a live job completes or when its critic digest is explicitly loaded. Opening the named job consumes that session row. The durable Jobs detail retains the digest; the Review Inbox does not scan every item ledger at boot and does not pretend a decision is blocking.
 

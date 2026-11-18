@@ -1,6 +1,6 @@
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
@@ -153,7 +153,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runnerUnavailable: 'This tab isn’t ready to apply the look. Reopen the project and try again.',
   // Review
   reviewTitle: 'Review Results',
+  resultSize: (width: number, height: number) => `Results are ${dimensionText(width, height)}`,
   readySection: (count: number) => `Ready to keep (${count})`,
+  preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need a check (${count})`,
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
@@ -164,6 +166,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   undone: 'Undone',
   uncertain: 'Check this photo before continuing.',
   keepPassing: (count: number) => `Keep All Ready (${count})`,
+  bulkStorageFit: (fit: number, total: number) => `${fit} of ${total} fit. Free up space to keep the rest.`,
+  checkAgain: 'Check Again',
   undo: 'Undo',
   keeping: 'Keeping photo…',
   keepProgress: (done: number, total: number) => `Keeping photos… ${done} of ${total}`,
@@ -177,7 +181,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   previewUnavailable: 'The result preview couldn’t be loaded.',
   openInAsk: 'Ask about this photo',
   openInAskHelp: 'Opening a photo sends nothing. Ask shows its own sharing choice before anything leaves this device.',
-  keepOutcome: { kept: 'Kept', 'already-kept': 'Already kept', 'stale-source': 'The photo changed after this result was prepared. Apply the look again.', 'storage-refused': 'The saved result could not be read safely.', unavailable: 'This result is not available to keep.', uncertain: 'Keep was interrupted. Check this photo before continuing.', 'not-kept': 'Keep could not finish on this device, so nothing changed. You can try again.', 'cannot-open': 'This photo is larger than this device’s graphics can edit, so it was not changed. Keep it on a device that can open it.', 'editor-busy': 'Nothing was changed. Try again when the editor is free.' },
+  keepOutcome: { kept: 'Kept', 'already-kept': 'Already kept', 'stale-source': 'The photo changed after this result was prepared. Apply the look again.', 'storage-refused': 'The saved result could not be read safely.', unavailable: 'This result is not available to keep.', uncertain: 'Keep was interrupted. Check this photo before continuing.', 'not-kept': 'Keep could not finish on this device, so nothing changed. You can try again.', 'cannot-open': 'This photo is larger than this device’s graphics can edit, so it was not changed. Keep it on a device that can open it.', 'editor-busy': 'Nothing was changed. Try again when the editor is free.',
+    'keep-storage': 'This photo is too large to keep here. Free up space or open it in the editor.',
+    'versions-full': 'This photo has no room for another saved version. Open it in the editor to manage its versions.' },
   undoOutcome: { undone: 'Undone', edited: 'Undo the edits made after Keep in the editor, then try Undo again here.', unavailable: 'This photo could not be undone here. It stayed as it was.',
     'close-editor': 'Close this photo in the editor, then try Undo again here.',
     'editor-busy': 'Nothing was changed. Try again when the editor is free.',

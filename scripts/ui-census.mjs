@@ -482,7 +482,7 @@ function censusProbe() {
       b: Math.round(Math.max(...kids.map((r) => r.bottom))),
     };
   };
-  const jobsEl = [...document.querySelectorAll('button')].find((b) => /open automation jobs/i.test(b.getAttribute('aria-label') || '')) || null;
+  const jobsEl = document.querySelector('[data-automation-jobs-launcher="true"]');
   const bellEl = document.querySelector('button[aria-label^="Recent notifications"]');
   const contextualEl = document.querySelector('[data-contextual-action-bar="true"], [data-contextual-action-bar-collapsed="true"], [data-testid="contextual-action-bar"], [aria-label*="ontextual"]')
     || ([...document.querySelectorAll('button')].find((b) => /Hide contextual actions/.test(b.getAttribute('aria-label') || ''))?.closest('div') ?? null);
@@ -716,7 +716,7 @@ async function runContext(browser, key, config, report) {
   const R = { viewport: spec.viewport, touch: Boolean(spec.touch), hubMs, hub: {}, editor: {} };
   R.hub.landing = await probe('hub-landing', true);
   R.hub.ax = await axDuplicates(page);
-  for (const section of ['Projects', 'Recents', 'Start', 'Review']) {
+  for (const section of ['Projects', 'Recents', 'Start']) {
     const button = page.locator('#project-hub').getByRole('button', { name: section, exact: true }).first();
     if (await button.count()) {
       await button.click();
@@ -1011,7 +1011,7 @@ const count = (value) => (Array.isArray(value) ? value.length : typeof value ===
 /** The surfaces the baseline holds, in the order round 7's diff printed them. */
 function surfacesOf(contextReport) {
   const out = [];
-  for (const name of ['landing', 'Projects', 'Recents', 'Start', 'Review', 'ask', 'marketplace']) {
+  for (const name of ['landing', 'Projects', 'Recents', 'Start', 'ask', 'marketplace']) {
     if (contextReport.hub[name] !== undefined) out.push([`hub.${name}`, contextReport.hub[name]]);
   }
   for (const name of ['essentials', 'pro', 'ask', 'palette']) {

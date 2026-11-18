@@ -78,15 +78,15 @@ is disabled with the reason *"Continue editing before using this command."*
 
 ## The hub layout
 
-**Navigation rail.** On screens 640 px and wider a left rail lists four sections in
-fixed order: **Projects**, **Recents**, **Start**, **Review**. Below that width the rail collapses into
+**Navigation rail.** On screens 640 px and wider a left rail lists **Projects**, **Recents**, and
+**Start** in that order. Below that width the rail collapses into
 a horizontal segmented row. Either way the rail is one Tab stop: arrow keys move between
 sections and carry focus with them, **Home** / **End** jump to the first / last section,
 and movement wraps at the ends. When the hub opens, focus lands on the active rail item.
 
 **Header.** The section's title and **Ask** sit on the left; on the right are the search field
 (*"Search"*, once a project or recent file exists) and **Find an open document**, which lists every
-open document tab to switch to. On **Projects**, **Recents**, and **Review** the header also carries
+open document tab to switch to. On **Projects** and **Recents** the header also carries
 three buttons:
 
 | Button | What it does |
@@ -130,9 +130,13 @@ Your current section is remembered while you move in and out of the editor durin
 session. It is not persisted across reloads, and neither is the project grid's sort order
 or colour filter.
 
-### Review: a read-only waiting list
+### Activity and project review
 
-**Review** opens **Waiting on You**, a navigation-only projection of Automation Jobs needing attention. **Open in Jobs** navigates to the existing decision surface; opening a row does not approve, apply, resume or alter it. The empty state says **Nothing is waiting on you**.
+**Activity** appears while work is running or has stopped. Choose **Open Project** to return to the
+project or **Review Results** to inspect a job's results. A project card and its page show the next
+thing waiting, such as photos ready to keep, photos that need a check, or new photos that could use
+a saved look. Select that line to jump to the relevant section. Use **Keep** in the review to apply
+a prepared look to a photo.
 
 ## Recents
 

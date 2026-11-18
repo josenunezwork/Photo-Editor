@@ -334,7 +334,7 @@ model turn; failures, Stop and exhausted limits never trigger that fallback.
 | --- | --- | --- |
 | **Automation** panel | The recipe workbench: recipe picker, parameters, variant queue, single run, batch, and (behind a disclosure) every developer/agent integration | Pro right dock, **Inspector & precision** group, between **Inspector** and **Scopes** |
 | **Run Recipe** | Reviews sources, recipe, variables, and steps, then queues a durable local job | Open a saved project in Project Hub (**Cmd/Ctrl+Shift+P**) and choose **Options → Run Recipe…** |
-| **Automation Jobs** | The durable local ledger for queued project work — progress, controls, receipts, and reports | The floating **Jobs** launcher, which sits beside the canvas's bottom-right controls, clear of the panels and the status bar — or just below the Tool Options row while an AI Treatment run is visible — or **View Jobs** after queueing |
+| **Automation Jobs** | The durable local ledger for queued project work — progress, controls, receipts, and reports | **Jobs** beside the canvas controls, **Activity** in the Hub while work is running or has stopped, or **View Jobs** after queueing |
 
 ### Opening the Automation panel
 
@@ -621,6 +621,9 @@ Other refusals you may meet at this boundary:
 The floating **Jobs** launcher opens the **Automation Jobs** dialog — *Local automation progress,
 reports, and export metadata.* Its accessible name changes with state, for example *Open automation
 jobs, 2 active* or *Open automation jobs, 1 needs attention*.
+
+In the Project Hub, **Activity** shows current or stopped work and offers **Open Project** and
+**Review Results** when available. The project itself shows what is waiting for review.
 
 A privacy panel sits near the top of the dialog:
 
