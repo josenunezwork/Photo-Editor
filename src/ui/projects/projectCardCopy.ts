@@ -12,7 +12,12 @@ export const PROJECT_CARD_COPY = {
   ready: (count: number) => `${count} ready to keep`,
   stopped: (done: number, total: number) => `Stopped at ${done} of ${total}`,
   checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} a check`,
-  newPhotos: (count: number, name?: string) => `${countNoun(count, 'new photo')} without ${name ? `“${name}”` : 'a saved look'}`,
+  newPhotos: (count: number, name?: string) => name
+    ? `${countNoun(count, 'new photo')} ${count === 1 ? 'doesn’t' : 'don’t'} have “${name}” yet`
+    : `${countNoun(count, 'new photo')} without a saved look`,
+  reviewWaiting: 'Review',
+  viewWaiting: 'View',
+  applyToPhotos: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
   dismissNewPhotos: 'Dismiss new photos reminder',
   colorLabel: 'Color Label',
   noColorLabel: 'No Color Label',

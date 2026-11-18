@@ -1,4 +1,4 @@
-import { ACTIVITY_COPY } from '@/ui/automation/jobs/automationJobsCopy';
+import { ACTIVITY_COPY, AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY } from '@/ui/automation/jobs/automationJobsCopy';
 import { AUTOMATION_CURRENT_RUN_TITLE } from '@/ui/automation/jobs/automationCurrentRunCopy';
 import { PROJECT_AUTOMATION_LOCAL_COPY as RECIPE_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { automationJobPhotoCountsLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
@@ -29,6 +29,8 @@ type LocalJobInvariants = {
 };
 
 type LocalLibraryCounters = { projects: number; recentAssets: number };
+
+const jobMore = (entry: Locator) => entry.locator('[data-automation-job-more] > summary');
 
 // Every fixture below opens the jobs database WITHOUT a version. The app owns
 // AUTOMATION_JOBS_DB_VERSION and opens the same database during boot, so naming
@@ -1105,9 +1107,13 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
   await expect(job).toContainText(
     /Queued|Running|Done|Failed|Cancelled|Interrupted|Paused/,
   );
-  await expect(
-    jobs.locator('[aria-label="Local automation privacy"]'),
-  ).toHaveText(ACTIVITY_COPY.privacy);
+  const privacy = jobs.getByRole('region', { name: 'Local automation privacy' });
+  await expect(privacy.getByText(ACTIVITY_COPY.savedOnDevice)).toBeVisible();
+  const privacyDetails = privacy.getByText(ACTIVITY_COPY.privacy);
+  await expect(privacyDetails).toBeHidden();
+  await privacy.getByText(ACTIVITY_COPY.learnMore).click();
+  await expect(privacyDetails).toBeVisible();
+  await privacy.getByText(ACTIVITY_COPY.learnMore).click();
   await expect(
     jobs.getByRole('region', { name: 'Planning Receipts' }),
   ).toHaveCount(0);
@@ -1128,7 +1134,8 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
   // A terminal job exposes its durable text report. Capture the actual browser
   // download: this protects the deferred Blob-URL lifecycle used by the Jobs
   // surface, rather than merely asserting that the button exists.
-  const reportDownload = jobs.getByRole('button', {
+  await jobMore(job).click();
+  const reportDownload = job.getByRole('button', {
     name: 'Download Report Summary',
   });
   await expect(reportDownload).toBeVisible({ timeout: 15_000 });
@@ -1213,6 +1220,7 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
   await expect(queued).toContainText('1/3');
   const queuedResumed = queued.getByRole('article').filter({ hasText: '1/3' });
   await expect(queuedResumed).toContainText('Starts no earlier than');
+  await jobMore(queuedResumed).click();
   await queuedResumed.getByRole('button', { name: 'Start Now' }).click();
   await expect(queuedResumed).not.toContainText('Starts no earlier than');
   await expect.poll(async () => (await readLocalJobInvariants(page, 'queued-first')).notBeforeAt ?? null).toBeNull();
@@ -1246,7 +1254,7 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
   const running = jobs
     .getByRole('region', { name: 'Running' })
     .getByRole('article');
-  await expect(running).toContainText('Target progress');
+  await expect(running.getByText('Photo progress', { exact: true })).toBeVisible();
   const expectedRunningProgress = automationJobBatchProgressLabel({ completed: 2, total: 5, processed: 2, skipped: 0 });
   await expect(running.getByRole('progressbar')).toHaveAccessibleName(
     expectedRunningProgress,
@@ -1264,6 +1272,7 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
   // spam the gate exists to remove).
   const runningStatus = running.locator('p.sr-only[role="status"]');
   await expect(runningStatus).toHaveText('');
+  await jobMore(running).click();
   const targetResults = running.getByRole('button', {
     name: 'Download Target Results CSV',
   });
@@ -1372,6 +1381,7 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
     'Effects or exports from Run Project Batch are not confirmed.',
   );
 
+  await jobMore(paused).click();
   const activity = paused
     .locator('summary')
     .filter({ hasText: 'Model Activity' });
@@ -1397,6 +1407,7 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
   await expect(
     large.getByRole('button', { name: 'Download Planning Receipt' }),
   ).toHaveCount(0);
+  await jobMore(large).click();
   await large.locator('summary').filter({ hasText: 'Model Activity' }).click();
   await expect(large).toContainText(
     'Planner metadata is unverified. No observed local-companion planning receipt is available.',
@@ -1453,6 +1464,7 @@ test('copies only the safe four-line Model Activity brief without changing Jobs 
     const jobs = await openJobs(page);
     const paused = jobs.locator('[data-automation-job="paused-safe"]');
     await expect(paused).toBeVisible();
+    await jobMore(paused).click();
     const activitySummary = paused
       .locator('summary')
       .filter({ hasText: 'Model Activity' });
@@ -1483,6 +1495,7 @@ test('copies only the safe four-line Model Activity brief without changing Jobs 
     const beforeLibrary = await readLocalLibraryCounters(page);
     const providerPostsBeforeCopy = localProviderPosts;
     const running = jobs.locator('[data-automation-job="running-batch"]');
+    await jobMore(running).click();
     const runningActivitySummary = running
       .locator('summary')
       .filter({ hasText: 'Model Activity' });
@@ -1697,11 +1710,12 @@ test('acknowledges unresolved Jobs attention without changing its durable review
     .getByRole('article')
     .filter({ hasText: '3 selected targets' });
   await expect(interrupted).toContainText('Interrupted');
+  await jobMore(interrupted).click();
   await expect(
     interrupted.getByRole('button', { name: 'Acknowledge Alert' }),
   ).toBeVisible();
   await expect(interrupted).toContainText(
-    'Clears this warning only; status, results, and artifacts do not change.',
+    AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY,
   );
   await interrupted.getByRole('button', { name: 'Acknowledge Alert' }).click();
 
@@ -1735,6 +1749,7 @@ test('acknowledges unresolved Jobs attention without changing its durable review
   await expect(
     reviewed.getByRole('button', { name: 'Acknowledge Alert' }),
   ).toHaveCount(0);
+  await jobMore(reviewed).click();
   const targetResultsDownload = page.waitForEvent('download');
   await reviewed
     .getByRole('button', { name: 'Download Target Results CSV' })
@@ -1777,6 +1792,7 @@ test('renders durable Batch Treatment Scope Jobs disclosure as current provenanc
   const legacy = jobs.locator('[data-automation-job="large-artifacts"]');
   await expect(mission).toBeVisible();
   await expect(legacy).toBeVisible();
+  await jobMore(mission).click();
   const scopeSummary = mission
     .locator('summary')
     .filter({ hasText: 'Batch Treatment Scope' });
@@ -1845,6 +1861,7 @@ test('renders durable Batch Treatment Scope Jobs disclosure as current provenanc
 
   // Existing non-Mission/legacy jobs retain their ordinary Technical Details
   // correlation display; hiding is a scope-specific privacy boundary.
+  await jobMore(legacy).click();
   const legacyTechnicalSummary = legacy
     .locator('summary')
     .filter({ hasText: 'Technical Details' });
@@ -1885,6 +1902,7 @@ test('renders durable Batch Treatment Scope Jobs disclosure as current provenanc
   const staleMission = reloadedJobs.locator(
     '[data-automation-job="mission-scope-current"]',
   );
+  await jobMore(staleMission).click();
   const staleScope = staleMission
     .locator('summary')
     .filter({ hasText: 'Batch Treatment Scope' });
@@ -1928,19 +1946,13 @@ test('discloses local pixel checks lazily, unsure first, without touching the jo
 
   const large = jobs.locator('[data-automation-job="large-artifacts"]');
   await expect(large).toBeVisible();
-  // The outcome sentence precedes the disclosure, which is its
-  // immediate next sibling rather than anything above it. This fixture's job
-  // carries no report artifact, so `automationJobOutcomeSummary` states the
-  // durable photo counts; the adjacent-sibling selector is what proves the
-  // ordering, so a disclosure that floated above the sentence would go red.
-  await expect(large).toContainText(
-    automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, 'changed'),
-  );
-  await expect(
-    large.locator(
-      `p:has-text("${automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, 'changed')}") + details > summary`,
-    ),
-  ).toHaveText('Pixel checks');
+  // The durable outcome remains visible and the advisory ledger stays under More.
+  const outcome = large.locator('p').filter({
+    hasText: automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, 'changed'),
+  });
+  await expect(outcome).toBeVisible();
+  const disclosure = large.locator('[data-automation-job-more] summary').filter({ hasText: 'Pixel checks' });
+  await expect(disclosure).toBeHidden();
 
   // A job that processed nothing has nothing to disclose, so it renders no
   // disclosure at all — and therefore never reads a ledger to discover that.
@@ -1954,7 +1966,7 @@ test('discloses local pixel checks lazily, unsure first, without touching the jo
   // never scans ledgers to render a card.
   expect(await targetResultLedgerReadCount(page)).toBe(0);
 
-  const disclosure = large.locator('summary').filter({ hasText: 'Pixel checks' });
+  await jobMore(large).click();
   await expect(disclosure).toBeVisible();
   await disclosure.click();
 
@@ -1979,6 +1991,7 @@ test('discloses local pixel checks lazily, unsure first, without touching the jo
   // legacy target this version never measured. The batch is not described as
   // clear, and a job that has not settled says "so far".
   const paused = jobs.locator('[data-automation-job="paused-safe"]');
+  await jobMore(paused).click();
   const pausedDisclosure = paused.locator('summary').filter({ hasText: 'Pixel checks' });
   await pausedDisclosure.click();
   await expect(paused).toContainText(

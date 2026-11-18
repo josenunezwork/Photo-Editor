@@ -45,20 +45,24 @@ const COVER_LAYOUTS = [
   'grid-cols-2 grid-rows-2',
 ] as const;
 
-function ProjectCardCoverImage({ coverProjectId, document }: { coverProjectId?: string; document: LibraryDocumentRef }) {
+function ProjectCardCoverImage({ coverProjectId, document, showWholePhoto }: {
+  coverProjectId?: string; document: LibraryDocumentRef; showWholePhoto: boolean;
+}) {
   const source = useLibraryThumbnailSource(document.thumbnail);
   return source ? (
-    <img alt="" className="block h-full w-full object-cover" data-project-card-cover={coverProjectId} decoding="async" src={source} />
+    <img alt="" className={`block h-full w-full ${showWholePhoto ? 'object-scale-down' : 'object-cover'}`} data-project-card-cover={coverProjectId} decoding="async" src={source} />
   ) : null;
 }
 
-function ProjectCardMosaic({ cover, projectId }: { cover: readonly LibraryDocumentRef[]; projectId: string }) {
+function ProjectCardMosaic({ cover, projectId, showWholePhoto }: {
+  cover: readonly LibraryDocumentRef[]; projectId: string; showWholePhoto: boolean;
+}) {
   const { host, near } = useLibraryThumbnailVisibility<HTMLDivElement>();
   return (
-    <div className={`absolute inset-0 grid gap-px ${near ? 'bg-border' : 'bg-inset'} ${COVER_LAYOUTS[cover.length]}`} data-project-card-mosaic={cover.length} ref={host}>
+    <div className={`absolute inset-0 grid gap-px ${near && !showWholePhoto ? 'bg-border' : 'bg-inset'} ${COVER_LAYOUTS[cover.length]}`} data-project-card-mosaic={cover.length} ref={host}>
       {near ? cover.map((document, index) => (
         <div className={`min-h-0 min-w-0 overflow-hidden bg-inset ${cover.length === 3 && index === 0 ? 'row-span-2' : ''}`} key={document.id}>
-          <ProjectCardCoverImage coverProjectId={index === 0 ? projectId : undefined} document={document} />
+          <ProjectCardCoverImage coverProjectId={index === 0 ? projectId : undefined} document={document} showWholePhoto={showWholePhoto} />
         </div>
       )) : null}
     </div>
@@ -194,7 +198,7 @@ export function ProjectCard({
       >
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-border bg-inset">
           {cover.length > 0 ? (
-            <ProjectCardMosaic cover={cover} projectId={project.id} />
+            <ProjectCardMosaic cover={cover} projectId={project.id} showWholePhoto={documentCount === 1 && summary.allPhotos} />
           ) : (
             <div className="grid h-full w-full place-items-center text-muted">
               <FolderKanban aria-hidden="true" className="h-8 w-8" />

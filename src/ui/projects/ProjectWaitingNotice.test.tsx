@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
@@ -43,22 +43,22 @@ it('uses the same review destination and follows Keep and Undo without using the
   const onOpen = vi.fn();
   const show = (updatedAt: number) => <Notice inputs={{ jobs: [{ ...lookApplication, updatedAt }], looks }} onOpen={onOpen} />;
   const { rerender, container } = render(show(2));
-  fireEvent.click(await screen.findByRole('button', { name: COPY.ready(1) }));
+  fireEvent.click(within(await screen.findByRole('group', { name: COPY.ready(1) })).getByRole('button', { name: COPY.reviewWaiting }));
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: 'first', reviewSection: 'ready' });
   expect(container.querySelectorAll('[data-project-waiting]')).toHaveLength(1);
   expect(container.querySelector('[data-project-new-photos]')).toBeNull();
 
   record('kept');
   rerender(show(3));
-  await screen.findByRole('button', { name: COPY.newPhotos(2, looks[0].name) });
+  await screen.findByRole('group', { name: COPY.newPhotos(2, looks[0].name) });
   record('undone');
   rerender(show(4));
-  await screen.findByRole('button', { name: COPY.newPhotos(2, looks[0].name) });
-  expect(screen.queryByRole('button', { name: COPY.ready(1) })).toBeNull();
+  await screen.findByRole('group', { name: COPY.newPhotos(2, looks[0].name) });
+  expect(screen.queryByRole('group', { name: COPY.ready(1) })).toBeNull();
 
   record('skipped');
   rerender(show(5));
-  fireEvent.click(await screen.findByRole('button', { name: COPY.checks(1) }));
+  fireEvent.click(within(await screen.findByRole('group', { name: COPY.checks(1) })).getByRole('button', { name: COPY.reviewWaiting }));
   expect(onOpen).toHaveBeenLastCalledWith({ reviewJobId: 'first', reviewSection: 'checks' });
   expect(container.querySelectorAll('[data-project-waiting]')).toHaveLength(1);
 });
@@ -71,11 +71,22 @@ it('opens a confirmation for exactly the uncovered photos and remembers when the
   const { rerender, unmount } = render(show(true));
   expect(screen.queryByRole('button')).toBeNull();
   rerender(show());
-  fireEvent.click(await screen.findByRole('button', { name: COPY.newPhotos(2, looks[0].name) }));
+  const notice = await screen.findByRole('group', { name: COPY.newPhotos(2, looks[0].name) });
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(2) }));
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['fresh', 'fresh-2'] } });
   fireEvent.click(screen.getByRole('button', { name: COPY.dismissNewPhotos }));
   expect(screen.queryByRole('button')).toBeNull();
   unmount();
   const after = render(show());
   expect(after.container.querySelector('[data-project-waiting]')).toBeNull();
+});
+
+it('labels an in-flight run with View and opens its progress region', async () => {
+  record('changed');
+  const onOpen = vi.fn();
+  render(<Notice inputs={{ jobs: [{ ...lookApplication, status: 'running', lease: { ownerId: 'runner', fencingEpoch: 1, expiresAt: 100 }, outcome: null }], looks }} onOpen={onOpen} />);
+  const notice = await screen.findByRole('group', { name: COPY.preparing(1, 1) });
+  expect(notice.classList.contains('border')).toBe(false);
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.viewWaiting, description: COPY.preparing(1, 1) }));
+  expect(onOpen).toHaveBeenCalledWith({ reviewJobId: 'first', reviewSection: 'progress' });
 });

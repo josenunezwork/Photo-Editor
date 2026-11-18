@@ -207,7 +207,9 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   const changed = await ready.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-result')!));
   const needsCheck = dialog.locator('[data-project-method-result-state="needs-check"]');
   await expect(needsCheck).toHaveCount(3);
-  await expect(detail.locator('[data-project-waiting]')).toHaveText(WAITING.ready(5));
+  const waiting = detail.locator('[data-project-waiting]');
+  await expect(waiting).toContainText(WAITING.ready(5));
+  await expect(waiting.locator('[data-project-method-review-open]')).toHaveText(WAITING.reviewWaiting);
   await expect(review.locator('[data-project-method-keep-checking]')).toHaveCount(0);
   await expect(review.locator('[data-project-method-keep-refusal]')).toHaveCount(0);
   await expect(review.getByRole('heading', { name: COPY.readySection(5), exact: true })).toBeVisible();
@@ -253,12 +255,14 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await firstResult.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect(firstResult).toHaveAttribute('data-project-method-result-state', 'kept', { timeout: 120_000 });
   await expect(footer.getByText(COPY.keptCount(1, 5))).toBeVisible();
+  await expect(review.getByRole('heading', { name: COPY.readySection(4), exact: true })).toBeVisible();
 
   // The other four results each get one saved version.
   await footer.getByRole('button', { name: COPY.keepPassing(4), exact: true }).click();
   await expect(footer.getByText(COPY.keptCount(5, 5))).toBeVisible({ timeout: 600_000 });
   await expect(dialog.locator('[data-project-method-activity="keep"]')).toHaveCount(0, { timeout: 600_000 });
   await expect(dialog).toBeVisible();
+  await expect(review.getByRole('region', { name: COPY.keptSection(5), exact: true })).toBeVisible();
   await expect(review.locator('[data-project-method-keep-refusal]')).toHaveCount(0);
   const kept = await storedRefs(page, project.id);
   for (const ref of kept) {
@@ -288,7 +292,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   const beforeRerun = await storedRefs(page, project.id);
   const ids = beforeRerun.map(ref => ref.id).filter(id => !before.some(ref => ref.id === id));
   expect(ids).toHaveLength(2);
-  await expect(detail.locator('[data-project-waiting]')).toHaveText(WAITING.checks(3));
+  await expect(detail.locator('[data-project-waiting]')).toHaveAccessibleName(WAITING.checks(3));
   await page.screenshot({ path: testInfo.outputPath('project-grid-1440.png') });
   await detail.getByRole('button', { name: PROJECT_METHODS_LAUNCH }).click();
   const rerun = page.getByRole('dialog', { name: COPY.title });

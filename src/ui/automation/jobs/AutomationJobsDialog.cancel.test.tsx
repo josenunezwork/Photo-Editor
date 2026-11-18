@@ -132,6 +132,11 @@ async function confirmCancel(): Promise<void> {
   });
 }
 
+function openArtifacts(): void {
+  fireEvent.click(screen.getByText(ACTIVITY_COPY.more));
+  fireEvent.click(document.querySelector('[data-automation-artifact-heading]')!);
+}
+
 describe('cancelling a live batch', () => {
   it.each(['succeeded', 'failed', 'cancelled'] as const)(
     'announces a mounted running batch once when it moves to %s',
@@ -166,6 +171,7 @@ describe('cancelling a live batch', () => {
     useAutomationJobsStore.setState({ jobs: [running] });
     render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
 
+    openArtifacts();
     const next = screen.getByRole('button', { name: 'Next Artifacts' });
     fireEvent.click(next);
     expect(screen.getByText('Artifact 99')).toBeTruthy();
@@ -194,6 +200,7 @@ describe('cancelling a live batch', () => {
     }));
     useAutomationJobsStore.setState({ jobs: [running] });
     render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+    openArtifacts();
     fireEvent.click(screen.getByRole('button', { name: 'Next Artifacts' }));
     const summary = automationJobsArtifactPageSummary(1, 2, 2);
     expect(screen.getByText(summary, { exact: false })).toBeTruthy();
@@ -216,6 +223,7 @@ describe('cancelling a live batch', () => {
         document.getElementById('automation-jobs-health-heading'),
       ),
     );
+    openArtifacts();
     screen.getByRole('button', { name: 'Next Artifacts' }).focus();
 
     view.rerender(<AutomationJobsDialog open={false} onOpenChange={onOpenChange} />);
@@ -249,6 +257,7 @@ describe('cancelling a live batch', () => {
         document.getElementById('automation-jobs-health-heading'),
       ),
     );
+    openArtifacts();
     screen.getByRole('button', { name: 'Next Artifacts' }).focus();
     const close = screen.getByRole('button', { name: ACTIVITY_COPY.close });
     close.focus();

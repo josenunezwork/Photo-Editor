@@ -368,7 +368,9 @@ it('keeps the standalone request step on this device', async () => {
   vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
   await openRequest();
   expect(screen.queryByText(COPY.engineTitle)).toBeNull();
-  expect(screen.getAllByText(COPY.engineAbsent)).toHaveLength(1);
+  const note = screen.getByText(COPY.engineAbsent);
+  expect(note.textContent).toMatch(/needs the image engine, which this version of the app/);
+  expect(note.textContent).not.toMatch(/\bbuild\b/i);
   expect(document.querySelector('[data-engine-connection], [data-project-method-engine-choice]')).toBeNull();
   expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
   expect(screen.getByRole('slider', { name: COPY.margin })).toBeTruthy();

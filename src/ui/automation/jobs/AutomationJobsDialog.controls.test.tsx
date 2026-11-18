@@ -96,8 +96,9 @@ async function mountHeldAcknowledgement() {
     return result;
   });
   const view = render(<AutomationJobsDialog open runnerConnected onOpenChange={() => undefined} />);
-  const trigger = within(document.querySelector<HTMLElement>('[data-automation-job="reviewed-row"]')!)
-    .getByRole('button', { name: 'Acknowledge Alert' });
+  const entry = within(document.querySelector<HTMLElement>('[data-automation-job="reviewed-row"]')!);
+  fireEvent.click(entry.getByText(ACTIVITY_COPY.more));
+  const trigger = entry.getByRole('button', { name: 'Acknowledge Alert' });
   trigger.focus();
   fireEvent.click(trigger);
   await waitFor(() => { expect(trigger.isConnected).toBe(false); });
@@ -174,7 +175,10 @@ describe('retained Jobs control presentation', () => {
       throw new Error('Notification failed after persistence.');
     });
     render(<AutomationJobsDialog open runnerConnected onOpenChange={() => undefined} />);
-    fireEvent.click(within(row()).getByRole('button', { name: 'Pin' }));
+    const entry = within(row());
+    expect(entry.getByRole('button', { name: 'Pin' }).closest('details')?.open).toBe(false);
+    fireEvent.click(entry.getByText(ACTIVITY_COPY.more));
+    fireEvent.click(entry.getByRole('button', { name: 'Pin' }));
     await waitFor(() => { expect(latest().textContent).toContain(AUTOMATION_JOB_CONTROL_OUTCOME_COPY.unconfirmed); });
     expect(automationJobsDatabase.load).not.toHaveBeenCalled();
     fireEvent.click(within(latest()).getByRole('button', { name: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check }));
@@ -199,7 +203,9 @@ it('opens the exact look results and scopes Recipe History to recipes from the r
   const props = { open: true, onOpenChange: vi.fn(), onOpenProject };
   const { rerender } = render(<AutomationJobsDialog {...props} />);
   const lookRow = within(document.querySelector<HTMLElement>('[data-automation-job="catalogue-look"]')!);
-  expect(lookRow.getByText(/Catalogue/)).toBeTruthy();
+  expect(lookRow.getByRole('heading', { name: ACTIVITY_COPY.lookInProject(look.plan.recipeSnapshot.name, project.name) })).toBeTruthy();
+  expect(lookRow.getByRole('button', { name: ACTIVITY_COPY.openProject }).closest('details')?.open).toBe(false);
+  fireEvent.click(lookRow.getByText(ACTIVITY_COPY.more));
   fireEvent.click(lookRow.getByRole('button', { name: ACTIVITY_COPY.openProject }));
   expect(onOpenProject).toHaveBeenLastCalledWith(project.id);
   fireEvent.click(lookRow.getByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults }));
@@ -209,4 +215,36 @@ it('opens the exact look results and scopes Recipe History to recipes from the r
   expect(screen.getByText(ACTIVITY_COPY.recipeHistory(project.name))).toBeTruthy();
   expect([...document.querySelectorAll('[data-automation-job]')].map(row => row.getAttribute('data-automation-job')))
     .toEqual([recipe.id]);
+});
+
+it('shows a running look’s progress and three actions before its details', async () => {
+  const recipe = await seed();
+  const project = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
+  const claim = await database.claim(recipe.id, 'activity-layout-test', 1000);
+  if (claim.status !== 'claimed') throw new Error('Fixture was not claimed.');
+  const look = { ...claim.job, plan: { ...recipe.plan, kind: 'project-method-v1' as const,
+    recipeSnapshot: { ...recipe.plan.recipeSnapshot, name: 'White Catalogue' } },
+    batchSummary: { ...recipe.batchSummary!, completed: 4, total: 10 } };
+  useLibraryStore.setState({ projects: [project] });
+  useAutomationJobsStore.setState({ jobs: [look] });
+  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()} onOpenProject={vi.fn()} />);
+
+  const entry = within(row());
+  expect(entry.getByRole('heading', { name: ACTIVITY_COPY.applyingLook('White Catalogue', 'Catalogue') })).toBeTruthy();
+  const progress = entry.getByRole('progressbar');
+  expect(entry.getByText(progress.getAttribute('aria-label')!, { exact: true })).toBeTruthy();
+  expect(progress.getAttribute('aria-valuenow')).toBe('4');
+  expect(entry.getAllByRole('button').filter(button => !button.closest('details')).map(button => button.textContent)).toEqual([
+    JOB_OUTCOME_COPY.reviewMethodResults, ACTIVITY_COPY.pauseLook, 'Cancel',
+  ]);
+  expect(screen.queryByRole('region', { name: 'Activity summary' })).toBeNull();
+  const privacy = screen.getByRole('region', { name: 'Local automation privacy' });
+  expect(within(privacy).getByText(ACTIVITY_COPY.savedOnDevice)).toBeTruthy();
+  expect(within(privacy).getByText(ACTIVITY_COPY.privacy).closest('details')?.open).toBe(false);
+  fireEvent.click(within(privacy).getByText(ACTIVITY_COPY.learnMore));
+  expect(within(privacy).getByText(ACTIVITY_COPY.privacy).closest('details')?.open).toBe(true);
+
+  act(() => useAutomationJobsStore.setState({ jobs: [look, { ...recipe, id: 'queued-recipe' }] }));
+  expect(screen.getByRole('region', { name: 'Activity summary' }).textContent)
+    .toBe(ACTIVITY_COPY.runningCount(1) + ACTIVITY_COPY.queuedCount(1));
 });

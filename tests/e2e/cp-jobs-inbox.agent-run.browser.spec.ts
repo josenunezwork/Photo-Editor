@@ -215,6 +215,7 @@ test('Recipe History exposes completed recipe pixel checks directly in Activity'
   const activity = jobsInbox(page);
   const target = activity.locator('[data-automation-job="critic-history-target"]');
   await expect(activity.locator('[data-automation-job="history-before-review"]')).toBeVisible();
+  await target.locator('[data-automation-job-more] > summary').click();
   await target.locator('summary').filter({ hasText: 'Pixel checks' }).click();
   await expect(target).toContainText('Pixel-check summary:');
   await expect(target).toContainText(automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, 'changed'));

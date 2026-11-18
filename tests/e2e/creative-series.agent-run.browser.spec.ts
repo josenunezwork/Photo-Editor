@@ -133,7 +133,9 @@ test('mounted Jobs series review restores the exact saved version and refuses la
   });
   await openLayeredSample(page);
   await page.getByRole('button', { name: /Open automation jobs/ }).click();
-  await page.getByRole('button', { name: AUTOMATION_JOB_SERIES_COPY.review, exact: true }).click();
+  const entry = page.locator('[data-automation-job="cc7-series"]');
+  await entry.locator('[data-automation-job-more] > summary').click();
+  await entry.getByRole('button', { name: AUTOMATION_JOB_SERIES_COPY.review, exact: true }).click();
   const review = page.getByTestId('project-series-review');
   await expect(review).toBeVisible();
   await expect(review.getByRole('button', { name: PROJECT_SERIES_REVIEW_COPY.putBack, exact: true })).toBeEnabled();

@@ -729,12 +729,14 @@ describe('CR8 — the Jobs card mounts the pixel-check disclosure without changi
     'utf8',
   );
 
-  it('renders the disclosure immediately after the outcome summary and before artifacts', () => {
+  it('keeps the outcome above More and the pixel-check disclosure inside it, before artifacts', () => {
     const outcome = source.indexOf('{outcomeSummary.text}');
+    const more = source.indexOf('data-automation-job-more');
     const disclosure = source.indexOf('<AutomationJobCriticDisclosure');
     const artifacts = source.indexOf('<ArtifactList');
     expect(outcome).toBeGreaterThan(-1);
-    expect(disclosure).toBeGreaterThan(outcome);
+    expect(more).toBeGreaterThan(outcome);
+    expect(disclosure).toBeGreaterThan(more);
     expect(artifacts).toBeGreaterThan(disclosure);
   });
 
