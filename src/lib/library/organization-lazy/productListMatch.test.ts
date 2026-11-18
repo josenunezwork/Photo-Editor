@@ -105,8 +105,9 @@ describe('parseProductListCsv and matchPhotosToProductList', () => {
       'Handle,Title,Variant SKU,Image Src,Image Position',
       // Matched via exact image filename (even when photo stem differs from SKU/handle):
       'custom-pedestal,Deluxe Mailbox Post,MB-POST-09,https://shop.example/files/09-deluxe-post-custom-shot.jpg?v=2,2',
-      // Matched via handle equal to index-stripped stem:
+      // Matched via exact stem vs index-stripped stem:
       'traditional-mailbox-decorative-vertical-style,Traditional Vertical Mailbox,MB-TRAD-06,,',
+      'locker-3700,Single Tier Locker 3700,3700,,',
       // Overlapping SKUs: 01-61362GY-A_f1 matches only 61362GY-A, while 20-S-61362GY-A_f3 contains both S-61362GY-A and 61362GY-A!
       'std-locker-gray,Standard Metal Locker Gray,61362GY-A,,',
       'sloping-hood-locker-gray,Sloping Hood Locker Gray,S-61362GY-A,,',
@@ -120,7 +121,9 @@ describe('parseProductListCsv and matchPhotosToProductList', () => {
 
     const photos = [
       makePhoto('p-img', '09-deluxe-post-custom-shot', '09-deluxe-post-custom-shot.jpg'),
-      makePhoto('p-stem', '06-traditional-mailbox-decorative-vertical-style'),
+      makePhoto('p-exact-stem', 'MB-TRAD-06.jpg', 'MB-TRAD-06.jpg'),
+      makePhoto('p-prefixed-sku', '12-3700.jpg', '12-3700.jpg'),
+      makePhoto('p-prefixed-handle', '06-traditional-mailbox-decorative-vertical-style'),
       makePhoto('p-sku', '01-61362GY-A_f1'),
       makePhoto('p-ambig', '20-S-61362GY-A_f3'),
       makePhoto('p-none', '67-band-room-1'),
@@ -137,7 +140,9 @@ describe('parseProductListCsv and matchPhotosToProductList', () => {
       pos: item.imagePosition,
     }))).toEqual([
       { id: 'p-img', sku: 'MB-POST-09', by: 'image', pos: 2 },
-      { id: 'p-stem', sku: 'MB-TRAD-06', by: 'stem', pos: undefined },
+      { id: 'p-exact-stem', sku: 'MB-TRAD-06', by: 'stem', pos: undefined },
+      { id: 'p-prefixed-sku', sku: '3700', by: 'sku-in-name', pos: undefined },
+      { id: 'p-prefixed-handle', sku: 'MB-TRAD-06', by: 'sku-in-name', pos: undefined },
       { id: 'p-sku', sku: '61362GY-A', by: 'sku-in-name', pos: undefined },
     ]);
 

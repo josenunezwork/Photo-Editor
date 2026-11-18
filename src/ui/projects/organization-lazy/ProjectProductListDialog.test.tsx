@@ -49,6 +49,16 @@ function seedProject(): LibraryProject {
         source: { kind: 'snapshot', tileDocumentId: 'tile-1' },
       },
       {
+        id: 'doc-prefixed',
+        title: '12-3700.jpg',
+        width: 320,
+        height: 320,
+        layerCount: 1,
+        thumbnail: null,
+        addedAt: 1_000,
+        source: { kind: 'snapshot', tileDocumentId: 'tile-prefixed' },
+      },
+      {
         id: 'doc-2',
         title: '20-S-61362GY-A_f3',
         width: 320,
@@ -108,6 +118,7 @@ describe('ProjectProductListDialog', () => {
       'custom-pedestal,Deluxe Mailbox Post,MB-POST-09,https://shop.example/files/09-deluxe-post-custom-shot.jpg?v=2,2',
       'std-locker-blue,Standard Metal Locker Blue,63362BL-A,,',
       'std-locker-gray,Standard Metal Locker Gray,61362GY-A,,',
+      'locker-3700,Single Tier Locker 3700,3700,,',
       'sloping-locker-gray,Sloping Hood Locker Gray,S-61362GY-A,,',
       'absent-locker-tan,Standard Metal Locker Tan,62362TN-A,,',
     ].join('\n');
@@ -120,18 +131,20 @@ describe('ProjectProductListDialog', () => {
       expect(screen.getByText(COPY.matchedHeading(2))).toBeTruthy();
     });
     expect(screen.getByText(COPY.localStorageNote)).toBeTruthy();
-    expect(screen.getByText(COPY.containedSkuHeading(1))).toBeTruthy();
+    expect(screen.getByText(COPY.containedSkuHeading(2))).toBeTruthy();
     expect(screen.getByText(COPY.ambiguousHeading(1))).toBeTruthy();
     expect(screen.getByText(COPY.unmatchedHeading(1))).toBeTruthy();
     expect(screen.getByText(COPY.absentHeading(1))).toBeTruthy();
 
-    // Exact filename and stem-equals rows are ticked by default; contained-SKU rows start unticked in their own group.
+    // Exact filename and stem-equals rows are ticked by default; contained-SKU and index-prefixed rows start unticked in their own group.
     const imgCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-img"]')!;
     const stemCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-stem"]')!;
     const containedCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-1"]')!;
+    const prefixedCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-prefixed"]')!;
     expect(imgCheck.checked).toBe(true);
     expect(stemCheck.checked).toBe(true);
     expect(containedCheck.checked).toBe(false);
+    expect(prefixedCheck.checked).toBe(false);
     expect(screen.getByRole('button', { name: COPY.confirmSave(2) })).toBeTruthy();
 
     // Untick the stem match so it will not be saved, and tick the contained-SKU match after scanning.
@@ -170,6 +183,7 @@ describe('ProjectProductListDialog', () => {
       handle: 'std-locker-gray',
       title: 'Standard Metal Locker Gray',
     });
+    expect(byId.get('doc-prefixed')).toBeUndefined();
     expect(byId.get('doc-2')).toEqual({
       sku: 'S-61362GY-A',
       handle: 'sloping-locker-gray',

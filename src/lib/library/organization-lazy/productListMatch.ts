@@ -731,16 +731,17 @@ function matchBoundedSkuToken(
   return sawHyphenExtended ? 'hyphen-extended' : 'none';
 }
 
-function stripLeadingIndexPrefix(stemLower: string): string | null {
-  const match = /^\d{1,3}-(.{3,})$/u.exec(stemLower);
-  return match ? match[1]! : null;
+function stripLeadingIndexPrefix(stemLower: string): { readonly prefix: string; readonly rest: string } | null {
+  const match = /^(\d{1,3})-(.{3,})$/u.exec(stemLower);
+  return match ? { prefix: match[1]!, rest: match[2]! } : null;
 }
 
 function photoNameTokens(photo: LibraryDocumentRef): {
   readonly exactFileNameLower: string | null;
   readonly stemLower: string;
   readonly handleStemLower: string | null;
-  readonly unprefixedStemLower: string | null;
+  readonly unprefixedStem: { readonly prefix: string; readonly rest: string } | null;
+  readonly unprefixedHandleStem: { readonly prefix: string; readonly rest: string } | null;
 } {
   const handleName =
     photo.source.kind === 'handle' && typeof photo.source.handle?.name === 'string'
@@ -757,15 +758,20 @@ function photoNameTokens(photo: LibraryDocumentRef): {
       : null;
   const stemLower = stripImageExtension(trimmedTitle).toLowerCase();
   const handleStemLower = handleName ? stripImageExtension(handleName).toLowerCase() : null;
-  const unprefixedStemLower = stripLeadingIndexPrefix(stemLower);
-  return { exactFileNameLower, stemLower, handleStemLower, unprefixedStemLower };
+  const unprefixedStem = stripLeadingIndexPrefix(stemLower);
+  const unprefixedHandleStem =
+    handleStemLower && handleStemLower !== stemLower
+      ? stripLeadingIndexPrefix(handleStemLower)
+      : null;
+  return { exactFileNameLower, stemLower, handleStemLower, unprefixedStem, unprefixedHandleStem };
 }
 
 /**
  * Matches project photos to parsed product rows on device in strict priority order:
  * 1. Exact image filename in the CSV's image column;
- * 2. Photo filename stem equal to a SKU or handle (exact stem first, then index-stripped stem);
- * 3. A SKU contained in the filename.
+ * 2. Photo filename stem equal to a SKU or handle;
+ * 3. Index-prefixed stem (`12-3700.jpg` -> `3700`) or a SKU contained in the filename,
+ *    reported as `sku-in-name` so the person scans and ticks them before saving.
  */
 export async function matchPhotosToProductList(
   photos: readonly LibraryDocumentRef[],
@@ -858,9 +864,6 @@ export async function matchPhotosToProductList(
     if (tier2Raw.length === 0 && tokens.handleStemLower && tokens.handleStemLower !== tokens.stemLower) {
       tier2Raw = byExactIdentity.get(tokens.handleStemLower) ?? [];
     }
-    if (tier2Raw.length === 0 && tokens.unprefixedStemLower) {
-      tier2Raw = byExactIdentity.get(tokens.unprefixedStemLower) ?? [];
-    }
     const tier2 = dedupeHits(tier2Raw.map((candidate) => ({ candidate })));
     if (tier2.length === 1) {
       const hit = tier2[0]!;
@@ -872,6 +875,34 @@ export async function matchPhotosToProductList(
       for (const hit of tier2) referencedCandidateKeys.add(hit.candidate.key);
       ambiguous.push({ photo, candidates: tier2 });
       continue;
+    }
+
+    // 2b. Stem equal to a SKU or handle only after stripping a leading index prefix
+    //     (such as 12-3700.jpg -> 3700). Placed in the unticked contained-SKU group.
+    const activeUnprefixed =
+      tokens.unprefixedStem && (byExactIdentity.get(tokens.unprefixedStem.rest)?.length ?? 0) > 0
+        ? tokens.unprefixedStem
+        : tokens.unprefixedHandleStem
+            && (byExactIdentity.get(tokens.unprefixedHandleStem.rest)?.length ?? 0) > 0
+          ? tokens.unprefixedHandleStem
+          : null;
+    if (activeUnprefixed) {
+      const unprefixedCandidates = [
+        ...(byExactIdentity.get(activeUnprefixed.rest) ?? []),
+        ...(byExactIdentity.get(activeUnprefixed.prefix) ?? []),
+      ];
+      const unprefixedHits = dedupeHits(unprefixedCandidates.map((candidate) => ({ candidate })));
+      if (unprefixedHits.length === 1) {
+        const hit = unprefixedHits[0]!;
+        referencedCandidateKeys.add(hit.candidate.key);
+        matched.push({ photo, candidate: hit.candidate, matchedBy: 'sku-in-name' });
+        continue;
+      }
+      if (unprefixedHits.length > 1) {
+        for (const hit of unprefixedHits) referencedCandidateKeys.add(hit.candidate.key);
+        ambiguous.push({ photo, candidates: unprefixedHits });
+        continue;
+      }
     }
 
     // 3. A SKU contained in the filename on token boundaries.
