@@ -17,7 +17,8 @@ async function fixture() {
   const document = { id: 'new-document', revision: 2 } as Document;
   const owner = { tabId: 'new-tab', document: new WeakRef(document), epoch: 5 };
   const capture = { binding: { documentId: document.id, revision: document.revision, generation: 9 }, asset: { ...encodeGeneralImagePixels(1, 1, pixels)!, role: 'source' as const, id: 'source', name: 'Source' }, sourceKey: 'source-key' };
-  const ports: CheckedCollectionOpenPorts = { open: vi.fn(async (_file, before, allowed, published) => { await before(); if (!allowed()) return false; published(owner); return true; }), capture: vi.fn().mockResolvedValue(capture), ownerIsCurrent: vi.fn(() => true), generationIsCurrent: vi.fn(() => true) };
+  // The editor holds its published document for as long as its tab remains current.
+  const ports: CheckedCollectionOpenPorts = { open: vi.fn(async (_file, before, allowed, published) => { await before(); if (!allowed()) return false; published(owner); return true; }), capture: vi.fn().mockResolvedValue(capture), ownerIsCurrent: vi.fn(published => published.document?.deref() === document), generationIsCurrent: vi.fn(() => true) };
   const request = Object.freeze({}) as CollectionIndividualSourceRequest;
   return { lease, owner, capture, ports, request };
 }
@@ -85,6 +86,7 @@ describe('checked individual collection source opening', () => {
   it('invalidates the retained seed when row currentness changes after source staging is released', async () => {
     const f = await fixture();
     const result = await openGeneralImageCollectionIndividualSource(f.request, new AbortController().signal, f.ports);
+    expect(result).toMatchObject({ status: 'ready' });
     if (result.status !== 'ready') throw new Error('Expected checked original capture.');
     f.lease.validateCurrent.mockResolvedValue(false);
     expect(await result.validateCurrent()).toBe(false);
