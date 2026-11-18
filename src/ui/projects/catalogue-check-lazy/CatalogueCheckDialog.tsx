@@ -83,7 +83,7 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
   const findings = (check ?? partial)?.findings ?? [];
   const showingFindings = view === 'findings';
   const total = project.documents.length;
-  const storefront = useMemo(() => <ul className="grid grid-cols-3 gap-1 rounded bg-neutral-200 p-1 sm:grid-cols-4 lg:grid-cols-6" data-catalogue-storefront>
+  const storefront = useMemo(() => <ul className="grid grid-cols-3 gap-1 rounded bg-border p-1 sm:grid-cols-4 lg:grid-cols-6" data-catalogue-storefront>
     {project.documents.map(photo => {
       const result = results.get(photo.id);
       return result && previewWorker ? <CatalogueResultTile key={photo.id} after={after} cache={previews} photo={photo} result={result} worker={previewWorker} />
@@ -121,7 +121,7 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
           <button aria-pressed={after} className={BUTTON} onClick={() => setAfter(true)} type="button">{COPY.after}</button>
         </div> : null}
       </div>
-      {showingFindings ? <div className="grid gap-6" aria-label={COPY.findings}>
+      {showingFindings ? <section className="grid gap-6" aria-label={COPY.findings}>
         {!check ? <p className="text-xs text-secondary">{COPY.partialFindings}</p>
           : findings.length === 0 ? <p className="text-xs text-secondary">{COPY.noFindings}</p> : null}
         {findings.map(({ kind, ids }) => <section className="grid gap-2" key={kind} data-catalogue-finding={kind} aria-labelledby={`catalogue-${kind}`}>
@@ -132,11 +132,11 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
               {MAKE_CONSISTENT.has(kind) ? <button className={BUTTON} onClick={() => onMakeConsistent(ids)} type="button">{COPY.makeConsistent}</button> : null}
             </div> : null}
           </div>
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-1 rounded bg-neutral-200 p-1">
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-1 rounded bg-border p-1">
             {ids.map(id => { const photo = photos.get(id); return photo && <CatalogueTile key={id} photo={photo} />; })}
           </ul>
         </section>)}
-      </div> : <section aria-label={COPY.storefront}>{storefront}</section>}
+      </section> : <section aria-label={COPY.storefront}>{storefront}</section>}
     </div>
   </Dialog>;
 }

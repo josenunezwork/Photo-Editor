@@ -71,7 +71,7 @@ export function CatalogueResultTile({ photo, result, after, worker, cache }: {
     {!needsPreview ? <LibraryThumbnailImage alt={photo.title} className={IMAGE} fallback={null} value={photo.thumbnail} />
       : preview?.key === key ? preview.url ? <img alt={photo.title} className={IMAGE} src={preview.url} />
         : preview.thumbnail ? <LibraryThumbnailImage alt={photo.title} className={IMAGE} fallback={null} value={preview.thumbnail} />
-          : <span className="grid h-full place-items-center px-2 text-center text-xs text-neutral-600">{COPY.noResultPreview}</span>
+          : <span className="grid h-full place-items-center bg-panel px-2 text-center text-xs text-secondary">{COPY.noResultPreview}</span>
         : null}
   </li>;
 }
