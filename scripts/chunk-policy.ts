@@ -390,7 +390,6 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
  */
 export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/library/creativeContinuityDb.ts',
-  'src/lib/automation/agent/review/agentReviewInbox.ts',
   'src/lib/automation/agent/layer/agentLayerTransform.ts',
   'src/lib/automation/agent/recipe/agentRecipeActions.ts',
   'src/lib/automation/agent/agentExportRequest.ts',
