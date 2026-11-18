@@ -341,7 +341,8 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
     // Exactly one disclosure, below the box, holding the switcher, involvement and the older workspace.
     const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-    expect(document.querySelectorAll('details')).toHaveLength(2);
+    // The Keys list is a disclosure inside More Options, not another one on the first screen.
+    expect([...document.querySelectorAll('details')].filter(details => details === options || !options.contains(details))).toHaveLength(2);
     expect(options.querySelector('summary')?.textContent).toBe(ASK_COPY.moreOptions);
     expect(options.open).toBe(false);
     expect(options.closest('[data-ask-composer-band="true"]')).not.toBeNull();
