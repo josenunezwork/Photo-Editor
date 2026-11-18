@@ -206,6 +206,8 @@ const ProjectContextReturnMount = retryableSurface(async () => (await import('@/
 
 const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates);
 
+const ProjectProductFamiliesGrid = retryableSurface(async () => ({ default: (await import('@/ui/projects/families-lazy/ProjectProductFamiliesGrid')).ProjectProductFamiliesGrid }), PROJECT_GRID_COPY.groupByProduct, 'inline');
+
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
 
@@ -1478,6 +1480,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       // tabs — without this, an ingest drop is double-handled by both.
       event.stopPropagation();
       setDragActive(false);
+      if (Array.from(event.dataTransfer.types ?? []).includes('application/x-gimpshop-family-photo')) return;
       if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) {
         actions?.showToast(PROJECT_INGEST_BUSY, 'info');
         return;
@@ -1699,6 +1702,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         }
       }}
       onDragOver={(event) => {
+        if (Array.from(event.dataTransfer.types ?? []).includes('application/x-gimpshop-family-photo')) return;
         event.preventDefault();
         if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) {
           setDragActive(false);
@@ -1967,7 +1971,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
               />
             </div>
             {selectionToggle}
-            <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} onSizeChange={grid.setSize} onSquareChange={grid.setSquare} />
+            <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} groupByProduct={grid.scope.groupByProduct}
+              onSizeChange={grid.setSize} onSquareChange={grid.setSquare} onGroupByProductChange={grid.setGroupByProduct} />
           </ProjectPhotoFilterBar>
         ) : selectionToggle}
       </div>
@@ -2162,6 +2167,33 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             {PROJECT_PHOTO_QUERY_COPY.clear}
           </button>
         </div>
+      ) : grid.scope.groupByProduct ? (
+        <Suspense fallback={null}>
+          <ProjectProductFamiliesGrid
+            methodsRefusal={methodsRefusal}
+            onActivatePhoto={(ref, event) => gridTileHost.current?.activate(ref, event)}
+            onLoadClose={() => grid.setGroupByProduct(false)}
+            onMakeFamilyConsistent={(familyPhotos, opener) => {
+              if (methodsRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
+              selection.clear();
+              selection.selectShown(familyPhotos);
+              selectProjectReviewPhotos(project.id, familyPhotos.map(ref => ref.id));
+              if (opener) rememberDialogOpener(opener);
+              setMethodsOpen({ reviewJobId: null });
+            }}
+            onOpenPhoto={ref => gridTileHost.current?.open(ref)}
+            onQuickLookPhoto={grid.openQuickLook}
+            onRenamePhoto={ref => gridTileHost.current?.rename(ref)}
+            onToggleCheckPhoto={(ref, extendRange) => gridTileHost.current?.check(ref, extendRange)}
+            photos={visibleDocuments}
+            projectId={project.id}
+            selectedIds={selection.ids}
+            selectionMode={selection.enabled}
+            square={grid.scope.square}
+            tileSize={grid.size}
+            working={working}
+          />
+        </Suspense>
       ) : (
         <div
           className="mt-1.5 grid items-start gap-2"

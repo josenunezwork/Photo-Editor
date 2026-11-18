@@ -446,6 +446,11 @@ export function useProjectGridInteraction(ports: GridPorts) {
     beginRename,
     quickLook,
     quickLookIndex,
+    openQuickLook: (photo: LibraryDocumentRef) => {
+      if (ports.busy) return;
+      setFocusedPhoto(photo.id, indexById.get(photo.id) ?? -1);
+      setQuickLookId(photo.id);
+    },
     stepQuickLook,
     closeQuickLook: () => setQuickLookId(null),
     keyDown,
