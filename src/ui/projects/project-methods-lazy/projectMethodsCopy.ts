@@ -161,6 +161,8 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'source-enlargement-required': 'The photo is too small for the output size without enlarging it.',
   'source-resource-limit': 'The photo is too large to process on this device.',
   'unsupported-source-intake': 'This photo format cannot be read by the method.',
+  'source-unavailable': 'This photo is unavailable on this device.',
+  'internal-method-error': 'The method hit an internal error on this photo.',
   'execution-time-limit': 'The method took too long on this photo.',
   'stale-subject-evidence': 'The photo changed while it was being checked.',
   'more-than-one-product': 'More than one product was found.',

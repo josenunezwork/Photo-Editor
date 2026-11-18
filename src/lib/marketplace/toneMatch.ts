@@ -102,7 +102,7 @@ function medianRgb(rgb: readonly Rgb[]): Rgb {
   return [median(rgb.map(v => v[0])), median(rgb.map(v => v[1])), median(rgb.map(v => v[2]))];
 }
 
-const IDENTITY: ToneCorrection = { exposureEv: 0, wbGains: [1, 1, 1], identity: true };
+const identityGains = (): Rgb => [1, 1, 1];
 
 /**
  * Measures foreground (or whole-frame when `subjectAlpha` is absent) median linear luminance and
@@ -296,7 +296,7 @@ function planCorrection(
 ): ToneCorrection {
   const ev = bounds.maxExposureEv ?? 0.45;
   const delta = bounds.maxWbGainDelta ?? 0.1;
-  let wbGains: Rgb = IDENTITY.wbGains;
+  let wbGains = identityGains();
   let correctedY = sourceY;
   if (sourceNeutral && targetNeutral && bounds.matchWhiteBalance !== false) {
     const gains = sourceNeutral.map((v, i) => clamp(targetNeutral[i]! / Math.max(0.5, v), 1 - delta, 1 + delta)) as [number, number, number];
@@ -347,7 +347,7 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
     if (neutral) groupNeutrals.set(id, neutral);
     groups.set(id, {
       targetLuminance: median(group.map(sample => sample.subjectLuminance!)),
-      targetNeutralPoint: neutral ?? IDENTITY.wbGains,
+      targetNeutralPoint: neutral ?? identityGains(),
       referenceCount: group.length,
     });
   }
@@ -359,16 +359,16 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
     const matchSubject = group?.targetLuminance != null && lightable(sample);
     const subject = matchSubject
       ? planCorrection(sample.subjectLuminance!, group.targetLuminance!, sample.subjectNeutralPoint ?? null, groupNeutrals.get(sample.productGroup!) ?? null, bounds)
-      : IDENTITY;
+      : { exposureEv: 0, wbGains: identityGains(), identity: true };
     const backdrop = backdropTarget && sample.neutralSource === 'backdrop' && sample.backdropRgb
       ? planBackdropToneCorrection(sample.backdropRgb, backdropTarget, bounds)
       : undefined;
     const notes: string[] = [];
     if (!matchSubject) notes.push(TONE_KEPT_NO_PEERS);
     if (sample.clippedBackdrop) notes.push(CLIPPED_BACKDROP);
-    adjustments.set(sample.id, { id: sample.id, ...subject, regional: true, backdrop, notes });
+    adjustments.set(sample.id, { id: sample.id, ...subject, regional: true, ...(backdrop ? { backdrop } : {}), notes });
   }
-  return { targetLuminance: null, targetNeutralPoint: IDENTITY.wbGains, referenceCount: 0, groups, backdropTarget, adjustments };
+  return { targetLuminance: null, targetNeutralPoint: identityGains(), referenceCount: 0, groups, backdropTarget, adjustments };
 }
 
 /**

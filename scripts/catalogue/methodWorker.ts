@@ -1,9 +1,9 @@
 import { fork } from 'node:child_process';
 import { freemem } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
+import { INTERNAL_METHOD_ERROR, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
-import { openCatalogueSubjectSupport, prepareCatalogueMethod, type CatalogueSubjectSupport } from './localMethod';
+import { openCatalogueSubjectSupport, prepareCatalogueMethod, reportMethodExecutionError, type CatalogueSubjectSupport } from './localMethod';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 
 export interface MethodWork {
@@ -63,7 +63,10 @@ if (process.argv.includes('--method-worker')) {
       async () => (await (subject ??= openCatalogueSubjectSupport({ method: work.method,
         ...(work.matteDirectory ? { matteDirectory: work.matteDirectory } : {}) }))).support).then(
       result => { if (process.connected) process.send?.({ result }); },
-      error => { if (process.connected) process.send?.({ error: error instanceof Error ? error.message : 'method-worker-failed' }); },
+      (error: unknown) => {
+        reportMethodExecutionError(error);
+        if (process.connected) process.send?.({ error: INTERNAL_METHOD_ERROR });
+      },
     );
   });
 }

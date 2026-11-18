@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
+import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
+import { reportMethodExecutionError } from './localMethod';
 import { createMethodWorker, executeMethodWork, methodWorkerCount, type MethodWork, type MethodWorkResult } from './methodWorker';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -179,7 +180,15 @@ export async function runMethodFiles(options: MethodRunOptions) {
           } else {
             if (prior && prior.sourceSha256 !== sourceSha256) throw new Error('resume-source-hash-mismatch');
             if (!['.png', '.jpg', '.jpeg', '.webp'].includes(extname(name).toLowerCase())) throw new Error('unsupported-input-format');
-            const result = await execute({ method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}) });
+            let result: MethodWorkResult;
+            let distance: number | null;
+            try {
+              result = await execute({ method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}) });
+              distance = thresholdDistance(result, invocation);
+            } catch (error) {
+              if (!(error instanceof Error) || error.message !== INTERNAL_METHOD_ERROR) reportMethodExecutionError(error);
+              throw new Error(INTERNAL_METHOD_ERROR);
+            }
             execution = result.receipt;
             await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
             originalUnchanged = true;
@@ -193,15 +202,16 @@ export async function runMethodFiles(options: MethodRunOptions) {
               outputs.push({ path: outputPath, sha256: output.sha256, verified: true });
             }
             await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
-            row = { source: name, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check', failures: result.receipt.failures,
-              outputs, execution, thresholdDistance: thresholdDistance(result, invocation) };
+            row = { source: name, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check', failures: [...result.receipt.failures],
+              outputs, execution, thresholdDistance: distance };
           }
         } catch (error) {
           if (sourceSha256) {
             try { await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes); originalUnchanged = true; }
             catch { originalUnchanged = false; }
           }
-          row = { source: name, sourceSha256, originalUnchanged, status: 'needs-check', failures: [error instanceof Error ? error.message : 'local-execution-failed'], outputs, execution };
+          row = { source: name, sourceSha256, originalUnchanged, status: 'needs-check', failures: [error instanceof Error ? error.message : 'local-execution-failed'],
+            outputs, ...(execution === undefined ? {} : { execution }) };
         }
         rows[index] = row;
         append = append.then(async () => {

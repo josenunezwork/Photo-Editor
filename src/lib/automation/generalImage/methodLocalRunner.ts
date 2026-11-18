@@ -10,6 +10,7 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 import { STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefinition } from './methodProtocol';
+import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from './methodInvocation';
 import type { GeneralImageMethodNumberBinding, GeneralImageMethodRecipeCheck } from './methodRecipeTypes';
 import { localMethodCatalog } from './methodLocalCatalog';
 import { deriveLocalSubjectEvidence, estimateStudioSweepField, localMethodWorkingSource, STUDIO_GLASS_SUBJECT_ROUTE, type LocalSubjectEvidence } from './methodLocalSubject';
@@ -78,7 +79,8 @@ export type LocalMethodResult = { readonly status: 'checks-passed'; readonly can
   | { readonly status: 'needs-check'; readonly draft?: LocalMethodCandidate; readonly receipt: LocalMethodReceipt };
 
 /** This API has no provider, export, storage or document-publication ports. */
-export async function runLocalMethod(raw: unknown, input: LocalMethodSource, parameters: Readonly<Record<string, number | boolean | string>> = {}): Promise<LocalMethodResult> {
+export async function runLocalMethod(raw: unknown, input: LocalMethodSource, parameters: Readonly<Record<string, number | boolean | string>> = {},
+  reportUnexpected = reportBrowserMethodError): Promise<LocalMethodResult> {
   const { rgba: _pixels, evidence: _evidence, toneEvidence: _tone, ...sourceWitness } = input;
   let receipt: LocalMethodReceipt = { methodDigest: null, invocationDigest: null, catalogDigest: null, pixelDigest: null, source: sourceWitness, failures: [], checks: [] };
   let requestedChecks: readonly GeneralImageMethodRecipeCheck[] = [];
@@ -86,8 +88,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
   const refuse = (...failures: string[]): LocalMethodResult => ({ status: 'needs-check', ...(draft ? { draft } : {}), receipt: { ...receipt, failures,
     checks: receipt.checks.length ? receipt.checks : requestedChecks.map(check => ({ metric: check.metric, required: check.required, value: null, status: 'unavailable', reason: failures.join('; ') })) } });
   const start = performance.now();
-  input = { ...input, ...(input.evidence ? { evidence: { ...input.evidence, alpha: input.evidence.alpha?.slice() } } : {}), ...(input.toneEvidence ? { toneEvidence: { ...input.toneEvidence } } : {}) };
   try {
+    input = { ...input, ...(input.evidence ? { evidence: { ...input.evidence, alpha: input.evidence.alpha?.slice() } } : {}), ...(input.toneEvidence ? { toneEvidence: { ...input.toneEvidence } } : {}) };
     const method = parseStoredGeneralImageMethodDefinition(raw);
     if (!method || method.schema !== 'general-image-method-v6') return refuse('invalid-local-method');
     requestedChecks = method.artifact.checks;
@@ -232,5 +234,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       && !checks.some(c => c.metric === 'background-residual' && c.required)) failures.push('background-residual:glass-sweep');
     if (failures.length) return refuse(...failures);
     return { status: 'checks-passed', candidate, receipt };
-  } catch (error) { return refuse(error instanceof Error ? error.message : 'local-execution-unavailable'); }
+  } catch (error) {
+    reportUnexpected(error);
+    draft = undefined;
+    return refuse(INTERNAL_METHOD_ERROR);
+  }
 }

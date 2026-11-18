@@ -278,9 +278,12 @@ export async function decodeBlobToSrgbBitmap(blob: Blob): Promise<ImageBitmap> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   // JPEG and WebP use the browser decoder; only a PNG needs the exact-alpha codec chunk.
   if (PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
-    const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
+    const { canDecodePngWithoutColorConversion, decodePngPixels, PngDecodeError } = await import('./pngDecoder');
     if (canDecodePngWithoutColorConversion(bytes)) {
-      const pixels = await decodePngPixels(bytes);
+      const pixels = await decodePngPixels(bytes).catch((error: unknown) => {
+        if (error instanceof PngDecodeError) throw new ImageDecodeError(error.message, { cause: error });
+        throw error;
+      });
       return createImageBitmap(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' }), {
         colorSpaceConversion: 'none', imageOrientation: 'from-image', premultiplyAlpha: 'none',
       });
@@ -291,6 +294,11 @@ export async function decodeBlobToSrgbBitmap(blob: Blob): Promise<ImageBitmap> {
     colorSpaceConversion: 'default',
     imageOrientation: 'from-image',
     premultiplyAlpha: 'none',
+  }).catch((error: unknown) => {
+    if (error instanceof DOMException && error.name === 'InvalidStateError') {
+      throw new ImageDecodeError(error.message, { cause: error });
+    }
+    throw error;
   });
 
   // Archive images are never resampled here, so the same rule as `openImageFile`
@@ -312,6 +320,8 @@ export async function decodeBlobToSrgbBitmap(blob: Blob): Promise<ImageBitmap> {
     premultiplyAlpha: 'none',
   });
 }
+
+export class ImageDecodeError extends Error {}
 
 /**
  * `createImageBitmap(..., { colorSpaceConversion: 'default' })` applies the

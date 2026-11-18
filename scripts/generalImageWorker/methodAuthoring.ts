@@ -122,7 +122,9 @@ function authoringSchema(catalog: MethodAuthoringCatalog): Record<string, unknow
   const artifact = schema.properties.artifact as { properties: Record<string, unknown>; required: string[] };
   artifact.properties.capabilityRevision = exact(catalog.revision);
   // Strict structured output needs every property required, so "no prompt" is spelled null and dropped on parse.
-  artifact.properties.subjectPrompt = catalog.proofMode === 'browser' ? { type: 'null' } : { anyOf: [METHOD_SUBJECT_PROMPT_SCHEMA, { type: 'null' }] };
+  artifact.properties.subjectPrompt = catalog.proofMode === 'browser'
+    ? { type: 'null' }
+    : { anyOf: [{ ...METHOD_SUBJECT_PROMPT_SCHEMA }, { type: 'null' }] };
   if (catalog.proofMode === 'browser') artifact.properties.limits = exact(catalog.limits);
   if (!artifact.required.includes('subjectPrompt')) artifact.required.push('subjectPrompt');
   for (const [field, identityKey, installed] of [

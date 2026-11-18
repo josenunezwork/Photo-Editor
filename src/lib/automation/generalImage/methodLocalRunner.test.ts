@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import * as framing from './methodLocalFraming';
+import * as renderer from './methodLocalPixels';
 
 export async function whiteMethod() {
   const catalog = await localMethodCatalog();
@@ -72,6 +73,18 @@ describe('local frozen method execution', () => {
       expect(result).toHaveProperty('draft.preview.rgba');
       expect(result.receipt.failures).toEqual(['subject-position:outside-method-threshold', 'subject-fill:outside-method-threshold']);
     } finally { spy.mockRestore(); }
+  });
+  it('returns a stable internal-error receipt when execution throws', async () => {
+    const error = new TypeError('private implementation detail');
+    const render = vi.spyOn(renderer, 'renderLocalBackground').mockRejectedValueOnce(error);
+    const report = vi.fn();
+    try {
+      const result = await runLocalMethod(await whiteMethod(), product(), {}, report);
+      expect(result).toMatchObject({ status: 'needs-check', receipt: { failures: ['internal-method-error'] } });
+      expect(result).not.toHaveProperty('draft');
+      expect(JSON.stringify(result.receipt)).not.toContain(error.message);
+      expect(report).toHaveBeenCalledExactlyOnceWith(error);
+    } finally { render.mockRestore(); }
   });
   it('derives new geometry per source, preserves original pixels and returns editable structure', async () => {
     const method = await whiteMethod();
