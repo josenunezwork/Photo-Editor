@@ -11,7 +11,6 @@ import { saveProject } from '@/lib/library/libraryDb';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import type { IngestSummary } from '@/lib/library/bulkIngest';
-import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { browserStoragePersisted, estimateBrowserStorage, storageMeterMeta } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getHandleFromDataTransferItem, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
@@ -68,7 +67,6 @@ import { ProjectDetail } from './ProjectDetail';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
 import { discardProjectNotesDraft } from './projectNotesDraftSession';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
-import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
 import { refusedProjectControlName } from './refusedProjectControlCopy';
 
 /** Rename, colour, delete and the secondary actions live in the page's one Project options menu. */
