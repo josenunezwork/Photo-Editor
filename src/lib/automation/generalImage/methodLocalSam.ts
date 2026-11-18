@@ -7,7 +7,7 @@ import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
-  admittedMatteConfidence, assessLocalObjectMatte, assessSubjectMatte, consolidateSubjectMatte, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer,
+  admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer,
   resampleAlphaArea, subjectMaskOverlap, SUBJECT_MATTE_ADMISSION, type SubjectMatteMeasures,
 } from './methodLocalSubject';
 import type { LocalMethodSource } from './methodLocalRunner';
@@ -118,12 +118,15 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     runSignal?.throwIfAborted();
     const model = await Promise.all([Promise.resolve().then(getObjectModel), import('@/lib/segmentation/localObjectSubject')]).catch(() => null);
     runSignal?.throwIfAborted();
-    const matte = model && await model[1].readLocalObjectMatte(source, { width: working.width, height: working.height, rgba: working.data }, model[0], runSignal);
+    const object = model && await model[1].resolveLocalObjectSubject(source, classical, model[0], runSignal);
     runSignal?.throwIfAborted();
-    const object = assessLocalObjectMatte(source, classical, matte);
-    attempts.push(object.attempt);
-    if (object.status === 'admitted') return outcome(LOCAL_OBJECT_ROUTE, { alpha: object.alpha, confidence: object.confidence });
-    const { reason } = object;
+    if (object) {
+      attempts.push(object.attempt);
+      if (object.status === 'admitted') return outcome(LOCAL_OBJECT_ROUTE, { alpha: object.alpha, confidence: object.confidence });
+    } else {
+      attempts.push({ route: LOCAL_OBJECT_ROUTE, reason: 'local-object-model-unavailable' });
+    }
+    const reason = object?.reason ?? 'local-object-model-unavailable';
     return refuse(LOCAL_OBJECT_ROUTE, samReason && samReason !== classicalReason ? samReason + '; ' + reason : reason);
   };
   const savedNoun = artifact.subjectPrompt?.toLowerCase();

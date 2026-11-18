@@ -1,21 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
-import { assessLocalObjectMatte, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, methodRequiresSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import { deriveClassicalSubject, LOCAL_OBJECT_ROUTE, methodRequiresSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import { localMethodFixture } from '@/test/localMethodFixture';
-import { readLocalObjectMatte, type LocalObjectModelPorts } from './localObjectSubject';
+import { resolveLocalObjectSubject, type LocalObjectModelPorts } from './localObjectSubject';
 import { SALIENT_OBJECT_MODEL, preprocessForSalientObject, salientObjectProbability } from './salientObjectModel';
-
-async function resolveLocalObjectSubject(
-  source: Parameters<typeof readLocalObjectMatte>[0],
-  classical: ReturnType<typeof deriveClassicalSubject>,
-  ports: LocalObjectModelPorts,
-  signal?: AbortSignal,
-) {
-  if (!localObjectModelMayAnswer(classical)) return null;
-  const { working: { width, height, data } } = classical;
-  return assessLocalObjectMatte(source, classical, await readLocalObjectMatte(source, { width, height, rgba: data }, ports, signal));
-}
 
 const W = 400, H = 320;
 type Raster = { width: number; height: number; rgba: Uint8Array };
