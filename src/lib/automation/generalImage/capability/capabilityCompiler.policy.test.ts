@@ -579,4 +579,34 @@ describe('capability sandbox production vs test-only entry boundary guard', () =
 
     expect(violations).toEqual([]);
   });
+
+  it('keeps the Node test-only VM-source seam unreachable from production files and public option types', () => {
+    const seamSymbol = 'openNodeCapabilitySandboxWithVmSourceForTestOnly';
+    const prodFiles: string[] = [];
+    collectProductionFiles(join(repoRoot, 'src'), prodFiles);
+    collectProductionFiles(join(repoRoot, 'scripts'), prodFiles);
+
+    const violations: string[] = [];
+    for (const file of prodFiles) {
+      const rel = relative(repoRoot, file).replaceAll('\\', '/');
+      if (rel === 'scripts/catalogue/capabilityNodeSandbox.ts') continue;
+      const content = readFileSync(file, 'utf8');
+      if (content.includes(seamSymbol)) {
+        violations.push(`${rel} references internal test-only seam '${seamSymbol}'`);
+      }
+    }
+    expect(violations).toEqual([]);
+
+    const prodSandboxSrc = readFileSync(join(repoRoot, 'scripts/catalogue/capabilityNodeSandbox.ts'), 'utf8');
+    expect(prodSandboxSrc).toContain(`export function ${seamSymbol}(`);
+    const publicOptionsMatch = prodSandboxSrc.match(/export interface CapabilityNodeSandboxOptions\s*\{[\s\S]*?\n\}/);
+    expect(publicOptionsMatch).not.toBeNull();
+    expect(publicOptionsMatch![0]).not.toMatch(/vmScript|rawUninstrumented|disableInner|bypass|testOnly/i);
+
+    // Ensure the test-only entry delegates session lifecycle to the production seam instead of re-implementing it.
+    const testOnlySrc = readFileSync(join(repoRoot, 'scripts/catalogue/capabilityNodeSandboxTestOnly.ts'), 'utf8');
+    expect(testOnlySrc).toContain(seamSymbol);
+    expect(testOnlySrc).not.toContain('function writeRequestFrame');
+    expect(testOnlySrc).not.toContain('interface TestChildState');
+  });
 });

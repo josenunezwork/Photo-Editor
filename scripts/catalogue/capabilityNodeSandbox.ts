@@ -534,16 +534,11 @@ function writeRequestFrame(
   }
 }
 
-export function openNodeCapabilitySandbox(
-  def: CapabilityDefinition,
+function createNodeCapabilitySandboxSession(
+  validated: CapabilityDefinition,
+  vmScriptSource: string,
   options?: CapabilityNodeSandboxOptions,
 ): CapabilityNodeSession {
-  const validated = parseCapabilityDefinition(def);
-  if (!validated) {
-    throw new Error('Invalid capability definition.');
-  }
-
-  const vmScriptSource = buildCapabilityWorkerSource(validated, 'node');
   const vmScriptBytes = new TextEncoder().encode(vmScriptSource);
   const execPath = options?.nodeExecPath ?? process.execPath;
   const spawnArgs = buildCapabilityChildNodeArgs(validated.limits.maxMemoryBytes);
@@ -903,6 +898,35 @@ export function openNodeCapabilitySandbox(
       await hardKillChild();
     },
   };
+}
+
+export function openNodeCapabilitySandbox(
+  def: CapabilityDefinition,
+  options?: CapabilityNodeSandboxOptions,
+): CapabilityNodeSession {
+  const validated = parseCapabilityDefinition(def);
+  if (!validated) {
+    throw new Error('Invalid capability definition.');
+  }
+  const vmScriptSource = buildCapabilityWorkerSource(validated, 'node');
+  return createNodeCapabilitySandboxSession(validated, vmScriptSource, options);
+}
+
+/**
+ * Internal test-only seam that injects a prebuilt VM source into the exact production session
+ * lifecycle (`spawn`, framing, kill, respawn, and reply validation). Guarded by
+ * `capabilityCompiler.policy.test.ts` so no non-test module may import or reference it.
+ */
+export function openNodeCapabilitySandboxWithVmSourceForTestOnly(
+  def: CapabilityDefinition,
+  vmScriptSource: string,
+  options?: CapabilityNodeSandboxOptions,
+): CapabilityNodeSession {
+  const validated = parseCapabilityDefinition(def);
+  if (!validated) {
+    throw new Error('Invalid capability definition.');
+  }
+  return createNodeCapabilitySandboxSession(validated, vmScriptSource, options);
 }
 
 export async function runNodeCapabilityOnce(
