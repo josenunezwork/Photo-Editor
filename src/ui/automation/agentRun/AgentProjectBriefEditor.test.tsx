@@ -96,18 +96,19 @@ describe('AgentProjectBriefEditor', () => {
   it('renders the lazy editor body after Project Detail opens its disclosure', () => {
     renderEditor();
 
+    expect(screen.getByText('Ask follows these for every photo in this project.')).not.toBeNull();
     expect(screen.getByText(CONSENT_COPY)).not.toBeNull();
-    expect(screen.getByLabelText('Project brief objective')).not.toBeNull();
+    expect(screen.getByLabelText('Instructions for Ask goal')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Brief the Agent' })).toBeNull();
   });
 
   it('renders persisted context and lists decisions newest first without ranking them', () => {
     renderEditor(project({ brief: BRIEF, decisions: DECISIONS }));
 
-    expect((screen.getByLabelText('Project brief objective') as HTMLTextAreaElement).value).toBe(BRIEF.objective);
-    expect((screen.getByLabelText('Project brief keep') as HTMLTextAreaElement).value).toBe('Natural skin texture');
-    expect((screen.getByLabelText('Project brief constraints') as HTMLTextAreaElement).value).toBe('Highlight detail remains visible');
-    expect((screen.getByLabelText('Project brief success checks') as HTMLTextAreaElement).value).toBe('Eyes remain crisp');
+    expect((screen.getByLabelText('Instructions for Ask goal') as HTMLTextAreaElement).value).toBe(BRIEF.objective);
+    expect((screen.getByLabelText('Instructions for Ask keep') as HTMLTextAreaElement).value).toBe('Natural skin texture');
+    expect((screen.getByLabelText('Instructions for Ask avoid') as HTMLTextAreaElement).value).toBe('Highlight detail remains visible');
+    expect((screen.getByLabelText('Instructions for Ask final checks') as HTMLTextAreaElement).value).toBe('Eyes remain crisp');
 
     const rows = screen.getAllByRole('listitem');
     expect(rows[0]?.textContent).toContain('Cool grade removed');
@@ -118,7 +119,7 @@ describe('AgentProjectBriefEditor', () => {
   it('debounces a bounded draft and sends the store no caller-authored update time', () => {
     vi.useFakeTimers();
     renderEditor();
-    fireEvent.change(screen.getByLabelText('Project brief objective'), {
+    fireEvent.change(screen.getByLabelText('Instructions for Ask goal'), {
       target: { value: 'Refine the warm portrait' },
     });
 
@@ -136,7 +137,7 @@ describe('AgentProjectBriefEditor', () => {
 
   it('flushes a pending valid draft on blur and under the outgoing project id on remount', async () => {
     const view = renderEditor();
-    const objective = screen.getByLabelText('Project brief objective');
+    const objective = screen.getByLabelText('Instructions for Ask goal');
     fireEvent.change(objective, { target: { value: 'First project result' } });
     fireEvent.blur(objective);
     await waitFor(() => {
@@ -169,17 +170,17 @@ describe('AgentProjectBriefEditor', () => {
         <AgentProjectBriefEditor consentCopy={CONSENT_COPY} project={project()} />
       </StrictMode>,
     );
-    const objective = screen.getByLabelText('Project brief objective');
+    const objective = screen.getByLabelText('Instructions for Ask goal');
     fireEvent.change(objective, { target: { value: 'A durable local result' } });
     fireEvent.blur(objective);
 
-    expect(await screen.findByText('The standing brief could not be saved on this device.')).not.toBeNull();
+    expect(await screen.findByText('These instructions could not be saved on this device.')).not.toBeNull();
   });
 
   it('cancels an earlier valid save when the visible draft becomes unsafe', () => {
     vi.useFakeTimers();
     renderEditor();
-    const constraints = screen.getByLabelText('Project brief constraints');
+    const constraints = screen.getByLabelText('Instructions for Ask avoid');
     fireEvent.change(constraints, { target: { value: 'Highlight detail remains visible' } });
     fireEvent.change(constraints, { target: { value: 'https://example.com/private' } });
     act(() => vi.advanceTimersByTime(1_000));
@@ -192,12 +193,12 @@ describe('AgentProjectBriefEditor', () => {
 
   it('clears an emptied structured brief while preserving the decision ledger', () => {
     renderEditor(project({ brief: BRIEF, decisions: DECISIONS }));
-    const objective = screen.getByLabelText('Project brief objective');
+    const objective = screen.getByLabelText('Instructions for Ask goal');
     fireEvent.change(objective, { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Project brief keep'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Project brief constraints'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Project brief success checks'), { target: { value: '' } });
-    fireEvent.blur(screen.getByLabelText('Project brief success checks'));
+    fireEvent.change(screen.getByLabelText('Instructions for Ask keep'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Instructions for Ask avoid'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Instructions for Ask final checks'), { target: { value: '' } });
+    fireEvent.blur(screen.getByLabelText('Instructions for Ask final checks'));
 
     expect(libraryState.clearProjectBrief).toHaveBeenCalledWith('project-1');
     expect(screen.getByText('Warm grade at twelve')).not.toBeNull();
@@ -228,8 +229,8 @@ describe('AgentProjectBriefEditor', () => {
     libraryState.clearProjectBrief.mockReturnValueOnce(clear.promise);
     const view = renderEditor(project({ brief: BRIEF, decisions: DECISIONS }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Clear Brief' }));
-    const objective = screen.getByLabelText('Project brief objective') as HTMLTextAreaElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Instructions' }));
+    const objective = screen.getByLabelText('Instructions for Ask goal') as HTMLTextAreaElement;
     expect(objective.disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Clearing…' })).not.toBeNull();
     clear.resolve(undefined);
@@ -252,19 +253,19 @@ describe('AgentProjectBriefEditor', () => {
 
 it('retains invalid drafts per project across leaving and returning', () => {
   const first = renderEditor();
-  fireEvent.change(screen.getByLabelText('Project brief constraints'), { target: { value: 'x'.repeat(241) } });
+  fireEvent.change(screen.getByLabelText('Instructions for Ask avoid'), { target: { value: 'x'.repeat(241) } });
   first.unmount();
   const second = renderEditor(project({ id: 'project-2' }));
-  expect((screen.getByLabelText('Project brief constraints') as HTMLTextAreaElement).value).toBe('');
+  expect((screen.getByLabelText('Instructions for Ask avoid') as HTMLTextAreaElement).value).toBe('');
   second.unmount();
   renderEditor();
-  expect((screen.getByLabelText('Project brief constraints') as HTMLTextAreaElement).value).toBe('x'.repeat(241));
+  expect((screen.getByLabelText('Instructions for Ask avoid') as HTMLTextAreaElement).value).toBe('x'.repeat(241));
   expect(screen.getByText(/Not saved yet:/)).toBeTruthy();
 });
 it('saves ordinary negative constraints', async () => {
   renderEditor();
-  fireEvent.change(screen.getByLabelText('Project brief constraints'), { target: { value: 'Do not change brand labels.' } });
-  fireEvent.blur(screen.getByLabelText('Project brief constraints'));
+  fireEvent.change(screen.getByLabelText('Instructions for Ask avoid'), { target: { value: 'Do not change brand labels.' } });
+  fireEvent.blur(screen.getByLabelText('Instructions for Ask avoid'));
   await waitFor(() => expect(libraryState.setProjectBrief).toHaveBeenCalledWith('project-1', expect.objectContaining({ avoid: ['Do not change brand labels.'] })));
 });
 

@@ -84,7 +84,7 @@ function draftHasContent(draft: ProjectBriefDraftV1): boolean {
 
 function storageError(draft: ProjectBriefDraftV1): string | null {
   if (draft.objective.trim().length > MAX_PROJECT_BRIEF_OBJECTIVE_CHARS) {
-    return `Shorten Objective to ${MAX_PROJECT_BRIEF_OBJECTIVE_CHARS.toString()} characters.`;
+    return `Shorten Goal to ${MAX_PROJECT_BRIEF_OBJECTIVE_CHARS.toString()} characters.`;
   }
   const lists = [logicalLines(draft.keep), logicalLines(draft.avoid), logicalLines(draft.successChecks)];
   if (lists.some((lines) => lines.length > MAX_PROJECT_BRIEF_LINES)) {
@@ -98,16 +98,16 @@ function storageError(draft: ProjectBriefDraftV1): string | null {
 
 function compilerFailureCopy(code: LibraryProjectBriefGoalFailureV1): string {
   if (code === 'empty') {
-    return 'Add an objective, a brief line, or a kept decision before briefing the agent.';
+    return 'Add a goal, a line of instructions, or a kept decision before using these with Ask.';
   }
   if (code === 'block-too-long') {
-    return 'Shorten the brief so its goal block stays within 1,000 characters.';
+    return 'Shorten these instructions so they stay within 1,000 characters.';
   }
   if (code === 'settled') {
-    return 'A kept decision cannot enter the goal. Record a newer kept decision using plain wording.';
+    return 'A kept decision cannot be included. Record a newer kept decision using plain wording.';
   }
   if (code === 'project-name') {
-    return 'Rename the project with plain local text before briefing the agent.';
+    return 'Rename the project with plain local text before using instructions with Ask.';
   }
   return 'Use plain local description text without links, file paths, identifiers, credentials, or authority terms.';
 }
@@ -202,7 +202,7 @@ export function AgentProjectBriefEditor({
           pendingSave.current = pending;
         }
         if (mounted.current && pending.revision === draftRevision.current) {
-          setPersistenceError('The standing brief could not be saved on this device.');
+          setPersistenceError('These instructions could not be saved on this device.');
         }
         return false;
       }
@@ -283,7 +283,7 @@ export function AgentProjectBriefEditor({
       setPersistenceError(null);
       setNotice({
         tone: 'neutral',
-        text: 'Standing brief cleared. Settled decisions remain on this device.',
+        text: 'Instructions cleared. Saved decisions remain on this device.',
       });
     } catch {
       if (
@@ -312,7 +312,7 @@ export function AgentProjectBriefEditor({
           };
         }
       }
-      setPersistenceError('The standing brief could not be cleared on this device.');
+      setPersistenceError('These instructions could not be cleared on this device.');
     } finally {
       setClearBusy(false);
     }
@@ -406,7 +406,7 @@ export function AgentProjectBriefEditor({
           </span>
         </span>
         <textarea
-          aria-label={`Project brief ${label.toLocaleLowerCase('en-US')}`}
+          aria-label={`Instructions for Ask ${label.toLocaleLowerCase('en-US')}`}
           className="focus-ring mt-1 min-h-[78px] w-full resize-y rounded border border-border bg-input px-2 py-1.5 text-[12px] leading-5 text-primary placeholder:text-muted"
           data-project-brief-field={key}
           disabled={draftBusy}
@@ -422,19 +422,22 @@ export function AgentProjectBriefEditor({
 
   return (
     <div className="border-t border-border p-3" data-project-brief-editor="true" id="project-brief-editor">
-      <p className="text-[11px] leading-4 text-secondary" id="project-brief-consent-copy">
+      <p className="text-[11px] leading-4 text-primary">
+        Ask follows these for every photo in this project.
+      </p>
+      <p className="mt-1 text-[11px] leading-4 text-secondary" id="project-brief-consent-copy">
         {consentCopy}
       </p>
 
       <label className="mt-3 block text-[11px] text-secondary">
         <span className="flex items-center justify-between gap-2">
-          <span className="font-medium text-primary">Objective</span>
+          <span className="font-medium text-primary">Goal</span>
           <span className="numeric text-[10px] text-muted">
             {draft.objective.trim().length.toString()} / {MAX_PROJECT_BRIEF_OBJECTIVE_CHARS.toString()}
           </span>
         </span>
         <textarea
-          aria-label="Project brief objective"
+          aria-label="Instructions for Ask goal"
           className="focus-ring mt-1 min-h-[64px] w-full resize-y rounded border border-border bg-input px-2 py-1.5 text-[12px] leading-5 text-primary placeholder:text-muted"
           data-project-brief-field="objective"
           disabled={draftBusy}
@@ -446,9 +449,9 @@ export function AgentProjectBriefEditor({
       </label>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        {listField('keep', 'Keep', 'Details the agent should preserve')}
-        {listField('avoid', 'Constraints', PROJECT_BRIEF_EDITOR_COPY.constraintsHelp)}
-        {listField('successChecks', 'Success Checks', 'Visible checks for the finished work')}
+        {listField('keep', 'Keep', 'Details Ask should preserve')}
+        {listField('avoid', 'Avoid', PROJECT_BRIEF_EDITOR_COPY.constraintsHelp)}
+        {listField('successChecks', 'Final Checks', 'Visible checks for the finished work')}
       </div>
 
       {invalidCopy && (draftHasContent(draft) || decisions.some((decision) => decision.verdict === 'kept')) ? (
@@ -493,14 +496,14 @@ export function AgentProjectBriefEditor({
           onClick={() => void clearBrief()}
           type="button"
         >
-          {clearBusy ? 'Clearing…' : 'Clear Brief'}
+          {clearBusy ? 'Clearing…' : 'Clear Instructions'}
         </button>
       </div>
 
       <section className="mt-4 border-t border-border pt-3" data-project-brief-decisions="true">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <h4 className="text-[11px] font-semibold text-primary">Settled Decisions</h4>
+            <h4 className="text-[11px] font-semibold text-primary">Saved Decisions</h4>
             <p className="mt-0.5 text-[10px] leading-4 text-muted">
               Newest kept notes can join the goal; nothing here re-ranks a proposal.
             </p>
@@ -543,7 +546,7 @@ export function AgentProjectBriefEditor({
 
         <div className="mt-3 grid gap-2 sm:grid-cols-[8rem_minmax(0,1fr)_auto] sm:items-end">
           <label className="text-[11px] text-secondary">
-            <span className="font-medium text-primary">Verdict</span>
+            <span className="font-medium text-primary">Outcome</span>
             <select
               aria-label="Project decision verdict"
               className="focus-ring mt-1 h-11 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"

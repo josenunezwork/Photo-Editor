@@ -1274,7 +1274,7 @@ test('CP3 project brief in the agentic artifact persists and clears without prov
   const clearedDetail = await openAgenticProjectDetail(page, project.id);
   await expect(
     clearedDetail.locator('[data-project-brief-toggle="true"]'),
-  ).toContainText('Not set');
+  ).toContainText('None yet');
   const clearedEditor = await openAgenticBriefEditor(clearedDetail);
   await expect(agenticBriefField(clearedEditor, 'objective')).toHaveValue('');
 

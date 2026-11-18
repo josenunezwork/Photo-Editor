@@ -916,7 +916,7 @@ test('saves and clears a project brief without changing the member document', as
   const clearedDetail = await openShippedProjectDetail(page, project.id);
   await expect(
     clearedDetail.locator('[data-project-brief-toggle="true"]'),
-  ).toContainText('Not set');
+  ).toContainText('None yet');
   const clearedEditor = await openShippedBriefEditor(clearedDetail);
   await expect(shippedBriefField(clearedEditor, 'objective')).toHaveValue('');
 

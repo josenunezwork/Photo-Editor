@@ -275,4 +275,10 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(confirmation).not.toContain('deleteLocalAndCloudProject');
     expect(PROJECT_DETAIL_SOURCE).not.toContain('data-project-delete-cloud');
   });
+
+  it('calls the Ask instructions block Instructions for Ask with None yet when empty', () => {
+    expect(PROJECT_DETAIL_SOURCE).toContain('Instructions for Ask');
+    expect(PROJECT_DETAIL_SOURCE).toContain("'None yet'");
+    expect(PROJECT_DETAIL_SOURCE).not.toContain('Standing Project Brief');
+  });
 });
