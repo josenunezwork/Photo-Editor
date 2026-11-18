@@ -161,9 +161,19 @@ async function confirmRun(onAuthored = vi.fn()) {
   fireEvent.click(screen.getByRole('button', { name: COPY.engineConfirm }));
 }
 
+async function enabledContinue() {
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(ids.length));
+  for (const option of document.querySelectorAll('[data-project-method-sample-option][aria-pressed="false"]')) fireEvent.click(option);
+  return waitFor(() => {
+    const button = screen.getByRole('button', { name: COPY.continue });
+    expect(button).toHaveProperty('disabled', false);
+    return button;
+  });
+}
+
 async function openRequest() {
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
-  fireEvent.click(await screen.findByRole('button', { name: COPY.continue }));
+  fireEvent.click(await enabledContinue());
 }
 
 it('leads with on-device settings and lets the person try without a name when the engine is unavailable', async () => {
@@ -179,7 +189,10 @@ it('leads with on-device settings and lets the person try without a name when th
   fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '11.5' } });
   fireEvent.click(screen.getByRole('radio', { name: COPY.lightGrey }));
   fireEvent.click(screen.getByRole('radio', { name: COPY.removeShadow }));
-  fireEvent.click(screen.getByRole('checkbox', { name: COPY.anchorClipped }));
+  const flush = screen.getByRole('checkbox', { name: COPY.anchorClipped });
+  expect(document.getElementById(flush.getAttribute('aria-describedby')!)?.textContent)
+    .toBe(COPY.anchorClippedHelp + ' ' + COPY.anchorClippedEngineHelp);
+  fireEvent.click(flush);
   expect(screen.getByText(COPY.handSummary('grey', 11.5, 'remove', true))).toBeTruthy();
   expect(mocks.author).not.toHaveBeenCalled();
 });
@@ -281,7 +294,7 @@ it('blocks Escape and the close button while writing and recovers the last recei
   const onClose = vi.fn();
   const dialog = <TooltipProvider><ProjectMethodsDialog actions={null} onClose={onClose} project={project} selectedIds={ids} /></TooltipProvider>;
   const first = render(dialog);
-  fireEvent.click(await screen.findByRole('button', { name: COPY.continue }));
+  fireEvent.click(await enabledContinue());
   await reviewAndConfirm();
   await screen.findByText(COPY.engineWriting(1));
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
@@ -294,7 +307,7 @@ it('blocks Escape and the close button while writing and recovers the last recei
   expect(onClose).toHaveBeenCalledOnce();
   first.unmount();
   render(dialog);
-  fireEvent.click(await screen.findByRole('button', { name: COPY.continue }));
+  fireEvent.click(await enabledContinue());
   expect(mocks.receipt).not.toHaveBeenCalled();
   expect(await screen.findByText(COPY.engineLastRun)).toBeTruthy();
   expect(screen.getByText(COPY.engineSpend(spend))).toBeTruthy();
@@ -465,7 +478,7 @@ it('shows a settled receipt only in this project’s request view and dismisses 
   rememberProjectMethodRun(project.id, run);
   rememberProjectMethodRun('another-project', other);
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
-  const proceed = await screen.findByRole('button', { name: COPY.continue });
+  const proceed = await enabledContinue();
   expect(screen.queryByText(COPY.engineLastRun)).toBeNull();
   fireEvent.click(proceed);
   expect(screen.getByText(COPY.engineSpend(spend))).toBeTruthy();
@@ -557,7 +570,7 @@ it('restores a finished uncertain charge on reopen and dismisses only the tab’
   rememberProjectMethodRun(project.id, { runId, calls: 1, spend });
   mocks.receipt.mockResolvedValueOnce({ active: false, spend });
   const first = render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
-  fireEvent.click(await screen.findByRole('button', { name: COPY.continue }));
+  fireEvent.click(await enabledContinue());
   expect(await screen.findByText(COPY.engineChargeUnconfirmed)).toBeTruthy();
   expect(screen.getByText(COPY.engineSpend(spend))).toBeTruthy();
   expect(readLastProjectMethodRun(project.id)).toMatchObject({ runId, spend, finished: true });

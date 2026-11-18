@@ -1,6 +1,6 @@
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
-import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod } from '@/lib/automation/generalImage/methodLibrary';
+import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
 import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
@@ -15,6 +15,7 @@ import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectM
 import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
+import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
 
@@ -28,10 +29,10 @@ export async function localThumbnailDataUrl(ref: Pick<LibraryDocumentRef, 'thumb
 
 // ── Samples ─────────────────────────────────────────────────────────────────
 export interface ThumbnailPixels { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
-/** The on-device method's classical subject check runs on the preview; the original is checked again when the method runs. */
-export function projectSampleFeatures(pixels: ThumbnailPixels | null): Pick<MethodSampleOption, 'group' | 'alpha' | 'plainBackground' | 'subjectConfidence' | 'tone' | 'materialRisk'> {
+/** The thumbnail supplies grouping and a first estimate for sample suggestions. */
+export function projectSampleFeatures(pixels: ThumbnailPixels | null, anchorClipped = false): Pick<MethodSampleOption, 'group' | 'alpha' | 'plainBackground' | 'tone' | 'materialRisk'> & ProjectSampleSubject {
   if (!pixels || pixels.width < 2 || pixels.height < 2 || pixels.data.length !== pixels.width * pixels.height * 4) {
-    return { group: 'Unknown', alpha: null, plainBackground: null, subjectConfidence: null, tone: null, materialRisk: null };
+    return { group: 'Unknown', alpha: null, plainBackground: null, tone: null, materialRisk: null, ...UNASSESSED_PROJECT_SAMPLE };
   }
   const { width, height, data } = pixels;
   let transparent = 0, luminance = 0;
@@ -48,24 +49,29 @@ export function projectSampleFeatures(pixels: ThumbnailPixels | null): Pick<Meth
   }));
   const alpha = transparent / (width * height);
   const plainBackground = Math.max(0, Math.min(1, 1 - spread / 48));
-  const { evidence } = deriveClassicalSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
+  const subject = assessProjectSampleSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, false, anchorClipped);
   return { group: alpha > 0.01 ? 'Transparent background' : plainBackground >= 0.7 ? 'Plain background' : 'Busy background',
-    alpha, plainBackground, subjectConfidence: evidence.confidence, tone: luminance / (width * height), materialRisk: null };
+    alpha, plainBackground, tone: luminance / (width * height), materialRisk: null,
+    ...(projectSampleFound(subject) ? subject : UNASSESSED_PROJECT_SAMPLE) };
 }
 
-/**
- * Selection works from the stored thumbnails, so choosing samples reads no originals and sends nothing. The witness here
- * only identifies the tile; Try reads the full original and binds the real witness.
- */
-export async function projectSampleOption(ref: LibraryDocumentRef, thumbnail: string | null, pixels: ThumbnailPixels | null): Promise<MethodSampleOption> {
+export const projectSampleFound = (subject: ProjectSampleSubject) => (subject.subjectConfidence ?? 0) > 0;
+
+export interface ProjectSampleOption extends MethodSampleOption, ProjectSampleSubject {
+  readonly hasPreview: boolean;
+}
+
+/** Try still reads and binds its own witness. Neither the thumbnail nor this assessment is proof. */
+export async function projectSampleOption(ref: LibraryDocumentRef, thumbnail: string | null, pixels: ThumbnailPixels | null, anchorClipped = false): Promise<ProjectSampleOption> {
   // The digest is over the thumbnail bytes, not the storage reference, so it does not change when a project is reread.
   const digest = await sha256Text(`${ref.id}\n${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : ref.source.kind}\n${thumbnail ?? ''}`);
   return { sample: { id: ref.id, sourceIdentity: ref.id, revision: 'thumbnail', originalByteDigest: digest, pixelDigest: digest,
     width: Math.max(1, ref.width), height: Math.max(1, ref.height), decoder: 'thumbnail', orientation: 1, profile: 'srgb', originalProfile: null },
-  ...projectSampleFeatures(pixels) };
+  ...projectSampleFeatures(pixels, anchorClipped), hasPreview: pixels !== null };
 }
-export function suggestProjectSamples(options: readonly MethodSampleOption[]): readonly string[] {
-  return suggestMethodSamples(options, Math.min(5, Math.max(3, Math.min(options.length, 3 + Math.floor(options.length / 8))))).selected.map(o => o.sample.id);
+
+export function suggestProjectSamples(options: readonly MethodSampleOption[], total: number): readonly string[] {
+  return suggestMethodSamples(options, Math.min(5, 3 + Math.floor(total / 8))).selected.map(o => o.sample.id);
 }
 
 // ── Proof ───────────────────────────────────────────────────────────────────
@@ -94,7 +100,7 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
       const evidence = witness ? await subjectEvidence?.(version.definition, source, signal) : undefined;
       if (signal?.aborted) break;
       const trial = witness ? await runMethodSampleTrial(version, witness, evidence ? { ...source, evidence } : source, parameters) : null;
-      result = { refId, witness, trial, reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures) : null };
+      result = { refId, witness, trial, reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures, trial.result.receipt.subject?.route) : null };
     } catch (error) {
       if (signal?.aborted) break;
       const reason = error instanceof ProjectMethodStaleSampleError ? 'stale-sample'
@@ -228,16 +234,19 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
     }
     const keep = item.methodKeep?.state === 'undo-intent' && reconcileUndo ? await reconcileUndo(item) : item.methodKeep?.state;
     let failures: string[] = [];
+    let subjectRoute: string | undefined;
     try {
       const receipt: unknown = item.methodFailureJson ? JSON.parse(item.methodFailureJson) : null;
-      const recorded = (receipt as { failures?: unknown } | null)?.failures;
+      const summary = receipt as { failures?: unknown; subject?: { route?: unknown } } | null;
+      const recorded = summary?.failures;
+      if (typeof summary?.subject?.route === 'string') subjectRoute = summary.subject.route;
       if (Array.isArray(recorded)) failures = recorded.filter((reason): reason is string => typeof reason === 'string');
     } catch { /* Missing failure details leave the original skip reason available. */ }
     const state: ProjectMethodResultRow['state'] = keep === 'kept' ? 'kept' : keep === 'undone' ? 'undone' : keep ? 'uncertain'
       : item.status === 'succeeded' ? 'changed' : item.status === 'skipped' ? 'needs-check' : item.status === 'running' ? 'running'
         : item.status === 'uncertain' ? 'uncertain' : 'pending';
     rows.push({ ordinal, documentRefId, state,
-      reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures) : item.skipReason) : null });
+      reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });
   }
   return rows;
 }

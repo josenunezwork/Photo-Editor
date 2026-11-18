@@ -26,7 +26,7 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
   const name = clip(settings.name, 80) || clip(settings.request, 80) || 'Consistent set';
   const definition = parseStoredGeneralImageMethodDefinition({
     schema: 'general-image-method-v6', name, purpose: clip(settings.request, 500) || name,
-    appliesWhen: settings.anchorClipped ? 'One product with a usable cutout, including a product that runs off the photo edge'
+    appliesWhen: settings.anchorClipped ? 'One whole product, or a product cut off by the frame on a transparent background'
       : 'One whole product the photo shows completely, on a plain or separable background',
     excludes: settings.anchorClipped ? 'Several products, busy scenes, or outlines that cannot be separated'
       : 'Several products, busy scenes, products cut off at the photo edge, or outlines that cannot be separated', guidance: '',

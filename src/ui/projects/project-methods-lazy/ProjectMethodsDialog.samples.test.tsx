@@ -1,19 +1,25 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import type { ProjectSampleTrial } from './projectMethodFlow';
+import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
+import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.worker';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
 
-const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), connection: { phase: 'absent' } }));
+const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), connection: { phase: 'absent' } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => mocks.connection, subscribe: () => () => undefined, discover: vi.fn(), connect: vi.fn(),
 } }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: mocks.readSaved, tryProjectMethodOnSamples: mocks.tryOnSamples,
   acceptProjectSample: mocks.accept, proveProjectMethod: mocks.prove, saveProvenProjectMethod: mocks.save,
+}));
+vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodSourceReader')>(),
+  readProjectMethodSource: mocks.readSource,
 }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({}) }));
 
@@ -25,6 +31,7 @@ let release: (() => void)[] = [];
 beforeEach(() => {
   release = [];
   mocks.readSaved.mockResolvedValue({ methods: [] });
+  mocks.readSource.mockRejectedValue(new Error('Photo unavailable'));
   // Each sample waits for the test to let it finish, as a real photo waits on its own trial.
   mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress: (done: number, trial: ProjectSampleTrial) => void) => {
     const trials: ProjectSampleTrial[] = [];
@@ -42,44 +49,212 @@ const cards = () => [...document.querySelectorAll('[data-project-method-sample]'
 const chosen = () => [...document.querySelectorAll('[data-project-method-sample-option][aria-pressed="true"]')].map(node => node.getAttribute('data-project-method-sample-option')!);
 const next = async () => { await waitFor(() => expect(release.length).toBeGreaterThan(0)); release.shift()!(); };
 
-it('advances the reading count past a failed thumbnail and lets the person choose photos the device could not check', async () => {
-  const thumbnail = (id: string) => `data:image/png;base64,AAA${id}`;
-  const photos = { ...project, documents: project.documents.map(ref => ({ ...ref, thumbnail: thumbnail(ref.id) })) };
+const found: ProjectSampleSubject = { subjectConfidence: 0.95, subjectRefusal: null };
+const refusal: ProjectSampleSubject = { subjectConfidence: 0, subjectRefusal: { reason: 'more-than-one-product', route: 'busy-scene' } };
+const warning = COPY.sampleNeedsCheck(projectMethodReasonText(['more-than-one-product']));
+const tile = (id: string) => screen.getByRole('button', { name: COPY.chooseSample(`Photo ${id}`) });
+
+function stubPickerChecks({ missing, misses = [], clipped, beforeDecode }: {
+  missing?: string; misses?: string[]; clipped?: string; beforeDecode?: (id: string) => Promise<void> | undefined;
+} = {}) {
+  const workers: TestWorker[] = [];
+  class TestWorker {
+    readonly postMessage = vi.fn<(request: ProjectSampleSubjectRequest) => void>();
+    readonly terminate = vi.fn();
+    onmessage: ((event: { data: ProjectSampleSubject | null }) => void) | null = null;
+    constructor() { workers.push(this); }
+    finish(data: ProjectSampleSubject | null) { act(() => this.onmessage?.({ data })); }
+    reads() { return this.postMessage.mock.calls.map(([request]) => request.id); }
+  }
+  const idle = vi.fn<(callback: () => void) => number>().mockReturnValue(1);
+  const cancelIdle = vi.fn();
+  vi.stubGlobal('Worker', TestWorker);
+  vi.stubGlobal('requestIdleCallback', idle);
+  vi.stubGlobal('cancelIdleCallback', cancelIdle);
   vi.stubGlobal('Image', class {
     src = '';
     naturalWidth = 32;
     naturalHeight = 32;
     async decode() {
-      if (this.src === thumbnail('a')) throw new Error('Corrupt thumbnail');
-      if (this.src === thumbnail('b')) await new Promise<void>(resolve => { release.push(resolve); });
+      await beforeDecode?.(this.src.slice(-1));
+      if (missing && this.src.endsWith(missing)) throw new Error('Corrupt thumbnail');
     }
   });
   vi.stubGlobal('OffscreenCanvas', class {
     getContext() {
-      return { drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(32 * 32 * 4).fill(255) }) };
+      let id = '';
+      return {
+        drawImage(image: { src: string }) { id = image.src.slice(-1); },
+        getImageData() {
+          const data = new Uint8ClampedArray(32 * 32 * 4);
+          if (!misses.includes(id)) {
+            for (let y = 8; y < 24; y++) for (let x = id === clipped ? 0 : 8; x < 24; x++) data[4 * (y * 32 + x) + 3] = 255;
+          }
+          return { data };
+        },
+      };
     }
   });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={ids} /></TooltipProvider>);
-  await screen.findByText(COPY.reading(1, 4));
-  await next();
-  const proceed = await screen.findByRole('button', { name: COPY.continue });
-  expect(screen.getByText(COPY.fewFindableSamples)).toBeTruthy();
-  expect(screen.queryByText(COPY.reading(1, 4))).toBeNull();
-  const tile = (id: string) => screen.getByRole('button', { name: COPY.chooseSample(`Photo ${id}`) });
-  expect(within(tile('a')).getByText(COPY.samplePreviewUnavailable)).toBeTruthy();
-  expect(within(tile('a')).queryByText(COPY.sampleProductNotFound)).toBeNull();
-  expect(within(tile('b')).getByText(COPY.sampleProductNotFound)).toBeTruthy();
-  const unchosen = ids.find(id => !chosen().includes(id))!;
-  fireEvent.click(tile(unchosen));
-  fireEvent.click(tile('a'));
-  expect(chosen()).toEqual(['b', 'c', 'd']);
+  const photos = { ...project, documents: ['d', 'b', 'c', 'a'].map(id => ({
+    ...project.documents.find(ref => ref.id === id)!, thumbnail: `data:image/png;base64,AAA${id}`,
+  })) };
+  return { photos, workers, idle, cancelIdle };
+}
+
+const suggestions = () => ids.filter(id => within(tile(id)).queryByText(new RegExp(COPY.suggested)));
+const waitForTiles = () => waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(ids.length));
+
+it('publishes thumbnail batches and leaves the first batch usable while more thumbnails load', async () => {
+  let resumeFirst!: () => void;
+  let resumeSecond!: () => void;
+  const first = new Promise<void>(resolve => { resumeFirst = resolve; });
+  const second = new Promise<void>(resolve => { resumeSecond = resolve; });
+  const beforeDecode = vi.fn((id: string) => id === 'c' ? first : id === 'e' ? second : undefined);
+  const { photos } = stubPickerChecks({ beforeDecode });
+  const documents = [...photos.documents, ...['e', 'f'].map(id => ({
+    ...photos.documents[0]!, id, title: `Photo ${id}`, thumbnail: `data:image/png;base64,AAA${id}`,
+  }))];
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
+  await waitFor(() => expect(beforeDecode).toHaveBeenCalledWith('c'));
+  expect(screen.queryByRole('button', { name: COPY.chooseSample('Photo d') })).toBeNull();
+  await act(async () => resumeFirst());
+  await waitFor(() => expect(beforeDecode).toHaveBeenCalledWith('e'));
+  expect(screen.getByText(COPY.reading(4, 6))).toBeTruthy();
+  fireEvent.click(tile('d'));
+  await act(async () => resumeSecond());
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(6));
+  expect(chosen()).toEqual(['d']);
+});
+
+it('waits for originals when quick checks find fewer than three, then suggests an exact match', async () => {
+  const { photos, workers, idle } = stubPickerChecks({ misses: ['b', 'd'] });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
+  const worker = workers[0]!;
+  const proceed = screen.getByRole('button', { name: COPY.continue });
+  expect(proceed).toHaveProperty('disabled', true);
+  expect(suggestions()).toEqual(['a', 'c']);
+  expect(chosen().sort()).toEqual(['a', 'c']);
+  expect(within(tile('d')).getByText(COPY.sampleChecking)).toBeTruthy();
+  expect(within(tile('d')).queryByText(warning)).toBeNull();
+  expect(screen.queryByText(COPY.fewFindableSamples)).toBeNull();
+
+  worker.finish(found);
+  expect(worker.reads().sort()).toEqual(['a', 'c']);
+  worker.finish(found);
+  act(() => idle.mock.calls[0]![0]());
+  expect(worker.reads().at(-1)).toBe('d');
+  worker.finish(found);
+  expect(within(tile('d')).queryByText(COPY.sampleChecking)).toBeNull();
+  expect(within(tile('d')).queryByText(warning)).toBeNull();
+  expect(suggestions()).toEqual(['a', 'c', 'd']);
+  expect(screen.getByText(COPY.checkingSamplePhotos(3, 4))).toBeTruthy();
+  expect(chosen().sort()).toEqual(['a', 'c', 'd']);
+  expect(proceed).toHaveProperty('disabled', false);
+
+  act(() => idle.mock.calls[1]![0]());
+  worker.finish(refusal);
+  expect(within(tile('b')).getByText(warning)).toBeTruthy();
+  expect(screen.queryByText(COPY.checkingSamplePhotos(3, 4))).toBeNull();
   fireEvent.click(proceed);
   expect(screen.getByRole('heading', { name: COPY.requestTitle })).toBeTruthy();
+  expect(worker.terminate).toHaveBeenCalledOnce();
+});
+
+it('prioritizes newly chosen photos and keeps an in-flight check across document metadata updates', async () => {
+  const { photos, workers, idle } = stubPickerChecks({ misses: ['b', 'd'] });
+  const dialog = render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
+  const worker = workers[0]!;
+  const updated = { ...photos, documents: photos.documents.map(ref => ({ ...ref, notes: 'Updated notes' })) };
+  dialog.rerender(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={updated} selectedIds={[]} /></TooltipProvider>);
+  expect(workers).toHaveLength(1);
+  expect(worker.terminate).not.toHaveBeenCalled();
+  fireEvent.click(tile('b'));
+  worker.finish(found);
+  worker.finish(found);
+  expect(worker.reads().at(-1)).toBe('b');
+  expect(worker.postMessage.mock.lastCall?.[0].documents[0]).toMatchObject({ notes: 'Updated notes' });
+  worker.finish(refusal);
+  expect(within(tile('b')).getByText(warning)).toBeTruthy();
+  expect(chosen().sort()).toEqual(['a', 'b', 'c']);
+  act(() => idle.mock.calls[0]![0]());
+  worker.finish(found);
+  expect(suggestions()).toEqual(['a', 'c', 'd']);
+  expect(chosen().sort()).toEqual(['a', 'b', 'c']);
+});
+
+it.each([['the object model could answer', UNASSESSED_PROJECT_SAMPLE, false], ['the second original is refused', refusal, true]] as const)(
+  'accounts for possible samples correctly when %s',
+  async (_label, lastResult, showFew) => {
+    const { photos, workers, idle } = stubPickerChecks({ misses: ['b', 'd'] });
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+    await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
+    const worker = workers[0]!;
+    worker.finish(found);
+    worker.finish(found);
+    act(() => idle.mock.calls[0]![0]());
+    worker.finish(refusal);
+    expect(screen.queryByText(COPY.fewFindableSamples)).toBeNull();
+    act(() => idle.mock.calls[1]![0]());
+    worker.finish(lastResult);
+    expect(Boolean(screen.queryByText(COPY.fewFindableSamples))).toBe(showFew);
+    expect(suggestions()).toEqual(['a', 'c']);
+    expect(within(tile('b')).queryByText(COPY.sampleChecking)).toBeNull();
+  },
+);
+
+it('rechecks transparent photos against the flush-edge choice when returning to the picker', async () => {
+  const { photos, workers } = stubPickerChecks({ clipped: 'd' });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
+  expect(within(tile('d')).getByText(COPY.sampleChecking)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+  fireEvent.click(screen.getByRole('checkbox', { name: COPY.anchorClipped }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.back }));
+  await waitFor(() => expect(workers[1]?.reads()).toHaveLength(1));
+  expect(workers[1]!.postMessage.mock.lastCall?.[0].anchorClipped).toBe(true);
+  expect(within(tile('d')).queryByText(COPY.sampleChecking)).toBeNull();
+});
+
+it('cancels queued original checks when the picker closes and discards a late worker result', async () => {
+  const { photos, workers, idle, cancelIdle } = stubPickerChecks();
+  const dialog = render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={() => dialog.unmount()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  await waitFor(() => expect(workers[0]?.reads()).toEqual(['a']));
+  const worker = workers[0]!;
+  worker.finish(found);
+  worker.finish(found);
+  worker.finish(found);
+  expect(idle).toHaveBeenCalledOnce();
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(cancelIdle).toHaveBeenCalledWith(1);
+  expect(worker.terminate).toHaveBeenCalledOnce();
+  act(() => idle.mock.calls[0]![0]());
+  worker.finish(refusal);
+  expect(worker.reads().sort()).toEqual(['a', 'b', 'c']);
+});
+
+it('keeps the picker usable when a preview is missing and continues with a chosen check still running', async () => {
+  const { photos, workers } = stubPickerChecks({ missing: 'a' });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
+  expect(within(tile('a')).getByText(COPY.samplePreviewUnavailable)).toBeTruthy();
+  const worker = workers[0]!;
+  const unreadable = worker.reads()[0]!;
+  worker.finish(null);
+  expect(within(tile(unreadable)).getByText(COPY.sampleCheckUnavailable)).toBeTruthy();
+  expect(within(tile(unreadable)).queryByText(warning)).toBeNull();
+  fireEvent.click(tile(unreadable));
+  expect(worker.reads()).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+  expect(screen.getByRole('heading', { name: COPY.requestTitle })).toBeTruthy();
+  expect(worker.terminate).toHaveBeenCalledOnce();
 });
 
 it('shows each sample result as it arrives and, after a replacement, tries only the new sample', async () => {
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
-  await screen.findByRole('button', { name: COPY.continue });
+  await waitForTiles();
   for (const id of ids.slice(0, 3)) if (!chosen().includes(id)) fireEvent.click(document.querySelector(`[data-project-method-sample-option="${id}"]`)!);
   for (const id of chosen()) if (!ids.slice(0, 3).includes(id)) fireEvent.click(document.querySelector(`[data-project-method-sample-option="${id}"]`)!);
   expect(chosen()).toEqual(['a', 'b', 'c']);
@@ -128,8 +303,9 @@ it('accepts only passing undecided samples on click and names the saved look aft
   vi.stubGlobal('ImageData', class {});
   try {
     render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
-    const proceed = await screen.findByRole('button', { name: COPY.continue });
-    for (const id of ids) if (!chosen().includes(id)) fireEvent.click(document.querySelector(`[data-project-method-sample-option="${id}"]`)!);
+    await waitForTiles();
+    for (const id of ids) if (!chosen().includes(id)) fireEvent.click(tile(id));
+    const proceed = screen.getByRole('button', { name: COPY.continue });
     fireEvent.click(proceed);
     expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
