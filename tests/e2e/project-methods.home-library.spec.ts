@@ -207,7 +207,9 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   const changed = await ready.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-result')!));
   const needsCheck = dialog.locator('[data-project-method-result-state="needs-check"]');
   await expect(needsCheck).toHaveCount(3);
-  await expect(detail.locator('[data-project-waiting]')).toHaveAccessibleName(WAITING.ready(5));
+  const waiting = detail.locator('[data-project-waiting]');
+  await expect(waiting).toContainText(WAITING.ready(5));
+  await expect(waiting.locator('[data-project-method-review-open]')).toHaveText(WAITING.reviewWaiting);
   await expect(review.locator('[data-project-method-keep-checking]')).toHaveCount(0);
   await expect(review.locator('[data-project-method-keep-refusal]')).toHaveCount(0);
   await expect(review.getByRole('heading', { name: COPY.readySection(5), exact: true })).toBeVisible();
