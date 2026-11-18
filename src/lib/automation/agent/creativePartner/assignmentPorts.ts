@@ -182,10 +182,11 @@ export interface CreativeAssignmentControllerV1 {
     /** Immutable graph and draft steps captured by an unedited-baseline Keep so a tab switch can retain them with its Undo receipt. */
     peekRestorableKeep?(): CreativeAssignmentRestorableKeepV1 | null;
     /**
-     * After the host has undone the newest Keep and admitted the restored photo, puts the kept edit back
-     * as an unkept draft. False, changing nothing, when that Keep cannot be drafted exactly again.
+     * After the host has undone the newest Keep and admitted the restored photo, puts `snapshot` (taken from
+     * `peekRestorableKeep` at that Keep) back as an unkept draft. False, changing nothing, when it is null or
+     * cannot be drafted exactly on the restored photo.
      */
-    restoreUndoneKeep?(snapshot?: CreativeAssignmentRestorableKeepV1 | null): boolean;
+    restoreUndoneKeep?(snapshot: CreativeAssignmentRestorableKeepV1 | null): boolean;
     dispose(): void;
   }>;
 }

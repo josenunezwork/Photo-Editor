@@ -274,7 +274,7 @@ export interface CreativePartnerCanvasSessionV1 {
   /** See the assignment controller's `refersToKeep`, `peekRestorableKeep` and `restoreUndoneKeep`. */
   refersToKeep?(text: string): boolean;
   peekRestorableKeep?(): import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null;
-  restoreUndoneKeep?(snapshot?: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null): boolean;
+  restoreUndoneKeep?(snapshot: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null): boolean;
   /** Consumes only the exact live review prepared by the private native host. */
   keep(review: CreativeAssignmentPublicationReviewV1): Promise<CreativeAssignmentPublicationOutcomeV1>;
   createRegionReview(): CreativePartnerRegionReviewV1 | null;

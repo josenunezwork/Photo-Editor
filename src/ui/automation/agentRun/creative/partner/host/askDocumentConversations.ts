@@ -6,15 +6,31 @@ import { isBackgroundBlurOnlyRequestV1 } from '@/lib/automation/agent/creativePa
 import type { GeneralImageKeptUndoMemory } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import type { Command } from '@/state/history';
 
 /** Bound to the Keep's own Undo offer so paging retains it and offer retirement or tab close releases it. */
 export interface AskKeptUndoReceipt {
-  readonly restorable: CreativeAssignmentRestorableKeepV1 | null | undefined;
+  /** Null when the Keep cannot come back as a draft exactly, for example because an earlier Keep sits beneath it. */
+  readonly restorable: CreativeAssignmentRestorableKeepV1 | null;
   readonly requests: readonly string[];
 }
 
-export interface AskDocumentKeptUndoMemory extends GeneralImageKeptUndoMemory<AskKeptUndoReceipt> {
-  priorKeeps: number;
+export type AskDocumentKeptUndoMemory = GeneralImageKeptUndoMemory<AskKeptUndoReceipt>;
+
+/**
+ * Every History command an Ask Keep added. Whether a Keep is the first over the photo is read from the History
+ * stack itself, so Undo and Redo from anywhere (Ask, Cmd+Z, the History panel) can never leave a stale count.
+ */
+const askKeepCommands = new WeakSet<Command>();
+
+/** Remembers the commands a Keep added on top of `before`. */
+export function recordAskKeepCommands(before: readonly Command[], after: readonly Command[]): void {
+  for (const command of after) if (!before.includes(command)) askKeepCommands.add(command);
+}
+
+/** True when an Ask Keep stands in this Undo stack, so the photo already carries a kept Ask edit. */
+export function askKeepInHistory(undoStack: readonly Command[]): boolean {
+  return undoStack.some(command => askKeepCommands.has(command));
 }
 
 export interface AskDocumentConversation {
@@ -75,7 +91,7 @@ export class AskDocumentConversations {
     if (id !== this.active) { this.previous = this.active; this.active = id; }
     let conversation = this.documents.get(id);
     if (!conversation) {
-      conversation = { strength: null, generation: 0, keptUndo: { offer: null, priorKeeps: 0 }, text: '', messages: [], sequence: [], candidate: [], pending: [] };
+      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [] };
       this.documents.set(id, conversation);
     }
     if (storageKey && this.restoredKeys.get(id) !== storageKey) {

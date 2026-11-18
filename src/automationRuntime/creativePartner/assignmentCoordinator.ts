@@ -234,14 +234,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
    */
   let keptIsNewest = false;
   /**
-   * Number of Keeps committed on this photo's timeline. Tracked independently of `baselineGraph` because a
-   * geometry or denoise Keep rebases `baselineGraph` to empty even though an earlier Keep already changed the photo.
-   */
-  let priorKeeps = 0;
-  /**
-   * What the newest Keep put on the photo, held so that after Ask undoes it the same edit can come back
-   * as the draft. Only a Keep made over an unedited baseline is held: after the Undo the photo is admitted
-   * afresh, and a graph is exact only against the photo it was drafted on.
+   * What the newest Keep put on the photo, offered to Ask's host so that after it undoes the Keep the same edit
+   * can come back as the draft. Only a Keep made over an empty baseline graph is offered: after the Undo the
+   * photo is admitted afresh, and a graph is exact only against the photo it was drafted on. Whether an earlier
+   * Keep (a crop, say, which empties the baseline again) sits beneath is the host's to read from History.
    */
   let undoableKeep: CreativeAssignmentRestorableKeepV1 | null = null;
   /** MAGIC1 L2: the newest strength asked for while other work ran; only the latest is ever rendered. */
@@ -1712,7 +1708,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             clause => clause.support === 'executable' && !clause.contextDependencies?.length,
           );
           const executableIds = new Set(executableClauses.map(clause => clause.clauseId));
-          const firstKeep = priorKeeps === 0 && baselineGraph !== null
+          const firstKeep = baselineGraph !== null
             && baselineGraph.operations.length === 0 && baselineGraph.regions.length === 0;
           const latestText = steps[steps.length - 1]?.text ?? state.view.brief?.originalText ?? '';
           undoableKeep = state.view.source && firstKeep && keptNow.regions.length === 0 && keptNow.protection === null && latestText.trim().length > 0
@@ -1731,7 +1727,6 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
                 text: latestText,
               })
             : null;
-          priorKeeps += 1;
           if (rebasedGraph) {
             baselineGraph = rebasedGraph;
             keptBrief = null;
@@ -1814,13 +1809,12 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         && creativeAssignmentFollowUpV1(text)?.kind === 'undo';
     }, peekRestorableKeep(): CreativeAssignmentRestorableKeepV1 | null {
       return state.disposed ? null : undoableKeep;
-    }, restoreUndoneKeep(snapshot?: CreativeAssignmentRestorableKeepV1 | null): boolean {
+    }, restoreUndoneKeep(held: CreativeAssignmentRestorableKeepV1 | null): boolean {
       // Called once Ask's host has undone the Keep and admitted the restored photo afresh, which left an
       // empty graph and no steps. The kept edit returns as an unkept draft (no History) with the steps
       // that made it, so "warmer" builds on it and "undo that" walks back through it.
-      const held = snapshot !== undefined ? snapshot : undoableKeep;
       undoableKeep = null;
-      if (!held || priorKeeps > 1 || state.disposed || interruption.hasPending() || state.publicationAttempt || !state.contextCurrent
+      if (!held || state.disposed || interruption.hasPending() || state.publicationAttempt || !state.contextCurrent
         || !state.view.source || state.view.sourceStatus !== 'current'
         || state.view.source.width !== held.width || state.view.source.height !== held.height
         || !state.graph || state.graph.operations.length > 0 || state.graph.regions.length > 0 || state.view.currentDraft || steps.length > 0) return false;
@@ -1846,7 +1840,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       });
       if (!restoredBrief) return false;
       update({ brief: restoredBrief });
-      steps = restored; keptDepth = 0; triedDirections = []; keptIsNewest = false; priorKeeps = 0;
+      steps = restored; keptDepth = 0; triedDirections = []; keptIsNewest = false;
       start({ type: 'submit', text: held.text, context: context() }, graph, null, RESTORE_RUN);
       if (interruption.hasPending()) return true;
       forgetSteps();

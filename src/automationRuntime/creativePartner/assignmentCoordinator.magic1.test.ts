@@ -358,8 +358,9 @@ describe('Undoing a Keep from Ask puts the kept edit back as the draft', () => {
     expect(f.controller.host.refersToKeep?.('not that')).toBe(true);
     expect(f.controller.host.refersToKeep?.('go back')).toBe(true);
     expect(f.controller.host.refersToKeep?.('warmer')).toBe(false);
+    const snapshot = f.controller.host.peekRestorableKeep?.() ?? null;
     readmit(f);
-    expect(f.controller.host.restoreUndoneKeep?.()).toBe(true);
+    expect(f.controller.host.restoreUndoneKeep?.(snapshot)).toBe(true);
     await settled(f.controller);
     expect(f.view().presentation).toBe('exact-draft');
     expect(f.view().publication).toBe('none');
@@ -384,11 +385,13 @@ describe('Undoing a Keep from Ask puts the kept edit back as the draft', () => {
     await f.say('warmer');
     f.keep();
     expect(f.view().publication).toBe('committed');
-    // Held once: a second restore without a new Keep changes nothing.
+    // Held once: a second restore over the restored draft changes nothing.
+    const again = f.controller.host.peekRestorableKeep?.() ?? null;
     readmit(f);
-    expect(f.controller.host.restoreUndoneKeep?.()).toBe(true);
+    expect(f.controller.host.restoreUndoneKeep?.(again)).toBe(true);
     await settled(f.controller);
-    expect(f.controller.host.restoreUndoneKeep?.()).toBe(false);
+    expect(f.controller.host.restoreUndoneKeep?.(again)).toBe(false);
+    expect(f.controller.host.peekRestorableKeep?.()).toBeNull();
   });
 
   it('restores a kept crop draft when Undo returns the photo to its pre-crop dimensions', async () => {
@@ -406,10 +409,11 @@ describe('Undoing a Keep from Ask puts the kept edit back as the draft', () => {
         revision: review.source.revision + 1, historyEpoch: review.source.historyEpoch + 1, sourceDigest: 'b'.repeat(64) },
       publicationId: review.reviewId, commandId: `command-${review.reviewId}`, ownedGraphDigest: review.graphDigest } } });
     expect(f.controller.host.refersToKeep?.('undo that')).toBe(true);
+    const snapshot = f.controller.host.peekRestorableKeep?.() ?? null;
     const restoredSource = { ...uncropped, revision: uncropped.revision + 2, historyEpoch: 0, sourceDigest: 'e'.repeat(64) };
     f.controller.host.notify({ type: 'source-changed', source: restoredSource });
     expect(f.controller.client.dispatch({ type: 'reconcile-source', source: restoredSource }).code).toBe('accepted');
-    expect(f.controller.host.restoreUndoneKeep?.()).toBe(true);
+    expect(f.controller.host.restoreUndoneKeep?.(snapshot)).toBe(true);
     await settled(f.controller);
     expect(f.view().presentation).toBe('exact-draft');
     expect(f.view().currentDraft!.graph.operations.some(op => op.kind === 'crop')).toBe(true);
@@ -421,9 +425,11 @@ describe('Undoing a Keep from Ask puts the kept edit back as the draft', () => {
     f.keep();
     await f.say('more contrast');
     f.keep();
+    // The second Keep was drafted over the first, so it is never offered to come back on its own.
+    expect(f.controller.host.peekRestorableKeep?.()).toBeNull();
     readmit(f);
     const renders = f.stages.render.mock.calls.length;
-    expect(f.controller.host.restoreUndoneKeep?.()).toBe(false);
+    expect(f.controller.host.restoreUndoneKeep?.(null)).toBe(false);
     expect(f.stages.render.mock.calls.length).toBe(renders);
     expect(f.view().currentDraft).toBeNull();
     const g = fixture();
@@ -435,7 +441,7 @@ describe('Undoing a Keep from Ask puts the kept edit back as the draft', () => {
     expect(g.controller.host.refersToKeep?.('undo that')).toBe(false);
   });
 
-  it('restores nothing over a Keep made on top of an earlier crop Keep whose baseline graph was reset to empty', async () => {
+  it('offers a Keep made after a crop Keep emptied its baseline, leaving the History check to the host, and restores nothing when the host withholds it', async () => {
     const f = fixture();
     const uncropped = f.view().source!;
     await f.say('crop to square');
@@ -450,9 +456,11 @@ describe('Undoing a Keep from Ask puts the kept edit back as the draft', () => {
       publicationId: cropReview.reviewId, commandId: `command-${cropReview.reviewId}`, ownedGraphDigest: cropReview.graphDigest } } });
     await f.say('warmer');
     f.keep();
+    // The coordinator cannot see History; Ask's host sees the crop Keep beneath and passes null.
+    expect(f.controller.host.peekRestorableKeep?.()).not.toBeNull();
     readmit(f);
     const renders = f.stages.render.mock.calls.length;
-    expect(f.controller.host.restoreUndoneKeep?.()).toBe(false);
+    expect(f.controller.host.restoreUndoneKeep?.(null)).toBe(false);
     expect(f.stages.render.mock.calls.length).toBe(renders);
     expect(f.view().currentDraft).toBeNull();
   });

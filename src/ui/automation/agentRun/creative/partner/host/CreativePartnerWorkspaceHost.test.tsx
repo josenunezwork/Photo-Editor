@@ -101,6 +101,8 @@ afterEach(() => {
   vi.clearAllMocks();
   engineConnection.state = { phase: 'found', worker: null };
   useEditorStore.setState({ document: null });
+  // Each test's photo starts at its own History baseline; Keeps from another test are not beneath it.
+  useEditorStore.getState().clearHistory();
   useAgentWorkspaceStore.setState({ projectScopeId: null, automatic: false, surface: 'legacy', editorPanelsVisible: false, open: false });
   useLibraryStore.setState({ projects: [] });
   seriesHost.get.mockReset(); seriesHost.get.mockReturnValue(seriesHost.runtime);
@@ -934,7 +936,9 @@ describe('Ask production workspace host', () => {
     expect(after.document!.layers.find(layer => layer.id === keptLayerId)?.name).toBe('Smudge stroke');
     expect(after.history.redoStack).toHaveLength(0);
     expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
-    expect((await screen.findAllByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept)).length).toBeGreaterThan(0);
+    // Saving the stroke changed History, so the answer says so instead of implying nothing happened.
+    expect((await screen.findAllByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pendingEditSaved(false))).length).toBeGreaterThan(0);
+    expect(screen.queryByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept)).toBeNull();
     await new Promise(resolve => setTimeout(resolve, 320));
     expect(fixture.admitSource).not.toHaveBeenCalled();
     expect(restoreUndoneKeep).not.toHaveBeenCalled();
@@ -1125,7 +1129,7 @@ describe('Ask production workspace host', () => {
           return res.code === 'refused' ? res : { code: 'admitted' as const };
         }),
         refersToKeep: text => controller.host.refersToKeep?.(text) ?? false,
-        restoreUndoneKeep: (snapshot?: never) => (controller.host.restoreUndoneKeep as (arg?: unknown) => boolean)?.(snapshot) ?? false,
+        restoreUndoneKeep: snapshot => controller.host.restoreUndoneKeep?.(snapshot) ?? false,
         ...(controller.host as Record<string, unknown>),
         keep: vi.fn(async review => {
           controller.host.notify({ type: 'publication-started', reviewId: review.reviewId, branchId: review.branchId });
@@ -1211,11 +1215,112 @@ describe('Ask production workspace host', () => {
       const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       fireEvent.change(composer, { target: { value: 'undo' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
-      expect(await screen.findByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo)).toBeTruthy();
+      // Answered on the device beside the request (and announced), without the engine.
+      expect((await screen.findAllByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo)).length).toBeGreaterThan(0);
       expect(screen.queryByTestId('engine-task')).toBeNull();
       expect(engineConnection.discover).not.toHaveBeenCalled();
     } finally {
       generalImageSessionSetup.clear();
+    }
+  });
+
+  it('answers a bare "undo" with no eligible Keep without preparing a photo that would be refused', async () => {
+    const { dispatch, admitSource } = sessionFixture();
+    admitSource.mockResolvedValue({ code: 'refused', reason: 'unsupported', source: 'translucent' });
+    act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Icon') }));
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(composer, { target: { value: 'undo' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    expect((await screen.findAllByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo)).length).toBeGreaterThan(0);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(admitSource).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(screen.queryByText(ASK_COPY.quickEditsNeedOpaque)).toBeNull();
+  });
+
+  /** A Keep host whose snapshots are distinct, so a test can tell which Keep Ask chose to bring back. */
+  async function keepUndoHost() {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    let view: CreativeAssignmentViewV1 = checked;
+    let kept = false;
+    let serial = 0;
+    const listeners = new Set<() => void>();
+    const publish = (next: CreativeAssignmentViewV1) => { view = next; for (const listener of [...listeners]) listener(); };
+    const fixture = sessionFixture();
+    const snapshots: unknown[] = [];
+    const restoreUndoneKeep = vi.fn((_snapshot?: unknown) => {
+      kept = false;
+      publish({ ...checked, viewRevision: view.viewRevision + 1, reply: { kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] } });
+      return true;
+    });
+    const session: CreativePartnerCanvasSessionV1 = { ...fixture.session,
+      client: { ...fixture.session.client, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+      refersToKeep: text => kept && text === 'undo',
+      peekRestorableKeep: () => { const snapshot = { serial: ++serial } as never; snapshots.push(snapshot); return snapshot; },
+      restoreUndoneKeep: restoreUndoneKeep as CreativePartnerCanvasSessionV1['restoreUndoneKeep'],
+      keep: vi.fn(async review => {
+        useEditorStore.getState().addLayer({ name: 'Ask edit' });
+        kept = true;
+        publish({ ...checked, viewRevision: view.viewRevision + 1, publication: 'committed', publicationReview: null, displayedFrame: null,
+          presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } });
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+      }) };
+    actions.createCreativePartnerSession.mockResolvedValue(session);
+    act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const keep = async () => {
+      if (view.publication === 'committed') publish({ ...checked, viewRevision: view.viewRevision + 1 });
+      await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.keep })); });
+    };
+    const sayUndo = async () => {
+      const calls = restoreUndoneKeep.mock.calls.length;
+      fireEvent.change(screen.getByRole('textbox', { name: ASK_COPY.correctionLabel }), { target: { value: 'undo' } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+      await waitFor(() => expect(restoreUndoneKeep.mock.calls.length).toBe(calls + 1));
+      return restoreUndoneKeep.mock.calls.at(-1)![0];
+    };
+    return { keep, sayUndo, snapshots, fixture };
+  }
+
+  it('reads from History that a Keep redone after Ask\'s Undo sits below the next Keep, so that Keep is not drafted again', async () => {
+    const host = await keepUndoHost();
+    await host.keep();
+    expect(await host.sayUndo()).toBe(host.snapshots[0]);
+    act(() => useEditorStore.getState().redo());
+    await host.keep();
+    // The first Keep is back on History beneath this one: drafting the second again would double it.
+    expect(await host.sayUndo()).toBeNull();
+  });
+
+  it('reads from History that a Keep undone with the editor\'s Undo no longer counts, so the next Keep is drafted again', async () => {
+    const host = await keepUndoHost();
+    await host.keep();
+    act(() => useEditorStore.getState().undo());
+    await host.keep();
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+    expect(await host.sayUndo()).toBe(host.snapshots.at(-1));
+  });
+
+  it('reports a disk-backed Keep Undo that fails after it started, and restores no draft', async () => {
+    const host = await keepUndoHost();
+    await host.keep();
+    host.fixture.admitSource.mockClear();
+    const failure = new AggregateError([new Error('published Undo resources are not exact')], 'Document resource replay was published, but resource verification failed.');
+    const undoExpectedCommand = vi.fn(() => ({ code: 'hydrating' as const, settled: Promise.reject(failure) }));
+    const original = useEditorStore.getState().undoExpectedCommand;
+    act(() => useEditorStore.setState({ undoExpectedCommand }));
+    try {
+      fireEvent.change(screen.getByRole('textbox', { name: ASK_COPY.correctionLabel }), { target: { value: 'undo' } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+      expect(undoExpectedCommand).toHaveBeenCalledOnce();
+      expect((await screen.findAllByText(HOST_COPY.actionFailed)).length).toBeGreaterThan(0);
+      await new Promise(resolve => setTimeout(resolve, 320));
+      expect(host.fixture.admitSource).not.toHaveBeenCalled();
+      expect(screen.queryByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept)).toBeNull();
+      expect(screen.queryByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone)).toBeNull();
+    } finally {
+      useEditorStore.setState({ undoExpectedCommand: original });
     }
   });
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { useEffect } from 'react';
+import { StrictMode, useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
@@ -53,6 +53,26 @@ it('drafts all open photos and waits for the explicit Keep All gesture before an
   fireEvent.click(screen.getByRole('button', { name: COPY.keepAll }));
   await screen.findByText(COPY.batchKept(3));
   expect(f.keep).toHaveBeenCalledTimes(3);
+});
+
+it('keeps a photo’s Keep Undo receipt through Strict Mode’s effect replay and forgets it only on a real unmount', async () => {
+  const document = createBlankDocument(8, 8, 'A');
+  useEditorStore.setState({ document });
+  useDocumentTabsStore.setState({ tabs: [{ ...createEmptyDocumentTab('tab-a'), kind: 'document', title: 'A',
+    session: { ...useEditorStore.getState().captureDocumentSession(), document } }], activeTabId: 'tab-a' });
+  let binding: AskDocumentWorkspaceBinding | null = null;
+  const view = () => <StrictMode><AskDocumentWorkspace>{value => { binding = value; return null; }}</AskDocumentWorkspace></StrictMode>;
+  const mounted = render(view());
+  const offer = { documentId: document.id, layerId: 'kept', command: new WeakRef({ label: 'Keep', do: () => {}, undo: () => {} }) };
+  const held = binding!.conversation;
+  held.keptUndo.offer = offer;
+  await act(async () => { await Promise.resolve(); });
+  mounted.rerender(view());
+  expect(binding!.conversation).toBe(held);
+  expect(binding!.conversation.keptUndo.offer).toBe(offer);
+  mounted.unmount();
+  await act(async () => { await Promise.resolve(); });
+  expect(held.keptUndo.offer).toBeNull();
 });
 
 it('refuses to Keep All a photo whose draft was changed after the set was prepared', async () => {

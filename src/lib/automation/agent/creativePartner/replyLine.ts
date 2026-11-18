@@ -44,6 +44,9 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   nothingToUndo: 'There is no draft change to undo yet; try “Make it warmer” or “Brighter”.',
   /** Said only when Ask cannot undo the Keep itself: something else has landed in History since. */
   alreadyKept: 'That change is already kept. You can undo it in History.',
+  /** Ask's Undo of a Keep stopped because a pending stroke or slider change was saved to History on top of it. */
+  pendingEditSaved: (redoChanged: boolean) => `Your last brush or slider change was saved to History first, so the Keep is still there${
+    redoChanged ? ' and the steps Redo offered before are gone' : ''}. You can undo either in History.`,
   /** Ask undoes the Keep (one History step) and puts the kept edit back on the photo as a draft. */
   keptUndone: 'Undone, so nothing is kept. Your edit is back as a draft to keep refining, then Keep or Discard.',
   whichQuality: (direction: 'more' | 'less', qualities: readonly string[]) =>

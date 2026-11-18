@@ -18,7 +18,7 @@ import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
-import { askPhotoReuseRequest, replayAskPhotoRequests } from './askDocumentConversations';
+import { askKeepInHistory, askPhotoReuseRequest, recordAskKeepCommands, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
@@ -1066,11 +1066,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   ): void => {
     if (settled.code === 'refused') {
       if (!mounted.current) return;
-      setFailure(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept);
-      if (hadSubmittedWords) setMessages(current => retainAskReply(current, CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept, false));
+      const answer = settled.reason === 'pending-edit-saved'
+        ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pendingEditSaved(settled.redoChanged)
+        : CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept;
+      setFailure(answer);
+      if (hadSubmittedWords) setMessages(current => retainAskReply(current, answer, false));
       return;
     }
-    conversation.keptUndo.priorKeeps = Math.max(0, conversation.keptUndo.priorKeeps - 1);
     if (!mounted.current) return;
     setFailure(null);
     setUndone(true);
@@ -1082,10 +1084,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (!mounted.current || useEditorStore.getState().document !== preimage) return;
       void admitSource(undefined, preimage).then(admitted => {
         if (!admitted || !mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== preimage) return;
-        const restored = receipt?.restorable !== undefined
-          ? live?.restoreUndoneKeep?.(receipt.restorable)
-          : live?.restoreUndoneKeep?.();
-        if (!restored) return;
+        if (!live?.restoreUndoneKeep?.(receipt?.restorable ?? null)) return;
         setUndone(false);
         if (fromButton) {
           setMessages(current => {
@@ -1105,14 +1104,23 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number }>,
   ): void => {
     const live = sessionRef.current;
-    const outcome = keptUndo.undoOutcome();
+    // A replay that fails once started has already been held for recovery by History; Ask says the action did
+    // not finish and brings nothing back as a draft, whether the Keep was in memory or loaded from disk.
+    const replayFailed = () => {
+      if (!mounted.current) return;
+      setFailure(COPY.actionFailed);
+      if (submitted) setMessages(current => retainAskReply(current, COPY.actionFailed, false));
+    };
+    let outcome: ReturnType<typeof keptUndo.undoOutcome> | null = null;
+    try { outcome = keptUndo.undoOutcome(); } catch { /* reported below */ }
     if (submitted) {
       consumeSubmittedKeepUndoWords(submitted.input, submitted.generation);
-      if (outcome.code !== 'refused') { conversation.pending = []; conversation.candidate = []; }
+      if (outcome?.code !== 'refused') { conversation.pending = []; conversation.candidate = []; }
     }
+    if (!outcome) { replayFailed(); return; }
     if (outcome.code === 'hydrating') {
       setFailure(null);
-      void outcome.settled.then(settled => settleUndoneKeep(live, settled, fromButton, Boolean(submitted)));
+      void outcome.settled.then(settled => settleUndoneKeep(live, settled, fromButton, Boolean(submitted)), replayFailed);
       return;
     }
     settleUndoneKeep(live, outcome, fromButton, Boolean(submitted));
@@ -1137,16 +1145,21 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       undoKeep(false, { input, generation });
       return { code: 'accepted' as const };
     }
+    // With nothing drafted and no photo prepared, a bare "undo" has nothing of Ask's to step back: answer at once,
+    // never by preparing the photo (which could fail and answer about the photo instead).
     if ((input.type === 'submit' || input.type === 'steer')
-      && !keptUndo.available && conversation.keptUndo.priorKeeps > 0
+      && !keptUndo.available
       && live.client.getView().currentDraft === null
       && (!live.client.getView().source || live.client.getView().sourceStatus !== 'current')
       && creativeAssignmentFollowUpV1(input.text)?.kind === 'undo') {
       const generation = initialRequest.captureDraftGeneration();
       retireInitialRequest();
       consumeSubmittedKeepUndoWords(input, generation);
-      setFailure(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept);
-      setMessages(current => retainAskReply(current, CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept, false));
+      const answer = askKeepInHistory(useEditorStore.getState().history.undoStack)
+        ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept
+        : CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo;
+      setFailure(null);
+      setMessages(current => retainAskReply(current, answer, false));
       return { code: 'accepted' as const };
     }
     if (input.type === 'submit' && !live.client.getView().source) {
@@ -1598,8 +1611,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       retireUnmetClauses(keepingView);
       clearAskMarkedArea();
       const keptRequests = conversation.pending;
-      const restorable = conversation.keptUndo.priorKeeps > 0 ? null : live.peekRestorableKeep ? live.peekRestorableKeep() : undefined;
-      conversation.keptUndo.priorKeeps += 1;
+      // Only the first Keep over the photo comes back as a draft exactly; History itself says whether one is beneath.
+      const restorable = askKeepInHistory(historyBefore.undo) ? null : live.peekRestorableKeep?.() ?? null;
+      recordAskKeepCommands(historyBefore.undo, useEditorStore.getState().history.undoStack);
       conversation.pending = [];
       conversation.strength = null;
       conversation.generation++;

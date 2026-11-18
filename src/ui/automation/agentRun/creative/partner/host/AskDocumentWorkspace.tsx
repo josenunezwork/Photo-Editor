@@ -42,7 +42,15 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
   const lifetime = useRef(true);
   const [batch, setBatch] = useState<{ ids: readonly string[]; message: string; ready: boolean } | null>(null);
   const [working, setWorking] = useState(false);
-  useLayoutEffect(() => { lifetime.current = true; return () => { lifetime.current = false; conversations.closeExcept(new Set()); }; }, [conversations]);
+  useLayoutEffect(() => {
+    lifetime.current = true;
+    return () => {
+      lifetime.current = false;
+      // Strict Mode replays this effect at once; only a workspace still unmounted afterwards forgets its photos and
+      // their Keep Undo receipts, so a replayed mount keeps them.
+      queueMicrotask(() => { if (!lifetime.current) conversations.closeExcept(new Set()); });
+    };
+  }, [conversations]);
   useLayoutEffect(() => {
     conversations.closeExcept(new Set([id, ...tabs.flatMap(tab => tab.session?.document ? [tab.session.document.id] : [])]));
   }, [conversations, id, tabs]);
