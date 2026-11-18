@@ -17,7 +17,7 @@ import {
   sameProductShape,
   shapeOverlap,
   type FamilyFramingFinding,
-  type ProductShapeSignature,
+  type ScannedProductShape,
 } from './productFamilyShapes';
 
 export type ProductFamilyCategory =
@@ -282,7 +282,7 @@ function categoriesCompatible(left: ProductFamilyCategory, right: ProductFamilyC
 
 export function groupProductFamilies(
   photos: readonly LibraryDocumentRef[],
-  shapes: ReadonlyMap<string, ProductShapeSignature | null> = new Map(),
+  shapes: ReadonlyMap<string, ScannedProductShape> = new Map(),
 ): ProductFamiliesProjection {
   if (photos.length === 0) {
     return { families: [], loose: [], flaggedFamilies: [] };
@@ -291,12 +291,15 @@ export function groupProductFamilies(
   const orderIndex = new Map(photos.map((photo, index) => [photo.id, index]));
   const items = photos.map(photo => {
     const stem = parseProductNameStem(photo.title);
+    const rawShape = shapes.get(photo.id);
+    const decodeFailed = rawShape === 'decode-failed';
     return {
       photo,
       toneGroup: stem.genericName ? null : productToneGroup(photo.title),
       stem,
-      shape: shapes.get(photo.id) ?? null,
-      hasMeasuredShape: shapes.has(photo.id),
+      shape: decodeFailed ? null : (rawShape ?? null),
+      hasMeasuredShape: shapes.has(photo.id) && !decodeFailed,
+      decodeFailed,
     };
   });
   type Item = (typeof items)[number];
@@ -310,7 +313,10 @@ export function groupProductFamilies(
     else forcedFamily.set(item.photo.id, { id: override.id, label: override.label });
   }
 
-  const autoPool = items.filter(item => !forcedLoose.has(item.photo.id) && !forcedFamily.has(item.photo.id));
+  // Photos whose thumbnails failed to decode stay out of automatic grouping and go to Not grouped.
+  const autoPool = items.filter(
+    item => !forcedLoose.has(item.photo.id) && !forcedFamily.has(item.photo.id) && !item.decodeFailed,
+  );
 
   // Count CLI `productToneGroup` occurrences first (ADR 0155).
   const toneCounts = new Map<string, number>();

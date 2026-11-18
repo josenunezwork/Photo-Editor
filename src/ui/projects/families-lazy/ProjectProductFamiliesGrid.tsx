@@ -23,7 +23,7 @@ import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { projectPhotoCardMetaLine, projectPhotoCardTooltip } from '@/ui/projects/projectPhotoCardMeta';
 import { customFamilyForPair, groupProductFamilies, type ProductFamilyGroup } from './productFamilies';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
-import type { ProductShapeSignature } from './productFamilyShapes';
+import type { ScannedProductShape } from './productFamilyShapes';
 import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan';
 
 const FAMILY_DRAG_MIME = 'application/x-gimpshop-family-photo';
@@ -120,7 +120,7 @@ export function ProjectProductFamiliesGrid({
   const setDocumentsProductFamily = useLibraryStore(state => state.setDocumentsProductFamily);
 
   const initialShapes = useMemo(() => {
-    const map = new Map<string, ProductShapeSignature | null>();
+    const map = new Map<string, ScannedProductShape>();
     for (const photo of photos) {
       const cached = cachedProductShape(photo.thumbnail);
       if (cached !== undefined) map.set(photo.id, cached);
@@ -128,7 +128,7 @@ export function ProjectProductFamiliesGrid({
     return map;
   }, [photos]);
 
-  const [shapes, setShapes] = useState<ReadonlyMap<string, ProductShapeSignature | null>>(initialShapes);
+  const [shapes, setShapes] = useState<ReadonlyMap<string, ScannedProductShape>>(initialShapes);
   const [scanProgress, setScanProgress] = useState<{ done: number; total: number } | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<{ error: boolean; message: string } | null>(null);
@@ -176,7 +176,7 @@ export function ProjectProductFamiliesGrid({
 
   const activeShapes = useMemo(() => {
     if (shapes === initialShapes) return initialShapes;
-    const merged = new Map<string, ProductShapeSignature | null>(initialShapes);
+    const merged = new Map<string, ScannedProductShape>(initialShapes);
     for (const photo of photos) {
       if (!merged.has(photo.id) && shapes.has(photo.id)) {
         merged.set(photo.id, shapes.get(photo.id) ?? null);
