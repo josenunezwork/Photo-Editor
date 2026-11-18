@@ -39,6 +39,7 @@ import {
   readableStoredThumbnail,
   referenceProjectThumbnails,
   referencedAsWritten,
+  sameStoredThumbnail,
   storedThumbnailDataUrl,
   stripProjectThumbnails,
   type StoredDocumentThumbnail,
@@ -928,7 +929,7 @@ export async function replaceProjectWithTileIntegrity(
   nameReservation?: ProjectNameReservation,
 ): Promise<LibraryProject> {
   assertProjectStorable(project);
-  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
+  return withTileIntegrityLock(() => transactProjectRows((rows, store, tx) => {
     const before = rows.projects.find((candidate) => candidate.id === project.id);
     const next = before?.name === project.name ? project : withResolvedDropName(project, rows.projects, nameReservation);
     const beforeIds = before ? collectProjectTileIds(before) : new Set<string>();
@@ -940,7 +941,7 @@ export async function replaceProjectWithTileIntegrity(
     store.put(next);
     cancelMaintenanceForReferences(store, afterIds);
     journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), reason, now);
-    return next;
+    return referencedAsWritten(tx, next);
   }));
 }
 
@@ -1154,7 +1155,7 @@ export async function replaceProjectDocumentThumbnail(
     const project = referenceProjectThumbnails(tx, [row])[0] ?? row;
     const current = project.documents.find((doc) => doc.id === refId);
     // A shared id in an old row cannot say which photo the render belongs to.
-    if (!current || !isUniqueDocumentId(project, refId) || !accept(current) || current.thumbnail === thumbnail) {
+    if (!current || !isUniqueDocumentId(project, refId) || !accept(current) || await sameStoredThumbnail(tx, current.thumbnail, thumbnail)) {
       return { status: 'no-op', project } as const;
     }
     const next = { ...project, documents: project.documents.map((doc) => (doc.id === refId ? { ...doc, thumbnail } : doc)) };
@@ -1481,7 +1482,7 @@ export async function createProjectSubsetWithTileIntegrity(
   const captured = { ...request, members: request.members.map(member => ({ ...member })) };
   const { createProjectSubset } = await import('@/lib/library/organization-lazy/projectSubsetActions');
   return createProjectSubset(captured, {
-    transact: work => withTileIntegrityLock(() => transactProjectRows((rows, store) => work(
+    transact: work => withTileIntegrityLock(() => transactProjectRows((rows, store, tx) => work(
       rows.projects,
       id => projectIncarnation(rows, id),
       (project, incarnation) => {
@@ -1491,7 +1492,7 @@ export async function createProjectSubsetWithTileIntegrity(
         store.add(project);
         store.put({ id: projectIncarnationKey(project.id), incarnation });
         cancelMaintenanceForReferences(store, ids);
-        return project;
+        return referencedAsWritten(tx, project);
       },
     ))),
   });
@@ -1511,17 +1512,17 @@ export async function appendProjectCollectionWithTileIntegrity(
     members: request.members.map(member => ({ ...member })) };
   const { appendProjectCollection } = await import('@/lib/library/organization-lazy/projectCollectionAppendActions');
   return appendProjectCollection(captured, {
-    transact: work => withTileIntegrityLock(() => transactProjectRows((rows, store) => work(
+    transact: work => withTileIntegrityLock(() => transactProjectRows((rows, store, tx) => work(
       rows.projects, rows.values, id => projectIncarnation(rows, id), project => {
         const ids = collectProjectTileIds(project);
         try {
           assertProjectStorable(project);
-          if (rows.corruptMaintenanceCount !== 0) return false;
+          if (rows.corruptMaintenanceCount !== 0) return null;
           assertCanAddTileReferences(ids, rows.maintenance);
-        } catch { return false; }
+        } catch { return null; }
         store.put(project);
         cancelMaintenanceForReferences(store, ids);
-        return true;
+        return referencedAsWritten(tx, project);
       },
     ))),
     read: readProjectSubsetDestination,

@@ -1,4 +1,5 @@
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
+import { libraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 // @vitest-environment jsdom
@@ -964,4 +965,14 @@ it('tracks live grid selection edits and prepares only the remaining selected ph
   await act(() => result.current.startSetDraft(compile('Make it warmer')));
   expect(result.current.view.scope).toBe('selection');
   expect(result.current.view.tiles.map(tile => tile.projectRefId)).toEqual(['photo-3']);
+});
+
+it('drafts a project set whose stored thumbnails cannot be read, leaving only the before image empty', async () => {
+  const unreadable = { ...project, documents: project.documents.map(doc => ({ ...doc, thumbnail: libraryThumbnailReference(project.id, doc.id, 'rev') })) };
+  useLibraryStore.setState({ projects: [unreadable], hubProjectId: unreadable.id });
+  vi.stubGlobal('indexedDB', { open() { throw new Error('Storage is blocked.'); } });
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('make these consistent')));
+  expect(result.current.view.tiles).toHaveLength(3);
+  expect(result.current.view.tiles.every(tile => tile.status === 'ready')).toBe(true);
 });

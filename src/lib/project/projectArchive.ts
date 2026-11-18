@@ -52,6 +52,7 @@ import type {
 } from '@/lib/library/projectDocuments';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
 import { isBoundedLocalLibraryThumbnail, pixelsToLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
 import type {
   LibraryDocumentRef,
   LibraryProject,
@@ -210,9 +211,23 @@ export async function buildProjectArchiveWithManifest(
   // Room is always kept for the manifest, and for a document's thumbnail
   // before the document itself is written, so a limit never strands a
   // half-written document.
-  const addDocument = (ref: LibraryDocumentRef, sourceKind: ProjectArchiveSourceKind, entry: string, bytes: Uint8Array) => {
+  // Project reads name stored thumbnails by reference; the archive carries the
+  // thumbnails themselves, read a batch at a time so a large project never holds
+  // all of them at once.
+  const THUMBNAIL_BATCH = 200;
+  let thumbnails = new Map<string, string | null>();
+  const thumbnailFor = async (index: number): Promise<string | null> => {
+    if (index % THUMBNAIL_BATCH === 0) {
+      const batch = project.documents.slice(index, index + THUMBNAIL_BATCH);
+      // A thumbnail that cannot be read leaves its photo without one; the photo itself is still exported.
+      const resolved = await refsWithLibraryThumbnailDataUrls(batch).catch(() => batch.map((ref) => ({ ...ref, thumbnail: null })));
+      thumbnails = new Map(resolved.map((ref) => [ref.id, ref.thumbnail]));
+    }
+    return thumbnails.get(project.documents[index]!.id) ?? null;
+  };
+  const addDocument = (ref: LibraryDocumentRef, storedThumbnail: string | null, sourceKind: ProjectArchiveSourceKind, entry: string, bytes: Uint8Array) => {
     assertProjectArchiveDocumentCount(documents.length + 1);
-    const thumbnail = isBoundedLocalLibraryThumbnail(ref.thumbnail) ? strToU8(ref.thumbnail) : null;
+    const thumbnail = isBoundedLocalLibraryThumbnail(storedThumbnail) ? strToU8(storedThumbnail) : null;
     const thumbnailEntry = thumbnail ? `thumbnails/${ref.id}.txt` : null;
     writer.add(entry, { bytes }, thumbnail ? 2 : 1);
     if (thumbnail && thumbnailEntry) {
@@ -221,8 +236,9 @@ export async function buildProjectArchiveWithManifest(
     documents.push({ ...documentEntry(ref, sourceKind, entry), ...(thumbnailEntry ? { thumbnail: thumbnailEntry } : {}) });
   };
 
-  for (const ref of project.documents) {
+  for (const [index, ref] of project.documents.entries()) {
     try {
+      const storedThumbnail = await thumbnailFor(index);
       if (ref.source.kind === 'snapshot') {
         const snapshot = await deps.loadSnapshot(ref.source.tileDocumentId);
 
@@ -237,7 +253,7 @@ export async function buildProjectArchiveWithManifest(
           maxObjectBytes: Number.POSITIVE_INFINITY,
           ...(deps.encodePixels ? { encodePixels: deps.encodePixels } : {}),
         });
-        addDocument(ref, 'snapshot', `documents/${ref.id}.gimpshop`, bytes);
+        addDocument(ref, storedThumbnail, 'snapshot', `documents/${ref.id}.gimpshop`, bytes);
       } else if (ref.source.kind === 'handle') {
         const file = await deps.resolveHandleFile(ref);
 
@@ -247,7 +263,7 @@ export async function buildProjectArchiveWithManifest(
         }
 
         const entry = `files/${ref.id}/${sanitizePathSegment(file.name)}`;
-        addDocument(ref, 'handle', entry, new Uint8Array(await file.arrayBuffer()));
+        addDocument(ref, storedThumbnail, 'handle', entry, new Uint8Array(await file.arrayBuffer()));
       } else {
         excluded.push({ title: ref.title, reason: placeholderReason(ref.source.reason) });
       }

@@ -846,10 +846,16 @@ export function useAskSetController(options: {
           });
         }
       } else if (project) {
-        // Targets show their stored thumbnail as the before image until a draft exists.
-        const docs = await refsWithLibraryThumbnailDataUrls(project.documents.filter(
+        // Targets show their stored thumbnail as the before image until a draft exists. An unreadable
+        // thumbnail only leaves that before image empty; the draft itself does not depend on it.
+        const chosen = project.documents.filter(
           ref => ref.source.kind !== 'placeholder' && (chosenScope === 'project' || selectedIds.has(ref.id)),
-        ));
+        );
+        const docs = await refsWithLibraryThumbnailDataUrls(chosen)
+          .catch(() => chosen.map(ref => ({ ...ref, thumbnail: null })));
+        // A newer preparation took over during the read; this one must not publish over it. A stop that
+        // replaced nothing is handled where it always was, after this run's scope and tiles are shown.
+        if (prepAbortRef.current !== abort) return;
         for (const ref of docs) {
           rawTargets.push({
             id: ref.id,

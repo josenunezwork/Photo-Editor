@@ -1,10 +1,11 @@
 import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { ASK_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, type AskStarter } from './askCopy';
 import { ASK_SET_START_COPY as COPY } from './askSetCopy';
@@ -64,8 +65,8 @@ function SetTile({ label, preview, photos, onClick, project = false }: Readonly<
     className="focus-ring ask-focus-ring flex min-w-0 flex-col items-stretch overflow-hidden rounded border border-border bg-panel p-0 text-left transition-colors duration-150 hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted">
     {shown.length > 0 ? <span aria-hidden="true" data-ask-set-tile-preview="true"
       className={`flex h-10 w-full shrink-0 gap-px overflow-hidden ${preview === 'white' ? 'bg-white' : 'bg-canvas'}`}>
-      {shown.map(photo => <img key={photo.id} src={photo.thumbnail ?? undefined} alt="" decoding="async"
-        className={`h-full min-w-0 flex-1 ${PREVIEW_IMAGE_CLASS[preview]}`} />)}
+      {shown.map(photo => <LibraryThumbnailImage key={photo.id} value={photo.thumbnail} fallback={null} decoding="async"
+        wrapperClassName="block h-full min-w-0 flex-1" className={`h-full w-full ${PREVIEW_IMAGE_CLASS[preview]}`} />)}
     </span> : null}
     <span className="flex min-h-7 items-center justify-center px-1 py-1 text-center text-[11px] leading-3.5 text-primary">{label}</span>
   </button>;
@@ -83,7 +84,7 @@ export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsiste
   onMakeConsistent?: () => void;
   renderChip: (starter: AskStarter) => ReactNode;
 }>) {
-  const photos = useAskSetPhotos().filter(photo => isBoundedLocalLibraryThumbnail(photo.thumbnail));
+  const photos = useAskSetPhotos().filter(photo => hasLibraryThumbnail(photo.thumbnail));
   const strip = photos.slice(0, STRIP_LIMIT);
   const hidden = photos.length - strip.length;
   const tiles = ASK_SET_STARTERS.slice(0, ASK_SET_TILE_STARTER_COUNT);
@@ -91,7 +92,7 @@ export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsiste
   return <div data-ask-set-start="true" className="grid gap-2 pt-2">
     {strip.length > 0 ? <ul aria-label={COPY.photos} data-ask-set-strip="true" className="flex min-w-0 gap-1 overflow-hidden">
       {strip.map(photo => <li key={photo.id} className="h-11 w-11 shrink-0 overflow-hidden rounded border border-border bg-canvas">
-        <img src={photo.thumbnail ?? undefined} alt={photo.title} decoding="async" className="h-full w-full object-cover" />
+        <LibraryThumbnailImage value={photo.thumbnail} fallback={null} alt={photo.title} decoding="async" className="h-full w-full object-cover" />
       </li>)}
       {hidden > 0 ? <li aria-label={COPY.morePhotosLabel(hidden)} className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded border border-border px-1 text-[11px] text-secondary">
         <span aria-hidden="true">{COPY.morePhotos(hidden)}</span>

@@ -275,6 +275,17 @@ describe('project thumbnails in their own store', () => {
     expect(await thumbnailsOf(await loadProject('big'))).toEqual([sharper, photo(2).thumbnail]);
   });
 
+  it('does not rewrite a grid thumbnail identical to the stored one', async () => {
+    await saveProject({ ...emptyProject(), documents: [photo(1)] });
+    const before = await rawRead<unknown[]>('documentThumbnails');
+    const seen = (await loadProject('big'))!.documents[0]!.thumbnail;
+
+    const result = await replaceProjectDocumentThumbnail('big', 'ref-1', (current) => current.thumbnail === seen, photo(1).thumbnail!);
+
+    expect(result.status).toBe('no-op');
+    expect(await rawRead<unknown[]>('documentThumbnails')).toEqual(before);
+  });
+
   it('removes the thumbnail with its photo and every thumbnail with its project', async () => {
     await saveProject({ ...emptyProject(), documents: [photo(1), photo(2), photo(3)] });
     await saveProject({ ...emptyProject('other'), documents: [photo(1)] });

@@ -359,6 +359,22 @@ export function deleteProjectThumbnails(tx: IDBTransaction, projectId: string): 
 }
 
 /**
+ * Whether `value`, as read in `tx`, already holds exactly `dataUrl`: equal
+ * strings, or a reference whose stored bytes rebuild that data URL. Rewriting
+ * an identical thumbnail would only churn its revision.
+ */
+export async function sameStoredThumbnail(tx: IDBTransaction, value: string | null, dataUrl: string): Promise<boolean> {
+  if (value === dataUrl) return true;
+  const reference = parseLibraryThumbnailReference(value);
+  if (!reference) return false;
+  const record = readableStoredThumbnail(await idbRequestResult<unknown>(
+    tx.objectStore(DOCUMENT_THUMBNAILS_STORE).get(documentThumbnailKey(reference.projectId, reference.refId)),
+    'Failed to read a Library thumbnail.',
+  ), reference);
+  return record !== null && storedThumbnailDataUrl(record) === dataUrl;
+}
+
+/**
  * Copies the record a reference names to another photo's key under `rev`, in
  * the same transaction, so a photo duplicated or collected into another
  * project keeps its thumbnail. A source that no longer exists leaves the copy
