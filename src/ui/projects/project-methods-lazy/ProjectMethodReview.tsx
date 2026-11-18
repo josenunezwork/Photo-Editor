@@ -23,6 +23,8 @@ import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMetho
 import { passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
+import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { ProjectMethodReviewMenu, ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
@@ -68,6 +70,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const [previews, setPreviews] = useState<ReadonlyMap<number, ReturnType<typeof prepareMethodComparison> | null>>(new Map());
   const [activity, setActivity] = useState<{ kind: 'keep' | 'undo-all'; done: number; total: number } | { kind: 'undo' } | null>(null);
+  const [proofSheetOpen, setProofSheetOpen] = useState(false);
   const busy = activity !== null;
   const [undoAllPhase, setUndoAllPhase] = useState<ProjectMethodUndoAllPhase | null>(null);
   const stopUndoAll = useRef(false);
@@ -507,6 +510,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         {terminal ? <p className="pr-1 text-[12px] tabular-nums text-primary" role="status">{COPY.keptCount(kept, prepared.length)}</p> : null}
         {terminal && keptIds.length > 0 && onExportKept ? <button className={BUTTON} disabled={busy}
           onClick={() => onExportKept(keptIds, lookName, hasTransparency)} type="button">{COPY.exportKept}</button> : null}
+        {terminal && (kept > 0 || changed.length > 0) ? <button className={BUTTON} data-project-method-proof-sheet="true" disabled={busy}
+          onClick={() => setProofSheetOpen(true)} type="button">{PROOF_SHEET_COPY.launch}</button> : null}
         {terminal && actions ? <ProjectMethodReviewMenu disabled={busy} items={[
           ...(keptOrdinals.length ? [{ key: 'undo-all', label: COPY.undoAllKept(keptOrdinals.length), dataAttribute: 'data-project-method-undo-all-kept',
             onSelect: () => setUndoAllPhase({ kind: 'confirm', count: keptOrdinals.length }) }] : []),
@@ -525,5 +530,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         if (undoAllPhase.kind === 'running') stopUndoAll.current = true;
         setUndoAllPhase(null);
       }} /> : null}
+    {proofSheetOpen ? (
+      <ProjectMethodProofSheetDialog
+        onClose={() => setProofSheetOpen(false)}
+        project={project}
+        source={{ kind: 'job', jobId }}
+      />
+    ) : null}
   </section>;
 }

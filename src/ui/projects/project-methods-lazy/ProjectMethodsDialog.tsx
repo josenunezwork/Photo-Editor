@@ -38,6 +38,8 @@ import { projectMethodDefaults, projectMethodSizingFix, sameProjectMethodSize, s
 import { UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
+import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
 import { useProjectSampleSubjectChecks } from './useProjectSampleSubjectChecks';
 
@@ -201,6 +203,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const savedLooks = staleLookId && saved ? [...saved].sort((a, b) => Number(b.methodId === staleLookId) - Number(a.methodId === staleLookId)) : saved;
   const [renaming, setRenaming] = useState<{ method: SavedProjectMethod; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
+  const [proofSheetMethod, setProofSheetMethod] = useState<SavedProjectMethod | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [exportingLookId, setExportingLookId] = useState<string | null>(null);
   const live = useRef(true);
@@ -722,6 +725,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                       {COPY.exportLookPhotos}
                     </button>
                   ) : null}
+                  {!newPhotoLimit && !fixedScope && progress && (progress.kept > 0 || progress.prepared > 0) ? (
+                    <button className={BUTTON} onClick={() => setProofSheetMethod(method)} type="button">
+                      {PROOF_SHEET_COPY.launch}
+                    </button>
+                  ) : null}
                 </div>
               </div>
               {latest.stale ? <p className="text-[12px] text-secondary">{COPY.staleLook}</p> : null}
@@ -874,5 +882,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         <button className={`${BUTTON} hover:border-danger`} onClick={() => { const target = deleting; setDeleting(null); void deleteProjectMethodVersion(project.id, target).then(() => { onLooksChanged?.(); return reload(); }); }} type="button">{COPY.deleteAction}</button>
       </div>
     </Dialog> : null}
+    {proofSheetMethod ? (
+      <ProjectMethodProofSheetDialog
+        onClose={() => setProofSheetMethod(null)}
+        project={project}
+        source={{ kind: 'method', method: proofSheetMethod }}
+      />
+    ) : null}
   </Dialog>;
 }
