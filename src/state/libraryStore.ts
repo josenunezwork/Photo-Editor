@@ -74,6 +74,15 @@ import type {
   SnapshotFidelity,
 } from '@/lib/library/types';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Public Types and Sync Registration — Outcomes, CullRequest, sync backend/bootstrap registration, hydration errors.
+//   2. Store Interface and Pure Helpers   — LibraryState contract, sync authority projection, sorting/merging/refresh helpers.
+//   3. Store Implementation and Actions   — useLibraryStore state, hydration, project/document/version/brief/sync/hub actions.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Public Types and Sync Registration ─────────────────────────────────────────────────────────────────────────
+
 export interface DocumentProductFamilyUpdate {
   readonly refId: string;
   readonly productFamily: LibraryProductFamilyOverride | null;
@@ -263,6 +272,8 @@ export function classifyLibraryHydrationFailure(error: unknown): LibraryHydratio
   }
   return 'unknown';
 }
+
+// ── 2. Store Interface and Pure Helpers ───────────────────────────────────────────────────────────────────────────
 
 interface LibraryState {
   /** True once {@link hydrateLibrary} has populated the cache from IndexedDB. */
@@ -729,6 +740,8 @@ export function subscribeLibraryProjectRefresh(): () => void {
     unsubscribe();
   };
 }
+
+// ── 3. Store Implementation and Actions ───────────────────────────────────────────────────────────────────────────
 
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrated: false,

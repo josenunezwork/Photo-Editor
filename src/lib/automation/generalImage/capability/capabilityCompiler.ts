@@ -17,6 +17,17 @@
  */
 import { CAPABILITY_HARD_CEILINGS, utf8ByteLength } from './capabilityProtocol';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Language Tables and AST Types               — Ceilings, forbidden/allowed tables, AST types, and CapabilityCompileError.
+//   2. Lexer                                       — Punctuation tables, printable-ASCII checks, and tokenizeCapabilitySource.
+//   3. Recursive-Descent Parser and Scope Verifier — Lexical scope, property allow-lists, expression/statement/if-chain parsers.
+//   4. Static Call-Graph Acyclicity Check          — Iterative call-graph extraction and 3-color DFS rejecting recursion cycles.
+//   5. Canonical Emitter and AST Normalization     — Depth-bounded JS emission, AST normalization, and compileCapabilityUnit.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Language Tables and AST Types ──────────────────────────────────────────────────────────────────────────────
+
 export const MAX_CAPABILITY_AST_DEPTH = 64;
 export const MAX_CAPABILITY_ELSE_IF_CHAIN = 256;
 const MAX_CAPABILITY_EMIT_DEPTH = MAX_CAPABILITY_AST_DEPTH + 8;
@@ -317,6 +328,8 @@ function wrapUnexpectedCompileError(err: unknown): never {
   throw new CapabilityCompileError('Capability source could not be compiled safely.', 1);
 }
 
+// ── 2. Lexer ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
 const MULTI_PUNCT = [
   '>>>=', '===', '!==', '>>>', '<<=', '>>=', '**=', '&&=', '||=', '??=', '...',
   '?.', '<=', '>=', '==', '!=', '&&', '||', '??', '++', '--',
@@ -542,6 +555,8 @@ export function tokenizeCapabilitySource(
   }
   return tokens;
 }
+
+// ── 3. Recursive-Descent Parser and Scope Verifier ────────────────────────────────────────────────────────────────
 
 interface BindingInfo {
   readonly originalName: string;
@@ -1722,6 +1737,8 @@ function parseCapabilityProgramWithBindingsInner(
   };
 }
 
+// ── 4. Static Call-Graph Acyclicity Check ─────────────────────────────────────────────────────────────────────────
+
 /**
  * Verifies iteratively that the static top-level call graph is a DAG so capabilities cannot
  * recurse directly or mutually and diverge across engine stack limits.
@@ -1895,6 +1912,8 @@ export function parseCapabilityProgram(
 ): CapabilityProgramAst {
   return parseCapabilityProgramWithBindings(source, expectedEntryName, options).ast;
 }
+
+// ── 5. Canonical Emitter and AST Normalization ────────────────────────────────────────────────────────────────────
 
 interface EmitOptions {
   readonly instrumentRuntimeHooks: boolean;

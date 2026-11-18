@@ -27,13 +27,18 @@ and set summaries).
 
 1. **Contract validation (`capabilityProtocol.ts`)** — Parses untrusted capability definitions
    fail-closed against hard ceilings on code size, memory, fuel, deadline, output bounds, and
-   self-tests.
+   self-tests; maps every runtime/sandbox failure to a closed set of fixed codes and plain-English
+   sentences (`CapabilitySandboxError`) while confining stderr, V8 messages, and exit details to
+   `localDebugDetail`; and validates single-`ArrayBuffer` binary reply frames before decoding.
 2. **Hygienic AST compiler (`capabilityCompiler.ts`)** — Lexes printable ASCII only, parses into a
    closed subset (`capability-js-v1`) with strict lexical scope and receiver-kind property
    allow-lists, enforces `MAX_CAPABILITY_AST_DEPTH = 64` across blocks, expressions, operator
-   chains, postfix chains, and emission (wrapping any unexpected throw or `RangeError` as
-   `CapabilityCompileError`), alpha-renames all user bindings to `u_<n>`, injects `_cap_step()`
-   fuel checks and `_cap_idx(...)` unsigned index guards, and re-emits parenthesised canonical JS.
+   chains, postfix chains, and emission (while parsing and emitting `else if` chains iteratively as
+   one nesting level up to `MAX_CAPABILITY_ELSE_IF_CHAIN = 256` branches, wrapping any unexpected
+   throw or `RangeError` as `CapabilityCompileError`), builds the static top-level call graph
+   iteratively and rejects any direct or mutual recursion cycle, alpha-renames all user bindings to
+   `u_<n>`, injects `_cap_step()` fuel checks and `_cap_idx(...)` unsigned index guards, and
+   re-emits parenthesised canonical JS.
 3. **Realm lockdown (`capabilityWorkerSource.ts`, `capabilityStd.ts`)** — Isolates compiled code
    in a sibling closure (`_capFactory`) with zero runtime bindings in lexical scope, strips
    `%TypedArray%.prototype` to `length`, `byteLength`, and fuel-charged `fill`/`set`/`subarray`,
@@ -45,7 +50,9 @@ and set summaries).
    (`default-src 'none'; connect-src 'none'; worker-src blob:; script-src 'sha256-...'`). The
    pinned bridge script exits immediately unless `self.origin === 'null'` and it is a non-top
    frame, accepts only a single `init` message where `ev.source === window.parent` with a private
-   `MessagePort`, uses random per-run message ids, and removes the iframe on any timeout or error.
+   `MessagePort`, packs every reply into a single length-prefixed transferred `ArrayBuffer` whose
+   type and byte length are checked by the host page BEFORE UTF-8 decoding or JSON parsing, uses
+   random per-run message ids, and removes the iframe on any timeout or error.
 5. **CLI child-process isolation (`scripts/catalogue/capabilityNodeSandbox.ts`)** — Detects whether
    the target Node binary enforces network permissions natively (`--allow-net` / `--no-allow-net`,
    present on Node 26 and absent on Node 24.20) and spawns a Node child with `--permission` (zero
