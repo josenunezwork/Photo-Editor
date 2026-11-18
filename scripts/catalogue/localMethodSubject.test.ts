@@ -89,6 +89,31 @@ describe('method subject from the local segmenter', () => {
     expect(result.status).toBe('needs-check');
     expect(result.receipt.failures.join()).toContain('cropped-at-source-frame');
   });
+  it('anchors a named clipped product and restores a closely matching source contour only when opted in', async () => {
+    const outline = (x: number, y: number) => (x >= 127 && x <= 273 && y >= 90 && y <= 260)
+      || (x >= 153 && x <= 247 && y >= 200);
+    const clipped = catalogueSubjectMask(outline);
+    const source = catalogueSubjectPhoto([clipped]);
+    for (let i = 0; i < clipped.length; i++) {
+      const value = clipped[i] ? 125 : 50;
+      source.rgba.set([value, value, value, 255], i * 4);
+    }
+    expect(deriveClassicalSubject(source, true).evidence).toMatchObject({ route: 'contrast', reason: 'cropped-at-source-frame' });
+    const sourceBytes = encodeRgba8Png({ ...source, data: source.rgba });
+    const shaved = mask((x, y) => outline(x, y) && !(x === 247 && y > 260));
+    const { port } = segmenter({ text: [{ alpha: shaved, score: 0.99 }] });
+    const method = await localMethodFixture();
+    const input = { method, bytes: sourceBytes, subject: { segmenter: port } };
+    expect((await prepareCatalogueMethod({ ...input, subjectOverride: 'bottle' })).receipt.failures).toContain('cropped-at-source-frame');
+    Object.assign(method.artifact.helpers.find(helper => helper.op === 'frame-subject')!, { edgeClipped: 'anchor-flush' });
+    expect((await prepareCatalogueMethod(input)).receipt.failures).toContain('cropped-at-source-frame');
+    expect(port.segment).not.toHaveBeenCalled();
+    expect(await prepareCatalogueMethod({ ...input, subjectOverride: 'bottle' })).toMatchObject({
+      status: 'checks-passed',
+      receipt: { subjectAdmission: { route: 'sam31-text+source-contour', classicalReason: 'cropped-at-source-frame' } },
+      candidate: { transform: { placedBox: { bottom: 120 } } },
+    });
+  });
   it('keeps a split SAM matte as needs-check', async () => {
     const split = mask((x, y) => inDisc(x, y, 120, 160, 50) || inDisc(x, y, 290, 160, 50));
     const { port } = segmenter({ text: [{ alpha: split, score: 0.9 }], box: [{ alpha: split, score: 0.98 }] });
