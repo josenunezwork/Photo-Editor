@@ -1,5 +1,4 @@
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
-import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { describeImageEngineFallback, describeImageEngineFallbackPlan, type ImageEngineFallbackPlan } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { GeneralImageCandidateOptions } from '@/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions';
@@ -45,6 +44,7 @@ import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/
 const EXPORT_COMMAND_ID = 'editor.file.export-as';
 
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
+const AskSetStartingPoints = retryableSurface(async () => ({ default: (await import('./AskSetStartingPoints')).AskSetStartingPoints }), 'Set Starting Points', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
 
 /** The on-device version Ask sent for an engine-only request, and how far it has got. */
@@ -369,7 +369,7 @@ export function AskExperience(props: AskExperienceProps) {
   // Local chips draft on click; only mask-free treatments audition on hover. Engine chips open the send card,
   // where sharing still requires the person's own send (ADR 0097).
   const auditionStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS].map(starter => starter.id));
-  const onDeviceStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS, ...ASK_SUBJECT_STARTERS].map(starter => starter.id));
+  const onDeviceStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS, ...ASK_SUBJECT_STARTERS, ...ASK_SET_STARTERS].map(starter => starter.id));
   const starterTimer = useRef<number | null>(null);
   const activeStarter = useRef<string | null>(null);
   const cancelStarterHover = () => { if (starterTimer.current !== null) { window.cancelAnimationFrame(starterTimer.current); starterTimer.current = null; } };
@@ -810,14 +810,10 @@ export function AskExperience(props: AskExperienceProps) {
         {engineReply && !hasTools ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
           aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
-        {!view.source && canAdmitProjectSet && projectSetLabel && !setReviewOpen && !hasRequests ? <p data-ask-project-set-hint="true" className="rounded border border-border bg-panel px-3 py-2 text-[12px] leading-5 text-secondary">{projectSetLabel}</p> : null}
-        {/* Set starting points send through the same submit as the box, so each one drafts across the set on this device. */}
-        {!view.source && canAdmitProjectSet && starterSendable && !setReviewOpen && !hasRequests ? <div data-ask-set-starters="true" className="flex flex-wrap gap-1.5">
-          {ASK_SET_STARTERS.map(starterButton)}
-        </div> : null}
-        {/* A project starting point: it opens the project's method flow, which sends nothing until its own sharing choice. */}
-        {!view.source && canAdmitProjectSet && props.onMakeConsistent && !setReviewOpen && !hasRequests ? <button type="button" data-ask-project-methods="true"
-          className={`${ASK_CONTROL_CLASS} w-fit`} onClick={props.onMakeConsistent}>{PROJECT_METHODS_LAUNCH}</button> : null}
+        {/* A set's photos and starting points load as their own small chunk; selecting photos in a project warms it. */}
+        {!view.source && canAdmitProjectSet && !setReviewOpen && !hasRequests ? <Suspense fallback={null}><AskSetStartingPoints
+          label={projectSetLabel} sendable={starterSendable} onChoose={chooseStarter}
+          onMakeConsistent={props.onMakeConsistent} renderChip={starterButton} /></Suspense> : null}
         {!view.source && !unboundAdmission ? <div className="grid gap-2">
           {draft.text ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noSourceDraft}</p> : null}
           {/* The window drop handler owns importing; this card only opens the file picker. */}

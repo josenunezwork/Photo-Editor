@@ -152,3 +152,10 @@ export const ASK_SET_REVIEW_COPY = {
   replyOutOfRange: (requested: number, total: number) =>
     `Tile #${requested} is outside this review (#1–#${total}).`,
 };
+
+/** Ask opened on a set, before any request: the photos it covers and its starting points. */
+export const ASK_SET_START_COPY = {
+  photos: 'Photos in this set',
+  morePhotos: (count: number) => `+${count.toString()}`,
+  morePhotosLabel: (count: number) => `and ${countNoun(count, 'more photo')}`,
+};
