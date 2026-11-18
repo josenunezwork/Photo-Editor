@@ -23,14 +23,16 @@ export interface ProjectMethodUndoRequest {
   readonly documentRefId: string;
   readonly receipt: ProjectMethodPublicationReceipt;
 }
+export type ProjectMethodUndoRefusal = 'edited' | 'unavailable' | 'storage-refused';
+export type ProjectMethodUndoOutcome = 'undone' | 'uncertain' | ProjectMethodUndoRefusal;
 export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
   readonly database: AutomationJobsDatabase;
   readonly getProject: (projectId: string) => Promise<LibraryProject | null>;
   /** One resource History command and one guarded Library version for this exact detached candidate. */
   readonly publish: (request: ProjectMethodPublicationRequest) => Promise<ProjectMethodPublicationReceipt>;
   /** Refuses if the head or the top History command has moved; never undoes later edits. */
-  readonly canUndo?: (request: ProjectMethodUndoRequest) => boolean;
-  readonly undo: (request: ProjectMethodUndoRequest) => Promise<boolean>;
+  readonly canUndo?: (request: ProjectMethodUndoRequest) => boolean | ProjectMethodUndoRefusal;
+  readonly undo: (request: ProjectMethodUndoRequest) => Promise<boolean | ProjectMethodUndoRefusal>;
   /**
    * A known refusal, such as a photo larger than this device's graphics can open, is found before the durable intent
    * so it never becomes an uncertain Keep that can no longer be retried elsewhere.
@@ -95,7 +97,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
   }
 }
 
-export async function undoProjectMethodResult(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts): Promise<'undone' | 'unavailable' | 'uncertain'> {
+export async function undoProjectMethodResult(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts): Promise<ProjectMethodUndoOutcome> {
   let intent: ProjectMethodKeepJournal | null = null;
   try {
     const job = (await ports.database.load(jobId)).job;
@@ -109,10 +111,16 @@ export async function undoProjectMethodResult(jobId: string, ordinal: number, po
     if (!project || project.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot'
       || ref.source.tileDocumentId !== journal.publication.headTileDocumentId || ref.revisionAtAdd !== journal.publication.documentRevision) return 'unavailable';
     const request = { projectId, projectCreatedAt: scope.projectCreatedAt, documentRefId: item.documentRefId, receipt: journal.publication };
-    if (ports.canUndo && !ports.canUndo(request)) return 'unavailable';
+    const allowed = ports.canUndo?.(request) ?? true;
+    if (allowed !== true) return allowed || 'unavailable';
     intent = { ...journal, state: 'undo-intent' };
     if ((await ports.database.writeMethodKeepJournal(jobId, ordinal, journal, intent)).status !== 'updated') return 'uncertain';
-    if (!await ports.undo(request)) return 'uncertain';
+    const outcome = await ports.undo(request);
+    if (outcome !== true) {
+      if (!outcome) return 'uncertain';
+      await ports.database.writeMethodKeepJournal(jobId, ordinal, intent, journal).catch(() => undefined);
+      return outcome;
+    }
     const restored = await ports.getProject(projectId);
     if (!projectMethodTargetCurrent(restored, scope, scope.targets[ordinal]!)) return 'uncertain';
     return (await ports.database.writeMethodKeepJournal(jobId, ordinal, intent, { ...intent, state: 'undone' })).status === 'updated' ? 'undone' : 'uncertain';

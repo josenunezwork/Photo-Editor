@@ -157,7 +157,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           from.state === 'intent' && ['kept', 'uncertain'].includes(captured.state)
           || from.state === 'uncertain' && !from.publication && captured.state === 'kept'
           || from.state === 'kept' && captured.state === 'undo-intent'
-          || from.state === 'undo-intent' && ['undone', 'uncertain'].includes(captured.state));
+          || from.state === 'undo-intent' && ['kept', 'undone', 'uncertain'].includes(captured.state));
         if (!allowed || from?.publication && canonicalJson(from.publication) !== canonicalJson(captured.publication)) return { status: 'invalid-transition' };
         const next = validateRecord({ ...record, updatedAt: bumpedTime(record, ports.now()) });
         await requestResult(items.put({ ...item, methodKeep: captured }));

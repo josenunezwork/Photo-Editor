@@ -74,9 +74,13 @@ export function projectMethodKeepPorts(current: CanvasActions) {
       if (!borrow) throw new Error('This photo could not be opened on the device.');
       return borrow(file, async lease => run(context(leaseActive(lease))));
     },
-    isPhotoOpen(projectId, documentRefId) {
+    openPhotoHistory(projectId, documentRefId) {
       const tabs = useDocumentTabsStore.getState();
-      return projectEditorSession(projectId, documentRefId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document) !== null;
+      const editor = useEditorStore.getState();
+      const open = projectEditorSession(projectId, documentRefId, tabs.tabs, tabs.activeTabId, editor.document);
+      if (!open) return null;
+      const session = open.tabId === tabs.activeTabId ? editor : tabs.tabs.find(tab => tab.id === open.tabId)?.session;
+      return session ? { document: open.document, history: session.history } : null;
     },
     onProjectChanged(project: LibraryProject) {
       useLibraryStore.setState(state => ({ projects: state.projects.map(item => item.id === project.id && item.updatedAt <= project.updatedAt ? project : item) }));

@@ -1206,9 +1206,10 @@ export async function mutateProjectTileReferences(
   now = Date.now(),
   context?: { ticket: import('./creativeContinuityDb').ProjectContextTicketV1; incarnation: string; manifestDigest: string; refused: () => void },
   lifecycle?: { expectedIncarnation: string; refused: () => void },
+  settle?: (committed: boolean) => void,
 ): Promise<ProjectMutationResult> {
   const check = context ? (await import('./creativeContinuityDb')).projectContextTicketMatchesStorageV1 : null;
-  return withTileIntegrityLock(() => transactProjectRows((rows, store, tx) => {
+  const write = () => transactProjectRows((rows, store, tx) => {
     const project = rows.projects.find((candidate) => candidate.id === projectId);
     if (!project) return { status: 'missing' } as const;
     if (lifecycle && projectIncarnation(rows, projectId) !== lifecycle.expectedIncarnation) {
@@ -1232,7 +1233,17 @@ export async function mutateProjectTileReferences(
     cancelMaintenanceForReferences(store, afterIds);
     journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), reason, now);
     return { status: 'changed', project: referencedAsWritten(tx, next) } as const;
-  }, undefined, context !== undefined));
+  }, undefined, context !== undefined);
+  return withTileIntegrityLock(async () => {
+    let committed = false;
+    try {
+      const result = await write();
+      committed = result.status === 'changed';
+      return result;
+    } finally {
+      settle?.(committed);
+    }
+  });
 }
 
 /**

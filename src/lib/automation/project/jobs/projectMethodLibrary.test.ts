@@ -1,4 +1,4 @@
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { loadProject, saveProject, mutateProject } from '@/lib/library/libraryDb';
 import { createDocument } from '@/model/Document';
@@ -38,7 +38,8 @@ async function setup(handleSource = false) {
   const captureSnapshot = vi.fn(async () => ({ tileDocumentId: String(crypto.randomUUID()), estimatedBytes: 1000, fidelity: 'editable' as const }));
   const ports = createProjectMethodLibraryPorts({ database: s.database, readSource: s.publication.readSource, getProject: loadProject,
     withPhoto: async (_projectId, _refId, run) => run({ document: useEditorStore.getState().document!, renderer, assertActive: () => active, captureSnapshot }),
-    isPhotoOpen: () => open, onProjectChanged: () => undefined, cloudBackupEnabled: () => false });
+    openPhotoHistory: () => open ? { document: useEditorStore.getState().document!, history: useEditorStore.getState().history } : null,
+    onProjectChanged: () => undefined, cloudBackupEnabled: () => false });
   return { ...s, before, ports, captureSnapshot, readCompositePixelsSrgb, setActive: (v: boolean) => { active = v; }, setOpen: (v: boolean) => { open = v; } };
 }
 it('publishes one editable version/command and restores the exact project ref and document on explicit Undo', async () => {
@@ -70,11 +71,53 @@ it('does not restore over a later document command or erase later project metada
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
   const document = useEditorStore.getState().document!;
   useEditorStore.getState().commitDocumentChange('Later edit', document, { ...document, name: 'Later name' });
-  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('unavailable');
+  const journal = vi.spyOn(s.database, 'writeMethodKeepJournal');
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('edited');
+  expect(journal).not.toHaveBeenCalled();
   expect(useEditorStore.getState().document?.name).toBe('Later name');
   expect((await loadProject(s.project.id))!.documents[0]!.versions).toHaveLength(1);
   useEditorStore.getState().undo();
   expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+});
+it('keeps the photo and restores the same History command if the Undo write aborts', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const kept = (await loadProject(s.project.id))!.documents[0];
+  const editorBefore = useEditorStore.getState();
+  const put = IDBObjectStore.prototype.put;
+  // Fail a write after the live undo has run and before the transaction can commit.
+  const abort = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
+    if (this.name === 'projects') {
+      expect(useEditorStore.getState().document).toBe(s.before);
+      throw new Error('Save failed');
+    }
+    return put.apply(this, args);
+  });
+  try {
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('storage-refused');
+  } finally { abort.mockRestore(); }
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(kept);
+  expect(useEditorStore.getState().document).toEqual(editorBefore.document);
+  expect(useEditorStore.getState().history.undoStack).toEqual(editorBefore.history.undoStack);
+  expect((await s.database.listItems('method-job')).items[0]?.methodKeep?.state).toBe('kept');
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+});
+it.each([{ ordinals: [0] }, { ordinals: [0, 2] }])('fences the live Keep command during Library writes for $ordinals', async ({ ordinals }) => {
+  const s = await setup();
+  const library = await import('@/lib/library/libraryDb');
+  const mutate = library.mutateProjectTileReferences;
+  const pending = vi.spyOn(library, 'mutateProjectTileReferences').mockImplementationOnce(async (...args) => {
+    const editor = useEditorStore.getState();
+    const current = editor.document!;
+    expect(() => editor.commitDocumentChange('Later edit', current, { ...current, name: 'Later name' })).toThrow();
+    return mutate(...args);
+  });
+  try {
+    const outcomes = await keepProjectMethodResults('method-job', ordinals, s.ports);
+    expect(outcomes[0]).toBe('kept');
+    expect((await loadProject(s.project.id))!.documents[0]!.versions).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  } finally { pending.mockRestore(); }
 });
 it('does not split the saved photo and live History when a later command lands during Undo', async () => {
   const s = await setup();
