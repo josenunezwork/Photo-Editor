@@ -2,7 +2,9 @@ import { IDBDatabase, IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readProjectLookLabels, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
 import { listProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
-import { sampleTestSources, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { sampleTestSources, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { projectMethodPublicationId, ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -21,6 +23,7 @@ import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, pr
   consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, subscribeProjectMethodRunStarts,
   tryProjectMethodOnSamples } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
+import { prepareProjectLookReproof } from './projectMethodReproof';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText, projectMethodSampleCheckText, PROJECT_METHOD_SUBJECT_REASONS } from './projectMethodsCopy';
@@ -93,6 +96,76 @@ describe('project method proof and Save', () => {
     expect(saved?.methods[0]).toMatchObject({ methodId: version.methodId, name: 'Storefront whites',
       versions: [{ version: named.context.version, proof: named.proof }] });
     expect((await readProjectLookLabels(['project'])).get('project')).toMatchObject([{ methodId: version.methodId, name: 'Storefront whites' }]);
+  });
+
+  it('re-proves an engine-authored look on-device and appends a successor while retaining the previous proof and Keep coverage', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    const { context, proof, project, sources, version } = await provenOnSamples();
+    expect(await saveProvenProjectMethod(project.id, context, proof)).toBe('saved');
+    const stale = await staleSampleTestLook(version, proof);
+    const budget = { maxDepth: 12, maxNodes: 5000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 };
+    const stored = (await rows()).find(row => typeof row === 'object' && row !== null && 'evidence' in row) as {
+      id: string; evidence: { basis: string; requirementCount: number };
+    };
+    const evidence = { ...stored.evidence, sampleProof: stale.proof };
+    const oldRow = { ...stored, version: stale.version, evidence,
+      id: JSON.stringify(['image-method', project.id, stale.version.methodId, stale.version.contentDigest]),
+      evidenceDigest: await sha256Text(canonicalStableJson([stale.version.methodId, stale.version.contentDigest, evidence.basis,
+        evidence.requirementCount, stale.proof], budget), { domain: 'general-image-method-evidence-v5' }) };
+    await runImageMethodTransaction(project.id, 'readwrite', (_incarnation, _rows, store) => {
+      store.delete(stored.id);
+      store.put(oldRow);
+    });
+    const before = JSON.stringify((await rows()).find(row => (row as { id: string }).id === oldRow.id));
+    const method = (await readSavedProjectMethods(project.id))!.methods[0]!;
+    expect(method.versions[0]!.stale).toBe(true);
+    expect((await readProjectLookLabels([project.id])).get(project.id)).toMatchObject([{ stale: true }]);
+
+    const source = vi.fn(async (_project: LibraryProject, id: string) => sources.find(photo => photo.identity === id)!);
+    const subject = vi.fn(async () => undefined);
+    const ids = sources.map(photo => photo.identity);
+    await expect(projectMethodRunSubmission(project, stale.version, stale.proof, ids, source)).rejects.toThrow(COPY.staleLook);
+    await expect(tryProjectMethodOnSamples(project, stale.version, {}, ids, source, undefined, undefined, subject)).rejects.toThrow(COPY.staleLook);
+    expect(source).not.toHaveBeenCalled();
+    expect(subject).not.toHaveBeenCalled();
+
+    const retry = await prepareProjectLookReproof(method, method.versions[0]!);
+    const next = retry?.next;
+    expect(next).toMatchObject({ methodId: version.methodId, version: 2, parentDigest: stale.version.contentDigest,
+      definition: version.definition, provenance: version.provenance });
+    const trials = await tryProjectMethodOnSamples(project, next!, {}, ids, source);
+    for (const trial of trials) expect(await acceptProjectSample(trial)).toBe(true);
+    const accepted = (await proveProjectMethod(next!, {}, trials))!;
+    expect(await saveProvenProjectMethod(project.id, accepted.context, accepted.proof)).toBe('saved');
+    expect(JSON.stringify((await rows()).find(row => (row as { id: string }).id === oldRow.id))).toBe(before);
+    const savedAgain = (await readSavedProjectMethods(project.id))!.methods[0]!;
+    expect(savedAgain.versions.map(entry => entry.stale)).toEqual([true, false]);
+    expect(await prepareProjectLookReproof(savedAgain, savedAgain.versions[0]!)).toMatchObject({
+      next: null, existing: { version: next, stale: false },
+    });
+    expect((await readProjectLookLabels([project.id])).get(project.id)).toMatchObject([{ stale: false }]);
+
+    const history = await methodJobTestSetup();
+    await history.coordinator.runNext();
+    expect(await keepProjectMethodResults('method-job', [0], { database: history.database, ...history.publication })).toEqual(['kept']);
+    const coverage = await readProjectMethodCoverage(history.project, [next!.methodId], history.database);
+    expect(coverage.get(next!.methodId)?.kept).toBe(1);
+  });
+
+  it('carries hand settings and maps them for an engine recipe whose capability revision cannot be rebound', async () => {
+    const { proof } = await provenOnSamples();
+    const settings = { name: 'Catalogue', request: 'Grey with no shadow', background: '#f2f2f2', margin: 0.15, shadow: 'remove', anchorClipped: true } as const;
+    const version = await handBuiltMethodVersion(settings);
+    const stale = { ...await staleSampleTestLook(version, { ...proof, parameters: { margin: 0.16 } }), stale: true };
+    const method = { methodId: version.methodId, name: settings.name, versions: [stale] };
+    const retry = await prepareProjectLookReproof(method, stale);
+    expect(retry?.settings).toEqual({ ...settings, margin: 0.16 });
+    expect(handBuiltSettingsOf(retry!.next!)).toEqual(retry?.settings);
+    const definition = structuredClone(stale.version.definition);
+    if (definition.schema !== 'general-image-method-v6') throw new Error('Expected a local fixture');
+    const unsupported = { ...stale, version: { ...stale.version, definition: { ...definition, artifact: { ...definition.artifact, capabilityRevision: 'retired' } },
+      provenance: { ...stale.version.provenance, model: 'engine' } } };
+    expect(await prepareProjectLookReproof({ ...method, versions: [unsupported] }, unsupported)).toEqual({ settings: retry?.settings, next: null });
   });
 
   it('cannot accept a sample whose checks did not pass', async () => {

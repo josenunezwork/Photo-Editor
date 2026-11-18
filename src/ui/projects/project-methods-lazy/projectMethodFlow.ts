@@ -10,7 +10,8 @@ import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/me
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
-import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { createProjectMethodSubmission, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/ui/projects/projectMethodReviewModel';
@@ -88,6 +89,7 @@ export interface ProjectSampleTrial {
 export async function tryProjectMethodOnSamples(project: LibraryProject, version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'],
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number, trial: ProjectSampleTrial) => void,
   signal?: AbortSignal, subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence']): Promise<ProjectSampleTrial[]> {
+  await requireCurrentProjectLook(version);
   const trials: ProjectSampleTrial[] = [];
   for (const refId of refIds) {
     if (signal?.aborted) break;
@@ -194,6 +196,7 @@ export async function startProjectMethodRun(projectId: string, total: number,
 export async function projectMethodRunSubmission(project: LibraryProject, version: GeneralImageMethodVersion, proof: MethodSampleProof,
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void,
   browserOnly?: true): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
+  await requireCurrentProjectLook(version);
   const targets: { documentRefId: string; source: MethodSampleWitness }[] = [];
   const unreadable: string[] = [];
   for (const refId of refIds) {
@@ -217,6 +220,7 @@ export interface ProjectMethodResultRow {
   readonly reason: string | null;
   readonly missing?: true;
   readonly undoneOperationId?: string;
+  readonly staleLook?: true;
 }
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string, options: {
   readonly finishedTargets?: readonly { documentRefId: string }[];
@@ -259,6 +263,7 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
     const state = projectMethodReviewItemState(item, keep ?? null);
     rows.push({ ordinal, documentRefId, state,
       ...(state === 'undone' && undoneOperationId ? { undoneOperationId } : {}),
+      ...(projectMethodItemHasStaleLook(item) ? { staleLook: true } : {}),
       reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });
   }
   return rows;

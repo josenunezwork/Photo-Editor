@@ -70,7 +70,7 @@ src/
     hosted/          # optional hosted-access and Cloud-backup UI
     hub/             # eager Project Hub shell, photo entry, and library navigation
     projects/        # project detail, culling, sync, and archive UI
-      project-methods-lazy/ # sample checks, saved looks, result review, and Keep
+      project-methods-lazy/ # sample checks, saved looks and retries, result review, and Keep
   lib/               # shared domain helpers, file IO, math primitives, and persistence
     automation/      # UI-neutral automation contracts and execution boundaries
       agent/          # bounded agent contracts, path-held wire modules, and canvas port
@@ -126,7 +126,7 @@ src/
     platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing
     project/         # native and interchange project codecs
     recent/          # recent files, colors, and commands
-    security/        # browser security and credential-boundary policy
+    security/        # browser security, credential boundaries, and image worker origin admission
     segmentation/    # bounded data protocol for optional paired native SAM inference
     selection/       # selection adjust and HUD helpers
     shell/           # editor-shell metadata, navigation, commands, and presentation state

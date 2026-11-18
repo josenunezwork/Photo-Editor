@@ -4,7 +4,7 @@ import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
-  projectBriefStorage: 'Saved as project context. Editing this brief does not send a model request or change the photo.',
+  projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
   addPhotosTooltip: (projectName: string): string => `Add photos from your device to “${projectName}”`,
   runRecipe: 'Apply Recipe…',

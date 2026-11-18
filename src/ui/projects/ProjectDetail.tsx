@@ -196,7 +196,7 @@ import { projectImportFeedback, type ProjectImportResultTicket, type ProjectImpo
 
 // ── 1. Lazy Brief and Disabled Controls ───────────────────────────────────────
 
-const AgentProjectBriefEditor = retryableSurface(async () => (await import('@/ui/projects/agentProjectBriefEditorLazyEntry')).loadAgentProjectBriefEditorV1(), 'Project Brief', 'inline');
+const AgentProjectBriefEditor = retryableSurface(async () => (await import('@/ui/projects/agentProjectBriefEditorLazyEntry')).loadAgentProjectBriefEditorV1(), 'Instructions for Ask', 'inline');
 
 const ProjectContextReturnMount = retryableSurface(async () => (await import('@/ui/projects/projectContextReturnMountLazyEntry')).loadProjectContextReturnMountV1(), 'Project Context', 'inline');
 
@@ -1658,7 +1658,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId}
         onLooksChanged={onLooksChanged}
         onReviewJob={jobId => setMethodsOpen({ reviewJobId: jobId })}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
@@ -2526,10 +2526,10 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         >
           <BriefChevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
           <span className="min-w-0 flex-1 text-[11px] font-semibold text-primary">
-            Standing Project Brief
+            Instructions for Ask
           </span>
           <span className="text-[10px] text-muted">
-            {project.brief ? 'Brief set' : project.decisions?.length ? 'Decisions only' : 'Not set'}
+            {project.brief ? 'Brief set' : project.decisions?.length ? 'Decisions only' : 'None yet'}
           </span>
         </button>
         {briefOpen ? (
@@ -2539,7 +2539,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
                 className="border-t border-border px-3 py-2 text-[11px] text-secondary"
                 role="status"
               >
-                Loading standing project brief…
+                Loading instructions for Ask…
               </p>
             )}
           >

@@ -6,7 +6,7 @@ import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleP
 import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
 import type { AutomationJobFence, AutomationJobRecord } from './types';
-import { readProjectMethodPlan, projectMethodTargetCurrent, methodJobJson } from './projectMethodPlan';
+import { readProjectMethodPlan, projectMethodTargetCurrent, methodJobJson, requireCurrentProjectLook } from './projectMethodPlan';
 import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
@@ -23,6 +23,7 @@ function requireWrite(result: AutomationJobMutationResult): void {
 export async function runProjectMethodJob(job: AutomationJobRecord, fence: AutomationJobFence, database: AutomationJobsDatabase,
   ports: ProjectMethodExecutionPorts, getProject: (id: string) => Promise<LibraryProject | null>, guard: AutomationRunGuard): Promise<void> {
   const { scope, version, proof, projectId } = await readProjectMethodPlan(job.plan);
+  await requireCurrentProjectLook(version);
   const subjectEvidence = scope.browserOnly ? ports.browserSubjectEvidence : ports.subjectEvidence;
   let fresh = (await database.load(job.id)).job;
   if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);

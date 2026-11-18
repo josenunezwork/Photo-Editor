@@ -1,6 +1,6 @@
 import { AutomationCoreValidationError, canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from './methodProtocol';
-import { localMethodCatalog } from './methodLocalCatalog';
+import { installedLocalMethodCatalog, LOCAL_CAPABILITY_MISMATCH, localMethodCapabilitiesMatch } from './methodLocalCompatibility';
 
 const canonicalStableJson = (value: unknown) => stableJson(value, { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 });
 
@@ -33,10 +33,8 @@ export async function resolveLocalMethodInvocation(raw: unknown, parameters: Loc
       : p.type === 'boolean' ? typeof value !== 'boolean' : typeof value !== 'string' || value.length > p.maxLength) throw new Error('parameter-out-of-range');
     values[p.name] = value!;
   }
-  const catalog = await localMethodCatalog(), artifact = method.artifact;
-  if (artifact.capabilityRevision !== catalog.revision
-    || artifact.helpers.some(h => !catalog.helpers.some(c => c.op === h.op && c.revision === h.revision && c.digest === h.digest))
-    || artifact.checks.some(h => !catalog.checks.some(c => c.metric === h.metric && c.revision === h.revision && c.digest === h.digest))) throw new Error('local-capability-mismatch');
+  const catalog = await installedLocalMethodCatalog(), artifact = method.artifact;
+  if (!localMethodCapabilitiesMatch(artifact, catalog)) throw new Error(LOCAL_CAPABILITY_MISMATCH);
   if (artifact.recipe.steps.some(step => !catalog.recipeSteps.some(allowed => canonicalStableJson(step) === canonicalStableJson(allowed)))) throw new Error('unsupported-fixed-step');
   const ops = artifact.helpers.map(h => h.op).filter(op => op !== 'measure-source');
   if (new Set(ops).size !== ops.length) throw new Error('duplicate-helper');

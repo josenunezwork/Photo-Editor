@@ -2,6 +2,7 @@ import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAu
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
+import { RETRY_STALE_PROJECT_LOOK_LABEL, STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
@@ -13,6 +14,14 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   launchHint: 'Bring the selected photos to one consistent look with a saved look.',
   savedTitle: 'Saved Looks',
   noSaved: 'No saved looks yet.',
+  staleLook: STALE_PROJECT_LOOK_MESSAGE,
+  retryStaleLook: RETRY_STALE_PROJECT_LOOK_LABEL,
+  retrySavedSettings: (name: string) => `Using the saved settings for “${name}”.`,
+  retryUnavailable: 'This version of the look is no longer in Saved Looks.',
+  retryNeedsSetup: 'This look’s original settings can’t all run in the current editor. You can start with the settings that still work on this device.',
+  retrySetUp: 'Set it up yourself, on this device',
+  retryAlreadyProved: 'These settings have already been tried on samples in this version of the editor.',
+  earlierVersion: 'Earlier editor version',
   newMethod: 'New Look',
   close: 'Close',
   back: 'Back',

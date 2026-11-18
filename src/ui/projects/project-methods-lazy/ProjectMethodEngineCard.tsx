@@ -27,19 +27,19 @@ export interface ProjectMethodEngineCardProps {
   readonly onAuthored: (result: Authored, previews: readonly ProjectMethodPreview[]) => Promise<'matches-current' | 'cannot-prepare' | void>;
 }
 
-export function useProjectMethodAuthoringConnection() {
+export function useProjectMethodAuthoringConnection(enabled = true) {
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const [availability, setAvailability] = useState<{ readonly connection: typeof connection; readonly client: AuthoringClient | null } | null>(null);
   const current = availability?.connection === connection ? availability : null;
   const [probing, setProbing] = useState(__AGENTIC_PROVIDERS__ && connection.phase !== 'connected');
   useEffect(() => {
-    if (!__AGENTIC_PROVIDERS__) return;
+    if (!__AGENTIC_PROVIDERS__ || !enabled) return;
     let mounted = true;
     void Promise.resolve(generalImageConnection.discover()).finally(() => { if (mounted) setProbing(false); });
     return () => { mounted = false; };
-  }, []);
+  }, [enabled]);
   useEffect(() => {
-    if (!__AGENTIC_PROVIDERS__ || connection.phase !== 'connected') return;
+    if (!__AGENTIC_PROVIDERS__ || !enabled || connection.phase !== 'connected') return;
     const controller = new AbortController();
     const check = async () => {
       let client: AuthoringClient | null = null;
@@ -51,7 +51,7 @@ export function useProjectMethodAuthoringConnection() {
     };
     void check();
     return () => controller.abort();
-  }, [connection]);
+  }, [connection, enabled]);
   const capMicros = useSyncExternalStore(generalImageSessionSetup.subscribe, authoringCap);
   const canReserve = capMicros >= PROJECT_METHOD_AUTHORING.reserveMicros;
   return { connection, capMicros, canReserve, client: current?.client ?? null, checkingAuthoring: probing || connection.phase === 'connected' && current === null };
