@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { ChevronLeft, ChevronRight, Flag, ImageIcon, Loader2, Star, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Columns2, Flag, ImageIcon, Lock, Pin, Star, X } from 'lucide-react';
 
 import { cullActionAdvances, cullKeyAction, type CullAction } from '@/lib/shell/cullKeys';
 import { isTextEntryTarget } from '@/lib/shell/keymap';
@@ -10,31 +10,29 @@ import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
-import { useCullPreviewWorkflow } from './useCullPreviewWorkflow';
-import { CullPreviewCanvas, type CullZoomPointerState } from './CullPreviewCanvas';
+import { useCullPreviewCache, useCullPreviewPrefetch, useCullPreviewWorkflow } from './useCullPreviewWorkflow';
+import { CullPreviewPane } from './CullPreviewPane';
+import { useCullPaneZoom } from './useCullPaneZoom';
 import { useCullArrivalHighlight } from './useCullArrivalHighlight';
 import {
-  CULL_PREVIEW_LOADING,
-  CULL_PREVIEW_LOAD,
-  CULL_PREVIEW_LOAD_LABEL,
-  CULL_PREVIEW_RETRY,
-  CULL_PREVIEW_RETRY_LABEL,
-  CULL_PREVIEW_THUMBNAIL,
-  CULL_PREVIEW_STORED_THUMBNAIL,
-  CULL_PREVIEW_NOT_LOADED,
-  CULL_PREVIEW_SNAPSHOT_THUMBNAIL,
-  CULL_PREVIEW_UNAVAILABLE,
-  CULL_PREVIEW_SAVED_COMPOSITE,
-  CULL_PREVIEW_RASTER,
-  CULL_PREVIEW_ZOOMED,
-} from './cullPreviewCopy';
-import {
   CULL_COMPLETE_BODY,
-  CULL_KEY_LEGEND,
   CULL_COMPLETE_HEADING,
+  CULL_COMPACT_KEY_LEGEND,
+  CULL_COMPARE,
+  CULL_COMPARE_CHALLENGER,
+  CULL_COMPARE_HINT,
+  CULL_COMPARE_KEY_LEGEND,
+  CULL_COMPARE_NEXT,
+  CULL_COMPARE_PIN,
+  CULL_COMPARE_PREVIOUS,
+  CULL_COMPARE_REFERENCE,
+  CULL_KEY_LEGEND,
+  CULL_LOCK_ZOOM,
+  CULL_LOCK_ZOOM_HINT,
   CULL_REENTER_LABEL,
   cullCompleteStatus,
   cullCurrentPhotoStatus,
+  cullFocusPhoto,
   cullPhotoIdentity,
 } from './cullModeCopy';
 import {
@@ -48,7 +46,6 @@ import {
   cullPersistenceRetryLabel,
   cullPersistenceSaving,
 } from './cullPersistenceCopy';
-import { documentSourceBadge } from './detailModel';
 
 /** Stable empty ref list so an absent project never churns the preview effect. */
 const EMPTY_DOCUMENTS: readonly LibraryDocumentRef[] = [];
@@ -85,8 +82,54 @@ type QueuedCullAction = {
   readonly action: Exclude<CullAction, { type: 'consume' | 'close' }>;
 };
 
+type CullSide = 'reference' | 'challenger';
+
+type CullSelection = {
+  readonly index: number;
+  readonly comparison: {
+    readonly referenceId: string;
+    readonly challengerId: string;
+    readonly side: CullSide;
+  } | null;
+};
+
+type CullCommit =
+  | { readonly selection: CullSelection; readonly focusedId: string | null }
+  | { readonly completion: string }
+  | { readonly zoom: object };
+
+function resolveCullSelection(selection: CullSelection, documents: readonly LibraryDocumentRef[]) {
+  const comparison = selection.comparison;
+  const referenceIndex = comparison ? documents.findIndex(({ id }) => id === comparison.referenceId) : -1;
+  const challengerIndex = comparison ? documents.findIndex(({ id }) => id === comparison.challengerId) : -1;
+  if (comparison && referenceIndex >= 0 && challengerIndex >= 0) {
+    return { comparison, referenceIndex, challengerIndex, focusedIndex: comparison.side === 'reference' ? referenceIndex : challengerIndex };
+  }
+  // If a compared photo disappears, keep the remaining photo selected.
+  const singleIndex = referenceIndex >= 0 || challengerIndex >= 0
+    ? Math.max(referenceIndex, challengerIndex) : Math.max(0, Math.min(selection.index, documents.length - 1));
+  return { comparison: null, referenceIndex: singleIndex, challengerIndex: -1, focusedIndex: singleIndex };
+}
+
 const CULL_INTERACTIVE_SELECTOR = 'button, a[href], input, select, textarea, summary, [contenteditable="true"], [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"]';
 const OPEN_MODAL_SELECTOR = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [data-gimpshop-focus-layer="true"][data-state="open"]';
+const CULL_DESKTOP_QUERY = '(min-width: 1024px)';
+const CULL_VIEW_CONTROL = 'focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border px-2.5 text-[12px] aria-disabled:opacity-60';
+const CULL_VIEW_PRESSED = 'border-accent bg-accent-surface text-primary';
+const CULL_VIEW_RELEASED = 'border-border bg-input text-secondary hover:bg-hover hover:text-primary';
+
+function useCullDesktop(): boolean {
+  const [desktop, setDesktop] = useState(() => window.matchMedia?.(CULL_DESKTOP_QUERY).matches ?? window.innerWidth >= 1024);
+  useEffect(() => {
+    const query = window.matchMedia?.(CULL_DESKTOP_QUERY);
+    if (!query) return;
+    const update = () => setDesktop(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return desktop;
+}
 
 function isCullInteractiveTarget(target: EventTarget | null, root: HTMLElement | null): boolean {
   return target instanceof Element
@@ -148,57 +191,51 @@ export function CullMode() {
   const count = documents.length;
   const rootRef = useRef<HTMLDivElement>(null);
   const filmRef = useRef<HTMLDivElement>(null);
-  const previewViewportRef = useRef<HTMLDivElement>(null);
-  const zoomPointerRef = useRef<CullZoomPointerState>({ hover: null, click: null });
   const continueWithoutSavingRef = useRef<HTMLButtonElement>(null);
   const retrySaveRef = useRef<HTMLButtonElement>(null);
   // The element focused when cull opened (the `data-cull-open` trigger), captured
   // once so focus can be restored to it on close/unmount.
   const restoreFocusRef = useRef<HTMLElement | null>(null);
 
-  const [index, setIndex] = useState(() => {
-    if (count === 0) {
-      return 0;
-    }
-    return Math.min(Math.max(0, Math.floor(initialIndex)), count - 1);
-  });
-
-  // Clamp the position back into range if the document set shrinks under us (a
-  // reject removed elsewhere, say) so the preview never points past the end.
-  const safeIndex = count === 0 ? 0 : Math.min(index, count - 1);
-  const current: LibraryDocumentRef | null = count === 0 ? null : documents[safeIndex];
+  const [selection, setSelection] = useState<CullSelection>(() => ({
+    index: Math.max(0, Math.min(Math.floor(initialIndex), count - 1)), comparison: null,
+  }));
+  const { comparison, referenceIndex, challengerIndex, focusedIndex: safeIndex } = resolveCullSelection(selection, documents);
+  const current = documents[safeIndex] ?? null;
+  const reference = documents[referenceIndex] ?? null;
+  const challenger = documents[challengerIndex] ?? null;
 
   const arrivalHighlighted = useCullArrivalHighlight(current?.id ?? null);
 
-  const [zoomDocumentId, setZoomDocumentId] = useState<string | null>(null);
-  const zoomed = current !== null && zoomDocumentId === current.id;
-  const toggleZoom = useCallback(() => {
-    setZoomDocumentId((id) => id === current?.id ? null : current?.id ?? null);
-  }, [current?.id]);
-  const preview = useCullPreviewWorkflow(cullRequest, current, documents, safeIndex, zoomed);
-  const retirePreview = preview.retire;
+  const desktop = useCullDesktop();
+  const [zoomLocked, setZoomLocked] = useState(false);
+  const referenceZoom = useCullPaneZoom(reference?.id ?? null);
+  const challengerZoom = useCullPaneZoom(challenger?.id ?? null);
+  const activeZoom = comparison?.side === 'challenger' ? challengerZoom : referenceZoom;
+  const cacheRef = useCullPreviewCache();
+  const referencePreview = useCullPreviewWorkflow(cacheRef, cullRequest, reference, referenceZoom.zoomed);
+  const challengerPreview = useCullPreviewWorkflow(cacheRef, cullRequest, challenger, challengerZoom.zoomed);
+  const retireReference = referencePreview.retire;
+  const retireChallenger = challengerPreview.retire;
+  useCullPreviewPrefetch(cacheRef, cullRequest, documents, challenger ? challengerIndex : referenceIndex,
+    referenceIndex, referenceZoom.zoomed, challenger ? challengerZoom.zoomed : referenceZoom.zoomed);
   const currentIdRef = useRef<string | null>(current?.id ?? null);
-  currentIdRef.current = current?.id ?? null;
   const selectionEpochRef = useRef(0);
-  const selectionIdRef = useRef<string | null>(current?.id ?? null);
-  if (selectionIdRef.current !== current?.id) {
-    selectionIdRef.current = current?.id ?? null;
-    selectionEpochRef.current += 1;
-  }
+  useLayoutEffect(() => {
+    const id = current?.id ?? null;
+    if (currentIdRef.current !== id) {
+      currentIdRef.current = id;
+      selectionEpochRef.current += 1;
+    }
+  }, [current?.id]);
   const cullRequestRef = useRef(cullRequest);
   cullRequestRef.current = cullRequest;
-  const previewControlRef = useRef<HTMLButtonElement | null>(null);
-  const bindPreviewControl = useCallback((element: HTMLButtonElement | null) => {
-    const previous = previewControlRef.current;
-    previewControlRef.current = element;
+  const onFocusedPreviewRemoved = useCallback((previous: HTMLElement) => {
     const root = rootRef.current;
     // Ref detachment precedes removal, so only the disappearing focused control
     // hands focus to the connected Cull root; async settlement never moves it.
     if (
-      element === null
-      && previous !== null
-      && document.activeElement === previous
-      && root?.isConnected
+      root?.isConnected
       && root.contains(previous)
       && cullRequestRef.current !== null
       && useLibraryStore.getState().cullRequest === cullRequestRef.current
@@ -214,7 +251,8 @@ export function CullMode() {
   const queuedCloseRef = useRef<CullPersistenceMutation | null>(null);
   const focusQueuedFailureRef = useRef(false);
   const actionQueueRef = useRef<QueuedCullAction[]>([]);
-  const selectionCommitRef = useRef<{ index: number | null; completedDocumentId: string | null } | null>(null);
+  const selectionCommitRef = useRef<CullCommit | null>(null);
+  const [zoomCommit, setZoomCommit] = useState<object | null>(null);
   const [, setQueueRevision] = useState(0);
 
   const [persistenceFailure, setPersistenceFailure] = useState<CullPersistenceMutation | null>(null);
@@ -297,41 +335,106 @@ export function CullMode() {
     focusQueuedFailureRef.current = false;
   }, [cullRequest]);
 
-  const navigate = useCallback(
-    (delta: number, allowPending = false) => {
-      if (selectionCommitRef.current || ((persistencePendingRef.current || persistenceFailureRef.current) && !allowPending) || completedDocumentId !== null) {
-        return;
-      }
-      const nextIndex = count === 0 ? 0 : Math.min(Math.max(0, safeIndex + delta), count - 1);
-      if (nextIndex !== safeIndex) {
-        selectionCommitRef.current = { index: nextIndex, completedDocumentId: null };
-        setZoomDocumentId(null);
-        retirePreview();
-      }
-      setCompletedDocumentId(null);
-      setIndex((prev) => {
-        if (count === 0) {
-          return 0;
-        }
-        const clampedPrev = Math.min(prev, count - 1);
-        return Math.min(Math.max(0, clampedPrev + delta), count - 1);
-      });
-    },
-    [completedDocumentId, count, retirePreview, safeIndex],
-  );
+  const commitSelection = useCallback((next: CullSelection) => {
+    const visibleDocuments = documentsRef.current;
+    const destination = resolveCullSelection(next, visibleDocuments);
+    const nextReference = visibleDocuments[destination.referenceIndex]?.id ?? null;
+    const nextChallenger = visibleDocuments[destination.challengerIndex]?.id ?? null;
+    selectionCommitRef.current = { selection: next, focusedId: visibleDocuments[destination.focusedIndex]?.id ?? null };
+
+    const referenceId = reference?.id ?? null;
+    const challengerId = challenger?.id ?? null;
+    const carryZoom = desktop && zoomLocked;
+    if (nextReference !== referenceId) {
+      const position = nextReference === challengerId ? challengerZoom.capture(challengerPreview.showingDisplayFallback)
+        : carryZoom ? referenceZoom.capture(referencePreview.showingDisplayFallback) : null;
+      referenceZoom.moveTo(nextReference, position);
+      retireReference();
+    }
+    if (nextChallenger !== challengerId) {
+      const position = nextChallenger === referenceId ? referenceZoom.capture(referencePreview.showingDisplayFallback)
+        : carryZoom ? challengerZoom.capture(challengerPreview.showingDisplayFallback) : null;
+      challengerZoom.moveTo(nextChallenger, position);
+      retireChallenger();
+    }
+    if (comparison && !destination.comparison && document.activeElement instanceof HTMLElement
+      && document.activeElement.closest('[data-cull-pane]')) {
+      onFocusedPreviewRemoved(document.activeElement);
+    }
+    setSelection(next);
+  }, [challenger?.id, challengerPreview.showingDisplayFallback, challengerZoom, comparison, desktop, onFocusedPreviewRemoved,
+    reference?.id, referencePreview.showingDisplayFallback, referenceZoom, retireChallenger, retireReference, zoomLocked]);
+
+  const selectionBlocked = useCallback(() => selectionCommitRef.current !== null
+    || persistencePendingRef.current || persistenceFailureRef.current !== null
+    || actionQueueRef.current.length > 0 || completedDocumentId !== null, [completedDocumentId]);
+
+  const navigate = useCallback((delta: number, allowPending = false) => {
+    if (selectionCommitRef.current || ((persistencePendingRef.current || persistenceFailureRef.current) && !allowPending) || completedDocumentId !== null) return;
+    const visibleDocuments = documentsRef.current;
+    const start = comparison ? challengerIndex : safeIndex;
+    let nextIndex = start + delta;
+    if (comparison && visibleDocuments[nextIndex]?.id === comparison.referenceId) nextIndex += delta;
+    const next = visibleDocuments[nextIndex];
+    if (!next) return;
+    commitSelection(comparison
+      ? { ...selection, comparison: { ...comparison, challengerId: next.id } }
+      : { index: nextIndex, comparison: null });
+  }, [challengerIndex, commitSelection, comparison, completedDocumentId, safeIndex, selection]);
 
   const selectIndex = useCallback((nextIndex: number) => {
-    if (selectionCommitRef.current || persistencePendingRef.current || actionQueueRef.current.length > 0 || persistenceFailureRef.current || completedDocumentId !== null) {
+    if (selectionBlocked()) return;
+    const next = documentsRef.current[nextIndex];
+    if (!next || nextIndex === safeIndex) return;
+    if (!comparison) {
+      commitSelection({ index: nextIndex, comparison: null });
       return;
     }
-    if (nextIndex !== safeIndex) {
-      selectionCommitRef.current = { index: nextIndex, completedDocumentId: null };
-      setZoomDocumentId(null);
-      retirePreview();
+    const pair: CullSelection['comparison'] = next.id === comparison.referenceId
+      ? { ...comparison, side: 'reference' }
+      : { ...comparison, challengerId: next.id, side: 'challenger' };
+    commitSelection({ ...selection, comparison: pair });
+  }, [commitSelection, comparison, safeIndex, selection, selectionBlocked]);
+
+  const selectSide = (side: CullSide) => {
+    if (!comparison || comparison.side === side || selectionBlocked()) return;
+    commitSelection({ ...selection, comparison: { ...comparison, side } });
+  };
+
+  const pinChallenger = () => {
+    if (!comparison || selectionBlocked()) return;
+    rootRef.current?.focus();
+    commitSelection({
+      index: challengerIndex,
+      comparison: { referenceId: comparison.challengerId, challengerId: comparison.referenceId, side: 'reference' },
+    });
+  };
+
+  const toggleCompare = useCallback(() => {
+    if (!desktop || !current) return;
+    if (comparison) {
+      commitSelection({ index: safeIndex, comparison: null });
+      return;
     }
-    setCompletedDocumentId(null);
-    setIndex(nextIndex);
-  }, [completedDocumentId, retirePreview, safeIndex]);
+    const next = documentsRef.current[safeIndex + 1] ?? documentsRef.current[safeIndex - 1];
+    if (next) {
+      commitSelection({
+        index: safeIndex,
+        comparison: { referenceId: current.id, challengerId: next.id, side: 'reference' },
+      });
+    }
+  }, [commitSelection, comparison, current, desktop, safeIndex]);
+
+  const commitZoom = useCallback((change: () => void) => {
+    const zoom = {};
+    selectionCommitRef.current = { zoom };
+    change();
+    setZoomCommit(zoom);
+  }, []);
+
+  const toggleZoomLock = useCallback(() => {
+    if (desktop) commitZoom(() => setZoomLocked((locked) => !locked));
+  }, [commitZoom, desktop]);
 
   // --- Rate / flag, with persistence before mapper-defined auto-advance ---
   const persistMutation = useCallback(async (mutation: CullPersistenceMutation) => {
@@ -371,7 +474,7 @@ export function CullMode() {
       if (mutation.advance && currentMutation) {
         if (documentsRef.current.at(-1)?.id === mutation.documentId) {
           actionQueueRef.current = [];
-          selectionCommitRef.current = { index: null, completedDocumentId: mutation.documentId };
+          selectionCommitRef.current = { completion: mutation.documentId };
           setCompletedDocumentId(mutation.documentId);
           setLiveStatus(cullCompleteStatus(mutation.documentTitle));
           setLiveStatusGeneration((generation) => generation + 1);
@@ -462,10 +565,16 @@ export function CullMode() {
   }, [navigate]);
 
   const executeKeyboardAction = useCallback((action: Exclude<CullAction, { type: 'consume' | 'close' }>) => {
-    const advance = cullActionAdvances(action);
+    const advance = cullActionAdvances(action, comparison !== null);
     switch (action.type) {
       case 'zoom':
-        toggleZoom();
+        commitZoom(activeZoom.toggle);
+        break;
+      case 'compare':
+        toggleCompare();
+        break;
+      case 'lock-zoom':
+        toggleZoomLock();
         break;
       case 'navigate':
         navigate(action.delta);
@@ -483,7 +592,7 @@ export function CullMode() {
         applyFlag(null, advance);
         break;
     }
-  }, [applyFlag, applyRating, navigate, toggleZoom]);
+  }, [activeZoom.toggle, applyFlag, applyRating, commitZoom, comparison, navigate, toggleCompare, toggleZoomLock]);
 
   // Navigation from an async save may commit after a discrete key or a store update.
   // Only the intended selection's commit releases queued keys; an unrelated commit
@@ -492,10 +601,24 @@ export function CullMode() {
   // the queue length.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate every-commit drain, bounded by the queue length
   useLayoutEffect(() => {
-    const selection = selectionCommitRef.current;
-    if (selection) {
-      if ((selection.index !== null && selection.index !== index) || selection.completedDocumentId !== completedDocumentId) return;
+    const destination = selectionCommitRef.current;
+    if (destination) {
+      if ('selection' in destination) {
+        if (destination.selection !== selection) return;
+        if (destination.focusedId !== (current?.id ?? null) || selection.comparison !== comparison) {
+          actionQueueRef.current = [];
+        }
+      } else if ('completion' in destination) {
+        if (destination.completion !== completedDocumentId) return;
+      } else if (destination.zoom !== zoomCommit) {
+        return;
+      }
       selectionCommitRef.current = null;
+    }
+    if (selection.comparison && (!desktop || !comparison)) {
+      actionQueueRef.current = [];
+      commitSelection({ index: safeIndex, comparison: null });
+      return;
     }
     if (actionQueueRef.current.length === 0 || persistencePendingRef.current) {
       return;
@@ -564,6 +687,8 @@ export function CullMode() {
       // button and stop the hub's global Esc handler from also firing.
       event.preventDefault();
       event.stopPropagation();
+
+      if (event.repeat && (action.type === 'compare' || action.type === 'lock-zoom')) return;
 
       if (isComplete && action.type !== 'close') {
         return;
@@ -705,9 +830,58 @@ export function CullMode() {
     return null;
   }
 
-  const isSnapshot = current.source.kind === 'snapshot';
-  const isHandle = current.source.kind === 'handle';
-  const isPlaceholder = current.source.kind === 'placeholder';
+  const keyLegend = comparison ? CULL_COMPARE_KEY_LEGEND : desktop ? CULL_KEY_LEGEND : CULL_COMPACT_KEY_LEGEND;
+  const renderPane = (side: CullSide, photo: LibraryDocumentRef) => {
+    const isReference = side === 'reference';
+    const sideLabel = isReference ? CULL_COMPARE_REFERENCE : CULL_COMPARE_CHALLENGER;
+    const focused = comparison === null || comparison.side === side;
+    const focusLabel = cullFocusPhoto(sideLabel, photo.title);
+    const zoom = isReference ? referenceZoom : challengerZoom;
+    const heading = comparison ? (
+      <div className="flex min-w-0 items-center gap-1.5 rounded bg-panel">
+        <button
+          aria-disabled={interactionBlocked}
+          aria-label={focusLabel}
+          aria-pressed={focused}
+          className="focus-ring flex h-7 min-w-0 flex-1 items-center gap-2 rounded px-2 text-left text-[12px] text-secondary hover:bg-hover aria-pressed:text-primary"
+          data-cull-focus-side={side}
+          onClick={() => selectSide(side)}
+          onFocus={() => selectSide(side)}
+          title={photo.title}
+          type="button"
+        >
+          <span className="shrink-0 font-medium">{sideLabel}</span>
+          <span className="truncate">{photo.title}</span>
+        </button>
+        {isReference ? null : (
+          <button
+            aria-disabled={interactionBlocked}
+            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:opacity-60"
+            onClick={pinChallenger}
+            type="button"
+          >
+            <Pin aria-hidden="true" className="h-3.5 w-3.5" />
+            {CULL_COMPARE_PIN}
+          </button>
+        )}
+      </div>
+    ) : null;
+    return (
+      <CullPreviewPane
+        arrivalHighlighted={focused && arrivalHighlighted && !comparison}
+        current={photo}
+        focused={focused}
+        heading={heading}
+        onFocusedControlRemoved={onFocusedPreviewRemoved}
+        onZoom={() => { if (!selectionBlocked()) commitZoom(zoom.toggle); }}
+        preview={isReference ? referencePreview : challengerPreview}
+        select={focused ? undefined : () => selectSide(side)}
+        selectLabel={focused ? undefined : focusLabel}
+        side={comparison ? side : undefined}
+        zoom={zoom}
+      />
+    );
+  };
 
   return (
     <div
@@ -768,7 +942,7 @@ export function CullMode() {
                 // Clicking the current rating clears it (matches the tile control);
                 // clicking a different star sets it. Clicks never auto-advance —
                 // only the keyboard cull keys do — so the user can keep adjusting.
-                onClick={() => applyRating(rating === star ? null : star, false)}
+                onClick={() => { if (!selectionBlocked()) applyRating(rating === star ? null : star, false); }}
                 type="button"
               >
                 <Star aria-hidden="true" className={'h-4 w-4 ' + (filled ? 'fill-warn text-warn' : '')} />
@@ -790,7 +964,7 @@ export function CullMode() {
             data-cull-flag-pick="true"
             aria-disabled={interactionBlocked}
             data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
-            onClick={() => applyFlag(flag === 'pick' ? null : 'pick', false)}
+            onClick={() => { if (!selectionBlocked()) applyFlag(flag === 'pick' ? null : 'pick', false); }}
             type="button"
           >
             <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'pick' ? 'fill-accent text-accent' : '')} />
@@ -808,7 +982,7 @@ export function CullMode() {
             data-cull-flag-reject="true"
             aria-disabled={interactionBlocked}
             data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
-            onClick={() => applyFlag(flag === 'reject' ? null : 'reject', false)}
+            onClick={() => { if (!selectionBlocked()) applyFlag(flag === 'reject' ? null : 'reject', false); }}
             type="button"
           >
             <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'reject' ? 'fill-danger text-danger' : '')} />
@@ -817,13 +991,43 @@ export function CullMode() {
         </div>
 
         <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-4" aria-label="Navigate documents" role="group">
-          <button aria-disabled={interactionBlocked} aria-label="Previous document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => navigate(-1)} type="button">
+          <button aria-disabled={interactionBlocked} aria-label={comparison ? CULL_COMPARE_PREVIOUS : 'Previous document'} className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => { if (!selectionBlocked()) navigate(-1); }} type="button">
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           </button>
-          <button aria-disabled={interactionBlocked} aria-label="Next document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => navigate(1)} type="button">
+          <button aria-disabled={interactionBlocked} aria-label={comparison ? CULL_COMPARE_NEXT : 'Next document'} className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => { if (!selectionBlocked()) navigate(1); }} type="button">
             <ChevronRight aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
+
+        {desktop && count > 1 ? (
+          <button
+            aria-disabled={interactionBlocked}
+            aria-keyshortcuts="C"
+            aria-pressed={comparison !== null}
+            className={`${CULL_VIEW_CONTROL} ${comparison ? CULL_VIEW_PRESSED : CULL_VIEW_RELEASED}`}
+            onClick={() => { if (!selectionBlocked()) toggleCompare(); }}
+            title={CULL_COMPARE_HINT}
+            type="button"
+          >
+            <Columns2 aria-hidden="true" className="h-3.5 w-3.5" />
+            {CULL_COMPARE}
+          </button>
+        ) : null}
+
+        {desktop ? (
+          <button
+            aria-disabled={interactionBlocked}
+            aria-keyshortcuts="L"
+            aria-pressed={zoomLocked}
+            className={`${CULL_VIEW_CONTROL} ${zoomLocked ? CULL_VIEW_PRESSED : CULL_VIEW_RELEASED}`}
+            onClick={() => { if (!selectionBlocked()) toggleZoomLock(); }}
+            title={CULL_LOCK_ZOOM_HINT}
+            type="button"
+          >
+            <Lock aria-hidden="true" className="h-3.5 w-3.5" />
+            {CULL_LOCK_ZOOM}
+          </button>
+        ) : null}
 
         <button
           aria-disabled={persistenceFailure !== null}
@@ -893,111 +1097,16 @@ export function CullMode() {
           <span
             className="min-w-0 truncate text-[10px] text-muted"
             data-cull-key-legend="true"
-            title={CULL_KEY_LEGEND}
+            title={keyLegend}
           >
-            {CULL_KEY_LEGEND}
+            {keyLegend}
           </span>
         </div>
       )}
 
-      {/* Letterboxed preview — object-contain, centered against bg-canvas */}
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden bg-canvas p-6" data-cull-preview="true">
-        <div
-          className={`relative min-h-0 w-full flex-1 overflow-auto rounded ${arrivalHighlighted ? 'ring-2 ring-accent' : ''}`}
-          data-cull-arrival-highlight={arrivalHighlighted ? 'true' : undefined}
-          data-cull-preview-viewport="true"
-          onPointerLeave={() => {
-            zoomPointerRef.current.hover = null;
-          }}
-          onPointerMove={(event) => {
-            zoomPointerRef.current.hover = { clientX: event.clientX, clientY: event.clientY };
-          }}
-          ref={previewViewportRef}
-        >
-          {preview.pixels ? (
-            <CullPreviewCanvas
-              documentId={current.id}
-              onToggleZoom={toggleZoom}
-              pixels={preview.pixels}
-              pointerRef={zoomPointerRef}
-              viewportRef={previewViewportRef}
-              zoomed={zoomed}
-            />
-          ) : isBoundedLocalLibraryThumbnail(current.thumbnail) ? (
-            <img
-              alt=""
-              className="absolute inset-0 h-full w-full rounded object-contain opacity-90 shadow-2xl shadow-black/50"
-              data-cull-preview-thumbnail="true"
-              src={current.thumbnail}
-            />
-          ) : (
-            <div className="grid h-40 w-56 place-items-center rounded bg-input text-muted">
-              <ImageIcon aria-hidden="true" className="h-10 w-10" />
-            </div>
-          )}
-        </div>
-        <div className="flex max-w-full shrink-0 flex-col items-center gap-2 text-center">
-          <span aria-live="polite" className="text-[11px] leading-4 text-on-canvas" data-cull-preview-kind="true" role="status">
-            {preview.pixels
-              ? zoomed
-                ? CULL_PREVIEW_ZOOMED
-                : isSnapshot || preview.pixels.previewKind === 'saved-composite'
-                  ? CULL_PREVIEW_SAVED_COMPOSITE : CULL_PREVIEW_RASTER
-              : isHandle ? isBoundedLocalLibraryThumbnail(current.thumbnail) ? CULL_PREVIEW_THUMBNAIL : CULL_PREVIEW_NOT_LOADED
-                : isSnapshot && isBoundedLocalLibraryThumbnail(current.thumbnail)
-                  ? preview.loading ? CULL_PREVIEW_STORED_THUMBNAIL : CULL_PREVIEW_SNAPSHOT_THUMBNAIL
-                  : isSnapshot && !preview.loading ? CULL_PREVIEW_UNAVAILABLE
-                  : null}
-          </span>
-          <span aria-live="polite" className="text-[12px] text-on-canvas" role="status">
-            {preview.loading ? (
-              <span className="inline-flex items-center gap-1.5" data-cull-preview-loading="true">
-                <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                {CULL_PREVIEW_LOADING}
-              </span>
-            ) : null}
-          </span>
-          {isHandle && preview.error ? (
-            <button
-              aria-disabled={preview.loading || preview.pixels !== null}
-              aria-label={CULL_PREVIEW_LOAD_LABEL}
-              className="focus-ring inline-flex min-h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 py-1 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11"
-              data-cull-load-preview="true"
-              onClick={() => { if (!preview.loading && !preview.pixels) void preview.loadFullPreview(); }}
-              ref={bindPreviewControl}
-              type="button"
-            >
-              <ImageIcon aria-hidden="true" className="h-3.5 w-3.5" />
-              {CULL_PREVIEW_LOAD}
-            </button>
-          ) : isSnapshot && preview.retryOffered ? (
-            <button
-              aria-disabled={preview.loading || preview.pixels !== null}
-              aria-label={CULL_PREVIEW_RETRY_LABEL}
-              className="focus-ring rounded border border-border bg-panel-raised px-2.5 py-1 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11"
-              data-cull-retry-preview="true"
-              onClick={() => { if (!preview.loading && !preview.pixels) preview.retrySnapshot(); }}
-              ref={bindPreviewControl}
-              type="button"
-            >
-              {CULL_PREVIEW_RETRY}
-            </button>
-          ) : isPlaceholder ? (
-            <span className="rounded border border-border bg-input px-2.5 py-1 text-[11px] font-medium text-muted" data-cull-placeholder="true">
-              {documentSourceBadge(current)}
-            </span>
-          ) : null}
-          {preview.error ? (
-            <span
-              className="rounded border border-danger bg-danger-surface px-2 py-1 text-[11px] leading-4 text-primary"
-              data-cull-preview-error="true"
-              data-cull-preview-unavailable={preview.error === CULL_PREVIEW_UNAVAILABLE ? 'true' : undefined}
-              role="alert"
-            >
-              {preview.error}
-            </span>
-          ) : null}
-        </div>
+      <div className={`flex min-h-0 flex-1 gap-3 overflow-hidden bg-canvas ${comparison ? 'p-3' : 'p-6'}`} data-cull-preview="true">
+        {reference ? renderPane('reference', reference) : null}
+        {challenger ? renderPane('challenger', challenger) : null}
       </div>
 
       {isComplete ? (

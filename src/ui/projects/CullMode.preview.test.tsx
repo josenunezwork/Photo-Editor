@@ -297,6 +297,36 @@ describe('CullMode walks the documents the grid was showing', () => {
 });
 
 describe('automatic linked-photo previews', () => {
+  it('keeps the normalized viewed centre at 100% across next and previous while zoom is locked', async () => {
+    const sizeA = { width: 1600, height: 1200 };
+    const sizeB = { width: 2000, height: 1000 };
+    loadComposite.mockImplementation(async (tile: string) => {
+      const size = tile === 'tile-a' ? sizeA : sizeB;
+      return { ...size, data: new Uint8Array(size.width * size.height * 4) };
+    });
+    open([{ ...snapshot('a', 'tile-a'), ...sizeA }, { ...snapshot('b', 'tile-b'), ...sizeB }]);
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="fit"]')).toBeTruthy());
+    const viewport = document.querySelector<HTMLDivElement>('[data-cull-preview-viewport]')!;
+    Object.defineProperty(viewport, 'clientWidth', { value: 600 });
+    Object.defineProperty(viewport, 'clientHeight', { value: 400 });
+
+    fireEvent.keyDown(window, { key: 'z' });
+    viewport.scrollLeft = 820; // x = 70% of 1600 at the viewport centre
+    viewport.scrollTop = 220; // y = 35% of 1200 at the viewport centre
+    act(() => {
+      fireEvent.keyDown(window, { key: 'l' });
+      fireEvent.keyDown(window, { key: 'ArrowRight' });
+    });
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="100"]')).toBeTruthy());
+    expect(viewport.scrollLeft).toBe(1100);
+    expect(viewport.scrollTop).toBe(150);
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="100"]')).toBeTruthy());
+    expect(viewport.scrollLeft).toBe(820);
+    expect(viewport.scrollTop).toBe(220);
+  });
+
   it('loads current, next two and previous on navigation without a click, with display sizing', async () => {
     const decode = vi.fn(async (_file: Blob, _options: ImageBitmapOptions) => ({ width: 1600, height: 1067, close: vi.fn() }));
     vi.stubGlobal('createImageBitmap', decode);

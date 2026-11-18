@@ -16,11 +16,12 @@
  * - `6`–`9` are CONSUMED (swallowed, no-op) so the global keymap can't set the
  *   background layer opacity out from under a live cull;
  * - `Z` toggles between fit and 100% inspection;
+ * - `L` keeps the 100% view while browsing;
+ * - `C` opens or closes a side-by-side comparison;
  * - `Escape` closes the overlay.
  *
- * Auto-advance is a documented invariant of the action *type*, not a field: the
- * overlay advances after a `rate` or `flag` action and stays put after a
- * `clear-rating` / `clear-flag` action. `navigate` carries its own direction.
+ * In single view, setting a rating or flag advances after the write succeeds.
+ * Compare holds both selections while marking. `navigate` carries its direction.
  * Every other key returns `null` so the caller leaves default behavior intact
  * (notably `Enter`, which stays free to activate a focused button, and `Tab`,
  * which the overlay's own focus trap handles).
@@ -33,6 +34,8 @@ export type CullAction =
   | { type: 'flag'; flag: 'pick' | 'reject' }
   | { type: 'clear-flag' }
   | { type: 'zoom' }
+  | { type: 'lock-zoom' }
+  | { type: 'compare' }
   | { type: 'consume' }
   | { type: 'close' };
 
@@ -64,6 +67,10 @@ export function cullKeyAction(key: string): CullAction | null {
       return { type: 'rate', rating: Number(normalized) as 1 | 2 | 3 | 4 | 5 };
     case 'z':
       return { type: 'zoom' };
+    case 'l':
+      return { type: 'lock-zoom' };
+    case 'c':
+      return { type: 'compare' };
     case 'p':
       return { type: 'flag', flag: 'pick' };
     case 'x':
@@ -85,13 +92,10 @@ export function cullKeyAction(key: string): CullAction | null {
 }
 
 /**
- * Whether a {@link CullAction} auto-advances to the next document after it is
- * applied — true for a `rate` or `flag` mutation, false otherwise. Exposed so
- * the overlay's advance rule is pinned by the same unit tests as the mapper
- * rather than re-encoded inline in the component.
+ * Compare leaves navigation to the user so repeated marks address the same side.
  */
-export function cullActionAdvances(action: CullAction): boolean {
-  return action.type === 'rate' || action.type === 'flag';
+export function cullActionAdvances(action: CullAction, comparing = false): boolean {
+  return !comparing && (action.type === 'rate' || action.type === 'flag');
 }
 
 /**
@@ -104,11 +108,13 @@ export function cullActionAdvances(action: CullAction): boolean {
 export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: string }> = [
   { action: 'Previous or next photo', shortcut: '← →' },
   { action: 'Keep going to next photo', shortcut: 'Space' },
-  { action: 'Set star rating and go to next photo', shortcut: '1–5' },
+  { action: 'Set star rating and go to next photo in single view', shortcut: '1–5' },
   { action: 'Clear rating', shortcut: '0' },
-  { action: 'Flag as pick and go to next photo', shortcut: 'P' },
-  { action: 'Flag as reject and go to next photo', shortcut: 'X' },
+  { action: 'Flag as pick and go to next photo in single view', shortcut: 'P' },
+  { action: 'Flag as reject and go to next photo in single view', shortcut: 'X' },
   { action: 'Clear flag', shortcut: 'U' },
   { action: 'Toggle 100% zoom', shortcut: 'Z' },
+  { action: 'Compare photos side by side (desktop)', shortcut: 'C' },
+  { action: 'Lock 100% zoom while browsing (desktop)', shortcut: 'L' },
   { action: 'Close cull mode', shortcut: 'Esc' },
 ];
