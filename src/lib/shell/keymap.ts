@@ -12,6 +12,7 @@ import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { CULL_SHORTCUT_HINTS } from '@/lib/shell/cullKeys';
+import { ASK_SHORTCUT_HINTS } from '@/lib/shell/askKeys';
 import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
 import { TOOL_IDS, toolDefinition, toolHasFamily, toolIdForKey, toolShortcutDisplay, toolShortcutHelpLabel } from '@/model/toolRegistry';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
@@ -308,6 +309,13 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     // Sourced from `CULL_SHORTCUT_HINTS` (src/lib/shell/cullKeys.ts) so the cheat-sheet
     // and the overlay's own key model share one source of truth.
     rows: CULL_SHORTCUT_HINTS.map((hint) => ({ ...hint })),
+  },
+  {
+    title: 'Ask',
+    // Sourced from `ASK_SHORTCUT_HINTS` (src/lib/shell/askKeys.ts), the rows Ask's own handlers and Keys list read.
+    // They act only with focus in Ask, its draft bar or the engine's result review, so `[`, `]` and `H` there are
+    // not the brush and Hand keys.
+    rows: ASK_SHORTCUT_HINTS.map((hint) => ({ action: hint.action, shortcut: shortcutDisplayLabel(hint.shortcut) })),
   },
   {
     title: 'File',

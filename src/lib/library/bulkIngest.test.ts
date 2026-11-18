@@ -720,4 +720,25 @@ describe('photos already read when storage runs out', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('uses a thumbnail the source already carries instead of rendering one', async () => {
+    psd();
+    openImageFileMock.mockResolvedValue({ width: 2, height: 2, originalWidth: 1920, originalHeight: 1280, pixels: pixels(2, 2) } as never);
+    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'carried', estimatedBytes: 8, fidelity: 'editable' });
+    // Rendering would throw here, so a carried thumbnail is the only way either photo is added.
+    vi.stubGlobal('ImageData', class {});
+    vi.stubGlobal('document', { createElement: () => { throw new Error('Canvas is unavailable.'); } });
+    try {
+      const { deps, refs } = captureRefs();
+      const summary = await ingestFilesToProject([
+        { file: makeFile('a.psd'), thumbnail: 'data:image/webp;base64,AAAA' },
+        { file: makeFile('b.jpg'), handle: fakeHandle, thumbnail: 'data:image/webp;base64,BBBB' },
+      ], 'p1', deps);
+
+      expect(summary).toMatchObject({ added: 2, skipped: [] });
+      expect(refs.map((ref) => ref.thumbnail)).toEqual(['data:image/webp;base64,AAAA', 'data:image/webp;base64,BBBB']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

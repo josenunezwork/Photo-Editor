@@ -1,5 +1,4 @@
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
-import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { describeImageEngineFallback, describeImageEngineFallbackPlan, type ImageEngineFallbackPlan } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { GeneralImageCandidateOptions } from '@/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions';
@@ -8,7 +7,9 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { isSpotHealRequest } from '@/lib/command/spotHealRequest';
 import { AskEditorTools } from './AskEditorTools';
-import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { Fragment, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { ASK_SHORTCUT_HINTS, askKeyAction, askKeyEndsBefore } from '@/lib/shell/askKeys';
+import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { assignmentInputContextsMatchV1 } from '@/automationRuntime/creativePartner/assignmentLifecycle';
 import { assignmentSourcesMatchV1 } from '@/automationRuntime/creativePartner/assignmentInterruption';
@@ -45,6 +46,7 @@ import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/
 const EXPORT_COMMAND_ID = 'editor.file.export-as';
 
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
+const AskSetStartingPoints = retryableSurface(async () => ({ default: (await import('./AskSetStartingPoints')).AskSetStartingPoints }), 'Set Starting Points', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
 
 /** The on-device version Ask sent for an engine-only request, and how far it has got. */
@@ -369,7 +371,7 @@ export function AskExperience(props: AskExperienceProps) {
   // Local chips draft on click; only mask-free treatments audition on hover. Engine chips open the send card,
   // where sharing still requires the person's own send (ADR 0097).
   const auditionStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS].map(starter => starter.id));
-  const onDeviceStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS, ...ASK_SUBJECT_STARTERS].map(starter => starter.id));
+  const onDeviceStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS, ...ASK_SUBJECT_STARTERS, ...ASK_SET_STARTERS].map(starter => starter.id));
   const starterTimer = useRef<number | null>(null);
   const activeStarter = useRef<string | null>(null);
   const cancelStarterHover = () => { if (starterTimer.current !== null) { window.cancelAnimationFrame(starterTimer.current); starterTimer.current = null; } };
@@ -475,6 +477,8 @@ export function AskExperience(props: AskExperienceProps) {
   // MAGIC1 A1 item 2: while a draft is on the photo, a bar over it names the draft and carries Hold to See Before,
   // Discard and Keep. Beside the canvas only (the column); a sheet covers the photo and the editor panels show the strip.
   const [holding, setHolding] = useState(false);
+  const beforeKeyHeld = useRef(false);
+  const draftBarRef = useRef<HTMLElement | null>(null);
   // MAGIC1 A2 item 1: strength of the newest unkept request, through the coordinator's own `set-strength`. A value the
   // person chose that has not landed yet keeps Keep in its quiet checking state (presentation only, never authority).
   const [strengthPending, setStrengthPending] = useState(false);
@@ -780,7 +784,57 @@ export function AskExperience(props: AskExperienceProps) {
     }
   }, [canDraftInRegion, hasOpenPhoto, latestWords, needsSubjectPointConfirm, presentation, replyLine, replyRequestKey, replySettled, subjectBackgroundFailure, taskWorkspaceActive]);
 
-  return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive}
+  const discardDisabled = !view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending;
+  const discardDraft = () => { setHolding(false); emit({ type: 'dismiss-preview' }); inputRef.current?.focus({ preventScroll: true }); };
+  // Ask's review keys (askKeys.ts). Each acts on what is in view at the press: the draft on the photo, the open More
+  // Options, the starter looks. A key with nothing of Ask's to act on is not consumed, so it keeps its old meaning.
+  const onAskKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented || taskWorkspaceActive) return;
+    const action = askKeyAction({ key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, target: event.target,
+      isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
+    if (action === 'leave-field') {
+      if (!draftOnPhoto || !draftBarRef.current) return;
+      event.preventDefault(); draftBarRef.current.focus({ preventScroll: true });
+    } else if (action === 'discard') {
+      const options = optionsRef.current;
+      if (options?.open && event.target instanceof Node && options.contains(event.target)) { event.preventDefault(); closeOptions(); return; }
+      // An area being marked on the photo owns Esc: it cancels the marking, not the draft.
+      if (!draftOnPhoto || activeAskArea.toolMode !== 'idle') return;
+      event.preventDefault();
+      if (!discardDisabled) discardDraft();
+    } else if (action === 'keep') {
+      if (!draftOnPhoto) return;
+      event.preventDefault();
+      if (keepControl.canKeep) keepControl.keep();
+    } else if (action === 'before') {
+      if (!draftOnPhoto) return;
+      event.preventDefault();
+      if (!event.repeat && beforeAvailable) { beforeKeyHeld.current = true; setHolding(true); }
+    } else if (action === 'next' || action === 'previous') {
+      // The starter looks: focusing one auditions it on the photo, as Tab does.
+      const tiles = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-ask-starter-tile]')].filter(tile => !tile.disabled
+        && tile.closest('[hidden], [inert], details:not([open]) > :not(summary)') === null && getComputedStyle(tile).visibility !== 'hidden');
+      if (tiles.length === 0) return;
+      event.preventDefault();
+      const at = tiles.findIndex(tile => event.target instanceof Node && tile.contains(event.target));
+      const step = action === 'next' ? 1 : -1;
+      tiles[at < 0 ? (step > 0 ? 0 : tiles.length - 1) : (at + step + tiles.length) % tiles.length]?.focus({ preventScroll: false });
+    }
+  };
+  // A Before held by its key ends on that key's release wherever focus went, or when the window loses focus.
+  useEffect(() => {
+    if (!holding || !beforeKeyHeld.current) return undefined;
+    const release = (event: Event) => {
+      if (event instanceof globalThis.KeyboardEvent && !askKeyEndsBefore(event.key)) return;
+      beforeKeyHeld.current = false; setHolding(false);
+    };
+    window.addEventListener('keyup', release, true);
+    window.addEventListener('blur', release);
+    return () => { window.removeEventListener('keyup', release, true); window.removeEventListener('blur', release); };
+  }, [holding]);
+  if (!holding) beforeKeyHeld.current = false;
+
+  return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive} onKeyDown={onAskKeyDown}
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
       onShowEditorPanels={onShowEditorPanels} onRequestPeek={onRequestPeek} onClose={onClose} sourceLabel={sourceLabel}
       canAdmitCurrentPhoto={canAdmitCurrentPhoto}
@@ -810,14 +864,10 @@ export function AskExperience(props: AskExperienceProps) {
         {engineReply && !hasTools ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
           aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
-        {!view.source && canAdmitProjectSet && projectSetLabel && !setReviewOpen && !hasRequests ? <p data-ask-project-set-hint="true" className="rounded border border-border bg-panel px-3 py-2 text-[12px] leading-5 text-secondary">{projectSetLabel}</p> : null}
-        {/* Set starting points send through the same submit as the box, so each one drafts across the set on this device. */}
-        {!view.source && canAdmitProjectSet && starterSendable && !setReviewOpen && !hasRequests ? <div data-ask-set-starters="true" className="flex flex-wrap gap-1.5">
-          {ASK_SET_STARTERS.map(starterButton)}
-        </div> : null}
-        {/* A project starting point: it opens the project's method flow, which sends nothing until its own sharing choice. */}
-        {!view.source && canAdmitProjectSet && props.onMakeConsistent && !setReviewOpen && !hasRequests ? <button type="button" data-ask-project-methods="true"
-          className={`${ASK_CONTROL_CLASS} w-fit`} onClick={props.onMakeConsistent}>{PROJECT_METHODS_LAUNCH}</button> : null}
+        {/* A set's photos and starting points load as their own small chunk; selecting photos in a project warms it. */}
+        {!view.source && canAdmitProjectSet && !setReviewOpen && !hasRequests ? <Suspense fallback={null}><AskSetStartingPoints
+          label={projectSetLabel} sendable={starterSendable} onChoose={chooseStarter}
+          onMakeConsistent={props.onMakeConsistent} renderChip={starterButton} /></Suspense> : null}
         {!view.source && !unboundAdmission ? <div className="grid gap-2">
           {draft.text ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noSourceDraft}</p> : null}
           {/* The window drop handler owns importing; this card only opens the file picker. */}
@@ -978,6 +1028,12 @@ export function AskExperience(props: AskExperienceProps) {
           {hasOpenPhoto && __AGENTIC_PROVIDERS__ ? <GeneralImageCandidateOptions disabled={composing} /> : null}
           {slots?.legacySwitch}
           {slots?.advanced}
+          <details data-ask-keys="true" className="text-[12px] leading-5">
+            <summary className="focus-ring w-fit cursor-pointer text-primary">{ASK_COPY.keys}</summary>
+            <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-[11px] leading-5 text-secondary">
+              {ASK_SHORTCUT_HINTS.map(hint => <Fragment key={hint.action}><dt><kbd className="font-sans text-primary">{shortcutDisplayLabel(hint.shortcut)}</kbd></dt><dd>{hint.action}</dd></Fragment>)}
+            </dl>
+          </details>
         </div>
         </AskOptionsCloseContext.Provider>
       </details>
@@ -986,8 +1042,7 @@ export function AskExperience(props: AskExperienceProps) {
           ? <AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} />
           : view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense> : null}
         keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
-        discardDisabled={!view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending}
-        onDiscard={() => { setHolding(false); emit({ type: 'dismiss-preview' }); inputRef.current?.focus({ preventScroll: true }); }}
+        discardDisabled={discardDisabled} onDiscard={discardDraft} barRef={draftBarRef}
         holding={holding} onHoldChange={setHolding} beforeAvailable={beforeAvailable} /> : null}
       {draftCrop ? <AskCropDraftOverlay crop={draftCrop} angleMillidegrees={draftStraightenAngle}
         disabled={keepControl.pending || view.publication === 'committing' || view.execution !== 'idle'}

@@ -66,7 +66,7 @@ import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/c
 import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHost';
 import { createCreativePartnerDemonstrationAdapterV1 } from './creativePartnerDemonstrationAdapter';
 import { reviewedAreasMatchV1, type ReviewedAreaInspectionResultV1, type ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
-import { askStarterModelKey, askStarterPhotoContentKey, renderAskStarterThumbnailsBatchV1 } from './askStarterThumbnails';
+import { askStarterModelKey, askStarterPhotoContentKey, renderAskQuickVersionV1, renderAskStarterThumbnailsBatchV1 } from './askStarterThumbnails';
 import { isAskInputPending, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { CreativePartnerAuditionV1, CreativePartnerBeforeImageV1, CreativePartnerCanvasSessionV1, CreativePartnerProtectionViewV1,
@@ -1503,6 +1503,26 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     return subjectBackground;
   });
 
+  /** The photo once every visible raster layer is on the GPU (about one second at most), or null if it changed meanwhile. */
+  const readUploadedPhoto = async (signal: AbortSignal): Promise<Environment | null> => {
+    if (disposed || recovering || publishing || signal.aborted) return null;
+    let initial = read();
+    for (let attempt = 0; attempt < 60 && (!initial || initial.document.layers.some(
+      layer => layer.type === 'raster' && layer.visible && !initial!.renderer.resources.getTexture(layer.id),
+    )); attempt += 1) {
+      await new Promise<void>(resolve => {
+        const onAbort = () => { clearTimeout(timer); resolve(); };
+        const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, 16);
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+      if (disposed || recovering || publishing || signal.aborted) return null;
+      const next = read();
+      if (initial && next && (!sameEnvironment(next, initial) || next.document.id !== initial.document.id)) return null;
+      initial = next;
+    }
+    return initial;
+  };
+
   // ── 8. Public Session ──────────────────────────────────────────────────────
 
   const session: CreativePartnerCanvasSessionWithProgressiveV1 = {
@@ -1643,21 +1663,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return live ? askStarterPhotoContentKey(live.document, live.renderer) : null;
     },
     async renderStarterThumbnails(job: CreativePartnerStarterThumbnailsJobV1) {
-      if (disposed || recovering || publishing || job.signal.aborted) return;
-      let initial = read();
-      for (let attempt = 0; attempt < 60 && (!initial || initial.document.layers.some(
-        layer => layer.type === 'raster' && layer.visible && !initial!.renderer.resources.getTexture(layer.id),
-      )); attempt += 1) {
-        await new Promise<void>(resolve => {
-          const onAbort = () => { clearTimeout(timer); resolve(); };
-          const timer = setTimeout(() => { job.signal.removeEventListener('abort', onAbort); resolve(); }, 16);
-          job.signal.addEventListener('abort', onAbort, { once: true });
-        });
-        if (disposed || recovering || publishing || job.signal.aborted) return;
-        const next = read();
-        if (initial && next && (!sameEnvironment(next, initial) || next.document.id !== initial.document.id)) return;
-        initial = next;
-      }
+      const initial = await readUploadedPhoto(job.signal);
       if (!initial) return;
       const contentKey = askStarterPhotoContentKey(initial.document, initial.renderer);
       await renderAskStarterThumbnailsBatchV1({
@@ -1689,6 +1695,30 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         onLook: job.onLook,
         onRanked: job.onRanked,
         onSubjectStatus: job.onSubjectStatus,
+      });
+    },
+    async renderQuickVersion(text, longEdge, signal) {
+      const initial = await readUploadedPhoto(signal);
+      if (!initial) return null;
+      const contentKey = askStarterPhotoContentKey(initial.document, initial.renderer);
+      return renderAskQuickVersionV1({
+        source: { document: initial.document, renderer: initial.renderer, contentKey },
+        text, longEdge, signal,
+        peekPhotoStatistics: () => session.peekPhotoStatistics?.() ?? null,
+        peekSubjectCutout: () => subjectBackground?.peekWorking() ?? null,
+        prepareSubjectCutout: async cutoutSignal => {
+          if (disposed || recovering || publishing || cutoutSignal.aborted || provider.controls.getView().route !== 'local') return null;
+          if (fullResolutionBlockReason(initial.document.id) !== null) {
+            try { await awaitPendingFullResolutionUpgrade(initial.document.id); } catch { return null; }
+          }
+          if (disposed || recovering || publishing || cutoutSignal.aborted) return null;
+          return (await loadSubjectBackground()).prepareWorking(cutoutSignal);
+        },
+        isCurrent: () => {
+          const now = read();
+          return !disposed && !recovering && !publishing && !!now && sameEnvironment(now, initial)
+            && askStarterPhotoContentKey(now.document, now.renderer) === contentKey;
+        },
       });
     },
     async audition(graph, options) {

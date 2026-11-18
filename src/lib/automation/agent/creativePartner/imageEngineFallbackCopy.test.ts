@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { describeImageEngineFallback, describeImageEngineFallbackPlan, imageEngineFallbackKind, readImageEngineFallbackCanvas } from './imageEngineFallbackCopy';
+import { describeImageEngineFallback, describeImageEngineFallbackPlan, imageEngineFallbackKind, imageEngineQuickVersionWords, readImageEngineFallbackCanvas } from './imageEngineFallbackCopy';
 import { describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1 } from './replyLine';
 
 it.each([
@@ -42,4 +42,11 @@ it.each([
   ['Outpaint the edges', { aspect: null, side: 'auto' }],
 ] as const)('reads the canvas an extension asks for: %s', (words, canvas) => {
   expect(readImageEngineFallbackCanvas(words)).toEqual(canvas);
+});
+
+it('names the on-device stand-in a connected engine shows while it works, and none for an extension', () => {
+  expect(imageEngineQuickVersionWords('Replace the background with a beach')).toBe('Make the background white');
+  expect(imageEngineQuickVersionWords('Add soft morning light from left and realistic cast shadow')).toBe('Make it warmer and brighter');
+  expect(imageEngineQuickVersionWords('Extend to square and fill naturally')).toBeNull();
+  expect(imageEngineQuickVersionWords('Make it warmer')).toBeNull();
 });

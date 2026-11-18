@@ -12,6 +12,7 @@ export function rememberProjectPhotoSelection(projectId: string, ids: readonly s
 }
 export function projectPhotoSelection(projectId: string): readonly string[] { return selections.get(projectId) ?? []; }
 export function projectPhotoSelectionRevision(): number { return selectionRevision; }
+export function anyProjectPhotoSelected(): boolean { return [...selections.values()].some(ids => ids.length > 0); }
 export function subscribeProjectPhotoSelection(listener: () => void): () => void {
   selectionListeners.add(listener);
   return () => { selectionListeners.delete(listener); };
