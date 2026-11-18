@@ -146,7 +146,9 @@ export const BOOT_GZIP_BUDGET_BYTES = 695 * KB;
 // ADR 0149 amendment: 1525 kB (measured 1521.4 kB) for the sticky selection bar, visible Add Photos, queued Cull keys,
 // truthful job outcomes and the read-only Original in Versions.
 // ADR 0153: 1535 kB (measured 1528.3 kB) for the project-thumbnail store every offline library read uses (ADR 0152).
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1535 * KB;
+// ADR 0153 second amendment: 1545 kB (measured 1538.2 kB) for the expected-command History Undo and the Hub's
+// staged multi-photo drop (ADR 0154), both used offline.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1545 * KB;
 // Ask is fetched on first open, so its aggregate does not add startup or
 // install-precache bytes. At the planning session's measured 374.7 kB gzip,
 // the 375 kB ceiling encourages shorter code instead of better on-device work.
@@ -186,14 +188,15 @@ export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 730 * KB;
 // ADR 0153: 815 kB (measured 805.08 kB) for saved-method execution, which loads on its first use (METH1).
 // ADR 0153 amendment: 840 kB (measured 833.11 kB) for the project-methods flow (20 kB) and the saved-method library
 // modules it moved out of the Agent Run aggregate; all of it downloads on the first "Make These Consistent".
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 840 * KB;
+// Second amendment: 845 kB (measured 840.37 kB).
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 845 * KB;
 // The same rule independently prices agentic's measured 543,103 bytes at
 // 565,000, leaving 21,897 (4.03%); keeping 549 kB leaves only 5,897 bytes.
 // Mode selection, first-use routing, privacy and source-shape checks stay binding.
 // Agentic receives the same 80 kB increase, preserving its 5 kB mode allowance.
 // ADR 0148 raises it with the standalone aggregate to 810 kB, keeping that 5 kB allowance.
 // ADR 0153 raises it with the standalone aggregate to 820 kB, then 845 kB, keeping the 5 kB mode allowance.
-export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 845 * KB;
+export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 850 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.

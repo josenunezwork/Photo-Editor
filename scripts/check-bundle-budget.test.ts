@@ -666,11 +666,11 @@ describe('evaluateBundleBudget', () => {
   it('pins the measured aggregate limits and the tightened entry and boot policy', () => {
     expect(ENTRY_GZIP_BUDGET_BYTES).toBe(320 * KB);
     expect(BOOT_GZIP_BUDGET_BYTES).toBe(695 * KB);
-    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1535 * KB);
+    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1545 * KB);
     expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(455 * KB);
     expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(730 * KB);
-    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(840 * KB);
-    expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(845 * KB);
+    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(845 * KB);
+    expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(850 * KB);
     expect(ENTRY_FORBIDDEN_SOURCE_PREFIXES.length).toBeGreaterThan(0);
   });
 
@@ -863,7 +863,7 @@ describe('optionalAggregateBudgetForMode', () => {
   it('keeps standalone and hosted at the common optional aggregates', () => {
     const expected = {
       onDemandGzipBytes: 455 * KB,
-      nonAgentOnDemandGzipBytes: 840 * KB,
+      nonAgentOnDemandGzipBytes: 845 * KB,
     };
     expect(optionalAggregateBudgetForMode('standalone')).toEqual(expected);
     expect(optionalAggregateBudgetForMode('hosted')).toEqual(expected);
@@ -875,11 +875,11 @@ describe('optionalAggregateBudgetForMode', () => {
     try {
       expect(optionalAggregateBudgetForMode('standalone')).toEqual({
         onDemandGzipBytes: 455 * KB,
-        nonAgentOnDemandGzipBytes: 840 * KB,
+        nonAgentOnDemandGzipBytes: 845 * KB,
       });
       expect(optionalAggregateBudgetForMode('agentic')).toEqual({
         onDemandGzipBytes: 730 * KB,
-        nonAgentOnDemandGzipBytes: 845 * KB,
+        nonAgentOnDemandGzipBytes: 850 * KB,
       });
     } finally {
       if (previous === undefined) delete process.env.VITE_AGENTIC_BUILD;
@@ -937,14 +937,14 @@ describe('optionalAggregateBudgetForMode', () => {
       bootChunks: ['index-abc.js'],
     });
     expect(evaluateBundleBudget(report, selected, 'hosted')).toEqual([]);
-    expect(formatBundleBudgetLimits(selected)).toContain('install-precached <= 1535.00 kB');
+    expect(formatBundleBudgetLimits(selected)).toContain('install-precached <= 1545.00 kB');
   });
 
   it('uses the selected values in the evaluator and CLI diagnostics', () => {
     const agenticBudget = { ...budget, ...optionalAggregateBudgetForMode('agentic') };
     const atThreshold = cleanReport({
       onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 730 * KB } },
-      nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 845 * KB } },
+      nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 850 * KB } },
     });
     expect(evaluateBundleBudget(atThreshold, agenticBudget, 'agentic')).toEqual([]);
     expect(evaluateBundleBudget(atThreshold, { ...budget, ...optionalAggregateBudgetForMode('standalone') }, 'standalone'))
@@ -954,13 +954,13 @@ describe('optionalAggregateBudgetForMode', () => {
       ]);
     expect(evaluateBundleBudget(cleanReport({
       onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 730 * KB + 1 } },
-      nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 845 * KB + 1 } },
+      nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 850 * KB + 1 } },
     }), agenticBudget, 'agentic')).toEqual([
       expect.stringContaining('On-demand Agent Run JavaScript'),
       expect.stringContaining('Non-Agent on-demand JavaScript'),
     ]);
     expect(formatBundleBudgetLimits(agenticBudget)).toContain('on-demand Agent Run <= 730.00 kB');
-    expect(formatBundleBudgetLimits(agenticBudget)).toContain('non-Agent on-demand <= 845.00 kB');
+    expect(formatBundleBudgetLimits(agenticBudget)).toContain('non-Agent on-demand <= 850.00 kB');
   });
 });
 
@@ -1276,8 +1276,8 @@ describe('evaluatePrecacheManifest', () => {
     // alternatives, is written on the constant itself.
     // The current non-Agent allowances cover the lazy size-pack UI and decoder worker.
     // See docs/plan/18-bundle-fence-history.md for the measured allocation.
-    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(840 * KB);
-    expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(845 * KB);
+    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(845 * KB);
+    expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(850 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });
