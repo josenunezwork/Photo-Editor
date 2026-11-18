@@ -6,6 +6,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { disposeHistoryCommands, type Command, type HistoryState } from '@/state/history';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences } from '@/lib/library/libraryDb';
+import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import { discardFreshProjectDocumentSnapshotV1, ProjectSnapshotCapacityError,
   type AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
@@ -54,7 +55,7 @@ export interface ProjectMethodLibraryHost extends ProjectMethodExecutionPorts {
   readonly getProject: (projectId: string) => Promise<LibraryProject | null>;
   readonly withPhoto: <T>(projectId: string, documentRefId: string, run: (context: ProjectMethodPhotoContext) => Promise<T>) => Promise<T>;
   readonly openPhotoHistory: (projectId: string, documentRefId: string) => { document: Document; history: HistoryState } | null;
-  readonly onProjectChanged: (project: LibraryProject) => void;
+  readonly onProjectChanged: (project: LibraryProject, document?: Document, refId?: string) => void;
   readonly cloudBackupEnabled: (projectId: string) => boolean;
 }
 
@@ -235,7 +236,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             if (changed.status !== 'changed') { publicationAttempted = false; throw new Error(COPY.changedDuringKeep); }
             liveCommands.set(request.operationId, { command: applied.command, before });
             undoneCommands.delete(applied.command);
-            host.onProjectChanged(changed.project);
+            host.onProjectChanged(changed.project, applied.after, ref.id);
             return { operationId: request.operationId, commandId: request.operationId, versionId: request.operationId,
               headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: applied.after.revision };
           } catch (error) {
@@ -307,8 +308,9 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           let refusal: ProjectMethodUndoRefusal = 'unavailable';
           const changed = await mutateProjectTileReferences(request.projectId, project => {
             const ref = uniqueRef(project, request.documentRefId);
-            if (project.createdAt !== request.projectCreatedAt || ref?.source.kind !== 'snapshot' || ref.source.tileDocumentId !== data.nextTileDocumentId
-              || ref.revisionAtAdd !== data.nextRevision || ref.versions?.length !== (data.priorRef.versions?.length ?? 0) + 1
+            if (project.createdAt !== request.projectCreatedAt || ref?.source.kind !== 'snapshot'
+              || !matchesProjectPhotoHead(ref, { tileDocumentId: data.nextTileDocumentId, revisionAtAdd: data.nextRevision })
+              || ref.versions?.length !== (data.priorRef.versions?.length ?? 0) + 1
               || !ref.versions.some(v => v.id === data.operationId && v.tileDocumentId === request.receipt.priorHeadTileDocumentId)
               || host.cloudBackupEnabled(request.projectId)) return null;
             // Any metadata change after Keep requires review; restoring an old row must not erase a later rating or note.
@@ -348,7 +350,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             release();
           });
           if (changed.status !== 'changed') return refusal;
-          host.onProjectChanged(changed.project);
+          host.onProjectChanged(changed.project, undone ? expectedDocument ?? undefined : undefined, request.documentRefId);
         } catch (error) {
           if (undone && committed === false) return 'editor-check';
           if (committed === undefined) throw error;

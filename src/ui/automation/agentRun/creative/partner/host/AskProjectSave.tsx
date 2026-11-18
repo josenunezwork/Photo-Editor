@@ -1,9 +1,12 @@
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import type { ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { ProjectPhotoConflictNotice } from '@/ui/projects/ProjectPhotoConflictNotice';
 import { useEffect, useRef, useState } from 'react';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { getProjectDocumentLink, projectPhotoIsStale } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -12,6 +15,7 @@ import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 /** Ask's post-Keep save uses the project save path; leaving Ask or opening the hub fences publication. */
 export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasActions | null; active: boolean }>) {
   const document = useEditorStore(state => state.document);
+  const tabId = useDocumentTabsStore(state => state.activeTabId);
   const projects = useLibraryStore(state => state.projects);
   const link = document ? getProjectDocumentLink(document.id) : null;
   const project = projects.find(item => item.id === link?.projectId);
@@ -27,7 +31,8 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
   }, [document, active]);
   if (!active || !document || !project || !ref || ref.source.kind === 'placeholder' || !actions) return null;
 
-  const save = async () => {
+  const stale = notice === PROJECT_LINKED_COPY.stalePhoto || projectPhotoIsStale(document, project, ref);
+  const save = async (expectedHead?: ProjectPhotoHead) => {
     if (running.current) return;
     running.current = true; setBusy(true); setNotice(null);
     const ticket = owner.current;
@@ -36,17 +41,18 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
       const assessment = await assessProjectSnapshotCapacity(document, 'editable');
       if (owner.current !== ticket) return;
       if (assessment.decision !== 'save-requested') { setNotice(COPY.editableRequired); return; }
-      await saveProjectEdit(project.id, ref, document, actions, 'editable', { assertMaySave: mayPublish });
+      await saveProjectEdit(project.id, ref, document, actions, 'editable', { assertMaySave: mayPublish, expectedHead });
       if (owner.current === ticket) setNotice(PROJECT_LINKED_COPY.saved);
     } catch (error) {
       if (owner.current !== ticket) return;
       const message = error instanceof Error ? error.message : '';
-      setNotice(message === PROJECT_LINKED_COPY.full || message === PROJECT_LINKED_COPY.changed ? message : PROJECT_LINKED_COPY.failed);
+      setNotice(message === PROJECT_LINKED_COPY.stalePhoto || message === PROJECT_LINKED_COPY.full || message === PROJECT_LINKED_COPY.changed ? message : PROJECT_LINKED_COPY.failed);
     } finally { running.current = false; setBusy(false); }
   };
   return <section data-ask-project-save="true" className="grid shrink-0 gap-1 border-b border-border px-3 py-2 text-[11px] text-secondary">
     <p>{COPY.meaning(project.name)}</p>
-    <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={busy} onClick={() => { void save(); }}>{busy ? COPY.saving : COPY.save}</button>
-    {notice ? <p role="status">{notice}</p> : null}
+    {stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
+      busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={busy} onClick={() => { void save(); }}>{busy ? COPY.saving : COPY.save}</button>}
+    {notice && notice !== PROJECT_LINKED_COPY.stalePhoto ? <p role="status">{notice}</p> : null}
   </section>;
 }

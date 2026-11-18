@@ -1,3 +1,4 @@
+import type { RestoreProjectDocumentVersionExpectationV1 } from '@/lib/library/libraryDb';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow } from './projectWaitingModel';
@@ -157,7 +158,7 @@ import { PROJECT_VERSION_SAVE_COPY } from './projectVersionSaveCopy';
 import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
-import { getProjectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
   editProjectNotesDraft,
@@ -248,10 +249,11 @@ export function rememberHubSnapshotOpenLink(
   ref: LibraryDocumentRef,
   openedDocumentId: string | undefined,
   rememberLink: typeof rememberProjectDocumentLink = rememberProjectDocumentLink,
+  projectCreatedAt?: number,
 ): void {
   if (ref.source.kind !== 'placeholder' && openedDocumentId) {
     const live = useEditorStore.getState().document;
-    rememberLink(openedDocumentId, { projectId, refId: ref.id, ...(live?.id === openedDocumentId ? { revisionAtOpen: live.revision } : {}) });
+    rememberLink(openedDocumentId, projectDocumentLink(projectId, ref, live?.id === openedDocumentId ? live.revision : undefined, projectCreatedAt));
   }
 }
 
@@ -453,7 +455,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   >(null);
   const pendingVersionOpenRef = useRef(pendingVersionOpen);
   pendingVersionOpenRef.current = pendingVersionOpen;
-  const restoreVisitRef = useRef<{ target: ProjectVersionRestoreTarget; trigger: HTMLButtonElement | null;
+  const restoreVisitRef = useRef<{ target: ProjectVersionRestoreTarget; expected: RestoreProjectDocumentVersionExpectationV1; trigger: HTMLButtonElement | null;
     active: boolean; focusOwner?: Element | null; reviewTarget?: VersionReviewTarget } | null>(null);
   const [flattenedAddPending, setFlattenedAddPending] = useState<{
     document: EditorDocument;
@@ -512,7 +514,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     },
     linked: async (target, documentId) => {
       rememberProjectDocumentLink(documentId, { projectId: snapshotProjectId, refId: target.id,
-        revisionAtOpen: useEditorStore.getState().document?.revision, tileDocumentIdAtOpen: target.tileDocumentId ?? undefined });
+        revisionAtOpen: useEditorStore.getState().document?.revision, tileDocumentIdAtOpen: target.tileDocumentId ?? undefined,
+        projectCreatedAt: project.createdAt, head: { tileDocumentId: target.tileDocumentId, revisionAtAdd: target.revisionAtAdd ?? null } });
       await useLibraryStore.getState().touchProjectOpened(snapshotProjectId, target.id);
     },
   });
@@ -1026,7 +1029,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           return false;
         }
       }
-      rememberHubSnapshotOpenLink(requestedProject.id, ref, useEditorStore.getState().document?.id);
+      rememberHubSnapshotOpenLink(requestedProject.id, ref, useEditorStore.getState().document?.id, undefined, requestedProject.createdAt);
       didOpen = true;
       void touchProjectOpened(requestedProject.id, ref.id);
       if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
@@ -1098,8 +1101,13 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
 
   const beginRestoreVersion = (ref: LibraryDocumentRef, version: LibraryDocumentVersion, description: string, reviewTarget?: VersionReviewTarget) => {
     if (documentWorkRef.current || restoreVisitRef.current?.active || !selection.isCurrentView()) return;
+    if (ref.source.kind !== 'snapshot') return;
     const target: ProjectVersionRestoreTarget = { projectId: project.id, ref: { id: ref.id, title: ref.title }, version: { id: version.id }, description };
-    restoreVisitRef.current = { target, trigger: versionsTriggerRef.current, active: true, ...(reviewTarget ? { reviewTarget } : {}) };
+    restoreVisitRef.current = { target, expected: {
+      expectedProjectCreatedAt: project.createdAt, expectedHeadTileDocumentId: ref.source.tileDocumentId,
+      expectedHeadRevisionAtAdd: ref.revisionAtAdd, expectedVersionTileDocumentId: version.tileDocumentId,
+      expectedVersionRevisionAtSave: version.revisionAtSave, expectedVersionSavedAt: version.savedAt,
+    }, trigger: versionsTriggerRef.current, active: true, ...(reviewTarget ? { reviewTarget } : {}) };
     setVersionsPopover(null);
     setRestoreTarget(target);
   };
@@ -1118,8 +1126,17 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     if (!request) return { status: 'busy' };
     const projectId = target.projectId;
     try {
-      const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id);
+      const mayRestore = () => request.current() && restoreVisitRef.current === visit && visit.active;
+      if (!mayRestore()) return { status: 'retired' };
+      const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id, visit.expected, mayRestore);
+      if (result.status === 'conflict' && result.reason !== 'open-in-editor') {
+        await useLibraryStore.getState().hydrateLibrary();
+      }
       if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };
+      if (result.status === 'conflict') {
+        if (result.reason === 'open-in-editor') return { status: 'busy' };
+        if (result.reason === 'head-moved' || result.reason === 'ref-not-snapshot') return { status: 'not-restored', reason: PROJECT_LINKED_COPY.stalePhoto };
+      }
       return { status: result.status === 'changed' ? 'changed' : 'not-restored' };
     } catch (error) {
       if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };

@@ -1,11 +1,12 @@
-import { saveProjectEdit } from './saveProjectEdit';
+import { refreshProjectPhotoCache, saveProjectEdit } from './saveProjectEdit';
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Document } from '@/model/Document';
-import { MAX_DOCUMENT_VERSIONS, type VersionSaveEvictionOptionsV1 } from '@/lib/library/libraryDb';
+import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, type VersionSaveEvictionOptionsV1 } from '@/lib/library/libraryDb';
 import { findVersionToEvictOnSave } from '@/lib/library/libraryVersionActions';
-import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
+import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { assessProjectSnapshotCapacity, discardFreshProjectDocumentSnapshotV1 } from '@/lib/library/projectDocuments';
 import { formatProjectBytes } from '@/lib/library/projectStats';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
@@ -15,14 +16,15 @@ import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import type { ProjectVersionEvictionSummary } from './ProjectVersionEvictionDialog';
 import { projectVersionDescription } from './projectDetailCopy';
 import { editableSnapshotDecision } from './projectSnapshotModel';
-import { getProjectDocumentLink } from './projectDocumentLinkage';
+import { advanceProjectDocumentLink, getProjectDocumentLink } from './projectDocumentLinkage';
 import { requestProjectVersionInspection } from './projectVersionInspectionRequest';
+import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { PROJECT_VERSION_SAVE_COPY as COPY } from './projectVersionSaveCopy';
 
 export interface ProjectVersionSaveView {
   projectId: string; refId: string; projectName: string; title: string; revision: number;
   fidelity: 'editable' | 'flattened';
-  phase: 'assessing' | 'confirming' | 'confirming-eviction' | 'capturing' | 'attaching' | 'saved' | 'not-attached' | 'blocked' | 'unconfirmed';
+  phase: 'assessing' | 'confirming' | 'confirming-eviction' | 'capturing' | 'attaching' | 'saved' | 'stale-head' | 'not-attached' | 'blocked' | 'unconfirmed';
   message: string; tileDocumentId?: string;
   evictingVersion?: ProjectVersionEvictionSummary;
 }
@@ -33,6 +35,7 @@ interface VersionFocusClaim {
   stop: () => void;
 }
 interface VersionOwner {
+  expectedHead: ProjectPhotoHead; projectCreatedAt: number; saveAsNew: boolean;
   active: boolean; reserved: boolean; running: boolean; dispatched: boolean;
   document: WeakRef<Document>;
   history: WeakRef<ReturnType<typeof useEditorStore.getState>['history']>;
@@ -47,7 +50,7 @@ function dockVisible(state: ReturnType<typeof useEditorStore.getState>): boolean
   return !state.hubOpen && state.experienceMode === 'pro' && !state.zenMode && !state.collapsedPanels.project;
 }
 function terminal(view: ProjectVersionSaveView): boolean {
-  return view.phase === 'saved' || view.phase === 'not-attached' || view.phase === 'blocked' || view.phase === 'unconfirmed';
+  return view.phase === 'saved' || view.phase === 'stale-head' || view.phase === 'not-attached' || view.phase === 'blocked' || view.phase === 'unconfirmed';
 }
 function focusUnclaimed(page: HTMLElement['ownerDocument']): boolean {
   const active = page.activeElement;
@@ -144,7 +147,8 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     publish(attempt, { ...attempt.view, fidelity, phase: 'capturing', message: COPY.capturing, evictingVersion: undefined });
     const linkedRef = useLibraryStore.getState().projects.find(project => project.id === attempt.view.projectId)?.documents.find(ref => ref.id === attempt.view.refId);
     if (linkedRef?.source.kind === 'handle' && ports.current.actions) {
-      const ref = await saveProjectEdit(attempt.view.projectId, linkedRef, document, ports.current.actions, fidelity);
+      const ref = await saveProjectEdit(attempt.view.projectId, linkedRef, document, ports.current.actions, fidelity,
+        { expectedHead: attempt.expectedHead, assertMaySave: attempt.current });
       publish(attempt, { ...attempt.view, phase: 'saved', message: COPY.saved(ref.versions?.length ?? 0) });
       return;
     }
@@ -159,28 +163,45 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
         })
       : null;
     if (!attempt.current()) return;
-    const saved = await captureSnapshot(fidelity, captureRequest);
-    if (!attempt.current()) return;
-    publish(attempt, { ...attempt.view, phase: 'attaching', message: COPY.attaching, tileDocumentId: saved.tileDocumentId });
-    if (!attempt.current()) return;
-    attempt.dispatched = true;
-    // The photo keeps its Library display name; a version save never renames it to the document name.
-    const nextPayload = {
-      ...saved, width: document.width, height: document.height,
-      layerCount: document.layers.length, revision: attempt.view.revision,
-      ...(thumbnail !== null ? { thumbnail } : {}),
-    };
-    // Without an explicit eviction choice the capacity-safe push refuses at the
-    // limit instead of removing anything; only a confirmed choice may evict or pin.
-    const result = evictionOptions
-      ? await useLibraryStore.getState().pushDocumentVersion(attempt.view.projectId, attempt.view.refId, nextPayload, evictionOptions)
-      : await useLibraryStore.getState().pushDocumentVersionIfCapacity(attempt.view.projectId, attempt.view.refId, nextPayload);
-    const ref = result.status === 'changed' && result.project.id === attempt.view.projectId
-      ? result.project.documents.find(candidate => candidate.id === attempt.view.refId)
-      : null;
-    const attached = ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === saved.tileDocumentId;
-    publish(attempt, { ...attempt.view, phase: attached ? 'saved' : result.status === 'changed' ? 'unconfirmed' : 'not-attached',
-      message: attached ? COPY.saved(ref?.versions?.length ?? 0) : result.status === 'changed' ? COPY.unconfirmed : COPY.notAttached });
+    const saved = await captureSnapshot(fidelity, { ...captureRequest, ownedFresh: true });
+    let committed = false;
+    try {
+      if (!attempt.current()) return;
+      publish(attempt, { ...attempt.view, phase: 'attaching', message: COPY.attaching, tileDocumentId: saved.tileDocumentId });
+      attempt.dispatched = true;
+      const nextPayload = {
+        ...saved, width: document.width, height: document.height,
+        layerCount: document.layers.length, revision: attempt.view.revision,
+        ...(thumbnail !== null ? { thumbnail } : {}),
+      };
+      const store = useLibraryStore.getState();
+      const expected = { expectedHead: attempt.expectedHead, expectedProjectCreatedAt: attempt.projectCreatedAt, assertMaySave: attempt.current };
+      // Only the confirmed capacity choices can remove or pin a version.
+      const result = evictionOptions
+        ? await store.pushDocumentVersion(attempt.view.projectId, attempt.view.refId, nextPayload, { ...evictionOptions, ...expected })
+        : await store.pushDocumentVersionIfCapacity(attempt.view.projectId, attempt.view.refId, nextPayload, { mode: 'archive-head', ...expected });
+      committed = result?.status === 'changed';
+      if (result?.status === 'changed') {
+        const ref = result.project.documents.find(candidate => candidate.id === attempt.view.refId);
+        const attached = ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === saved.tileDocumentId;
+        if (attached) advanceProjectDocumentLink(document, result.project, ref);
+        publish(attempt, { ...attempt.view, phase: attached ? 'saved' : 'unconfirmed',
+          message: attached ? COPY.saved(ref.versions?.length ?? 0) : COPY.unconfirmed });
+        return;
+      }
+      const fresh = result?.status === 'no-op' ? result.project
+        : result?.status === 'refused' && result.reason === 'head-moved' ? await loadProjectStrict(attempt.view.projectId) : null;
+      if (fresh) {
+        refreshProjectPhotoCache(fresh);
+        if (!matchesProjectPhotoHead(fresh.documents.find(ref => ref.id === attempt.view.refId), attempt.expectedHead)) {
+          throw new Error(PROJECT_LINKED_COPY.stalePhoto);
+        }
+      }
+      publish(attempt, { ...attempt.view, phase: 'not-attached', message: attempt.saveAsNew
+        && result?.status === 'refused' && result.reason === 'version-slots-full' ? PROJECT_LINKED_COPY.full : COPY.notAttached });
+    } finally {
+      if (!committed) await discardFreshProjectDocumentSnapshotV1(saved);
+    }
   };
   const checkEvictionBeforeCapture = async (
     attempt: VersionOwner,
@@ -188,7 +209,10 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     evictionOptions?: VersionSaveEvictionOptionsV1,
   ) => {
     if (!attempt.current()) return;
-    if (!evictionOptions) {
+    const linkedRef = useLibraryStore.getState().projects
+      .find(candidate => candidate.id === attempt.view.projectId)?.documents.find(ref => ref.id === attempt.view.refId);
+    if (linkedRef && !matchesProjectPhotoHead(linkedRef, attempt.expectedHead)) throw new Error(PROJECT_LINKED_COPY.stalePhoto);
+    if (!evictionOptions && !attempt.saveAsNew) {
       const liveRef = useLibraryStore.getState().projects
         .find(candidate => candidate.id === attempt.view.projectId)
         ?.documents.find(candidate => candidate.id === attempt.view.refId);
@@ -235,6 +259,10 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
         publish(attempt, { ...attempt.view, phase: 'blocked', message: `${COPY.blocked} ${decision.message.slice(0, 1024)}` });
       } else await checkEvictionBeforeCapture(attempt, 'editable');
     } catch (error) {
+      if (error instanceof Error && error.message === PROJECT_LINKED_COPY.stalePhoto) {
+        publish(attempt, { ...attempt.view, phase: 'stale-head', message: PROJECT_LINKED_COPY.stalePhoto });
+        return;
+      }
       publish(attempt, { ...attempt.view, phase: attempt.dispatched ? 'unconfirmed' : 'blocked',
         message: attempt.dispatched ? COPY.unconfirmed : `${COPY.blocked} ${error instanceof Error ? error.message.slice(0, 1024) : COPY.failed}` });
     } finally {
@@ -245,7 +273,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
       if (!attempt.active && owner.current === attempt) owner.current = null;
     }
   };
-  const begin = (project: LibraryProject, ref: LibraryDocumentRef, opener: HTMLButtonElement) => {
+  const begin = (project: LibraryProject, ref: LibraryDocumentRef, opener: HTMLButtonElement, expectedHead?: ProjectPhotoHead) => {
     const state = useEditorStore.getState();
     const document = state.document;
     const sourceActions = ports.current.actions;
@@ -257,10 +285,13 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
       || (sheet && sheet.getAttribute('data-narrow-panel-sheet') !== 'open')
       || link?.projectId !== project.id || link.refId !== ref.id || ref.source.kind === 'placeholder'
       || library.projects.find(candidate => candidate.id === project.id)?.documents.find(candidate => candidate.id === ref.id) !== ref) return;
+    const head = expectedHead ?? link.head ?? projectPhotoHead(ref);
+    if (!head) return;
     const releaseWork = ports.current.work.claim();
     if (!releaseWork) return;
     if (owner.current) retire(owner.current);
-    const attempt: VersionOwner = { active: true, reserved: true, running: false, dispatched: false,
+    const attempt: VersionOwner = { expectedHead: head, projectCreatedAt: link.projectCreatedAt ?? project.createdAt,
+      saveAsNew: expectedHead !== undefined, active: true, reserved: true, running: false, dispatched: false,
       document: new WeakRef(document), history: new WeakRef(state.history), epoch: state.documentReplacementEpoch,
       captureSnapshot: new WeakRef(sourceActions.captureLibrarySnapshot), opener: new WeakRef(opener), unsubscribe: () => {}, current: () => false,
       releaseWork, focus: null,

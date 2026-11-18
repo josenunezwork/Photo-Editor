@@ -49,6 +49,8 @@ import {
   saveProject,
   saveRecentAsset,
   type CapacitySafeVersionOptionsV1,
+  type RestoreProjectDocumentVersionExpectationV1,
+  type RestoreProjectDocumentVersionResultV1,
   type CapacitySafeVersionResultV1,
   type ProjectMutationResult,
   type VersionSaveEvictionOptionsV1,
@@ -442,6 +444,7 @@ interface LibraryState {
       layerCount?: number;
       revision?: number;
     },
+    options?: CapacitySafeVersionOptionsV1,
   ) => Promise<CapacitySafeVersionResultV1>;
   /**
    * The same capacity-safe operation in one of its two rollout modes: the caller
@@ -474,7 +477,8 @@ interface LibraryState {
    * no tiles are deleted. Bumps `updatedAt`. No-op unless the ref exists with a
    * `snapshot` source and `versionId` names one of its versions.
    */
-  restoreDocumentVersion: (projectId: string, refId: string, versionId: string) => Promise<ProjectMutationResult>;
+  restoreDocumentVersion: (projectId: string, refId: string, versionId: string,
+    expected?: RestoreProjectDocumentVersionExpectationV1, assertMayRestore?: () => boolean) => Promise<RestoreProjectDocumentVersionResultV1>;
   /** Persists and caches a recent-asset side-table record under `id`. */
   putRecentAsset: (id: string, asset: RecentAsset) => Promise<void>;
   /** Synchronous cache read for a recent asset by id. */
@@ -1047,7 +1051,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     return result;
   },
 
-  pushDocumentVersionIfCapacity: async (projectId, refId, next) => {
+  pushDocumentVersionIfCapacity: async (projectId, refId, next, options) => {
     const now = Date.now();
     const versionId = createId('library-doc-version');
     const result = await pushProjectDocumentVersionIfCapacityV1(
@@ -1056,6 +1060,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       next,
       versionId,
       now,
+      options,
     );
     // A refusal changed nothing durable, so it must change nothing in the
     // cache either: reconciling a refusal against `applyProjectMutation`
@@ -1079,7 +1084,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     return result;
   },
 
-  restoreDocumentVersion: async (projectId, refId, versionId) => {
+  restoreDocumentVersion: async (projectId, refId, versionId, expected, assertMayRestore) => {
     const now = Date.now();
     const archivedHeadId = createId('library-doc-version');
     let restoredThumbnail: string | undefined;
@@ -1088,13 +1093,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         .find((project) => project.id === projectId)
         ?.documents.find((candidate) => candidate.id === refId)
         ?.versions?.find((version) => version.id === versionId);
-      if (target) {
+      const tileDocumentId = expected?.expectedVersionTileDocumentId ?? target?.tileDocumentId;
+      if (tileDocumentId) {
         try {
           const [{ loadProjectDocumentFittedComposite }, { pixelsToLibraryThumbnail }] = await Promise.all([
             loadProjectDocuments(),
             import('@/lib/library/thumbnailSizing'),
           ]);
-          const fitted = await loadProjectDocumentFittedComposite(target.tileDocumentId, 192);
+          const fitted = await loadProjectDocumentFittedComposite(tileDocumentId, 192);
           const rendered = pixelsToLibraryThumbnail(fitted?.pixels ?? null);
           if (rendered !== null) {
             restoredThumbnail = rendered;
@@ -1104,17 +1110,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         }
       }
     }
-    const result = await restoreProjectDocumentVersion(
-      projectId,
-      refId,
-      versionId,
-      archivedHeadId,
-      now,
-      undefined,
-      undefined,
-      restoredThumbnail,
-    );
-    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    const result = expected
+      ? await restoreProjectDocumentVersion(projectId, refId, versionId, archivedHeadId, now, expected, assertMayRestore, restoredThumbnail)
+      : await restoreProjectDocumentVersion(projectId, refId, versionId, archivedHeadId, now, undefined, undefined, restoredThumbnail);
+    if (result.status !== 'conflict') {
+      set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    }
     return result;
   },
 

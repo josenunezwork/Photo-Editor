@@ -10,6 +10,7 @@ export interface SnapshotOpenTarget {
   identity: string;
   kind: 'snapshot' | 'handle' | 'placeholder' | 'missing';
   tileDocumentId: string | null;
+  revisionAtAdd?: number;
   fidelity?: SnapshotFidelity;
 }
 export interface SnapshotOpenRow {

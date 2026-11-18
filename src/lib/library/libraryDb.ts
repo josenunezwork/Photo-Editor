@@ -1331,7 +1331,7 @@ export async function pushProjectDocumentVersion(
   options?: VersionSaveEvictionOptionsV1,
 ): Promise<ProjectMutationResult> {
   const nextSnapshot = { ...next };
-  const optionsSnapshot = options ? { ...options } : undefined;
+  const optionsSnapshot = options ? { ...options, expectedHead: options.expectedHead && { ...options.expectedHead } } : undefined;
   const [{ planProjectDocumentVersionV1 }, maintenance] = await Promise.all([
     loadLibraryVersionActions(),
     loadLibraryMaintenance(),
@@ -1396,6 +1396,7 @@ export async function pushProjectDocumentVersionIfCapacityV1(
   // Freeze the supplied expectations before waiting for the lock/transaction.
   const optionsSnapshot = options ? {
     ...options,
+    ...(options.expectedHead ? { expectedHead: { ...options.expectedHead } } : {}),
     ...(options.expectedExampleHead
       ? { expectedExampleHead: { ...options.expectedExampleHead } }
       : {}),

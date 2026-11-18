@@ -5,6 +5,8 @@ import {
   loadProjectStrict,
   loadTileMaintenanceRecords,
   restoreProjectDocumentVersion,
+  pushProjectDocumentVersion,
+  pushProjectDocumentVersionIfCapacityV1,
   saveProject,
   type RestoreProjectDocumentVersionExpectationV1,
 } from './libraryDb';
@@ -74,6 +76,28 @@ describe('reviewed Library version restore transaction', () => {
     expect(stored?.updatedAt).toBe(400);
     expect(collectProjectTileIds(stored!)).toEqual(collectProjectTileIds(before));
     expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('restores against the reviewed photo even when the project timestamp moved', async () => {
+    await saveProject({ ...projectFixture(), updatedAt: 350, notes: 'Edited in another tab' });
+    const result = await restore({ ...expectationFixture(), expectedProjectUpdatedAt: undefined });
+    expect(result).toMatchObject({ status: 'changed', project: { notes: 'Edited in another tab' } });
+  });
+
+  it.each([false, true])('refuses a second save from the same old head (confirmed path: %s)', async confirmed => {
+    const before = projectFixture();
+    await saveProject(before);
+    const expectedHead = { tileDocumentId: 'library/rollout', revisionAtAdd: 9 };
+    const first = await pushProjectDocumentVersionIfCapacityV1('project', 'photo',
+      { tileDocumentId: 'library/winner', estimatedBytes: 10, revision: 9 }, 'first', 400,
+      { mode: 'archive-head', expectedHead });
+    expect(first.status).toBe('changed');
+    const next = { tileDocumentId: 'library/loser', estimatedBytes: 10, revision: 9 };
+    const second = confirmed
+      ? await pushProjectDocumentVersion('project', 'photo', next, 'second', 401, { expectedHead })
+      : await pushProjectDocumentVersionIfCapacityV1('project', 'photo', next, 'second', 401, { mode: 'archive-head', expectedHead });
+    expect(second.status).toBe(confirmed ? 'no-op' : 'refused');
+    expect(await loadProjectStrict('project')).toEqual(first.status === 'changed' ? first.project : null);
   });
 
   it.each([
