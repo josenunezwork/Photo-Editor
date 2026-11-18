@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b19ae835c76b8c182d2bba8e189d1d126aecd4b0",
-  "editorRevision": "b19ae835c76b8c182d2bba8e189d1d126aecd4b0",
+  "qualifiedBase": "d5e9480b7679975c287531621509ffe6794f4e8a",
+  "editorRevision": "d5e9480b7679975c287531621509ffe6794f4e8a",
   "files": [
     {
       "path": "index.html",
@@ -9516,8 +9516,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/AgentProjectBriefEditor.tsx",
-      "sha256": "7b580e95bb12967c062fd6d716c98a2fdbb6dd67b3a7f5e275cd0a15957f0957",
-      "bytes": 23525
+      "sha256": "69666e063a5e268bbc9cd391280be64038244343ef87321719a903cc621942f1",
+      "bytes": 23653
     },
     {
       "path": "src/ui/automation/agentRun/agentProposalHumanization.ts",
@@ -14771,8 +14771,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "14460637713a57faa610de3b77efedbe20303e66055392f71d1e0f6d0211fb0b",
-      "bytes": 161895
+      "sha256": "d6f512c88e67a188b41c0fa496a1536ffd2df46e6b7f4b6ebd281fadea6d3bc5",
+      "bytes": 161899
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -15281,8 +15281,8 @@
     },
     {
       "path": "src/ui/projects/projectDetailCopy.ts",
-      "sha256": "3cd7f7f7d70875018d53559cd657581692f42879220dab53bc63af92d9833866",
-      "bytes": 10014
+      "sha256": "01946a4111ef0e4a341c92c92823309e509a042033b7bb05e105e355caddcf3e",
+      "bytes": 10022
     },
     {
       "path": "src/ui/projects/projectDocumentBatch.ts",
