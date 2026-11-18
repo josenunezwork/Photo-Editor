@@ -218,7 +218,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   keepProgress: (done: number, total: number) => `Keeping photos… ${done} of ${total}`,
   undoing: 'Undoing…',
   exportKept: 'Export Kept Photos…',
-  exportLookPhotos: 'Export Photos with This Look…',
   keepUnavailable: 'Open the editor to keep or undo results.',
   openInEditor: 'Open in Editor',
   changeSettings: 'Change settings and run again',

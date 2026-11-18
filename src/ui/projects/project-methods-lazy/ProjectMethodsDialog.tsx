@@ -43,6 +43,7 @@ import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
+import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
 import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
 import { useProjectSampleSubjectChecks } from './useProjectSampleSubjectChecks';
 
@@ -208,7 +209,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
   const [proofSheetMethod, setProofSheetMethod] = useState<SavedProjectMethod | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [exportingLookId, setExportingLookId] = useState<string | null>(null);
+  const exportingLook = useRef(false);
   const [hasOtherLooks, setHasOtherLooks] = useState(false);
   const [otherLooks, setOtherLooks] = useState<readonly OtherProjectSavedLook[] | null>(null);
   const [otherLooksFailed, setOtherLooksFailed] = useState(false);
@@ -790,10 +791,59 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             const latest = method.versions.at(-1)!;
             const progress = coverage?.get(method.methodId);
             const newPhotoIds = progress?.newPhotoIds.filter(id => !newPhotoLimit || newPhotoLimit.has(id));
+            const titleId = `project-method-saved-title-${method.methodId}`;
+            const rowMenuItems: ProjectMethodReviewMenuItem[] = !newPhotoLimit && !fixedScope ? [
+              {
+                key: 'versions',
+                label: COPY.versions,
+                dataAttribute: 'data-project-method-versions',
+                opensDialog: false,
+                onSelect: () => setExpanded(expanded === method.methodId ? null : method.methodId),
+              },
+              ...(progress && (progress.kept > 0 || progress.prepared > 0) ? [{
+                key: 'proof-sheet',
+                label: PROOF_SHEET_COPY.launch,
+                dataAttribute: 'data-project-method-proof-sheet',
+                onSelect: () => setProofSheetMethod(method),
+              }] : []),
+              ...(progress && progress.kept > 0 && onExportKept ? [{
+                key: 'export-kept',
+                label: COPY.exportKept,
+                dataAttribute: 'data-project-method-export-kept',
+                onSelect: () => {
+                  if (exportingLook.current) return;
+                  exportingLook.current = true;
+                  void readProjectMethodKeptPhotoIds(project, method.methodId, automationJobsDatabase)
+                    .then(ids => {
+                      if (!live.current || ids.length === 0) return;
+                      const definition = latest.version.definition;
+                      const hasTransparency = isTransparentLookBackground(
+                        definition.schema === 'general-image-method-v6' ? definition.artifact.targetProfile.background : undefined,
+                      );
+                      onExportKept(ids, method.name, hasTransparency);
+                    })
+                    .finally(() => { exportingLook.current = false; });
+                },
+              }] : []),
+              {
+                key: 'save-file',
+                label: COPY.saveLookFile,
+                dataAttribute: 'data-project-method-save-file',
+                opensDialog: false,
+                onSelect: () => void saveLookToFile(method, latest),
+              },
+              ...(!latest.stale ? [{
+                key: 'rename',
+                label: COPY.rename,
+                dataAttribute: 'data-project-method-rename',
+                opensDialog: false,
+                onSelect: () => setRenaming({ method, name: method.name }),
+              }] : []),
+            ] : [];
             return <li className="grid gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-saved={method.methodId} key={method.methodId}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="truncate text-[12px] font-medium text-primary">{method.name}</p>
+                  <p className="truncate text-[12px] font-medium text-primary" id={titleId}>{method.name}</p>
                   {method.sourceProjectName ? <p className="text-[11px] text-secondary">{COPY.fromProject(method.sourceProjectName)}</p> : null}
                   <p className="text-[11px] text-secondary">{COPY.version(latest.version.version)} · {COPY.provenOn(latest.proof.trials.length)}</p>
                   {progress ? <p className="text-[11px] text-secondary">{COPY.coverage(progress.kept, progress.total, progress.prepared, newPhotoIds?.length ?? 0)}</p> : null}
@@ -805,37 +855,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                     </button> : null}
                     {!newPhotoLimit && !fixedScope ? <button className={BUTTON} onClick={() => { setRunScope('project'); setRunTarget(latest); setView('run'); }} type="button">{COPY.applyAll}</button> : null}
                     {!newPhotoLimit && (fixedScope ? fixedScope.length > 0 : selectedIds.length > 0) ? <button className={BUTTON} onClick={() => { setRunScope('selection'); setRunTarget(latest); setView('run'); }} type="button">{COPY.applySelected}</button> : null}
-                    {!newPhotoLimit && !fixedScope ? <button className={BUTTON} onClick={() => setRenaming({ method, name: method.name })} type="button">{COPY.rename}</button> : null}
                   </>}
-                  {!newPhotoLimit && !fixedScope ? <button aria-expanded={expanded === method.methodId} className={BUTTON} onClick={() => setExpanded(expanded === method.methodId ? null : method.methodId)} type="button">{COPY.versions}</button> : null}
-                  {progress && progress.kept > 0 && onExportKept && !newPhotoLimit && !fixedScope ? (
-                    <button
-                      className={BUTTON}
-                      disabled={exportingLookId !== null}
-                      onClick={() => {
-                        setExportingLookId(method.methodId);
-                        void readProjectMethodKeptPhotoIds(project, method.methodId, automationJobsDatabase)
-                          .then((ids) => {
-                            if (!live.current || ids.length === 0) return;
-                            const definition = latest.version.definition;
-                            const hasTransparency = isTransparentLookBackground(
-                              definition.schema === 'general-image-method-v6' ? definition.artifact.targetProfile.background : undefined,
-                            );
-                            onExportKept(ids, method.name, hasTransparency);
-                          })
-                          .finally(() => { if (live.current) setExportingLookId(null); });
-                      }}
-                      type="button"
-                    >
-                      {COPY.exportLookPhotos}
-                    </button>
-                  ) : null}
-                  {!newPhotoLimit && !fixedScope && progress && (progress.kept > 0 || progress.prepared > 0) ? (
-                    <button className={BUTTON} onClick={() => setProofSheetMethod(method)} type="button">
-                      {PROOF_SHEET_COPY.launch}
-                    </button>
-                  ) : null}
-                  {!newPhotoLimit && !fixedScope ? <button className={BUTTON} onClick={() => void saveLookToFile(method, latest)} type="button">{COPY.saveLookFile}</button> : null}
+                  <ProjectMethodReviewMenu ariaDescribedBy={titleId} items={rowMenuItems} side="bottom" triggerDataAttribute="data-project-method-saved-menu" />
                 </div>
               </div>
               {latest.stale ? <p className="text-[12px] text-secondary">{COPY.staleLook}</p> : null}

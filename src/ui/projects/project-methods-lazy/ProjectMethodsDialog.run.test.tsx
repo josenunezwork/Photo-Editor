@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
@@ -11,6 +12,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog, type ProjectMethodsDialogProps } from './ProjectMethodsDialog';
+import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn(), repeatState: vi.fn() }));
@@ -56,9 +58,11 @@ it('refreshes saved looks from a scoped peer hint and keeps an unsaved rename av
     set onmessage(handler: typeof receive) { receive = handler; }
     close() {}
   });
+  const user = userEvent.setup();
   const { container } = mount({ project, selectedIds: [] });
   await screen.findByText(method.name);
-  fireEvent.click(screen.getByRole('button', { name: COPY.rename }));
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
   fireEvent.change(screen.getByRole('textbox', { name: COPY.renameTo }), { target: { value: 'My draft name' } });
   ports.saved.mockResolvedValue({ methods: [{ ...method, name: 'Peer name' }] });
   const hint = (projectId: string) => receive?.(new MessageEvent('message', { data: { kind: 'looks-changed', projectId } }));
@@ -223,7 +227,8 @@ it('counts smaller photos only inside a fixed group and keeps the look-wide expo
     render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} onExportKept={vi.fn()} project={{ ...project, documents }}
       selectedIds={[]} targetPhotoIds={ids.slice(1, 4)} /></TooltipProvider>);
     const applyToGroup = await screen.findByRole('button', { name: COPY.applySelected });
-    expect(screen.queryByRole('button', { name: COPY.exportLookPhotos })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.reviewMore })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.exportKept })).toBeNull();
     fireEvent.click(applyToGroup);
     expect(screen.getByText(COPY.smallerPhotos(1, 32, 32))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.selectSmallerPhotos }));
@@ -232,15 +237,38 @@ it('counts smaller photos only inside a fixed group and keeps the look-wide expo
   } finally { unsubscribe(); }
 });
 
-it('exports kept photos for a saved look from the list using the coverage model', async () => {
+it('places secondary look actions in the row More menu in order, omits inapplicable items, and exports kept photos', async () => {
   const { ids, method, project } = await catalogue();
   const coverageModule = await import('@/lib/automation/project/jobs/projectMethodCoverage');
   const readKept = vi.spyOn(coverageModule, 'readProjectMethodKeptPhotoIds').mockResolvedValue(ids.slice(0, 2));
   const onExportKept = vi.fn();
-  mount({ project, selectedIds: [], onExportKept });
-  const button = await screen.findByRole('button', { name: COPY.exportLookPhotos });
-  fireEvent.click(button);
+  const user = userEvent.setup();
+  const first = mount({ project, selectedIds: [], onExportKept });
+  await screen.findByText(method.name);
+  for (const name of [COPY.versions, PROOF_SHEET_COPY.launch, COPY.exportKept, COPY.saveLookFile, COPY.rename]) {
+    expect(screen.queryByRole('button', { name })).toBeNull();
+  }
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  const items = await screen.findAllByRole('menuitem');
+  expect(items.map(item => item.textContent)).toEqual([
+    COPY.versions,
+    PROOF_SHEET_COPY.launch,
+    COPY.exportKept,
+    COPY.saveLookFile,
+    COPY.rename,
+  ]);
+  expect(items.every(item => !item.hasAttribute('data-disabled'))).toBe(true);
+  await user.click(screen.getByRole('menuitem', { name: COPY.exportKept }));
   await waitFor(() => expect(readKept).toHaveBeenCalledWith(project, method.methodId, expect.anything()));
   await waitFor(() => expect(onExportKept).toHaveBeenCalledWith(ids.slice(0, 2), method.name, false));
+  first.unmount();
+
+  ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 0, prepared: 0, total: 5, newPhotoIds: [] }]]));
+  const second = mount({ project, selectedIds: [], onExportKept });
+  await screen.findByText(method.name);
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  const minimalItems = await screen.findAllByRole('menuitem');
+  expect(minimalItems.map(item => item.textContent)).toEqual([COPY.versions, COPY.saveLookFile, COPY.rename]);
+  second.unmount();
   readKept.mockRestore();
 });

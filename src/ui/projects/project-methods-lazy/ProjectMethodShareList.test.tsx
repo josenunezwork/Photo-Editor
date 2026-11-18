@@ -2,6 +2,7 @@
 import { webcrypto } from 'node:crypto';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { saveProject } from '@/lib/library/libraryDb';
@@ -177,13 +178,14 @@ it('saves a look to a file and opens that file in a fresh project for sample tri
     const { context, proof } = await sampleTestProof(built);
     expect(await saveProvenProjectMethod(mailboxes.id, context, proof)).toBe('saved');
 
+    const user = userEvent.setup();
     const firstRender = render(
       <TooltipProvider>
         <ProjectMethodsDialog actions={null} onClose={vi.fn()} project={mailboxes} selectedIds={[]} />
       </TooltipProvider>,
     );
-    const saveFileButton = await screen.findByRole('button', { name: COPY.saveLookFile });
-    fireEvent.click(saveFileButton);
+    await user.click(await screen.findByRole('button', { name: COPY.reviewMore }));
+    await user.click(await screen.findByRole('menuitem', { name: COPY.saveLookFile }));
     await waitFor(() => expect(ports.saveTextFile).toHaveBeenCalledTimes(1));
     const [fileName, fileText] = ports.saveTextFile.mock.calls[0] as [string, string];
     expect(fileName).toBe('shared-file-look.look.json');
