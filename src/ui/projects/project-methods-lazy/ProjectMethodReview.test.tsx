@@ -2,7 +2,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
+import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
+import { useEditorStore } from '@/state/editorStore';
+import { BUTTON } from './projectMethodsStyles';
+import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -13,19 +19,19 @@ import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHand
 import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_SUBJECT_REASONS } from './projectMethodsCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
-const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept')));
+const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[], ..._options: unknown[]) => ordinals.map(() => 'kept')));
 const undo = vi.hoisted(() => vi.fn());
 const reconcileUndo = vi.hoisted(() => vi.fn());
 const reconcileKeep = vi.hoisted(() => vi.fn());
 const candidate = vi.hoisted(() => vi.fn());
-const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), estimatePublication: vi.fn(), checkRekeepSource: vi.fn() }));
+const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems: async () => ({ items: items.value, corruptCount: 0 }),
   readMethodCandidate: candidate,
 } }));
 vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: undo,
   reconcileProjectMethodKeep: reconcileKeep, reconcileProjectMethodUndo: reconcileUndo }));
-vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports }));
+vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports, projectMethodRekeepCardState: ports.rekeepCardState }));
 const engine = vi.hoisted(() => ({ phase: 'absent', listeners: new Set<() => void>() }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => ({ phase: engine.phase }),
@@ -74,6 +80,7 @@ beforeEach(() => {
   candidate.mockResolvedValue(null);
   ports.estimatePublication.mockReset().mockResolvedValue(40);
   ports.checkRekeepSource.mockReset().mockResolvedValue(null);
+  ports.rekeepCardState.mockReset().mockReturnValue(null);
   keep.mockImplementation(async (_jobId, ordinals) => ordinals.map(() => 'kept'));
   items.value = [item(0, 'succeeded'), item(1, 'skipped', { needsCheck: true, skipReason: 'x', methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) }), item(2, 'succeeded')];
   useAutomationJobsStore.setState({ jobs: [completedJob('job')] });
@@ -198,7 +205,7 @@ it.each(['changed', 'needs-check'])('omits the empty section when every row is %
   expect(screen.queryByRole('region', { name: COPY.readySection(0) })).toBeNull();
 });
 
-it('keeps and undoes only the clicked card, then includes it again in Keep All Ready', async () => {
+it('keeps and undoes only the clicked card, and updates the pinned counts', async () => {
   await capacityJob();
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
   candidate.mockResolvedValue({ candidate: {}, receipt: {} });
@@ -224,35 +231,136 @@ it('keeps and undoes only the clicked card, then includes it again in Keep All R
   await card.findByText(COPY.undone);
   expect(undo).toHaveBeenCalledWith('job', 2, ports);
   expect(footer.getByText(COPY.keptCount(0, 2))).toBeTruthy();
-  await screen.findByRole('region', { name: COPY.readySection(2) });
-  expect(card.getByRole('button', { name: COPY.keep })).toHaveProperty('disabled', false);
-  fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(2) }));
-  expect(keep.mock.calls[1]![1]).toEqual([0, 2]);
-  await footer.findByText(COPY.keptCount(2, 2));
+  const ready = await screen.findByRole('region', { name: COPY.readySection(1) });
+  expect(within(ready).getByText(COPY.undone)).toBeTruthy();
+  expect((await card.findByRole('button', { name: COPY.keep })).className).toBe(BUTTON);
+  fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
+  expect(keep.mock.calls[1]!.slice(1)).toEqual([[0], ports, expect.any(Function), 'ready-only']);
+  await footer.findByText(COPY.keptCount(1, 2));
+  expect(card.getByText(COPY.undone)).toBeTruthy();
+  fireEvent.click(card.getByRole('button', { name: COPY.keep }));
+  expect(keep.mock.calls[2]![1]).toEqual([2]);
   await screen.findByRole('region', { name: COPY.keptSection(2) });
 });
 
-it.each(['stale-source', 'storage-refused', 'keep-storage', 'keep-check-unavailable'] as const)(
+it.each(['stale-source', 'storage-refused', 'keep-storage', 'keep-check-unavailable', 'rekeep-fresh', 'redone-undo-first'] as const)(
   'excludes an undone result from both actions for %s', async refusal => {
     await capacityJob();
     items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'undone', operationId: 'old-keep' } });
     vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(refusal === 'keep-check-unavailable' ? null : 100);
     if (refusal !== 'storage-refused') candidate.mockResolvedValue({ candidate: {}, receipt: {} });
     if (refusal === 'stale-source') ports.checkRekeepSource.mockResolvedValue('stale-source');
-    if (refusal === 'keep-storage') ports.estimatePublication.mockResolvedValueOnce(110);
+    if (refusal === 'keep-storage') ports.estimatePublication.mockImplementation(async (_id, target) => target.documentRefId === 'a' ? 110 : 40);
+    if (refusal === 'rekeep-fresh' || refusal === 'redone-undo-first') ports.rekeepCardState.mockImplementation((_project, _scope, target) =>
+      target.documentRefId === 'a' ? refusal : null);
     const onApplyAgain = vi.fn();
     const footer = renderReview({ onApplyAgain });
     const note = await screen.findByText(COPY.keepOutcome[refusal]);
     const card = within(note.closest('li')!);
     expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
-    if (refusal === 'stale-source') {
+    if (refusal === 'stale-source' || refusal === 'rekeep-fresh') {
       fireEvent.click(card.getByRole('button', { name: COPY.applyAgain }));
-      expect(onApplyAgain).toHaveBeenCalledExactlyOnceWith('a');
-    }
+      expect(onApplyAgain).toHaveBeenCalledExactlyOnceWith('a', 'old-keep');
+    } else if (refusal === 'redone-undo-first') expect(card.queryByRole('button', { name: COPY.applyAgain })).toBeNull();
     expect(footer.getByRole('button', { name: COPY.keepPassing(refusal === 'keep-check-unavailable' ? 0 : 1) })).toBeTruthy();
     expect(keep).not.toHaveBeenCalled();
   },
 );
+
+it('agrees with the project waiting line and look coverage about the undone and never-kept rows', async () => {
+  const base = await capacityJob();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  candidate.mockResolvedValue({ candidate: {}, receipt: {} });
+  const job = { ...base, plan: { ...base.plan, kind: PROJECT_METHOD_JOB_KIND, recipeId: 'look',
+    target: { kind: 'project', projectId: project.id }, projectMethod: { ...base.plan.projectMethod!, projectCreatedAt: project.createdAt } } } as AutomationJobRecord;
+  useAutomationJobsStore.setState({ jobs: [job] });
+  items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'undone', operationId: 'old-keep' } });
+  items.value[1] = item(1, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept', operationId: 'kept-b' } });
+  const rows = items.value as AutomationJobItem[];
+  const coverage = await readProjectMethodCoverage(project, ['look'], {
+    list: async () => ({ jobs: [job], corruptCount: 0 }),
+    listItems: async () => ({ items: rows, corruptCount: 0 }),
+  });
+  expect(projectMethodWaiting(job, rows)?.label).toBe(PROJECT_CARD_COPY.ready(1));
+  expect(coverage.get('look')).toEqual({ prepared: 1, kept: 1, total: 3, newPhotoIds: [] });
+  const footer = renderReview();
+  await screen.findByRole('region', { name: COPY.readySection(1) });
+  await footer.findByRole('button', { name: COPY.keepPassing(1) });
+});
+
+it('keeps bulk available while an undone source check is pending and never repeats that read on focus', async () => {
+  const job = await capacityJob();
+  items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'undone', operationId: 'old-keep' } });
+  candidate.mockResolvedValue({ candidate: {}, receipt: {} });
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  let finish!: (result: null) => void;
+  ports.checkRekeepSource.mockReturnValue(new Promise<null>(resolve => { finish = resolve; }));
+  const footer = renderReview();
+  await waitFor(() => expect(ports.checkRekeepSource).toHaveBeenCalledTimes(1));
+  const card = within(screen.getByText(COPY.undone).closest('li')!);
+  expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
+  expect(await footer.findByRole('button', { name: COPY.keepPassing(1) })).toHaveProperty('disabled', false);
+  await act(async () => finish(null));
+  await card.findByRole('button', { name: COPY.keep });
+  const reads = candidate.mock.calls.length;
+  const estimates = ports.estimatePublication.mock.calls.filter(([, target]) => target.documentRefId === 'a').length;
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+    useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: job.updatedAt + 1 }] });
+  });
+  expect(ports.checkRekeepSource).toHaveBeenCalledTimes(1);
+  expect(candidate).toHaveBeenCalledTimes(reads);
+  expect(ports.estimatePublication.mock.calls.filter(([, target]) => target.documentRefId === 'a')).toHaveLength(estimates);
+  expect(footer.getByRole('button', { name: COPY.keepPassing(1) })).toHaveProperty('disabled', false);
+});
+
+it('explains an unsaved editor Redo and offers only Keep to save the result', async () => {
+  await capacityJob();
+  items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'undone', operationId: 'old-keep' } });
+  candidate.mockResolvedValue({ candidate: {}, receipt: {} });
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  const onApplyAgain = vi.fn();
+  renderReview({ onApplyAgain });
+  const card = within((await screen.findByText(COPY.undone)).closest('li')!);
+  await card.findByRole('button', { name: COPY.keep });
+  ports.rekeepCardState.mockReturnValue('redone');
+  const oldHistory = useEditorStore.getState().history;
+  try {
+    act(() => useEditorStore.setState({ history: { ...oldHistory } }));
+    expect(await card.findByText(COPY.redoneCanKeep)).toBeTruthy();
+    expect(card.queryByRole('button', { name: COPY.applyAgain })).toBeNull();
+    fireEvent.click(card.getByRole('button', { name: COPY.keep }));
+    expect(keep.mock.calls[0]![1]).toEqual([0]);
+    expect(onApplyAgain).not.toHaveBeenCalled();
+  } finally { act(() => useEditorStore.setState({ history: oldHistory })); }
+});
+
+it('describes a stale never-kept photo without promising a card action', async () => {
+  await capacityJob();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  keep.mockResolvedValueOnce(['stale-source']);
+  const footer = renderReview({ onApplyAgain: vi.fn() });
+  await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  const card = within(screen.getByRole('heading', { name: 'Photo a' }).closest('li')!);
+  fireEvent.click(card.getByRole('button', { name: COPY.keep }));
+  expect(await card.findByText(COPY.stalePhoto)).toBeTruthy();
+  expect(card.queryByText(COPY.keepOutcome['stale-source'])).toBeNull();
+  expect(card.queryByRole('button', { name: COPY.applyAgain })).toBeNull();
+});
+
+it.each(['first', 'repeat'])('restores a receipt-free %s Keep to its prior card on reopen', async kind => {
+  await capacityJob([0]);
+  candidate.mockResolvedValue({ candidate: {}, receipt: {} });
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'intent', operationId: 'abandoned' } });
+  reconcileKeep.mockResolvedValue(kind === 'first' ? 'prepared' : { undoneOperationId: 'old-keep' });
+  const footer = renderReview();
+  const card = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
+  expect(await card.findByRole('button', { name: COPY.keep })).toBeTruthy();
+  expect(card.queryByText(COPY.undone) !== null).toBe(kind === 'repeat');
+  await footer.findByRole('button', { name: COPY.keepPassing(kind === 'first' ? 1 : 0) });
+  expect(keep).not.toHaveBeenCalled();
+});
 
 it('shows Undo when reopening a committed Keep with a lost acknowledgement', async () => {
   items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'intent' } });

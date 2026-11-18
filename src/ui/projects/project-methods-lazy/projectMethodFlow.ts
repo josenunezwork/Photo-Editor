@@ -1,3 +1,4 @@
+import type { ProjectMethodKeepReconciliation } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
 import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod } from '@/lib/automation/generalImage/methodLibrary';
@@ -220,7 +221,7 @@ export interface ProjectMethodResultRow {
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string, options: {
   readonly finishedTargets?: readonly { documentRefId: string }[];
   readonly reconcileUndo?: (item: AutomationJobItem) => Promise<'kept' | 'undone' | 'uncertain'>;
-  readonly reconcileKeep?: (ordinal: number) => Promise<'kept' | 'uncertain' | 'unavailable'>;
+  readonly reconcileKeep?: (ordinal: number) => Promise<ProjectMethodKeepReconciliation>;
 } = {}): Promise<ProjectMethodResultRow[]> {
   const { items } = await database.listItems(jobId);
   const { finishedTargets, reconcileUndo, reconcileKeep } = options;
@@ -235,8 +236,17 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
       continue;
     }
     let keep = item.methodKeep?.state;
+    let undoneOperationId = item.methodKeep?.operationId;
     if (keep === 'undo-intent' && reconcileUndo) keep = await reconcileUndo(item);
-    else if ((keep === 'intent' || keep === 'uncertain') && reconcileKeep && await reconcileKeep(ordinal) === 'kept') keep = 'kept';
+    else if ((keep === 'intent' || keep === 'uncertain') && reconcileKeep) {
+      const recovered = await reconcileKeep(ordinal);
+      if (recovered === 'kept') keep = 'kept';
+      else if (recovered === 'prepared') keep = undefined;
+      else if (typeof recovered === 'object') {
+        keep = 'undone';
+        undoneOperationId = recovered.undoneOperationId;
+      }
+    }
     let failures: string[] = [];
     let subjectRoute: string | undefined;
     try {
@@ -246,14 +256,13 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
       if (typeof summary?.subject?.route === 'string') subjectRoute = summary.subject.route;
       if (Array.isArray(recorded)) failures = recorded.filter((reason): reason is string => typeof reason === 'string');
     } catch { /* Missing failure details leave the original skip reason available. */ }
-    const state = projectMethodReviewItemState(item, keep);
+    const state = projectMethodReviewItemState(item, keep ?? null);
     rows.push({ ordinal, documentRefId, state,
-      ...(state === 'undone' && item.methodKeep ? { undoneOperationId: item.methodKeep.operationId } : {}),
+      ...(state === 'undone' && undoneOperationId ? { undoneOperationId } : {}),
       reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });
   }
   return rows;
 }
-/** An undone result needs a fresh check before it can count as ready. */
-export function passingOrdinals(rows: readonly ProjectMethodResultRow[], includeUndone = false): number[] {
-  return rows.filter(row => row.state === 'changed' || includeUndone && row.state === 'undone').map(row => row.ordinal);
+export function passingOrdinals(rows: readonly ProjectMethodResultRow[]): number[] {
+  return rows.filter(row => row.state === 'changed').map(row => row.ordinal);
 }

@@ -26,7 +26,7 @@ import { clearLastProjectMethodRun, ProjectMethodRecoveredReceipt, readLastProje
 import { readConfirmedProjectMethodSource } from './projectMethodAuthoringPreviews';
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
-import { projectMethodSourceHasUnsavedEdit } from './projectMethodKeepHost';
+import { projectMethodRepeatEditorState, projectMethodSourceHasUnsavedEdit } from './projectMethodKeepHost';
 import { UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
@@ -134,7 +134,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const savingNow = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
   const [runTarget, setRunTarget] = useState<{ version: GeneralImageMethodVersion; proof: MethodSampleProof; newPhotoIds?: readonly string[];
-    retryPhotoId?: string; browserOnly?: true } | null>(null);
+    retryPhotoId?: string; undoneOperationId?: string; browserOnly?: true } | null>(null);
   const [runScope, setRunScope] = useState<'selection' | 'project'>(selectedIds.length ? 'selection' : 'project');
   const scopedRunIds = useMemo(() => {
     const ids = runTarget?.retryPhotoId ? [runTarget.retryPhotoId] : runTarget?.newPhotoIds;
@@ -362,10 +362,18 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       if (live.current) setSaving(false);
     }
   };
+  const retryPhotoMessage = (documentRefId: string, undoneOperationId?: string): string | null => {
+    const ref = documentById.get(documentRefId);
+    if (!ref) return null;
+    const editor = undoneOperationId ? projectMethodRepeatEditorState(project.id, ref, undoneOperationId) : null;
+    if (editor === 'redone' || editor === 'redone-undo-first') return COPY.keepOutcome['redone-undo-first'];
+    if (editor === 'rekeep-fresh') return COPY.keepOutcome['rekeep-fresh'];
+    return projectMethodSourceHasUnsavedEdit(project.id, ref) ? COPY.saveBeforeApplyAgain : null;
+  };
   const run = async () => {
     if (!runTarget || runProgress) return;
-    const retryRef = runTarget.retryPhotoId ? documentById.get(runTarget.retryPhotoId) : undefined;
-    if (retryRef && projectMethodSourceHasUnsavedEdit(project.id, retryRef)) { setMessage(COPY.saveBeforeApplyAgain); return; }
+    const retryMessage = runTarget.retryPhotoId ? retryPhotoMessage(runTarget.retryPhotoId, runTarget.undoneOperationId) : null;
+    if (retryMessage) { setMessage(retryMessage); return; }
     const ids = scopedRunIds ?? (runScope === 'selection' && selectedIds.length ? selectedIds.filter(id => project.documents.some(ref => ref.id === id)) : project.documents.map(ref => ref.id));
     if (!ids.length) return;
     setMessage(null);
@@ -388,15 +396,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       if (!runTarget) setView('list');
     }
   }, [onReviewJob, project.id, runTarget, start]);
-  const applyAgain = async (documentRefId: string) => {
+  const applyAgain = async (documentRefId: string, undoneOperationId: string) => {
     if (!reviewedPlan) return;
-    const ref = documentById.get(documentRefId);
-    if (ref && projectMethodSourceHasUnsavedEdit(project.id, ref)) { setMessage(COPY.saveBeforeApplyAgain); return; }
+    const retryMessage = retryPhotoMessage(documentRefId, undoneOperationId);
+    if (retryMessage) { setMessage(retryMessage); return; }
     try {
       const { version, proof, scope } = await readProjectMethodPlan(reviewedPlan);
       if (!live.current) return;
       setMessage(null);
-      setRunTarget({ version, proof, retryPhotoId: documentRefId, browserOnly: scope.browserOnly });
+      setRunTarget({ version, proof, retryPhotoId: documentRefId, undoneOperationId, browserOnly: scope.browserOnly });
       setView('run');
     } catch { if (live.current) setMessage(COPY.runFailed); }
   };
@@ -617,7 +625,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </section> : null}
 
       {view === 'review' && jobId ? <ProjectMethodReview actions={actions} footerHost={reviewFooterHost} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} onDone={onClose} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
-        onApplyAgain={reviewedPlan?.projectMethod ? id => void applyAgain(id) : undefined}
+        onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
         onChangeSettings={!scoped && reviewedVersion && handBuiltSettingsOf(reviewedVersion.version) ? editReviewedSettings : undefined} /> : null}
 
       {message && view !== 'proof' ? <p aria-live="polite" className="text-[12px] text-primary" data-project-methods-message="true" role="status">{message}</p> : null}

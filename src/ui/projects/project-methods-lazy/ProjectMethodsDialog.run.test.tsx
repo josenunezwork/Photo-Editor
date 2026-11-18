@@ -12,15 +12,18 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog, type ProjectMethodsDialogProps } from './ProjectMethodsDialog';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
-const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn() }));
+const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn(), repeatState: vi.fn() }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: ports.saved,
 }));
 vi.mock('@/ui/projects/useProjectMethodCoverage', () => ({ useProjectMethodCoverage: ports.coverage }));
 vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', () => ({ readProjectMethodSource: ports.readSource }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: ports.submit }) }));
-vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApplyAgain }: { jobId: string; onApplyAgain?: (id: string) => void }) =>
-  <div data-review-job={jobId}>{onApplyAgain ? <button onClick={() => onApplyAgain('photo-3')} type="button">{COPY.applyAgain}</button> : null}</div> }));
+vi.mock('./projectMethodKeepHost', async importOriginal => ({
+  ...await importOriginal<typeof import('./projectMethodKeepHost')>(), projectMethodRepeatEditorState: ports.repeatState,
+}));
+vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApplyAgain }: { jobId: string; onApplyAgain?: (id: string, undoneOperationId: string) => void }) =>
+  <div data-review-job={jobId}>{onApplyAgain ? <button onClick={() => onApplyAgain('photo-3', 'undone-operation')} type="button">{COPY.applyAgain}</button> : null}</div> }));
 
 beforeEach(() => { vi.stubGlobal('crypto', webcrypto); });
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); useAutomationJobsStore.setState({ jobs: [] }); });
@@ -77,6 +80,26 @@ it('starts a fresh run of the reviewed look for just the changed photo', async (
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, targets: [{ documentRefId: refId }] });
   expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual([refId]);
+});
+
+it.each(['as review opens', 'at Run'] as const)('keeps an unsaved Redo out of a fresh run %s', async when => {
+  const { ids, project, sources, version, proof } = await catalogue();
+  const refId = ids[3]!;
+  const source = (await methodSampleWitness(refId, sources[3]!))!;
+  const reviewed = await createProjectMethodSubmission({ project, version, proof, dedupeKey: 'reviewed',
+    targets: [{ documentRefId: refId, source }], browserOnly: true });
+  useAutomationJobsStore.setState({ jobs: [{ id: 'reviewed', plan: reviewed.plan } as AutomationJobRecord] });
+  mount({ project, selectedIds: [], reviewJobId: 'reviewed' });
+  if (when === 'as review opens') ports.repeatState.mockReturnValue('redone');
+  fireEvent.click(await screen.findByRole('button', { name: COPY.applyAgain }));
+  if (when === 'at Run') {
+    ports.repeatState.mockReturnValue('redone');
+    fireEvent.click(await screen.findByRole('button', { name: COPY.run }));
+  }
+  await screen.findByText(COPY.keepOutcome['redone-undo-first']);
+  expect(screen.queryByText(COPY.saveBeforeApplyAgain)).toBeNull();
+  expect(ports.submit).not.toHaveBeenCalled();
+  expect(ports.readSource).not.toHaveBeenCalled();
 });
 
 it('shows per-look coverage and both actions from the normal list, then uses only the requested subset from a scoped list', async () => {

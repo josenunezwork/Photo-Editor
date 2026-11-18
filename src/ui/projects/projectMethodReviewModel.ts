@@ -8,7 +8,7 @@ export function projectMethodReviewItemMissing(item: AutomationJobItem | undefin
   return !item || item.documentRefId !== documentRefId || finished && item.status === 'succeeded' && !item.methodResult;
 }
 
-export function projectMethodReviewItemState(item: AutomationJobItem, keep = item.methodKeep?.state) {
+export function projectMethodReviewItemState(item: AutomationJobItem, keep = item.methodKeep?.state ?? null) {
   return keep === 'kept' ? 'kept' : keep === 'undone' ? 'undone' : keep ? 'uncertain'
     : item.status === 'succeeded' ? 'changed' : item.status === 'skipped' ? 'needs-check'
       : item.status === 'running' ? 'running' : item.status === 'uncertain' ? 'uncertain' : 'pending';
