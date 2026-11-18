@@ -306,6 +306,15 @@ function surfaceProps(view: AskSetSessionView) {
     onChangeScope: vi.fn(), onChangeFidelity: vi.fn(), onStop: vi.fn(), onClose: vi.fn() };
 }
 
+it('uses the canvas text token for a 100% inspection refusal', () => {
+  const error = 'Image exceeds the GPU texture limit.';
+  render(<AskSetReviewSurface {...surfaceProps(makeView({ inspection: {
+    tileId: 't-1', ordinal: 1, name: 'Product', loading: false, width: 0, height: 0,
+    beforeUrl: null, afterUrl: null, error,
+  } }))} />);
+  expect(screen.getByText(error).classList.contains('text-on-canvas')).toBe(true);
+});
+
 function placeImage(img: HTMLImageElement, box: { left: number; top: number; width: number; height: number }, natural: { width: number; height: number }) {
   Object.defineProperties(img, { naturalWidth: { value: natural.width }, naturalHeight: { value: natural.height } });
   img.getBoundingClientRect = () => ({ ...box, right: box.left + box.width, bottom: box.top + box.height, x: box.left, y: box.top, toJSON: () => box });
