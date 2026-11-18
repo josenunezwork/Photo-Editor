@@ -142,7 +142,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   starting: 'Starting the run on this device…',
   preparing: (done: number, total: number) => `Preparing results… ${done} of ${total}`,
   runSkipped: (count: number) => `Skipped ${countNoun(count, 'photo')} that couldn’t be read. Open ${count === 1 ? 'it' : 'them'} in the editor to check the source.`,
-  runStopped: (done: number, total: number) => `The run stopped after ${done} of ${total} photos. You can review the results already prepared.`,
+  runStopped: (done: number, total: number) => `The run stopped after ${done} of ${countNoun(total, 'photo')}. You can review the results already prepared.`,
   runFailed: 'The editor couldn’t apply the look. Check the photos and try again.',
   runnerUnavailable: 'This tab isn’t ready to apply the look. Reopen the project and try again.',
   // Review
