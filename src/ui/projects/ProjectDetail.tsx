@@ -56,6 +56,7 @@ import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
 import { useProjectGridInteraction } from './useProjectGridInteraction';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
+import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from './useProjectProductListWorkflow';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
@@ -473,6 +474,10 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   } | null>(null);
 
   const rollup = useMemo(() => projectRollup(project), [project]);
+  const hasProductMatches = useMemo(
+    () => project.documents.some(ref => Boolean(ref.product?.sku || ref.product?.handle)),
+    [project.documents],
+  );
 
   const triageView = useProjectTriageStore(state => state.view);
   const triageResult = triageView?.projectId === project.id && triageView.createdAt === project.createdAt && triageView.phase === 'ready' ? triageView.result : null;
@@ -580,9 +585,10 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     restore: (resolved, target) => beginRestoreVersion(resolved.ref, resolved.version, resolved.description, target),
   });
   const VersionReviewBody = versionReview.view?.Body;
+  const productList = useProjectProductListWorkflow(project, working || ingestPhase !== null, selection.reserveWork);
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
-    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen;
+    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || productList.open;
   const tileCull = useProjectTileCullWorkflow({
     projectId: project.id, shown: visibleDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
@@ -834,8 +840,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(duplicatesOpen || photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
-  }, [duplicatesOpen, photoRename.open, grid.quickLook, saveEditRefId, exportChoice.showing, archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
+    onDialogOpenChange(duplicatesOpen || productList.open || photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
+  }, [duplicatesOpen, productList.open, photoRename.open, grid.quickLook, saveEditRefId, exportChoice.showing, archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Project size and browser storage ---
@@ -1591,7 +1597,17 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           { documentIds: sources.map(ref => ref.id), activeDocumentId: sources.at(-1)?.id });
       }).catch(() => {});
   };
+  const productListRefusal = working || ingestBusy ? PROJECT_BUSY_REFUSAL : !hasPhotos ? PROJECT_PRODUCT_LIST_MENU_COPY.needsPhotos : null;
   const projectOptionActions: ProjectOptionsAction[] = [
+    {
+      key: 'match-product-list',
+      label: PROJECT_PRODUCT_LIST_MENU_COPY.label,
+      ariaLabel: refusedProjectControlName('Match to a Product List', productListRefusal),
+      detail: productListRefusal ?? PROJECT_PRODUCT_LIST_MENU_COPY.detail,
+      refused: productListRefusal !== null,
+      dataAttribute: 'data-project-match-product-list',
+      onSelect: () => productList.begin(archiveExportTriggerRef.current),
+    },
     {
       key: 'find-duplicates', label: PROJECT_DETAIL_COPY.findDuplicates, dataAttribute: 'data-project-find-duplicates',
       refused: working || ingestBusy,
@@ -2133,6 +2149,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         notice={selection.markNotice} onUndo={selection.markReceipt ? () => void selection.undoMarks() : undefined} />
 
       {gridMetadata.status ? <p role={gridMetadata.status.error ? 'alert' : 'status'} className={gridMetadata.status.error ? 'mt-2 text-[12px] text-secondary' : 'sr-only'}>{gridMetadata.status.message}</p> : null}
+      {productList.notice}
+      {productList.dialog}
       {photoRename.notice}
       {photoRename.dialog}
       {grid.quickLook ? <ProjectQuickLook count={visibleDocuments.length} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} /> : null}
@@ -2198,11 +2216,22 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
                 selected={selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={grid.tabStopId === ref.id}
                 working={working} selectionMode={selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
                 triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={edited} edits={edits} detailsOpen={detailsOpen}
+                showProductSlot={hasProductMatches}
                 details={detailsOpen ? (
                     <div className="flex min-w-0 flex-col gap-1">
                       {shouldShowSourceBadge(ref) ? <span className="text-[10px] text-muted">{documentSourceBadge(ref)}</span> : null}
                       <button type="button" disabled={working} className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"
                         onClick={() => grid.beginRename(ref, [ref])}>{PROJECT_GRID_COPY.rename}</button>
+                      {ref.product?.sku || ref.product?.handle ? (
+                        <span className="truncate text-[10px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
+                          SKU {ref.product.sku ?? ref.product.handle}
+                        </span>
+                      ) : null}
+                      {ref.product?.title ? (
+                        <span className="truncate text-[10px] text-secondary" data-project-doc-detail-product-title={ref.id}>
+                          {ref.product.title}
+                        </span>
+                      ) : null}
                       {isSnapshot ? <span className="text-[10px] text-muted" data-project-doc-fidelity={ref.source.kind === 'snapshot' ? ref.source.fidelity ?? 'legacy' : undefined}>
                         {ref.source.kind === 'snapshot' && ref.source.fidelity === 'editable' ? 'Editable' : ref.source.kind === 'snapshot' && ref.source.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
                       </span> : null}

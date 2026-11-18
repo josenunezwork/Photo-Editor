@@ -1,0 +1,527 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+
+import {
+  candidateToProductMetadata,
+  matchPhotosToProductList,
+  parseProductListCsv,
+  saveProjectProductListMatches,
+  type ProductListAssignment,
+  type ProductListMatchReport,
+  type ProductListSaveReceipt,
+} from '@/lib/library/organization-lazy/productListMatch';
+import type { LibraryProject } from '@/lib/library/types';
+import { useLibraryStore } from '@/state/libraryStore';
+import { Dialog } from '@/ui/primitives/Dialog';
+import {
+  DIALOG_ACTION_HEIGHT_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+} from '@/ui/primitives/dialogLayout';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
+
+import {
+  formatCandidateOptionLabel,
+  productListParseErrorMessage,
+  PROJECT_PRODUCT_LIST_COPY as COPY,
+} from './projectProductListCopy';
+
+const VISIBLE_GROUP_CAP = 60;
+const ABSENT_LIST_CAP = 50;
+const PRIMARY_BUTTON_CLASS =
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded-full border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11`;
+const SECONDARY_BUTTON_CLASS =
+  'focus-ring inline-flex min-h-8 items-center justify-center rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const SELECT_CLASS =
+  'focus-ring min-h-8 min-w-0 flex-1 rounded border border-control bg-input px-2.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11';
+
+export interface ProjectProductListDialogProps {
+  readonly open: boolean;
+  readonly project: LibraryProject;
+  readonly busy: boolean;
+  readonly reserveWork: () => { current: () => boolean; finish: () => void } | null;
+  readonly onSaved: (receipt: ProductListSaveReceipt, count: number) => void;
+  readonly onClose: () => void;
+}
+
+type ParsePhase =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'reading'; readonly percent: number }
+  | { readonly kind: 'matching' };
+
+export function ProjectProductListDialog({
+  open,
+  project,
+  busy,
+  reserveWork,
+  onSaved,
+  onClose,
+}: ProjectProductListDialogProps) {
+  const headingPrefix = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const chooseButtonRef = useRef<HTMLButtonElement>(null);
+  const parseControllerRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(false);
+
+  const [phase, setPhase] = useState<ParsePhase>({ kind: 'idle' });
+  const [fileName, setFileName] = useState<string>('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [report, setReport] = useState<ProductListMatchReport | null>(null);
+  const [ambiguousChoices, setAmbiguousChoices] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [showAllMatched, setShowAllMatched] = useState(false);
+  const [showAllAmbiguous, setShowAllAmbiguous] = useState(false);
+  const [showAllUnmatched, setShowAllUnmatched] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      parseControllerRef.current?.abort();
+      parseControllerRef.current = null;
+    };
+  }, []);
+
+  const stopParse = () => {
+    parseControllerRef.current?.abort();
+    parseControllerRef.current = null;
+    setPhase({ kind: 'idle' });
+  };
+
+  const handleFile = async (file: File) => {
+    parseControllerRef.current?.abort();
+    const controller = new AbortController();
+    parseControllerRef.current = controller;
+
+    setErrorMessage(null);
+    setReport(null);
+    setAmbiguousChoices(new Map());
+    setShowAllMatched(false);
+    setShowAllAmbiguous(false);
+    setShowAllUnmatched(false);
+    setFileName(file.name);
+    setPhase({ kind: 'reading', percent: 0 });
+
+    try {
+      const parsed = await parseProductListCsv(file, {
+        signal: controller.signal,
+        onProgress: (doneBytes, totalBytes) => {
+          if (!mountedRef.current || parseControllerRef.current !== controller) return;
+          const pct = totalBytes > 0 ? Math.min(100, Math.round((doneBytes / totalBytes) * 100)) : 100;
+          setPhase({ kind: 'reading', percent: pct });
+        },
+      });
+      if (!mountedRef.current || parseControllerRef.current !== controller) return;
+      if (!parsed.ok) {
+        setPhase({ kind: 'idle' });
+        if (parsed.reason !== 'aborted') {
+          setErrorMessage(productListParseErrorMessage(parsed.reason));
+        }
+        return;
+      }
+
+      setPhase({ kind: 'matching' });
+      const matchedReport = await matchPhotosToProductList(project.documents, parsed.candidates, {
+        signal: controller.signal,
+        rowsCapped: parsed.rowsCapped,
+      });
+      if (!mountedRef.current || parseControllerRef.current !== controller) return;
+      setPhase({ kind: 'idle' });
+      if (!matchedReport) return;
+      setReport(matchedReport);
+    } catch {
+      if (mountedRef.current && parseControllerRef.current === controller) {
+        setPhase({ kind: 'idle' });
+        setErrorMessage(productListParseErrorMessage('not-product-list'));
+      }
+    } finally {
+      if (parseControllerRef.current === controller) {
+        parseControllerRef.current = null;
+      }
+    }
+  };
+
+  const confirmedAssignments = useMemo<readonly ProductListAssignment[]>(() => {
+    if (!report) return [];
+    const list: ProductListAssignment[] = [];
+    for (const item of report.matched) {
+      const product = candidateToProductMetadata(item.candidate, item.imagePosition);
+      if (product) list.push({ photoId: item.photo.id, product });
+    }
+    for (const item of report.ambiguous) {
+      const chosenKey = ambiguousChoices.get(item.photo.id);
+      if (!chosenKey || chosenKey === '__skip__') continue;
+      const option = item.candidates.find((entry) => entry.candidate.key === chosenKey);
+      if (!option) continue;
+      const product = candidateToProductMetadata(option.candidate, option.imagePosition);
+      if (product) list.push({ photoId: item.photo.id, product });
+    }
+    return list;
+  }, [ambiguousChoices, report]);
+
+  const handleConfirm = async () => {
+    if (saving || busy || confirmedAssignments.length === 0) return;
+    const reservation = reserveWork();
+    if (!reservation) return;
+    setSaving(true);
+    setErrorMessage(null);
+    try {
+      const { result, receipt } = await saveProjectProductListMatches(
+        project.id,
+        project.createdAt,
+        confirmedAssignments,
+      );
+      if (result.status !== 'missing') {
+        try {
+          useLibraryStore.getState().applySyncProjectPostimage(result.project);
+        } catch {
+          // Hydrated cache refreshes on next store read if postimage application throws.
+        }
+      }
+      if (!mountedRef.current || !reservation.current()) return;
+      if (result.status === 'changed' && receipt) {
+        onSaved(receipt, receipt.changes.length);
+        onClose();
+      } else if (result.status === 'no-op') {
+        onClose();
+      } else {
+        setErrorMessage(COPY.saveConflict);
+      }
+    } catch {
+      if (mountedRef.current && reservation.current()) {
+        setErrorMessage(COPY.saveFailed);
+      }
+    } finally {
+      reservation.finish();
+      if (mountedRef.current) setSaving(false);
+    }
+  };
+
+  const working = phase.kind !== 'idle' || saving;
+  const shownMatched = report
+    ? showAllMatched
+      ? report.matched
+      : report.matched.slice(0, VISIBLE_GROUP_CAP)
+    : [];
+  const shownAmbiguous = report
+    ? showAllAmbiguous
+      ? report.ambiguous
+      : report.ambiguous.slice(0, VISIBLE_GROUP_CAP)
+    : [];
+  const shownUnmatched = report
+    ? showAllUnmatched
+      ? report.unmatched
+      : report.unmatched.slice(0, VISIBLE_GROUP_CAP)
+    : [];
+
+  return (
+    <Dialog
+      description={COPY.description}
+      dismissable={!saving}
+      footer={
+        <>
+          <button
+            className={DIALOG_CANCEL_BUTTON_CLASS}
+            disabled={saving}
+            onClick={() => {
+              stopParse();
+              onClose();
+            }}
+            type="button"
+          >
+            {COPY.cancel}
+          </button>
+          <button
+            className={PRIMARY_BUTTON_CLASS}
+            data-product-list-confirm="true"
+            disabled={working || busy || !report || confirmedAssignments.length === 0}
+            onClick={() => void handleConfirm()}
+            type="button"
+          >
+            {saving ? COPY.saving : COPY.confirmSave(confirmedAssignments.length)}
+          </button>
+        </>
+      }
+      initialFocusRef={chooseButtonRef}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !saving) {
+          stopParse();
+          onClose();
+        }
+      }}
+      open={open}
+      showCloseButton={!saving}
+      surfaceWidthClass="w-[min(880px,calc(100vw-2rem))]"
+      title={COPY.title}
+    >
+      <div className="mt-3 space-y-4 text-[12px] text-primary">
+        <input
+          accept=".csv,.tsv,text/csv,text/tab-separated-values"
+          className="hidden"
+          data-product-list-file-input="true"
+          onChange={(event) => {
+            const picked = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (picked) void handleFile(picked);
+          }}
+          ref={fileInputRef}
+          type="file"
+        />
+
+        {!report && phase.kind === 'idle' ? (
+          <div
+            className={
+              'flex flex-col items-center justify-center gap-2 rounded border border-dashed px-4 py-6 text-center transition-colors duration-150 ease-pro '
+              + (dragOver ? 'border-accent bg-accent-surface' : 'border-border bg-inset')
+            }
+            onDragLeave={(event) => {
+              if (event.currentTarget === event.target) setDragOver(false);
+            }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              if (!dragOver) setDragOver(true);
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setDragOver(false);
+              const dropped = event.dataTransfer.files?.[0];
+              if (dropped) void handleFile(dropped);
+            }}
+          >
+            <button
+              className={SECONDARY_BUTTON_CLASS}
+              data-product-list-choose="true"
+              disabled={saving}
+              onClick={() => fileInputRef.current?.click()}
+              ref={chooseButtonRef}
+              type="button"
+            >
+              {COPY.chooseFile}
+            </button>
+            <p className="text-[11px] text-secondary">{COPY.dropHint}</p>
+          </div>
+        ) : null}
+
+        {phase.kind !== 'idle' ? (
+          <div className="flex items-center justify-between gap-3 rounded border border-border bg-inset px-3 py-2.5">
+            <p className="numeric text-[12px] text-secondary" role="status">
+              {phase.kind === 'reading' ? COPY.reading(phase.percent) : COPY.matching}
+            </p>
+            <button className={SECONDARY_BUTTON_CLASS} onClick={stopParse} type="button">
+              {COPY.stop}
+            </button>
+          </div>
+        ) : null}
+
+        {errorMessage ? (
+          <p
+            className="rounded border border-danger bg-danger-surface px-3 py-2 text-[12px] text-primary"
+            data-product-list-error="true"
+            role="alert"
+          >
+            {errorMessage}
+          </p>
+        ) : null}
+
+        {report ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-inset px-3 py-2">
+              <span className="min-w-0 truncate font-medium text-primary" data-product-list-summary="true">
+                {COPY.fileSummary(fileName, report.totalProducts, report.rowsCapped)}
+              </span>
+              <button
+                className={SECONDARY_BUTTON_CLASS}
+                data-product-list-choose="true"
+                disabled={saving}
+                onClick={() => fileInputRef.current?.click()}
+                ref={chooseButtonRef}
+                type="button"
+              >
+                {COPY.chooseAnotherFile}
+              </button>
+            </div>
+
+            <section aria-labelledby={`${headingPrefix}-matched`} data-product-list-group="matched">
+              <h3 className="text-[12px] font-semibold text-primary" id={`${headingPrefix}-matched`}>
+                {COPY.matchedHeading(report.matched.length)}
+              </h3>
+              {shownMatched.length > 0 ? (
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {shownMatched.map((item) => {
+                    const code = item.candidate.sku ?? item.candidate.handle ?? '';
+                    return (
+                      <article
+                        className="flex min-w-0 items-center gap-2.5 rounded border border-border bg-inset p-2"
+                        data-product-list-matched={item.photo.id}
+                        key={item.photo.id}
+                      >
+                        <LibraryThumbnailImage
+                          className="h-full w-full object-contain"
+                          fallback={<span className="text-[10px] text-secondary">{COPY.noPreview}</span>}
+                          value={item.photo.thumbnail}
+                          wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-[12px] font-semibold text-primary" title={code}>
+                              {code}
+                            </span>
+                            {item.imagePosition !== undefined && item.imagePosition > 1 ? (
+                              <span className="numeric shrink-0 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] text-secondary">
+                                {COPY.imageOrderBadge(item.imagePosition)}
+                              </span>
+                            ) : null}
+                          </div>
+                          {item.candidate.title ? (
+                            <p className="truncate text-[11px] text-secondary" title={item.candidate.title}>
+                              {item.candidate.title}
+                            </p>
+                          ) : null}
+                          <p className="truncate text-[10px] text-muted" title={item.photo.title}>
+                            {item.photo.title}
+                          </p>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {report.matched.length > shownMatched.length ? (
+                <button
+                  className="focus-ring mt-2 rounded text-[11px] text-secondary underline hover:text-primary"
+                  onClick={() => setShowAllMatched(true)}
+                  type="button"
+                >
+                  {COPY.showMore(shownMatched.length, report.matched.length)}
+                </button>
+              ) : null}
+            </section>
+
+            <section aria-labelledby={`${headingPrefix}-ambiguous`} data-product-list-group="ambiguous">
+              <h3 className="text-[12px] font-semibold text-primary" id={`${headingPrefix}-ambiguous`}>
+                {COPY.ambiguousHeading(report.ambiguous.length)}
+              </h3>
+              {shownAmbiguous.length > 0 ? (
+                <>
+                  <p className="mt-0.5 text-[11px] text-secondary">{COPY.ambiguousHint}</p>
+                  <div className="mt-2 space-y-2">
+                    {shownAmbiguous.map((item) => {
+                      const currentChoice = ambiguousChoices.get(item.photo.id) ?? '';
+                      return (
+                        <article
+                          className="flex flex-col gap-2 rounded border border-warn-border bg-inset p-2.5 sm:flex-row sm:items-center"
+                          data-product-list-ambiguous={item.photo.id}
+                          key={item.photo.id}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5 sm:w-60 sm:shrink-0">
+                            <LibraryThumbnailImage
+                              className="h-full w-full object-contain"
+                              fallback={<span className="text-[10px] text-secondary">{COPY.noPreview}</span>}
+                              value={item.photo.thumbnail}
+                              wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
+                            />
+                            <span className="min-w-0 truncate text-[12px] font-medium text-primary" title={item.photo.title}>
+                              {item.photo.title}
+                            </span>
+                          </div>
+                          <select
+                            aria-label={COPY.pickLabel(item.photo.title)}
+                            className={SELECT_CLASS}
+                            data-product-list-pick={item.photo.id}
+                            disabled={saving}
+                            onChange={(event) => {
+                              const value = event.currentTarget.value;
+                              setAmbiguousChoices((prev) => {
+                                const next = new Map(prev);
+                                if (!value) next.delete(item.photo.id);
+                                else next.set(item.photo.id, value);
+                                return next;
+                              });
+                            }}
+                            value={currentChoice}
+                          >
+                            <option value="">{COPY.pickPlaceholder}</option>
+                            {item.candidates.map((option) => (
+                              <option key={option.candidate.key} value={option.candidate.key}>
+                                {formatCandidateOptionLabel(option.candidate)}
+                              </option>
+                            ))}
+                            <option value="__skip__">{COPY.skipPhoto}</option>
+                          </select>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : null}
+              {report.ambiguous.length > shownAmbiguous.length ? (
+                <button
+                  className="focus-ring mt-2 rounded text-[11px] text-secondary underline hover:text-primary"
+                  onClick={() => setShowAllAmbiguous(true)}
+                  type="button"
+                >
+                  {COPY.showMore(shownAmbiguous.length, report.ambiguous.length)}
+                </button>
+              ) : null}
+            </section>
+
+            <section aria-labelledby={`${headingPrefix}-unmatched`} data-product-list-group="unmatched">
+              <h3 className="text-[12px] font-semibold text-primary" id={`${headingPrefix}-unmatched`}>
+                {COPY.unmatchedHeading(report.unmatched.length)}
+              </h3>
+              {shownUnmatched.length > 0 ? (
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                  {shownUnmatched.map((photo) => (
+                    <article
+                      className="flex min-w-0 items-center gap-2 rounded border border-border bg-inset p-1.5"
+                      data-product-list-unmatched={photo.id}
+                      key={photo.id}
+                    >
+                      <LibraryThumbnailImage
+                        className="h-full w-full object-contain"
+                        fallback={<span className="text-[10px] text-secondary">{COPY.noPreview}</span>}
+                        value={photo.thumbnail}
+                        wrapperClassName="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
+                      />
+                      <span className="min-w-0 truncate text-[11px] text-secondary" title={photo.title}>
+                        {photo.title}
+                      </span>
+                    </article>
+                  ))}
+                </div>
+              ) : null}
+              {report.unmatched.length > shownUnmatched.length ? (
+                <button
+                  className="focus-ring mt-2 rounded text-[11px] text-secondary underline hover:text-primary"
+                  onClick={() => setShowAllUnmatched(true)}
+                  type="button"
+                >
+                  {COPY.showMore(shownUnmatched.length, report.unmatched.length)}
+                </button>
+              ) : null}
+            </section>
+
+            {report.absentProducts.length > 0 ? (
+              <details
+                className="rounded border border-border bg-inset px-3 py-2 text-[12px]"
+                data-product-list-absent="true"
+              >
+                <summary className="focus-ring cursor-pointer rounded font-medium text-secondary hover:text-primary">
+                  {COPY.absentHeading(report.absentProducts.length)}
+                </summary>
+                <ul className="mt-2 max-h-36 space-y-1 overflow-y-auto text-[11px] text-secondary">
+                  {report.absentProducts.slice(0, ABSENT_LIST_CAP).map((candidate) => (
+                    <li className="truncate" key={candidate.key}>
+                      {formatCandidateOptionLabel(candidate)}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
