@@ -14,6 +14,8 @@ export const CATALOGUE_CHECK_COPY = {
   cancel: 'Cancel Check',
   resume: 'Resume Check',
   stopped: 'Check paused.',
+  partialFindings: 'Findings may change as more photos are checked.',
+  noFindings: 'No groups of photos stand out.',
   progress: (count: number, total: number) => `Checking ${count} of ${countNoun(total, 'photo')}…`,
   match: 'These photos already look like a set.',
   summary: (matched: number, checked: number, different: number) =>

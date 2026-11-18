@@ -348,6 +348,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const [methodsOpen, setMethodsOpenState] = useState<OpenProjectMethodsFlow | null>(() => openProjectMethodsFlow(project.id));
   const methodsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [catalogueProjectId, setCatalogueProjectId] = useState<string | null>(null);
+  const catalogueOpen = catalogueProjectId === project.id;
   const catalogueTriggerRef = useRef<HTMLButtonElement>(null);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
     rememberProjectMethodsFlow(project.id, value);
@@ -585,7 +586,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const VersionReviewBody = versionReview.view?.Body;
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
-    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen;
+    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || catalogueOpen;
   const tileCull = useProjectTileCullWorkflow({
     projectId: project.id, shown: visibleDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
@@ -837,8 +838,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(duplicatesOpen || photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
-  }, [duplicatesOpen, photoRename.open, grid.quickLook, saveEditRefId, exportChoice.showing, archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
+    onDialogOpenChange(catalogueOpen || duplicatesOpen || photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
+  }, [catalogueOpen, duplicatesOpen, photoRename.open, grid.quickLook, saveEditRefId, exportChoice.showing, archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Project size and browser storage ---
@@ -1715,7 +1716,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
       </Suspense> : null}
-      {catalogueProjectId === project.id ? <CatalogueCheckDialog project={project}
+      {catalogueOpen ? <CatalogueCheckDialog project={project}
         onClose={() => setCatalogueProjectId(null)}
         onSelect={ids => {
           tileCull.cancelFocus();

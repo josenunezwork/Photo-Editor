@@ -19,7 +19,7 @@ it('stops at the next photo and resumes using completed measurements, then check
   const { signal } = new AbortController();
   expect(await checkCatalogue(project, signal, progress, worker)).toEqual({ checked: 3, different: 0, findings: [] });
   expect(worker.run.mock.calls.map(([request]) => request.tileId)).toEqual(['b', 'c']);
-  expect(progress.mock.calls).toEqual([[1], [2], [3]]);
+  expect(progress.mock.calls).toEqual([[1, { checked: 1, different: 0, findings: [] }], [2], [3]]);
 
   worker.run.mockClear();
   const updated = { ...project, documents: project.documents.map(ref => ref.id === 'b' ? { ...ref, revisionAtAdd: 2 } : ref) };

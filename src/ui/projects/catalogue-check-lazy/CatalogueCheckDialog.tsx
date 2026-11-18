@@ -21,6 +21,7 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
   const [view, setView] = useState<'storefront' | 'findings'>('storefront');
   const [after, setAfter] = useState(false);
   const [check, setCheck] = useState<Awaited<ReturnType<typeof checkCatalogue>> | null>(null);
+  const [partial, setPartial] = useState<Awaited<ReturnType<typeof checkCatalogue>> | null>(null);
   const [progress, setProgress] = useState(0);
   const [running, setRunning] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -44,10 +45,14 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
     const controller = new AbortController();
     checkController.current = controller;
     setCheck(null);
+    setPartial(null);
     setProgress(0);
     setRunning(true);
     const { signal } = controller;
-    void checkCatalogue(project, signal, setProgress).then(value => {
+    void checkCatalogue(project, signal, (count, findings) => {
+      setProgress(count);
+      if (findings) setPartial(findings);
+    }).then(value => {
       if (!signal.aborted) setCheck(value);
     }).catch(() => undefined).finally(() => {
       if (!signal.aborted) {
@@ -71,8 +76,8 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
     body.current?.parentElement?.scrollTo(0, 0);
     setView(next);
   };
-  const available = check?.findings.length ?? 0;
-  const showingFindings = view === 'findings' && available > 0;
+  const findings = (check ?? partial)?.findings ?? [];
+  const showingFindings = view === 'findings';
   const total = project.documents.length;
   const storefront = useMemo(() => <ul className="grid grid-cols-3 gap-1 rounded bg-neutral-200 p-1 sm:grid-cols-4 lg:grid-cols-6" data-catalogue-storefront>
     {project.documents.map(photo => {
@@ -96,14 +101,15 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
             </p>
             {running ? <button className={BUTTON} ref={progressButton} onClick={() => {
               checkController.current?.abort();
+              initialFocus.current?.focus();
               setRunning(false);
             }} type="button">{COPY.cancel}</button>
               : !check ? <button className={BUTTON} onClick={() => setAttempt(value => value + 1)} type="button">{COPY.resume}</button> : null}
           </div>
-          {available > 0 ? <div aria-label={COPY.view} className="flex gap-1" role="group">
+          <div aria-label={COPY.view} className="flex gap-1" role="group">
             <button aria-pressed={!showingFindings} className={BUTTON} onClick={() => changeView('storefront')} type="button">{COPY.storefront}</button>
             <button aria-pressed={showingFindings} className={BUTTON} onClick={() => changeView('findings')} type="button">{COPY.findings}</button>
-          </div> : null}
+          </div>
         </div>
         {check && check.checked < total ? <p className="text-xs text-secondary">{COPY.unavailable(total - check.checked)}</p> : null}
         {!showingFindings && results.size > 0 ? <div className="flex gap-1" aria-label={COPY.comparison} role="group">
@@ -112,12 +118,15 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
         </div> : null}
       </div>
       {showingFindings ? <div className="grid gap-6" aria-label={COPY.findings}>
-        {check?.findings.map(({ kind, ids }) => <section className="grid gap-2" key={kind} data-catalogue-finding={kind} aria-labelledby={`catalogue-${kind}`}>
+        {!check ? <p className="text-xs text-secondary">{COPY.partialFindings}</p>
+          : findings.length === 0 ? <p className="text-xs text-secondary">{COPY.noFindings}</p> : null}
+        {findings.map(({ kind, ids }) => <section className="grid gap-2" key={kind} data-catalogue-finding={kind} aria-labelledby={`catalogue-${kind}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-primary" id={`catalogue-${kind}`}>{COPY.groups[kind]} · {ids.length}</h3>
-            {MAKE_CONSISTENT.has(kind)
-              ? <button className={BUTTON} onClick={() => onMakeConsistent(ids)} type="button">{COPY.makeConsistent}</button>
-              : <button className={BUTTON} onClick={() => onSelect(ids)} type="button">{COPY.select}</button>}
+            {check ? <div className="flex flex-wrap gap-1">
+              <button className={BUTTON} onClick={() => onSelect(ids)} type="button">{COPY.select}</button>
+              {MAKE_CONSISTENT.has(kind) ? <button className={BUTTON} onClick={() => onMakeConsistent(ids)} type="button">{COPY.makeConsistent}</button> : null}
+            </div> : null}
           </div>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-1 rounded bg-neutral-200 p-1">
             {ids.map(id => { const photo = photos.get(id); return photo && <CatalogueTile key={id} photo={photo} />; })}

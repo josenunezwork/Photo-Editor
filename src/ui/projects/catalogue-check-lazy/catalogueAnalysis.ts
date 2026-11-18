@@ -5,6 +5,9 @@ import type { CatalogueRequest, CatalogueResponse } from './catalogueCheck.worke
 
 const measurements = new Map<string, CatalogueMeasurement>();
 const MAX_MEASUREMENTS = 4000;
+const FINDINGS_UPDATE_INTERVAL = 8;
+
+type CheckProgress = (count: number, partial?: ReturnType<typeof catalogueFindings>) => void;
 
 export function createCatalogueWorker() {
   let worker: Worker | null = null;
@@ -51,8 +54,9 @@ export async function catalogueLinkedFile(photo: LibraryDocumentRef): Promise<Fi
 }
 
 export async function checkCatalogue(project: LibraryProject, signal: AbortSignal,
-  progress: (count: number) => void, worker = createCatalogueWorker()) {
+  progress: CheckProgress, worker = createCatalogueWorker()) {
   const photos = [];
+  const updateInterval = Math.max(FINDINGS_UPDATE_INTERVAL, Math.ceil(project.documents.length / 32));
   try {
     for (const photo of project.documents) {
       signal.throwIfAborted();
@@ -74,7 +78,11 @@ export async function checkCatalogue(project: LibraryProject, signal: AbortSigna
         if (measurements.size > MAX_MEASUREMENTS) measurements.delete(measurements.keys().next().value!);
       }
       photos.push({ id: photo.id, measurement: result ?? null });
-      progress(photos.length);
+      if (photos.length < project.documents.length && (photos.length === 1 || photos.length % updateInterval === 0)) {
+        progress(photos.length, catalogueFindings(photos));
+      } else {
+        progress(photos.length);
+      }
       // A cached run must also yield so navigation and Cancel stay responsive.
       if (photos.length % 16 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
     }
