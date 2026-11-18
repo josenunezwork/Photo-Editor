@@ -160,6 +160,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   undone: 'Undone',
   uncertain: 'Check this photo before continuing.',
   keepPassing: (count: number) => `Keep All Ready (${count})`,
+  bulkStorageFit: (fit: number, total: number) => `${fit} of ${total} fit. Free up space to keep the rest.`,
+  checkAgain: 'Check Again',
   undo: 'Undo',
   keeping: 'Keeping photo…',
   keepProgress: (done: number, total: number) => `Keeping photos… ${done} of ${total}`,

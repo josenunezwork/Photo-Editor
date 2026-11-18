@@ -38,7 +38,7 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
    * Read-only check before decoding/reopening a photo or writing an intent.
    */
   readonly refusePublication?: (project: LibraryProject, target: ProjectMethodTarget,
-    profile: GeneralImageMethodRecipeArtifact['targetProfile'], availableBytes?: number | null) => Promise<ProjectMethodKeepRefusal | null>;
+    profile: GeneralImageMethodRecipeArtifact['targetProfile']) => Promise<ProjectMethodKeepRefusal | null>;
 }
 export type ProjectMethodKeepRefusal = 'cannot-open' | 'keep-storage' | 'versions-full';
 export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | 'editor-busy';

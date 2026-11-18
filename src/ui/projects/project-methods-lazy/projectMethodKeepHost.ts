@@ -124,10 +124,10 @@ export function projectMethodKeepPorts(current: CanvasActions) {
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
   });
-  ports = { ...created, estimatePublication, async refusePublication(project, target, profile, availableBytes) {
+  ports = { ...created, estimatePublication, async refusePublication(project, target, profile) {
     const required = await estimatePublication(project.id, target, profile);
     if (typeof required !== 'number') return required;
-    const free = availableBytes === undefined ? await projectSnapshotStorageHeadroom() : availableBytes;
+    const free = await projectSnapshotStorageHeadroom();
     return free !== null && required > free ? 'keep-storage' : null;
   } };
   return ports;
