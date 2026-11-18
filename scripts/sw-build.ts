@@ -86,7 +86,6 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     if (isOnDemandCullAssetPath(normalized)) continue;
     if (isOnDemandHistoryRecorderAssetPath(normalized)) continue;
     if (isOnDemandCreativeStudioAssetPath(normalized)) continue;
-    if (isOnDemandProjectMissionAssetPath(normalized)) continue;
     // AX3 family roots, reserved before the lanes emit anything so a lane's
     // first heavy module cannot reach install precache by default.
     if (isOnDemandAgentBriefAssetPath(normalized)) continue;
@@ -245,11 +244,6 @@ export function isOnDemandCreativeStudioAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('creative-studio-lazy/');
 }
-/** The Batch Treatment matcher, behind Start Batch Treatment. */
-export function isOnDemandProjectMissionAssetPath(path: string): boolean {
-  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
-  return normalized.startsWith('project-mission-lazy/');
-}
 /** AX intake family: brief, queue, attachments. */
 export function isOnDemandAgentBriefAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
@@ -391,14 +385,7 @@ export function isOnDemandWholeLayerFiltersAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('whole-layer-filters-lazy/');
 }
-/**
- * The project automation workspace and the three treatment surfaces it hosts.
- * Unlike most roots here this one carries weight that already shipped: the graph
- * sat behind `AutomationWorkspaceHost`'s `await import()` but still emitted into
- * `assets/`, so every install warmed it. Because only the exact root matches,
- * `project-mission-lazy/` — the separately reserved Batch Treatment matcher one
- * level down — is untouched.
- */
+/** The project recipe runner loads when a person chooses Options → Run Recipe…. */
 export function isOnDemandProjectAutomationAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('project-automation-lazy/');
@@ -441,7 +428,7 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ contentAwareScale?: readonly string[]; nativeSelection?: readonly string[]; photoActionPreview?: readonly string[]; imageCodecs?: readonly string[]; exportDialog?: readonly string[]; wandSelectHost?: readonly string[]; photoshop?: readonly string[]; photoshopVendor?: readonly string[]; gpuPaint?: readonly string[]; lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; textFormat?: readonly string[]; colorComparison?: readonly string[]; libraryOrganization?: readonly string[]; selectionRefinement?: readonly string[]; maskReuse?: readonly string[]; gradientRamp?: readonly string[]; librarySourceRecovery?: readonly string[]; exportComparison?: readonly string[]; targetReview?: readonly string[]; guideWorkflow?: readonly string[]; layerClipping?: readonly string[]; blendIfReview?: readonly string[]; librarySnapshotOpen?: readonly string[]; exportSizeSet?: readonly string[]; jobHistory?: readonly string[]; savedSelectionReuse?: readonly string[]; layerGrouping?: readonly string[]; layerNaming?: readonly string[]; effectColorReview?: readonly string[]; vectorAnchorGeometry?: readonly string[]; shapeSelection?: readonly string[]; layerStyleSelection?: readonly string[]; paletteExtraction?: readonly string[]; cullPreview?: readonly string[]; imageSizePack?: readonly string[]; marketplaceBatch?: readonly string[]; documentCloseReview?: readonly string[]; layerPhotographicMerge?: readonly string[]; effectSettingsReuse?: readonly string[]; exportDeliveryReview?: readonly string[]; historyReturn?: readonly string[]; layerAlignment?: readonly string[]; channelMixerReview?: readonly string[]; libraryVersionReview?: readonly string[]; savedSelectionManagement?: readonly string[]; batchExportReview?: readonly string[]; projectMethods?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; projectMethod?: readonly string[]; canvasExtension?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ contentAwareScale?: readonly string[]; nativeSelection?: readonly string[]; photoActionPreview?: readonly string[]; imageCodecs?: readonly string[]; exportDialog?: readonly string[]; wandSelectHost?: readonly string[]; photoshop?: readonly string[]; photoshopVendor?: readonly string[]; gpuPaint?: readonly string[]; lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; textFormat?: readonly string[]; colorComparison?: readonly string[]; libraryOrganization?: readonly string[]; selectionRefinement?: readonly string[]; maskReuse?: readonly string[]; gradientRamp?: readonly string[]; librarySourceRecovery?: readonly string[]; exportComparison?: readonly string[]; targetReview?: readonly string[]; guideWorkflow?: readonly string[]; layerClipping?: readonly string[]; blendIfReview?: readonly string[]; librarySnapshotOpen?: readonly string[]; exportSizeSet?: readonly string[]; jobHistory?: readonly string[]; savedSelectionReuse?: readonly string[]; layerGrouping?: readonly string[]; layerNaming?: readonly string[]; effectColorReview?: readonly string[]; vectorAnchorGeometry?: readonly string[]; shapeSelection?: readonly string[]; layerStyleSelection?: readonly string[]; paletteExtraction?: readonly string[]; cullPreview?: readonly string[]; imageSizePack?: readonly string[]; marketplaceBatch?: readonly string[]; documentCloseReview?: readonly string[]; layerPhotographicMerge?: readonly string[]; effectSettingsReuse?: readonly string[]; exportDeliveryReview?: readonly string[]; historyReturn?: readonly string[]; layerAlignment?: readonly string[]; channelMixerReview?: readonly string[]; libraryVersionReview?: readonly string[]; savedSelectionManagement?: readonly string[]; batchExportReview?: readonly string[]; projectMethods?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; projectMethod?: readonly string[]; canvasExtension?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -454,7 +441,6 @@ export function standalonePrecachePaths(
     ...(optionalRoots.historyRecorder ?? []).map((path) => `history-recorder-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.creativeStudio ?? []).map((path) => `creative-studio-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.segmentation ?? []).map((path) => `segmentation-lazy/${path.replace(/^\.?\/+/, '')}`),
-    ...(optionalRoots.projectMission ?? []).map((path) => `project-mission-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.agentBrief ?? []).map((path) => `agent-brief-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.agentReview ?? []).map((path) => `agent-review-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.agentProject ?? []).map((path) => `agent-project-lazy/${path.replace(/^\.?\/+/, '')}`),

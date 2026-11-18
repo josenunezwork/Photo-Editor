@@ -32,8 +32,6 @@ process.env.COMMAND_PALETTE_BOUNDARY_IMPORTED = '1';
 const { evaluateCommandPaletteArtifact } = await import('./check-command-palette-boundary');
 process.env.SEGMENTATION_BOUNDARY_IMPORTED = '1';
 const { evaluateSegmentationLazyArtifact } = await import('./check-segmentation-lazy-boundary');
-process.env.PROJECT_MISSION_BOUNDARY_IMPORTED = '1';
-const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mission-boundary');
 
 // ── 2. Budget Rationale and Limits ─────────────────────────────────────────────
 
@@ -465,7 +463,7 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // workspace moved out of install precache into `project-automation-lazy/`.
   // Its single door is `AutomationWorkspaceHost`'s
   // `lazy(() => import('@/ui/automation/projectMission/ProjectAutomationWorkspace'))`,
-  // and the whole 40-module graph hangs off that one module — so banning this
+  // and the recipe workspace hangs off that one module — so banning this
   // one source prefix from the boot set is what keeps the eviction from being
   // silently undone. This is the SECOND, independent arm; the first is the
   // chunk-name ban on `project-automation-lazy` below. A static value import
@@ -569,7 +567,6 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'history-recorder-lazy',
   'creative-studio-lazy',
   'segmentation-lazy',
-  'project-mission-lazy',
   'design-grammar-lazy',
   'design-council-lazy',
   'design-evaluators-lazy',
@@ -682,7 +679,6 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   // before it can avoid the offline install surface.
   'creative-studio-lazy/',
   'segmentation-lazy/',
-  'project-mission-lazy/',
   // Designer Team (DT0). Reserved before the lanes emit anything, so a
   // lane's first heavy module cannot reach install precache by default.
   'design-grammar-lazy/',
@@ -825,7 +821,6 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'history-recorder-lazy',
   'creative-studio-lazy',
   'segmentation-lazy',
-  'project-mission-lazy',
   'design-grammar-lazy',
   'design-council-lazy',
   'design-evaluators-lazy',
@@ -1723,69 +1718,6 @@ export function evaluateStartupResidency(
  */
 // ── 7. JavaScript Bundle Evaluation ───────────────────────────────────────────
 
-/**
- * Shared regional review remains reachable after ADR 0101 retires the
- * reviewed-run and procedure workspaces. Attribute its first-use bytes by
- * source prefix without treating the historical directory name as a surface.
- * Measurement only: no budget reads these numbers.
- */
-export const AGENT_SATELLITE_SOURCE_PREFIXES = [
-  'src/ui/automation/agentRun/autopilot/regions/',
-] as const;
-
-export interface AgentSatelliteAttribution {
-  root: string;
-  /** Gzip bytes per satellite prefix; every prefix is present, zero included. */
-  gzipBytesByPrefix: Record<string, number>;
-}
-
-/**
- * Attributes each on-demand root's chunk gzip bytes — the Agent roots first,
- * then the reviewed non-Agent roots — to the satellites by source prefix. The
- * non-Agent roots matter because a satellite's files can be pinned there:
- * `regions/` lives in the `project-automation-lazy` and `segmentation-lazy` roots, so
- * an Agent-only walk reads it as 0.00. A chunk's gzip bytes are split pro rata
- * over its sourcemap `sources` (a chunk with ten sources, two under
- * `regions/`, charges a fifth of its bytes there): the sourcemap names the
- * sources but not their compressed size, so this is the attribution the
- * report can make without a second build. A chunk without a sourcemap
- * contributes nothing and is not an error here — the shape guards already
- * fail on a missing map.
- */
-export function summarizeAgentSatelliteAttribution(
-  report: Pick<BundleReport, 'onDemandChunkGzipBytes' | 'allChunkSources'>
-    & Partial<Pick<BundleReport, 'nonAgentOnDemandChunkGzipBytes'>>,
-  prefixes: readonly string[] = AGENT_SATELLITE_SOURCE_PREFIXES,
-): AgentSatelliteAttribution[] {
-  return [
-    ...Object.entries(report.onDemandChunkGzipBytes),
-    ...Object.entries(report.nonAgentOnDemandChunkGzipBytes ?? {}),
-  ].map(([root, chunks]) => {
-    const gzipBytesByPrefix = Object.fromEntries(prefixes.map((prefix) => [prefix, 0]));
-    for (const [name, bytes] of Object.entries(chunks)) {
-      const sources = report.allChunkSources?.[`${root}/${name}`];
-      if (!sources || sources.length === 0) continue;
-      for (const prefix of prefixes) {
-        const share = sources.filter((source) => source.startsWith(prefix)).length / sources.length;
-        gzipBytesByPrefix[prefix] = (gzipBytesByPrefix[prefix] ?? 0) + bytes * share;
-      }
-    }
-    for (const prefix of prefixes) gzipBytesByPrefix[prefix] = Math.round(gzipBytesByPrefix[prefix] ?? 0);
-    return { root, gzipBytesByPrefix };
-  });
-}
-
-/** One sub-line per on-demand root that holds satellite bytes; the report prints them under the budget line. */
-export function formatAgentSatelliteLines(attributions: readonly AgentSatelliteAttribution[]): string[] {
-  const shortName = (prefix: string): string => prefix.replace(/^src\/ui\/automation\/agentRun\//u, '');
-  return attributions
-    .filter(({ gzipBytesByPrefix }) => Object.values(gzipBytesByPrefix).some((bytes) => bytes > 0))
-    .map(({ root, gzipBytesByPrefix }) =>
-      `  ${root} satellites (gzip, pro rata by sourcemap source): ${Object.entries(gzipBytesByPrefix)
-        .map(([prefix, bytes]) => `${shortName(prefix)} ${kb(bytes)}`)
-        .join(', ')}`);
-}
-
 export function evaluateBundleBudget(
   report: BundleReport,
   budget: BundleBudget,
@@ -2271,7 +2203,6 @@ function run(): void {
       ...evaluateRemoteModelArtifacts(javaScriptArtifacts),
       ...evaluateCommandPaletteArtifact(dist),
       ...evaluateSegmentationLazyArtifact(dist),
-      ...evaluateProjectMissionLazyArtifact(dist),
     ];
     const precached = formatInstallPrecacheMeasurement(
       artifactMode,
@@ -2336,7 +2267,6 @@ function run(): void {
           report.chunkGzipBytes[report.entryChunk] ?? 0,
         )}, boot ${kb(boot)}, install-precached ${precached}, on-demand Agent Run ${kb(onDemand)}${onDemandDetail}, non-Agent on-demand ${kb(nonAgentOnDemand)} gzip (budgets: ${formatBundleBudgetLimits(budget)}); shape guard clean.`,
       );
-      for (const line of formatAgentSatelliteLines(summarizeAgentSatelliteAttribution(report))) console.log(line);
       // Not a budget line: no number here is an acceptance limit. It is the
       // accounting BOOT does not do — what a cold load fetches before the
       // visitor has asked for anything, `lazy()` roots the tree mounts

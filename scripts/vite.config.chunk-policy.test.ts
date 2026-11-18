@@ -55,7 +55,6 @@ import {
   PERFORMANCE_ON_DEMAND_CHUNK_NAMES,
   PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
   PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
-  PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
   WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
   WORKER_ON_DEMAND_OUTPUT_ROOT,
   WORKER_OUTPUT_FILE_KINDS,
@@ -134,7 +133,6 @@ const RESERVED_CHUNK_NAMES: readonly string[] = [
   ...CULL_ON_DEMAND_CHUNK_NAMES,
   ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
   ...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
-  ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
   ...DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
   ...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
   ...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
@@ -637,16 +635,10 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('editor-coach')).toBe('editor-coach-lazy/[name]-[hash].js');
   });
 
-  it('routes the two 2026-09-05 evictions out of assets/ while project-mission keeps its own root', () => {
-    // north-star §11.38. Both roots carry live bytes on the day they are added,
-    // like `whole-layer-filters` above, so both halves are asserted together:
-    // the workspace and the provider seat leave `assets/`, and the separately
-    // reserved Batch Treatment matcher one level down keeps its own directory —
-    // `scripts/check-project-mission-boundary.ts` requires exactly one chunk
-    // there, so a `project-` prefix rule would break it silently.
+  it('routes the recipe runner and provider protocol to their exact roots', () => {
     expect(emittedChunkFileName('project-automation')).toBe('project-automation-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('project-automation-extra')).toBe('assets/[name]-[hash].js');
     expect(emittedChunkFileName('agent-provider')).toBe('agent-provider-lazy/[name]-[hash].js');
-    expect(emittedChunkFileName('ProjectMissionWorkspace')).toBe('project-mission-lazy/[name]-[hash].js');
   });
 
   it('routes the whole-layer filters out of assets/ while Merge stays in it', () => {
@@ -1079,11 +1071,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/model/Layer.ts': ['worker-codec-core', 'editor-core'],
   'src/model/LutAsset.ts': ['worker-codec-core', 'editor-core'],
   'src/model/Selection.ts': ['worker-codec-core', 'editor-core'],
-  'src/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx': ['project-automation', 'agent-run'],
-  'src/ui/automation/agentRun/autopilot/regions/LocalRegionSuggestionPanel.tsx': ['project-automation', 'agent-run'],
-  'src/ui/automation/agentRun/autopilot/regions/LocalSegmentationMaskPanel.tsx': ['local-segmentation', 'agent-run'],
-  'src/ui/automation/agentRun/autopilot/regions/localRegionCleanupModel.ts': ['project-automation', 'agent-run'],
-  'src/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel.ts': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx': ['agent-ask-draft', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx': ['ask-set-compare', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx': ['agent-ask-set', 'agent-run'],
@@ -1519,33 +1506,11 @@ const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
   'src/lib/automation/agent/local/agentLocalRegionHandoff.ts',
   'src/lib/automation/spatial/localRegionCountBound.ts',
   'src/lib/automation/spatial/regionSuggestionText.ts',
-  'src/ui/automation/projectMission/projectMissionModel.ts',
   'src/ui/automation/shared/BatchTreatmentJourney.tsx',
   'src/lib/automation/project/projectVisualAnalysis.ts',
   'src/ui/automation/projectMission/projectAutomationWorkspaceCopy.ts',
   'src/ui/automation/jobs/automationCurrentRunCopy.ts',
   'src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx',
-  'src/ui/automation/projectMission/FullProjectRequestWorkspace.tsx',
-  'src/ui/automation/projectMission/OutcomeMemoryDisclosure.tsx',
-  'src/ui/automation/projectMission/ProjectIntentCandidateReviewDialog.tsx',
-  'src/ui/automation/projectMission/ProjectMissionWorkspaceBoundary.tsx',
-  'src/ui/automation/projectMission/fullProjectRequestModel.ts',
-  'src/ui/automation/projectMission/projectIntentPlanComparisonModel.ts',
-  'src/ui/automation/projectMission/projectIntentPlanningModel.ts',
-  'src/ui/automation/projectMission/projectIntentReviewSummary.ts',
-  'src/ui/automation/projectMission/projectIntentReviewerDecisions.ts',
-  'src/ui/automation/projectMission/projectIntentTreatmentHandoffReviewModel.ts',
-  'src/ui/automation/projectMission/projectIntentTreatmentImportModel.ts',
-  'src/ui/automation/aiTreatment/AiTreatmentWorkspace.tsx',
-  'src/ui/automation/aiTreatment/AiTreatmentPlanChangesCard.tsx',
-  'src/ui/automation/aiTreatment/aiTreatmentComposeIssues.ts',
-  'src/ui/automation/aiTreatment/aiTreatmentPlanChanges.ts',
-  'src/ui/automation/aiTreatment/aiTreatmentWorkspaceModel.ts',
-  'src/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx',
-  'src/ui/automation/agentRun/autopilot/regions/LocalRegionSuggestionPanel.tsx',
-  'src/ui/automation/agentRun/autopilot/regions/localRegionCleanupModel.ts',
-  'src/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel.ts',
-  'src/ui/automation/jobs/AdaptiveBatchWorkspace.tsx',
   'src/ui/automation/jobs/AutomationCurrentRun.tsx',
   'src/lib/automation/project/projectIntentTreatmentHandoff.ts',
   'src/lib/automation/spatial/localSpatialReview.ts',
@@ -1587,18 +1552,7 @@ const DELIBERATELY_PRECACHED_NEIGHBOURS: readonly string[] = [
   'src/lib/image/encodedDimensions.ts',
 ];
 
-describe('the 2026-09-05 eviction pins resolve to their roots, in order', () => {
-  // Found by mutation on this lane, and this block is the answer to it, exactly
-  // as the whole-layer block above answers the same finding. Adding ONE prefix
-  // pin — `{ chunk: 'editor-core', match: 'prefix', path: 'src/ui/automation/' }`
-  // — above the eviction block returns 23 of the 35 workspace modules to the
-  // install-precached side while every registry list still agrees, every byte
-  // fence stays green (install-precache would simply rise inside its 105 kB of
-  // new headroom), the shape guard stays clean, and the precache static-import
-  // boundary is still satisfied because on-demand → precached is allowed.
-  // Nothing in the four registration files could see it: they check that a ROOT
-  // is wired, never that the right SOURCES resolve into it.
-
+describe('the recipe runner and provider pins resolve to their roots, in order', () => {
   it('binds every project automation source to the first-use root', () => {
     for (const path of PROJECT_AUTOMATION_SOURCES) {
       expect(`${path} -> ${String(manualChunkForPinnedSource(`/${path}`))}`)

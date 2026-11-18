@@ -48,7 +48,6 @@ export interface CheckSectionMapsOptions {
  */
 export const SECTION_MAP_READER_BACKLOG: ReadonlyMap<string, readonly string[]> = new Map([
   [
-    'src/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx',
     ['shared/qr1ExhaustiveDeps.behavior.test.ts'],
   ],
 ]);

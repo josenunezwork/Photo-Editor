@@ -513,9 +513,6 @@ export const CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'creative-studio-root',
   'creative-studio-artifacts',
 ] as const);
-/** Explicit human-opened Batch Treatment matcher; shared automation stays precached. */
-export const PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['ProjectMissionWorkspace'] as const);
-
 /**
  * Designer Team (DT0) first-use roots, one per lane family.
  *
@@ -716,36 +713,10 @@ export const WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['whole-l
 
 
 /**
- * The project automation workspace and the three treatment surfaces it hosts:
- * AI Treatment, Full Project Request, and Local Region Cleanup.
- *
- * Like `whole-layer-filters` above, this root reserves a name for code that
- * ALREADY SHIPS behind a first-use door. `AutomationWorkspaceHost` has reached
- * it through `lazy(() => import('@/ui/automation/projectMission/ProjectAutomationWorkspace'))`
- * since it shipped, so opening the workspace was already a separate fetch —
- * but with no on-demand route the graph still emitted into `assets/`, and
- * everything in `assets/` is warmed into every install. Every visitor
- * therefore downloaded a workspace most never open, on every deploy, because
- * `CACHE_VERSION` is per-deploy and the install handler refetches every
- * manifest URL. Reserving the root converts that install cost into first-use
- * fetch cost, runtime-cached by the service worker on the same gesture that
- * already loads the module.
- *
- * Charged to the NON-AGENT on-demand aggregate (`NON_AGENT_ON_DEMAND_JS_ROOTS`):
- * the fetcher is a person opening the automation workspace from the editor's
- * own Jobs launcher, with no Agent Run workspace involved. The root question is
- * always "who fetches this?" (docs/agents/bundle-audit.md §5.3).
- *
- * The honest cost, stated because this is a relocation and not a size win: a
- * COLD first open with no network now degrades where the workspace previously
- * opened offline, until the browser has been online once. That is not a new
- * behaviour for this surface — `ProjectMissionWorkspaceBoundary.tsx` already
- * catches exactly this failure for the Batch Treatment matcher one level down
- * ("The local matcher needs to load once while you're online"), and Local
- * Region's LiteRT engine has always been first-use.
- *
- * Exact names only, never a `startsWith('project-')` heuristic: `project-mission`
- * is a different reserved root with its own chunk and its own boundary check.
+ * Options → Run Recipe… loads the project recipe workspace through
+ * AutomationWorkspaceHost. The standalone service worker caches it on first
+ * use. This root is charged to the non-Agent aggregate because the recipe
+ * runner is reached from the project grid.
  */
 export const PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-automation'] as const);
 
@@ -798,10 +769,6 @@ export function isLocalSegmentationOnDemandChunkName(name: string): boolean {
 
 export function isCreativeStudioOnDemandChunkName(name: string): boolean {
   return (CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
-}
-
-export function isProjectMissionOnDemandChunkName(name: string): boolean {
-  return (PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
 }
 
 export function isDesignerTeamOnDemandChunkName(name: string): boolean {
@@ -943,15 +910,8 @@ export function isProjectAutomationOnDemandChunkName(name: string): boolean {
 }
 
 /**
- * The emitted directory for the project automation workspace chunk, or null.
- *
- * `project-automation` and `project-mission` are deliberately near-neighbours in
- * name and deliberately NOT related by any prefix rule: `ProjectMissionWorkspace`
- * keeps its own `project-mission-lazy/` root and its own boundary check
- * (`scripts/check-project-mission-boundary.ts` requires exactly one chunk
- * there), and a `startsWith('project-')` rule would swallow it. Fail-closed
- * like every mapper above — an unlisted name gets no root and falls through to
- * `assets/`, where the precache and boot guards see it.
+ * Only the reviewed recipe runner chunk gets this root. Nearby project chunk
+ * names stay under assets/, where the precache and boot guards see them.
  */
 export function projectAutomationOnDemandChunkRoot(name: string): string | null {
   return isProjectAutomationOnDemandChunkName(name) ? `${name}-lazy` : null;
