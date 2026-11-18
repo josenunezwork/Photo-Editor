@@ -1,4 +1,5 @@
 import { sha256Text } from '@/lib/automation/core/digest';
+import { publishLibraryChange } from '@/lib/library/libraryNotifications';
 import {
   AUTOMATION_JOBS_STORE,
   AUTOMATION_JOB_ITEMS_STORE,
@@ -127,7 +128,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
      */
     async releaseMethodKeepIntent(jobId: string, ordinal: number, expectedJson: string, operationId: string, confirmedNoOp: boolean,
       previous: ProjectMethodKeepJournal | null): Promise<AutomationJobMutationResult> {
-      return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
+      const result = await ports.transact<AutomationJobMutationResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE), items = store(AUTOMATION_JOB_ITEMS_STORE), publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
         const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
         const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
@@ -144,11 +145,13 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         await requestResult(jobs.put(next));
         return { status: 'updated', job: next };
       });
+      if (result.status === 'updated') publishLibraryChange({ kind: 'look-results-changed', jobId });
+      return result;
     },
 
     /** Compare-and-set journals fence duplicate clicks and uncertain cross-database publication. */
     async writeMethodKeepJournal(jobId: string, ordinal: number, expectedJson: string, captured: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
-      return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
+      const result = await ports.transact<AutomationJobMutationResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
         const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
@@ -179,6 +182,11 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         await requestResult(jobs.put(next));
         return { status: 'updated', job: next };
       });
+      // Intent is still in flight across two databases. Peers show the settled transition.
+      if (result.status === 'updated' && captured.state !== 'intent' && captured.state !== 'undo-intent') {
+        publishLibraryChange({ kind: 'look-results-changed', jobId });
+      }
+      return result;
     },
   };
 }

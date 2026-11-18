@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
@@ -47,6 +47,23 @@ async function catalogue() {
 function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId'>) {
   return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
 }
+
+it('refreshes saved looks from a scoped peer hint without navigating away from the list', async () => {
+  const { project, method } = await catalogue();
+  let receive: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal('BroadcastChannel', class {
+    set onmessage(handler: typeof receive) { receive = handler; }
+    close() {}
+  });
+  const { container } = mount({ project, selectedIds: [] });
+  await screen.findByText(method.name);
+  ports.saved.mockResolvedValue({ methods: [] });
+  await act(async () => { receive?.(new MessageEvent('message', { data: { kind: 'looks-changed', projectId: 'another' } })); });
+  expect(ports.saved).toHaveBeenCalledTimes(1);
+  await act(async () => { receive?.(new MessageEvent('message', { data: { kind: 'looks-changed', projectId: project.id } })); });
+  expect(screen.queryByText(method.name)).toBeNull();
+  expect(container.ownerDocument.querySelector('[data-project-methods-view="list"]')).not.toBeNull();
+});
 
 it('opens directly at Apply, uses exactly the notice photos even with an unrelated selection, and opens their review', async () => {
   const { ids, method, project } = await catalogue();

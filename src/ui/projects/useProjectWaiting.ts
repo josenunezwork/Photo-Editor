@@ -4,6 +4,7 @@ import { automationJobsDatabase, type AutomationJobItemsResult } from '@/lib/aut
 import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { readProjectLookLabels, type ProjectLookLabel } from '@/lib/library/libraryDb';
+import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
@@ -46,6 +47,12 @@ export function useProjectWaitingInputs(projects: readonly LibraryProject[]) {
     }).catch(() => { if (current) setLookLabels(undefined); });
     return () => { current = false; };
   }, [lookProjectKey, lookRevision]);
+  useEffect(() => {
+    const ids: string[] = JSON.parse(lookProjectKey);
+    return subscribeLibraryChanges(change => {
+      if (!change || change.kind === 'looks-changed' && ids.includes(change.projectId)) refreshLooks();
+    });
+  }, [lookProjectKey, refreshLooks]);
   return { jobsByProject, lookLabels: jobsReady ? lookLabels : undefined, refreshLooks };
 }
 

@@ -7,6 +7,7 @@ import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/me
 import { projectMethodJobs, projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { readProjectMethodPlan, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
@@ -162,6 +163,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const live = useRef(true);
+  const savedRead = useRef(0);
+  const initialLoad = useRef<Promise<void> | null>(null);
   const startingTrial = useRef(false);
   const startingReproof = useRef(false);
   const sampleTrial = useRef<AbortController | null>(null);
@@ -174,20 +177,30 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       ? current : { projectId: project.id, run: readLastProjectMethodRun(project.id) });
   }, [project.id]);
 
-  const reload = async () => {
+  const rereadSaved = useCallback(async (passive = false) => {
+    const read = ++savedRead.current;
     const result = await readSavedProjectMethods(project.id);
-    if (!live.current) return;
+    if (!live.current || read !== savedRead.current) return undefined;
+    if (result) {
+      setSaved(result.methods);
+      setLoadMessage(message => message === COPY.loadFailed ? null : message);
+    } else if (!passive) {
+      setSaved([]);
+      setLoadMessage(COPY.loadFailed);
+    }
+    return result;
+  }, [project.id]);
+  const reload = async () => {
+    const result = await rereadSaved();
+    if (result === undefined) return;
     const directMethodId = initialMethodId.current;
     initialMethodId.current = undefined;
     const retryMethodId = initialStaleLookId.current;
     initialStaleLookId.current = undefined;
     if (!result) {
-      setSaved([]);
-      setLoadMessage(COPY.loadFailed);
       if (directMethodId && !start) setView('list');
       return;
     }
-    setSaved(result.methods);
     if (directMethodId && newPhotos && !start) {
       const latest = result.methods.find(method => method.methodId === directMethodId)?.versions.at(-1);
       if (latest) { setRunTarget({ ...latest, newPhotoIds: newPhotos.photoIds }); setView('run'); }
@@ -198,7 +211,16 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       if (method && latest?.stale) await retryStale(method, latest);
     } else if (!result.methods.length && view === 'list' && !newPhotos) setView('samples');
   };
-  useEffect(() => { void reload(); }, [project.id]); // eslint-disable-line react-hooks/exhaustive-deps -- the list reloads only for a new project.
+  useEffect(() => {
+    initialLoad.current = reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- initial routing only runs for a new project.
+  }, [project.id]);
+  useEffect(() => subscribeLibraryChanges(change => {
+    if (!change || change.kind === 'looks-changed' && change.projectId === project.id) {
+      const initial = initialLoad.current;
+      void initial?.then(() => { if (live.current && initialLoad.current === initial) return rereadSaved(true); });
+    }
+  }), [project.id, rereadSaved]);
 
   useEffect(() => {
     if (view !== 'samples' || options || scopeIds.length < 3) return;
@@ -402,6 +424,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       if (!live.current) return;
       if (outcome !== 'saved' || !named) {
         setMessage(outcome === 'quota' ? COPY.saveQuota : outcome === 'failed' ? COPY.saveFailed : COPY.saveRefused);
+        if (outcome === 'stale' && base && !reproof) {
+          const latest = (await rereadSaved(true))?.methods.find(method => method.methodId === base.methodId);
+          if (latest && live.current) setBase(latest);
+        }
         return;
       }
       const savedVersion = named.context.version;

@@ -66,6 +66,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const headroomRequest = useRef<Promise<number | null> | null>(null);
   const loading = useRef(false);
   const refreshVersion = useRef(0);
+  const lastRefresh = useRef<{ terminal: boolean; updatedAt: number | undefined }>();
   const terminal = job ? !projectMethodReviewIsLive(job) : false;
   const sectionTarget = useRef<HTMLElement | null>(null);
   const setSectionTarget = useCallback((element: HTMLElement | null) => { sectionTarget.current = element; }, []);
@@ -96,7 +97,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     } catch { /* The job record remains the durable source. */ }
   }, [jobId]);
   useEffect(() => {
-    void refresh(terminal);
+    const previous = lastRefresh.current;
+    if (previous?.terminal !== terminal || previous.updatedAt !== job?.updatedAt) {
+      lastRefresh.current = { terminal, updatedAt: job?.updatedAt };
+      // A live peer's journal may be between databases. Only entering a finished review checks recovery.
+      void refresh(terminal && !previous?.terminal);
+    }
     if (terminal) return;
     const timer = window.setInterval(() => { void useAutomationJobsStore.getState().refresh().catch(() => undefined); void refresh(); }, 700);
     return () => window.clearInterval(timer);

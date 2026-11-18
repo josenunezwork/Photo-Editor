@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ComponentProps } from 'react';
+import { StrictMode, type ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -538,10 +538,25 @@ it.each(['editor-busy', 'editor-check'] as const)('shows the %s recovery instruc
 it('reconciles a stale Undo record when the review opens', async () => {
   items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'undo-intent' } });
   reconcileUndo.mockResolvedValue('kept');
-  renderReview();
+  render(<StrictMode><ProjectMethodReview actions={{} as CanvasActions} footerHost={null} jobId="job" onDone={vi.fn()} project={project} /></StrictMode>);
   expect(await screen.findByRole('button', { name: COPY.undo })).toBeTruthy();
-  expect(reconcileUndo).toHaveBeenCalledWith('job', items.value[0], expect.anything());
+  expect(reconcileUndo).toHaveBeenCalledExactlyOnceWith('job', items.value[0], expect.anything());
   expect(undo).not.toHaveBeenCalled();
+});
+
+it('refreshes peer result rows without treating an in-flight Undo as abandoned', async () => {
+  items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'kept' } });
+  renderReview();
+  await screen.findByText(COPY.kept);
+  for (const [updatedAt, state] of [[2, 'undo-intent'], [3, 'undone']] as const) {
+    items.value[0] = item(0, 'succeeded', { methodKeep: { state, operationId: 'operation' } });
+    await act(async () => {
+      useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), updatedAt }] });
+    });
+  }
+  await screen.findByText(COPY.undone);
+  expect(reconcileUndo).not.toHaveBeenCalled();
+  expect(reconcileKeep).not.toHaveBeenCalled();
 });
 
 it('shows a finished run with a missing result and the actions for that photo', async () => {

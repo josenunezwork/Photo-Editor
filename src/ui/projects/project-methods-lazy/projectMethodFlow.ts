@@ -144,7 +144,8 @@ export async function saveProvenProjectMethod(projectId: string, current: Method
   const list = existing.status === 'ready' ? existing : await listProjectMethods(projectId);
   if (list.status !== 'ready') return 'failed';
   const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true);
-  return saved.status === 'saved' || saved.status === 'existing' ? 'saved' : saved.status === 'quota' ? 'quota' : saved.status === 'invalid' ? 'stale' : 'failed';
+  return saved.status === 'saved' || saved.status === 'existing' ? 'saved'
+    : saved.status === 'quota' ? 'quota' : saved.status === 'invalid' || saved.status === 'stale' ? 'stale' : 'failed';
 }
 
 // ── Saved methods ───────────────────────────────────────────────────────────
