@@ -1,4 +1,4 @@
-import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { postReplaceTileDocumentIds } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { AutomationJobsDatabase } from './database';
 import { PROJECT_METHOD_JOB_KIND, type ProjectMethodKeepJournal, type ProjectMethodTarget } from './projectMethodTypes';
@@ -25,22 +25,35 @@ export function projectMethodJobs(jobs: readonly AutomationJobRecord[], project:
 
 const ATTEMPTED = 1, PREPARED = 2, KEPT = 3;
 
-/** A Keep receipt covers the photo only while its published snapshot remains the active head. */
-function itemMatchesKeptHead(keep: ProjectMethodKeepJournal | undefined, ref: LibraryDocumentRef): boolean {
-  if (!keep || keep.state !== 'kept' && keep.state !== 'undo-intent' && keep.state !== 'uncertain') return false;
-  if (!keep.publication) return keep.state === 'kept';
-  return matchesProjectPhotoHead(ref, {
-    tileDocumentId: keep.publication.headTileDocumentId,
-    revisionAtAdd: keep.publication.documentRevision,
-  });
+/**
+ * A finished Keep covers the photo across later looks and manual saves; only an
+ * explicit import replacement (`replacedSource`) uncovers Keeps published before
+ * that replacement.
+ */
+function itemKeptCoversPhoto(
+  keep: ProjectMethodKeepJournal | undefined,
+  target: ProjectMethodTarget | undefined,
+  ref: LibraryDocumentRef,
+  postReplace: ReadonlySet<string> | null,
+): boolean {
+  const isKept = keep?.state === 'kept'
+    || ((keep?.state === 'undo-intent' || keep?.state === 'uncertain')
+      && Boolean(keep.publication)
+      && ref.source.kind === 'snapshot'
+      && ref.source.tileDocumentId === keep.publication!.headTileDocumentId);
+  if (!isKept) return false;
+  if (!postReplace) return true;
+  const publishedTile = keep?.publication?.headTileDocumentId;
+  if (publishedTile) return postReplace.has(publishedTile);
+  return target?.headTileDocumentId != null && postReplace.has(target.headTileDocumentId);
 }
 
-function itemMatchesTargetHead(target: ProjectMethodTarget | undefined, ref: LibraryDocumentRef): boolean {
-  if (!target) return false;
-  return matchesProjectPhotoHead(ref, {
-    tileDocumentId: target.headTileDocumentId,
-    revisionAtAdd: target.revisionAtAdd,
-  });
+function itemSupersededByReplacement(
+  target: ProjectMethodTarget | undefined,
+  postReplace: ReadonlySet<string> | null,
+): boolean {
+  if (!postReplace) return false;
+  return target?.headTileDocumentId == null || !postReplace.has(target.headTileDocumentId);
 }
 
 function itemCoverage(
@@ -48,10 +61,11 @@ function itemCoverage(
   target: ProjectMethodTarget | undefined,
   ref: LibraryDocumentRef,
   active: boolean,
+  postReplace: ReadonlySet<string> | null,
 ): number {
   const keep = item.methodKeep;
-  if (itemMatchesKeptHead(keep, ref)) return KEPT;
-  if (!itemMatchesTargetHead(target, ref)) return 0;
+  if (itemKeptCoversPhoto(keep, target, ref, postReplace)) return KEPT;
+  if (itemSupersededByReplacement(target, postReplace)) return 0;
   if (item.status === 'succeeded' && item.methodResult && !keep) return PREPARED;
   if (projectMethodItemHasStaleLook(item)) return 0;
   // An unfinished run already owns its queued targets. A stopped run can leave untouched items in the ledger.
@@ -64,6 +78,7 @@ async function readProjectMethodStates(project: LibraryProject, methodIds: reado
   const photos = projectMethodPhotos(project);
   const states = new Map((methodIds ?? []).map(id => [id, new Map<string, number>()]));
   const refs = new Map(photos.map(ref => [ref.id, ref]));
+  const postReplaceById = new Map(photos.map(ref => [ref.id, postReplaceTileDocumentIds(ref)]));
   const jobs = projectMethodJobs((await database.list()).jobs, project);
   for (const job of jobs) {
     signal?.throwIfAborted();
@@ -81,7 +96,8 @@ async function readProjectMethodStates(project: LibraryProject, methodIds: reado
     for (const item of items) {
       const ref = refs.get(item.documentRefId);
       if (!ref) continue;
-      method.set(ref.id, Math.max(method.get(ref.id) ?? 0, itemCoverage(item, targets[item.ordinal], ref, active)));
+      const postReplace = postReplaceById.get(ref.id) ?? null;
+      method.set(ref.id, Math.max(method.get(ref.id) ?? 0, itemCoverage(item, targets[item.ordinal], ref, active, postReplace)));
     }
   }
   return { photos, states };
@@ -137,12 +153,13 @@ function itemLookStateRank(
   target: ProjectMethodTarget | undefined,
   ref: LibraryDocumentRef,
   active: boolean,
+  postReplace: ReadonlySet<string> | null,
 ): number {
   const keep = item.methodKeep;
-  if (itemMatchesKeptHead(keep, ref)) {
+  if (itemKeptCoversPhoto(keep, target, ref, postReplace)) {
     return LOOK_STATE_RANK.kept;
   }
-  if (!itemMatchesTargetHead(target, ref)) return LOOK_STATE_RANK.none;
+  if (itemSupersededByReplacement(target, postReplace)) return LOOK_STATE_RANK.none;
   if (item.status === 'succeeded' && item.methodResult && !keep) return LOOK_STATE_RANK.ready;
   if (projectMethodItemHasStaleLook(item) || keep?.state === 'undone') return LOOK_STATE_RANK.none;
   if (!active && (item.status === 'skipped' || item.status === 'uncertain'
@@ -164,6 +181,7 @@ export async function readProjectPhotoLookStates(
 ): Promise<ReadonlyMap<string, ProjectPhotoLookState>> {
   const photos = projectMethodPhotos(project);
   const refs = new Map(photos.map(ref => [ref.id, ref]));
+  const postReplaceById = new Map(photos.map(ref => [ref.id, postReplaceTileDocumentIds(ref)]));
   const ranks = new Map<string, number>();
   const jobs = projectMethodJobs((await database.list()).jobs, project);
   for (const job of jobs) {
@@ -179,7 +197,8 @@ export async function readProjectPhotoLookStates(
     for (const item of items) {
       const ref = refs.get(item.documentRefId);
       if (!ref) continue;
-      const rank = itemLookStateRank(item, targets[item.ordinal], ref, active);
+      const postReplace = postReplaceById.get(ref.id) ?? null;
+      const rank = itemLookStateRank(item, targets[item.ordinal], ref, active, postReplace);
       if (rank > (ranks.get(ref.id) ?? 0)) ranks.set(ref.id, rank);
     }
   }

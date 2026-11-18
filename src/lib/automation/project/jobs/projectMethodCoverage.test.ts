@@ -1,5 +1,11 @@
-import { expect, it } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
+import { expect, it, vi } from 'vitest';
+import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import { sampleTestProof } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
+import { planProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import { keepProjectMethodResults, undoProjectMethodResult } from './projectMethodKeep';
+import { createProjectMethodSubmission } from './projectMethodPlan';
 import { readProjectKeptLooks, readProjectMethodCoverage, readProjectMethodKeptPhotoIds, readProjectPhotoLookStates } from './projectMethodCoverage';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 
@@ -38,61 +44,212 @@ it('counts distinct current photos per saved look using the run and Keep ledgers
     .toMatchObject({ kept: 0, prepared: 0, newPhotoIds: [kept!.id, prepared!.id, failed!.id, 'new-import'] });
 });
 
-it('treats a photo whose head was replaced by a newer version as uncovered rather than kept', async () => {
-  const { project, database, coordinator, version, publication } = await methodJobTestSetup();
+it('keeps a finished Keep covered across another look or a crop and Save, and uncovers only a replaced photo until kept again', async () => {
+  const { project, database, coordinator, version: lookA, proof: proofA, publication, sources } = await methodJobTestSetup();
   await coordinator.runNext();
-  expect(await keepProjectMethodResults('method-job', [0], { database, ...publication })).toEqual(['kept']);
+  expect(await keepProjectMethodResults('method-job', [0, 1], { database, ...publication })).toEqual(['kept', 'kept']);
 
-  const keptRef = structuredClone(project.documents[0]!);
-  const preparedRef = structuredClone(project.documents[1]!);
-  expect(keptRef.source.kind).toBe('snapshot');
+  const photo0 = project.documents[0]!;
+  const photo1 = project.documents[1]!;
+  const photo2 = project.documents[2]!;
 
-  // Replace both the kept photo (0) and the prepared photo (1) with larger 1200 px versions,
-  // archiving their earlier heads into Versions.
-  project.documents[0] = {
-    ...keptRef,
-    width: 1200,
-    height: 1200,
-    source: { kind: 'snapshot', tileDocumentId: 'upgraded-kept-1200', fidelity: 'editable' },
-    revisionAtAdd: 1,
-    versions: [
-      ...(keptRef.versions ?? []),
-      {
-        id: 'archived-kept',
-        tileDocumentId: keptRef.source.kind === 'snapshot' ? keptRef.source.tileDocumentId : 'prior',
-        savedAt: 10,
-        estimatedBytes: 100,
-        revisionAtSave: keptRef.revisionAtAdd ?? 0,
-      },
-    ],
-  };
-  project.documents[1] = {
-    ...preparedRef,
-    width: 1200,
-    height: 1200,
-    source: { kind: 'snapshot', tileDocumentId: 'upgraded-prepared-1200', fidelity: 'editable' },
-    revisionAtAdd: 1,
-  };
+  // 1. Keep Look A, then Keep Look B on photo 0 -> Look A stays kept.
+  const lookB = { ...lookA, methodId: 'studio-b' };
+  const { proof: proofB } = await sampleTestProof(lookB);
+  const witness0 = (await methodSampleWitness(photo0.id, sources[0]!))!;
+  await database.submit(await createProjectMethodSubmission({
+    id: 'method-job-b',
+    dedupeKey: 'run-b',
+    project,
+    version: lookB,
+    proof: proofB,
+    targets: [{ documentRefId: photo0.id, source: witness0 }],
+  }));
+  await coordinator.runNext();
+  expect(await keepProjectMethodResults('method-job-b', [0], { database, ...publication })).toEqual(['kept']);
 
-  const coverage = (await readProjectMethodCoverage(project, [version.methodId], database)).get(version.methodId);
-  expect(coverage).toEqual({
-    kept: 0,
-    prepared: 1,
-    total: 3,
-    newPhotoIds: [keptRef.id, preparedRef.id],
-  });
-  expect(await readProjectMethodKeptPhotoIds(project, version.methodId, database)).toEqual([]);
-  expect(await readProjectKeptLooks(project, database, new AbortController().signal)).toEqual(new Map());
-  expect(await readProjectPhotoLookStates(project, database)).toEqual(new Map([[project.documents[2]!.id, 'ready']]));
+  const afterLookB = await readProjectMethodCoverage(project, [lookA.methodId, lookB.methodId], database);
+  expect(afterLookB.get(lookA.methodId)).toEqual({ kept: 2, prepared: 1, total: 3, newPhotoIds: [] });
+  expect(afterLookB.get(lookB.methodId)).toEqual({ kept: 1, prepared: 0, total: 3, newPhotoIds: [photo1.id, photo2.id] });
+  expect(await readProjectMethodKeptPhotoIds(project, lookA.methodId, database)).toEqual([photo0.id, photo1.id]);
 
-  // Restoring the exact prior heads restores kept and prepared coverage.
-  project.documents[0] = keptRef;
-  project.documents[1] = preparedRef;
-  expect((await readProjectMethodCoverage(project, [version.methodId], database)).get(version.methodId))
-    .toEqual({ kept: 1, prepared: 2, total: 3, newPhotoIds: [] });
+  // 2. Keep Look A, then crop and Save photo 1 -> Look A stays kept.
+  const croppedProject = planProjectDocumentVersionV1(
+    project,
+    photo1.id,
+    {
+      tileDocumentId: 'cropped-save-1',
+      estimatedBytes: 2048,
+      fidelity: 'editable',
+      width: 60,
+      height: 60,
+      layerCount: 1,
+      revision: 9,
+    },
+    'crop-version-1',
+    20,
+    20,
+  )!;
+  project.documents = croppedProject.documents;
+
+  const afterCropSave = await readProjectMethodCoverage(project, [lookA.methodId], database);
+  expect(afterCropSave.get(lookA.methodId)).toEqual({ kept: 2, prepared: 1, total: 3, newPhotoIds: [] });
   expect(await readProjectPhotoLookStates(project, database)).toEqual(new Map([
-    [keptRef.id, 'kept'],
-    [preparedRef.id, 'ready'],
-    [project.documents[2]!.id, 'ready'],
+    [photo0.id, 'kept'],
+    [photo1.id, 'kept'],
+    [photo2.id, 'ready'],
   ]));
+
+  // 3. Replace photo 0 (kept) and photo 2 (prepared) with larger files -> uncovered and listed as new.
+  const beforeReplace0 = structuredClone(project.documents[0]!);
+  const beforeReplace2 = structuredClone(project.documents[2]!);
+  const archived0 = {
+    id: 'replace-archive-0',
+    tileDocumentId: beforeReplace0.source.kind === 'snapshot' ? beforeReplace0.source.tileDocumentId : 'prior-0',
+    savedAt: 30,
+    estimatedBytes: 100,
+    revisionAtSave: beforeReplace0.revisionAtAdd ?? 0,
+  };
+  const versions0 = [...(beforeReplace0.versions ?? []), archived0];
+  project.documents[0] = {
+    ...beforeReplace0,
+    width: 1200,
+    height: 1200,
+    source: { kind: 'snapshot', tileDocumentId: 'upgraded-0-1200', fidelity: 'editable' },
+    revisionAtAdd: 1,
+    versions: versions0,
+    replacedSource: {
+      tileDocumentId: 'upgraded-0-1200',
+      archivedVersionId: archived0.id,
+      priorVersionIds: versions0.map(version => version.id),
+    },
+  };
+  const archived2 = {
+    id: 'replace-archive-2',
+    tileDocumentId: beforeReplace2.source.kind === 'snapshot' ? beforeReplace2.source.tileDocumentId : 'prior-2',
+    savedAt: 30,
+    estimatedBytes: 100,
+    revisionAtSave: beforeReplace2.revisionAtAdd ?? 0,
+  };
+  const versions2 = [...(beforeReplace2.versions ?? []), archived2];
+  project.documents[2] = {
+    ...beforeReplace2,
+    width: 1200,
+    height: 1200,
+    source: { kind: 'snapshot', tileDocumentId: 'upgraded-2-1200', fidelity: 'editable' },
+    revisionAtAdd: 1,
+    versions: versions2,
+    replacedSource: {
+      tileDocumentId: 'upgraded-2-1200',
+      archivedVersionId: archived2.id,
+      priorVersionIds: versions2.map(version => version.id),
+    },
+  };
+
+  const afterReplace = (await readProjectMethodCoverage(project, [lookA.methodId], database)).get(lookA.methodId);
+  expect(afterReplace).toEqual({
+    kept: 1,
+    prepared: 0,
+    total: 3,
+    newPhotoIds: [photo0.id, photo2.id],
+  });
+  expect(await readProjectMethodKeptPhotoIds(project, lookA.methodId, database)).toEqual([photo1.id]);
+  expect(await readProjectPhotoLookStates(project, database)).toEqual(new Map([[photo1.id, 'kept']]));
+
+  // 4. Keep Look A again on the replaced head of photo 0 -> kept again (and stays kept after a later Save).
+  await database.submit(await createProjectMethodSubmission({
+    id: 'method-job-a-after-replace',
+    dedupeKey: 'run-a-after-replace',
+    project,
+    version: lookA,
+    proof: proofA,
+    targets: [{ documentRefId: photo0.id, source: witness0 }],
+  }));
+  await coordinator.runNext();
+  expect(await keepProjectMethodResults('method-job-a-after-replace', [0], { database, ...publication })).toEqual(['kept']);
+
+  const postReplaceCropped = planProjectDocumentVersionV1(
+    project,
+    photo0.id,
+    {
+      tileDocumentId: 'post-replace-crop-0',
+      estimatedBytes: 4096,
+      fidelity: 'editable',
+      width: 1180,
+      height: 1180,
+      layerCount: 1,
+      revision: 12,
+    },
+    'post-replace-crop-ver',
+    40,
+    20,
+  )!;
+  project.documents = postReplaceCropped.documents;
+
+  expect((await readProjectMethodCoverage(project, [lookA.methodId], database)).get(lookA.methodId)).toEqual({
+    kept: 2,
+    prepared: 0,
+    total: 3,
+    newPhotoIds: [photo2.id],
+  });
+  expect(await readProjectMethodKeptPhotoIds(project, lookA.methodId, database)).toEqual([photo0.id, photo1.id]);
+  // Look B was only kept before the replace, so photo 0 remains uncovered for Look B.
+  expect((await readProjectMethodCoverage(project, [lookB.methodId], database)).get(lookB.methodId)?.newPhotoIds)
+    .toEqual([photo0.id, photo1.id, photo2.id]);
+});
+
+it('validates replacedSource on write and ignores malformed replacedSource markers on load without failing the project', async () => {
+  const idb = new IDBFactory();
+  vi.stubGlobal('indexedDB', idb);
+  try {
+    const baseProject = {
+      id: 'malformed-marker-proj',
+      name: 'Marker Validation',
+      createdAt: 1,
+      updatedAt: 2,
+      documents: [{
+        id: 'doc-1',
+        title: 'SKU-1',
+        width: 400,
+        height: 400,
+        layerCount: 1,
+        thumbnail: null,
+        source: { kind: 'snapshot' as const, tileDocumentId: 'tile-1' },
+        addedAt: 1,
+      }],
+    };
+    await expect(saveProject({
+      ...baseProject,
+      documents: [{
+        ...baseProject.documents[0]!,
+        replacedSource: { tileDocumentId: '', archivedVersionId: 'v1', priorVersionIds: [] },
+      }],
+    })).rejects.toThrow('Cannot store a malformed library project.');
+
+    await saveProject(baseProject);
+    await new Promise<void>((resolve, reject) => {
+      const openReq = idb.open('gimpshop-library');
+      openReq.onerror = () => reject(openReq.error);
+      openReq.onsuccess = () => {
+        const db = openReq.result;
+        const tx = db.transaction('projects', 'readwrite');
+        const store = tx.objectStore('projects');
+        const getReq = store.get(baseProject.id);
+        getReq.onsuccess = () => {
+          const raw = getReq.result as typeof baseProject & { documents: Array<Record<string, unknown>> };
+          raw.documents[0]!.replacedSource = { tileDocumentId: 42, extra: true };
+          store.put(raw);
+        };
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+    });
+
+    const loaded = await loadProjectStrict(baseProject.id);
+    expect(loaded).not.toBeNull();
+    expect(loaded!.documents).toHaveLength(1);
+    expect(loaded!.documents[0]!.replacedSource).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

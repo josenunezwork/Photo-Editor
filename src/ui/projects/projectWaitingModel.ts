@@ -2,7 +2,7 @@ import type { ProjectMethodCoverage } from '@/lib/automation/project/jobs/projec
 import { projectMethodItemHasStaleLook, STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectLookLabel } from '@/lib/library/libraryDb';
-import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { postReplaceTileDocumentIds } from '@/lib/library/projectPhotoHead';
 import type { LibraryProject } from '@/lib/library/types';
 import type { projectCardDocumentSummary } from './browserModel';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
@@ -60,12 +60,10 @@ export function projectMethodWaiting(
   for (const [ordinal, target] of targets.entries()) {
     const item = byOrdinal.get(ordinal);
     const ref = refsById?.get(target.documentRefId);
-    const headReplaced = !!ref && target.headTileDocumentId !== undefined
-      && !matchesProjectPhotoHead(ref, { tileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd })
-      && !(item?.methodKeep?.publication && matchesProjectPhotoHead(ref, {
-        tileDocumentId: item.methodKeep.publication.headTileDocumentId,
-        revisionAtAdd: item.methodKeep.publication.documentRevision,
-      }));
+    const postReplace = ref ? postReplaceTileDocumentIds(ref) : null;
+    const headReplaced = postReplace !== null
+      && (target.headTileDocumentId === null || !postReplace.has(target.headTileDocumentId))
+      && !(item?.methodKeep?.publication && postReplace.has(item.methodKeep.publication.headTileDocumentId));
     if (headReplaced) {
       done++;
       continue;

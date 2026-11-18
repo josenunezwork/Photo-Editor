@@ -47,6 +47,7 @@ import {
 } from './documentThumbnailStore';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
+import { isValidPhotoReplacement } from './projectPhotoHead';
 import type { ProjectNameReservation } from './projectNames';
 
 import type {
@@ -371,6 +372,9 @@ function assertProjectStorable(project: LibraryProject): void {
   }
 
   for (const doc of project.documents) {
+    if (doc.replacedSource !== undefined && !isValidPhotoReplacement(doc.replacedSource)) {
+      throw new Error('Cannot store a malformed library project.');
+    }
     if (typeof doc.thumbnail === 'string' && utf8ByteLength(doc.thumbnail) > MAX_LIBRARY_THUMBNAIL_BYTES) {
       throw new Error(`Library document "${doc.title}" thumbnail exceeds the ${MAX_LIBRARY_THUMBNAIL_BYTES}-byte cap.`);
     }

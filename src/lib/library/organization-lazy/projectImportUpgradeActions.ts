@@ -14,9 +14,18 @@ import {
   loadProjectDocumentSnapshotHeader,
   type AuthoritativeSavedProjectDocumentSnapshot,
 } from '@/lib/library/projectDocuments';
-import { matchesProjectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import {
+  isValidPhotoReplacement,
+  matchesProjectPhotoHead,
+  type ProjectPhotoHead,
+} from '@/lib/library/projectPhotoHead';
 import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/library/projectPhotoOpenLock';
-import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
+import type {
+  LibraryDocumentRef,
+  LibraryPhotoReplacement,
+  LibraryProject,
+  SnapshotFidelity,
+} from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -416,17 +425,28 @@ export async function replaceProjectImportUpgrades(
               return null;
             }
 
+            let replacementInvalid = false;
             const documents = plan.project.documents
               .filter(doc => doc.id !== liveIncoming.id)
               .map((doc): LibraryDocumentRef => {
                 if (doc.id !== liveExisting.id) return doc;
                 const { photoMeasurements: _staleMeasurements, ...kept } = doc;
                 const capture = liveExisting.capture ?? liveIncoming.capture;
+                const replacedSource: LibraryPhotoReplacement = {
+                  tileDocumentId: nextTileDocumentId,
+                  archivedVersionId: versionId,
+                  priorVersionIds: (doc.versions ?? []).map(version => version.id),
+                };
+                if (!isValidPhotoReplacement(replacedSource)) {
+                  replacementInvalid = true;
+                }
                 return {
                   ...kept,
+                  replacedSource,
                   ...(capture !== undefined ? { capture } : {}),
                 };
               });
+            if (replacementInvalid) return null;
 
             return {
               ...plan.project,

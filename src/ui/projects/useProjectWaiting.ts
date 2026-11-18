@@ -5,6 +5,7 @@ import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/project
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { readProjectLookLabels, type ProjectLookLabel } from '@/lib/library/libraryDb';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
+import { readPhotoReplacement } from '@/lib/library/projectPhotoHead';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
@@ -92,11 +93,8 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
       const { look, photoIds } = projectNewLookPhotos(looks, coverage);
       if (!current) return;
       if (!photoIds.length) { setNewPhotos(undefined); return; }
-      const heads = new Map(project.documents.map(ref => [ref.id, [
-        ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
-        ref.revisionAtAdd ?? null,
-      ]]));
-      const signature = await sha256Text(JSON.stringify([project.createdAt, [...photoIds].sort().map(id => [id, heads.get(id) ?? null])]));
+      const replacements = new Map(project.documents.map(ref => [ref.id, readPhotoReplacement(ref)?.tileDocumentId ?? null]));
+      const signature = await sha256Text(JSON.stringify([project.createdAt, [...photoIds].sort().map(id => [id, replacements.get(id) ?? null])]));
       if (current) setNewPhotos({ project, looks, waiting: { label: COPY.newPhotos(photoIds.length, look?.name),
         destination: { kind: 'new-photos', methodId: look?.methodId, photoIds, signature } } });
     })().catch(() => { if (current) setNewPhotos(undefined); });

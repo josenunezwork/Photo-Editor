@@ -86,6 +86,21 @@ export interface LibraryDocumentRef {
   capture?: LibraryCaptureMetadata;
   /** Local-only display-resolution evidence; excluded from Cloud and portable projections. */
   photoMeasurements?: import('./photoMeasurements').CachedPhotoMeasurements;
+  /**
+   * Local-only lineage marker written when an import upgrade installs a new
+   * file as the photo's head. Malformed values are ignored on load and rejected
+   * on write; excluded from Cloud and portable projections.
+   */
+  replacedSource?: LibraryPhotoReplacement;
+}
+
+export interface LibraryPhotoReplacement {
+  /** Snapshot head installed by the latest import replacement. */
+  readonly tileDocumentId: string;
+  /** Version-shelf entry that archived the pre-replace head. */
+  readonly archivedVersionId: string;
+  /** Version-shelf entry ids already present once that replacement archived the prior head. */
+  readonly priorVersionIds: readonly string[];
 }
 
 /**

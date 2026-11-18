@@ -138,7 +138,22 @@ it('offers the saved look again when a previously kept photo gets a replaced hea
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(container.querySelector('[data-project-waiting]')).toBeNull();
 
-  // Upgrade sku-1 to a 1200 px version: the 320 px kept head moves into Versions, so sku-1 is new to the look.
+  // Saving another look or a manual crop on sku-1 keeps the earlier look covered and does not re-offer it.
+  const cropped: LibraryProject = {
+    ...singleProject,
+    updatedAt: 2,
+    documents: [{
+      ...singleProject.documents[0]!,
+      revisionAtAdd: 3,
+      source: { kind: 'snapshot', tileDocumentId: 'cropped-320' },
+      versions: [{ id: 'crop-archive', tileDocumentId: 'kept-320', savedAt: 2, estimatedBytes: 100, revisionAtSave: 2 }],
+    }],
+  };
+  rerender(<DynamicNotice current={cropped} onOpen={onOpen} />);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(container.querySelector('[data-project-waiting]')).toBeNull();
+
+  // Upgrade sku-1 to a 1200 px replacement: the pre-replace look is superseded, so sku-1 is new to the look.
   const upgraded: LibraryProject = {
     ...singleProject,
     updatedAt: 3,
@@ -148,6 +163,12 @@ it('offers the saved look again when a previously kept photo gets a replaced hea
       height: 1200,
       revisionAtAdd: 1,
       source: { kind: 'snapshot', tileDocumentId: 'upgraded-1200' },
+      versions: [{ id: 'replace-archive', tileDocumentId: 'kept-320', savedAt: 3, estimatedBytes: 100, revisionAtSave: 2 }],
+      replacedSource: {
+        tileDocumentId: 'upgraded-1200',
+        archivedVersionId: 'replace-archive',
+        priorVersionIds: ['replace-archive'],
+      },
     }],
   };
   rerender(<DynamicNotice current={upgraded} onOpen={onOpen} />);
