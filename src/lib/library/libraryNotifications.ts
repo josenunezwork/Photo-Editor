@@ -117,5 +117,7 @@ export function publishLibraryChange(change: LibraryChange): void {
 }
 
 export function publishLibraryChangeOnCommit(tx: IDBTransaction, change: LibraryChange): void {
-  tx.addEventListener('complete', () => publishLibraryChange(change), { once: true });
+  try {
+    tx.addEventListener('complete', () => publishLibraryChange(change), { once: true });
+  } catch { /* Optional peer hints cannot abort a stored write. */ }
 }
