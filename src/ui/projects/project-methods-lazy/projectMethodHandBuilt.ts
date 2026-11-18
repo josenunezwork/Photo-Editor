@@ -1,6 +1,6 @@
 import { localMethodCatalog, localMethodIdentity } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
-import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 
 export interface HandBuiltMethodSettings {
   readonly name: string;
@@ -45,9 +45,13 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
       onCheckFailure: 'needs-check' },
   });
   if (!definition) throw new Error('The on-device method could not be built.');
+  return newProjectMethodVersion(definition, 'on-device');
+}
+
+export async function newProjectMethodVersion(definition: GeneralImageMethodDefinition, model: string): Promise<GeneralImageMethodVersion> {
   const contentDigest = await digestGeneralImageMethodDefinition(definition);
   const version = parseStoredGeneralImageMethodVersion({ methodId: newProjectMethodId(), version: 1,
-    parentDigest: null, contentDigest, definition, provenance: { model: 'on-device', route: 'routine' } });
+    parentDigest: null, contentDigest, definition, provenance: { model, route: 'routine' } });
   if (!version) throw new Error('The on-device method could not be built.');
   return version;
 }

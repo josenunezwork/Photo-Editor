@@ -1,5 +1,8 @@
+import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
+
+const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
 
 export const PROJECT_METHODS_COPY = Object.freeze({
   title: 'Make These Consistent',
@@ -27,12 +30,31 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   requestDefault: 'White background, product centred, same margin on every photo',
   howTitle: 'How the method is made',
   engineTitle: 'Write it with the engine',
-  engineSends: (count: number) => `Sends only these ${countNoun(count, 'sample')} as previews up to 1600 px on the long edge:`,
+  engineSends: (count: number, edge: number) => `Shares ${countNoun(count, 'sample preview')} up to ${edge} px on the long edge, along with your description above.`,
   engineCap: 'Reserves up to $2.00 · at most 4 model calls · no image generation',
-  engineRest: 'Every other photo stays on this device.',
-  engineNoRoute: 'Writing a method with the engine runs from the command line for now, so nothing is sent from here. Build it from on-device steps below.',
-  engineRecipient: 'Recipient: the image engine you connect, with its own model provider',
+  engineCapHelp: 'Up to 20 minutes. OpenAI may report a higher charge, in which case the engine stops.',
+  engineRest: 'Originals and all other photos stay on this device.',
+  engineRecipient: 'The local image engine sends the previews and description to OpenAI.',
   engineConfirm: 'Share Samples and Write',
+  engineConnect: 'Connect Image Engine',
+  engineCheck: 'Check Engine Connection',
+  engineReviewShare: 'Review Previews',
+  engineNotConnected: 'Connect the local image engine to write a method, or build it on this device.',
+  engineUnavailable: 'This engine cannot write methods with OpenAI. You can still build a method on this device.',
+  enginePreviewFailed: 'A sample preview could not be prepared. Try again or build a method on this device.',
+  engineInterrupted: 'The engine stopped responding. Check its connection before trying again. You can still build a method on this device.',
+  enginePreparing: 'Preparing previews on this device…',
+  engineWriting: (call: number, max: number) => call ? `Writing with OpenAI… call ${call} of up to ${max}` : 'Waiting for the engine…',
+  engineSpend: ({ calls, actualMicros, unsettledMicros }: ProjectMethodAuthoringSpend) =>
+    `${countNoun(calls, 'model call')} · reported spend ${authoringMoney.format(actualMicros / 1_000_000)}${unsettledMicros ? ` · ${authoringMoney.format(unsettledMicros / 1_000_000)} still reserved because usage could not be confirmed` : ''}`,
+  engineRefusal: {
+    unavailable: 'Writing with OpenAI is unavailable on this engine. You can still build a method on this device.',
+    invalid: 'The engine refused the sample details. Review the previews again, or build a method on this device.',
+    'already-started': 'This sharing choice was already used. Review the previews again before starting a new run.',
+    'cap-exceeded': 'The engine stopped at the spending limit. You can still build a method on this device.',
+    'proposal-rejected': 'After four tries, OpenAI did not return a method this editor could use. You can build a method on this device.',
+    'provider-failed': 'The engine could not finish writing the method with OpenAI. You can still build a method on this device.',
+  } satisfies Record<ProjectMethodAuthoringRefusal, string>,
   handTitle: 'Build it from on-device steps',
   handHelp: 'Find the product, fit and centre it, set the background, keep or remove its contact shadow. Nothing leaves this device.',
   margin: 'Margin',
@@ -106,6 +128,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
 });
 
 const REASONS: Readonly<Record<string, string>> = Object.freeze({
+  'stale-sample': 'This photo changed after you reviewed its preview. Choose the samples again.',
   'no-subject': 'The product could not be found.',
   'empty-subject': 'The product could not be found.',
   'cropped-at-source-frame': 'The product touches the edge of the photo.',

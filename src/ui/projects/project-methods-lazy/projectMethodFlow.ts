@@ -61,6 +61,8 @@ export function suggestProjectSamples(options: readonly MethodSampleOption[]): r
 }
 
 // ── Proof ───────────────────────────────────────────────────────────────────
+export class ProjectMethodStaleSampleError extends Error {}
+
 export interface ProjectSampleTrial {
   readonly refId: string;
   readonly witness: MethodSampleWitness | null;
@@ -78,7 +80,7 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
       const witness = await methodSampleWitness(refId, source);
       const trial = witness ? await runMethodSampleTrial(version, witness, source, parameters) : null;
       result = { refId, witness, trial, reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures) : null };
-    } catch { result = { refId, witness: null, trial: null, reason: projectMethodReasonText(['unsupported-source-intake']) }; }
+    } catch (error) { result = { refId, witness: null, trial: null, reason: projectMethodReasonText([error instanceof ProjectMethodStaleSampleError ? 'stale-sample' : 'unsupported-source-intake']) }; }
     trials.push(result);
     onProgress?.(trials.length, result);
     await new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -134,7 +136,8 @@ export async function readSavedProjectMethods(projectId: string): Promise<{ read
 }
 /** A rename or change makes a successor version; the old version and its proof stay untouched. */
 export async function successorProjectMethod(base: GeneralImageMethodVersion, history: readonly GeneralImageMethodVersion[], next: GeneralImageMethodVersion) {
-  return editMethodVersion(base, history, { definition: next.definition });
+  const edited = await editMethodVersion(base, history, { definition: next.definition });
+  return edited && { ...edited, provenance: next.provenance };
 }
 export async function deleteProjectMethodVersion(projectId: string, version: GeneralImageMethodVersion): Promise<boolean> {
   const list = await listProjectMethods(projectId);

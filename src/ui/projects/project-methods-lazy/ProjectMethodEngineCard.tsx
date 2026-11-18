@@ -1,0 +1,118 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest, type ProjectMethodAuthoringResult } from '@/lib/automation/generalImage/methodAuthoringProtocol';
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
+import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectMethodSourceReader } from './projectMethodFlow';
+import { prepareProjectMethodPreviews, type ProjectMethodPreview } from './projectMethodAuthoringPreviews';
+import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { BUTTON } from './projectMethodsStyles';
+
+type AuthoringClient = ReturnType<typeof import('@/lib/automation/generalImage/client').createProjectMethodAuthoringClient>;
+type Authored = Extract<ProjectMethodAuthoringResult, { status: 'authored' }>;
+
+interface Props {
+  readonly project: LibraryProject;
+  readonly samples: readonly string[];
+  readonly request: string;
+  readonly readSource: ProjectMethodSourceReader;
+  readonly onBusy: (busy: boolean) => void;
+  readonly onAuthored: (result: Authored, previews: readonly ProjectMethodPreview[]) => Promise<void>;
+}
+
+export function ProjectMethodEngineCard({ project, samples, request, readSource, onBusy, onAuthored }: Props) {
+  const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
+  const [availability, setAvailability] = useState<{ readonly connection: typeof connection; readonly client: AuthoringClient } | null>(null);
+  const client = availability?.connection === connection ? availability.client : null;
+  const [previews, setPreviews] = useState<readonly ProjectMethodPreview[] | null>(null);
+  const [activity, setActivity] = useState<'preparing' | 'writing' | null>(null);
+  const [call, setCall] = useState(0);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<ProjectMethodAuthoringResult['spend'] | null>(null);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => {
+    void generalImageConnection.discover();
+    return () => active.current?.abort();
+  }, []);
+  useEffect(() => {
+    if (!__AGENTIC_PROVIDERS__ || connection.phase !== 'connected') return;
+    const setup = generalImageSessionSetup.get();
+    const offer = generalImageSessionSetup.getOffer();
+    const address = setup?.pairingAddress ?? (offer ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${offer}` : null);
+    if (!address) return;
+    const controller = new AbortController();
+    void import('@/lib/automation/generalImage/client').then(async ({ createProjectMethodAuthoringClient }) => {
+      const candidate = createProjectMethodAuthoringClient(address);
+      if (await candidate.ready(controller.signal) && !controller.signal.aborted) setAvailability({ connection, client: candidate });
+    }).catch(() => { /* An older or disconnected engine leaves the on-device choice available. */ });
+    return () => controller.abort();
+  }, [connection]);
+
+  const start = (phase: NonNullable<typeof activity>) => {
+    const controller = new AbortController();
+    active.current = controller;
+    onBusy(true);
+    setActivity(phase);
+    setRefusal(null);
+    return controller;
+  };
+  const finish = (controller: AbortController) => {
+    active.current = null;
+    if (controller.signal.aborted) return;
+    setActivity(null);
+    onBusy(false);
+  };
+  const prepare = async () => {
+    if (active.current || !client) return;
+    const controller = start('preparing');
+    try {
+      const prepared = await prepareProjectMethodPreviews(project, samples, readSource, controller.signal);
+      if (!controller.signal.aborted) setPreviews(prepared);
+    } catch { if (!controller.signal.aborted) setRefusal(COPY.enginePreviewFailed); }
+    finally { finish(controller); }
+  };
+  const confirm = async () => {
+    if (active.current || !client || !previews || !request.trim() || previews.length !== samples.length
+      || previews.some((preview, index) => preview.refId !== samples[index])) return;
+    const controller = start('writing');
+    setCall(0); setReceipt(null);
+    const input: ProjectMethodAuthoringRequest = { version: PROJECT_METHOD_AUTHORING.version, runId: crypto.randomUUID(),
+      request: request.trim(), samples: previews.map(preview => preview.copy), recipient: PROJECT_METHOD_AUTHORING.recipient,
+      capMicros: PROJECT_METHOD_AUTHORING.capMicros, confirmed: true };
+    try {
+      const result = await client.author(input, controller.signal, setCall);
+      if (controller.signal.aborted) return;
+      setReceipt(result.spend);
+      if (result.status === 'authored') await onAuthored(result, previews);
+      else { setRefusal(COPY.engineRefusal[result.status]); setPreviews(null); }
+    } catch { if (!controller.signal.aborted) { setRefusal(COPY.engineInterrupted); setPreviews(null); void generalImageConnection.discover(); } }
+    finally { finish(controller); }
+  };
+
+  return <div className="grid content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-engine-choice="true">
+    <p className="text-[12px] font-medium text-primary">{COPY.engineTitle}</p>
+    <p className="text-[11px] text-secondary">{COPY.engineSends(samples.length, PROJECT_METHOD_AUTHORING.previewEdge)}</p>
+    {previews ? <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+      {previews.map(preview => <li className="grid min-w-0 gap-1 text-[11px] text-primary" key={preview.refId}>
+        <img alt={preview.title} className="aspect-square w-full rounded bg-input object-contain" src={preview.copy.dataUrl} />
+        <span className="truncate" title={preview.title}>{preview.title}</span>
+      </li>)}
+    </ul> : <ul className="list-disc pl-4 text-[11px] text-primary">
+      {samples.map(id => <li key={id}>{project.documents.find(ref => ref.id === id)?.title ?? id}</li>)}
+    </ul>}
+    <p className="text-[11px] text-secondary">{COPY.engineRecipient} {COPY.engineRest}</p>
+    <p className="text-[11px] text-primary">{COPY.engineCap}</p>
+    <p className="text-[11px] text-secondary">{COPY.engineCapHelp}</p>
+    {!client && !activity ? <p className="text-[11px] text-primary" role="status">{connection.phase === 'connected' ? COPY.engineUnavailable : COPY.engineNotConnected}</p> : null}
+    {activity ? <p className="text-[11px] text-primary" role="status">{activity === 'preparing' ? COPY.enginePreparing : COPY.engineWriting(call, PROJECT_METHOD_AUTHORING.calls)}</p> : null}
+    {refusal ? <p className="text-[11px] text-primary" role="status">{refusal}</p> : null}
+    {receipt ? <p className="text-[11px] text-primary" role="status">{COPY.engineSpend(receipt)}</p> : null}
+    <div className="flex flex-wrap gap-2">
+      {__AGENTIC_PROVIDERS__ && !client && !activity && connection.phase !== 'checking' ?
+        <button className={BUTTON} onClick={() => void generalImageConnection.connect()} type="button">{connection.phase === 'found' ? COPY.engineConnect : COPY.engineCheck}</button> : null}
+      {client && !previews ? <button className={BUTTON} disabled={activity !== null || samples.length < 3 || samples.length > 5} onClick={() => void prepare()} type="button">{COPY.engineReviewShare}</button> : null}
+      <button className={BUTTON} disabled={!client || !previews || activity !== null || !request.trim()} onClick={() => void confirm()} type="button">{COPY.engineConfirm}</button>
+    </div>
+  </div>;
+}
