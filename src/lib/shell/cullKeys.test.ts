@@ -84,6 +84,12 @@ it('maps Z to deliberate zoom without advancing', () => {
   expect(cullActionAdvances({ type: 'zoom' })).toBe(false);
 });
 
+it('maps L to zoom lock without advancing', () => {
+  expect(cullKeyAction('l')).toEqual({ type: 'lock-zoom' });
+  expect(cullKeyAction('L')).toEqual({ type: 'lock-zoom' });
+  expect(cullActionAdvances({ type: 'lock-zoom' })).toBe(false);
+});
+
 it('documents the next-photo step for every advancing rating and flag shortcut', () => {
   for (const shortcut of ['1–5', 'P', 'X']) {
     expect(CULL_SHORTCUT_HINTS.find(hint => hint.shortcut === shortcut)?.action).toContain('next');

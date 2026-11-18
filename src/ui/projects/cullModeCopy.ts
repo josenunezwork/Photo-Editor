@@ -43,3 +43,5 @@ export const CULL_COMPLETE_BODY = 'You reached the final photo. Review it again 
 export const CULL_REENTER_LABEL = 'Review final photo';
 
 export const CULL_KEY_LEGEND = '← → navigate · Space next · 1–5 rate & next · P pick & next · X reject & next · Z zoom · Esc close';
+export const CULL_LOCK_ZOOM = 'Lock zoom';
+export const CULL_LOCK_ZOOM_HINT = 'Keep the 100% view while browsing (L)';

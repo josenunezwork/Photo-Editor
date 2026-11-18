@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { ChevronLeft, ChevronRight, Flag, ImageIcon, Loader2, Star, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Flag, ImageIcon, Loader2, Lock, Star, X } from 'lucide-react';
 
 import { cullActionAdvances, cullKeyAction, type CullAction } from '@/lib/shell/cullKeys';
 import { isTextEntryTarget } from '@/lib/shell/keymap';
@@ -11,7 +11,8 @@ import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
 import { useCullPreviewWorkflow } from './useCullPreviewWorkflow';
-import { CullPreviewCanvas, type CullZoomPointerState } from './CullPreviewCanvas';
+import { CullPreviewCanvas } from './CullPreviewCanvas';
+import { useCullPaneZoom } from './useCullPaneZoom';
 import { useCullArrivalHighlight } from './useCullArrivalHighlight';
 import {
   CULL_PREVIEW_LOADING,
@@ -31,6 +32,8 @@ import {
 import {
   CULL_COMPLETE_BODY,
   CULL_KEY_LEGEND,
+  CULL_LOCK_ZOOM,
+  CULL_LOCK_ZOOM_HINT,
   CULL_COMPLETE_HEADING,
   CULL_REENTER_LABEL,
   cullCompleteStatus,
@@ -87,6 +90,20 @@ type QueuedCullAction = {
 
 const CULL_INTERACTIVE_SELECTOR = 'button, a[href], input, select, textarea, summary, [contenteditable="true"], [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"]';
 const OPEN_MODAL_SELECTOR = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [data-gimpshop-focus-layer="true"][data-state="open"]';
+const CULL_DESKTOP_QUERY = '(min-width: 1024px)';
+
+function useCullDesktop(): boolean {
+  const [desktop, setDesktop] = useState(() => window.matchMedia?.(CULL_DESKTOP_QUERY).matches ?? window.innerWidth >= 1024);
+  useEffect(() => {
+    const query = window.matchMedia?.(CULL_DESKTOP_QUERY);
+    if (!query) return;
+    const update = () => setDesktop(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return desktop;
+}
 
 function isCullInteractiveTarget(target: EventTarget | null, root: HTMLElement | null): boolean {
   return target instanceof Element
@@ -148,8 +165,6 @@ export function CullMode() {
   const count = documents.length;
   const rootRef = useRef<HTMLDivElement>(null);
   const filmRef = useRef<HTMLDivElement>(null);
-  const previewViewportRef = useRef<HTMLDivElement>(null);
-  const zoomPointerRef = useRef<CullZoomPointerState>({ hover: null, click: null });
   const continueWithoutSavingRef = useRef<HTMLButtonElement>(null);
   const retrySaveRef = useRef<HTMLButtonElement>(null);
   // The element focused when cull opened (the `data-cull-open` trigger), captured
@@ -170,11 +185,15 @@ export function CullMode() {
 
   const arrivalHighlighted = useCullArrivalHighlight(current?.id ?? null);
 
-  const [zoomDocumentId, setZoomDocumentId] = useState<string | null>(null);
-  const zoomed = current !== null && zoomDocumentId === current.id;
-  const toggleZoom = useCallback(() => {
-    setZoomDocumentId((id) => id === current?.id ? null : current?.id ?? null);
-  }, [current?.id]);
+  const desktop = useCullDesktop();
+  const [zoomLocked, setZoomLocked] = useState(false);
+  const toggleZoomLock = useCallback(() => {
+    if (desktop) setZoomLocked((locked) => !locked);
+  }, [desktop]);
+  const {
+    capture: captureZoom, moveTo: moveZoomTo, pointerRef: zoomPointerRef, position: zoomPosition,
+    toggle: toggleZoom, viewportRef: previewViewportRef, zoomed,
+  } = useCullPaneZoom(current?.id ?? null);
   const preview = useCullPreviewWorkflow(cullRequest, current, documents, safeIndex, zoomed);
   const retirePreview = preview.retire;
   const currentIdRef = useRef<string | null>(current?.id ?? null);
@@ -305,7 +324,7 @@ export function CullMode() {
       const nextIndex = count === 0 ? 0 : Math.min(Math.max(0, safeIndex + delta), count - 1);
       if (nextIndex !== safeIndex) {
         selectionCommitRef.current = { index: nextIndex, completedDocumentId: null };
-        setZoomDocumentId(null);
+        moveZoomTo(documentsRef.current[nextIndex]?.id ?? null, desktop && zoomLocked ? captureZoom() : null);
         retirePreview();
       }
       setCompletedDocumentId(null);
@@ -317,7 +336,7 @@ export function CullMode() {
         return Math.min(Math.max(0, clampedPrev + delta), count - 1);
       });
     },
-    [completedDocumentId, count, retirePreview, safeIndex],
+    [captureZoom, completedDocumentId, count, desktop, moveZoomTo, retirePreview, safeIndex, zoomLocked],
   );
 
   const selectIndex = useCallback((nextIndex: number) => {
@@ -326,12 +345,12 @@ export function CullMode() {
     }
     if (nextIndex !== safeIndex) {
       selectionCommitRef.current = { index: nextIndex, completedDocumentId: null };
-      setZoomDocumentId(null);
+      moveZoomTo(documentsRef.current[nextIndex]?.id ?? null, desktop && zoomLocked ? captureZoom() : null);
       retirePreview();
     }
     setCompletedDocumentId(null);
     setIndex(nextIndex);
-  }, [completedDocumentId, retirePreview, safeIndex]);
+  }, [captureZoom, completedDocumentId, desktop, moveZoomTo, retirePreview, safeIndex, zoomLocked]);
 
   // --- Rate / flag, with persistence before mapper-defined auto-advance ---
   const persistMutation = useCallback(async (mutation: CullPersistenceMutation) => {
@@ -467,6 +486,9 @@ export function CullMode() {
       case 'zoom':
         toggleZoom();
         break;
+      case 'lock-zoom':
+        toggleZoomLock();
+        break;
       case 'navigate':
         navigate(action.delta);
         break;
@@ -483,7 +505,7 @@ export function CullMode() {
         applyFlag(null, advance);
         break;
     }
-  }, [applyFlag, applyRating, navigate, toggleZoom]);
+  }, [applyFlag, applyRating, navigate, toggleZoom, toggleZoomLock]);
 
   // Navigation from an async save may commit after a discrete key or a store update.
   // Only the intended selection's commit releases queued keys; an unrelated commit
@@ -825,6 +847,21 @@ export function CullMode() {
           </button>
         </div>
 
+        {desktop ? (
+          <button
+            aria-disabled={interactionBlocked}
+            aria-keyshortcuts="L"
+            aria-pressed={zoomLocked}
+            className={`focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border px-2.5 text-[12px] aria-disabled:opacity-60 ${zoomLocked ? 'border-accent bg-accent-surface text-primary' : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary'}`}
+            onClick={() => { if (!interactionBlocked) toggleZoomLock(); }}
+            title={CULL_LOCK_ZOOM_HINT}
+            type="button"
+          >
+            <Lock aria-hidden="true" className="h-3.5 w-3.5" />
+            {CULL_LOCK_ZOOM}
+          </button>
+        ) : null}
+
         <button
           aria-disabled={persistenceFailure !== null}
           aria-label="Close cull mode"
@@ -920,6 +957,7 @@ export function CullMode() {
               onToggleZoom={toggleZoom}
               pixels={preview.pixels}
               pointerRef={zoomPointerRef}
+              position={zoomPosition}
               viewportRef={previewViewportRef}
               zoomed={zoomed}
             />

@@ -16,6 +16,7 @@
  * - `6`–`9` are CONSUMED (swallowed, no-op) so the global keymap can't set the
  *   background layer opacity out from under a live cull;
  * - `Z` toggles between fit and 100% inspection;
+ * - `L` keeps the 100% view while browsing;
  * - `Escape` closes the overlay.
  *
  * Auto-advance is a documented invariant of the action *type*, not a field: the
@@ -33,6 +34,7 @@ export type CullAction =
   | { type: 'flag'; flag: 'pick' | 'reject' }
   | { type: 'clear-flag' }
   | { type: 'zoom' }
+  | { type: 'lock-zoom' }
   | { type: 'consume' }
   | { type: 'close' };
 
@@ -64,6 +66,8 @@ export function cullKeyAction(key: string): CullAction | null {
       return { type: 'rate', rating: Number(normalized) as 1 | 2 | 3 | 4 | 5 };
     case 'z':
       return { type: 'zoom' };
+    case 'l':
+      return { type: 'lock-zoom' };
     case 'p':
       return { type: 'flag', flag: 'pick' };
     case 'x':
@@ -110,5 +114,6 @@ export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: stri
   { action: 'Flag as reject and go to next photo', shortcut: 'X' },
   { action: 'Clear flag', shortcut: 'U' },
   { action: 'Toggle 100% zoom', shortcut: 'Z' },
+  { action: 'Lock 100% zoom while browsing (desktop)', shortcut: 'L' },
   { action: 'Close cull mode', shortcut: 'Esc' },
 ];

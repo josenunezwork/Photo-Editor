@@ -5,15 +5,29 @@ import type { PixelBuffer } from '@/lib/export/encode';
 
 import { CULL_PREVIEW_ZOOM_IN, CULL_PREVIEW_ZOOM_OUT } from './cullPreviewCopy';
 
-export interface CullZoomAnchor {
+export interface CullZoomPosition {
   readonly normX: number;
   readonly normY: number;
+}
+
+export interface CullZoomAnchor extends CullZoomPosition {
   readonly viewOffsetX: number;
   readonly viewOffsetY: number;
 }
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+export function readCullZoomPosition(viewport: HTMLDivElement | null): CullZoomPosition | null {
+  const canvas = viewport?.querySelector<HTMLCanvasElement>('[data-cull-preview-zoom="100"]');
+  if (!viewport || !canvas || canvas.width <= 0 || canvas.height <= 0) return null;
+  const { clientWidth, clientHeight, scrollLeft, scrollTop } = viewport;
+  if (clientWidth <= 0 || clientHeight <= 0) return null;
+  return {
+    normX: clamp((scrollLeft + Math.min(clientWidth, canvas.width) / 2) / canvas.width, 0, 1),
+    normY: clamp((scrollTop + Math.min(clientHeight, canvas.height) / 2) / canvas.height, 0, 1),
+  };
 }
 
 /**
@@ -89,6 +103,7 @@ export function CullPreviewCanvas({
   pixels,
   pointerRef,
   viewportRef,
+  position,
   zoomed,
   onToggleZoom,
 }: {
@@ -96,6 +111,7 @@ export function CullPreviewCanvas({
   pixels: PixelBuffer;
   pointerRef: RefObject<CullZoomPointerState>;
   viewportRef: RefObject<HTMLDivElement>;
+  position: CullZoomPosition | null;
   zoomed: boolean;
   onToggleZoom: () => void;
 }) {
@@ -113,8 +129,6 @@ export function CullPreviewCanvas({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    canvas.width = pixels.width;
-    canvas.height = pixels.height;
     canvas.getContext('2d')?.putImageData(
       new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0,
     );
@@ -144,7 +158,7 @@ export function CullPreviewCanvas({
     if (!prev.zoomed || !sameDoc) {
       const clickPointer = pointerRef.current?.click ?? null;
       if (pointerRef.current) pointerRef.current.click = null;
-      const anchor = computeCullZoomAnchor({
+      const anchor = position ? { ...position, viewOffsetX: vw / 2, viewOffsetY: vh / 2 } : computeCullZoomAnchor({
         viewportWidth: vw,
         viewportHeight: vh,
         viewportLeft: rect.left,
@@ -177,7 +191,7 @@ export function CullPreviewCanvas({
       viewport.scrollLeft = next.scrollLeft;
       viewport.scrollTop = next.scrollTop;
     }
-  }, [documentId, pixels.height, pixels.width, pointerRef, viewportRef, zoomed]);
+  }, [documentId, pixels.height, pixels.width, pointerRef, position, viewportRef, zoomed]);
 
   const handlePointerMove = (event: PointerEvent<HTMLButtonElement>) => {
     if (pointerRef.current) pointerRef.current.hover = { clientX: event.clientX, clientY: event.clientY };
@@ -213,7 +227,9 @@ export function CullPreviewCanvas({
           className="absolute inset-0 h-full w-full object-contain"
           data-cull-preview-canvas="true"
           data-cull-preview-zoom={zoomed ? '100' : 'fit'}
+          height={pixels.height}
           ref={canvasRef}
+          width={pixels.width}
         />
       </button>
     </div>
