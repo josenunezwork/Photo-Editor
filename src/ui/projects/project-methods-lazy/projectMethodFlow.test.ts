@@ -57,6 +57,20 @@ describe('project method proof and Save', () => {
     expect(trial!.reason).toBeTruthy();
     expect(await acceptProjectSample(trial!)).toBe(false);
   });
+
+  it('stops cancelled sample trials without reading the next photo or publishing progress', async () => {
+    const { project, version, sources } = await provenOnSamples();
+    const controller = new AbortController();
+    const onProgress = vi.fn();
+    const read = vi.fn(async () => {
+      controller.abort();
+      controller.signal.throwIfAborted();
+      return sources[0]!;
+    });
+    expect(await tryProjectMethodOnSamples(project, version, {}, sources.map(s => s.identity), read, onProgress, controller.signal)).toEqual([]);
+    expect(read).toHaveBeenCalledOnce();
+    expect(onProgress).not.toHaveBeenCalled();
+  });
 });
 
 describe('project method runs', () => {

@@ -69,16 +69,20 @@ export interface ProjectSampleTrial {
 }
 /** Runs the version on each sample on this device. Nothing is written, kept or sent. */
 export async function tryProjectMethodOnSamples(project: LibraryProject, version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'],
-  refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number, trial: ProjectSampleTrial) => void): Promise<ProjectSampleTrial[]> {
+  refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number, trial: ProjectSampleTrial) => void,
+  signal?: AbortSignal): Promise<ProjectSampleTrial[]> {
   const trials: ProjectSampleTrial[] = [];
   for (const refId of refIds) {
+    if (signal?.aborted) break;
     let result: ProjectSampleTrial;
     try {
       const source = await readSource(project, refId);
+      if (signal?.aborted) break;
       const witness = await methodSampleWitness(refId, source);
       const trial = witness ? await runMethodSampleTrial(version, witness, source, parameters) : null;
       result = { refId, witness, trial, reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures) : null };
     } catch { result = { refId, witness: null, trial: null, reason: projectMethodReasonText(['unsupported-source-intake']) }; }
+    if (signal?.aborted) break;
     trials.push(result);
     onProgress?.(trials.length, result);
     await new Promise<void>(resolve => setTimeout(resolve, 0));

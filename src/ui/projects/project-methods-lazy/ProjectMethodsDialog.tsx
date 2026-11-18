@@ -75,7 +75,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const live = useRef(true);
-  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const sampleTrial = useRef<AbortController | null>(null);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; sampleTrial.current?.abort(); };
+  }, [project.id]);
 
   const reload = async () => {
     const result = await readSavedProjectMethods(project.id);
@@ -107,19 +111,25 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
   const tryOnSamples = async () => {
     resetProof();
+    sampleTrial.current?.abort();
+    const trial = new AbortController();
+    sampleTrial.current = trial;
+    const { signal } = trial;
     let next: GeneralImageMethodVersion | null;
     try {
       const built = await handBuiltMethodVersion(settings);
       next = base ? await successorProjectMethod(base.versions.at(-1)!.version, base.versions.map(v => v.version), built) : built;
     } catch { next = null; }
+    if (signal.aborted) return;
     if (!next) { setMessage(COPY.saveRefused); return; }
     setVersion(next); setView('proof'); setTrialProgress(0);
     const segmenter = __AGENTIC_PROVIDERS__
       ? await (await import('./projectMethodSamConnection')).pairedProjectMethodSam() : undefined;
     const results = await tryProjectMethodOnSamples(project, next, {}, samples,
-      async (photoProject, id) => withProjectMethodSubject(next.definition, await readSource(photoProject, id), segmenter),
-      done => { if (live.current) setTrialProgress(done); });
-    if (!live.current) return;
+      async (photoProject, id) => withProjectMethodSubject(next.definition, await readSource(photoProject, id), segmenter, signal),
+      setTrialProgress, signal);
+    if (signal.aborted) return;
+    sampleTrial.current = null;
     setTrials(results); setTrialProgress(null);
   };
   const decide = async (trial: ProjectSampleTrial, decision: 'accepted' | 'rejected') => {
@@ -170,9 +180,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const allAccepted = trials.length > 0 && trials.every(t => decisions.get(t.refId) === 'accepted');
 
   return <Dialog open title={COPY.title} description={COPY.description} surfaceWidthClass="w-[min(1080px,calc(100vw-32px))]"
-    onOpenChange={open => { if (!open) onClose(); }}>
+    onOpenChange={open => { if (!open) { sampleTrial.current?.abort(); onClose(); } }}>
     <div className="grid max-h-[calc(100vh-180px)] gap-3 overflow-y-auto py-3 pr-1" data-project-methods-view={view}>
-      {back ? <button className={`${BUTTON} w-fit`} onClick={() => { setMessage(null); setView(back); }} type="button">{COPY.back}</button> : null}
+      {back ? <button className={`${BUTTON} w-fit`} onClick={() => { sampleTrial.current?.abort(); setTrialProgress(null); setMessage(null); setView(back); }} type="button">{COPY.back}</button> : null}
 
       {view === 'list' ? <section aria-labelledby="project-methods-saved" className={SECTION}>
         <div className="flex items-center justify-between gap-2">
