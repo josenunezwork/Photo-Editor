@@ -74,13 +74,15 @@ export const PROJECT_FOOTER_COPY = {
 
 export const PROJECT_DOCUMENT_SELECTION_COPY = {
   actions: 'Selection Actions',
-  ask: 'Ask…',
+  ask: 'Ask',
+  askPhotosUnavailable: 'At least one of these photos is unavailable on this device.',
+  consistencySelectionMinimum: 'Select at least 3 photos, or clear the selection to use the whole project',
   select: 'Select Documents',
   finish: 'Finish Selecting',
   selectShown: 'Select Shown',
   clearSelection: 'Clear Selection',
   reveal: 'Reveal Hidden',
-  selected: (total: number, hidden: number) => `${countNoun(total, 'selected document')} · ${countNoun(hidden, 'hidden document')}`,
+  selected: (total: number, hidden: number) => `${total} selected${hidden > 0 ? ` · ${hidden} hidden` : ''}`,
   checkbox: (title: string) => `Select “${title}”`,
   cull: 'Cull Selected',
   export: 'Export Selected…',
