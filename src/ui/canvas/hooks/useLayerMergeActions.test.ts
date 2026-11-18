@@ -13,7 +13,6 @@ import type { RectShape } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { askEarlierKeepNodes, readAskEarlierKeep } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
-import { observeProjectAskPhotoMemory } from '@/ui/projects/projectAskPhotoHistory';
 import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
 import { useLayerMergeActions, type LayerMergeActionsPorts } from './useLayerMergeActions';
@@ -58,9 +57,7 @@ describe('useLayerMergeActions', () => {
         effects: [{ id: 'original-warmth', type: warmth.type, print: askAdjustmentPrint(warmth) }],
         operations: [{ kind: 'temperature', values: { temperaturePermille: 480, tintPermille: 0 } }],
       });
-      const unsubscribe = observeProjectAskPhotoMemory();
       return { key, document, warmth, close: () => {
-        unsubscribe();
         forgetProjectDocumentLink(document.id);
         useEditorStore.getState().setDocument(null);
         useLibraryStore.setState({ projects: [] });
@@ -135,7 +132,7 @@ describe('useLayerMergeActions', () => {
       } finally { close(); }
     });
 
-    it('processes Undo even when it arrives before the first History import settles', async () => {
+    it('processes rapid Flatten, Undo, and Redo in publication order', async () => {
       const { key, document, warmth, close } = openRememberedPhoto();
       try {
         flattenWithMenu();

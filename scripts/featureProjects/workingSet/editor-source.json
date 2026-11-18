@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "eedaa0bfa4f447ea9717f9e6bbc528247964a74b",
-  "editorRevision": "eedaa0bfa4f447ea9717f9e6bbc528247964a74b",
+  "qualifiedBase": "260123ada76b7b9e28b32da9262fe4f779c3a766",
+  "editorRevision": "260123ada76b7b9e28b32da9262fe4f779c3a766",
   "files": [
     {
       "path": "index.html",
@@ -13386,8 +13386,8 @@
     },
     {
       "path": "src/ui/layout/AppShell.tsx",
-      "sha256": "0d9ee58e0c55e75ed69631a727049956810e2c7063f9152478228b7b483072f8",
-      "bytes": 104977
+      "sha256": "97438a537f4043188e7b0b9d26584acbf3634e959fd6e04ad7395d994886ad69",
+      "bytes": 104839
     },
     {
       "path": "src/ui/layout/AskPanelRail.tsx",
@@ -15326,8 +15326,8 @@
     },
     {
       "path": "src/ui/projects/projectAskPhotoHistory.ts",
-      "sha256": "74603ef1a45f1e90b7af0383e9f630468c4852d959010bebe0b4cb17aaeb2f29",
-      "bytes": 2260
+      "sha256": "a909b223e4cf714e7479abb562880cb5bcce2825ac678cbdd00e5afad5db50b7",
+      "bytes": 2110
     },
     {
       "path": "src/ui/projects/projectAskPhotoMemory.ts",
@@ -15411,8 +15411,8 @@
     },
     {
       "path": "src/ui/projects/projectDocumentLinkage.ts",
-      "sha256": "dccd6e3caca884fe69a3d3ad8d3e870b787deb2c9a59d367fbebbd210582a588",
-      "bytes": 1942
+      "sha256": "0ff6625e0be3986f4e4912a03b8a71ba1ec210068990aca38033e591ef1f63a0",
+      "bytes": 2176
     },
     {
       "path": "src/ui/projects/projectDocumentSelectionInspectorCopy.ts",
