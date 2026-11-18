@@ -54,11 +54,10 @@ import type { Compositor, LayerResourceResidencyWitnessV1, ReadbackPixels } from
 import { rendererFirstUse } from '@/engine/rendererFirstUse';
 import type { RetainedLayerThumbnail } from '@/engine/layerThumbnailRetention';
 // Type-only: a value import would pull the inspector's perceptual-analysis code into the boot chunk.
-import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
+import type { PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
 import type { AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
-import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
 import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
@@ -127,11 +126,6 @@ import {
   effectComparisonSplitFromPointer,
   effectComparisonSummary,
   effectComparisonVisibleGeometry,
-  transientComparisonCheckpointBindingKey,
-  transientComparisonCheckpointHandle,
-  type TransientComparisonCheckpointBindingV1,
-  type TransientComparisonCheckpointHandleV1,
-  type TransientComparisonCheckpointRequestV1,
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
@@ -213,7 +207,6 @@ import {
 } from '@/lib/shell/guides';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHudSummary, selectionStatusCopyText } from '@/lib/selection/selectionHud';
 import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
-import { estimateAgentCanvasCapability } from '@/lib/automation/agent/execution/agentCanvasCapability';
 import {
   appendActiveNotification,
   conditionNotificationPolicy,
@@ -233,23 +226,6 @@ import { toolHasFamily } from '@/model/toolRegistry';
 import { strokeCoverageSource, strokeDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-/*
-  CR6 — the transient marks layer. Both modules are agent-agnostic by
-  construction: geometry, a painter and focusable pin buttons, with no import
-  of an agent module, the automation runtime, Agent Run UI, the annotation
-  slice or the store. What the marks MEAN arrives as data through
-  `presentTransientCanvasMarks`, so the eager Canvas never learns it.
-*/
-import {
-  createTransientCanvasMarksPresentationV1,
-  drawTransientCanvasMarksV1,
-  transientCanvasMarksAreCurrentV1,
-  transientCanvasMarksMatchLeaseV1,
-  type TransientCanvasMarksPresentationV1,
-  type TransientCanvasMarksRequestV1,
-  type TransientCanvasMarksResultV1,
-} from './overlay/transientCanvasMarkPainters';
-import { TransientCanvasMarksOverlay } from './overlay/TransientCanvasMarksOverlay';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
@@ -323,15 +299,6 @@ import {
   type TransientResourcePlaneRequestV1,
   type TransientResourcePlaneResultV1,
 } from '@/lib/shell/transientResourcePlane';
-// CR3 — the canvas-edge overlay host's geometry. Pure arithmetic over numbers:
-// it imports nothing from `src/lib/automation/agent/**`, `src/automationRuntime/**`,
-// or Agent Run UI, so the host stays an empty div and a rectangle.
-import {
-  deriveCanvasEdgeOverlayDocumentRectV1,
-  type CanvasEdgeOverlayGeometryV1,
-  type CanvasEdgeOverlayRegistrationRequestV1,
-  type CanvasEdgeOverlayRegistrationResultV1,
-} from './agent/agentCanvasEdgeOverlayGeometry';
 // CR3 — displayed-frame readback. Types only; the orchestration is reached by
 // `import()` on first use so it never enters the eager graph.
 import type {
@@ -358,7 +325,6 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
-import type { AgentColorRangeSelectionV1 } from '@/lib/automation/agent/selection/agentColorRangeSelection';
 // Type-only: erased at build time, so this names the module without importing it.
 import type { AgentSelectionInspectionPairV1 } from './agent/agentSelectionInspectionPair';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
@@ -449,7 +415,6 @@ import {
   assertSnapshotResourcePixels,
   blobToDataUrl,
   CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES,
-  encodeAgentCheckpointDiffRaster,
   encodePreparedBoundedPng,
   prepareBoundedPngSource,
   resourceCheckpointSignature,
@@ -1100,8 +1065,6 @@ export interface OverlayLiveSignature {
   readonly cloneSource: unknown;
   /** `cloneAlignedOffsetRef.current`. */
   readonly cloneAlignedOffset: unknown;
-  /** `transientCanvasMarksPaintRef.current`. */
-  readonly canvasMarks: unknown;
   /** `quickMaskStrokeRef.current` — the session object is mutated IN PLACE. */
   readonly quickMaskSession: unknown;
   /** `quickMaskStrokeRef.current.revision`, or -1 with no session: the in-place mutation's witness. */
@@ -1149,7 +1112,6 @@ export function overlayRepaintIsRedundant(
     && painted.cursor === live.cursor
     && painted.cloneSource === live.cloneSource
     && painted.cloneAlignedOffset === live.cloneAlignedOffset
-    && painted.canvasMarks === live.canvasMarks
     && painted.quickMaskSession === live.quickMaskSession
     && painted.quickMaskRevision === live.quickMaskRevision;
 }
@@ -1405,18 +1367,6 @@ export function CanvasView() {
   const containerRef = useRef<HTMLElement | null>(null);
   const cropPreviewCompletionRef = useRef<CropPreviewCompletion | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  /**
-   * CR4 § 3.9 — the one captured run-checkpoint before-source and whether it
-   * is currently on screen. Held in refs because the render loop reads them
-   * every frame; the mirrored state exists only so the live region and the
-   * canvas data attribute re-render when it changes.
-   */
-  const transientComparisonCheckpointRef = useRef<{
-    readonly binding: TransientComparisonCheckpointBindingV1;
-    readonly bindingKey: string;
-    readonly handle: TransientComparisonCheckpointHandleV1;
-  } | null>(null);
-  const transientComparisonCheckpointShowingRef = useRef(false);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const cloneCursorPreviewRef = useRef(new CloneCursorPreview());
   const comparisonDividerRef = useRef<HTMLDivElement | null>(null);
@@ -1589,7 +1539,6 @@ export function CanvasView() {
   // marching ants and never becomes document.selection until the dialog submits.
   const [overlayPreviewSelection, setOverlayPreviewSelection] = useState<Selection | null>(null);
   const [historyScrubPreview, setHistoryScrubPreview] = useState<HistoryScrubPreview | null>(null);
-  const [transientComparisonCheckpointShowing, setTransientComparisonCheckpointShowing] = useState(false);
   const [annotationPlacementActive, setAnnotationPlacementActive] = useState(false);
   const [openAnnotationId, setOpenAnnotationId] = useState<string | null>(null);
   const [pixelProvenancePlacementActive, setPixelProvenancePlacementActive] = useState(false);
@@ -1661,28 +1610,8 @@ export function CanvasView() {
     /** In install order; released in the exact inverse. */
     installed: readonly InstalledTransientResource[];
   } | null>(null);
-  /**
-   * CR3 — the single canvas-edge overlay occupant, and the record of which
-   * speculative frame the compositor has actually presented.
-   *
-   * Registering the host grants nothing: it cannot display a document, approve
-   * anything, or reach an executor. It is an empty, pointer-transparent
-   * rectangle and its measured geometry. The presented-frame
-   * record is separate and is the one thing a caller may treat as proof that
-   * the pixels it derived are the pixels on screen — which is why a new lease
-   * mints a new frozen `lease` object rather than reusing one.
-   */
-  const [transientCanvasMarks, setTransientCanvasMarks] = useState<TransientCanvasMarksPresentationV1 | null>(null);
-  /** What the rAF overlay loop is allowed to paint this frame; see below. */
-  const transientCanvasMarksPaintRef = useRef<TransientCanvasMarksPresentationV1 | null>(null);
-  const transientCanvasMarksLeaseRef = useRef(0);
-  const canvasEdgeOverlayHostRef = useRef<HTMLDivElement | null>(null);
-  const canvasEdgeOverlayOccupantRef = useRef<Readonly<{
-    owner: object;
-    lease: object;
-    onGeometry: (geometry: CanvasEdgeOverlayGeometryV1 | null) => void;
-    onLost?: () => void;
-  }> | null>(null);
+  // Every lease gets a new presented-frame record so callers can distinguish
+  // what the compositor displayed from an earlier draft.
   const presentedTransientFrameRef = useRef<DisplayedTransientFrameV1 | null>(null);
   const presentedTransientFrameSequenceRef = useRef(0);
   const presentedTransientFrameWaitersRef = useRef<readonly Readonly<{
@@ -2522,7 +2451,7 @@ export function CanvasView() {
       && !state.studioPublicationTransitionQuarantine && !state.effectSoloTarget
       && blendExplorationWorkAvailable() && !lookPresetPreviewRef.current
       && !effectSoloPreviewRef.current && !transientDocumentPreviewRef.current
-      && !historyScrubPreviewRef.current && !transientComparisonCheckpointShowingRef.current;
+      && !historyScrubPreviewRef.current;
   }, [blendExplorationWorkAvailable]);
 
   const previewLayerBlendMode = useCallback((request: LayerBlendModePreviewRequest): boolean => {
@@ -2652,12 +2581,9 @@ export function CanvasView() {
     }
 
     const state = useEditorStore.getState();
-    // A History scrub, a Before/After comparison or an on-screen run checkpoint
-    // (CR4) is a human-owned view of different pixels, so a speculative frame
-    // yields to it: labelling those pixels "the exact proposal" would be wrong
-    // about what the canvas is showing.
-    if (historyScrubPreviewRef.current || state.compareEffectsEnabled || state.compareEffectsPeek
-      || transientComparisonCheckpointShowingRef.current) {
+    // The draft yields to History and Before/After because those views
+    // already show a different version of the photo.
+    if (historyScrubPreviewRef.current || state.compareEffectsEnabled || state.compareEffectsPeek) {
       return { code: 'occupied' };
     }
 
@@ -2765,258 +2691,6 @@ export function CanvasView() {
   }, [releaseTransientResourcePlane]);
 
   /**
-   * CR4 § 3.9 — the canvas's second speculative before-source.
-   *
-   * `previewTransientDocument` above shows a *different document*; this shows
-   * *earlier pixels of this one*, captured once and held while the document
-   * moves on. Both are agent-agnostic slots on the same canvas, and the
-   * precedence between them is stated in one place: a checkpoint that is being
-   * shown occupies the canvas, so a speculative frame yields to it exactly as
-   * it already yields to a History scrub or a Before/After comparison.
-   *
-   * The fence lives in `effectComparison.ts` and the texture in `Compositor`;
-   * this callback only mints the capability and refuses without one.
-   */
-  const captureTransientComparisonCheckpoint = useCallback((
-    request: TransientComparisonCheckpointRequestV1,
-  ): TransientComparisonCheckpointHandleV1 | null => {
-    const compositor = compositorRef.current;
-    const canvas = canvasRef.current;
-    if (!compositor || !canvas || compositor.isContextLost() || renderHaltedRef.current) return null;
-    const state = useEditorStore.getState();
-    const document = state.document;
-    // Exact object identity, not id plus revision: a checkpoint captured over
-    // an ABA document would depict a branch nobody is looking at.
-    if (!document || document !== request.expectedDocument || document.revision !== request.expectedRevision) return null;
-    if (typeof request.windowId !== 'string' || request.windowId.length === 0) return null;
-
-    const binding: TransientComparisonCheckpointBindingV1 = {
-      canvasSize: latestRef.current.canvasSize,
-      contextGeneration: canvasGenerationRef.current,
-      documentId: document.id,
-      drawingBuffer: { height: canvas.height, width: canvas.width },
-      viewport: latestRef.current.viewport,
-      windowId: request.windowId,
-    };
-    const bindingKey = transientComparisonCheckpointBindingKey(binding);
-    const handle = transientComparisonCheckpointHandle(createId('canvas-comparison-checkpoint'));
-
-    let captured = false;
-    try {
-      captured = compositor.captureTransientComparisonCheckpoint(
-        handle,
-        bindingKey,
-        document,
-        binding.viewport,
-        binding.canvasSize,
-      );
-    } catch (error) {
-      renderHaltedRef.current = true;
-      setEngineError(engineFailureState(errorMessage(error, 'Rendering failed.')));
-      return null;
-    }
-    if (!captured) return null;
-
-    transientComparisonCheckpointRef.current = { binding, bindingKey, handle };
-    // The capture drew a full composite to present it; the next tick must
-    // repaint whatever the operator was actually looking at.
-    dirtyRef.current = true;
-    return handle;
-  }, []);
-
-  const showTransientComparisonCheckpoint = useCallback((
-    handle: TransientComparisonCheckpointHandleV1 | null,
-  ): boolean => {
-    const record = transientComparisonCheckpointRef.current;
-    if (handle === null) {
-      if (!transientComparisonCheckpointShowingRef.current) return false;
-      transientComparisonCheckpointShowingRef.current = false;
-      setTransientComparisonCheckpointShowing(false);
-      dirtyRef.current = true;
-      return false;
-    }
-    const compositor = compositorRef.current;
-    const canvas = canvasRef.current;
-    if (!compositor || !canvas || !record || record.handle !== handle) return false;
-    if (compositor.isContextLost() || renderHaltedRef.current) return false;
-    if (!compositor.hasTransientComparisonCheckpoint(handle)) return false;
-    const state = useEditorStore.getState();
-    if (!state.document || state.document.id !== record.binding.documentId) return false;
-    // A human-owned view of different pixels outranks this one, exactly as it
-    // outranks the speculative frame.
-    if (historyScrubPreviewRef.current || state.compareEffectsEnabled || state.compareEffectsPeek) return false;
-    // Re-derive the fence from what is on screen NOW. A pan, a zoom, a resize,
-    // or a rebuilt GL context all make the stored pixels untruthful, and each
-    // one refuses instead of silently showing them in the wrong place.
-    const live = transientComparisonCheckpointBindingKey({
-      ...record.binding,
-      canvasSize: latestRef.current.canvasSize,
-      contextGeneration: canvasGenerationRef.current,
-      drawingBuffer: { height: canvas.height, width: canvas.width },
-      viewport: latestRef.current.viewport,
-    });
-    if (live !== record.bindingKey) return false;
-
-    clearLayerBlendSession();
-    clearActiveTransientDocumentPreview('replaced');
-    transientComparisonCheckpointShowingRef.current = true;
-    setTransientComparisonCheckpointShowing(true);
-    dirtyRef.current = true;
-    return true;
-  }, [clearActiveTransientDocumentPreview, clearLayerBlendSession]);
-
-  const releaseTransientComparisonCheckpoint = useCallback((
-    handle: TransientComparisonCheckpointHandleV1,
-  ): void => {
-    const record = transientComparisonCheckpointRef.current;
-    if (!record || record.handle !== handle) return;
-    transientComparisonCheckpointRef.current = null;
-    if (transientComparisonCheckpointShowingRef.current) {
-      transientComparisonCheckpointShowingRef.current = false;
-      setTransientComparisonCheckpointShowing(false);
-    }
-    compositorRef.current?.releaseTransientComparisonCheckpoint(handle);
-    dirtyRef.current = true;
-  }, []);
-
-  /**
-   * CR6 — presents bounded marks over the committed photo, or clears them. The
-   * contract — non-exclusive, never a second speculative source, powerless — is
-   * stated on `presentTransientCanvasMarks` in `CanvasActionsContext.tsx`
-   * (`.codex/cr6-marks-on-the-photo.md` §3.11). The lease exists so a late
-   * cleanup cannot erase a newer presentation: a clear needs BOTH tokens.
-   */
-  const presentTransientCanvasMarks = useCallback((
-    request: TransientCanvasMarksRequestV1,
-  ): TransientCanvasMarksResultV1 => {
-    const current = useEditorStore.getState().document;
-    if (request.kind === 'clear') {
-      setTransientCanvasMarks((held) => transientCanvasMarksMatchLeaseV1(held, request.ownerToken, request.leaseToken) ? null : held);
-      return Object.freeze({ code: 'cleared' as const });
-    }
-    if (!current) return Object.freeze({ code: 'unavailable' as const });
-    transientCanvasMarksLeaseRef.current += 1;
-    const leaseToken = `canvas-marks-${String(transientCanvasMarksLeaseRef.current)}`;
-    const presentation = createTransientCanvasMarksPresentationV1(current, request, leaseToken);
-    if (!presentation) return Object.freeze({ code: 'stale' as const });
-    setTransientCanvasMarks(presentation);
-    return Object.freeze({ code: 'presented' as const, leaseToken });
-  }, []);
-
-  /**
-   * CR3 — claims the one canvas-edge overlay host and reports its measured
-   * geometry. The contract — `{ owner, lease }` keying, refusal rather than
-   * replacement (two overlays fighting over the image is a worse failure than
-   * one caller being told to wait), idempotent release, and a registration
-   * that grants nothing — is stated on `registerCanvasEdgeOverlay` in
-   * `CanvasActionsContext.tsx`.
-   */
-  const registerCanvasEdgeOverlay = useCallback((
-    request: CanvasEdgeOverlayRegistrationRequestV1,
-  ): CanvasEdgeOverlayRegistrationResultV1 => {
-    const host = canvasEdgeOverlayHostRef.current;
-    if (!host) return Object.freeze({ code: 'unavailable' as const });
-    if (typeof request?.owner !== 'object' || request.owner === null) {
-      return Object.freeze({ code: 'unavailable' as const });
-    }
-    if (typeof request.onGeometry !== 'function') return Object.freeze({ code: 'unavailable' as const });
-    if (canvasEdgeOverlayOccupantRef.current !== null) {
-      return Object.freeze({ code: 'occupied' as const });
-    }
-    const lease = Object.freeze({});
-    canvasEdgeOverlayOccupantRef.current = Object.freeze({
-      owner: request.owner,
-      lease,
-      onGeometry: request.onGeometry,
-      ...(typeof request.onLost === 'function' ? { onLost: request.onLost } : {}),
-    });
-    const state = useEditorStore.getState();
-    const documentRect = deriveCanvasEdgeOverlayDocumentRectV1(
-      state.viewport,
-      state.document,
-      state.canvasSize,
-    );
-    request.onGeometry(documentRect === null ? null : Object.freeze({
-      documentRect,
-      canvasSize: Object.freeze({ width: state.canvasSize.width, height: state.canvasSize.height }),
-      zoom: state.viewport.zoom,
-      bottomInsetPx: 0,
-    }));
-    return Object.freeze({
-      code: 'registered' as const,
-      lease,
-      host,
-      // Idempotent, and a no-op once a newer lease holds the host: a late
-      // cleanup must never evict the occupant that replaced it.
-      release: () => {
-        const occupant = canvasEdgeOverlayOccupantRef.current;
-        if (!occupant || occupant.lease !== lease) return;
-        canvasEdgeOverlayOccupantRef.current = null;
-      },
-    });
-  }, []);
-
-  /**
-   * CR3 — republishes the band's geometry whenever the viewport, canvas box, or
-   * document dimensions move. Never per animation frame, and never a DOM
-   * measurement of the image: it is the same pan/zoom arithmetic the overlay
-   * painters use, stated once in the pure module.
-   */
-  const canvasEdgeOverlayDocumentWidth = document?.width ?? null;
-  const canvasEdgeOverlayDocumentHeight = document?.height ?? null;
-  useEffect(() => {
-    // The occupant is held in a ref, so a registration that lands after this
-    // effect gets its first geometry from `registerCanvasEdgeOverlay` itself.
-    const occupant = canvasEdgeOverlayOccupantRef.current;
-    if (!occupant) return;
-    const documentRect = deriveCanvasEdgeOverlayDocumentRectV1(
-      viewport,
-      canvasEdgeOverlayDocumentWidth !== null && canvasEdgeOverlayDocumentHeight !== null
-        ? { width: canvasEdgeOverlayDocumentWidth, height: canvasEdgeOverlayDocumentHeight }
-        : null,
-      canvasSize,
-    );
-    occupant.onGeometry(documentRect === null ? null : Object.freeze({
-      documentRect,
-      canvasSize: Object.freeze({ width: canvasSize.width, height: canvasSize.height }),
-      zoom: viewport.zoom,
-      bottomInsetPx: 0,
-    }));
-  }, [canvasEdgeOverlayDocumentHeight, canvasEdgeOverlayDocumentWidth, canvasSize, viewport]);
-
-  /**
-   * CR3 — a lost host is a cancelled session, never a silent one. The canvas
-   * remount and the unmount both revoke the lease and tell the occupant, which
-   * is what stops a rail from being drawn over a canvas it is no longer bound
-   * to. The overlay host is a separate concern from the speculative slot: the
-   * element can survive a slot loss, and a host loss still cancels.
-   */
-  useEffect(() => () => {
-    const occupant = canvasEdgeOverlayOccupantRef.current;
-    if (!occupant) return;
-    canvasEdgeOverlayOccupantRef.current = null;
-    try {
-      occupant.onGeometry(null);
-      occupant.onLost?.();
-    } catch {
-      // A departing occupant cannot keep the host alive.
-    }
-  }, [canvasGeneration]);
-
-  /**
-   * CR4 § 3.9 — a lost or rebuilt GL context takes the checkpoint's texture
-   * with it, and unmounting must not leave a screen-sized RGBA8 texture behind.
-   * Both are a *drop*, never a silent survival: the stored fence would refuse
-   * anyway, and holding a dead handle would let a caller believe it still has
-   * an exact before-image.
-   */
-  useEffect(() => () => {
-    transientComparisonCheckpointRef.current = null;
-    transientComparisonCheckpointShowingRef.current = false;
-    compositorRef.current?.releaseTransientComparisonCheckpoint();
-  }, [canvasGeneration]);
-
-  /**
    * CR3 — resolves once the compositor has actually presented the frame this
    * exact lease describes, or `null` if the lease ends first.
    *
@@ -3082,18 +2756,6 @@ export function CanvasView() {
       )
     ) {
       clearLookPresetPreview();
-    }
-
-    // CR4 — a different document (or none) can never be the one a checkpoint
-    // depicts. The fence would refuse the peek, but the texture is screen-sized
-    // and must be freed rather than left addressable.
-    const checkpoint = transientComparisonCheckpointRef.current;
-    if (checkpoint && (!document || document.id !== checkpoint.binding.documentId)) {
-      transientComparisonCheckpointRef.current = null;
-      transientComparisonCheckpointShowingRef.current = false;
-      setTransientComparisonCheckpointShowing(false);
-      compositorRef.current?.releaseTransientComparisonCheckpoint(checkpoint.handle);
-      dirtyRef.current = true;
     }
 
     // CR1 — an ABA document (same id and revision, different object) is stale
@@ -3620,10 +3282,6 @@ export function CanvasView() {
             compositor.setMaskView(useMaskViewStore.getState());
             if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames();
 
-            const checkpoint = transientComparisonCheckpointShowingRef.current
-              ? transientComparisonCheckpointRef.current
-              : null;
-
             if (latest.compareEffectsPeek && latest.adjustmentBefore?.source === renderDocument) {
               compositor.renderDraftPreview(latest.adjustmentBefore.before, latest.viewport, latest.canvasSize);
             } else if (latest.compareEffectsEnabled || latest.compareEffectsPeek) {
@@ -3634,24 +3292,6 @@ export function CanvasView() {
                 latest.canvasSize,
                 latest.compareEffectsPeek ? 1 : latest.compareEffectsSplit,
               );
-            } else if (checkpoint && compositor.renderTransientComparisonCheckpoint(
-              checkpoint.handle,
-              checkpoint.bindingKey,
-              renderDocument,
-              latest.viewport,
-              latest.canvasSize,
-              1,
-            )) {
-              resetInteractiveEffectPreview();
-              // CR4 — the checkpoint is shown whole (split 1), because a hold
-              // means "show me what it looked like", not "give me a divider".
-              // A refused present falls through to the ordinary render on the
-              // next tick rather than leaving the previous frame on screen.
-            } else if (checkpoint) {
-              resetInteractiveEffectPreview();
-              transientComparisonCheckpointShowingRef.current = false;
-              setTransientComparisonCheckpointShowing(false);
-              compositor.render(renderDocument, latest.viewport, latest.canvasSize);
             } else {
               // CR3 — remember, before the render, whether THIS tick is the one
               // presenting the speculative frame. A comparison view is excluded
@@ -4538,7 +4178,6 @@ export function CanvasView() {
         cursor: brushCursorRef.current,
         cloneSource: cloneSourceRef.current,
         cloneAlignedOffset: cloneAlignedOffsetRef.current,
-        canvasMarks: transientCanvasMarksPaintRef.current,
         quickMaskSession,
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
       };
@@ -4584,18 +4223,6 @@ export function CanvasView() {
 
       if (quickMaskActive) {
         drawQuickMaskTint();
-      }
-
-      /*
-        CR6 — after the quick mask, before the selection ants and every tool
-        handle. The ref is set by the suppression effect below, which is the
-        only place that decides whether the marks describe what is on screen;
-        reading it here keeps the marks out of this effect's dependency list,
-        so a presentation never restarts the load-order-sensitive overlay loop.
-      */
-      const paintedMarks = transientCanvasMarksPaintRef.current;
-      if (paintedMarks) {
-        drawTransientCanvasMarksV1(context, paintedMarks.marks, paintedMarks.activeMarkId, viewport, canvasSize);
       }
 
       if (committedSelectionBoundary) {
@@ -5130,10 +4757,6 @@ export function CanvasView() {
     expectedDocument: EditorDocument,
     x: number,
     y: number,
-    // CR6b: an optional, display-only sidecar naming one witnessed automation
-    // step. It is carried, never interpreted, by this file: the pure module
-    // decides whether the step's exact identity still holds.
-    agentStepBinding: PixelProvenanceAgentStepBindingV1 | null = null,
   ) => {
     const compositor = compositorRef.current;
     if (!compositor) {
@@ -5148,7 +4771,7 @@ export function CanvasView() {
     // armed the one-shot tool and pressed the primary pointer button. In
     // particular, pointer movement cannot schedule GPU work or a readback.
     void import('@/lib/pixelOps/pixelProvenance').then(({ inspectPixelProvenance }) => {
-      const result = inspectPixelProvenance(compositor, expectedDocument, x, y, undefined, agentStepBinding);
+      const result = inspectPixelProvenance(compositor, expectedDocument, x, y);
       const current = useEditorStore.getState().document;
       if (current === expectedDocument && current.revision === expectedDocument.revision) {
         setPixelProvenanceResult(result);
@@ -6313,42 +5936,6 @@ export function CanvasView() {
     setHistoryScrubPreview(preview);
   }, [clearActiveTransientDocumentPreview, clearLayerBlendSession]);
 
-  /**
-   * Color Range is deliberately computed on the Canvas side: a provider picks
-   * only a human-established source token, while this callback reads, uses,
-   * and drops the private composite before returning a Selection.
-   */
-  const computeAgentColorRangeSelection = useCallback(async (request: AgentColorRangeSelectionV1, options: Readonly<{ expectedDocument: EditorDocument; expectedRevision: number }>): Promise<Selection | null> => {
-    const compositor = compositorRef.current;
-    const before = useEditorStore.getState();
-    const document = before.document;
-    if (!compositor || !document || document !== options.expectedDocument || document.revision !== options.expectedRevision) return null;
-    const humanColor = request.reference === 'foreground'
-      ? before.foregroundColor
-      : request.reference === 'background'
-        ? before.backgroundColor
-        : before.lastPickedColor?.hex ?? null;
-    if (!humanColor) return null;
-    try {
-      const source = await readPixelOnlyDocumentOutput(
-        'agent-observation-preview',
-        document,
-        (target) => selectionSourceCacheRef.current.readCompositeAsync(compositor, target),
-      );
-      if (!source) return null;
-      const { computeAgentColorRangeSelectionV1 } = await import('@/lib/automation/agent/selection/agentColorRangeSelection');
-      const selection = computeAgentColorRangeSelectionV1(source.pixels, request, humanColor);
-      attachSelectionBlockSummary(
-        selection,
-        buildSelectionBlockSummary(selection.width, selection.height, selection.data, selection.bounds),
-      );
-      // The readback is valid only for the precise document/revision it began
-      // with. A tab switch or ABA replacement refuses rather than applying it.
-      const current = useEditorStore.getState().document;
-      return current === document && current.revision === options.expectedRevision ? selection : null;
-    } catch { return null; }
-  }, []);
-
   // Agent-run-only sampling bounds (max-edge, readback cap, selection mask):
   // one memoized dynamic import keeps the module out of the precached entry;
   // an import failure reads as an absent capture seam and every inspection
@@ -6587,74 +6174,17 @@ export function CanvasView() {
     return () => window.removeEventListener(eventName, handler);
   }, [awaitDisplayedTransientFrame, inspectDisplayedTransientFrame, previewTransientDocument]);
 
-  // ADR 0031: the CIEDE2000 sampler is constructor-injected and dynamically
-  // imported so the perceptual math stays out of this precached chunk — and
-  // (IMP43-47 integration) the checkpoint-diff store and heatmap encoder ride
-  // the same one-time dynamic import, because checkpoint diffs exist solely on
-  // agent-run traffic, when the on-demand agent segment is already resident.
-  // Both stores are created exactly once, after the one-time import settles; a
-  // sampler import failure degrades to the sampler-free stores (the optional
-  // ΔE metric pair is then simply absent) rather than blocking checkpoints,
-  // while a store-module failure fails the whole seam closed to null. The
-  // visual diff keeps its own baseline store: `capture` bumps a store-wide
-  // generation, so sharing would let either path revoke the other's one-use
-  // post-commit capability.
-  const agentCheckpointDiffStoresRef = useRef<Promise<{
-    metrics: AgentCheckpointDiffBaselineStoreV1;
-    image: AgentCheckpointDiffBaselineStoreV1;
-    imageModule: typeof import('@/lib/automation/agent/agentCheckpointDiffImage');
-    /** CR8 §3.8: a baseline store nobody else holds, per the generation rule above. */
-    createPrivate: () => AgentCheckpointDiffBaselineStoreV1;
-  } | null> | null>(null);
-  const resolveAgentCheckpointDiffStores = useCallback(() => agentCheckpointDiffStoresRef.current ??= Promise.all([
+  // Jobs share the lazy module load, but each capture owns its baseline so
+  // another capture cannot revoke its one-use capability.
+  const agentCheckpointBaselineFactoryRef = useRef<Promise<(() => AgentCheckpointDiffBaselineStoreV1) | null> | null>(null);
+  const resolveAgentCheckpointBaselineFactory = useCallback(() => agentCheckpointBaselineFactoryRef.current ??= Promise.all([
     import('@/lib/automation/agent/agentCheckpointDiff'),
-    import('@/lib/automation/agent/agentCheckpointDiffImage'),
     import('@/lib/automation/agent/agentColorDifference')
       .then((module) => module.deltaE2000Srgb8 as AgentCheckpointDeltaESamplerV1 | null, () => null),
   ]).then(
-    ([diffModule, imageModule, sampler]) => ({
-      createPrivate: () => new diffModule.AgentCheckpointDiffBaselineStoreV1(sampler),
-      metrics: new diffModule.AgentCheckpointDiffBaselineStoreV1(sampler),
-      image: new diffModule.AgentCheckpointDiffBaselineStoreV1(sampler),
-      imageModule,
-    }),
+    ([diffModule, sampler]) => () => new diffModule.AgentCheckpointDiffBaselineStoreV1(sampler),
     () => null,
   ), []);
-  const agentCheckpointCapabilityRef = useRef<AgentCheckpointDiffCapabilityV1 | null>(null);
-  const checkpointDiff = useCallback(async ({ documentId, expectedDocument, expectedRevision, previewDigest, samplerVersion, scope, mode }: import('./CanvasActionsContext').AgentCheckpointDiffRequest) => {
-    const stores = await resolveAgentCheckpointDiffStores();
-    const store = stores?.metrics;
-    const sampleModule = await resolveAgentInspectionSampleModule();
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-    if (!store || !sampleModule || scope !== 'document' || !compositor || !currentDocument || !compositeSnapshotIdentityMatches(currentDocument, expectedDocument, documentId, expectedRevision)) return null;
-    try {
-      const maxEdge = sampleModule.agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
-      if (maxEdge === null) return null;
-      const pixels = readPixelOnlyDocumentOutput(
-        'agent-observation-preview',
-        currentDocument,
-        (target) => compositor.captureCompositeSample(target, maxEdge),
-      );
-      if (!sampleModule.agentImageInspectionReadbackIsBounded(pixels)) return null;
-      const input = { document: currentDocument, documentId, revision: currentDocument.revision, previewDigest, samplerVersion, scope, documentWidth: currentDocument.width, documentHeight: currentDocument.height, pixels } as const;
-      if (!compositeSnapshotIdentityMatches(useEditorStore.getState().document, currentDocument, documentId, expectedRevision)) return null;
-      if (mode === 'capture') { const captured = store.captureWithCapability(input); agentCheckpointCapabilityRef.current = captured?.capability ?? null; return null; }
-      return agentCheckpointCapabilityRef.current ? store.diffWithCapability(agentCheckpointCapabilityRef.current, input) : null;
-    } catch { return null; }
-  }, [resolveAgentCheckpointDiffStores, resolveAgentInspectionSampleModule]);
-
-  /*
-   * CR8 §3.8 — the privately owned checkpoint baseline. The contract — an
-   * opaque, unforgeable, one-use handle over a store minted for one capture, so
-   * a concurrent capture cannot invalidate it and a concurrent diff cannot
-   * consume it — is stated on `capturePrivateCheckpointBaseline` in
-   * `CanvasActionsContext.tsx`.
-   *
-   * Here: `createPrivate()` mints that store, the WeakMap is keyed by the
-   * token's identity, and the entry is deleted on the way in, before anything
-   * is read back, so one-use holds even when no diff is produced.
-   */
   const privateCheckpointBaselinesRef = useRef(new WeakMap<object, Readonly<{
     store: AgentCheckpointDiffBaselineStoreV1;
     capability: AgentCheckpointDiffCapabilityV1;
@@ -6694,11 +6224,11 @@ export function CanvasView() {
     request: import('./CanvasActionsContext').AgentCheckpointDiffRequest,
   ) => {
     try {
-      const stores = await resolveAgentCheckpointDiffStores();
-      if (!stores) return null;
+      const createBaseline = await resolveAgentCheckpointBaselineFactory();
+      if (!createBaseline) return null;
       const input = await readCheckpointDiffCapture(request);
       if (!input) return null;
-      const store = stores.createPrivate();
+      const store = createBaseline();
       const captured = store.captureWithCapability(input);
       if (!captured) return null;
       // A frozen null-prototype token: unforgeable from a stored record, and
@@ -6707,7 +6237,7 @@ export function CanvasView() {
       privateCheckpointBaselinesRef.current.set(handle, Object.freeze({ capability: captured.capability, store }));
       return handle;
     } catch { return null; }
-  }, [readCheckpointDiffCapture, resolveAgentCheckpointDiffStores]);
+  }, [readCheckpointDiffCapture, resolveAgentCheckpointBaselineFactory]);
   const diffPrivateCheckpoint = useCallback(async (
     handle: import('./CanvasActionsContext').PrivateCheckpointBaselineHandleV1,
     request: import('./CanvasActionsContext').AgentCheckpointDiffRequest,
@@ -6726,133 +6256,6 @@ export function CanvasView() {
   ) => {
     privateCheckpointBaselinesRef.current.delete(handle);
   }, []);
-
-  const agentCheckpointDiffImageCapabilityRef = useRef<AgentCheckpointDiffCapabilityV1 | null>(null);
-  const checkpointDiffImage = useCallback(async ({ documentId, expectedDocument, expectedRevision, previewDigest, samplerVersion, scope, mode, rasters: rastersMode, hotspots: hotspotsRequested }: import('./CanvasActionsContext').AgentCheckpointDiffImageRequest) => {
-    const stores = await resolveAgentCheckpointDiffStores();
-    const store = stores?.image;
-    const sampleModule = await resolveAgentInspectionSampleModule();
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-    if (!stores || !store || !sampleModule || scope !== 'document' || !compositor || !currentDocument || !compositeSnapshotIdentityMatches(currentDocument, expectedDocument, documentId, expectedRevision)) return null;
-    try {
-      const maxEdge = sampleModule.agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
-      if (maxEdge === null) return null;
-      // The exact bounded readback the metrics path uses: one GPU sample per
-      // call, downsampled in GL before readPixels, never a second render.
-      const pixels = readPixelOnlyDocumentOutput(
-        'agent-observation-preview',
-        currentDocument,
-        (target) => compositor.captureCompositeSample(target, maxEdge),
-      );
-      if (!sampleModule.agentImageInspectionReadbackIsBounded(pixels)) return null;
-      const input = { document: currentDocument, documentId, revision: currentDocument.revision, previewDigest, samplerVersion, scope, documentWidth: currentDocument.width, documentHeight: currentDocument.height, pixels } as const;
-      const isCurrent = () => compositeSnapshotIdentityMatches(useEditorStore.getState().document, currentDocument, documentId, expectedRevision);
-      if (!isCurrent()) return null;
-      if (mode === 'capture') {
-        const captured = store.captureWithCapability(input);
-        agentCheckpointDiffImageCapabilityRef.current = captured?.capability ?? null;
-        return null;
-      }
-      const capability = agentCheckpointDiffImageCapabilityRef.current;
-      agentCheckpointDiffImageCapabilityRef.current = null;
-      const rasters = capability
-        ? store.diffImageWithCapability(capability, input, {
-            rasters: rastersMode ?? 'heatmap',
-            // CR6 Cut B: the component pass rides the SAME buffers the heatmap
-            // is derived from, inside the one call that holds both. Asking for
-            // it costs no render and no readback; not asking costs nothing.
-            ...(hotspotsRequested
-              ? { hotspots: { documentHeight: currentDocument.height, documentWidth: currentDocument.width } }
-              : {}),
-          })
-        : null;
-      if (!rasters) return null;
-      // Encode the rasters, then let every snapshot buffer leave scope: the
-      // result carries only bounded PNG data URLs and numeric receipts. The
-      // heatmap is the load-bearing raster; the opt-in mask is best-effort and
-      // its encode failure never voids the heatmap.
-      const maxBytes = stores.imageModule.AGENT_CHECKPOINT_DIFF_IMAGE_MAX_BYTES;
-      const heatmap = await encodeAgentCheckpointDiffRaster(rasters.width, rasters.height, rasters.heatmap, isCurrent, maxBytes);
-      if (!heatmap) return null;
-      const mask = rasters.mask ? await encodeAgentCheckpointDiffRaster(rasters.width, rasters.height, rasters.mask, isCurrent, maxBytes) : null;
-      return stores.imageModule.createExactAgentCheckpointDiffImageResult({
-        width: rasters.width,
-        height: rasters.height,
-        totalPixelCount: rasters.totalPixelCount,
-        changedPixelCount: rasters.changedPixelCount,
-        changedPixelCoverageBp: rasters.changedPixelCoverageBp,
-        maxChannelDelta: rasters.maxChannelDelta,
-        maskPngDataUrl: mask?.dataUrl ?? '',
-        maskPngByteLength: mask?.byteLength ?? 0,
-        heatmapPngDataUrl: heatmap.dataUrl,
-        heatmapPngByteLength: heatmap.byteLength,
-        hotspots: rasters.hotspots,
-      });
-    } catch { return null; }
-  }, [resolveAgentCheckpointDiffStores, resolveAgentInspectionSampleModule]);
-
-  // This is the sole Canvas gateway for the first agent-owned raster resource
-  // command. It translates the provider-safe DTO into a local plan without
-  // ever returning renderer identities, layer ids, or captured pixel data.
-  const executeAgentRasterTransform = useCallback(
-    async (...args: Parameters<NonNullable<AgentCanvasGatewayCommands['executeAgentRasterTransform']>>) => {
-      const { executeCanvasAgentRasterTransform } = await import('./agent/agentRasterTransformExecution');
-      return executeCanvasAgentRasterTransform(...args, { compositorRef, sourceDocumentEditIsActive });
-    },
-    [sourceDocumentEditIsActive],
-  );
-
-  const executeAgentDocumentGeometry = useCallback(
-    async (
-      request: AgentDocumentGeometryV1,
-      options: Readonly<{
-        expectedDocument: EditorDocument;
-        expectedRevision: number;
-        signal?: AbortSignal;
-        assertActive?: () => boolean;
-        onCheckedDocumentSuccessor?: (successor: EditorDocument) => void;
-      }>,
-    ) => (await import('./agent/agentDocumentGeometryExecution')).executeCanvasAgentDocumentGeometry(request, options, {
-      currentRuntime: () => compositorRef.current,
-      editSessionIsIdle: () => !sourceDocumentEditIsActive(),
-      renderPrecision,
-    }),
-    [renderPrecision, sourceDocumentEditIsActive],
-  );
-
-  // This intentionally stays synchronous: Agent recipe executors call it only
-  // after acquiring their mutation lock and immediately before allocating a
-  // text resource or publishing a resized document.  Bind it to the exact
-  // object, not merely an id/revision, so a same-id ABA replacement fails.
-  const assessAgentCanvasCapability = useCallback(
-    (request: Readonly<
-      | { readonly kind: 'resize'; readonly width: number; readonly height: number }
-      | { readonly kind: 'text'; readonly width: number; readonly height: number }
-    >, expectedDocument: EditorDocument): 'ok' | 'capability-unavailable' | 'unsafe' => {
-      try {
-        const compositor = compositorRef.current;
-        const state = useEditorStore.getState();
-        if (!compositor || !state.resourceBridge || state.document !== expectedDocument || !renderPrecision) {
-          return 'capability-unavailable';
-        }
-        if (compositor.isContextLost()) return 'capability-unavailable';
-        const estimate = estimateAgentCanvasCapability({
-          document: expectedDocument,
-          action: request.kind === 'resize'
-            ? { kind: 'resize-canvas', width: request.width, height: request.height }
-            : { kind: 'add-text-layer', width: request.width, height: request.height },
-          precision: renderPrecision,
-          maxTextureSize: compositor.caps.maxTextureSize,
-          contextLost: false,
-        });
-        return estimate.allowed ? 'ok' : 'unsafe';
-      } catch {
-        return 'capability-unavailable';
-      }
-    },
-    [renderPrecision],
-  );
 
   // Best-effort side-table capture for the Home recents cards. Runs alongside the
   // localStorage MRU write (rememberRecentFile): snapshots a small composite
@@ -9641,7 +9044,6 @@ export function CanvasView() {
       && !tabTransitionRef.current
       && !wholeLayerWorkerHostRef.current?.busy
       && contentAwareScaleOperationRef.current === null
-      && !transientComparisonCheckpointShowingRef.current
       && deferHeavyWorkRef.current.size === (phase === 'execution' ? 1 : 0),
     [guideWorkflowEditIsActive, tabTransitionRef],
   );
@@ -10106,17 +9508,10 @@ export function CanvasView() {
       snapshotComposite,
       captureHistoryThumbnail,
       previewHistorySnapshot,
-      computeAgentColorRangeSelection,
       inspectImage,
-      presentTransientCanvasMarks,
-      checkpointDiff,
-      checkpointDiffImage,
       capturePrivateCheckpointBaseline,
       diffPrivateCheckpoint,
       releasePrivateCheckpointBaseline,
-      executeAgentRasterTransform,
-      executeAgentDocumentGeometry,
-      assessAgentCanvasCapability,
       quickExportPng,
       copyCompositeToClipboard,
       cutPixelsToClipboard,
@@ -10144,10 +9539,6 @@ export function CanvasView() {
       previewEffectSolo,
       previewTransientDocument,
       previewTransientResources,
-      captureTransientComparisonCheckpoint,
-      showTransientComparisonCheckpoint,
-      releaseTransientComparisonCheckpoint,
-      registerCanvasEdgeOverlay,
       awaitDisplayedTransientFrame,
       inspectDisplayedTransientFrame,
       sampleMergedPixels,
@@ -10176,7 +9567,7 @@ export function CanvasView() {
     enabled: (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')
       && !hubOpen && !annotationPlacementActive && !pixelProvenancePlacementActive && !creativePartnerRegionReview
       && !historyScrubPreview && !transientDocumentPreviewState && !lookPresetPreviewState
-      && !effectSoloPreviewState && !transientComparisonCheckpointShowing,
+      && !effectSoloPreviewState,
     containerRef,
     spacePressedRef: canvasInteractionState.spacePressedRef,
     tabOperationBusyRef,
@@ -10368,47 +9759,9 @@ export function CanvasView() {
   const comparisonGeometry = comparisonActive
     ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit)
     : null;
-  /*
-    CR6 §3.11 — the one place that decides whether the marks may be drawn.
-
-    They are hidden in exactly two narrower cases, and both are honesty rules
-    rather than exclusivity claims: another painter owns the same pixels and
-    would composite ambiguously (Quick Mask), or the canvas is currently
-    showing a document other than the one the marks were measured on (a
-    history scrub, a run-checkpoint comparison, an uncommitted revision) —
-    because a mark drawn over unmeasured pixels is a false statement. The
-    findings stay screen-reader reachable in their own workspace region while
-    the tint and the pin anchors are withheld.
-  */
-  const transientCanvasMarksVisible = transientCanvasMarks !== null
-    && !quickMaskActive
-    && historyScrubPreview === null
-    && !comparisonActive
-    && transientCanvasMarksAreCurrentV1(transientCanvasMarks, document);
-  useEffect(() => {
-    transientCanvasMarksPaintRef.current = transientCanvasMarksVisible ? transientCanvasMarks : null;
-  }, [transientCanvasMarks, transientCanvasMarksVisible]);
-  /*
-    How much of the canvas's bottom edge a pin has to clear, in canvas pixels.
-
-    Every other bottom canvas surface lifts itself with
-    `calc(... + var(--agent-canvas-reply-peek-inset))`; a pin cannot, because
-    its position is computed by the fan rather than by a CSS box. So this reads
-    that SAME published value off the element that declares it — one source, no
-    second opinion — and re-reads when that element's inline style changes,
-    which is the only thing that moves it.
-
-    The strip is not the whole band, though: the strip lifts the canvas's own
-    bottom controls by exactly the same inset, so the reachable photograph ends
-    above THEM. Measured in Chromium at 375 x 812 on 2026-09-05 with
-    CR8-evidence's reading on screen — section bottom 785, strip top 436.6,
-    zoom controls 353 to 423 (two wrapped rows) — a pin clamped to the strip
-    alone landed inside the controls and `elementFromPoint` returned them.
-
-    With no strip on screen this is `0` and nothing here runs: the controls sit
-    where they always have and desktop pin geometry is byte-identical.
-  */
-  const [transientCanvasMarksBottomInsetPx, setTransientCanvasMarksBottomInsetPx] = useState(0);
+  // Circle It positions its anchors in canvas coordinates. Measure the
+  // bottom controls when Ask lifts them so the anchors clear both surfaces.
+  const [bottomControlsInsetPx, setBottomControlsInsetPx] = useState(0);
   useEffect(() => {
     const node = containerRef.current;
     if (!node || typeof window === 'undefined') return;
@@ -10418,10 +9771,10 @@ export function CanvasView() {
         window.getComputedStyle(node).getPropertyValue(CANVAS_PEEK_INSET_VARIABLE),
       );
       const strip = Number.isFinite(published) && published > 0 ? published : 0;
-      if (strip <= 0) { setTransientCanvasMarksBottomInsetPx(0); return; }
+      if (strip <= 0) { setBottomControlsInsetPx(0); return; }
       const chrome = controls?.getBoundingClientRect();
       const box = node.getBoundingClientRect();
-      setTransientCanvasMarksBottomInsetPx(
+      setBottomControlsInsetPx(
         chrome && chrome.height > 0 ? Math.max(strip, box.bottom - chrome.top) : strip,
       );
     };
@@ -10437,30 +9790,6 @@ export function CanvasView() {
     return () => { resize.disconnect(); style?.disconnect(); };
   }, []);
   useCanvasFitInsets(containerRef);
-
-  /*
-    CR6b — the post-edit half of the marks seam.
-
-    A pre-edit finding's activation is the owner's alone. A post-edit hotspot
-    additionally opens the SHIPPED human-only Pixel Provenance reading at its
-    anchor, carrying the owner's sidecar so the step that made the change can
-    be named inside it — the only way an operator can ask "what contributed
-    here?" without leaving the photograph. Both halves are presentation: the
-    owner's callback moves an active id, and the reading is the same one the
-    Inspect tool starts, begun by the same human press.
-  */
-  const activateTransientCanvasMark = useCallback((markId: string) => {
-    const held = transientCanvasMarks;
-    if (!held) return;
-    held.onActivate(markId);
-    const binding = held.inspectProvenance;
-    if (!binding) return;
-    const current = useEditorStore.getState().document;
-    if (!current || !transientCanvasMarksAreCurrentV1(held, current)) return;
-    const mark = held.marks.find((candidate) => candidate.id === markId);
-    if (!mark) return;
-    inspectPixelProvenanceAt(current, mark.anchor.x, mark.anchor.y, binding);
-  }, [inspectPixelProvenanceAt, transientCanvasMarks]);
 
   const comparisonValueText = effectComparisonSliderValueText(compareEffectsSplit);
   const recentPreview = recentFiles.slice(0, 12);
@@ -10615,12 +9944,7 @@ export function CanvasView() {
             ? adjustmentBefore ? ADJUSTMENT_BEFORE_COPY.selectedStatus(adjustmentBefore.label)
               : 'Showing Before effects. Release Backslash to return to After. ' + comparisonSummary.scope
             : 'Before effects and After comparison active. ' + comparisonSummary.scope
-          : transientComparisonCheckpointShowing
-            // CR4 shares this channel rather than adding a sixth region: only
-            // one before-source can hold the canvas, so only one of these two
-            // sentences can ever be true.
-            ? 'Showing the saved comparison point. Release to return to the current canvas.'
-            : ''}
+          : ''}
       </div>
       {/*
         The transient-canvas-preview channel. It is the same persistent region
@@ -10680,35 +10004,6 @@ export function CanvasView() {
         instructionsVisible={!hubOpen && activeTool === 'zoom'} />
       <StraightPaintPreview preview={straightPaintGesture.preview} viewport={viewport}
         instructionsVisible={!hubOpen && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')} />
-      {/*
-        CR3 — the canvas-edge overlay host. It is deliberately EMPTY and
-        agent-agnostic: an absolutely positioned, `pointer-events-none`
-        rectangle that a lazy Agent surface portals into. The root never accepts
-        input, so brush, selection, and every other tool keep the pointer;
-        only the portaled control's own ≥ 44 px lane sets `pointer-events-auto`.
-      */}
-      <div
-        className="pointer-events-none absolute inset-0 z-[6]"
-        data-canvas-edge-overlay-host="true"
-        ref={canvasEdgeOverlayHostRef}
-      />
-      {/*
-        CR6 — the transient marks layer: above the pointer-transparent overlay
-        canvas and the edge host, below durable annotations. The wrapper takes
-        no pointer events; only its ≥ 44 px pin buttons do.
-      */}
-      {transientCanvasMarksVisible && transientCanvasMarks ? (
-        <TransientCanvasMarksOverlay
-          activeMarkId={transientCanvasMarks.activeMarkId}
-          bottomInsetPx={transientCanvasMarksBottomInsetPx}
-          canvasSize={canvasSize}
-          marks={transientCanvasMarks.marks}
-          onActivate={activateTransientCanvasMark}
-          {...(transientCanvasMarks.onAudition ? { onAudition: transientCanvasMarks.onAudition } : {})}
-          regionLabel={transientCanvasMarks.regionLabel}
-          viewport={viewport}
-        />
-      ) : null}
       {document && showAnnotations ? (
         <Suspense fallback={null}><AnnotationOverlayLazy
           annotations={document.annotations}
@@ -11036,7 +10331,7 @@ export function CanvasView() {
       ) : null}
       {cropPreview && document ? (
         <Suspense fallback={null}><CropActionStrip
-          bottomControlsInsetPx={transientCanvasMarksBottomInsetPx}
+          bottomControlsInsetPx={bottomControlsInsetPx}
           canvasSize={canvasSize}
           canvasFocusRef={containerRef}
           documentSize={document}

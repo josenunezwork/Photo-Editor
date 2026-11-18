@@ -11,11 +11,6 @@ const CANVAS_VIEW_SOURCE = readFileSync(
   fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)),
   'utf8',
 );
-const OVERLAY_GEOMETRY_SOURCE = readFileSync(
-  fileURLToPath(new URL('./agent/agentCanvasEdgeOverlayGeometry.ts', import.meta.url)),
-  'utf8',
-);
-
 function document() {
   const layer = createRasterLayer({ id: 'layer-1', name: 'Layer', width: 64, height: 64 });
   return createDocument({ id: 'document-1', name: 'Document', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
@@ -51,15 +46,7 @@ describe('Canvas Agent capability bridge contract', () => {
   });
 });
 
-/**
- * CR3 — the source shape of the canvas-edge overlay seam.
- *
- * These are text assertions on purpose. The rules they pin are structural
- * (which trees the eager Canvas may import, whether an overlay root accepts
- * input) and would not fail a behavioural test until a user was already paying
- * for the bytes or losing the brush tool.
- */
-describe('CR3 canvas-edge overlay host source shape', () => {
+describe('Canvas display boundary', () => {
   it('adds no static import from the automation runtime or Agent Run UI', () => {
     const staticImports = [...CANVAS_VIEW_SOURCE.matchAll(/^import\s+(?!type\b)[^;]*?from\s+'([^']+)';/gm)]
       .map((match) => match[1] ?? '');
@@ -80,29 +67,9 @@ describe('CR3 canvas-edge overlay host source shape', () => {
     }
   });
 
-  it('renders the overlay host as an empty pointer-events-none root', () => {
-    const host = /<div\n\s+className="pointer-events-none absolute inset-0 z-\[6\]"\n\s+data-canvas-edge-overlay-host="true"\n\s+ref=\{canvasEdgeOverlayHostRef\}\n\s+\/>/;
-    expect(host.test(CANVAS_VIEW_SOURCE)).toBe(true);
-  });
-
-  it('keeps the 44 px interactive lane in the pure module and out of the host root', () => {
-    // The lane width lives in the pure module, and the Canvas never widens it.
-    expect(OVERLAY_GEOMETRY_SOURCE).toContain('CANVAS_EDGE_OVERLAY_LANE_WIDTH_PX_V1 = 44');
-    const hostElement = /<div\n\s+className="([^"]*)"\n\s+data-canvas-edge-overlay-host="true"/
-      .exec(CANVAS_VIEW_SOURCE)?.[1];
-    expect(hostElement).toBeDefined();
-    expect(hostElement).toContain('pointer-events-none');
-    expect(hostElement?.includes('pointer-events-auto')).toBe(false);
-  });
-
-  it('publishes geometry from the shared pan/zoom derivation, never a DOM measurement', () => {
-    expect(CANVAS_VIEW_SOURCE).toContain('deriveCanvasEdgeOverlayDocumentRectV1(');
-    expect(OVERLAY_GEOMETRY_SOURCE).toContain('const left = clamp(viewport.panX, 0, canvasSize.width);');
-    expect(OVERLAY_GEOMETRY_SOURCE).toContain(
-      'const right = clamp(viewport.panX + document.width * viewport.zoom, 0, canvasSize.width);',
-    );
-    // No `getBoundingClientRect` of the image feeds the band.
-    expect(OVERLAY_GEOMETRY_SOURCE.includes('getBoundingClientRect')).toBe(false);
+  it('keeps the retired edge-overlay host out of the canvas', () => {
+    expect(CANVAS_VIEW_SOURCE).not.toContain('registerCanvasEdgeOverlay');
+    expect(CANVAS_VIEW_SOURCE).not.toContain('data-canvas-edge-overlay-host');
   });
 
   it('reaches the displayed-frame readback orchestration only by dynamic import', () => {

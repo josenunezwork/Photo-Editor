@@ -164,24 +164,15 @@ describe('CanvasView transient-resource plane wiring', () => {
     ].map((match) => match[1]!);
     expect(importSpecifiers).toContain('@/lib/shell/transientResourcePlane');
     expect(source).toContain("import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';");
-    // Geometry names its request contract here; its implementation stays lazy.
-    expect(source.split('\n').filter(line => line.startsWith('import ') && line.includes('@/lib/automation/agent/recipe/agentRecipeActions')))
-      .toEqual(["import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';"]);
-    expect(source.split('@/lib/automation/agent/recipe/agentRecipeActions')).toHaveLength(2);
     expect(lifecycle).not.toMatch(/(?:from|import)\s*(?:\()?['"]@\/(?:automationRuntime|lib\/automation\/agent|ui\/automation)\//u);
-    // Raster execution is first-use; the remaining agent-library edges stay pinned here.
     expect(
       [...new Set(importSpecifiers.filter((specifier) => specifier.startsWith('@/lib/automation/agent/')))].sort(),
     ).toEqual([
       '@/lib/automation/agent/agentCheckpointDiff',
-      '@/lib/automation/agent/agentCheckpointDiffImage',
       '@/lib/automation/agent/agentColorDifference',
       '@/lib/automation/agent/agentImageInspection',
       '@/lib/automation/agent/agentObservationContractV2',
       '@/lib/automation/agent/creativePartner/regions/regionReviewController',
-      '@/lib/automation/agent/execution/agentCanvasCapability',
-      '@/lib/automation/agent/recipe/agentRecipeActions',
-      '@/lib/automation/agent/selection/agentColorRangeSelection',
     ]);
   });
 });

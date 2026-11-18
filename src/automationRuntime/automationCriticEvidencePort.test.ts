@@ -83,8 +83,7 @@ describe('the production critic evidence port (cr8c)', () => {
     expect(result?.diff).toBe(DIFF);
     expect(result?.before).not.toBeNull();
     expect(result?.after).not.toBeNull();
-    // The private capability, never the shipped `checkpointDiff` action's
-    // single CanvasView-scoped baseline ref.
+    // This target owns the baseline it later consumes.
     expect(mock.capture).toHaveBeenCalledOnce();
     expect(mock.diff).toHaveBeenCalledOnce();
     expect(mock.diff.mock.calls[0]?.[0]).toBe(mock.handle);

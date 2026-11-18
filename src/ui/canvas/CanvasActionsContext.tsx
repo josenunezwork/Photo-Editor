@@ -15,10 +15,6 @@ import { createContext, useContext, useMemo, useState, useSyncExternalStore, typ
 
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
-import type {
-  TransientComparisonCheckpointHandleV1,
-  TransientComparisonCheckpointRequestV1,
-} from '@/lib/effect/effectComparison';
 import type { ExportMetadata } from '@/lib/export/metadata';
 import type { ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import type { BlendMode } from '@/model/types';
@@ -32,15 +28,7 @@ import type {
   TransientResourcePlaneRequestV1,
   TransientResourcePlaneResultV1,
 } from '@/lib/shell/transientResourcePlane';
-import type {
-  CanvasEdgeOverlayRegistrationRequestV1,
-  CanvasEdgeOverlayRegistrationResultV1,
-} from './agent/agentCanvasEdgeOverlayGeometry';
 import type { AgentSelectionInspectionPairV1 } from './agent/agentSelectionInspectionPair';
-import type {
-  TransientCanvasMarksRequestV1,
-  TransientCanvasMarksResultV1,
-} from './overlay/transientCanvasMarkPainters';
 import type {
   DisplayedTransientFrameInspectionRequestV1,
   DisplayedTransientFrameV1,
@@ -67,17 +55,9 @@ import type {
 } from '@/automationRuntime/creativeStudioArtifactController';
 import type { StudioDigest } from '@/lib/automation/studio/contracts';
 import type { CreativeStudioCanvasPublicationResultV1 } from './creativeStudio/creativeStudioCanvasPublication';
-import type { AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
-import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
-import type { AgentDocumentGeometryExecutionResult } from '@/lib/automation/agent/execution/agentExactDocumentGeometryCommand';
-import type { AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
-import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/execution/agentExactResourceCommand';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
-import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
-import type { AgentColorRangeSelectionV1 } from '@/lib/automation/agent/selection/agentColorRangeSelection';
 import type {
-  AgentCheckpointDiffImageRequest,
   AgentCheckpointDiffRequest,
   AgentImageInspectionRequest,
   AutomationCanvasActions,
@@ -97,7 +77,6 @@ import type {
 } from '@/lib/automation/agent/canvasPort';
 
 export type {
-  AgentCheckpointDiffImageRequest,
   AgentCheckpointDiffRequest,
   AgentImageInspectionRequest,
   AutomationCanvasActions,
@@ -401,20 +380,9 @@ export interface CanvasActions extends AutomationCanvasActions {
   previewHistorySnapshot: (preview: HistoryScrubPreview | null) => void;
   /** Bounded local statistics from one scoped GPU readback; no image bytes leave this seam. */
   inspectImage: (request: AgentImageInspectionRequest) => Promise<AgentImageInspectionV1 | null>;
-  computeAgentColorRangeSelection: (request: AgentColorRangeSelectionV1, options: Readonly<{ expectedDocument: Document; expectedRevision: number }>) => Promise<Selection | null>;
-  /** Browser-local checkpoint baseline/diff; returns no raw sample or identity. */
-  checkpointDiff: (request: AgentCheckpointDiffRequest) => Promise<AgentCheckpointDiffResultV1 | null>;
   /**
-   * CR8 §3.8 — a checkpoint-diff baseline whose CALLER owns it.
-   *
-   * `checkpointDiff` above writes one CanvasView-scoped baseline ref, and an
-   * Agent Run observation consumes it. A second surface that wanted a ΔE
-   * receipt at the same time — a durable Jobs target running inside its own
-   * transient document — could only get one by consuming that ref, which would
-   * silently steal a live run's baseline. So it does not: this trio hands back
-   * an opaque handle over a baseline store minted for that one capture, so a
-   * concurrent capture elsewhere cannot invalidate it and a concurrent diff
-   * cannot consume it.
+   * Each durable Jobs target gets an opaque handle to its own numeric
+   * baseline. A concurrent capture cannot invalidate another target’s handle.
    *
    * The handle is unforgeable (a frozen null-prototype token held in a WeakMap
    * keyed by identity), non-serialisable, and ONE-USE: `diffPrivateCheckpoint`
@@ -438,48 +406,6 @@ export interface CanvasActions extends AutomationCanvasActions {
   ) => Promise<AgentCheckpointDiffResultV1 | null>;
   /** Drops a handle without diffing. Idempotent, and safe on an unknown token. */
   releasePrivateCheckpointBaseline: (handle: PrivateCheckpointBaselineHandleV1) => void;
-  /**
-   * Browser-local visual checkpoint diff over an independent baseline: bounded
-   * changed-pixel mask and delta-heatmap PNG data URLs, never raw samples.
-   */
-  checkpointDiffImage: (request: AgentCheckpointDiffImageRequest) => Promise<AgentCheckpointDiffImageResultV1 | null>;
-  /**
-   * Applies a closed, reviewed raster flip through Canvas-owned checked GPU
-   * resources. Provider values remain limited to an opaque layer handle and
-   * operation; this result is intentionally only an inert execution receipt.
-   */
-  executeAgentRasterTransform: (
-    request: AgentRasterTransformV1,
-    options: Readonly<{
-      expectedDocument: Document;
-      binding: AgentLayerBindingV1;
-      signal?: AbortSignal;
-      assertActive?: () => boolean;
-      onCheckedDocumentSuccessor?: (successor: Document) => void;
-    }>,
-  ) => Promise<ExactAgentResourceCommandResult>;
-  executeAgentDocumentGeometry: (
-    request: AgentDocumentGeometryV1,
-    options: Readonly<{
-      expectedDocument: Document;
-      expectedRevision: number;
-      signal?: AbortSignal;
-      assertActive?: () => boolean;
-      onCheckedDocumentSuccessor?: (successor: Document) => void;
-    }>,
-  ) => Promise<AgentDocumentGeometryExecutionResult>;
-  /**
-   * Synchronously admits an Agent resize/text action against this exact live
-   * document and its current WebGL working-set limits. The result is only an
-   * executor control code: it never exposes GPU details to a provider.
-   */
-  assessAgentCanvasCapability: (
-    request: Readonly<
-      | { readonly kind: 'resize'; readonly width: number; readonly height: number }
-      | { readonly kind: 'text'; readonly width: number; readonly height: number }
-    >,
-    expectedDocument: Document,
-  ) => 'ok' | 'capability-unavailable' | 'unsafe';
   quickExportPng: () => Promise<void>;
   copyCompositeToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
   cutPixelsToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
@@ -555,60 +481,6 @@ export interface CanvasActions extends AutomationCanvasActions {
   previewTransientResources: (
     request: TransientResourcePlaneRequestV1 | TransientResourcePlaneReleaseRequestV1,
   ) => TransientResourcePlaneResultV1;
-  /**
-   * CR6 — presents up to three transient, powerless marks over the committed
-   * photo, or clears them.
-   *
-   * The marks are a NON-EXCLUSIVE overlay layer: they never claim the one
-   * speculative source `previewTransientDocument` owns, and they never block
-   * another occupant of it. They are agent-agnostic geometry plus two
-   * callbacks; a mark cannot become a Selection, a mask, a crop, an
-   * annotation, a command argument or a persisted record, and activating one
-   * only calls the caller back. The Canvas mints the lease so a late cleanup
-   * cannot erase a newer presentation, and drops the whole presentation the
-   * moment the committed frame it was measured on is gone.
-   */
-  presentTransientCanvasMarks: (request: TransientCanvasMarksRequestV1) => TransientCanvasMarksResultV1;
-  /**
-   * CR3 — claims the one agent-agnostic canvas-edge overlay host and receives
-   * its measured geometry. `{ owner, lease }`-keyed exactly as the speculative
-   * slot is: a second registration is refused rather than allowed to replace
-   * the first, and release is idempotent.
-   *
-   * Registration mints no authority. The host is an always-empty,
-   * `pointer-events-none` rectangle; it cannot display a document, approve
-   * anything, or reach an executor.
-   */
-  registerCanvasEdgeOverlay: (
-    request: CanvasEdgeOverlayRegistrationRequestV1,
-  ) => CanvasEdgeOverlayRegistrationResultV1;
-  /**
-   * CR4 — captures the current canvas pixels as a persistent, caller-neutral
-   * "before" source and returns its opaque capability, or `null` when an exact
-   * capture is impossible (no renderer, a lost context, a drifted document).
-   *
-   * This is the canvas's second speculative before-source, beside the derived
-   * effects snapshot. It is captured deliberately, once, and stays valid while
-   * the document changes underneath it — that is what makes it a checkpoint.
-   * Capturing mints no authority and shows nothing.
-   */
-  captureTransientComparisonCheckpoint: (
-    request: TransientComparisonCheckpointRequestV1,
-  ) => TransientComparisonCheckpointHandleV1 | null;
-  /**
-   * Shows a captured checkpoint beside the current pixels, or stops showing
-   * one (`null`). Returns whether the canvas is now showing it: every refusal
-   * is a proof failure — a released handle, a moved viewport, a resized canvas,
-   * a replaced document, a lost context — and never a silent fallback to the
-   * effects comparison, which would describe different pixels.
-   */
-  showTransientComparisonCheckpoint: (
-    handle: TransientComparisonCheckpointHandleV1 | null,
-  ) => boolean;
-  /** Frees the checkpoint's GPU texture. Idempotent and scoped to one handle. */
-  releaseTransientComparisonCheckpoint: (
-    handle: TransientComparisonCheckpointHandleV1,
-  ) => void;
   /**
    * CR3 — resolves once the compositor has actually **presented** the frame
    * this exact lease describes, or `null` when the lease ends first. A caller

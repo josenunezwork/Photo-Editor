@@ -15,11 +15,6 @@ export type AgentCheckpointDeltaESamplerV1 = (
   r2: number, g2: number, b2: number,
 ) => number;
 import {
-  computeAgentCheckpointDiffImage,
-  type AgentCheckpointDiffImageComputeOptionsV1,
-  type AgentCheckpointDiffImageRastersV1,
-} from './agentCheckpointDiffImage';
-import {
   type AgentCheckpointDiffRequestV1,
   type AgentCheckpointDiffResultV1,
   type AgentDocumentPixelRectV2,
@@ -220,23 +215,7 @@ export class AgentCheckpointDiffBaselineStoreV1 {
     return result;
   }
 
-  /**
-   * Derives local diagnostic rasters (changed-pixel mask + alpha-aware delta
-   * heatmap) for the same one-use post-commit transition contract as
-   * `diffWithCapability`. Only derived rasters leave this store — neither the
-   * baseline bytes nor the current sample bytes enter the returned value.
-   */
-  diffImageWithCapability(capability: AgentCheckpointDiffCapabilityV1, input: AgentCheckpointDiffCaptureV1, options: AgentCheckpointDiffImageComputeOptionsV1 = {}): AgentCheckpointDiffImageRastersV1 | null {
-    const baseline = this.#consumeCapabilityBaseline(capability, input);
-    if (!baseline) return null;
-    return computeAgentCheckpointDiffImage(
-      { width: baseline.width, height: baseline.height, data: baseline.data },
-      input.pixels,
-      options,
-    );
-  }
-
-  /** One-use consumption plus the full identity/shape fence shared by the capability diffs. */
+  /** One-use consumption plus the full identity/shape fence for a post-commit diff. */
   #consumeCapabilityBaseline(capability: AgentCheckpointDiffCapabilityV1, input: AgentCheckpointDiffCaptureV1): Baseline | null {
     const capabilityRecord = this.#capabilities.get(capability);
     this.#capabilities.delete(capability);

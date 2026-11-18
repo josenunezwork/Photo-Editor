@@ -116,23 +116,10 @@ function documentMutationOptions(authority?: AutomationDocumentMutationAuthority
 }
 
 /**
- * CR8 — the local pixel-check evidence port for a durable batch target.
- *
- * It owns its own before-state, keyed to the exact document, revision, and
- * transient lease it was minted for, so a concurrent Agent Run observation
- * cannot consume it and it cannot be replayed onto another target. Every
- * failure is a `null`, never a throw: the caller then reports "not measured"
- * and the job proceeds unchanged.
- *
- * `diff` IS served (cr8c, 2026-09-04): the port takes a checkpoint baseline it
- * owns privately, through `capturePrivateCheckpointBaseline`. That capability
- * is minted over a baseline store nobody else holds, so a concurrent Agent Run
- * capture cannot invalidate it and a concurrent Agent Run diff cannot consume
- * it — the shipped `checkpointDiff` action's single CanvasView-scoped ref stays
- * exactly where it was. When the capability, the capture, or the diff is
- * unavailable the port still returns its before/after pair with `diff: null`,
- * and only the two perceptual critics report "not measured"; the job is never
- * affected either way.
+ * Each target owns its before-state, keyed to the document, revision and
+ * transient lease. The private baseline can be consumed only once. When the
+ * capture or diff is unavailable, the pair still carries any measured
+ * before/after values and the perceptual critics report no measurement.
  */
 export function createCriticEvidencePort(
   actions: CanvasActions,

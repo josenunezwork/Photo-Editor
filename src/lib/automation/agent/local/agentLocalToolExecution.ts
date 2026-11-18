@@ -36,7 +36,7 @@ import {
   commandPublishedForDocument,
   useEditorStore,
 } from '@/state/editorStore';
-import type { AutomationCanvasActions } from '@/lib/automation/agent/canvasPort';
+import type { AgentLocalToolCanvasActions } from '@/lib/automation/agent/canvasPort';
 
 export type AgentLocalToolExecutionResultV1 =
   | Readonly<{
@@ -93,7 +93,7 @@ export interface ExecuteAgentLocalToolInputV1 {
   readonly tool: AgentToolNameV1;
   /** Already protocol-admitted arguments; this dispatcher still parses every mutating DTO. */
   readonly args: unknown;
-  readonly actions: AutomationCanvasActions | null;
+  readonly actions: AgentLocalToolCanvasActions | null;
   readonly runtime: AutomationRuntime;
   readonly getStatus: () => AutomationEditorStatus;
   readonly observedDocument: Document;

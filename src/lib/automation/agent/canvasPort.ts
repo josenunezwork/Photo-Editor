@@ -20,8 +20,6 @@ import type {
   AgentImageInspectionScope,
   AgentImageInspectionV1,
 } from './agentImageInspection';
-import type { AgentCheckpointDiffImageResultV1 } from './agentCheckpointDiffImage';
-import type { AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
 import type { AgentLayerBindingV1 } from './agentDocumentGraph';
 import type { AgentRasterTransformV1 } from './agentRasterTransform';
 import type { AgentDocumentGeometryV1 } from './recipe/agentRecipeActions';
@@ -181,24 +179,6 @@ export interface AgentCheckpointDiffRequest {
   mode: 'capture' | 'diff';
 }
 
-/**
- * The visual checkpoint diff shares the metrics diff's request shape and
- * capture→mutate→diff lifecycle; it owns an independent baseline so neither
- * path can consume the other's one-use post-commit capability. The optional
- * `rasters` field opts in to the binary changed-pixel mask; by default only
- * the heatmap — the raster with a production consumer — is derived/encoded.
- */
-export type AgentCheckpointDiffImageRequest = AgentCheckpointDiffRequest & {
-  rasters?: 'heatmap' | 'both';
-  /**
-   * CR6 Cut B: also derive at most three change hotspots from the same two
-   * sample buffers (`mode: 'diff'` only). Like `maxReadbackSamples` above it
-   * is deliberately absent from every provider DTO parser, so no provider
-   * request can reach it; the keyless run loop is its only caller.
-   */
-  hotspots?: boolean;
-};
-
 export interface SizeRequest {
   width: number;
   height: number;
@@ -279,11 +259,12 @@ export interface AutomationCanvasActions extends Partial<AutomationPhotoActionPo
   ) => Promise<T>;
   snapshotComposite: (request?: CompositeSnapshotRequest) => Promise<CompositeSnapshot | null>;
   inspectImage: (request: AgentImageInspectionRequest) => Promise<AgentImageInspectionV1 | null>;
+}
+
+/** Canvas operations supplied by a caller of the standalone local tool executor. */
+export interface AgentLocalToolCanvasActions extends AutomationCanvasActions {
   /** Computes a color-range selection locally; it never returns raw pixels or sampling metadata. */
   computeAgentColorRangeSelection: (request: AgentColorRangeSelectionV1, options: Readonly<{ expectedDocument: Document; expectedRevision: number }>) => Promise<Selection | null>;
-  checkpointDiff: (request: AgentCheckpointDiffRequest) => Promise<AgentCheckpointDiffResultV1 | null>;
-  /** Browser-local visual checkpoint diff: bounded mask/heatmap PNG data URLs, never raw samples. */
-  checkpointDiffImage: (request: AgentCheckpointDiffImageRequest) => Promise<AgentCheckpointDiffImageResultV1 | null>;
   executeAgentRasterTransform: (
     request: AgentRasterTransformV1,
     options: Readonly<{ expectedDocument: Document; binding: AgentLayerBindingV1; signal?: AbortSignal; assertActive?: () => boolean; onCheckedDocumentSuccessor?: (successor: Document) => void }>,
