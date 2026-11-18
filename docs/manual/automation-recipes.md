@@ -8,11 +8,8 @@ ledger, pause, cancel, and recovery.
 
 Recipes are validated locally and execute the same editor actions you can drive by hand. Their exports use the ordinary browser download path. No recipe step contacts a model provider, and this recipe surface accepts no provider key. A recipe cannot enable Cloud backup or use its project upload authority. See [Ask](ask.md) for its separate model and image-engine sharing choices.
 
-Other workflows include:
-
-- **AI Treatment**, **Full Project Request**, **Mark Regions Locally**, and **Adaptive Batch
-  Treatment** are the provider-planned and human-region lanes of the **AI & Automation** workspace.
-  This chapter covers only that workspace's fourth lane — the reusable recipe.
+On a project grid, **Options → Run Recipe…** opens the local recipe runner.
+Use **Make These Consistent** to review samples and save a look for a set.
 
 ---
 
@@ -336,7 +333,7 @@ model turn; failures, Stop and exhausted limits never trigger that fallback.
 | Surface | What it is | How to open it |
 | --- | --- | --- |
 | **Automation** panel | The recipe workbench: recipe picker, parameters, variant queue, single run, batch, and (behind a disclosure) every developer/agent integration | Pro right dock, **Inspector & precision** group, between **Inspector** and **Scopes** |
-| **AI & Automation** | Per-project workspace whose reusable-recipe lane reviews sources, recipe, variables, and steps, then queues a durable job | Open a saved project in Project Hub (**Cmd/Ctrl+Shift+P**) and choose **AI & Automation** |
+| **Run Recipe** | Reviews sources, recipe, variables, and steps, then queues a durable local job | Open a saved project in Project Hub (**Cmd/Ctrl+Shift+P**) and choose **Options → Run Recipe…** |
 | **Automation Jobs** | The durable local ledger for queued project work — progress, controls, receipts, and reports | The floating **Jobs** launcher, which sits beside the canvas's bottom-right controls, clear of the panels and the status bar — or just below the Tool Options row while an AI Treatment run is visible — or **View Jobs** after queueing |
 
 ### Opening the Automation panel
@@ -577,12 +574,11 @@ durable Jobs runner executes one target at a time. There are two entry points to
 The toast reads *Queued "Product Cleanup White BG" for Autumn Catalog. Open Jobs to track it.* — or
 *Already queued …* when the request deduplicated against an identical earlier one.
 
-### From the AI & Automation reusable-recipe lane
+### From Run Recipe on the project grid
 
-Open a saved project from Project Hub and choose **AI & Automation**. Its first screen states that
-nothing is edited or queued there — *Nothing is edited or queued from this screen.* — and the
-reusable-recipe lane is entered from the **Use a Recipe Instead** link. The review has numbered
-sections:
+Open a saved project from Project Hub and choose **Options → Run Recipe…**. A photo selection
+sets the scope. With no selection, the dialog uses the whole project. You can review the sources,
+recipe and steps before queueing:
 
 1. **Sources** — every selected document with a status badge, plus a count line such as
    *8 ready snapshots · 5 permission checks · 1 unavailable*. The heading notes: *No source is
@@ -593,11 +589,9 @@ sections:
    full numbered step list with export settings spelled out (for example *JPEG · 1× · quality 92% ·
    white background*).
 
-Choose **Queue Automation** in the footer (**Queueing…** while it works). The confirmation screen
-shows the receipt, a read-only **Current Batch Treatment** view, and a **What Happens Next**
-section; **View Jobs** is the primary next action and **Plan Another Treatment** the secondary one.
-**Technical Details** discloses the Job ID only — internal dedupe and plan-correlation markers stay
-hidden.
+Choose **Queue Recipe** in the footer. The **Recipe Queued** screen shows the receipt and current
+run. Choose **View Jobs** for status and results, or **Choose Another Recipe** to set up another run.
+**Technical Details** shows the Job ID.
 
 ### What a receipt means, and what it does not
 
@@ -634,8 +628,8 @@ A privacy panel sits near the top of the dialog:
 > export metadata—not source or output bytes, or provider credentials. Do not put secrets in recipe
 > names, notes, or variables.
 
-With no jobs yet you get **No Automation Jobs Yet** and the hint *Open a project → Automate Project
-→ run and review a canary → approve and queue.*, plus an **Open Projects** button.
+With no jobs yet, **No Automation Jobs Yet** points to **Make These Consistent** and
+**Options → Run Recipe…**. **Open Projects** takes you back to the Hub.
 
 ### Sections and summary
 
@@ -773,7 +767,7 @@ unverified/unavailable text instead of echoing unverified provider or model labe
 out goals, prompts, tool arguments, raw output, response ids, project/target/job ids, fingerprints,
 pixels, and credentials, and it cannot change job authority, status, or controls.
 
-A job queued from an AI Treatment **Batch Treatment Scope** may also carry that scope as
+A job queued from the retired AI Treatment **Batch Treatment Scope** may also carry that scope as
 provenance. Each time you open Jobs it reads one fresh local Library snapshot solely to revalidate
 the scope for display — **Batch Treatment Scope · Checking…** while pending, then a redacted summary
 (selected count, rule types, representative position) with title-rule text redacted and document
@@ -909,7 +903,7 @@ Saving normalises the id to lowercase with safe characters, and appends `-2`, `-
 already taken, so importing the same recipe twice never overwrites the first copy. Recipes are
 stored under the browser local-storage key `gimpshop:customAutomationRecipes`; anything unparseable
 there is dropped on load rather than breaking the panel. Custom recipes appear beside the built-ins
-in the panel, in the AI & Automation recipe lane, and to agents.
+in the panel, in **Run Recipe**, and to agents.
 
 To delete one, select it and use the trash button beside the recipe name (**Delete custom recipe**).
 Built-ins have no delete button.
@@ -1051,7 +1045,7 @@ LLM callers use canonical tool names such as `gimpshop.validate_recipe`, `gimpsh
 The recommended sequence is: generate JSON matching `AUTOMATION_RECIPE_SCHEMA`, call the equivalent
 of `gimpshop.validate_recipe`, then ask a browser session to run it.
 
-For project batches, all five ingress points — the AI & Automation lane,
+For project batches, all five ingress points — the **Run Recipe** dialog,
 `window.gimpshopAutomation.runProjectBatch()`, the DOM event bridge, the visible Agent Command
 inbox, and `gimpshop.run_project_batch` — produce the same durable job contract. Each needs a
 project that already exists in this browser's Library plus a valid recipe. An idempotency key is a

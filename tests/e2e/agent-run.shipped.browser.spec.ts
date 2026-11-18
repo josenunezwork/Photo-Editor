@@ -351,32 +351,9 @@ test('works offline after first Ask open and reports the honest first-open offli
   await networkContext.close();
 });
 
-/* ========================================================================== *
- * R57 — the CP3 §12 rows that had NO shipped-artifact case at all
- *
- * The route × artifact matrix recorded six rows with a "—" in the shipped
- * column: Search Commands, Creative Studio, AI/Batch Treatment, Project
- * Mission, Standing Brief and the Jobs launcher/inbox. CP3 §12 requires "a
- * concrete public-UI journey on every affected artifact" before any of them
- * could be retired, so these cases add that journey here. They retire nothing:
- * every one of them proves a FALLBACK route still works in the artifact a
- * static-host user receives.
- *
- * Two of these surfaces are deliberately DIFFERENT in a built artifact than on
- * the dev server, and the cases pin the built behaviour by name rather than
- * asserting the dev screen:
- *   - AI Treatment renders "Run an Imported Treatment Plan" — the static build
- *     carries no companion endpoint, provider key, or remote-planning form
- *     (`aiTreatmentUsesLocalCompanion(import.meta.env.DEV)`);
- *   - Full Project Request renders "Review an Existing Project Intent Plan"
- *     for the same reason.
- * Asserting the dev-only composer here would be asserting a screen this
- * artifact must never contain.
- *
- * Same instrument rules as the rest of this file: real UI interaction, the
- * unconditional `window.gimpshopAutomation` bridge, DOM assertions and request
- * observation. No `/src/**` import is evaluated by the page.
- * ========================================================================== */
+// These journeys exercise the built standalone app through the public UI and
+// bridge. Run Recipe opens the local recipe picker, and Jobs shows the queued
+// run. The request observer checks that these project actions stay on device.
 
 /** The document-agnostic Library slice these cases drive through the bridge. */
 interface ShippedLibraryProject {
