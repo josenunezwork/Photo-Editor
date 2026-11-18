@@ -35,13 +35,8 @@ import {
   automationProjectPhotoMeasurements,
   automationUpdateProjectMetadata,
 } from '@/ui/automation/shared/automationProjectCommands';
-// The OpenAI-shaped provider seat moved to `agent-provider-lazy/` on 2026-09-05
-// (north-star §11.38), so this install-precached panel may not statically
-// import it: `evaluatePrecacheStaticImportBoundary` reds on exactly that edge,
-// and an offline first paint would otherwise fail to resolve a chunk it never
-// warmed. Everything the panel needs synchronously is imported from the two
-// always-precached modules below; everything else is fetched at the
-// asynchronous call site that uses it.
+// Opening Automation only needs the provider defaults and report types. The
+// request implementation loads when someone explicitly starts a provider run.
 import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
 import type { OpenAiAutomationBrowserRunEventDetail } from '@/lib/automation/provider/openaiBrowser';
 import {

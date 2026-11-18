@@ -624,7 +624,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
 ] as const);
 
 /** Independent first-use chunks share accounting, never a static implementation bundle. */
-export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint'] as const);
+export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint', 'automation-panel', 'clear-history', 'project-photo-conflict'] as const);
 
 /**
  * The main-thread host of the Magic Wand worker. The worker it starts already ships in

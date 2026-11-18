@@ -258,6 +258,9 @@ function hostedArtifactPostBuild() {
         photoshop: emittedFiles(resolve(dist, 'photoshop-lazy')),
         photoshopVendor: emittedFiles(resolve(dist, 'photoshop-vendor-lazy')),
         gpuPaint: emittedFiles(resolve(dist, 'gpu-paint-lazy')),
+        automationPanel: emittedFiles(resolve(dist, 'automation-panel-lazy')),
+        clearHistory: emittedFiles(resolve(dist, 'clear-history-lazy')),
+        projectPhotoConflict: emittedFiles(resolve(dist, 'project-photo-conflict-lazy')),
         textFormat: emittedFiles(resolve(dist, 'text-format-lazy')),
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
@@ -703,6 +706,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Vite's `?worker` wrapper for the factory's import: its module id carries the query, so only a
   // prefix pin reaches it. Unpinned it becomes a source-less install-precached chunk of its own.
   { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },
+  // The Pro panel and the review interfaces load at their own triggers. Shared write guards stay installed.
+  { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/recipeRunFeedback.ts' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/AutomationPanel.tsx' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/automationPanelCopy.ts' },
+  { chunk: 'clear-history', match: 'exact', path: 'src/ui/dialogs/ClearHistoryDialog.tsx' },
+  { chunk: 'project-photo-conflict', match: 'exact', path: 'src/ui/projects/ProjectPhotoConflictNotice.tsx' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
   { chunk: 'project-duplicates', match: 'prefix', path: 'src/ui/projects/duplicates-lazy/' },

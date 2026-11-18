@@ -87,6 +87,9 @@ const REVIEWED_WORKFLOW_CHUNK_NAMES = [
   'photoshop',
   'photoshop-vendor',
   'gpu-paint',
+  'automation-panel',
+  'clear-history',
+  'project-photo-conflict',
   'text-format',
   'color-comparison',
   'library-organization',
@@ -435,7 +438,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     const commonDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(commonDigest).toBe('e8f2ecdf9b11886581fa2ea7dbe1020e12b8b562db329e030139c7b6220ab7bc');
+    expect(commonDigest).toBe('0c06cebed41e609b30a5a923a7cbea4e0628e846840ddbe1a8d0d1145c662a56');
     const agenticDeltaDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS].sort().join('\n')}\n`)
       .digest('hex');
@@ -448,7 +451,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       ].sort().join('\n')}\n`)
       .digest('hex');
     expect(agenticDigest).toBe('78d94b9b0f6f7d192cb6afd4bd375d73b0fb1b76e3de129dfe9aff486c72e214');
-    expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(85);
+    expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(84);
     for (const path of AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS) {
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(WORKER_SHARED_SOURCE_OVERRIDES[path] ?? 'agent-run');
@@ -1354,6 +1357,11 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },
   { chunk: 'gpu-paint', match: 'exact', path: 'src/engine/gpuPaint.ts' },
   { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/recipeRunFeedback.ts' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/AutomationPanel.tsx' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/automationPanelCopy.ts' },
+  { chunk: 'clear-history', match: 'exact', path: 'src/ui/dialogs/ClearHistoryDialog.tsx' },
+  { chunk: 'project-photo-conflict', match: 'exact', path: 'src/ui/projects/ProjectPhotoConflictNotice.tsx' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
   { chunk: 'project-duplicates', match: 'prefix', path: 'src/ui/projects/duplicates-lazy/' },
