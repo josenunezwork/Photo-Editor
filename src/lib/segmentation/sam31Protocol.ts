@@ -2,6 +2,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 
 export const SAM31_VERSION = 'sam3.1-selection-v1' as const;
 export const SAM31_MODEL_ID = 'sam3.1-multiplex' as const;
+export const SAM31_BACKEND = 'mps' as const;
 export const SAM31_CHECKPOINT_SHA256 = '0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6' as const;
 export const SAM31_MAX_PIXELS = 4_194_304;
 export const SAM31_MAX_DIMENSION = 8192;
@@ -31,7 +32,7 @@ export interface Sam31Status {
   readonly state: 'ready' | 'unavailable';
   readonly modelId: typeof SAM31_MODEL_ID;
   readonly checkpointSha256: typeof SAM31_CHECKPOINT_SHA256;
-  readonly backend: 'mps' | null;
+  readonly backend: typeof SAM31_BACKEND | null;
   readonly capabilities: readonly ('interactive' | 'text')[];
 }
 export interface Sam31Mask { readonly alpha8Base64: string; readonly score: number; readonly scoreKind: 'predicted-iou' | 'detector-confidence' }
@@ -43,7 +44,7 @@ export interface Sam31Response {
   readonly height: number;
   readonly modelId: typeof SAM31_MODEL_ID;
   readonly checkpointSha256: typeof SAM31_CHECKPOINT_SHA256;
-  readonly backend: 'mps';
+  readonly backend: typeof SAM31_BACKEND;
   readonly mode: 'interactive' | 'text';
   readonly masks: readonly Sam31Mask[];
   /** Text detector count before the returned shortlist cap (SAM31_MAX_TEXT_CANDIDATES); interactive candidates are always complete. */
@@ -99,11 +100,11 @@ export function parseSam31Request(value: unknown): Sam31Request | null {
 }
 export function parseSam31Status(value: unknown): Sam31Status | null {
   const record = exact(value, ['version', 'state', 'modelId', 'checkpointSha256', 'backend', 'capabilities']);
-  if (!record || record.version !== SAM31_VERSION || (record.state !== 'ready' && record.state !== 'unavailable') || record.modelId !== SAM31_MODEL_ID || record.checkpointSha256 !== SAM31_CHECKPOINT_SHA256 || !(record.backend === 'mps' || record.backend === null) || !Array.isArray(record.capabilities) || record.capabilities.length !== 2 || record.capabilities[0] !== 'interactive' || record.capabilities[1] !== 'text' || (record.state === 'ready' ? record.backend !== 'mps' : record.backend !== null)) return null;
+  if (!record || record.version !== SAM31_VERSION || (record.state !== 'ready' && record.state !== 'unavailable') || record.modelId !== SAM31_MODEL_ID || record.checkpointSha256 !== SAM31_CHECKPOINT_SHA256 || !(record.backend === SAM31_BACKEND || record.backend === null) || !Array.isArray(record.capabilities) || record.capabilities.length !== 2 || record.capabilities[0] !== 'interactive' || record.capabilities[1] !== 'text' || (record.state === 'ready' ? record.backend !== SAM31_BACKEND : record.backend !== null)) return null;
   return { version: SAM31_VERSION, state: record.state, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: record.backend, capabilities: ['interactive', 'text'] };
 }
 export function parseSam31Response(value: unknown): Sam31Response | null {
-  if (!isExactDataRecord(value) || value.version !== SAM31_VERSION || typeof value.requestId !== 'string' || !ID.test(value.requestId) || typeof value.sourceSha256 !== 'string' || !HEX_256.test(value.sourceSha256) || !count(value.width, SAM31_MAX_DIMENSION) || !count(value.height, SAM31_MAX_DIMENSION) || value.width * value.height > SAM31_MAX_PIXELS || value.modelId !== SAM31_MODEL_ID || value.checkpointSha256 !== SAM31_CHECKPOINT_SHA256 || value.backend !== 'mps' || (value.mode !== 'interactive' && value.mode !== 'text') || !Array.isArray(value.masks) || value.masks.length > (value.mode === 'text' ? SAM31_MAX_TEXT_CANDIDATES : SAM31_MAX_CANDIDATES) || !Number.isSafeInteger(value.detectedCount) || typeof value.hasMore !== 'boolean') return null;
+  if (!isExactDataRecord(value) || value.version !== SAM31_VERSION || typeof value.requestId !== 'string' || !ID.test(value.requestId) || typeof value.sourceSha256 !== 'string' || !HEX_256.test(value.sourceSha256) || !count(value.width, SAM31_MAX_DIMENSION) || !count(value.height, SAM31_MAX_DIMENSION) || value.width * value.height > SAM31_MAX_PIXELS || value.modelId !== SAM31_MODEL_ID || value.checkpointSha256 !== SAM31_CHECKPOINT_SHA256 || value.backend !== SAM31_BACKEND || (value.mode !== 'interactive' && value.mode !== 'text') || !Array.isArray(value.masks) || value.masks.length > (value.mode === 'text' ? SAM31_MAX_TEXT_CANDIDATES : SAM31_MAX_CANDIDATES) || !Number.isSafeInteger(value.detectedCount) || typeof value.hasMore !== 'boolean') return null;
   const detectedCount = value.detectedCount as number;
   if (detectedCount < value.masks.length || value.hasMore !== (detectedCount > value.masks.length)) return null;
   const scoreKind = value.mode === 'interactive' ? 'predicted-iou' : 'detector-confidence'; const masks: Sam31Mask[] = [];
@@ -116,5 +117,5 @@ export function parseSam31Response(value: unknown): Sam31Response | null {
   const elapsed = exact(value.elapsedMs, ['encode', 'decode']);
   if (!elapsed || typeof elapsed.encode !== 'number' || typeof elapsed.decode !== 'number' || !Number.isFinite(elapsed.encode) || !Number.isFinite(elapsed.decode) || elapsed.encode < 0 || elapsed.decode < 0 || elapsed.encode > 90_000 || elapsed.decode > 90_000) return null;
   if (value.mode === 'interactive' && (masks.length < 1 || detectedCount !== masks.length || value.hasMore)) return null;
-  return { version: SAM31_VERSION, requestId: value.requestId, sourceSha256: value.sourceSha256, width: value.width, height: value.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: value.mode, masks, detectedCount, hasMore: value.hasMore, elapsedMs: { encode: elapsed.encode, decode: elapsed.decode } };
+  return { version: SAM31_VERSION, requestId: value.requestId, sourceSha256: value.sourceSha256, width: value.width, height: value.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND, mode: value.mode, masks, detectedCount, hasMore: value.hasMore, elapsedMs: { encode: elapsed.encode, decode: elapsed.decode } };
 }

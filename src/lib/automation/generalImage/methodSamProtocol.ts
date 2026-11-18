@@ -1,5 +1,5 @@
 import { isExactDataRecord } from '@/lib/automation/guards';
-import type { Sam31Request, Sam31Response } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 
 export const METHOD_SAM_VERSION = 'method-sam-v1' as const;
 export const METHOD_SAM_MAX_PIXELS = 4_194_304;
@@ -13,12 +13,10 @@ export type MethodSamResponse = MethodSamVersioned<Sam31Response>;
 /** The browser receives a projection of the native runner's reply bound to the local request. */
 export function parseMethodSamResponse(value: unknown, request: MethodSamRequest): MethodSamResponse | null {
   const keys = ['version', 'requestId', 'sourceSha256', 'width', 'height', 'mode', 'masks', 'backend', 'modelId', 'checkpointSha256', 'hasMore', 'detectedCount', 'elapsedMs'];
-  const model: Sam31Response['modelId'] = 'sam3.1-multiplex';
-  const checkpoint: Sam31Response['checkpointSha256'] = '0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6';
   if (!isExactDataRecord(value) || Object.keys(value).length !== keys.length || !keys.every(key => Object.hasOwn(value, key))
     || value.version !== METHOD_SAM_VERSION || value.requestId !== request.requestId || value.sourceSha256 !== request.source.sha256
     || value.width !== request.source.width || value.height !== request.source.height || value.mode !== request.mode
-    || value.backend !== 'mps' || value.modelId !== model || value.checkpointSha256 !== checkpoint
+    || value.backend !== SAM31_BACKEND || value.modelId !== SAM31_MODEL_ID || value.checkpointSha256 !== SAM31_CHECKPOINT_SHA256
     || !Array.isArray(value.masks) || typeof value.detectedCount !== 'number' || !Number.isSafeInteger(value.detectedCount)
     || value.detectedCount < value.masks.length || value.hasMore !== (value.detectedCount > value.masks.length)
     || (request.mode === 'text' ? value.masks.length > 12 : value.masks.length < 1 || value.masks.length > 4 || value.hasMore)) return null;
