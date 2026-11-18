@@ -15,6 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- **Check** beside **Cull** opens a storefront grid immediately. Groups of photos that stand out appear as the on-device check runs. Select a group or start a consistent look for it.
+- **Options → Find Duplicates…** groups matching photos even if their dimensions or quality differ. Review which to keep, compare dimensions and useful size differences, and confirm which copies to remove.
 - A saved look can choose a square, a 4:5 portrait, or a custom output size and an exact background color. The result size appears in the summary and the suggested look name.
 - After undoing a kept look, you can keep that result again from its own card while the photo is unchanged. **Keep All Ready** leaves undone results alone.
 - Saved looks show which photos have already been processed and can be applied to photos added later.
@@ -31,6 +33,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- **Save** saves a photo opened from a project as a new version in that project. The editor shows where it saved, and **Save a Copy as File…** writes a separate file.
+- Photo removal names the project, explains what happens to files on your computer, and puts the list of selected photos under **Details**.
+- Ask’s starting points load on a neutral background. The look form shows when its request conflicts with the project’s **Instructions for Ask**.
 - Project instructions are labeled **Instructions for Ask**, with plain field labels.
 - Projects, waiting counts, look reviews, and Activity update across browser tabs. A visible tab gets first chance to start a new **Apply Look** job.
 - The editor downloads less JavaScript when opening and working with photos. The Activity detail opens on the settled History entry.
@@ -72,6 +77,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Ask moods protect bright skies, studio sweeps and dark interiors.** Cinematic, Moody and Noir adapt their contrast and exposure to the photo’s highlight and shadow headroom so skies, sunlit faces and off-white paper stay unbleached and dim shadows keep detail unless stark contrast or darkness is explicitly asked for.
 
 ### Fixed
+- The project title and its actions stay on one row with Ask open. The compact **Add Photos** button meets the touch target minimum on phones.
 - Saving an edited photo checks the version you opened. If another tab saved it first, the editor shows **Reload Latest** and **Save as New Version** above the canvas. Changes to other photos no longer block the save.
 - Look Keep, Undo, and Restore Version protect a photo open in another tab. Two open reviews can follow the same Undo, and an interrupted Keep that saved nothing returns the result to its previous state.
 
