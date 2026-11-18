@@ -51,7 +51,8 @@ export async function validateMethodCandidate(plan: AutomationJobPlan, record: P
       || !r.derived || typeof r.derived.enlargement !== 'number' || !Number.isFinite(r.derived.enlargement)
       || typeof r.derived.marginAdjusted !== 'boolean'
       || (r.derived.effectiveMargin !== undefined && (typeof r.derived.effectiveMargin !== 'number' || !Number.isFinite(r.derived.effectiveMargin)))
-      || !['kept', 'removed', 'replaced', 'none'].includes(r.derived.markAction)) return false;
+      || !['kept', 'removed', 'replaced', 'not-checked', 'none'].includes(r.derived.markAction)
+      || (r.derived.markNotCheckedReason !== undefined && r.derived.markNotCheckedReason !== 'too-few-photos')) return false;
     const planDigest = await sha256Text(methodJobJson(localMethodPlanPayload({ methodDigest: r.methodDigest, invocationDigest: r.invocationDigest, pixelDigest: r.pixelDigest,
       maskDigest: r.maskDigest, transform: c.transform, background: c.background, shadow: c.shadow, effects: c.effects, derived: r.derived,
       ...(c.logo && r.logoDigest ? { logo: { width: c.logo.width, height: c.logo.height, box: c.logo.box, rgbaDigest: r.logoDigest } } : {}) })));

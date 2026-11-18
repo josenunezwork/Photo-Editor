@@ -609,3 +609,80 @@ it('leaves an eligible photo unmarked even with a local model available for the 
     expect(model).toHaveBeenCalledOnce();
   } finally { model.mockRestore(); }
 });
+
+it('learns brand marks once before any sample, fails closed across all samples on learning error, caches with AbortSignal, and counts unreadable photos', async () => {
+  const brandMarksMod = await import('./projectMethodBrandMarks');
+  const sources = await sampleTestSources(4);
+  const project: LibraryProject = {
+    id: 'project-fail-closed-marks',
+    name: 'Project',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: sources.map((s, i) => ({
+      id: s.identity,
+      title: `Photo ${i}`,
+      width: s.width,
+      height: s.height,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${i}` },
+    })),
+  };
+  const version = await sampleTestVersion();
+  const readSource = vi.fn(async (_project: LibraryProject, id: string) => sources.find(s => s.identity === id)!);
+
+  // 1) A throw during sample-path mark learning must run once before any sample and fail closed on every sample.
+  const learnSpy = vi.spyOn(brandMarksMod, 'learnProjectBrandMarks').mockRejectedValue(new Error('learning crashed'));
+  try {
+    const failedTrials = await tryProjectMethodOnSamples(
+      project,
+      version,
+      {},
+      sources.slice(0, 3).map(s => s.identity),
+      readSource,
+    );
+    expect(learnSpy).toHaveBeenCalledOnce();
+    expect(readSource).not.toHaveBeenCalled();
+    expect(failedTrials).toHaveLength(3);
+    expect(failedTrials.every(t => t.trial === null && t.reason === PROJECT_METHOD_MARK_REASONS.markCheckFailed)).toBe(true);
+  } finally {
+    learnSpy.mockRestore();
+  }
+
+  // 2) Caching works even when an AbortSignal is supplied, and unreadable photos are counted so < 3 distinct records not-checked.
+  const partialReader = vi.fn(async (_project: LibraryProject, id: string) => {
+    if (id === sources[2]!.identity || id === sources[3]!.identity) throw new Error('disk read error');
+    return sources.find(s => s.identity === id)!;
+  });
+  const ac = new AbortController();
+  const digest = 'a'.repeat(64);
+  const first = await brandMarksMod.learnProjectBrandMarks(project, partialReader, ac.signal, digest);
+  expect(first.unreadablePhotos).toBe(2);
+  expect(first.distinctPhotos).toBe(2);
+  expect(first.templates).toHaveLength(0);
+  expect(partialReader).toHaveBeenCalledTimes(4);
+
+  // Second call with same digest and a fresh AbortSignal hits the cache without re-reading any photo.
+  const second = await brandMarksMod.learnProjectBrandMarks(project, partialReader, new AbortController().signal, digest);
+  expect(second).toEqual(first);
+  expect(partialReader).toHaveBeenCalledTimes(4);
+
+  // Running samples against that partially-unreadable set records markAction 'not-checked' / 'too-few-photos'.
+  const trials = await tryProjectMethodOnSamples(
+    project,
+    version,
+    {},
+    sources.slice(0, 2).map(s => s.identity),
+    readSource,
+    undefined,
+    undefined,
+    undefined,
+    first,
+  );
+  expect(trials).toHaveLength(2);
+  for (const trial of trials) {
+    expect(trial.trial?.result.receipt.derived?.markAction).toBe('not-checked');
+    expect(trial.trial?.result.receipt.derived?.markNotCheckedReason).toBe('too-few-photos');
+  }
+});

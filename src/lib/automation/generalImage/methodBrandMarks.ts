@@ -208,6 +208,8 @@ export function serializeBrandMarkSet(markSet: BrandMarkSet): string {
   return canonicalStableJson({
     schema: 'brand-mark-set-v1',
     photos: markSet.photos,
+    ...(markSet.distinctPhotos !== undefined && markSet.distinctPhotos !== markSet.photos ? { distinctPhotos: markSet.distinctPhotos } : {}),
+    ...(markSet.unreadablePhotos && markSet.unreadablePhotos > 0 ? { unreadablePhotos: markSet.unreadablePhotos } : {}),
     templates: markSet.templates.map(t => ({
       id: t.id,
       corner: t.corner,
@@ -233,10 +235,14 @@ export function serializeBrandMarkSet(markSet: BrandMarkSet): string {
 
 export function parseBrandMarkSet(jsonText: string): BrandMarkSet {
   const parsed: unknown = JSON.parse(jsonText);
-  const root = readExactDataRecord(parsed, { required: ['schema', 'photos', 'templates'] });
+  const root = readExactDataRecord(parsed, { required: ['schema', 'photos', 'templates'], optional: ['distinctPhotos', 'unreadablePhotos'] });
   const rawTemplates = root && readDenseDataArray(root.templates, 16);
+  const distinctPhotos = root && 'distinctPhotos' in root ? root.distinctPhotos : undefined;
+  const unreadablePhotos = root && 'unreadablePhotos' in root ? root.unreadablePhotos : undefined;
   if (!root || root.schema !== 'brand-mark-set-v1'
     || typeof root.photos !== 'number' || !Number.isSafeInteger(root.photos) || root.photos < 0 || root.photos > 100_000
+    || (distinctPhotos !== undefined && (typeof distinctPhotos !== 'number' || !Number.isSafeInteger(distinctPhotos) || distinctPhotos < 0 || distinctPhotos > root.photos))
+    || (unreadablePhotos !== undefined && (typeof unreadablePhotos !== 'number' || !Number.isSafeInteger(unreadablePhotos) || unreadablePhotos < 0 || unreadablePhotos > 100_000))
     || !rawTemplates) {
     throw new Error('Invalid brand-mark set file.');
   }
@@ -305,7 +311,12 @@ export function parseBrandMarkSet(jsonText: string): BrandMarkSet {
       sample: { width: sampleRec.width, height: sampleRec.height, rgba: sampleRgba },
     });
   }
-  return { photos: root.photos, templates };
+  return {
+    photos: root.photos,
+    ...(distinctPhotos !== undefined ? { distinctPhotos } : {}),
+    ...(unreadablePhotos !== undefined && unreadablePhotos > 0 ? { unreadablePhotos } : {}),
+    templates,
+  };
 }
 
 /** Formats an enlargement factor above 1.0x for card badges (for example, `1.2x` or `1.03x`). */

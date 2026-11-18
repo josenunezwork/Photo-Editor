@@ -56,13 +56,14 @@ export async function learnProjectBrandMarks(
   project: LibraryProject,
   readSource: ProjectMethodSourceReader,
   signal?: AbortSignal,
+  photoSetDigest?: string,
 ): Promise<BrandMarkSet> {
   signal?.throwIfAborted();
   const docs = project.documents.slice(0, MAX_PROJECT_METHOD_TARGETS);
   if (docs.length < BRAND_MARK_RULES.minimumWitnesses) {
     return { templates: [], photos: docs.length, distinctPhotos: docs.length };
   }
-  const key = projectCacheKey(project);
+  const key = photoSetDigest ?? projectCacheKey(project);
   const existing = learnedMarkCache.get(key);
   if (existing) {
     const resolved = await existing;
@@ -72,6 +73,7 @@ export async function learnProjectBrandMarks(
 
   const compute = async (): Promise<BrandMarkSet> => {
     const learner = createBrandMarkLearner();
+    let unreadablePhotos = 0;
     for (let i = 0; i < docs.length; i++) {
       signal?.throwIfAborted();
       const ref = docs[i]!;
@@ -80,24 +82,37 @@ export async function learnProjectBrandMarks(
         learner.add(thumb);
       } else {
         const full = await readSource(project, ref.id).catch(() => null);
+        signal?.throwIfAborted();
         if (full) learner.add({ width: full.width, height: full.height, rgba: full.rgba });
+        else unreadablePhotos++;
       }
       if ((i + 1) % 8 === 0) await yieldPixelSlice();
     }
     signal?.throwIfAborted();
-    return learner.finish();
+    const finished = learner.finish();
+    return unreadablePhotos > 0 ? { ...finished, unreadablePhotos } : finished;
   };
 
-  if (signal) return compute();
+  const remember = (promise: Promise<BrandMarkSet>) => {
+    if (learnedMarkCache.size >= CACHE_LIMIT) {
+      const oldest = learnedMarkCache.keys().next().value;
+      if (oldest !== undefined) learnedMarkCache.delete(oldest);
+    }
+    learnedMarkCache.set(key, promise);
+  };
+
+  if (signal) {
+    // Only cache completed non-aborted runs so a cancelled signal never poisons later runs for the same photo set.
+    const result = await compute();
+    signal.throwIfAborted();
+    remember(Promise.resolve(result));
+    return result;
+  }
   const promise = compute().catch(error => {
     learnedMarkCache.delete(key);
     throw error;
   });
-  if (learnedMarkCache.size >= CACHE_LIMIT) {
-    const oldest = learnedMarkCache.keys().next().value;
-    if (oldest !== undefined) learnedMarkCache.delete(oldest);
-  }
-  learnedMarkCache.set(key, promise);
+  remember(promise);
   return promise;
 }
 

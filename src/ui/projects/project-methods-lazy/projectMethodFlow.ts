@@ -117,20 +117,34 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
   await requireCurrentProjectLook(version);
   const trials: ProjectSampleTrial[] = [];
   let learnedMarkSet: BrandMarkSet | null | undefined = markSet;
+  let markLearningFailed = false;
   const usesBrandMarks = markSet !== null && version.definition.schema === 'general-image-method-v6';
+  // Learn brand marks ONCE before any sample runs; a learning failure fails closed for every sample without retrying.
+  if (usesBrandMarks && learnedMarkSet === undefined && !signal?.aborted) {
+    try {
+      const { learnProjectBrandMarks } = await import('./projectMethodBrandMarks');
+      learnedMarkSet = await learnProjectBrandMarks(project, readSource, signal);
+    } catch (error) {
+      if (signal?.aborted) return trials;
+      reportBrowserMethodError(error);
+      markLearningFailed = true;
+    }
+  }
   for (const refId of refIds) {
     if (signal?.aborted) break;
     let result: ProjectSampleTrial;
+    if (markLearningFailed) {
+      result = { refId, witness: null, trial: null, reason: projectMethodReasonText(['mark-check-failed']) };
+      trials.push(result);
+      onProgress?.(trials.length, result);
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      continue;
+    }
     try {
       const source = await readSource(project, refId);
       if (signal?.aborted) break;
       const witness = await methodSampleWitness(refId, source);
       if (signal?.aborted) break;
-      if (usesBrandMarks && learnedMarkSet === undefined) {
-        const { learnProjectBrandMarks } = await import('./projectMethodBrandMarks');
-        learnedMarkSet = await learnProjectBrandMarks(project, readSource, signal);
-        if (signal?.aborted) break;
-      }
       const markEvidence = witness && learnedMarkSet
         ? await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest)
         : undefined;

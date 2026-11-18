@@ -189,19 +189,21 @@ async function resolveRunBrandMarkSet(
   }
   let decoder: Promise<BrowserColorDecoder> | undefined;
   const learner = createBrandMarkLearner();
+  let unreadablePhotos = 0;
   try {
     for (const sourcePath of supportedFiles) {
       const bytes = await readOriginal(sourcePath, invocation.method.artifact.limits.bytes).catch(() => null);
-      if (!bytes) continue;
+      if (!bytes) { unreadablePhotos++; continue; }
       const decoded = await decodeSourceSrgb(bytes, () => (decoder ??= startBrowserColorDecoder())).catch(() => null);
-      if (!decoded?.ok) continue;
+      if (!decoded?.ok) { unreadablePhotos++; continue; }
       // Extract only bounded downscaled corner candidates and fingerprint, releasing the full decoded raster immediately.
       learner.add({ width: decoded.source.width, height: decoded.source.height, rgba: decoded.source.rgba });
     }
   } finally {
     await (await decoder)?.close();
   }
-  return learner.finish();
+  const finished = learner.finish();
+  return unreadablePhotos > 0 ? { ...finished, unreadablePhotos } : finished;
 }
 /** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
 export async function runMethodFiles(options: MethodRunOptions) {
@@ -350,6 +352,9 @@ export async function runMethodFiles(options: MethodRunOptions) {
     await Promise.all(workers.map(worker => worker.close()));
     await journal.close();
   }
+  const markDistinctPhotos = markSet ? (markSet.distinctPhotos ?? markSet.photos) : 0;
+  const markUnreadablePhotos = markSet?.unreadablePhotos ?? 0;
+  const marksNotChecked = !!markSet && markSet.templates.length === 0 && markDistinctPhotos < BRAND_MARK_RULES.minimumWitnesses;
   const brandMarksReceipt = options.brandMarks === 'off'
     ? 'off' as const
     : {
@@ -359,7 +364,10 @@ export async function runMethodFiles(options: MethodRunOptions) {
             ? 'file' as const
             : 'auto' as const,
         photos: markSet!.photos,
+        ...(markUnreadablePhotos > 0 || marksNotChecked ? { distinctPhotos: markDistinctPhotos } : {}),
+        ...(markUnreadablePhotos > 0 ? { unreadablePhotos: markUnreadablePhotos } : {}),
         templates: markSet!.templates.length,
+        ...(marksNotChecked ? { checked: false as const, notCheckedReason: 'too-few-photos' as const } : {}),
       };
   const receipt = { schema: 'local-method-files-v1', methodDigest: invocation.methodDigest, parameters: invocation.parameters,
     brandMarks: brandMarksReceipt, localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length,

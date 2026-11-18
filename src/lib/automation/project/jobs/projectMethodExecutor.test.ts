@@ -194,17 +194,56 @@ it('stops an in-flight SAM request and dispatches no further prompts when the jo
   expect((await s.database.load('method-job')).job?.status).toBe('cancelled');
 });
 
-it('fails closed on every photo when mark learning throws and records the error in job details', async () => {
+it('learns brand marks once before any photo, fails closed with zero staged candidates including after resume, and passes photoSetDigest', async () => {
   const s = await methodJobTestSetup();
   const claimed = await s.database.claim('method-job', 'tab', 100_000);
   if (claimed.status !== 'claimed') throw new Error('Missing method job');
-  const markEvidence = vi.fn(async () => {
+  const order: string[] = [];
+  let capturedDigest = '';
+  const learnBrandMarks = vi.fn(async (_project, _def, photoSetDigest: string) => {
+    order.push('learn');
+    capturedDigest = photoSetDigest;
     throw new Error('thumbnail decoder crashed during mark learning');
   });
+  const readSource = vi.fn(async (proj: Parameters<typeof s.publication.readSource>[0], id: string) => {
+    order.push(`read:${id}`);
+    return s.publication.readSource(proj, id);
+  });
   const subjectEvidence = vi.fn(async () => undefined);
+
+  // Pause after item 0 so we also verify that resuming never resets the markCheckError latch.
+  let pauseTriggered = false;
   await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
-    readSource: s.publication.readSource,
-    markEvidence,
+    readSource,
+    learnBrandMarks,
+    subjectEvidence,
+  }, async () => s.project, {
+    assertActive() {},
+    async checkpoint() {
+      if (!pauseTriggered) {
+        const { items } = await s.database.listItems('method-job');
+        if (items[0]?.status === 'skipped') {
+          pauseTriggered = true;
+          await s.database.requestControl('method-job', 'pause', 'operator');
+        }
+      }
+    },
+  });
+
+  const pausedJob = (await s.database.load('method-job')).job;
+  expect(pausedJob?.status).toBe('paused');
+  expect(learnBrandMarks).toHaveBeenCalledOnce();
+  expect(capturedDigest).toMatch(/^[a-f0-9]{64}$/);
+  expect(order).toEqual(['learn']);
+  expect(readSource).not.toHaveBeenCalled();
+
+  // Resume the paused job: latch must persist from ledger without calling learnBrandMarks again or staging any candidate.
+  await s.database.requestControl('method-job', 'resume', 'operator');
+  const resumed = await s.database.claim('method-job', 'tab-2', 100_000);
+  if (resumed.status !== 'claimed') throw new Error('Could not reclaim paused job');
+  await runProjectMethodJob(resumed.job, resumed.fence, s.database, {
+    readSource,
+    learnBrandMarks,
     subjectEvidence,
   }, async () => s.project, { assertActive() {} });
 
@@ -214,8 +253,8 @@ it('fails closed on every photo when mark learning throws and records the error 
   expect(items.every(item => item.skipReason === COPY.markCheckFailed)).toBe(true);
   expect(items.every(item => item.methodResult === undefined)).toBe(true);
   expect(items.every(item => item.methodFailureJson?.includes('mark-check-failed'))).toBe(true);
-  // Once mark learning fails on the first photo, no later photo is executed without logo protection.
-  expect(markEvidence).toHaveBeenCalledOnce();
+  expect(learnBrandMarks).toHaveBeenCalledOnce();
+  expect(readSource).not.toHaveBeenCalled();
   expect(subjectEvidence).not.toHaveBeenCalled();
 
   const loaded = (await s.database.load('method-job')).job;
@@ -223,7 +262,35 @@ it('fails closed on every photo when mark learning throws and records the error 
   expect(report?.kind).toBe('report');
   if (report?.kind === 'report') {
     expect(report.summary).toContain(COPY.markCheckFailed);
-    expect(report.summary).toContain('thumbnail decoder crashed during mark learning');
-    expect(report.metrics?.skippedReasons?.[0]).toContain('thumbnail decoder crashed during mark learning');
+  }
+});
+
+it('learns brand marks once before photo 0 on a passing run and records not-checked when fewer than 3 photos are readable', async () => {
+  const s = await methodJobTestSetup();
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  const callOrder: string[] = [];
+  const learnBrandMarks = vi.fn(async () => {
+    callOrder.push('learn');
+    return { templates: [], photos: 2, distinctPhotos: 2, unreadablePhotos: 2 };
+  });
+  const readSource = vi.fn(async (proj: Parameters<typeof s.publication.readSource>[0], id: string) => {
+    callOrder.push(`read:${id}`);
+    return s.publication.readSource(proj, id);
+  });
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource,
+    learnBrandMarks,
+  }, async () => s.project, { assertActive() {} });
+
+  expect(learnBrandMarks).toHaveBeenCalledOnce();
+  expect(callOrder[0]).toBe('learn');
+  const { items } = await s.database.listItems('method-job');
+  const succeeded = items.filter(item => item.status === 'succeeded');
+  expect(succeeded.length).toBeGreaterThanOrEqual(1);
+  for (const item of succeeded) {
+    const parsed = JSON.parse(item.methodResult!.executionJson) as { derived?: { markAction?: string; markNotCheckedReason?: string } };
+    expect(parsed.derived?.markAction).toBe('not-checked');
+    expect(parsed.derived?.markNotCheckedReason).toBe('too-few-photos');
   }
 });

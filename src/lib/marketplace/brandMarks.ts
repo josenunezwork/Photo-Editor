@@ -60,6 +60,8 @@ export interface BrandMarkSet {
   readonly photos: number;
   /** Distinct products seen across those photos (near-identical shots count once). */
   readonly distinctPhotos?: number;
+  /** Photos that could not be read or decoded during learning; counted explicitly instead of silently skipped. */
+  readonly unreadablePhotos?: number;
 }
 
 export interface BrandMarkFinding {

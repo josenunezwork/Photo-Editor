@@ -1,3 +1,5 @@
+import { sha256Text } from '@/lib/automation/core/digest';
+import { buildLocalMethodMarkEvidence, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { projectMethodSource } from './projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
@@ -16,7 +18,12 @@ export interface ProjectMethodExecutionPorts {
   readonly readSource: (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
   readonly subjectEvidence?: (definition: GeneralImageMethodDefinition, source: LocalMethodSource, signal?: AbortSignal) => Promise<LocalMethodSource['evidence']>;
   readonly browserSubjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
-  readonly markEvidence?: (project: LibraryProject, definition: GeneralImageMethodDefinition, source: LocalMethodSource, signal?: AbortSignal) => Promise<LocalMethodSource['markEvidence']>;
+  readonly learnBrandMarks?: (
+    project: LibraryProject,
+    definition: GeneralImageMethodDefinition,
+    photoSetDigest: string,
+    signal?: AbortSignal,
+  ) => Promise<BrandMarkSet | null | undefined>;
 }
 function requireWrite(result: AutomationJobMutationResult): void {
   if (result.status !== 'updated') throw new Error(COPY.checkpointRefused);
@@ -45,7 +52,45 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     || ledger.items.some((item, i) => (item.status === 'succeeded' && !item.methodResult) || item.ordinal !== i || item.documentRefId !== scope.targets[i]?.documentRefId
       || (i < fresh!.batchSummary!.nextOrdinal ? !['succeeded', 'skipped'].includes(item.status) : item.status !== 'pending'))) throw new Error(COPY.ledgerCheck);
   if (fresh.steps[0]?.status === 'pending') requireWrite(await database.updateStep(job.id, fence, 'run-batch', { status: 'running' }));
+  // Restore any prior run-level mark-check failure from the durable ledger so resuming never clears the fail-closed latch.
   let markCheckError: string | null = null;
+  for (const item of ledger.items) {
+    if (item.status === 'skipped' && item.skipReason === COPY.markCheckFailed) {
+      markCheckError = COPY.markCheckFailed;
+      break;
+    }
+    if (item.methodFailureJson) {
+      try {
+        const parsed = JSON.parse(item.methodFailureJson) as { failures?: readonly string[] };
+        if (Array.isArray(parsed.failures) && parsed.failures.includes('mark-check-failed')) {
+          markCheckError = COPY.markCheckFailed;
+          break;
+        }
+      } catch {
+        // Ignore malformed failure JSON when inspecting prior items.
+      }
+    }
+  }
+  // Learn brand marks ONCE per run before any photo is processed so a learning error stages zero Ready candidates.
+  let learnedMarkSet: BrandMarkSet | null | undefined;
+  if (markCheckError === null && fresh.batchSummary.nextOrdinal < scope.targets.length
+    && ports.learnBrandMarks && version.definition.schema === 'general-image-method-v6') {
+    await guard.checkpoint?.(); guard.assertActive();
+    const project = await getProject(projectId);
+    guard.assertActive();
+    if (project) {
+      const photoSetDigest = await sha256Text(methodJobJson({
+        projectId,
+        targets: scope.targets.map(t => ({ id: t.documentRefId, source: projectMethodSource(t) })),
+      }));
+      try {
+        learnedMarkSet = await ports.learnBrandMarks(project, version.definition, photoSetDigest, guard.signal);
+      } catch (error) {
+        guard.assertActive();
+        markCheckError = formatMarkCheckError(error);
+      }
+    }
+  }
   for (let ordinal = fresh.batchSummary.nextOrdinal; ordinal < scope.targets.length; ordinal++) {
     await guard.checkpoint?.(); guard.assertActive();
     fresh = (await database.load(job.id)).job;
@@ -67,17 +112,19 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       else {
         const source = await ports.readSource(project!, target.documentRefId);
         guard.assertActive();
-        if (methodJobJson(await methodSampleWitness(projectMethodSource(target).id, source)) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
+        const witness = await methodSampleWitness(projectMethodSource(target).id, source);
+        if (methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
         else {
-          // Never drop brand-mark protection silently: a learning or mark-check error fails closed for the run.
           let markEvidence: LocalMethodSource['markEvidence'];
-          try {
-            markEvidence = await ports.markEvidence?.(project!, version.definition, source, guard.signal);
-          } catch (error) {
-            guard.assertActive();
-            markCheckError = formatMarkCheckError(error);
-            reason = COPY.markCheckFailed;
-            failureJson = methodJobJson({ failures: ['mark-check-failed'] });
+          if (learnedMarkSet) {
+            try {
+              markEvidence = await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest);
+            } catch (error) {
+              guard.assertActive();
+              markCheckError = formatMarkCheckError(error);
+              reason = COPY.markCheckFailed;
+              failureJson = methodJobJson({ failures: ['mark-check-failed'] });
+            }
           }
           if (markCheckError === null) {
             guard.assertActive();

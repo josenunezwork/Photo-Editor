@@ -590,3 +590,41 @@ it('auto-learns brand marks on large images one at a time without retaining deco
   // Sample was cropped from the bounded downscaled copy (<= 768 px long edge), never the 1600 px full raster.
   expect(capturedMarkSet!.templates[0]!.sample.width).toBeLessThan(200);
 });
+
+it('counts unreadable photos during CLI auto brand-mark learning and records marks as not checked when fewer than 3 remain learnable', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-method-unreadable-'));
+  roots.push(root);
+  const input = join(root, 'in'), out = join(root, 'out');
+  await mkdir(input);
+  const w = 240, h = 240;
+  for (let i = 0; i < 2; i++) {
+    const rgba = new Uint8Array(w * h * 4).fill(255);
+    const r = 40 + i * 50, g = 90 + i * 25, b = 150 - i * 30;
+    for (let y = 30; y < 210; y++) {
+      for (let x = 35; x < 205; x++) rgba.set([r, g, b, 255], (y * w + x) * 4);
+    }
+    await writeFile(join(input, `good-${i}.png`), encodeRgba8Png({ width: w, height: h, data: rgba }));
+  }
+  // Two corrupt PNG files that cannot be decoded during learning.
+  await writeFile(join(input, 'corrupt-0.png'), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]));
+  await writeFile(join(input, 'corrupt-1.png'), new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+
+  const baseMethod = await localMethodFixture();
+  const receipt = await runMethodFiles({ method: baseMethod, input, out, jobs: 1, execute: executeMethodWork });
+  expect(receipt.brandMarks).toEqual({
+    mode: 'auto',
+    photos: 2,
+    distinctPhotos: 2,
+    unreadablePhotos: 2,
+    templates: 0,
+    checked: false,
+    notCheckedReason: 'too-few-photos',
+  });
+  const goodRows = receipt.rows.filter(r => r.source.startsWith('good-'));
+  expect(goodRows).toHaveLength(2);
+  for (const row of goodRows) {
+    const exec = row.execution as { derived?: { markAction?: string; markNotCheckedReason?: string } };
+    expect(exec.derived?.markAction).toBe('not-checked');
+    expect(exec.derived?.markNotCheckedReason).toBe('too-few-photos');
+  }
+});
