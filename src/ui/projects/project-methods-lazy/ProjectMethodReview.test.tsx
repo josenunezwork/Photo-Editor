@@ -127,12 +127,13 @@ it('closes the picker and aborts its request when a different job reuses the row
 });
 
 it('never renders a stored thumbnail that is not a bounded local image', async () => {
+  items.value[0] = item(0, 'skipped', { needsCheck: true });
   const remote = { ...project, documents: project.documents.map((ref, i) => ({ ...ref, thumbnail: i === 1 ? 'https://example.test/thumb.png' : 'data:image/png;base64,iVBORw0KGgo=' })) } as LibraryProject;
   render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" project={remote} />);
-  await screen.findByRole('checkbox', { name: COPY.select('Photo c') });
+  await screen.findByRole('img', { name: 'Photo a' });
   const sources = [...document.querySelectorAll('img')].map(img => img.getAttribute('src'));
   expect(sources).not.toContain('https://example.test/thumb.png');
-  expect(sources.length).toBeGreaterThan(0);
+  expect(sources).toContain('data:image/png;base64,iVBORw0KGgo=');
 });
 
 it('explains the check in words and shows what opening the two photos in Ask could cost', async () => {
