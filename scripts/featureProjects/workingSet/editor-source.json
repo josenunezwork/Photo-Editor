@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5e21edcebb2c7c14178d91370001d7ac4b1ec2b3",
-  "editorRevision": "5e21edcebb2c7c14178d91370001d7ac4b1ec2b3",
+  "qualifiedBase": "69727ac24790e295b19074bf386e659b2d0e99fe",
+  "editorRevision": "69727ac24790e295b19074bf386e659b2d0e99fe",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "915137de78c7e1fadaddb96f02271a1c16e272b8d8dbffc4460f4336dc024f01",
-      "bytes": 114770
+      "sha256": "e77bac8280f82bb10bca82bcc990ee71fc1143ffecc3585770be46277a130d00",
+      "bytes": 114892
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "7e1fef5b1f73196999cc9f8afb53217bb07c8aa2d56bcd726003d4dbd6e64fe1",
-      "bytes": 57340
+      "sha256": "03d7fb645b4a4d774c4fa28f62264bffc1ee2e3aa363d5a06c0d252757f930d5",
+      "bytes": 57642
     },
     {
       "path": "scripts/ci-browser-proof.ts",
@@ -2486,8 +2486,8 @@
     },
     {
       "path": "scripts/sw-build.ts",
-      "sha256": "8c131dfe45d3678252d45fc468aa2e428490e135ff459b08b9e8bb61f37e8b35",
-      "bytes": 38278
+      "sha256": "a39f51f69c7738ff4e3b4b287e8052be801a9d0e0b34ed30a7e6b6e2f4f4157a",
+      "bytes": 38506
     },
     {
       "path": "scripts/ui-census-coverage.d.mts",
@@ -5931,8 +5931,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodCoverage.ts",
-      "sha256": "7b77aa6a7135d03bb07afaf1268f3881b5bfa65a8ece9fe475d4dcffe5f66915",
-      "bytes": 3769
+      "sha256": "c4162531bf1b4f6adb8b98e2e91a18aea3f5fc9cb25659ac5290336a5fe9b8ff",
+      "bytes": 4921
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
@@ -7716,13 +7716,13 @@
     },
     {
       "path": "src/lib/library/libraryDb.ts",
-      "sha256": "f3fab8f9f96b794a4c3412510a9647a71fd23bff34347d07d13754c4630e4937",
-      "bytes": 119241
+      "sha256": "5ee7ce7fc3a19add0a9c31abe7178264b5ad5a2310a07349a85adc031ad2ca85",
+      "bytes": 119365
     },
     {
       "path": "src/lib/library/libraryMaintenance.ts",
-      "sha256": "e7f0b398c68e8b99adedbd602bb127052204f52569bcf271d2f2940ab09aa799",
-      "bytes": 31479
+      "sha256": "3ca308cacbc2bfbe8a3a6f975b73b507c1414170b7fb0d42896a9886256e4314",
+      "bytes": 31647
     },
     {
       "path": "src/lib/library/libraryNotifications.ts",
@@ -7771,8 +7771,8 @@
     },
     {
       "path": "src/lib/library/projectDocuments.ts",
-      "sha256": "e85e1d55114ceafee6711cc0c63074c4829561c7d8403a4ed2ec2de5714a64d2",
-      "bytes": 63660
+      "sha256": "4f1583a338514c9261022c42f66853117bf65c9c6be486bc55f65dc62e90e1b4",
+      "bytes": 63805
     },
     {
       "path": "src/lib/library/projectGridThumbnails.ts",
@@ -9251,8 +9251,8 @@
     },
     {
       "path": "src/state/libraryStore.ts",
-      "sha256": "5630896d8bd4012d4a83263d10254e80fb3037997e7797931be0fd4340cb1a89",
-      "bytes": 63278
+      "sha256": "8d77de3d429790a0f1e04079e0f2dedc66dcd50499dc7b954ec9abd5d92caf83",
+      "bytes": 63365
     },
     {
       "path": "src/state/projectTriageStore.ts",
@@ -14786,8 +14786,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "2b1634ff71676b83ed27d97a0b6ef3c05d3f897a167c927ef8f755a69a191d3b",
-      "bytes": 164630
+      "sha256": "26a7fb3bc54e98fb5f4899bd087b9a373159a9e9cf9a774b49b9cb7bfd10aec5",
+      "bytes": 165677
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -15013,6 +15013,36 @@
       "path": "src/ui/projects/detailModel.ts",
       "sha256": "517919a447a97be427edcc26bce6b8dcaff96222c139fe30de40254c5e3c713c",
       "bytes": 14490
+    },
+    {
+      "path": "src/ui/projects/duplicates-lazy/ProjectDuplicatesDialog.tsx",
+      "sha256": "485cc848db62aeb49042e943b40a2f92f9f2d934592040c9b7e68e42f63c93e8",
+      "bytes": 8247
+    },
+    {
+      "path": "src/ui/projects/duplicates-lazy/duplicateGroups.ts",
+      "sha256": "78268b5fa67524468fdd87e963c1d8df9f9b07d2f5f8fd99392a0ea407595c0f",
+      "bytes": 2517
+    },
+    {
+      "path": "src/ui/projects/duplicates-lazy/duplicateRemoval.ts",
+      "sha256": "b98c820b982811b46fea5ceb807df82ab0f4b21d964f8d30d72bc78516427631",
+      "bytes": 1954
+    },
+    {
+      "path": "src/ui/projects/duplicates-lazy/duplicateSignatures.ts",
+      "sha256": "bddd07384bcc9119d9c2a2fa5e5d4b7afabf45d96bbc54a957642fe0e4bd72b5",
+      "bytes": 5147
+    },
+    {
+      "path": "src/ui/projects/duplicates-lazy/projectDuplicateCopy.ts",
+      "sha256": "da40e4792ae7f5e5e19163f15c0be29ad5aa909d7e29130766ea028caf00a5b6",
+      "bytes": 1669
+    },
+    {
+      "path": "src/ui/projects/duplicates-lazy/projectDuplicateScan.ts",
+      "sha256": "f53c9d591e6e3195e03887737ba7d38af40beda144da67116c162c1a832ea659",
+      "bytes": 6070
     },
     {
       "path": "src/ui/projects/folderScanCopy.ts",
@@ -15306,13 +15336,13 @@
     },
     {
       "path": "src/ui/projects/projectDetailCopy.ts",
-      "sha256": "2d9323677625e6667ef42eece0b0b216b274cbe380e687dec41f0a1f11603b19",
-      "bytes": 10117
+      "sha256": "c5b3cb6a60a7d7cae5e4d2f8aa758605f9f58a61245bf396136e940118271f5e",
+      "bytes": 10157
     },
     {
       "path": "src/ui/projects/projectDocumentBatch.ts",
-      "sha256": "e6fe93f44cff636ac254b83ff238ccb8819eda61b39cd59c9d80a2c861876543",
-      "bytes": 3311
+      "sha256": "619785f4cf5bfd9b02f2d46e17ea6a9804230116567460d6b9607a8840866281",
+      "bytes": 3494
     },
     {
       "path": "src/ui/projects/projectDocumentLinkState.ts",
@@ -15636,8 +15666,8 @@
     },
     {
       "path": "src/ui/projects/useProjectDocumentSelection.ts",
-      "sha256": "c1c8eaba90a46dd474b33c217de88f0e157812f1681133fac2b1fb7afdeb2de3",
-      "bytes": 17805
+      "sha256": "3483c978becde68321a953a394c075bd9bd0d61102387ec36e1add40342e4e8b",
+      "bytes": 18135
     },
     {
       "path": "src/ui/projects/useProjectDuplicateWorkflow.ts",
@@ -15771,8 +15801,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "c81376db85950ea997ae5e758ea0a6604189e442393a0defd8a78a84164a2af4",
-      "bytes": 122213
+      "sha256": "736daf60565b4faafa58345d3164bbd0aab336b436a9239f0bbecdde85312221",
+      "bytes": 122588
     }
   ]
 }
