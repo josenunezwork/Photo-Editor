@@ -84,7 +84,7 @@ it('opens a confirmation for exactly the uncovered photos and remembers when the
 it('labels an in-flight run with View and opens its progress region', async () => {
   record('changed');
   const onOpen = vi.fn();
-  render(<Notice inputs={{ jobs: [{ ...lookApplication, status: 'running' }], looks }} onOpen={onOpen} />);
+  render(<Notice inputs={{ jobs: [{ ...lookApplication, status: 'running', lease: { ownerId: 'runner', fencingEpoch: 1, expiresAt: 100 }, outcome: null }], looks }} onOpen={onOpen} />);
   const notice = await screen.findByRole('group', { name: COPY.preparing(1, 1) });
   expect(notice.classList.contains('border')).toBe(false);
   fireEvent.click(within(notice).getByRole('button', { name: COPY.viewWaiting, description: COPY.preparing(1, 1) }));
