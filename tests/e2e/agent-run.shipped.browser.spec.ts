@@ -371,7 +371,7 @@ test('loads Automation and Clear History on request, with safe cold-offline fall
     await expectServiceWorkerControlled(page);
     await cold.setOffline(true);
     await automationToggle(page).click();
-    await expect(page.getByRole('region', { name: 'Automation' })).toContainText(LAZY_SURFACE_COPY.message('Automation'));
+    await expect(page.getByRole('alert').filter({ hasText: LAZY_SURFACE_COPY.message('Automation') })).toBeVisible();
     await expect(automationBody(page)).toHaveCount(0);
     await automationToggle(page).click();
     await openClearHistory(page);
