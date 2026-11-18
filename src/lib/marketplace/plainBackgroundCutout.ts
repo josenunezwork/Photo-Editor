@@ -407,8 +407,7 @@ export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField 
  * Extracts a whole-product matte from a verified studio sweep while protecting refractive glass rims,
  * bottle necks and laces from exterior flood leaks that would reduce clear packaging to its label.
  */
-export function studioSweepCutout(source: PixelBuffer): { alpha: Uint8Array; unfeathered: Uint8Array; sweep: StudioSweepField } | null {
-  const sweep = estimateStudioSweepField(source);
+export function studioSweepCutout(source: PixelBuffer, sweep = estimateStudioSweepField(source)): { alpha: Uint8Array; unfeathered: Uint8Array; sweep: StudioSweepField } | null {
   if (!sweep) return null;
   const { width, height, data: rgba } = source;
   const n = width * height;

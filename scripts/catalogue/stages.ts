@@ -3,7 +3,8 @@ import { basename, join } from 'node:path';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { MARKETPLACE_PROFILES, type MarketplaceReportImage, type MarketplaceReportOutput } from '@/lib/marketplace';
 import { downsampleAreaSourceRgba } from '@/lib/automation/generalImage/areaEdit';
-import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import { prepare } from '../graphicsIntake/prepare';
 import { decodeSource } from '../graphicsPack/decode';
 import { runPack } from '../graphicsPack/pipeline';
@@ -210,11 +211,12 @@ export const builtinStages: StageRegistry = {
           if (adj.regional) {
             const scale = Math.min(1, 768 / Math.max(image.width, image.height));
             const width = Math.max(1, Math.round(scale * image.width)), height = Math.max(1, Math.round(scale * image.height));
-            const sweep = image.alphaInput ? null : estimateStudioSweepField({
+            const photo = image.alphaInput ? null : studioSweepCutout({
               width, height, data: downsampleAreaSourceRgba(pixels, image.width, image.height, width, height),
             });
-            const alpha = image.alphaInput ? Uint8Array.from({ length: image.width * image.height }, (_, i) => pixels[4 * i + 3]!) : null;
-            const masks = toneRegionMasks(image.width, image.height, sweep, adj, alpha);
+            const alpha = image.alphaInput ? Uint8Array.from({ length: image.width * image.height }, (_, i) => pixels[4 * i + 3]!)
+              : photo ? upsampleAlpha8Bilinear(photo.alpha, width, height, image.width, image.height) : null;
+            const masks = toneRegionMasks(image.width, image.height, photo?.sweep ?? null, adj, alpha);
             if (masks.subject) blendToneRegion(pixels, masks.subject, buildToneChannelLuts(adj));
             if (masks.backdrop && adj.backdrop) blendToneRegion(pixels, masks.backdrop, buildToneChannelLuts(adj.backdrop));
           } else {

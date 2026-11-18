@@ -5,7 +5,8 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node
 import { isRecord } from '@/lib/guards';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSource } from '../marketplaceBatch/decode';
-import { correct, cutout, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Measurement, type SetTarget } from './consistency';
+import { consistencyBackdropTarget, correct, cutout, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Measurement, type SetTarget } from './consistency';
+import { productToneGroup, type ToneScope, type ToneTarget } from './toneMatch';
 
 const SCHEMA = 'catalogue-consistency-v1';
 export const COVERAGE = [
@@ -18,9 +19,9 @@ const inside = (root: string, path: string) => { const rel = relative(root, path
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 const escapeHtml = (value: unknown) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 interface SourceRow { path: string; product: string; sha256: string; measurement: Measurement | null; error: string | null; preview: string | null }
-interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; localOnly: true; providerRequests: 0; coverage: string[]; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
+interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; toneScope?: ToneScope; backdropTarget?: ToneTarget | null; localOnly: true; providerRequests: 0; coverage: string[]; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
 interface Cost { path: string; wallMs: number; processWallMs: number; peakRssMiB: number }
-interface Work { source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; policy: ConsistencyPolicy }
+interface Work { source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; backdropTarget?: ToneTarget | null; policy: ConsistencyPolicy }
 type Correction = ReturnType<typeof correct>;
 interface WorkResult { sha256: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations'] | null; status: Correction['status']; grades: Correction['grades'] | null; withheld: string[]; wallMs: number; peakRssMiB: number }
 export async function worker(work: Work): Promise<WorkResult> {
@@ -36,7 +37,7 @@ export async function worker(work: Work): Promise<WorkResult> {
   let operations: Correction['operations'] | null = null, withheld: string[] = [];
   let status: Correction['status'] = 'skipped', grades: Correction['grades'] | null = null;
   if (work.target) {
-    const result = correct(source, work.target, work.policy, matte, measurement);
+    const result = correct(source, work.target, work.policy, matte, measurement, work.backdropTarget);
     operations = result.operations; withheld = result.withheld; status = result.status; grades = result.grades;
     if (result.image) {
       output = 'images/' + work.id + '.png';
@@ -70,7 +71,7 @@ async function workInProcess(work: Work): Promise<WorkResult> {
     child.stdin.end(JSON.stringify(work));
   });
 }
-async function sources(root: string): Promise<{ path: string; product: string }[]> {
+async function sources(root: string, scope?: ToneScope): Promise<{ path: string; product: string }[]> {
   const result: { path: string; product: string }[] = [];
   async function walk(directory: string) {
     const entries = (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -80,7 +81,10 @@ async function sources(root: string): Promise<{ path: string; product: string }[
       if (entry.isDirectory()) await walk(path);
       else if (entry.isFile() && /\.(png|jpe?g)$/iu.test(extname(path))) {
         const rel = relative(root, path), parent = relative(root, dirname(path));
-        result.push({ path: rel, product: parent || 'root' });
+        const product = scope === 'product-groups'
+          ? productToneGroup(rel.split(sep).join('/')) ?? 'photo:' + rel
+          : scope === 'whole-set' ? 'whole-set' : parent || 'root';
+        result.push({ path: rel, product });
       }
     }
   }
@@ -112,7 +116,7 @@ function contactSheet(report: Report, results?: Map<string, WorkResult>, manifes
   };
   const articles = report.rows.map(row => {
     const result = results?.get(row.path);
-    const flagText = row.error ?? (row.flags.map(f => `${f.metric}: ${JSON.stringify(f.measured)} → ${JSON.stringify(f.target)} (tolerance ${f.tolerance})`).join('; ') || 'No numeric flags');
+    const flagText = row.error ?? (row.flags.map(f => f.reason ?? `${f.metric}: ${JSON.stringify(f.measured)} → ${JSON.stringify(f.target)} (tolerance ${f.tolerance})`).join('; ') || 'No numeric flags');
     const withheld = results ? `<p>${escapeHtml(result?.status ?? 'skipped')}: ${escapeHtml(result?.operations?.mode ?? 'no output')}</p><p>${escapeHtml(result?.withheld.join('; ') || (result ? 'All corrections available' : failures.get(row.path) ?? row.error ?? 'worker failed'))}</p>` : '';
     return `<article><h2>${escapeHtml(row.product + ' / ' + row.path)}</h2>${figures(row, result)}${withheld}
 <p>${escapeHtml(flagText)}</p><details><summary>Measured numbers and corrections</summary><pre>${escapeHtml(json({ before: row.measurement, setTarget: report.sets[row.product], after: result?.after, operations: result?.operations, confidence: result?.grades, withheld: result?.withheld }))}</pre></details></article>`;
@@ -137,9 +141,9 @@ ${summaryLine}<h2>Existing coverage</h2><ul>${COVERAGE.map(s => `<li>${escapeHtm
 ${articles}${manifestRows ? '<p>See manifest.json for original/output SHA-256 and all exceptions.</p>' : ''}</html>`;
 }
 
-export async function reportCatalogue(inputPath: string, outPath: string, policy: ConsistencyPolicy) {
+export async function reportCatalogue(inputPath: string, outPath: string, policy: ConsistencyPolicy, toneScope: ToneScope = 'product-groups') {
   validatePolicy(policy);
-  const input = await realpath(inputPath), files = await sources(input), out = await freshOutput(input, outPath);
+  const input = await realpath(inputPath), files = await sources(input, toneScope), out = await freshOutput(input, outPath);
   const rows: SourceRow[] = [], costs: Cost[] = [];
   for (const [index, file] of files.entries()) {
     const source = join(input, file.path), start = performance.now();
@@ -149,8 +153,9 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       costs.push({ path: file.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB });
     } catch (error) { if (error instanceof Error && error.name === 'AbortError') throw error; rows.push({ ...file, sha256: hash(await readFile(source)), measurement: null, error: String(error), preview: null }); }
   }
-  const sets: Record<string, SetTarget> = Object.fromEntries([...new Set(rows.map(r => r.product))].map(product => [product, setTarget(rows.flatMap(r => r.product === product && r.measurement ? [r.measurement] : []))]));
-  const report: Report = { schema: SCHEMA, input, policy, localOnly: true, providerRequests: 0, coverage: COVERAGE, sets, setMeasurements: {}, rows: rows.map(row => ({ ...row, flags: row.measurement ? findings(row.measurement, sets[row.product]!, policy) : [] })) };
+  const sets: Record<string, SetTarget> = Object.fromEntries([...new Set(rows.map(r => r.product))].map(product => [product, setTarget(rows.flatMap(r => r.product === product && r.measurement ? [r.measurement] : []), toneScope)]));
+  const backdropTarget = toneScope === 'product-groups' ? consistencyBackdropTarget(rows.flatMap(row => row.measurement ? [row.measurement] : [])) : null;
+  const report: Report = { schema: SCHEMA, input, policy, toneScope, backdropTarget, localOnly: true, providerRequests: 0, coverage: COVERAGE, sets, setMeasurements: {}, rows: rows.map(row => ({ ...row, flags: row.measurement ? findings(row.measurement, sets[row.product]!, policy) : [] })) };
   report.setMeasurements = Object.fromEntries(Object.keys(sets).map(product => {
     const group = report.rows.filter(row => row.product === product);
     return [product, { ...summarizeMeasurements(group.flatMap(row => row.measurement ? [row.measurement] : [])), flaggedImages: group.filter(row => row.flags.length > 0).length, flags: group.reduce((n, row) => n + row.flags.length, 0), outlierPaths: group.filter(row => row.flags.length > 0).map(row => row.path) }];
@@ -162,6 +167,12 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
 }
 function parseReport(value: unknown): Report {
   if (!isRecord(value) || value.schema !== SCHEMA || typeof value.input !== 'string' || !isRecord(value.policy) || !Array.isArray(value.rows) || !isRecord(value.sets)) throw new Error('Invalid consistency report');
+  if (value.toneScope !== undefined && value.toneScope !== 'product-groups' && value.toneScope !== 'whole-set') throw new Error('Invalid tone scope');
+  const backdrop = value.backdropTarget;
+  if (backdrop != null && (!isRecord(backdrop) || typeof backdrop.targetLuminance !== 'number' || !(backdrop.targetLuminance > 0 && backdrop.targetLuminance <= 1)
+    || !Number.isSafeInteger(backdrop.referenceCount) || Number(backdrop.referenceCount) < 2
+    || !Array.isArray(backdrop.targetNeutralPoint) || backdrop.targetNeutralPoint.length !== 3
+    || backdrop.targetNeutralPoint.some(gain => typeof gain !== 'number' || !(gain > 0 && gain <= 3)))) throw new Error('Invalid backdrop target');
   const policy = { width: Number(value.policy.width), height: Number(value.policy.height), margin: Number(value.policy.margin) };
   validatePolicy(policy);
   for (const row of value.rows) {
@@ -176,7 +187,7 @@ function parseReport(value: unknown): Report {
 }
 export async function fixCatalogue(reportPath: string, outPath: string) {
   const report = parseReport(JSON.parse(await readFile(reportPath, 'utf8'))), input = await realpath(report.input);
-  const available = new Map((await sources(input)).map(file => [file.path, file.product]));
+  const available = new Map((await sources(input, report.toneScope)).map(file => [file.path, file.product]));
   if (new Set(report.rows.map(row => row.path)).size !== report.rows.length) throw new Error('Duplicate report source');
   // Verify every source before creating candidates; a stale report cannot mix revisions.
   for (const row of report.rows) {
@@ -186,7 +197,7 @@ export async function fixCatalogue(reportPath: string, outPath: string) {
   for (const [index, row] of report.rows.entries()) {
     const start = performance.now();
     try {
-      const result = await workInProcess({ source: join(input, row.path), expectedHash: row.sha256, out, id: String(index).padStart(6, '0'), policy: report.policy, target: report.sets[row.product]! });
+      const result = await workInProcess({ source: join(input, row.path), expectedHash: row.sha256, out, id: String(index).padStart(6, '0'), policy: report.policy, target: report.sets[row.product]!, backdropTarget: report.backdropTarget });
       results.set(row.path, result);
       const afterTarget = result.grades?.background.applied ? { ...report.sets[row.product]!, whiteBalance: [0, 0] } : report.sets[row.product]!;
       rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: findings(result.measurement, report.sets[row.product]!, report.policy), afterFlags: result.after ? findings(result.after, afterTarget, report.policy) : null });

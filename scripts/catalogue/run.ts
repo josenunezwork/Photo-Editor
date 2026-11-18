@@ -510,7 +510,7 @@ export async function runCatalogue(options: Options, log: (line: string) => void
         targetNeutralPoint: plan.targetNeutralPoint,
         referenceCount: plan.referenceCount,
         backdropTarget: plan.backdropTarget,
-        backdropOutput: 'Candidate framing uses the presentation background.',
+        backdropOutput: 'Source backdrop matching applies where retained. Replacement backgrounds use the presentation colour.',
         groups: Object.fromEntries(plan.groups),
         productGroups: Object.fromEntries(samples.map(sample => [sample.id, sample.productGroup])),
         adjustments: Object.fromEntries([...plan.adjustments.entries()]),

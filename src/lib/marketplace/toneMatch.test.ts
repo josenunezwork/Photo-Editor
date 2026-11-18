@@ -106,8 +106,8 @@ describe('shared set tone matching', () => {
 
   it('pairs SKU views and uses only their own subject neutrals for the subject target', () => {
     const samples = [
-      makeSyntheticScene({ id: 'ABC123_1.jpg', bgRgb: [255, 255, 255], fgRgb: [130, 125, 122] }),
-      makeSyntheticScene({ id: 'abc123_2.jpeg', bgRgb: [255, 255, 255], fgRgb: [148, 150, 153] }),
+      makeSyntheticScene({ id: 'ABC123_1.jpg', bgRgb: [255, 255, 255], fgRgb: [129, 126, 124] }),
+      makeSyntheticScene({ id: 'abc123_2.jpeg', bgRgb: [255, 255, 255], fgRgb: [151, 152, 155] }),
       makeSyntheticScene({ id: 'bottle.jpg', bgRgb: [255, 255, 255], fgRgb: [192, 190, 185] }),
     ].map(scene => ({ ...measureProductToneSample(scene), productGroup: productToneGroup(scene.id) }));
     const plan = planSetToneMatch(samples);
@@ -118,5 +118,7 @@ describe('shared set tone matching', () => {
     expect(plan.adjustments.get(samples[0]!.id)!.wbGains[2]).toBeGreaterThan(1);
     expect(plan.adjustments.get(samples[2]!.id)?.identity).toBe(true);
     expect(productToneGroup('shoes/side.jpg')).toBe(productToneGroup('shoes/detail.jpg'));
+    expect(productToneGroup('inputs/ABC123_1.jpg')).toBe('sku:abc123');
+    expect(productToneGroup('IMG_012.jpg')).toBeNull();
   });
 });

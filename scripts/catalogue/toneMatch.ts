@@ -1,8 +1,10 @@
 export {
   applyToneChannelLutsInPlace,
+  backdropToneTarget,
   blendToneRegion,
   buildToneChannelLuts,
   measureProductToneSample,
+  planBackdropToneCorrection,
   planSetToneMatch,
   productToneGroup,
   CLIPPED_BACKDROP,
@@ -14,4 +16,5 @@ export {
   type SetTonePlan,
   type ToneShaderControls,
   type ToneScope,
+  type ToneTarget,
 } from '@/lib/marketplace/toneMatch';

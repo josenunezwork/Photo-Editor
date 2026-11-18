@@ -9,9 +9,11 @@ export const CLIPPED_BACKDROP = 'backdrop kept: clipped white carries no colour 
 /** A directory is a product label when supplied relative to the catalogue root. */
 export function productToneGroup(path: string): string | null {
   const slash = path.lastIndexOf('/');
-  if (slash > 0) return 'folder:' + path.slice(0, slash);
-  const sku = /^(.+?)_{1,2}\d{1,3}\.[^.]+$/u.exec(path);
-  return sku ? 'sku:' + sku[1]!.toLowerCase() : null;
+  const sku = /^([^.]+?)_{1,2}\d{1,3}(?:\.[^.]+)?$/u.exec(path.slice(slash + 1))?.[1]?.toLowerCase();
+  if (sku && !/^(?:img|dscn?|pxl|photos?|images?|pictures?|shots?|captures?|scans?|screenshots?|untitled)$/u.test(sku)) {
+    return 'sku:' + sku;
+  }
+  return slash > 0 ? 'folder:' + path.slice(0, slash) : null;
 }
 
 export interface ProductToneSample {
@@ -305,6 +307,20 @@ function planCorrection(
   return { exposureEv, wbGains, identity: exposureEv === 0 && wbGains.every(gain => gain === 1) };
 }
 
+export function planBackdropToneCorrection(source: Rgb, target: ToneTarget, bounds: ToneBounds = {}): ToneCorrection | undefined {
+  if (target.targetLuminance === null) return undefined;
+  return planCorrection(luminance(source), target.targetLuminance, normalizeMeanOne(source), target.targetNeutralPoint, bounds);
+}
+
+export function backdropToneTarget(references: readonly Rgb[]): ToneTarget | null {
+  if (references.length < 2) return null;
+  return {
+    targetLuminance: median(references.map(luminance)),
+    targetNeutralPoint: normalizeMeanOne(medianRgb(references.map(normalizeMeanOne))),
+    referenceCount: references.length,
+  };
+}
+
 /** Uses independent references for the backdrop and each group of comparable product views. */
 export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: ToneBounds = {}): SetTonePlan {
   if (bounds.scope === 'whole-set') return planWholeSetToneMatch(samples, bounds);
@@ -335,11 +351,7 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
     });
   }
 
-  const backdropTarget = backdropRefs.length >= 2 ? {
-    targetLuminance: median(backdropRefs.map(luminance)),
-    targetNeutralPoint: normalizeMeanOne(medianRgb(backdropRefs.map(normalizeMeanOne))),
-    referenceCount: backdropRefs.length,
-  } : null;
+  const backdropTarget = backdropToneTarget(backdropRefs);
   const adjustments = new Map<string, ImageToneAdjustment>();
   for (const sample of samples) {
     const group = sample.productGroup ? groups.get(sample.productGroup) : null;
@@ -348,7 +360,7 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
       ? planCorrection(sample.subjectLuminance!, group.targetLuminance!, sample.subjectNeutralPoint ?? null, groupNeutrals.get(sample.productGroup!) ?? null, bounds)
       : IDENTITY;
     const backdrop = backdropTarget && sample.neutralSource === 'backdrop' && sample.backdropRgb
-      ? planCorrection(luminance(sample.backdropRgb), backdropTarget.targetLuminance, sample.neutralPoint, backdropTarget.targetNeutralPoint, bounds)
+      ? planBackdropToneCorrection(sample.backdropRgb, backdropTarget, bounds)
       : undefined;
     const notes: string[] = [];
     if (!matchSubject) notes.push(TONE_KEPT_NO_PEERS);
@@ -457,7 +469,7 @@ export function toneRegionMasks(
       const i = y * width + x;
       const sx = sweep && !matchedSize ? Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width)) : x;
       const si = sweep ? sy * sweep.width + sx : 0;
-      const exterior = sweep && (sweep.cleanSweep[si] || sweep.sweepShadow[si]);
+      const exterior = sweep && (sweep.cleanSweep[si] || (subjectAlpha && sweep.sweepShadow[si]));
       const coverage = subjectAlpha?.[i] ?? (exterior ? 0 : 255);
       if (subject) subject[i] = coverage;
       if (backdrop && exterior) backdrop[i] = 255 - coverage;
