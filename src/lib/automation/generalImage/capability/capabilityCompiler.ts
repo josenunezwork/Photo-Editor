@@ -17,7 +17,19 @@
  */
 import { CAPABILITY_HARD_CEILINGS, utf8ByteLength } from './capabilityProtocol';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Language Tables and AST Types               — Ceilings, forbidden/allowed tables, AST types, and CapabilityCompileError.
+//   2. Lexer                                       — Punctuation tables, printable-ASCII checks, and tokenizeCapabilitySource.
+//   3. Recursive-Descent Parser and Scope Verifier — Lexical scope, property allow-lists, expression/statement/if-chain parsers.
+//   4. Static Call-Graph Acyclicity Check          — Iterative call-graph extraction and 3-color DFS rejecting recursion cycles.
+//   5. Canonical Emitter and AST Normalization     — Depth-bounded JS emission, AST normalization, and compileCapabilityUnit.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Language Tables and AST Types ──────────────────────────────────────────────────────────────────────────────
+
 export const MAX_CAPABILITY_AST_DEPTH = 64;
+export const MAX_CAPABILITY_ELSE_IF_CHAIN = 256;
 const MAX_CAPABILITY_EMIT_DEPTH = MAX_CAPABILITY_AST_DEPTH + 8;
 
 export const FORBIDDEN_IDENTIFIERS: ReadonlySet<string> = new Set([
@@ -233,11 +245,16 @@ export interface CapabilityVarDeclStmtAst {
   readonly line: number;
 }
 
-export interface CapabilityIfStmtAst {
-  readonly kind: 'IfStmt';
+export interface CapabilityIfBranchAst {
   readonly test: CapabilityExprAst;
   readonly consequent: CapabilityBlockStmtAst;
-  readonly alternate: CapabilityBlockStmtAst | CapabilityIfStmtAst | null;
+  readonly line: number;
+}
+
+export interface CapabilityIfStmtAst {
+  readonly kind: 'IfStmt';
+  readonly branches: readonly CapabilityIfBranchAst[];
+  readonly elseBlock: CapabilityBlockStmtAst | null;
   readonly line: number;
 }
 
@@ -310,6 +327,8 @@ function wrapUnexpectedCompileError(err: unknown): never {
   }
   throw new CapabilityCompileError('Capability source could not be compiled safely.', 1);
 }
+
+// ── 2. Lexer ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const MULTI_PUNCT = [
   '>>>=', '===', '!==', '>>>', '<<=', '>>=', '**=', '&&=', '||=', '??=', '...',
@@ -536,6 +555,8 @@ export function tokenizeCapabilitySource(
   }
   return tokens;
 }
+
+// ── 3. Recursive-Descent Parser and Scope Verifier ────────────────────────────────────────────────────────────────
 
 interface BindingInfo {
   readonly originalName: string;
@@ -1388,34 +1409,53 @@ function parseCapabilityProgramWithBindingsInner(
   }
 
   function parseIfStatement(): CapabilityIfStmtAst {
-    const ifTok = consume();
-    enterDepth(ifTok.line);
+    const firstIfTok = consume();
+    // Count the entire `if / else if / else` chain as one nesting level while capping chain length.
+    enterDepth(firstIfTok.line);
     try {
-      expectPunct('(', "'if' must be followed by '('.");
-      const test = parseExpression();
-      assertNotBareMethodOrFunction(test);
-      expectPunct(')', "Expected ')' after 'if' condition.");
-      const consequent = parseBlock(false, "'if' bodies must use explicit braces { ... }.");
+      const branches: CapabilityIfBranchAst[] = [];
+      let branchLine = firstIfTok.line;
+      let elseBlock: CapabilityBlockStmtAst | null = null;
 
-      let alternate: CapabilityBlockStmtAst | CapabilityIfStmtAst | null = null;
-      if (peek()?.kind === 'ident' && peek()?.value === 'else') {
+      while (true) {
+        expectPunct('(', "'if' must be followed by '('.");
+        const test = parseExpression();
+        assertNotBareMethodOrFunction(test);
+        expectPunct(')', "Expected ')' after 'if' condition.");
+        const consequent = parseBlock(false, "'if' bodies must use explicit braces { ... }.");
+        branches.push({
+          test: test.node,
+          consequent,
+          line: branchLine,
+        });
+
+        if (!(peek()?.kind === 'ident' && peek()?.value === 'else')) {
+          break;
+        }
         const elseTok = consume();
         if (peek()?.kind === 'ident' && peek()?.value === 'if') {
-          alternate = parseIfStatement();
-        } else {
-          if (peek()?.kind !== 'punct' || peek()?.value !== '{') {
-            throw new CapabilityCompileError("'else' body must use explicit braces { ... }.", elseTok.line);
+          const nextIfTok = consume();
+          if (branches.length >= MAX_CAPABILITY_ELSE_IF_CHAIN) {
+            throw new CapabilityCompileError(
+              `Maximum else-if chain length (${MAX_CAPABILITY_ELSE_IF_CHAIN}) exceeded.`,
+              nextIfTok.line,
+            );
           }
-          alternate = parseBlock(false, "'else' body must use explicit braces { ... }.");
+          branchLine = nextIfTok.line;
+          continue;
         }
+        if (peek()?.kind !== 'punct' || peek()?.value !== '{') {
+          throw new CapabilityCompileError("'else' body must use explicit braces { ... }.", elseTok.line);
+        }
+        elseBlock = parseBlock(false, "'else' body must use explicit braces { ... }.");
+        break;
       }
 
       return {
         kind: 'IfStmt',
-        test: test.node,
-        consequent,
-        alternate,
-        line: ifTok.line,
+        branches,
+        elseBlock,
+        line: firstIfTok.line,
       };
     } finally {
       leaveDepth();
@@ -1654,9 +1694,11 @@ function parseCapabilityProgramWithBindingsInner(
                 : 'any';
               inferred = inferred === null ? kind : (inferred === kind ? kind : 'any');
             } else if (st.kind === 'IfStmt') {
-              visitStmts(st.consequent.statements);
-              if (st.alternate) {
-                visitStmts(st.alternate.kind === 'IfStmt' ? [st.alternate] : st.alternate.statements);
+              for (const br of st.branches) {
+                visitStmts(br.consequent.statements);
+              }
+              if (st.elseBlock) {
+                visitStmts(st.elseBlock.statements);
               }
             } else if (st.kind === 'ForStmt' || st.kind === 'WhileStmt') {
               visitStmts(st.body.statements);
@@ -1682,6 +1724,8 @@ function parseCapabilityProgramWithBindingsInner(
     }
   }
 
+  assertAcyclicCallGraph(functions);
+
   return {
     ast: {
       kind: 'Program',
@@ -1693,6 +1737,174 @@ function parseCapabilityProgramWithBindingsInner(
   };
 }
 
+// ── 4. Static Call-Graph Acyclicity Check ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * Verifies iteratively that the static top-level call graph is a DAG so capabilities cannot
+ * recurse directly or mutually and diverge across engine stack limits.
+ */
+function assertAcyclicCallGraph(functions: readonly CapabilityFunctionDeclAst[]): void {
+  const declared = new Set<string>();
+  const adjacency = new Map<string, Array<{ readonly callee: string; readonly line: number }>>();
+  for (let i = 0; i < functions.length; i += 1) {
+    const name = functions[i]!.originalName;
+    declared.add(name);
+    adjacency.set(name, []);
+  }
+
+  for (let i = 0; i < functions.length; i += 1) {
+    const fn = functions[i]!;
+    const outEdges = adjacency.get(fn.originalName)!;
+    const stmtStack: CapabilityStmtAst[] = [...fn.body.statements];
+    const exprStack: CapabilityExprAst[] = [];
+
+    const drainExprs = (): void => {
+      while (exprStack.length > 0) {
+        const expr = exprStack.pop()!;
+        switch (expr.kind) {
+          case 'CallExpr':
+            if (expr.callee.kind === 'IdentExpr' && declared.has(expr.callee.originalName)) {
+              outEdges.push({ callee: expr.callee.originalName, line: expr.line });
+            } else if (expr.callee.kind === 'MemberExpr') {
+              exprStack.push(expr.callee.object);
+            }
+            for (let a = 0; a < expr.args.length; a += 1) {
+              exprStack.push(expr.args[a]!);
+            }
+            break;
+          case 'MemberExpr':
+            exprStack.push(expr.object);
+            break;
+          case 'IndexExpr':
+            exprStack.push(expr.object, expr.index);
+            break;
+          case 'UnaryExpr':
+            exprStack.push(expr.argument);
+            break;
+          case 'UpdateExpr':
+            if (expr.argument.kind === 'IndexExpr') {
+              exprStack.push(expr.argument.object, expr.argument.index);
+            }
+            break;
+          case 'BinaryExpr':
+            exprStack.push(expr.left, expr.right);
+            break;
+          case 'ConditionalExpr':
+            exprStack.push(expr.test, expr.consequent, expr.alternate);
+            break;
+          case 'AssignExpr':
+            if (expr.target.kind === 'IndexExpr') {
+              exprStack.push(expr.target.object, expr.target.index);
+            }
+            exprStack.push(expr.value);
+            break;
+          case 'NumberLiteral':
+          case 'BooleanLiteral':
+          case 'IdentExpr':
+            break;
+        }
+      }
+    };
+
+    while (stmtStack.length > 0) {
+      const st = stmtStack.pop()!;
+      switch (st.kind) {
+        case 'VarDeclStmt':
+          for (let d = 0; d < st.declarations.length; d += 1) {
+            const init = st.declarations[d]!.init;
+            if (init) exprStack.push(init);
+          }
+          break;
+        case 'IfStmt':
+          for (let b = 0; b < st.branches.length; b += 1) {
+            const br = st.branches[b]!;
+            exprStack.push(br.test);
+            for (let s = 0; s < br.consequent.statements.length; s += 1) {
+              stmtStack.push(br.consequent.statements[s]!);
+            }
+          }
+          if (st.elseBlock) {
+            for (let s = 0; s < st.elseBlock.statements.length; s += 1) {
+              stmtStack.push(st.elseBlock.statements[s]!);
+            }
+          }
+          break;
+        case 'ForStmt':
+          if (st.init) {
+            if (st.init.kind === 'VarDeclStmt') stmtStack.push(st.init);
+            else exprStack.push(st.init);
+          }
+          if (st.test) exprStack.push(st.test);
+          if (st.update) exprStack.push(st.update);
+          for (let s = 0; s < st.body.statements.length; s += 1) {
+            stmtStack.push(st.body.statements[s]!);
+          }
+          break;
+        case 'WhileStmt':
+          exprStack.push(st.test);
+          for (let s = 0; s < st.body.statements.length; s += 1) {
+            stmtStack.push(st.body.statements[s]!);
+          }
+          break;
+        case 'ReturnStmt':
+          if (st.argument) exprStack.push(st.argument);
+          break;
+        case 'ExprStmt':
+          exprStack.push(st.expression);
+          break;
+        case 'BreakStmt':
+        case 'ContinueStmt':
+          break;
+      }
+      drainExprs();
+    }
+  }
+
+  // Iterative 3-color DFS: 0 = unvisited, 1 = on active path, 2 = verified acyclic.
+  const color = new Map<string, 0 | 1 | 2>();
+  for (let i = 0; i < functions.length; i += 1) {
+    const startName = functions[i]!.originalName;
+    if ((color.get(startName) ?? 0) !== 0) continue;
+
+    color.set(startName, 1);
+    const path: string[] = [startName];
+    const frames: Array<{ readonly fnName: string; edgeIndex: number }> = [{ fnName: startName, edgeIndex: 0 }];
+
+    while (frames.length > 0) {
+      const top = frames[frames.length - 1]!;
+      const edges = adjacency.get(top.fnName)!;
+      if (top.edgeIndex >= edges.length) {
+        color.set(top.fnName, 2);
+        frames.pop();
+        path.pop();
+        continue;
+      }
+      const edge = edges[top.edgeIndex]!;
+      top.edgeIndex += 1;
+      const targetColor = color.get(edge.callee) ?? 0;
+      if (targetColor === 1) {
+        if (edge.callee === top.fnName) {
+          throw new CapabilityCompileError(
+            `Recursive function call is forbidden ('${edge.callee}' calls itself).`,
+            edge.line,
+          );
+        }
+        const cycleStart = path.indexOf(edge.callee);
+        const cycle = [...path.slice(cycleStart >= 0 ? cycleStart : 0), edge.callee];
+        throw new CapabilityCompileError(
+          `Recursive function call cycle is forbidden (${cycle.join(' -> ')}).`,
+          edge.line,
+        );
+      }
+      if (targetColor === 0) {
+        color.set(edge.callee, 1);
+        path.push(edge.callee);
+        frames.push({ fnName: edge.callee, edgeIndex: 0 });
+      }
+    }
+  }
+}
+
 export function parseCapabilityProgram(
   source: string,
   expectedEntryName: 'run' | 'reduceSet',
@@ -1700,6 +1912,8 @@ export function parseCapabilityProgram(
 ): CapabilityProgramAst {
   return parseCapabilityProgramWithBindings(source, expectedEntryName, options).ast;
 }
+
+// ── 5. Canonical Emitter and AST Normalization ────────────────────────────────────────────────────────────────────
 
 interface EmitOptions {
   readonly instrumentRuntimeHooks: boolean;
@@ -1792,11 +2006,20 @@ function emitBlock(block: CapabilityBlockStmtAst, opts: EmitOptions, depth: numb
 
 function emitIf(stmt: CapabilityIfStmtAst, opts: EmitOptions, depth: number): string {
   assertEmitDepth(depth, stmt.line);
-  let out = `if (${emitExpr(stmt.test, opts, depth + 1)}) ${emitBlock(stmt.consequent, opts, depth + 1)}`;
-  if (stmt.alternate) {
-    out += stmt.alternate.kind === 'IfStmt'
-      ? ` else ${emitIf(stmt.alternate, opts, depth + 1)}`
-      : ` else ${emitBlock(stmt.alternate, opts, depth + 1)}`;
+  if (stmt.branches.length === 0 || stmt.branches.length > MAX_CAPABILITY_ELSE_IF_CHAIN) {
+    throw new CapabilityCompileError(
+      `Maximum else-if chain length (${MAX_CAPABILITY_ELSE_IF_CHAIN}) exceeded during emission.`,
+      stmt.line,
+    );
+  }
+  const first = stmt.branches[0]!;
+  let out = `if (${emitExpr(first.test, opts, depth + 1)}) ${emitBlock(first.consequent, opts, depth + 1)}`;
+  for (let i = 1; i < stmt.branches.length; i += 1) {
+    const br = stmt.branches[i]!;
+    out += ` else if (${emitExpr(br.test, opts, depth + 1)}) ${emitBlock(br.consequent, opts, depth + 1)}`;
+  }
+  if (stmt.elseBlock) {
+    out += ` else ${emitBlock(stmt.elseBlock, opts, depth + 1)}`;
   }
   return out;
 }
@@ -1916,13 +2139,11 @@ export function normalizeCapabilityAstForComparison(ast: CapabilityProgramAst): 
 
   const normIf = (s: CapabilityIfStmtAst): unknown => ({
     kind: s.kind,
-    test: normExpr(s.test),
-    consequent: normBlock(s.consequent),
-    alternate: s.alternate === null
-      ? null
-      : s.alternate.kind === 'IfStmt'
-        ? normIf(s.alternate)
-        : normBlock(s.alternate),
+    branches: s.branches.map((br) => ({
+      test: normExpr(br.test),
+      consequent: normBlock(br.consequent),
+    })),
+    elseBlock: s.elseBlock === null ? null : normBlock(s.elseBlock),
   });
 
   function normStmt(s: CapabilityStmtAst): unknown {

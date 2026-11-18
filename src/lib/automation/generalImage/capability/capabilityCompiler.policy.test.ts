@@ -72,6 +72,71 @@ describe('capabilityCompiler accept table and hygiene', () => {
     expect(compiled).not.toContain('helper');
     expect(compiled).not.toContain('countdown');
   });
+
+  it('rejects direct, mutual, three-way, and unreachable recursion cycles while allowing deep non-recursive call chains', () => {
+    const cycleCases: ReadonlyArray<readonly [string, string, RegExp]> = [
+      [
+        'direct recursion in helper',
+        'function dive(n) {\n  return dive(n + 1);\n}\nfunction run(p, s) {\n  return s.u8(dive(0));\n}',
+        /Recursive function call.*dive/i,
+      ],
+      [
+        'direct recursion in entry run',
+        'function run(p, s) {\n  return run(p, s);\n}',
+        /Recursive function call.*run/i,
+      ],
+      [
+        'mutual two-way recursion',
+        'function ping(x) {\n  return pong(x);\n}\nfunction pong(x) {\n  return ping(x);\n}\nfunction run(p, s) {\n  return s.u8(ping(1));\n}',
+        /Recursive function call cycle/i,
+      ],
+      [
+        'three-way recursion cycle',
+        'function a(x) { return b(x); }\nfunction b(x) { return c(x); }\nfunction c(x) { return a(x); }\nfunction run(p, s) { return s.u8(a(1)); }',
+        /Recursive function call cycle/i,
+      ],
+      [
+        'unreachable helper recursion cycle',
+        'function a(x) { return b(x); }\nfunction b(x) { return a(x); }\nfunction run(p, s) { return s.u8(1); }',
+        /Recursive function call cycle/i,
+      ],
+    ];
+
+    for (const [label, src, pattern] of cycleCases) {
+      let caught: unknown;
+      try {
+        compileCapabilityFunction(src, 'run');
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught, label).toBeInstanceOf(CapabilityCompileError);
+      expect((caught as CapabilityCompileError).reason, label).toMatch(pattern);
+    }
+
+    // Deep non-recursive call chain (250 helpers): DAG with no cycles must compile and run cleanly
+    const chainDepth = 250;
+    const helpers = Array.from({ length: chainDepth }, (_, i) =>
+      i === 0
+        ? 'function f0(x) { return x + 1; }'
+        : `function f${i}(x) { return f${i - 1}(x) + 1; }`,
+    ).join('\n');
+    const chainSrc = `${helpers}\nfunction run(p, s) { const v = f${chainDepth - 1}(0); const m = s.u8(1); m[0] = v; return m; }`;
+    const compiled = compileCapabilityFunction(chainSrc, 'run');
+    expect(() => new Function('_cap_idx', '_cap_step', `'use strict';\n${compiled}`)).not.toThrow();
+
+    // Confirm both spike capabilities still compile unchanged with stable digests
+    const cornerReduceBefore = CORNER_LOGO_CAPABILITY.sourceDigest;
+    const cornerContentBefore = CORNER_LOGO_CAPABILITY.contentDigest;
+    const redSourceBefore = RED_OVERLAY_CAPABILITY.sourceDigest;
+    const redContentBefore = RED_OVERLAY_CAPABILITY.contentDigest;
+    expect(compileCapabilityFunction(CORNER_LOGO_CAPABILITY.setReducerSource!, 'reduceSet')).toContain('_cap_step();');
+    expect(compileCapabilityFunction(CORNER_LOGO_CAPABILITY.source, 'run')).toContain('_cap_step();');
+    expect(compileCapabilityFunction(RED_OVERLAY_CAPABILITY.source, 'run')).toContain('_cap_step();');
+    expect(CORNER_LOGO_CAPABILITY.sourceDigest).toBe(cornerReduceBefore);
+    expect(CORNER_LOGO_CAPABILITY.contentDigest).toBe(cornerContentBefore);
+    expect(RED_OVERLAY_CAPABILITY.sourceDigest).toBe(redSourceBefore);
+    expect(RED_OVERLAY_CAPABILITY.contentDigest).toBe(redContentBefore);
+  });
 });
 
 describe('capabilityCompiler reject table with line numbers and plain reasons', () => {
@@ -376,6 +441,53 @@ describe('capabilityCompiler operator-chain and emitter depth limits (16 KB shap
     expect(() => new Function('_cap_idx', '_cap_step', `'use strict';\n${compiled}`)).not.toThrow();
   });
 
+  it('parses and emits else-if chains iteratively as one nesting level up to 256 branches and rejects 257', () => {
+    const buildElseIfChain = (branches: number): string => {
+      const parts = ['if (x === 0) { r = 1000; }'];
+      for (let i = 1; i < branches; i += 1) {
+        parts.push(`else if (x === ${i}) { r = ${1000 + i}; }`);
+      }
+      parts.push('else { r = 9999; }');
+      return `function run(p, s) { const x = p.width; let r = 0; ${parts.join(' ')} const m = s.u8(1); m[0] = r & 255; return m; }`;
+    };
+
+    // 100-branch and 256-branch chains succeed, round-trip, and run accurately in V8
+    for (const count of [100, 256]) {
+      const src = buildElseIfChain(count);
+      const ast1 = parseCapabilityProgram(src, 'run');
+      const pure = emitPureCapabilityProgram(ast1);
+      const ast2 = parseCapabilityProgram(pure, 'run', { allowEntryAlias: ast1.entryEmittedName });
+      expect(normalizeCapabilityAstForComparison(ast2), `else-if ${count} round-trip`).toEqual(
+        normalizeCapabilityAstForComparison(ast1),
+      );
+      const compiled = compileCapabilityFunction(src, 'run');
+      const fnFactory = new Function(
+        '_cap_idx',
+        '_cap_step',
+        `'use strict';\n${compiled}\nreturn ${ast1.entryEmittedName};`,
+      ) as (idx: (k: number) => number, step: () => void) => (p: { width: number }, s: { u8: (n: number) => Uint8Array }) => Uint8Array;
+      const fn = fnFactory((k) => k >>> 0, () => {});
+      const stdStub = { u8: (n: number) => new Uint8Array(n) };
+      expect(fn({ width: count - 1 }, stdStub)[0]).toBe((1000 + count - 1) & 255);
+      expect(fn({ width: count + 5 }, stdStub)[0]).toBe(9999 & 255);
+    }
+
+    // 100-branch chain nested inside 20 outer ifs counts as one level for the chain (total depth << 64)
+    const inner100 = ['if (x === 0) { r = 1; }', ...Array.from({ length: 99 }, (_, i) => `else if (x === ${i + 1}) { r = ${i + 2}; }`)].join(' ');
+    const nestedSrc = `function run(p, s) { const x = p.width; let r = 0; ${'if (x >= 0) { '.repeat(15)}${inner100}${' }'.repeat(15)} return s.u8(r > 0 ? 1 : 1); }`;
+    expect(() => compileCapabilityFunction(nestedSrc, 'run')).not.toThrow();
+
+    // 257-branch chain exceeds the 256 cap and is rejected with CapabilityCompileError
+    let caught257: unknown;
+    try {
+      compileCapabilityFunction(buildElseIfChain(257), 'run');
+    } catch (err) {
+      caught257 = err;
+    }
+    expect(caught257).toBeInstanceOf(CapabilityCompileError);
+    expect((caught257 as CapabilityCompileError).reason).toMatch(/256/);
+  });
+
   it('bounds AST depth inside emitPureCapabilityProgram even for synthetically deep ASTs', () => {
     const base = parseCapabilityProgram('function run(p, s) { let a = 1; return s.u8(a); }', 'run');
     const ident = { kind: 'IdentExpr' as const, originalName: 'a', emittedName: 'u_3', line: 1 };
@@ -578,5 +690,62 @@ describe('capability sandbox production vs test-only entry boundary guard', () =
     }
 
     expect(violations).toEqual([]);
+  });
+
+  it('keeps the Node and browser test-only source seams unreachable from production files and public option types', () => {
+    const guardedSeams: ReadonlyArray<{ readonly symbol: string; readonly ownerRel: string }> = [
+      {
+        symbol: 'openNodeCapabilitySandboxWithVmSourceForTestOnly',
+        ownerRel: 'scripts/catalogue/capabilityNodeSandbox.ts',
+      },
+      {
+        symbol: 'openBrowserCapabilitySandboxWithWorkerSourceForTestOnly',
+        ownerRel: 'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts',
+      },
+    ];
+    const prodFiles: string[] = [];
+    collectProductionFiles(join(repoRoot, 'src'), prodFiles);
+    collectProductionFiles(join(repoRoot, 'scripts'), prodFiles);
+
+    const violations: string[] = [];
+    for (const file of prodFiles) {
+      const rel = relative(repoRoot, file).replaceAll('\\', '/');
+      const content = readFileSync(file, 'utf8');
+      for (const seam of guardedSeams) {
+        if (rel === seam.ownerRel) continue;
+        if (content.includes(seam.symbol)) {
+          violations.push(`${rel} references internal test-only seam '${seam.symbol}'`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+
+    const prodNodeSrc = readFileSync(join(repoRoot, 'scripts/catalogue/capabilityNodeSandbox.ts'), 'utf8');
+    expect(prodNodeSrc).toContain('export function openNodeCapabilitySandboxWithVmSourceForTestOnly(');
+    const nodeOptionsMatch = prodNodeSrc.match(/export interface CapabilityNodeSandboxOptions\s*\{[\s\S]*?\n\}/);
+    expect(nodeOptionsMatch).not.toBeNull();
+    expect(nodeOptionsMatch![0]).not.toMatch(/vmScript|rawUninstrumented|disableInner|bypass|testOnly/i);
+
+    const prodBrowserSrc = readFileSync(
+      join(repoRoot, 'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts'),
+      'utf8',
+    );
+    expect(prodBrowserSrc).toContain('export function openBrowserCapabilitySandboxWithWorkerSourceForTestOnly(');
+    const browserOptionsMatch = prodBrowserSrc.match(/export interface CapabilityBrowserSandboxOptions\s*\{[\s\S]*?\n\}/);
+    expect(browserOptionsMatch).not.toBeNull();
+    expect(browserOptionsMatch![0]).not.toMatch(/workerSource|rawUninstrumented|disableInner|bypass|testOnly/i);
+
+    // Ensure the test-only entries delegate session lifecycle to the production seams instead of re-implementing them.
+    const nodeTestOnlySrc = readFileSync(join(repoRoot, 'scripts/catalogue/capabilityNodeSandboxTestOnly.ts'), 'utf8');
+    expect(nodeTestOnlySrc).toContain('openNodeCapabilitySandboxWithVmSourceForTestOnly');
+    expect(nodeTestOnlySrc).not.toContain('function writeRequestFrame');
+    expect(nodeTestOnlySrc).not.toContain('interface TestChildState');
+
+    const browserTestOnlySrc = readFileSync(
+      join(repoRoot, 'src/lib/automation/generalImage/capability/capabilitySandboxTestOnly.ts'),
+      'utf8',
+    );
+    expect(browserTestOnlySrc).toContain('openBrowserCapabilitySandboxWithWorkerSourceForTestOnly');
+    expect(browserTestOnlySrc).not.toContain('document.createElement');
   });
 });

@@ -18,19 +18,24 @@
  */
 import {
   CAPABILITY_HARD_CEILINGS,
+  CapabilitySandboxError,
+  classifyCapabilityRuntimeError,
+  decodeCapabilityBinaryReplyFrame,
   effectiveCapabilityMemoryBytes,
+  isCapabilityReadyBinaryFrame,
   parseCapabilityDefinition,
   validateCapabilityOutput,
   validateWorkerReplyEnvelope,
   type CapabilityDefinition,
   type CapabilityOutputKind,
+  type CapabilitySandboxErrorCode,
   type CapabilityValidatedResult,
 } from './capabilityProtocol';
 import { buildCapabilityWorkerSource } from './capabilityWorkerSource';
 
-export const CAPABILITY_IFRAME_BRIDGE_SCRIPT = `"use strict";(()=>{if(self.origin!=="null"||window===window.top||!window.parent||window.parent===window)return;let b="",f=true,s=null,p=null;const k=()=>{if(s){const w=s;s=null;w.terminate();}};const r=(q)=>{const id=q&&typeof q.id==="number"?q.id:0;let w;try{w=f?new Worker(b):(s||(s=new Worker(b)));}catch(e){p.postMessage({id,ok:false,error:e&&e.message?String(e.message).slice(0,512):"capability-worker-init-failed"});return;}let d=false;const fin=(m,x,bad)=>{if(d)return;d=true;w.removeEventListener("message",onM);w.removeEventListener("error",onE);w.removeEventListener("messageerror",onME);if(f||bad){if(w===s)s=null;w.terminate();}p.postMessage(m,x);};const onM=(ev)=>{const v=ev.data;const x=v&&v.buffer instanceof ArrayBuffer?[v.buffer]:[];fin(v,x,!(v&&v.ok===true));};const onE=(ev)=>{if(ev&&ev.preventDefault)ev.preventDefault();fin({id,ok:false,error:ev&&ev.message?String(ev.message).slice(0,512):"capability-worker-crashed"},[],true);};const onME=()=>{fin({id,ok:false,error:"capability-worker-message-error"},[],true);};w.addEventListener("message",onM);w.addEventListener("error",onE);w.addEventListener("messageerror",onME);const ix=[];if(q&&q.rgbaBuffer instanceof ArrayBuffer)ix.push(q.rgbaBuffer);if(q&&q.summaryBuffer instanceof ArrayBuffer)ix.push(q.summaryBuffer);w.postMessage(q,ix);};const onI=(ev)=>{if(ev.source!==window.parent)return;const d=ev.data;if(!d||d.op!=="init"||typeof d.workerSource!=="string"||!ev.ports||!ev.ports[0])return;window.removeEventListener("message",onI);f=d.freshWorkerPerRun!==false;b=URL.createObjectURL(new Blob([d.workerSource],{type:"text/javascript"}));p=ev.ports[0];p.onmessage=(pev)=>{const c=pev.data;if(c&&c.op==="close"){k();if(b){URL.revokeObjectURL(b);b="";}p.close();return;}r(c);};p.postMessage({ready:true});};window.addEventListener("message",onI);})();`;
+export const CAPABILITY_IFRAME_BRIDGE_SCRIPT = `"use strict";(()=>{if(self.origin!=="null"||window===window.top||!window.parent||window.parent===window)return;let b="",f=true,s=null,p=null;const te=new TextEncoder();const k=()=>{if(s){const w=s;s=null;w.terminate();}};const send=(hdr,buf,lim)=>{const hb=te.encode(JSON.stringify(hdr));if(hb.byteLength===0||hb.byteLength>4096){const fb=te.encode(JSON.stringify({id:hdr.id||0,ok:false,error:"capability-invalid-worker-message"}));const ab=new ArrayBuffer(8+fb.byteLength);const dv=new DataView(ab);dv.setUint32(0,fb.byteLength,false);dv.setUint32(4,0,false);new Uint8Array(ab,8).set(fb);p.postMessage(ab,[ab]);return;}const pl=buf instanceof ArrayBuffer?buf.byteLength:0;const cap=typeof lim==="number"&&lim>=0&&lim<=67108864?lim:67108864;if(pl>cap){const fb=te.encode(JSON.stringify({id:hdr.id||0,ok:false,error:"capability-reply-too-large"}));const ab=new ArrayBuffer(8+fb.byteLength);const dv=new DataView(ab);dv.setUint32(0,fb.byteLength,false);dv.setUint32(4,0,false);new Uint8Array(ab,8).set(fb);p.postMessage(ab,[ab]);return;}const ab=new ArrayBuffer(8+hb.byteLength+pl);const dv=new DataView(ab);dv.setUint32(0,hb.byteLength,false);dv.setUint32(4,pl,false);new Uint8Array(ab,8,hb.byteLength).set(hb);if(pl>0)new Uint8Array(ab,8+hb.byteLength,pl).set(new Uint8Array(buf));p.postMessage(ab,[ab]);};const r=(q)=>{const id=q&&typeof q.id==="number"?q.id:0;const lim=q&&typeof q.maxReplyBytes==="number"?q.maxReplyBytes:67108864;let w;try{w=f?new Worker(b):(s||(s=new Worker(b)));}catch(e){send({id,ok:false,error:e&&e.message?String(e.message).slice(0,512):"capability-worker-init-failed"},null,0);return;}let d=false;const fin=(hdr,buf,bad)=>{if(d)return;d=true;w.removeEventListener("message",onM);w.removeEventListener("error",onE);w.removeEventListener("messageerror",onME);if(f||bad){if(w===s)s=null;w.terminate();}send(hdr,buf,lim);};const onM=(ev)=>{const v=ev.data;if(v&&typeof v==="object"&&v.ok===true&&v.buffer instanceof ArrayBuffer&&typeof v.kind==="string"&&typeof v.usedBytes==="number"&&typeof v.fuelRemaining==="number"){fin({id:typeof v.id==="number"?v.id:0,ok:true,kind:v.kind,usedBytes:v.usedBytes,fuelRemaining:v.fuelRemaining},v.buffer,false);return;}const em=v&&typeof v==="object"&&typeof v.error==="string"?v.error.slice(0,512):"capability-invalid-worker-message";fin({id:v&&typeof v==="object"&&typeof v.id==="number"?v.id:id,ok:false,error:em},null,true);};const onE=(ev)=>{if(ev&&ev.preventDefault)ev.preventDefault();fin({id,ok:false,error:ev&&ev.message?String(ev.message).slice(0,512):"capability-worker-crashed"},null,true);};const onME=()=>{fin({id,ok:false,error:"capability-worker-message-error"},null,true);};w.addEventListener("message",onM);w.addEventListener("error",onE);w.addEventListener("messageerror",onME);const ix=[];if(q&&q.rgbaBuffer instanceof ArrayBuffer)ix.push(q.rgbaBuffer);if(q&&q.summaryBuffer instanceof ArrayBuffer)ix.push(q.summaryBuffer);w.postMessage(q,ix);};const onI=(ev)=>{if(ev.source!==window.parent)return;const d=ev.data;if(!d||d.op!=="init"||typeof d.workerSource!=="string"||!ev.ports||!ev.ports[0])return;window.removeEventListener("message",onI);f=d.freshWorkerPerRun!==false;b=URL.createObjectURL(new Blob([d.workerSource],{type:"text/javascript"}));p=ev.ports[0];p.onmessage=(pev)=>{const c=pev.data;if(c&&c.op==="close"){k();if(b){URL.revokeObjectURL(b);b="";}p.close();return;}r(c);};const rb=new Uint8Array([67,65,80,82]).buffer;p.postMessage(rb,[rb]);};window.addEventListener("message",onI);})();`;
 
-export const CAPABILITY_IFRAME_BRIDGE_SHA256 = "'sha256-rw199jvF1xPySq8lGsRMbwaSN1wgX2diZjK7bqdLQlI='" as const;
+export const CAPABILITY_IFRAME_BRIDGE_SHA256 = "'sha256-Vvme5LKlDjkBQKcIt4eQeFffwbLrNs2bITw+nJssg60='" as const;
 
 export const CAPABILITY_IFRAME_CSP_META =
   `default-src 'none'; script-src ${CAPABILITY_IFRAME_BRIDGE_SHA256}; worker-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'` as const;
@@ -93,21 +98,21 @@ function assertValidPhotoInput(photo: CapabilityPhotoInput, summary?: Uint8Array
     || photo.height > CAPABILITY_HARD_CEILINGS.maxInputDimension
     || photo.width * photo.height > CAPABILITY_HARD_CEILINGS.maxInputPixels
   ) {
-    throw new Error('capability-invalid-photo-dimensions');
+    throw new CapabilitySandboxError('capability-invalid-input-buffer', 'capability-invalid-photo-dimensions');
   }
   if (!(photo.rgba instanceof Uint8Array) || photo.rgba.byteLength !== photo.width * photo.height * 4) {
-    throw new Error('capability-invalid-photo-rgba');
+    throw new CapabilitySandboxError('capability-invalid-input-buffer', 'capability-invalid-photo-rgba');
   }
   if (summary !== undefined) {
     if (!(summary instanceof Uint8Array) || summary.byteLength > CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes) {
-      throw new Error('capability-invalid-set-summary');
+      throw new CapabilitySandboxError('capability-invalid-set-summary', 'capability-invalid-set-summary');
     }
   }
 }
 
 function assertValidSetRastersInput(def: CapabilityDefinition, rasters: CapabilitySetRastersInput): void {
   if (def.inputKind !== 'photo-and-set-summary' || !def.setReducerSource) {
-    throw new Error('capability-no-set-reducer');
+    throw new CapabilitySandboxError('capability-no-set-reducer');
   }
   if (
     !Number.isSafeInteger(rasters.count)
@@ -121,13 +126,13 @@ function assertValidSetRastersInput(def: CapabilityDefinition, rasters: Capabili
     || rasters.height > 256
     || rasters.count * rasters.width * rasters.height > CAPABILITY_HARD_CEILINGS.maxInputPixels
   ) {
-    throw new Error('capability-invalid-set-dimensions');
+    throw new CapabilitySandboxError('capability-invalid-input-buffer', 'capability-invalid-set-dimensions');
   }
   if (
     !(rasters.rgba instanceof Uint8Array)
     || rasters.rgba.byteLength !== rasters.count * rasters.width * rasters.height * 4
   ) {
-    throw new Error('capability-invalid-set-rgba');
+    throw new CapabilitySandboxError('capability-invalid-input-buffer', 'capability-invalid-set-rgba');
   }
 }
 
@@ -144,16 +149,11 @@ function randomRunId(): number {
   return id > 0 ? id : 1;
 }
 
-export function openBrowserCapabilitySandbox(
-  def: CapabilityDefinition,
+function createBrowserCapabilitySandboxSession(
+  validated: CapabilityDefinition,
+  workerSource: string,
   options?: CapabilityBrowserSandboxOptions,
 ): CapabilityBrowserSession {
-  const validated = parseCapabilityDefinition(def);
-  if (!validated) {
-    throw new Error('Invalid capability definition.');
-  }
-
-  const workerSource = buildCapabilityWorkerSource(validated, 'browser');
   const freshWorkerPerRun = options?.freshWorkerPerRun ?? true;
 
   let mounted: MountedSandboxFrame | null = null;
@@ -176,7 +176,7 @@ export function openBrowserCapabilitySandbox(
   };
 
   const ensureFrame = async (timeoutMs: number): Promise<MountedSandboxFrame> => {
-    if (closed) throw new Error('capability-session-closed');
+    if (closed) throw new CapabilitySandboxError('capability-session-closed');
     if (mounted && mounted.iframe.isConnected) {
       return mounted;
     }
@@ -184,7 +184,7 @@ export function openBrowserCapabilitySandbox(
 
     const hostParent = document.body ?? document.documentElement;
     if (!hostParent) {
-      throw new Error('capability-no-document-host');
+      throw new CapabilitySandboxError('capability-frame-unavailable', 'capability-no-document-host');
     }
 
     const iframe = document.createElement('iframe');
@@ -197,18 +197,18 @@ export function openBrowserCapabilitySandbox(
 
     const frameReady = new Promise<MountedSandboxFrame>((resolveReady, rejectReady) => {
       let settled = false;
-      const failInit = (reason: string): void => {
+      const failInit = (code: CapabilitySandboxErrorCode, debugDetail?: string | null): void => {
         if (settled) return;
         settled = true;
         clearTimeout(initTimer);
         try {
           iframe.remove();
         } catch { /* teardown is best-effort: the target may already be gone */ }
-        rejectReady(new Error(reason));
+        rejectReady(new CapabilitySandboxError(code, debugDetail));
       };
 
       const initTimer = setTimeout(() => {
-        failInit('capability-sandbox-frame-timeout');
+        failInit('capability-frame-unavailable', 'capability-sandbox-frame-timeout');
       }, Math.max(2_000, timeoutMs * 4));
 
       iframe.addEventListener(
@@ -217,16 +217,15 @@ export function openBrowserCapabilitySandbox(
           if (settled) return;
           const win = iframe.contentWindow;
           if (!win) {
-            failInit('capability-sandbox-frame-detached');
+            failInit('capability-frame-unavailable', 'capability-sandbox-frame-detached');
             return;
           }
           const channel = new MessageChannel();
           channel.port1.onmessage = (ev: MessageEvent<unknown>) => {
             if (settled) return;
-            const d = ev.data as { ready?: unknown } | null;
-            if (!d || d.ready !== true) {
+            if ((ev.ports && ev.ports.length > 0) || !isCapabilityReadyBinaryFrame(ev.data)) {
               channel.port1.close();
-              failInit('capability-invalid-worker-message');
+              failInit('capability-invalid-worker-message', 'invalid-ready-frame');
               return;
             }
             settled = true;
@@ -246,7 +245,7 @@ export function openBrowserCapabilitySandbox(
       iframe.addEventListener(
         'error',
         () => {
-          failInit('capability-sandbox-frame-error');
+          failInit('capability-frame-unavailable', 'capability-sandbox-frame-error');
         },
         { once: true },
       );
@@ -256,7 +255,7 @@ export function openBrowserCapabilitySandbox(
     mounted = await frameReady;
     if (closed) {
       killFrame();
-      throw new Error('capability-session-closed');
+      throw new CapabilitySandboxError('capability-session-closed');
     }
     return mounted;
   };
@@ -272,6 +271,7 @@ export function openBrowserCapabilitySandbox(
     transfer: Transferable[],
     expectedKind: CapabilityOutputKind | 'set-summary',
     inputByteLength: number,
+    maxExpectedReplyBytes: number,
     timeoutMs: number,
   ): Promise<{ readonly buffer: ArrayBuffer } & CapabilityExecutionMetrics> =>
     enqueue(async () => {
@@ -289,28 +289,50 @@ export function openBrowserCapabilitySandbox(
           frame.port.onmessage = null;
           frame.port.onmessageerror = null;
         };
-        const finishError = (message: string): void => {
+        const finishError = (code: CapabilitySandboxErrorCode, debugDetail?: string | null): void => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
           cleanup();
           // Hard terminate on error or deadline by removing the sandboxed iframe from DOM.
           killFrame();
-          reject(new Error(message));
+          reject(new CapabilitySandboxError(code, debugDetail));
         };
         const timer = setTimeout(() => {
-          finishError('capability-deadline-exceeded');
+          finishError('capability-deadline-exceeded', `timeout:${timeoutMs}ms`);
         }, timeoutMs);
 
         frame.port.onmessage = (ev: MessageEvent<unknown>): void => {
           if (settled) return;
-          const env = validateWorkerReplyEnvelope(ev.data, id, expectedKind, maxAllowedMemoryBytes);
+          if (ev.ports && ev.ports.length > 0) {
+            finishError('capability-invalid-worker-message', 'unexpected-transferred-ports');
+            return;
+          }
+          // Check that the message is a single ArrayBuffer within byteLength cap BEFORE deserialising.
+          const decoded = decodeCapabilityBinaryReplyFrame(ev.data, maxExpectedReplyBytes);
+          if (!decoded.ok) {
+            finishError(decoded.code, decoded.detail);
+            return;
+          }
+          let envelopeCandidate: unknown = decoded.header;
+          if (
+            decoded.header
+            && typeof decoded.header === 'object'
+            && !Array.isArray(decoded.header)
+            && (decoded.header as { ok?: unknown }).ok === true
+          ) {
+            envelopeCandidate = {
+              ...(decoded.header as Record<string, unknown>),
+              buffer: decoded.payload,
+            };
+          }
+          const env = validateWorkerReplyEnvelope(envelopeCandidate, id, expectedKind, maxAllowedMemoryBytes);
           if (!env.valid) {
-            finishError(env.error);
+            finishError(classifyCapabilityRuntimeError(env.error), env.error);
             return;
           }
           if (!env.ok) {
-            finishError(env.error);
+            finishError(classifyCapabilityRuntimeError(env.error), env.error);
             return;
           }
           settled = true;
@@ -326,10 +348,10 @@ export function openBrowserCapabilitySandbox(
         };
 
         frame.port.onmessageerror = (): void => {
-          finishError('capability-worker-message-error');
+          finishError('capability-invalid-worker-message', 'capability-worker-message-error');
         };
 
-        frame.port.postMessage({ ...payload, id }, transfer);
+        frame.port.postMessage({ ...payload, id, maxReplyBytes: maxExpectedReplyBytes }, transfer);
       });
     });
 
@@ -349,11 +371,12 @@ export function openBrowserCapabilitySandbox(
         [copy.buffer],
         'set-summary',
         copy.byteLength,
+        CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes,
         Math.min(4_000, Math.max(1_000, validated.limits.maxMilliseconds * 4)),
       );
       if (res.buffer.byteLength > CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes) {
         killFrame();
-        throw new Error('invalid-set-summary');
+        throw new CapabilitySandboxError('capability-invalid-set-summary', `summary-bytes:${res.buffer.byteLength}`);
       }
       return {
         summary: new Uint8Array(res.buffer),
@@ -377,17 +400,22 @@ export function openBrowserCapabilitySandbox(
         transfers.push(summaryBuffer);
         inputBytes += sCopy.byteLength;
       }
+      const maxExpectedReplyBytes = effectiveCapabilityMemoryBytes(
+        validated.limits.maxMemoryBytes,
+        inputBytes,
+      );
       const res = await dispatchOnce(
         { op: 'run', width: photo.width, height: photo.height, rgbaBuffer: rgbaCopy.buffer, summaryBuffer },
         transfers,
         validated.outputKind,
         inputBytes,
+        maxExpectedReplyBytes,
         validated.limits.maxMilliseconds,
       );
       const checked = validateCapabilityOutput(validated, res.buffer, photo.width, photo.height);
       if (!checked.ok) {
         killFrame();
-        throw new Error(checked.reason);
+        throw new CapabilitySandboxError(classifyCapabilityRuntimeError(checked.reason), checked.reason);
       }
       return {
         result: checked.value,
@@ -418,6 +446,34 @@ export function openBrowserCapabilitySandbox(
       killFrame();
     },
   };
+}
+
+export function openBrowserCapabilitySandbox(
+  def: CapabilityDefinition,
+  options?: CapabilityBrowserSandboxOptions,
+): CapabilityBrowserSession {
+  const validated = parseCapabilityDefinition(def);
+  if (!validated) {
+    throw new CapabilitySandboxError('capability-invalid-definition');
+  }
+  const workerSource = buildCapabilityWorkerSource(validated, 'browser');
+  return createBrowserCapabilitySandboxSession(validated, workerSource, options);
+}
+
+/**
+ * Internal test-only seam injecting a custom Worker script into the exact production browser
+ * binary-frame session. Guarded by `capabilityCompiler.policy.test.ts`.
+ */
+export function openBrowserCapabilitySandboxWithWorkerSourceForTestOnly(
+  def: CapabilityDefinition,
+  workerSource: string,
+  options?: CapabilityBrowserSandboxOptions,
+): CapabilityBrowserSession {
+  const validated = parseCapabilityDefinition(def);
+  if (!validated) {
+    throw new CapabilitySandboxError('capability-invalid-definition');
+  }
+  return createBrowserCapabilitySandboxSession(validated, workerSource, options);
 }
 
 export async function runBrowserCapabilityOnce(

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "510862011897de54a2beb55ce43653be0221704c",
-  "editorRevision": "510862011897de54a2beb55ce43653be0221704c",
+  "qualifiedBase": "bef21ba65ba0be309389a702a94191a39b636122",
+  "editorRevision": "bef21ba65ba0be309389a702a94191a39b636122",
   "files": [
     {
       "path": "index.html",
@@ -26,7 +26,7 @@
     },
     {
       "path": "public/_headers",
-      "sha256": "6af8cd493710e8be05fa0b87f44b4d2347949a4c4099696a52382bd0848d97ea",
+      "sha256": "8e1c4669ec6403b64e73a123e1856c3be9e44a5c658149f29764e6f835c90a65",
       "bytes": 1601
     },
     {
@@ -4776,28 +4776,28 @@
     },
     {
       "path": "src/lib/automation/generalImage/capability/README.md",
-      "sha256": "03e271409eca3467732bdade984c1a8697d7ec746f5c3400856341a80e2e1bea",
-      "bytes": 6505
+      "sha256": "9d352e4c27b26f165ab0ad46bf639dd0a857042b5c34d364618e4d061a8fc05c",
+      "bytes": 8597
     },
     {
       "path": "src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts",
-      "sha256": "26f9c6c37f8fd74d5b4eb6447414f7cd93450e8af13ef8b9046bbe449d5f2a64",
-      "bytes": 19223
+      "sha256": "73767086bb51cb9e56f4a1ea09a85626477e276f91fdf0afded8b214e6e7c022",
+      "bytes": 24062
     },
     {
       "path": "src/lib/automation/generalImage/capability/capabilityCompiler.ts",
-      "sha256": "028b67eec04089817bea52ca969bc7e12b690a60f1ceefd0acffae4d59bd1da2",
-      "bytes": 72361
+      "sha256": "9b0e05afb1a4107fd2a4aa8866e27c5f2becd7442b45957428ba04c76ee45aab",
+      "bytes": 81815
     },
     {
       "path": "src/lib/automation/generalImage/capability/capabilityProtocol.ts",
-      "sha256": "78396a19ec2a85eb6483020efa8dd44a8f2b4b643d4a01e2273a7b0af803eda9",
-      "bytes": 38547
+      "sha256": "b5fc6b0705db80369c0750bbfb140201aa17aedf2476e99f608ae2f7d98866ec",
+      "bytes": 49821
     },
     {
       "path": "src/lib/automation/generalImage/capability/capabilitySandboxTestOnly.ts",
-      "sha256": "70714c22bc76d3420172c10901b1f8319f86d082d8668c0188e896487ad69fc1",
-      "bytes": 16848
+      "sha256": "039a6949dcf52537f23abacae16516200cc557e19e98153cffae524c4737e83c",
+      "bytes": 9091
     },
     {
       "path": "src/lib/automation/generalImage/capability/capabilityStd.ts",
@@ -4806,8 +4806,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/capability/capabilityTestFixtures.ts",
-      "sha256": "4e3527ed370a684f2a1287a83e9b936e9e1235b5a81f480e44290b2e461a2146",
-      "bytes": 49184
+      "sha256": "ad07a60f58c6d417dc69edee01fbf13c946d97ec3383a8067c77a4dd1cb628cf",
+      "bytes": 48847
     },
     {
       "path": "src/lib/automation/generalImage/capability/capabilityWorkerSource.ts",
@@ -4816,8 +4816,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/capability/index.ts",
-      "sha256": "94a0996bbdfcad9f7fd78a7de83eca62b8b5a15bfaab66be422381e606440ec5",
-      "bytes": 1634
+      "sha256": "148897f885eca08bed40c0781181b6d60d95058844615910dd11b34d79be4719",
+      "bytes": 1688
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
@@ -8531,7 +8531,7 @@
     },
     {
       "path": "src/lib/security/cspPolicy.ts",
-      "sha256": "6c1f3651af02d91ad64f30da3934c649d83f8bdbe15f9b89851afea4a5a4f3b0",
+      "sha256": "4f11311099e4d0795d5acf0a106b21235047666342124e755d50bf3f74711767",
       "bytes": 4713
     },
     {
@@ -9306,8 +9306,8 @@
     },
     {
       "path": "src/state/libraryStore.ts",
-      "sha256": "21457c4437a1656b61984786f05a0572863f26f1f1af6c643aa9501eb6992d55",
-      "bytes": 66453
+      "sha256": "e600e70308bf6d2721ce136bd5474f51f633ccb8e2f54c3f95a6bd5bd4336daa",
+      "bytes": 68040
     },
     {
       "path": "src/state/projectTriageStore.ts",
