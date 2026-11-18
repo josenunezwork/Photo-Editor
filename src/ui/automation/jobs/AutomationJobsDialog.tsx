@@ -2822,7 +2822,7 @@ export function AutomationJobsDialog({
                 {ACTIVITY_COPY.title}
               </Dialog.Title>
               <Dialog.Description
-                className={historyProject ? "mt-0.5 text-[12px] text-secondary" : "sr-only"}
+                className={historyProject ? 'mt-0.5 text-[12px] text-secondary' : 'sr-only'}
                 id="automation-jobs-description"
               >
                 {historyProject ? ACTIVITY_COPY.recipeHistory(historyProject.name) : ACTIVITY_COPY.description}

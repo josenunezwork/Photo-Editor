@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "83dadc4025d78d5330558721a3f309aaa9d6ce06",
-  "editorRevision": "83dadc4025d78d5330558721a3f309aaa9d6ce06",
+  "qualifiedBase": "24081cdd217d6554c5e29a96f3623fa4844e78f4",
+  "editorRevision": "24081cdd217d6554c5e29a96f3623fa4844e78f4",
   "files": [
     {
       "path": "index.html",
@@ -11131,7 +11131,7 @@
     },
     {
       "path": "src/ui/automation/jobs/AutomationJobsDialog.tsx",
-      "sha256": "563fdcffac39ca89f6ccda7f4fc8233eb211e827a13fe37cdfe5fe1370a00505",
+      "sha256": "24d520e87c74aa5d067c3651be24e94f9324f2f306758669b743cc3075be9fdc",
       "bytes": 141453
     },
     {
