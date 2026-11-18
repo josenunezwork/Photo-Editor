@@ -84,6 +84,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   askPhotosUnavailable: 'At least one of these photos is unavailable on this device.',
   consistencySelectionMinimum: 'Select at least 3 photos, or clear the selection to use the whole project',
   select: 'Select Documents',
+  selectPhotos: 'Select Photos',
   finish: 'Finish Selecting',
   selectShown: 'Select Shown',
   clearSelection: 'Clear Selection',

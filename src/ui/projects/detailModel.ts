@@ -293,11 +293,15 @@ function hasPhotoSource(ref: LibraryDocumentRef): boolean {
   return PHOTO_FILE_EXTENSION.test(handle?.name ?? ref.title);
 }
 
+export function projectContainsOnlyPhotos(documents: readonly LibraryDocumentRef[]): boolean {
+  return documents.length > 0 && documents.every(hasPhotoSource);
+}
+
 export function projectFooterSummary(project: LibraryProject, sizeBytes: number | null, now = Date.now()) {
   const count = project.documents.length;
   const updated = relativeAbsoluteTime(project.updatedAt, now);
   return {
-    count: FOOTER_COPY.count(count, count > 0 && project.documents.every(hasPhotoSource)),
+    count: FOOTER_COPY.count(count, projectContainsOnlyPhotos(project.documents)),
     size: sizeBytes === null ? null : FOOTER_COPY.size(formatProjectBytes(sizeBytes)),
     edited: updated.absolute ? FOOTER_COPY.edited(updated.relative) : null,
     editedAt: updated.absolute,

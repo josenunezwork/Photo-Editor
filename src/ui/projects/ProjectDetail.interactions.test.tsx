@@ -55,8 +55,9 @@ vi.mock('@/lib/library/bulkIngest', () => ({
 
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { ingestFilesToProject } from '@/lib/library/bulkIngest';
-import { writeProjectGridView } from './projectGridViewState';
+import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
+import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 import { PROJECT_VERSION_REVIEW_COPY } from './projectVersionReviewCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
@@ -172,6 +173,54 @@ beforeEach(() => {
   vi.mocked(supportsDirectoryPicker).mockReturnValue(false);
   useEditorStore.setState({ hubOpen: true });
   useLibraryStore.setState({ projects: [project()], hubSection: 'projects', hubProjectId: 'project-1', cullRequest: null, projectAutomationProjectId: null });
+});
+
+describe('Project Detail view controls', () => {
+  it('keeps thumbnail settings behind View and restores them on return', async () => {
+    const user = userEvent.setup();
+    const shown = project();
+    const current = renderDetail(shown);
+    expect(screen.queryByRole('slider', { name: PROJECT_GRID_COPY.size })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: PROJECT_GRID_COPY.square })).toBeNull();
+    const viewButton = screen.getByRole('button', { name: PROJECT_GRID_COPY.view });
+    await user.click(viewButton);
+    const view = within(screen.getByRole('dialog', { name: PROJECT_GRID_COPY.view }));
+    fireEvent.change(view.getByRole('slider', { name: PROJECT_GRID_COPY.size }), { target: { value: '2' } });
+    await user.click(view.getByRole('checkbox', { name: PROJECT_GRID_COPY.square }));
+    expect(readProjectGridView(shown.id)).toMatchObject({ size: 2, square: true });
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.view })).toBeNull();
+    expect(document.activeElement).toBe(viewButton);
+
+    current.unmount();
+    renderDetail(shown);
+    await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.view }));
+    const restored = within(screen.getByRole('dialog', { name: PROJECT_GRID_COPY.view }));
+    expect((restored.getByRole('slider', { name: PROJECT_GRID_COPY.size }) as HTMLInputElement).value).toBe('2');
+    expect((restored.getByRole('checkbox', { name: PROJECT_GRID_COPY.square }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('shows the shortcut hints on hover, focus and activation', async () => {
+    const user = userEvent.setup();
+    renderDetail(project());
+    const shortcuts = screen.getByRole('button', { name: PROJECT_GRID_COPY.shortcuts });
+    const tips = () => screen.findByRole('tooltip', { name: PROJECT_GRID_COPY.keyboard });
+    expect(screen.queryByText(PROJECT_GRID_COPY.keyboard)).toBeNull();
+    await user.hover(shortcuts);
+    expect(await tips()).toBeTruthy();
+    await user.click(screen.getByRole('textbox', { name: PROJECT_PHOTO_QUERY_COPY.titleLabel }));
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+
+    act(() => { screen.getByRole('button', { name: PROJECT_GRID_COPY.view }).focus(); });
+    await user.tab();
+    expect(document.activeElement).toBe(shortcuts);
+    expect(await tips()).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+
+    await user.click(shortcuts);
+    expect(await tips()).toBeTruthy();
+  });
 });
 
 describe('Project Detail footer', () => {
@@ -1035,7 +1084,27 @@ describe('photo manager grid', () => {
     expect(tile('ref-19').tabIndex).toBe(0);
   });
 
-  it('enables Select Shown during an active range selection without entering selection mode', () => {
+  it('offers photo selection mode for a photo-only project and keeps document wording for mixed projects', () => {
+    const photo = { ...versionedDocument(), capture: { orientation: 1 } };
+    const shown = project('project-1', [photo]);
+    const view = renderDetail(shown);
+    const search = screen.getByRole('textbox', { name: PROJECT_PHOTO_QUERY_COPY.titleLabel });
+    expect(search.getAttribute('placeholder')).toBe(PROJECT_PHOTO_QUERY_COPY.photoTitlePlaceholder);
+    const checkbox = PROJECT_DOCUMENT_SELECTION_COPY.checkbox(photo.title);
+    expect(screen.queryByRole('checkbox', { name: checkbox })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectPhotos }));
+    expect(screen.getByRole('checkbox', { name: checkbox })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.finish }));
+    expect(screen.queryByRole('checkbox', { name: checkbox })).toBeNull();
+
+    view.unmount();
+    renderDetail(project('project-2', [photo, { ...versionedDocument(), id: 'ref-2', title: 'Artwork.psd', layerCount: 2 }]));
+    expect(screen.getByRole('textbox', { name: PROJECT_PHOTO_QUERY_COPY.titleLabel }).getAttribute('placeholder'))
+      .toBe(PROJECT_PHOTO_QUERY_COPY.titlePlaceholder);
+    expect(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.select })).toBeTruthy();
+  });
+
+  it('shows the selection bar on the first modifier click and enables Select Shown outside selection mode', () => {
     const docs = Array.from({ length: 5 }, (_, index) => ({
       ...versionedDocument(),
       id: `ref-${(index + 1).toString()}`,
@@ -1052,32 +1121,39 @@ describe('photo manager grid', () => {
         button => button.dataset.projectPhotoTarget,
       );
 
-    fireEvent.click(tile('ref-1'));
+    expect(screen.queryByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select })).toBeNull();
+    fireEvent.click(tile('ref-3'), { ctrlKey: true });
+    const bar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
+    expect(within(bar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(1, 0))).toBeTruthy();
+    fireEvent.click(tile('ref-3'), { metaKey: true });
+    expect(screen.queryByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select })).toBeNull();
+
+    fireEvent.click(tile('ref-1'), { metaKey: true });
     fireEvent.click(tile('ref-2'), { shiftKey: true });
     expect(pressedIds()).toEqual(['ref-1', 'ref-2']);
     expect(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.select }).getAttribute('aria-pressed')).toBe('false');
 
-    const bar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
-    const consistency = within(bar).getByRole('button', { name: PROJECT_METHODS_LAUNCH });
-    const reason = within(bar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.consistencySelectionMinimum);
+    const rangeBar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
+    const consistency = within(rangeBar).getByRole('button', { name: PROJECT_METHODS_LAUNCH });
+    const reason = within(rangeBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.consistencySelectionMinimum);
     expect(consistency.getAttribute('aria-disabled')).toBe('true');
     expect(consistency.getAttribute('aria-describedby')).toBe(reason.id);
     fireEvent.click(consistency);
     expect(screen.queryByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeNull();
-    expect(within(bar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(2, 0))).toBeTruthy();
-    expect(within(bar).queryByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeNull();
+    expect(within(rangeBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(2, 0))).toBeTruthy();
+    expect(within(rangeBar).queryByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeNull();
 
     const selectShown = screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }) as HTMLButtonElement;
     expect(selectShown.disabled).toBe(false);
     fireEvent.click(selectShown);
     expect(pressedIds()).toEqual(['ref-1', 'ref-2', 'ref-3', 'ref-4', 'ref-5']);
     expect(consistency.getAttribute('aria-disabled')).toBeNull();
-    expect(within(bar).queryByText(PROJECT_DOCUMENT_SELECTION_COPY.consistencySelectionMinimum)).toBeNull();
+    expect(within(rangeBar).queryByText(PROJECT_DOCUMENT_SELECTION_COPY.consistencySelectionMinimum)).toBeNull();
 
     fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'No matching photo' } });
     expect((screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }) as HTMLButtonElement).disabled).toBe(true);
-    expect(within(bar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(5, 5))).toBeTruthy();
-    expect(within(bar).getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeTruthy();
+    expect(within(rangeBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(5, 5))).toBeTruthy();
+    expect(within(rangeBar).getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeTruthy();
   });
 
   it.each([1, 3])('seats Ask beside the project grid with exactly %i selected photos', (count) => {

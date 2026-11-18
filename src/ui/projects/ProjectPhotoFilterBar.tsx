@@ -37,15 +37,16 @@ interface ProjectPhotoFilterBarProps {
   sourceInventory: ProjectSourceInventory;
   shown: number;
   total: number;
+  photosOnly: boolean;
   titleInputRef: RefObject<HTMLInputElement>;
   onChange: (patch: Partial<ProjectPhotoQuery>) => void;
   onClear: () => void;
   onExpandedChange: (expanded: boolean) => void;
-  /** Controls that act on the shown documents (cull, sort, select), placed after the count in the same row. */
+  /** Grid controls share the row so there is more room for the photos. */
   children?: ReactNode;
 }
 
-export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, sourceInventory, shown, total,
+export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, sourceInventory, shown, total, photosOnly,
   titleInputRef, onChange, onClear, onExpandedChange, children }: ProjectPhotoFilterBarProps) {
   const disclosureId = useId();
   const advancedId = useId();
@@ -53,11 +54,11 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   const dateHelpId = useId();
   const dateErrorId = useId();
   const summary = projectPhotoFilterSummary(query);
+  const count = projectPhotoShownCount(shown, total);
   const changeFrom = (event: FormEvent<HTMLInputElement>) => onChange({ from: event.currentTarget.value, fromInvalid: !event.currentTarget.validity.valid });
   const changeTo = (event: FormEvent<HTMLInputElement>) => onChange({ to: event.currentTarget.value, toInvalid: !event.currentTarget.validity.valid });
   return (
     <div className="min-w-0 space-y-2" data-project-photo-query="true">
-      {/* Filter, count, and the shown-document actions share one row. */}
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-[160px] flex-1">
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted" />
@@ -69,7 +70,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
               if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { event.stopPropagation(); return; }
               if (query.title) { event.preventDefault(); event.stopPropagation(); onChange({ title: '' }); }
             }}
-            placeholder={COPY.titlePlaceholder} ref={titleInputRef} type="text" value={query.title} />
+            placeholder={photosOnly ? COPY.photoTitlePlaceholder : COPY.titlePlaceholder} ref={titleInputRef} type="text" value={query.title} />
         </label>
         <button aria-controls={disclosureId} aria-expanded={expanded} className={BUTTON_CLASS}
           data-project-photo-disclosure="true" onClick={() => onExpandedChange(!expanded)} type="button">
@@ -78,8 +79,9 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
         </button>
         {active ? <button className={BUTTON_CLASS} data-project-photo-clear="true" type="button"
           onClick={() => { titleInputRef.current?.focus(); onClear(); }}>{COPY.clear}</button> : null}
-        <p aria-atomic="true" aria-live="polite" className="numeric whitespace-nowrap text-[11px] text-secondary" data-project-photo-count="true">
-          {projectPhotoShownCount(shown, total)}
+        <p aria-atomic="true" aria-live="polite" className={count ? 'numeric whitespace-nowrap text-[11px] text-secondary' : 'sr-only'}
+          data-project-photo-count="true">
+          {count}
         </p>
         {children}
       </div>

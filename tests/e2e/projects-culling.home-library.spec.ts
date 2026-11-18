@@ -730,7 +730,7 @@ test('a hub-search jump inside the open project reveals a document the active fi
   await expect(flagFilter).toHaveText(PROJECT_PHOTO_QUERY_COPY.anyFlag);
   await expect(page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.clear })).toBeHidden();
   await expect(page.locator('[data-project-photo-summary]')).toHaveCount(0);
-  await expect(page.locator('[data-project-photo-count]')).toHaveText(projectPhotoShownCount(3, 3));
+  await expect(page.locator('[data-project-photo-count]')).toBeEmpty();
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(3);
   await expect(tile(docs[1].id)).toBeVisible();
   await expect
