@@ -3,7 +3,7 @@ import { askPhotoConversationKey, clearAskPhotoConversation } from './askPhotoCo
 import { clearAskPhotoEditMemory } from './askPhotoEditMemory';
 import { isRecord } from '@/lib/guards';
 import type { LibraryProject } from './types';
-import type { ProjectMutationResult, TileDeletionClaim, TileIntegrityReconcileReport } from './libraryDb';
+import type { ProjectDocumentRemovalGuard, ProjectMutationResult, TileDeletionClaim, TileIntegrityReconcileReport } from './libraryDb';
 import type { SeriesDraftCleanupV1 as SeriesCleanup } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import type { DeferredSeriesDraftCleanupV1 as DeferredCleanup } from '@/lib/automation/project/jobs/database';
 import { TILE_DELETE_LEASE_MS, TILE_REPAIR_ORPHAN_GRACE_MS, collectProjectTileIds, collectProjectsTileIds,
@@ -348,9 +348,9 @@ export function createLibraryMaintenance(port: MaintenancePort) {
    * storage meters and blocked saves/imports see freed capacity without reload.
    */
   async function removeProjectDocumentWithTileIntegrity(
-    projectId: string, documentId: string, updatedAt: number, now = Date.now(),
+    projectId: string, documentId: string, updatedAt: number, now = Date.now(), guard?: ProjectDocumentRemovalGuard,
   ): Promise<ProjectMutationResult> {
-    const result = await removeProjectDocument(projectId, documentId, updatedAt, now);
+    const result = await removeProjectDocument(projectId, documentId, updatedAt, now, guard);
     if (result.status === 'changed') {
       const key = askPhotoConversationKey(projectId, result.project.createdAt, documentId);
       clearAskPhotoConversation(key);
@@ -364,6 +364,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     documentId: string,
     updatedAt: number,
     now = Date.now(),
+    guard?: ProjectDocumentRemovalGuard,
   ): Promise<ProjectMutationResult> {
     const queueDeletion = await resolveSnapshotDeletionQueue();
     if (!queueDeletion) {
@@ -372,6 +373,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         if (!project) return { status: 'missing' } as const;
         const removed = project.documents.find((document) => document.id === documentId);
         if (!removed) return { status: 'no-op', project } as const;
+        guard?.(project);
         const next = {
           ...project,
           updatedAt: Math.max(updatedAt, project.updatedAt + 1),
@@ -402,6 +404,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
           if (!project) return { result: { status: 'missing' } as const, claims: [] as TileDeletionClaim[] };
           const removed = project.documents.find((document) => document.id === documentId);
           if (!removed) return { result: { status: 'no-op', project } as const, claims: [] as TileDeletionClaim[] };
+          guard?.(project);
           const next = {
             ...project,
             updatedAt: Math.max(updatedAt, project.updatedAt + 1),

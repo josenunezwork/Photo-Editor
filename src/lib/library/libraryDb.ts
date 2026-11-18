@@ -398,6 +398,8 @@ function assertRecentAssetStorable(asset: RecentAsset): void {
 
 // --- Projects ----------------------------------------------------------------
 
+export type ProjectDocumentRemovalGuard = (project: LibraryProject) => void;
+
 /**
  * Result of an atomic project mutation. `project` is always the durable row
  * observed (no-op) or committed (changed) by the transaction; a missing row has
@@ -2100,8 +2102,9 @@ export async function removeProjectDocumentWithTileIntegrity(
   documentId: string,
   updatedAt: number,
   now = Date.now(),
+  guard?: ProjectDocumentRemovalGuard,
 ): Promise<ProjectMutationResult> {
-  return (await loadLibraryMaintenance()).removeProjectDocumentWithTileIntegrity(projectId, documentId, updatedAt, now);
+  return (await loadLibraryMaintenance()).removeProjectDocumentWithTileIntegrity(projectId, documentId, updatedAt, now, guard);
 }
 
 /**

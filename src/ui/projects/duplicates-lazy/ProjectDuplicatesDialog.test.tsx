@@ -1,0 +1,52 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { LibraryProject } from '@/lib/library/types';
+import { TooltipProvider } from '@/ui/primitives';
+import { ProjectDuplicatesDialog } from './ProjectDuplicatesDialog';
+import type { DuplicatePhoto } from './duplicateGroups';
+import { PROJECT_DUPLICATE_COPY as COPY } from './projectDuplicateCopy';
+import { scanProjectDuplicates } from './projectDuplicateScan';
+
+vi.mock('./projectDuplicateScan', () => ({ scanProjectDuplicates: vi.fn() }));
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
+
+const photo = (id: string, protectedPhoto = false): DuplicatePhoto => ({
+  ref: { id, title: id, width: 400, height: 400, layerCount: 1, thumbnail: null, addedAt: 1,
+    source: { kind: 'snapshot', tileDocumentId: id }, ...(protectedPhoto ? { flag: 'pick', rating: 4 } : {}) },
+  signature: null, exact: 'exact', fileBytes: null, notes: protectedPhoto ? ['A note'] : [],
+  looks: protectedPhoto ? ['A look'] : [], edits: false,
+});
+
+it('protects extra work by default and hands off only the chosen duplicates', async () => {
+  const keeper = photo('keeper'), copy = photo('copy'), protectedPhoto = photo('protected', true);
+  const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [keeper.ref, copy.ref, protectedPhoto.ref] };
+  vi.mocked(scanProjectDuplicates).mockResolvedValue({ groups: [[keeper, copy, protectedPhoto]], unavailable: 0 });
+  const user = userEvent.setup();
+  const onRemove = vi.fn(() => true);
+  const onClose = vi.fn();
+  const { unmount } = render(<TooltipProvider><ProjectDuplicatesDialog project={project} busy={false} onClose={onClose} onRemove={onRemove} /></TooltipProvider>);
+
+  const dialog = within(await screen.findByRole('dialog', { name: COPY.title }));
+  const protectedBox = await dialog.findByRole('checkbox', { name: COPY.select('protected') }) as HTMLInputElement;
+  expect(protectedBox.checked).toBe(false);
+  expect(dialog.getByText(COPY.hasExtras([COPY.rating, COPY.flag, COPY.notes, COPY.looks]))).toBeTruthy();
+  const copyBox = dialog.getByRole('checkbox', { name: COPY.select('copy') }) as HTMLInputElement;
+  await user.click(copyBox);
+  await user.click(dialog.getByRole('button', { name: COPY.chooseKeeper('keeper') }));
+  expect(copyBox.checked).toBe(false);
+  await user.click(dialog.getByRole('button', { name: COPY.chooseKeeper('protected') }));
+  expect(copyBox.checked).toBe(false);
+  await user.click(dialog.getByRole('button', { name: COPY.chooseKeeper('keeper') }));
+  await user.click(dialog.getByRole('button', { name: COPY.exclude('copy') }));
+  expect((dialog.getByRole('button', { name: COPY.remove(0) }) as HTMLButtonElement).disabled).toBe(true);
+  await user.click(dialog.getByRole('button', { name: COPY.chooseKeeper('protected') }));
+  expect(dialog.getByRole('button', { name: COPY.chooseKeeper('protected') }).getAttribute('aria-pressed')).toBe('true');
+  await user.click(dialog.getByRole('button', { name: COPY.remove(1) }));
+  expect(onRemove).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ id: 'keeper', removalGuard: expect.any(Function) })]);
+  expect(onClose).toHaveBeenCalledOnce();
+  const signal = vi.mocked(scanProjectDuplicates).mock.calls[0][1];
+  unmount();
+  expect(signal.aborted).toBe(true);
+});

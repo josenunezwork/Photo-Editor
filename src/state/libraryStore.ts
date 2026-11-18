@@ -53,6 +53,7 @@ import {
   type RestoreProjectDocumentVersionExpectationV1,
   type RestoreProjectDocumentVersionResultV1,
   type CapacitySafeVersionResultV1,
+  type ProjectDocumentRemovalGuard,
   type ProjectMutationResult,
   type VersionSaveEvictionOptionsV1,
 } from '@/lib/library/libraryDb';
@@ -360,7 +361,7 @@ interface LibraryState {
   /** Appends several refs in one write (imports); all or nothing; rejects when the project is gone. */
   addDocumentsToProject: (projectId: string, refs: readonly LibraryDocumentRef[]) => Promise<void>;
   /** Removes a document ref and returns the native result after cache publication. */
-  removeDocumentFromProject: (projectId: string, documentId: string) => Promise<ProjectMutationResult>;
+  removeDocumentFromProject: (projectId: string, documentId: string, guard?: ProjectDocumentRemovalGuard) => Promise<ProjectMutationResult>;
   /**
    * Sets (or, with `null`, clears) a document ref's Lightroom star rating (an
    * integer 1–5), bumps `updatedAt`, and persists. Returns the native result
@@ -1001,9 +1002,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     if (result.status !== 'changed') throw new LibraryProjectMissingError();
   },
 
-  removeDocumentFromProject: async (projectId, documentId) => {
+  removeDocumentFromProject: async (projectId, documentId, guard) => {
     const now = Date.now();
-    const result = await removeProjectDocumentWithTileIntegrity(projectId, documentId, now, now);
+    const result = await removeProjectDocumentWithTileIntegrity(projectId, documentId, now, now, guard);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
     return result;
   },

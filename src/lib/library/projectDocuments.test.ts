@@ -506,6 +506,9 @@ describe('project document snapshots', () => {
 
     const header = await loadProjectDocumentSnapshotHeader(saved.tileDocumentId);
     expect(header?.fidelity).toBe('flattened');
+    expect(header?.compositeResource).toMatchObject({
+      contentHash: expect.stringMatching(/^rgba8:/u), width: composite.width, height: composite.height,
+    });
     const flatLayerId = header?.document.layers[0]?.id ?? '';
     expect(header?.layerSourceResourceIds.get(flatLayerId)).toBe(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
     expect((await loadProjectDocumentSnapshotResource(

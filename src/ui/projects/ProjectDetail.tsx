@@ -204,6 +204,8 @@ const AgentProjectBriefEditor = retryableSurface(async () => (await import('@/ui
 
 const ProjectContextReturnMount = retryableSurface(async () => (await import('@/ui/projects/projectContextReturnMountLazyEntry')).loadProjectContextReturnMountV1(), 'Project Context', 'inline');
 
+const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates);
+
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
 
@@ -390,6 +392,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   // cold-offline Project Detail remains fully usable.
   const [briefOpen, setBriefOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [duplicateReview, setDuplicateReview] = useState<LibraryProject | null>(null);
+  const duplicatesOpen = duplicateReview?.id === project.id;
   const [contextOpenFor, setContextOpenFor] = useState<string | null>(null);
   const [savedContextFor, setSavedContextFor] = useState<string | null>(null);
   const contextOpen = contextOpenFor === project.id;
@@ -578,7 +582,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const VersionReviewBody = versionReview.view?.Body;
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
-    || rejectRemovalResult !== null || selection.removal !== null;
+    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen;
   const tileCull = useProjectTileCullWorkflow({
     projectId: project.id, shown: visibleDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
@@ -830,8 +834,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
-  }, [photoRename.open, grid.quickLook, saveEditRefId, exportChoice.showing, archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
+    onDialogOpenChange(duplicatesOpen || photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
+  }, [duplicatesOpen, photoRename.open, grid.quickLook, saveEditRefId, exportChoice.showing, archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Project size and browser storage ---
@@ -1290,7 +1294,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     });
   };
   const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
-  const retrySelectedAvailable = (selection.result?.operation.kind !== 'export' || actions !== null)
+  const retrySelectedAvailable = !selection.result?.outcomes.some(outcome => outcome.target.removalGuard)
+    && (selection.result?.operation.kind !== 'export' || actions !== null)
     && (selection.result?.outcomes.some(outcome => outcome.status === 'unconfirmed'
       && project.documents.some(ref => ref.id === outcome.target.id)) ?? false);
 
@@ -1588,6 +1593,11 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   };
   const projectOptionActions: ProjectOptionsAction[] = [
     {
+      key: 'find-duplicates', label: PROJECT_DETAIL_COPY.findDuplicates, dataAttribute: 'data-project-find-duplicates',
+      refused: working || ingestBusy,
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setDuplicateReview(project); },
+    },
+    {
       key: 'run-recipe', label: PROJECT_DETAIL_COPY.runRecipe, dataAttribute: 'data-project-automation-open',
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.runRecipe, recipeRefusal),
       detail: recipeRefusal ?? PROJECT_DETAIL_COPY.runRecipeDetail,
@@ -1698,6 +1708,10 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       }}
       onDrop={handleIngestDrop}
     >
+      {duplicatesOpen && duplicateReview ? <Suspense fallback={null}>
+        <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
+          onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
+      </Suspense> : null}
       {methodsOpen ? <ProjectMethodsDialog key={methodReviewVisit} actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
