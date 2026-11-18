@@ -423,6 +423,14 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         const decoder = new TextDecoder('utf-8', { fatal: true });
         const maxStreamBytes = MAX_IMAGE_PROVIDER_RESPONSE_BYTES * (OPENAI_PARTIAL_IMAGE_COUNT + 2);
         let totalBytes = 0; let buffer = ''; let lastPartialIndex = -1; let completedB64: string | null = null;
+        let previousChunkEndedWithCr = false;
+        const appendChunk = (chunk: string): void => {
+          if (!chunk) return;
+          // A CR already ends the line. Swallow its paired LF even when the network splits them.
+          const start = previousChunkEndedWithCr && chunk.startsWith('\n') ? 1 : 0;
+          previousChunkEndedWithCr = chunk.endsWith('\r');
+          buffer += chunk.slice(start).replace(/\r\n?/g, '\n');
+        };
         const handleEventBlock = async (block: string): Promise<void> => {
           const dataLines = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart());
           const rawData = dataLines.join('\n').trim();
@@ -462,7 +470,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
             if (next.done) break;
             totalBytes += next.value.byteLength;
             if (totalBytes > maxStreamBytes) throw new ImageServiceFailure('invalid', 'sent', 'Provider response exceeded the configured size limit.');
-            buffer += decoder.decode(next.value, { stream: true }).replace(/\r\n/g, '\n');
+            appendChunk(decoder.decode(next.value, { stream: true }));
             let sep = buffer.indexOf('\n\n');
             while (sep >= 0) {
               const block = buffer.slice(0, sep);
@@ -471,7 +479,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
               sep = buffer.indexOf('\n\n');
             }
           }
-          buffer += decoder.decode().replace(/\r\n/g, '\n');
+          appendChunk(decoder.decode());
           if (buffer.trim()) await handleEventBlock(buffer);
         } finally { await reader.cancel().catch(() => undefined); }
         rawImages = [completedB64 ? providerPngBytes(completedB64, geometry.width, geometry.height) : null];
