@@ -192,7 +192,8 @@ describe('AskSetReviewSurface', () => {
     expect(onOpenEngine).toHaveBeenCalledWith('replace background with a marble café table');
 
     rerender(renderWithEngine({ perPhotoCostMicros: null, spendingLimitMicros: null }));
-    expect(screen.getByText(ASK_SET_REVIEW_COPY.engineAbsent(viewWithEngine.intent!.engineStepWords!))).toBeTruthy();
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.engineAbsent)).toBeTruthy();
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.engineNotice('replace background with a marble café table'))).toBeTruthy();
     expect(screen.queryByText(ASK_SET_REVIEW_COPY.engineCost(3, null))).toBeNull();
     expect(screen.queryByText(ASK_SET_REVIEW_COPY.engineOverBudget)).toBeNull();
     expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton })).toBeNull();
