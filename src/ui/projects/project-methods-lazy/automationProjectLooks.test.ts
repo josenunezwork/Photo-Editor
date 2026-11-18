@@ -121,7 +121,8 @@ it('reads queued, kept and prepared results using only readonly transactions in 
     .mockImplementation(async (_project, id) => sources.find(source => source.identity === id)!);
   const submit = automationJobsDatabase.submit.bind(automationJobsDatabase);
   const coordinator = new AutomationJobCoordinator({ database: automationJobsDatabase, ownerId: 'test',
-    getProject: loadProjectStrict, getRuntime: () => null, projectMethod: { readSource },
+    getProject: loadProjectStrict, getRuntime: () => null,
+    projectMethod: { readSource: (project, id) => sourceReader.readProjectMethodSource(project, id) },
   });
   const settled = await run('run-project-look', { ...request, documentIds: sources.slice(0, 2).map(source => source.identity) }, null, submit);
   await coordinator.runNext();
