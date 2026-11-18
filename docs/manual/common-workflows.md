@@ -91,18 +91,15 @@ See [Text and vector layers](text-and-vector.md) and
 
 ## Return a waiting item to its decision surface
 
-**Outcome:** find local work waiting for attention without treating the inbox as an execution queue.
+**Outcome:** open local work that is ready for a decision.
 
-1. In the **Project Hub**, choose **Review**.
-2. Read the row's waiting state and consequence.
-3. Choose **Open in Jobs**.
-4. Make the actual decision on that destination surface.
+1. In the **Project Hub**, find the waiting line on the project card or page.
+2. Select the line to open the relevant section. If **Activity** is visible, you can also open it
+   and choose **Open Project** or **Review Results**.
+3. Review the results and use the controls there to make your decision.
 
-**Expected result:** the button navigates to the existing decision surface. It does not approve,
-apply, resume, or alter the item by itself.
-
-**Boundary:** **Waiting on You** is a partial, read-only projection. It shows Automation Jobs needing attention. With nothing waiting the section says **Nothing is waiting on you** and names what
-will appear there.
+**Expected result:** opening a result leaves the photo as it was. Use **Keep** when you want to
+apply the prepared edit.
 
 See [The Project Hub](project-hub.md) and
 [Automation recipes](automation-recipes.md).

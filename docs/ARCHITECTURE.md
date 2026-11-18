@@ -578,7 +578,7 @@ src/lib/automation/agent/operation/            operation policy, allowlists, tas
 src/lib/automation/agent/plan/                 plan records, edits, presets, scorecards
 src/lib/automation/agent/project/              project fan-out plans and ledgers
 src/lib/automation/agent/recipe/               photo actions and document builders
-src/lib/automation/agent/review/               observations, verification, repair, review inbox
+src/lib/automation/agent/review/               observations, verification, and repair decisions
 src/lib/automation/agent/run/                  conversations, checkpoints, replay, continuation
 src/lib/automation/agent/selection/            selection proposals, bindings, execution
 src/lib/automation/agent/trust/                authority, consent, policy, graduation
@@ -1195,7 +1195,7 @@ in both modes. A command that targets a Pro-only Scopes or Navigator panel may s
 it, but that is navigation, not authorization. Automation status reports `experienceMode` for operator
 context. Native `.gimpshop` serialization does not include the preference.
 
-The **Project Hub** (`src/ui/hub/ProjectHub.tsx`) is the photo-first landing surface ([ADR 0120](adr/0120-photo-first-project-hub.md)): Open File, paste, and a blank canvas lead for both new and returning users (alongside two locally authored illustrated samples and a brief introduction to Ask's preview-and-Keep flow; returning users land on Projects with the same photo entry above saved work). It is a route-free, full-bleed layer
+The **Project Hub** (`src/ui/hub/ProjectHub.tsx`) is the photo-first landing surface ([ADR 0120](adr/0120-photo-first-project-hub.md)). Returning users land on Projects with a compact photo entry above saved work. It is a route-free, full-bleed layer
 (`absolute inset-0 bg-app`, `id="project-hub"`) rendered as a **sibling** of the WebGL canvas inside the
 always-mounted `#canvas-workspace` section, gated by the `hubOpen` editor-store flag rather than by document presence.
 The canvas element stays a **direct** child of the section at all times (the Playwright `mainCanvas` helper selects

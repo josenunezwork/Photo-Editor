@@ -100,7 +100,7 @@ afterwards.
 The editor is a space you *enter* by opening a document and *leave* again. Every boot lands on the
 hub — fresh profile, recovered session, or signed-in hosted build alike.
 
-A left navigation rail (a segmented row on narrow screens) switches four sections:
+A left navigation rail (a segmented row on narrow screens) switches three sections:
 
 - **Projects** — every project and every document in it, with inline rename, color tags, notes,
   device-local analytics, and per-document Open / Remove / Export.
@@ -109,10 +109,9 @@ A left navigation rail (a segmented row on narrow screens) switches four section
 - **Start** — the drop area with **Open File**, then New Canvas, Paste Image and Open Sample
   Document; folder import, quick canvas, sample tours and canvas presets under **More starting
   options**.
-- **Review** — a read-only **Waiting on You** projection that routes parked assignments and Jobs
-  needing attention back to their existing decision surfaces. With nothing waiting it says
-  **Nothing is waiting on you** and names what will appear there; deferred decisions and repair
-  offers are not included yet.
+
+Project cards and pages show the next thing waiting and link directly to it. **Activity** appears
+when work is running or has stopped, with links back to the project or its results.
 
 A **Continue editing** strip appears above the active section whenever at least one document is
 open, with one card per tab in a single horizontally scrollable row. Scroll or use Tab to reach

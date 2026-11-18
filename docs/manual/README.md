@@ -52,7 +52,7 @@ matches what you are actually trying to do. Keep
 | Chapter | What it covers | Who it is for |
 | --- | --- | --- |
 | [overview.md](overview.md) | What the app is and is not, the local-only data story, the Project Hub, Essentials vs Pro, a region-by-region tour of the window, and the failure states you might hit on day one | Everyone, first |
-| [common-workflows.md](common-workflows.md) | Eight outcome-first routes through opening and saving, editable tone work, spot healing, text boxes, the Review inbox, Ask and web export | Anyone who wants the shortest safe route to a result |
+| [common-workflows.md](common-workflows.md) | Eight outcome-first routes through opening and saving, editable tone work, spot healing, text boxes, project review, Ask and web export | Anyone who wants the shortest safe route to a result |
 | [project-hub.md](project-hub.md) | Recents, the project library, culling with star ratings and pick/reject flags, per-document version history, notes, search, portable `.gimpshoproj` archives, and Cloud backup | Anyone with more than a handful of files |
 | [shortcuts-and-command-palette.md](shortcuts-and-command-palette.md) | The command palette in both workspaces, search and pinning, the complete published keyboard map, and where shortcuts deliberately stop working | Keyboard-first users; anyone hunting a command |
 | [accessibility.md](accessibility.md) | Full keyboard operation of the editor and Ask, landmarks and roving tab stops, what screen readers are actually told, reduced-motion behaviour, focus management, theme and contrast handling — and an honest list of the known gaps | Anyone using assistive technology, or reviewing this app for it |
