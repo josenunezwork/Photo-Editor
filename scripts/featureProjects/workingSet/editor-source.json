@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c55819a461de68842ad9cc51fb2107ebb4e125d6",
-  "editorRevision": "c55819a461de68842ad9cc51fb2107ebb4e125d6",
+  "qualifiedBase": "3835a8defb696c1453089a174be6e8b1cf10d888",
+  "editorRevision": "3835a8defb696c1453089a174be6e8b1cf10d888",
   "files": [
     {
       "path": "index.html",
@@ -15126,8 +15126,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "551fb908f521381454eff83e9ad5a0051dd3b8766bc18cf416692d9a7890805c",
-      "bytes": 21022
+      "sha256": "5d1b78afba2c17d5f1a74d936b5e9c2f9719e6c3ae8655582d8660ab1c11c5e6",
+      "bytes": 21031
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
@@ -15486,8 +15486,8 @@
     },
     {
       "path": "src/ui/projects/projectWaitingModel.ts",
-      "sha256": "4c93316ffb63213035b06c4c32dd060fe231cea6d9c758a881c88d0d71f2b895",
-      "bytes": 5780
+      "sha256": "43a3f754791874771ed391aeaa6051c0dbdb0f40bf4eac14ce70831a6907ad94",
+      "bytes": 5761
     },
     {
       "path": "src/ui/projects/refusedProjectControlCopy.ts",
