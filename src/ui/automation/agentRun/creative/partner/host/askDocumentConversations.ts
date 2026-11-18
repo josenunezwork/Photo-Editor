@@ -23,9 +23,9 @@ export type AskDocumentKeptUndoMemory = GeneralImageKeptUndoMemory<AskKeptUndoRe
  */
 const askKeepCommands = new WeakSet<Command>();
 
-/** Remembers the commands a Keep added on top of `before`. */
-export function recordAskKeepCommands(before: readonly Command[], after: readonly Command[]): void {
-  for (const command of after) if (!before.includes(command)) askKeepCommands.add(command);
+/** Remembers the exact command published by a Keep. */
+export function recordAskKeepCommand(command: Command): void {
+  askKeepCommands.add(command);
 }
 
 /** True when an Ask Keep stands in this Undo stack, so the photo already carries a kept Ask edit. */

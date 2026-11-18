@@ -13,8 +13,8 @@ import {
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
-import { commandPublishedForDocument, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import type { HistoryState } from '@/state/history';
+import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import type { Command, HistoryState } from '@/state/history';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
 import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
@@ -319,7 +319,7 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
   signal: AbortSignal;
   runDenoise: DenoiseKernelRunnerV1;
 }>): Promise<
-  | Readonly<{ code: 'committed'; published: Document; historyAfter: HistoryState }>
+  | Readonly<{ code: 'committed'; historyCommand: Command }>
   | Readonly<{ code: 'refused'; reason: 'cancelled' | 'stale-source' | 'publication-refused' }>
   | Readonly<{ code: 'uncertain' }>
 > {
@@ -418,8 +418,8 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
     publishedCommand,
     topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
   };
-  if (!wholeLayerPixelOpPublicationIsExact(publication)) {
+  if (!wholeLayerPixelOpPublicationIsExact(publication) || commandPublishedForWitness(witness) !== publication.publishedCommand) {
     return { code: 'uncertain' };
   }
-  return { code: 'committed', published: publication.published, historyAfter: publishedState.history };
+  return { code: 'committed', historyCommand: publication.publishedCommand };
 }

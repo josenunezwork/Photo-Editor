@@ -208,11 +208,11 @@ function createRealSessionHarness(options: {
   const commitDocumentGeometry = vi.fn(async (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document) => {
     const state = useEditorStore.getState();
     const before = state.document;
-    if (!before || operation.kind !== 'crop') return false;
+    if (!before || operation.kind !== 'crop') return;
     const plan = planDocumentGeometry(before, operation);
-    if (plan.kind !== 'planned') return false;
+    if (plan.kind !== 'planned') return;
     const rawAfter = materializeDocumentGeometryPlan(plan, before);
-    if (!rawAfter) return false;
+    if (!rawAfter) return;
     const after = afterTransform ? afterTransform(rawAfter) : rawAfter;
     const prevBase = currentBase();
     const nextPixels = cropTopLeftRgba8(
@@ -234,7 +234,7 @@ function createRealSessionHarness(options: {
       () => { layerStore.set('base', nextSnapshot); },
       () => { layerStore.set('base', prevSnapshot); },
     );
-    return witness !== null;
+    return witness ?? undefined;
   });
 
   const denoiseCalls: Array<{ width: number; height: number; strength: number }> = [];
@@ -411,7 +411,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     // Keep commits exactly one History command and updates document dimensions.
     const review = h.session.client.getView().publicationReview!;
     const keepRes = await h.session.keep(review);
-    expect(keepRes.code).toBe('committed');
+    if (keepRes.code !== 'committed') throw new Error('Expected a committed Keep.');
+    expect(keepRes.historyCommand).toBe(useEditorStore.getState().history.undoStack.at(-1));
     expect(h.commitDocumentGeometry).toHaveBeenCalledTimes(1);
     expect(useEditorStore.getState().history.undoStack.length).toBe(historyBefore + 1);
     expect(useEditorStore.getState().document!.height).toBeLessThan(300);
@@ -421,6 +422,31 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(useEditorStore.getState().document!.width).toBe(400);
     expect(useEditorStore.getState().document!.height).toBe(300);
     expect(useEditorStore.getState().history.undoStack.length).toBe(historyBefore);
+  });
+
+  it('cannot report a replacement edit as the crop Keep even at the same revision and History depth', async () => {
+    const h = createRealSessionHarness({ width: 360, height: 240, pixels: createTiltedHorizonPixels(360, 240, 4.0) });
+    const before = useEditorStore.getState().document!;
+    expect(await h.session.admitSource(before)).toEqual({ code: 'admitted' });
+    expect(h.session.client.dispatch({
+      type: 'submit', text: 'crop it for Instagram', context: h.session.client.getView().inputContext,
+    }).code).toBe('accepted');
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    const publishCrop = h.commitDocumentGeometry.getMockImplementation()!;
+    h.commitDocumentGeometry.mockImplementationOnce(async (...args) => {
+      const witness = await publishCrop(...args);
+      if (!witness) throw new Error('Expected a crop publication.');
+      useEditorStore.getState().undo();
+      useEditorStore.getState().setLayerName(before.activeLayerId!, 'Manual edit');
+      return witness;
+    });
+
+    const result = await h.session.keep(h.session.client.getView().publicationReview!);
+    expect(result.code).toBe('uncertain');
+    const { document, history } = useEditorStore.getState();
+    expect(document?.revision).toBe(before.revision + 1);
+    expect(document?.layers[0]?.name).toBe('Manual edit');
+    expect(history.undoStack).toHaveLength(1);
   });
 
   it('estimates horizon tilt for "straighten it", previews rotated auto-cropped layer, nudges by 0.25°, and commits 1 History command on Keep', async () => {
@@ -470,7 +496,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     // Keep commits 1 History command with non-zero rotation angle and auto-cropped interior rect.
     const review = h.session.client.getView().publicationReview!;
     const keepRes = await h.session.keep(review);
-    expect(keepRes.code).toBe('committed');
+    if (keepRes.code !== 'committed') throw new Error('Expected a committed Keep.');
+    expect(keepRes.historyCommand).toBe(useEditorStore.getState().history.undoStack.at(-1));
     expect(h.commitDocumentGeometry).toHaveBeenCalledTimes(1);
     const committedOp = h.commitDocumentGeometry.mock.calls[0]![0];
     expect(committedOp.kind).toBe('crop');
@@ -549,7 +576,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     // Keep runs full-size 960x720 denoise and commits 1 History command.
     const review = h.session.client.getView().publicationReview!;
     const keepRes = await h.session.keep(review);
-    expect(keepRes.code).toBe('committed');
+    if (keepRes.code !== 'committed') throw new Error('Expected a committed Keep.');
+    expect(keepRes.historyCommand).toBe(useEditorStore.getState().history.undoStack.at(-1));
     expect(h.denoiseCalls.at(-1)).toEqual({ width: 960, height: 720, strength: 48 });
     expect(useEditorStore.getState().history.undoStack.length).toBe(1);
     expect(h.layerStore.get('base')!.data[0]).not.toBe(40);

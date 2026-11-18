@@ -1792,11 +1792,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       try {
         const outcome = await native.keep(original, publicationAbort.signal);
         if (outcome.code === 'committed') {
+          const { historyCommand, ...publication } = outcome;
           provider.recordCommitted(outcome.anchor.currentSource);
           const live = read();
           if (live && live.document.id === outcome.anchor.currentSource.documentId && live.document.revision === outcome.anchor.currentSource.revision) {
             bound = live; boundModel = creativePartnerDocumentModelV1(live.document);
           }
+          controller.host.notify({ type: 'publication-settled', outcome: publication });
+          return { ...publication, historyCommand };
         }
         controller.host.notify({ type: 'publication-settled', outcome });
         return outcome;

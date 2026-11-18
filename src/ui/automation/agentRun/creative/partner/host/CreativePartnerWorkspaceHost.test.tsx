@@ -20,12 +20,14 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerProtectionControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
-import { createBlankDocument } from '@/model/Document';
-import { registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { createBlankDocument, type Document as EditorDocument } from '@/model/Document';
+import { commandPublishedForWitness, registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { createRasterLayer } from '@/model/Layer';
 import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
+import { askKeepInHistory } from './askDocumentConversations';
 import { askRequestLabel, askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { beginAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
@@ -108,6 +110,18 @@ afterEach(() => {
   seriesHost.get.mockReset(); seriesHost.get.mockReturnValue(seriesHost.runtime);
   savedRecords.list.mockReset(); savedRecords.list.mockResolvedValue({ status: 'unavailable' });
 });
+
+function commitAskTestLayer() {
+  const state = useEditorStore.getState();
+  const before = state.document!;
+  const layer = createRasterLayer({ name: 'Ask edit', width: before.width, height: before.height });
+  const witness = state.commitDocumentChange('Ask edit', before, {
+    ...before, layers: [...before.layers, layer], activeLayerId: layer.id,
+  });
+  const command = commandPublishedForWitness(witness);
+  if (!command) throw new Error('Test Keep did not publish.');
+  return command;
+}
 
 function unboundView(): CreativeAssignmentViewV1 {
   const view = creativeAssignmentViewFixtureV1({ brief: null, source: null, sourceStatus: 'unavailable', inputContext: null });
@@ -744,11 +758,11 @@ describe('Ask production workspace host', () => {
       client: { ...fixture.session.client, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
       keep: vi.fn(async review => {
         // The canvas's Keep: one native History command.
-        useEditorStore.getState().addLayer({ name: 'Ask edit' });
+        const historyCommand = commitAskTestLayer();
         view = { ...checked, viewRevision: checked.viewRevision + 1, publication: 'committed', publicationReview: null, displayedFrame: null,
           presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } };
         for (const listener of [...listeners]) listener();
-        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
       }) };
     actions.createCreativePartnerSession.mockResolvedValue(session);
     act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
@@ -785,11 +799,11 @@ describe('Ask production workspace host', () => {
       refersToKeep: text => kept && (text === 'undo' || text === 'undo that' || text === 'not that' || text === 'go back'),
       restoreUndoneKeep,
       keep: vi.fn(async review => {
-        useEditorStore.getState().addLayer({ name: 'Ask edit' });
+        const historyCommand = commitAskTestLayer();
         kept = true;
         publish({ ...checked, viewRevision: checked.viewRevision + 1, publication: 'committed', publicationReview: null, displayedFrame: null,
           presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } });
-        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
       }) };
     actions.createCreativePartnerSession.mockResolvedValue(session);
     act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
@@ -843,10 +857,10 @@ describe('Ask production workspace host', () => {
         client: { ...fixture.session.client, dispatch, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
         restoreUndoneKeep,
         keep: vi.fn(async review => {
-          useEditorStore.getState().addLayer({ name: 'Ask edit' });
+          const historyCommand = commitAskTestLayer();
           publish({ ...checked, viewRevision: view.viewRevision + 1, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null,
             presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } });
-          return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+          return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
         }) };
       actions.createCreativePartnerSession.mockResolvedValue(session);
       act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
@@ -880,11 +894,11 @@ describe('Ask production workspace host', () => {
     const session: CreativePartnerCanvasSessionV1 = { ...fixture.session,
       client: { ...fixture.session.client, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
       keep: vi.fn(async review => {
-        useEditorStore.getState().addLayer({ name: 'Ask edit' });
+        const historyCommand = commitAskTestLayer();
         view = { ...checked, viewRevision: checked.viewRevision + 1, publication: 'committed', publicationReview: null, displayedFrame: null,
           presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } };
         for (const listener of [...listeners]) listener();
-        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
       }) };
     actions.createCreativePartnerSession.mockResolvedValue(session);
     act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
@@ -909,11 +923,11 @@ describe('Ask production workspace host', () => {
       refersToKeep: text => kept && text === 'undo',
       restoreUndoneKeep,
       keep: vi.fn(async review => {
-        useEditorStore.getState().addLayer({ name: 'Ask edit' });
+        const historyCommand = commitAskTestLayer();
         kept = true;
         publish({ ...checked, viewRevision: checked.viewRevision + 1, publication: 'committed', publicationReview: null, displayedFrame: null,
           presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } });
-        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
       }) };
     actions.createCreativePartnerSession.mockResolvedValue(session);
     act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
@@ -956,10 +970,10 @@ describe('Ask production workspace host', () => {
       client: { ...fixture.session.client, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
       restoreUndoneKeep,
       keep: vi.fn(async review => {
-        useEditorStore.getState().addLayer({ name: 'Ask edit' });
+        const historyCommand = commitAskTestLayer();
         publish({ ...checked, viewRevision: checked.viewRevision + 1, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null,
           presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } });
-        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
       }) };
     actions.createCreativePartnerSession.mockResolvedValue(session);
     act(() => useEditorStore.setState({ document: original }));
@@ -985,7 +999,7 @@ describe('Ask production workspace host', () => {
     expect(restoreUndoneKeep).not.toHaveBeenCalled();
   });
 
-  it('starts draft admission only after a disk-backed crop Undo finishes hydrating', async () => {
+  it.each([true, false])('waits for disk-backed crop Undo to hydrate (read succeeds: %s)', async (hydrationSucceeded) => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     let view: CreativeAssignmentViewV1 = checked;
     const listeners = new Set<() => void>();
@@ -1004,7 +1018,7 @@ describe('Ask production workspace host', () => {
       client: { ...fixture.session.client, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
       restoreUndoneKeep,
       keep: vi.fn(async review => {
-        useEditorStore.getState().commitCompletedDocumentResourceCommand(
+        const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
           'Crop',
           uncropped,
           { ...cropped, id: uncropped.id },
@@ -1022,9 +1036,10 @@ describe('Ask production workspace host', () => {
             },
           },
         );
+        const historyCommand = commandPublishedForWitness(witness)!;
         publish({ ...checked, viewRevision: checked.viewRevision + 1, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null,
           presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } });
-        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
       }) };
     actions.createCreativePartnerSession.mockResolvedValue(session);
     act(() => useEditorStore.setState({ document: uncropped }));
@@ -1038,9 +1053,19 @@ describe('Ask production workspace host', () => {
     await new Promise(resolve => setTimeout(resolve, 320));
     expect(fixture.admitSource).not.toHaveBeenCalled();
     expect(restoreUndoneKeep).not.toHaveBeenCalled();
-    await act(async () => { resolveHydration(true); });
-    await waitFor(() => expect(restoreUndoneKeep).toHaveBeenCalledOnce());
-    expect(fixture.admitSource).toHaveBeenCalledExactlyOnceWith(uncropped);
+    const keptState = useEditorStore.getState();
+    await act(async () => { resolveHydration(hydrationSucceeded); });
+    if (hydrationSucceeded) {
+      await waitFor(() => expect(restoreUndoneKeep).toHaveBeenCalledOnce());
+      expect(fixture.admitSource).toHaveBeenCalledExactlyOnceWith(uncropped);
+    } else {
+      expect(screen.queryByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept)).toBeNull();
+      expect(screen.getByText(HOST_COPY.undoUnavailable)).toBeTruthy();
+      expect(fixture.admitSource).not.toHaveBeenCalled();
+      expect(restoreUndoneKeep).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(keptState.document);
+      expect(useEditorStore.getState().history).toBe(keptState.history);
+    }
   });
 
   it('restores a kept draft after switching to another photo tab and back to the photo that kept it', async () => {
@@ -1133,13 +1158,13 @@ describe('Ask production workspace host', () => {
         ...(controller.host as Record<string, unknown>),
         keep: vi.fn(async review => {
           controller.host.notify({ type: 'publication-started', reviewId: review.reviewId, branchId: review.branchId });
-          useEditorStore.getState().addLayer({ name: 'Ask edit' });
+          const historyCommand = commitAskTestLayer();
           const doc = useEditorStore.getState().document!;
           const nextSource = { ...review.source, revision: doc.revision, historyEpoch: review.source.historyEpoch + 1, sourceDigest: 'b'.repeat(64) };
           const outcome = { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId,
             anchor: { currentSource: nextSource, publicationId: review.reviewId, commandId: `command-${review.reviewId}`, ownedGraphDigest: review.graphDigest } };
           controller.host.notify({ type: 'publication-settled', outcome });
-          return outcome;
+          return { ...outcome, historyCommand };
         }),
         dispose: vi.fn(() => controller.host.dispose()),
       } as CreativePartnerCanvasSessionV1;
@@ -1240,7 +1265,7 @@ describe('Ask production workspace host', () => {
   });
 
   /** A Keep host whose snapshots are distinct, so a test can tell which Keep Ask chose to bring back. */
-  async function keepUndoHost() {
+  async function keepUndoHost(hooks?: { beforeCommit?: () => Promise<void>; beforeSettlement?: () => Promise<void>; document?: EditorDocument }) {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     let view: CreativeAssignmentViewV1 = checked;
     let kept = false;
@@ -1260,17 +1285,19 @@ describe('Ask production workspace host', () => {
       peekRestorableKeep: () => { const snapshot = { serial: ++serial } as never; snapshots.push(snapshot); return snapshot; },
       restoreUndoneKeep: restoreUndoneKeep as CreativePartnerCanvasSessionV1['restoreUndoneKeep'],
       keep: vi.fn(async review => {
-        useEditorStore.getState().addLayer({ name: 'Ask edit' });
+        if (hooks?.beforeCommit) await hooks.beforeCommit();
+        const historyCommand = commitAskTestLayer();
         kept = true;
         publish({ ...checked, viewRevision: view.viewRevision + 1, publication: 'committed', publicationReview: null, displayedFrame: null,
           presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } });
-        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+        if (hooks?.beforeSettlement) await hooks.beforeSettlement();
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
       }) };
     actions.createCreativePartnerSession.mockResolvedValue(session);
-    act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
-    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    act(() => useEditorStore.getState().setDocument(hooks?.document ?? createBlankDocument(9, 5, 'Photo')));
+    const { unmount } = render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const keep = async () => {
-      if (view.publication === 'committed') publish({ ...checked, viewRevision: view.viewRevision + 1 });
+      if (view.publication === 'committed') act(() => publish({ ...checked, viewRevision: view.viewRevision + 1 }));
       await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.keep })); });
     };
     const sayUndo = async () => {
@@ -1280,8 +1307,60 @@ describe('Ask production workspace host', () => {
       await waitFor(() => expect(restoreUndoneKeep.mock.calls.length).toBe(calls + 1));
       return restoreUndoneKeep.mock.calls.at(-1)![0];
     };
-    return { keep, sayUndo, snapshots, fixture };
+    return { keep, sayUndo, snapshots, fixture, unmount };
   }
+
+  it.each(['beforeCommit', 'beforeSettlement'] as const)('tracks the Keep alone when a manual edit lands %s', async (stage) => {
+    let finish!: () => void;
+    const pause = new Promise<void>(resolve => { finish = resolve; });
+    const host = await keepUndoHost({ [stage]: () => pause });
+    fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.keep }));
+    const layerId = useEditorStore.getState().document!.layers[0]!.id;
+    act(() => useEditorStore.getState().setLayerName(layerId, 'Manual edit'));
+    const manual = useEditorStore.getState().history.undoStack.at(-1)!;
+    await act(async () => { finish(); });
+
+    const stack = useEditorStore.getState().history.undoStack;
+    expect(stack).toHaveLength(2);
+    expect(askKeepInHistory([manual])).toBe(false);
+    expect(askKeepInHistory(stack.filter(command => command !== manual))).toBe(true);
+    if (stage === 'beforeCommit') {
+      await screen.findByRole('button', { name: ASK_COPY.undoKeep });
+      expect(await host.sayUndo()).toBe(host.snapshots[0]);
+      expect(useEditorStore.getState().history.undoStack).toEqual([manual]);
+    } else {
+      expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
+    }
+  });
+
+  it('restores the next Keep as a draft when admitting it trims the only earlier Keep', async () => {
+    const host = await keepUndoHost();
+    await host.keep();
+    const earlier = useEditorStore.getState().history.undoStack.at(-1)!;
+    act(() => useEditorStore.setState(({ history }) => ({ history: { ...history, maxDepth: 1 } })));
+    await host.keep();
+    const stack = useEditorStore.getState().history.undoStack;
+    expect(stack).toHaveLength(1);
+    expect(stack).not.toContain(earlier);
+    expect(await host.sayUndo()).toBe(host.snapshots.at(-1));
+    expect(host.snapshots).toHaveLength(2);
+  });
+
+  it('restores the first Keep in fresh History after reopening the same photo', async () => {
+    const host = await keepUndoHost();
+    await host.keep();
+    const { document, history } = useEditorStore.getState();
+    expect(askKeepInHistory(history.undoStack)).toBe(true);
+    host.unmount();
+    act(() => useEditorStore.getState().setDocument(null));
+
+    const reopened = await keepUndoHost({ document: structuredClone(document!) });
+    expect(useEditorStore.getState().document?.id).toBe(document!.id);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await reopened.keep();
+    expect(await reopened.sayUndo()).toBe(reopened.snapshots[0]);
+    expect(reopened.snapshots).toHaveLength(1);
+  });
 
   it('reads from History that a Keep redone after Ask\'s Undo sits below the next Keep, so that Keep is not drafted again', async () => {
     const host = await keepUndoHost();
@@ -2040,11 +2119,11 @@ it('keeps Apply to Other Photos open while its sheet moves Ask to another photo'
   actions.createCreativePartnerSession.mockImplementation(async () => useEditorStore.getState().document?.id !== reference.id ? fixture.session : { ...fixture.session,
     client: { ...fixture.session.client, getView: () => view, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
     keep: vi.fn(async (review: { reviewId: string; branchId: string }) => {
-      useEditorStore.getState().addLayer({ name: 'Ask edit' });
+      const historyCommand = commitAskTestLayer();
       view = { ...wholePhoto, viewRevision: wholePhoto.viewRevision + 1, publication: 'committed', publicationReview: null, displayedFrame: null,
         presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } };
       for (const listener of [...listeners]) listener();
-      return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+      return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
     }) });
   const sheetActions = actions as typeof actions & { captureAskSetReference?: unknown };
   sheetActions.captureAskSetReference = vi.fn(async () => ({ medianLuminance: .4, backdrop: null }));

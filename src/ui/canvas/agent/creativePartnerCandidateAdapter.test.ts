@@ -215,7 +215,9 @@ describe('Creative Partner private native candidate correlation', () => {
     expect(h.adapter.isFrameCurrent(result.frame)).toBe(true); expect(h.adapter.isFrameCurrent({ ...result.frame })).toBe(false);
     const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
     expect((await h.adapter.keep({ ...review })).code).toBe('refused');
-    expect((await h.adapter.keep(review)).code).toBe('committed');
+    const kept = await h.adapter.keep(review);
+    if (kept.code !== 'committed') throw new Error('Expected a committed Keep.');
+    expect(kept.historyCommand).toBe(useEditorStore.getState().history.undoStack.at(-1));
     expect((await h.adapter.keep(review)).code).toBe('refused'); expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     h.adapter.dispose();
   });

@@ -70,17 +70,10 @@ export function useGeneralImageKeptUndo<TPayload = undefined>(memory?: GeneralIm
     return { undo: [...history.undoStack], redo: [...history.redoStack] };
   }, []);
 
-  /**
-   * After a Keep that published `layerId`: offer Undo only when exactly one new command sits on top of History and
-   * the kept layer is in the open photo. Anything less certain offers nothing (History still has it).
-   */
-  const admit = useCallback((previous: GeneralImageKeptUndoBefore, layerId: string, payload?: TPayload): boolean => {
+  const admitCommand = useCallback((command: Command, layerId: string, payload?: TPayload): boolean => {
     retire();
     const state = useEditorStore.getState();
-    const command = commandPublishedForDocument(state.document);
-    const stack = state.history.undoStack;
-    if (!state.document || !command || stack[stack.length - 1] !== command || previous.undo.includes(command) || previous.redo.includes(command)
-      || stack.filter(entry => !previous.undo.includes(entry)).length !== 1 || !findLayerById(state.document.layers, layerId)) return false;
+    if (!state.document) return false;
     const next: KeptUndoOffer<TPayload> = { documentId: state.document.id, layerId, command: new WeakRef(command), ...(payload !== undefined ? { payload } : {}) };
     if (!offerAvailable(next, state)) return false;
     offerRef.current = next;
@@ -89,6 +82,20 @@ export function useGeneralImageKeptUndo<TPayload = undefined>(memory?: GeneralIm
     setOffer(next);
     return true;
   }, [retire, memory]);
+
+  /**
+   * When a Keep has no command receipt, offer Undo only if it added exactly one new command to the open photo.
+   */
+  const admit = useCallback((previous: GeneralImageKeptUndoBefore, layerId: string, payload?: TPayload): boolean => {
+    const state = useEditorStore.getState();
+    const command = commandPublishedForDocument(state.document);
+    if (!command || previous.undo.includes(command) || previous.redo.includes(command)
+      || state.history.undoStack.filter(entry => !previous.undo.includes(entry)).length !== 1) {
+      retire();
+      return false;
+    }
+    return admitCommand(command, layerId, payload);
+  }, [admitCommand, retire]);
 
   /**
    * Expected-command Undo: flushes pending raster or slider work first, verifies `command` still owns the top of
@@ -124,5 +131,5 @@ export function useGeneralImageKeptUndo<TPayload = undefined>(memory?: GeneralIm
   const available = offer !== null && currentDocumentId === offer.documentId && offerRef.current === offer && offerAvailable(offer, useEditorStore.getState());
   const command = publication?.command.deref();
   const undone = publication?.documentId === currentDocumentId && command !== undefined && history.redoStack.includes(command);
-  return { available, undone, before, admit, undo, undoOutcome, retire };
+  return { available, undone, before, admit, admitCommand, undo, undoOutcome, retire };
 }

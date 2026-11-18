@@ -8594,16 +8594,16 @@ export function CanvasView() {
    * are deliberately before the lazy codec and strict isolation; once checked
    * resource work starts every failure restores the exact captured predecessor.
    */
-  const executeManualDocumentGeometry = useCallback((operationInput: DocumentGeometryOperation, afterTransform?: (after: EditorDocument) => EditorDocument): Promise<boolean> => {
+  const executeManualDocumentGeometry = useCallback((operationInput: DocumentGeometryOperation, afterTransform?: (after: EditorDocument) => EditorDocument): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
-    return (async (): Promise<boolean> => {
+    return (async (): Promise<DocumentCommitWitness | undefined> => {
       const initial = useEditorStore.getState();
       const beforeDocument = initial.document;
       const runtime = compositorRef.current;
       const bridge = initial.resourceBridge;
       if (!beforeDocument || !runtime || !bridge || !renderPrecision || sourceDocumentEditIsActive()) {
         showToast(geometryEditNotReadyMessage, 'error');
-        return false;
+        return;
       }
       let documentGeometryModule: typeof import('@/lib/document/documentGeometry');
       let resourceModule: typeof import('@/engine/documentGeometryResources');
@@ -8624,13 +8624,13 @@ export function CanvasView() {
         if (loaded.document !== beforeDocument || loaded.history !== initial.history || loaded.resourceBridge !== bridge
           || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
           showToast(geometryEditDocumentChangedMessage, 'error');
-          return false;
+          return;
         }
         const planResult = documentGeometryModule.planDocumentGeometry(beforeDocument, operation);
-        if (planResult.kind === 'no-op') return false;
+        if (planResult.kind === 'no-op') return;
         if (planResult.kind === 'refused') {
           showToast(geometryEditUnrepresentableMessage, 'error');
-          return false;
+          return;
         }
         planned = planResult;
         work = resourceModule.planDocumentGeometryResources(planned);
@@ -8640,10 +8640,10 @@ export function CanvasView() {
           if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize
             || work.afterPlan.some(entry => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
             showToast(geometryEditCanvasLimitMessage(runtime.caps.maxTextureSize), 'error');
-            return false;
+            return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
-          await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, currentRuntime: () => compositorRef.current,
+          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
             pauseRendering: paused => {
               renderHaltedRef.current = paused || runtime.isContextLost() || !!useEditorStore.getState().automationIsolationQuarantine;
@@ -8652,20 +8652,19 @@ export function CanvasView() {
             busy: (label, cancel) => {
               setGeometryBusyWork(label ? { label, cancel } : null);
             }, toast: showToast });
-          return useEditorStore.getState().document !== beforeDocument;
         }
         accounting = resourceModule.estimateDocumentGeometryResourceByteAccounting(work, renderPrecision, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
       } catch {
         showToast(geometryEditResourceLimitMessage, 'error');
-        return false;
+        return;
       }
       if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize) {
         showToast(geometryEditCanvasLimitMessage(runtime.caps.maxTextureSize), 'error');
-        return false;
+        return;
       }
       if (work.afterPlan.some((entry) => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
         showToast(geometryEditLayerLimitMessage(runtime.caps.maxTextureSize), 'error');
-        return false;
+        return;
       }
       const plannedSelectionBytes = planned.selectionPlan?.outputBytes ?? selectionRetainedBytes(beforeDocument.selection);
       const durableAdmission = admitPredictedDocumentByteGrowth({
@@ -8687,23 +8686,23 @@ export function CanvasView() {
       const admission = !durableAdmission.admitted ? durableAdmission : transientAdmission;
       if (!admission.admitted) {
         showToast(admission.refusal.message, 'error');
-        return false;
+        return;
       }
       try {
         await runtime.prepareAgentDocumentGeometryResources();
       } catch {
         showToast(geometryEditRendererUnavailableMessage, 'error');
-        return false;
+        return;
       }
       const prepared = useEditorStore.getState();
       if (prepared.document !== beforeDocument || prepared.history !== initial.history || prepared.resourceBridge !== bridge
         || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
         showToast(geometryEditDocumentChangedMessage, 'error');
-        return false;
+        return;
       }
       let token: DocumentIsolationToken;
       try { token = prepared.acquireDocumentIsolation(beforeDocument.id, { mode: 'strict' }); }
-      catch { showToast(geometryEditBusyMessage, 'error'); return false; }
+      catch { showToast(geometryEditBusyMessage, 'error'); return; }
       let beforeBundle: AgentDocumentGeometryResourceBundle | null = null;
       let afterBundle: AgentDocumentGeometryResourceBundle | null = null;
       let released = false;
@@ -8761,7 +8760,7 @@ export function CanvasView() {
           if (!witness || !published || published.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
           release(() => useEditorStore.getState().document === published);
           showToast(geometryEditSuccessMessage(operation), 'success');
-          return true;
+          return witness;
         }
         beforeBundle = runtime.captureAgentDocumentGeometryResources(work.beforePlan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
         afterBundle = resourceModule.transformDocumentGeometryResourceBundle(work, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
@@ -8848,7 +8847,7 @@ export function CanvasView() {
           && useEditorStore.getState().resourceBridge === liveBridge && !liveRuntime.isContextLost()
           && captureEquals(liveRuntime, work.afterPlan, retainedAfter));
         showToast(geometryEditSuccessMessage(operation), 'success');
-        return true;
+        return witness;
       } catch {
         const state = useEditorStore.getState();
         if (publicationStarted || state.document !== beforeDocument || state.history !== initial.history) {
@@ -8856,7 +8855,7 @@ export function CanvasView() {
           showToast(geometryEditRecoveryRequiredMessage(operation), 'error', undefined, undefined, {
             subject: { kind: 'document', documentId: beforeDocument.id }, ending: { kind: 'dismissed' },
           });
-          return false;
+          return;
         }
         const restored = rollback();
         if (beforeBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(beforeBundle);
@@ -8866,11 +8865,11 @@ export function CanvasView() {
           showToast(geometryEditRecoveryRequiredMessage(operation), 'error', undefined, undefined, {
             subject: { kind: 'document', documentId: beforeDocument.id }, ending: { kind: 'dismissed' },
           });
-          return false;
+          return;
         }
         try { if (!released) release(current); } catch { quarantine(); }
         showToast(geometryEditFailedMessage(operation), 'error');
-        return false;
+        return;
       }
     })();
   }, [renderPrecision, showToast, sourceDocumentEditIsActive]);

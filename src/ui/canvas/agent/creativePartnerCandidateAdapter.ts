@@ -18,11 +18,13 @@ import type { CreativePartnerProviderImageV1, CreativePartnerProviderCaptureV1 }
 import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createId } from '@/model/Layer';
-import { useEditorStore, commandPublishedForDocument, type LayerResourceBridge } from '@/state/editorStore';
+import { useEditorStore, commandPublishedForDocument, commandPublishedForWitness, type DocumentCommitWitness, type LayerResourceBridge } from '@/state/editorStore';
+import type { Command } from '@/state/history';
+import type { CreativePartnerKeepOutcomeV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';
 import type { CreativeAssignmentCompilerPortV1, CreativeAssignmentCompiledV1, CreativeAssignmentNativeIdsV1, CreativeAssignmentNativePortV1, CreativeAssignmentNativeResultV1, CreativeAssignmentNativeStrategyV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
-import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentPublicationOutcomeV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseCreativeAssignmentAttemptV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { CreativePartnerResourceOwnerV1, CreativePartnerAcceptedMaskV1, CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerNativeEnvironmentV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
@@ -75,7 +77,7 @@ export interface CreativePartnerCandidateAdapterDependenciesV1 {
   readonly previewTransientDocument: CanvasActions['previewTransientDocument'];
   readonly previewTransientResources: CanvasActions['previewTransientResources'];
   readonly awaitDisplayedTransientFrame: CanvasActions['awaitDisplayedTransientFrame'];
-  readonly commitDocumentGeometry?: (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document) => Promise<boolean>;
+  readonly commitDocumentGeometry?: (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document) => Promise<DocumentCommitWitness | undefined>;
   readonly runDenoiseKernel?: DenoiseKernelRunnerV1;
   readonly liveFrame: () => DisplayedTransientFrameV1 | null;
   readonly markDirty: () => void;
@@ -138,7 +140,7 @@ export interface CreativePartnerCandidateAdapterV1 {
   releaseProtection(binding: NonNullable<CreativeAssignmentGraphV1['protection']>): boolean;
   preparePublicationReview(attempt: CreativeAssignmentAttemptV1, branchId: string): CreativeAssignmentPublicationReviewV1 | CreativeAssignmentRefusedV1;
   /** Only the exact locally returned review identity is accepted; every attempt consumes it. */
-  keep(review: CreativeAssignmentPublicationReviewV1, signal?: AbortSignal): Promise<CreativeAssignmentPublicationOutcomeV1>;
+  keep(review: CreativeAssignmentPublicationReviewV1, signal?: AbortSignal): Promise<CreativePartnerKeepOutcomeV1>;
   dismissPreview(): boolean;
   recoveryRequired(): boolean;
   /** MAGIC1 S1. True while the admitted source, the live anchor and their resources are all current. */
@@ -1106,6 +1108,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
             if (!clear(c)) return { code: 'refused' as const, reason: 'stale-frame' as const };
 
             const hasModelAdjustments = c.split.mappedGraph.operations.length > 0;
+            let historyCommand: Command | null = null;
             if (c.split.crop !== null || c.split.straighten !== null) {
               if (!ports.commitDocumentGeometry) return { code: 'refused' as const, reason: 'unsupported' as const };
               const geomOp = buildGeometryKeepOperationV1(claimed.anchor.document, c.split.crop, c.split.straighten);
@@ -1123,18 +1126,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
                   ],
                 };
               } : undefined;
-              const undoCountBefore = claimed.anchor.history.undoStack.length;
-              const ok = await ports.commitDocumentGeometry(geomOp, afterTransform);
+              const witness = await ports.commitDocumentGeometry(geomOp, afterTransform);
               const post = useEditorStore.getState();
-              if (!ok || !post.document || post.document === claimed.anchor.document) {
+              if (!witness || !post.document || post.document === claimed.anchor.document) {
                 if (post.history !== claimed.anchor.history || post.automationIsolationQuarantine) return { code: 'uncertain' as const };
                 return { code: 'refused' as const, reason: 'publication-refused' as const };
               }
-              if (post.document.revision !== claimed.anchor.document.revision + 1
-                || post.history.undoStack.length !== undoCountBefore + 1
-                || !commandPublishedForDocument(post.document)) {
-                return { code: 'uncertain' as const };
-              }
+              historyCommand = commandPublishedForWitness(witness);
             } else if (c.split.denoise !== null) {
               const denoiseOutcome = await commitFullSizeDenoiseKeepV1({
                 beforeDocument: claimed.anchor.document,
@@ -1149,12 +1147,16 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
               });
               if (denoiseOutcome.code === 'refused') return denoiseOutcome;
               if (denoiseOutcome.code === 'uncertain') return { code: 'uncertain' as const };
+              historyCommand = denoiseOutcome.historyCommand;
             }
 
             const postState = useEditorStore.getState();
             const published = postState.document;
             const liveEnv = ports.readEnvironment();
-            if (!published || !liveEnv || liveEnv.document !== published) return { code: 'uncertain' as const };
+            if (!published || !liveEnv || liveEnv.document !== published
+              || published.revision !== claimed.anchor.document.revision + 1
+              || !historyCommand || commandPublishedForDocument(published) !== historyCommand
+              || postState.history.undoStack.at(-1) !== historyCommand) return { code: 'uncertain' as const };
             const refreshedWitnesses: LayerResourceResidencyWitnessV1[] = [];
             const rasterIds = published.layers.filter(layer => layer.type === 'raster').map(layer => layer.id);
             for (const id of rasterIds) {
@@ -1191,7 +1193,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
             committedIds = null;
             committedDraft = null;
             committedPublicationId = review.reviewId;
-            committedCommand = commandPublishedForDocument(published) ?? null;
+            committedCommand = historyCommand;
             committedBranchId = null;
             committedCaptureFrameId = null;
             anchor = { ...liveEnv, document: published, history: postState.history };
@@ -1204,18 +1206,20 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
               historyEpoch: source.historyEpoch + 1,
               sourceDigest: keptDigest,
             });
-            return { code: 'committed' as const };
+            return { code: 'committed' as const, historyCommand };
           }, { signal: claimed.signal });
 
           if (destructiveResult.code === 'refused') return { code: 'refused', reviewId: review.reviewId, reason: destructiveResult.reason };
           if (destructiveResult.code === 'uncertain') { block(); return { code: 'uncertain', reviewId: review.reviewId }; }
-          return { code: 'committed', reviewId: review.reviewId, branchId: review.branchId,
+          return { code: 'committed', reviewId: review.reviewId, branchId: review.branchId, historyCommand: destructiveResult.historyCommand,
             anchor: { currentSource: source, publicationId: review.reviewId, commandId: review.reviewId, ownedGraphDigest: review.graphDigest } };
         }
         const result = await executeKeep(ticket);
         if (result.code === 'refused') return { ...result, reviewId: review.reviewId };
         if (result.code === 'uncertain' || result.recoveryRequired) return { code: 'uncertain', reviewId: review.reviewId };
-        return { code: 'committed', reviewId: review.reviewId, branchId: review.branchId,
+        const historyCommand = result.publication.historyAfter.undoStack.at(-1);
+        if (!historyCommand) { block(); return { code: 'uncertain', reviewId: review.reviewId }; }
+        return { code: 'committed', reviewId: review.reviewId, branchId: review.branchId, historyCommand,
           anchor: { currentSource: source, publicationId: review.reviewId, commandId: review.reviewId, ownedGraphDigest: review.graphDigest } };
       } finally {
         signal?.removeEventListener('abort', abort);
