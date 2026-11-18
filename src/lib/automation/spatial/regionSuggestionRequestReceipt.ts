@@ -8,7 +8,7 @@ import {
   verifyRegionSuggestionArtifactV1,
   type RegionSuggestionArtifactV1,
 } from './regionSuggestion';
-import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
+import { isGeminiAutomationDefaultModel } from '@/lib/automation/provider/providerDefaults';
 
 export const REGION_SUGGESTION_REQUEST_RECEIPT_VERSION = 1 as const;
 export const REGION_SUGGESTION_REQUEST_RECEIPT_FILENAME = 'gimpshop-region-suggestion-request-receipt.json' as const;
@@ -52,7 +52,8 @@ type RegionSuggestionRequestReceipt = {
   readonly queryDigest: string;
   readonly planningProfile: 'region-suggestion-v1';
   readonly provider: Readonly<{
-    readonly requestedModel: typeof GEMINI_AUTOMATION_DEFAULT_MODEL;
+    /** The default model when the suggestion was requested; earlier defaults stay valid for saved suggestions. */
+    readonly requestedModel: string;
     readonly requestedTransport: 'gemini-interactions-v1';
     readonly functionCallIdDigest: string;
     /** Null truthfully records an absent optional provider root response ID. */
@@ -99,7 +100,7 @@ async function identifierDigest(domain: 'function-call-id' | 'response-id', valu
 }
 
 async function createReceipt(artifact: RegionSuggestionArtifactV1): Promise<RegionSuggestionRequestReceipt> {
-  if (artifact.binding.model !== GEMINI_AUTOMATION_DEFAULT_MODEL) throw new Error('Invalid region suggestion receipt: requested model');
+  if (!isGeminiAutomationDefaultModel(artifact.binding.model)) throw new Error('Invalid region suggestion receipt: requested model');
   const suggestionCount = artifact.outcome.outcome === 'suggestions' ? artifact.outcome.suggestions.length : 0;
   // Do not use Promise.all here: its ordinary Array result would inherit a
   // hostile Object.prototype.then before this function can return its own
@@ -141,7 +142,7 @@ async function createReceipt(artifact: RegionSuggestionArtifactV1): Promise<Regi
     queryDigest: artifact.binding.queryDigest,
     planningProfile: artifact.binding.planningProfile,
     provider: frozenAsyncRecord({
-      requestedModel: GEMINI_AUTOMATION_DEFAULT_MODEL,
+      requestedModel: artifact.binding.model,
       requestedTransport: artifact.binding.providerFunctionCall.transport,
       functionCallIdDigest,
       responseIdDigest,

@@ -9,16 +9,16 @@ import { createGeminiRoutingPolicy } from './geminiProviderRouting';
 
 const policy = createGeminiRoutingPolicy();
 const request: GeneralImageModelRequest = {
-  version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 210_000, planAllowed: true,
+  version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 420_000, planAllowed: true,
   goal: 'Recolor the chair', assets: [{ id: 'source', name: 'source', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', shareEvidence: false, remainingInspections: 4, observations: [], userDirections: [], previousProgram: null, remainingExperiments: 8, imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Recolor the chair.', status: 'open' }], step: 1,
 };
 const finish = { proposal: { kind: 'finish', outcome: 'partial', summary: 'Need more evidence.', unmet: ['chair detail'] } };
 function payload(patch: Record<string, unknown> = {}) {
-  return { modelVersion: 'gemini-3.8-flash', candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: JSON.stringify(finish) }] } }], usageMetadata: { serviceTier: 'standard', promptTokenCount: 100, candidatesTokenCount: 10, thoughtsTokenCount: 20, totalTokenCount: 130 }, ...patch };
+  return { modelVersion: 'gemini-4-carbon', candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: JSON.stringify(finish) }] } }], usageMetadata: { serviceTier: 'standard', promptTokenCount: 100, candidatesTokenCount: 10, thoughtsTokenCount: 20, totalTokenCount: 130 }, ...patch };
 }
 function backend(result: unknown = payload(), count = 100) {
   const fetcher = vi.fn<typeof fetch>(async url => {
-    if (String(url).includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
+    if (String(url).includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon', 'gemini-4-carbon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
     if (String(url).endsWith(':countTokens')) return new Response(JSON.stringify({ totalTokens: count }));
     return new Response(JSON.stringify(result));
   });
@@ -49,7 +49,7 @@ describe('Gemini planner transport', () => {
   it('sends LOW thinking on routine, critic and repair and MEDIUM on expert-critic (HIGH filled the output on real argon turns)', async () => {
     const bodies: Record<string, unknown>[] = [];
     const fetcher = vi.fn<typeof fetch>(async (url, init) => {
-      if (String(url).includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
+      if (String(url).includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon', 'gemini-4-carbon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
       if (String(url).endsWith(':countTokens')) return new Response(JSON.stringify({ totalTokens: 100 }));
       bodies.push(JSON.parse(String(init?.body)));
       return new Response(JSON.stringify(payload()));
@@ -63,7 +63,7 @@ describe('Gemini planner transport', () => {
     const argonPolicy = createGeminiRoutingPolicy({ criticModel: 'gemini-4-argon' });
     const result = payload({ modelVersion: 'gemini-4-argon' });
     const fetcher = vi.fn<typeof fetch>(async url => {
-      if (String(url).includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
+      if (String(url).includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon', 'gemini-4-carbon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
       if (String(url).endsWith(':countTokens')) return new Response(JSON.stringify({ totalTokens: 100 }));
       return new Response(JSON.stringify(result));
     });
@@ -71,10 +71,10 @@ describe('Gemini planner transport', () => {
     expect((await provider.status(signal)).modelRouting).toEqual(argonPolicy);
     const critic = { ...request, role: 'critic', routingPolicyId: argonPolicy.policyId, routing: { route: 'critic', reason: 'routine' } } as unknown as GeneralImageModelRequest;
     const outcome = await provider.propose(critic, signal).catch((error: unknown) => error);
-    expect(outcome).toMatchObject({ reason: 'wrong-role', receipt: { route: 'critic', model: 'gemini-4-argon', policyId: argonPolicy.policyId, reservedMicros: 210_000 } });
+    expect(outcome).toMatchObject({ reason: 'wrong-role', receipt: { route: 'critic', model: 'gemini-4-argon', policyId: argonPolicy.policyId, reservedMicros: 420_000 } });
     const urls = fetcher.mock.calls.map(([url]) => String(url));
     expect(urls.some(url => url.endsWith('gemini-4-argon:generateContent'))).toBe(true);
-    expect(urls.some(url => url.includes('gemini-3.8-flash:'))).toBe(false);
+    expect(urls.some(url => url.includes('gemini-4-carbon:'))).toBe(false);
   });
   it('offers opt-in planner schema dialects without changing the default body', async () => {
     const schema = prepareGeneralImageModelContract(request).schema;
@@ -146,7 +146,7 @@ describe('Gemini planner transport', () => {
     await expect(backend(payload(), 64_001).provider.propose(request, signal)).rejects.toMatchObject(refused('request-too-large'));
     for (const [where, status, cause] of [[':countTokens', 403, 'provider-auth'], [':countTokens', 503, 'provider-unavailable'], [':generateContent', 400, 'provider-rejected'], [':generateContent', 429, 'provider-rate-limited'], [':generateContent', 500, 'provider-unavailable']] as const) {
       const fetcher = vi.fn<typeof fetch>(async url => {
-        if (String(url).includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
+        if (String(url).includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon', 'gemini-4-carbon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
         if (String(url).endsWith(where)) return new Response(JSON.stringify({ error: { message: 'provider text' } }), { status });
         return new Response(JSON.stringify(String(url).endsWith(':countTokens') ? { totalTokens: 100 } : payload()));
       });
@@ -236,7 +236,7 @@ describe('closed Gemini representative selection', () => {
     await expect(backend(payload({ oversized: 'x'.repeat(512 * 1024) })).provider.selectRepresentative!(selectionRequest, signal)).rejects.toMatchObject({ receipt: { reservedMicros: policy.routine.maxCostMicrosPerCall, usage: null } });
   });
   it('pins policy, routine model and exact ceiling before counting or generation', async () => {
-    for (const change of [{ routingPolicyId: 'stale' }, { model: policy.repair.model }, { modelCeilingMicros: policy.routine.maxCostMicrosPerCall + 1 }]) {
+    for (const change of [{ routingPolicyId: 'stale' }, { model: 'gemini-4-argon' }, { modelCeilingMicros: policy.routine.maxCostMicrosPerCall + 1 }]) {
       const { provider, fetcher } = backend(selectionPayload());
       await expect(provider.selectRepresentative!({ ...selectionRequest, ...change }, signal)).rejects.toThrow();
       expect(fetcher.mock.calls.some(([url]) => /:(?:countTokens|generateContent)$/.test(String(url)))).toBe(false);

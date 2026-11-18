@@ -403,7 +403,7 @@ export async function parseAiTreatmentNdjsonPlan(response: Response, onActivity?
 
 function safePlanningRoute(value: unknown): GeminiPlanningRouteStatus | null {
   if (!isRecord(value) || typeof value.model !== 'string' || value.model.trim().length === 0) return null;
-  if (value.thinkingLevel !== 'minimal' && value.thinkingLevel !== 'medium') return null;
+  if (value.thinkingLevel !== 'minimal' && value.thinkingLevel !== 'low' && value.thinkingLevel !== 'medium') return null;
   return { model: value.model, thinkingLevel: value.thinkingLevel };
 }
 

@@ -320,6 +320,14 @@ describe('requestHostedAgentTurn', () => {
       .rejects.toMatchObject({ code: 'invalid-response' });
   });
 
+  it('accepts a hosted proxy that has not yet been regenerated onto the newest model', async () => {
+    const request = turnRequest();
+    const envelope = await proposalEnvelope(request);
+    const fetcher = vi.fn(async () => jsonResponse({ proposal: { ...envelope, model: 'gemini-3.6-flash' } }));
+    await expect(requestHostedAgentTurn(request, { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch }))
+      .resolves.toMatchObject({ model: 'gemini-3.6-flash' });
+  });
+
   it('rejects a substituted proposal via the digest re-verification', async () => {
     const request = turnRequest();
     const envelope = await proposalEnvelope(request);

@@ -13,7 +13,7 @@ import {
   type GeminiPlannerRoutingConfiguration,
 } from './geminiProviderRouting';
 
-const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
+const ENDPOINT = 'https://generativelanguage.googleapis.com/v1/models/';
 const MAX_REQUEST_BYTES = 20 * 1024 * 1024;
 export interface GeminiGeneralImageProviderOptions extends GeminiPlannerRoutingConfiguration {
   readonly environment: Readonly<{ GEMINI_API_KEY?: string }>;

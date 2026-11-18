@@ -13,7 +13,7 @@ function fixture(provider: 'openai' | 'gemini', output: unknown = proposal, patc
   const fetcher = vi.fn<typeof fetch>(async url => {
     const address = String(url);
     if (address.endsWith('/v1/models')) return new Response(JSON.stringify({ data: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6.2-sol'].map(id => ({ id })) }));
-    if (address.includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1048576, outputTokenLimit: 32768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
+    if (address.includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon', 'gemini-4-carbon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1048576, outputTokenLimit: 32768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
     if (address.endsWith('/input_tokens')) return new Response(JSON.stringify({ input_tokens: 100 }));
     if (address.endsWith(':countTokens')) return new Response(JSON.stringify({ totalTokens: 100 }));
     return new Response(JSON.stringify(provider === 'openai' ? { model: policy.routine.model, status: 'completed', service_tier: 'default', usage: { input_tokens: 100, output_tokens: 10 }, output_text: JSON.stringify(output), ...patch } : { modelVersion: policy.routine.model, candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: JSON.stringify(output) }] } }], usageMetadata: { serviceTier: 'standard', promptTokenCount: 100, candidatesTokenCount: 10, thoughtsTokenCount: 0, totalTokenCount: 110 }, ...patch }));

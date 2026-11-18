@@ -255,7 +255,7 @@ describe('local Project Target Criteria route', () => {
     const sent = provider.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(sent).toMatchObject({
       max_output_tokens: 1024,
-      model: 'gemini-3.5-flash-lite',
+      model: 'gemini-4-carbon',
       parallel_tool_calls: false,
       store: false,
       tool_choice: 'required',
@@ -325,7 +325,7 @@ describe('local Project Target Criteria route', () => {
     expect(disposeResponder).toHaveBeenCalledWith(interactionsProvider);
     expect(interactionsProvider.mock.calls[0]?.[0]).toMatchObject({
       max_output_tokens: 1024,
-      model: 'gemini-3.5-flash-lite',
+      model: 'gemini-4-carbon',
       parallel_tool_calls: false,
       store: false,
       tool_choice: 'required',
@@ -3104,7 +3104,7 @@ describe('local Project Intent route', () => {
     });
     expect(runTurn).toHaveBeenCalledTimes(1);
     expect(runTurn.mock.calls[0]?.[0]).toMatchObject({
-      route: { model: 'gemini-3.6-flash', profile: 'agentic-reasoning-v1' },
+      route: { model: 'gemini-4-carbon', profile: 'agentic-reasoning-v1' },
     });
     expect(JSON.parse(end.mock.calls[0]?.[0] as string)).toEqual({
       proposal: expect.objectContaining({
@@ -3247,7 +3247,7 @@ describe('local Project Intent route', () => {
     expect(envelope).toMatchObject({
       expectation: '{"revisionDelta":0}',
       intent: 'Finish: the requested edit is already verified',
-      model: 'gemini-3.6-flash',
+      model: 'gemini-4-carbon',
       profile: 'agentic-reasoning-v1',
       proposal: { kind: 'finish', outcomeCode: 'completed' },
     });
@@ -3501,7 +3501,7 @@ describe('local Project Intent route', () => {
     expect(proposalEvents[0]?.envelope).toMatchObject({
       expectation: '{"revisionDelta":0}',
       intent,
-      model: 'gemini-3.6-flash',
+      model: 'gemini-4-carbon',
       profile: 'agentic-reasoning-v1',
       proposal: { kind: 'finish', outcomeCode: 'completed' },
       runId: 'run-1',

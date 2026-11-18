@@ -1,4 +1,4 @@
-import { GEMINI_PLANNING_PROFILE_ROUTES } from '@/lib/automation/provider/providerDefaults';
+import { recognizedGeminiPlanningRoute } from '@/lib/automation/provider/providerDefaults';
 
 /** The intentionally generic name keeps exported receipts free of job identities. */
 export const AUTOMATION_PLANNING_RECEIPT_FILENAME = 'gimpshop-planning-receipt.json';
@@ -6,7 +6,7 @@ export const AUTOMATION_PLANNING_RECEIPT_MAX_BYTES = 8 * 1024;
 
 type PlannerRole = 'fast' | 'reasoning';
 type IntentMode = 'teach-by-example' | 'describe-goal' | 'unknown';
-type ThinkingLevel = 'minimal' | 'medium';
+type ThinkingLevel = 'minimal' | 'low' | 'medium';
 type DataRecord = Record<string, unknown>;
 
 export interface AutomationPlanningReceiptV1 {
@@ -123,11 +123,10 @@ function validatedMetadataFromProvenance(value: unknown): ValidatedPlanningMetad
   if (providerLabel !== 'Gemini' || !safeText(providerLabel, 256) || !safeText(modelLabel, 256) || typeof fingerprint !== 'string' || !/^fnv1a64:[0-9a-f]{16}$/.test(fingerprint)
     || !canonicalTimestamp(plannedAt) || (plannerRole !== 'fast' && plannerRole !== 'reasoning')
     || (intentMode !== 'teach-by-example' && intentMode !== 'describe-goal')
-    || (thinkingLevel !== 'minimal' && thinkingLevel !== 'medium') || typeof maxRounds !== 'number' || !Number.isSafeInteger(maxRounds)
+    || (thinkingLevel !== 'minimal' && thinkingLevel !== 'low' && thinkingLevel !== 'medium') || typeof maxRounds !== 'number' || !Number.isSafeInteger(maxRounds)
     || typeof observedRound !== 'number' || !Number.isSafeInteger(observedRound) || typeof maxOutputTokens !== 'number' || !Number.isSafeInteger(maxOutputTokens) || ownValue(activity, 'finalStage') !== 'plan-validated') return null;
-  const route = GEMINI_PLANNING_PROFILE_ROUTES[plannerRole];
-  if (modelLabel !== route.model || thinkingLevel !== route.thinkingLevel || maxRounds !== route.maxRounds
-    || maxOutputTokens !== route.maxOutputTokens || observedRound < 1 || observedRound > route.maxRounds) return null;
+  const route = recognizedGeminiPlanningRoute(plannerRole, { model: modelLabel, thinkingLevel, maxRounds, maxOutputTokens });
+  if (route === null || observedRound < 1 || observedRound > route.maxRounds) return null;
   return {
     fingerprint, plannedAt,
     receipt: nullRecord<AutomationPlanningReceiptV1>([
@@ -166,11 +165,11 @@ function canonicalReceipt(value: unknown): AutomationPlanningReceiptV1 | null {
   const providerLabel = ownValue(planner, 'providerLabel'); const modelLabel = ownValue(planner, 'modelLabel'); const plannerRole = ownValue(planner, 'plannerRole'); const intentMode = ownValue(planner, 'intentMode');
   const thinkingLevel = ownValue(activity, 'thinkingLevel'); const maxRounds = ownValue(activity, 'maxRounds'); const observedRound = ownValue(activity, 'observedRound'); const maxOutputTokens = ownValue(activity, 'maxOutputTokens');
   if (providerLabel !== 'Gemini' || !safeText(providerLabel, 256) || !safeText(modelLabel, 256) || (plannerRole !== 'fast' && plannerRole !== 'reasoning') || (intentMode !== 'teach-by-example' && intentMode !== 'describe-goal')
-    || (thinkingLevel !== 'minimal' && thinkingLevel !== 'medium') || typeof maxRounds !== 'number' || !Number.isSafeInteger(maxRounds) || typeof observedRound !== 'number' || !Number.isSafeInteger(observedRound) || typeof maxOutputTokens !== 'number' || !Number.isSafeInteger(maxOutputTokens)
+    || (thinkingLevel !== 'minimal' && thinkingLevel !== 'low' && thinkingLevel !== 'medium') || typeof maxRounds !== 'number' || !Number.isSafeInteger(maxRounds) || typeof observedRound !== 'number' || !Number.isSafeInteger(observedRound) || typeof maxOutputTokens !== 'number' || !Number.isSafeInteger(maxOutputTokens)
     || ownValue(activity, 'finalStage') !== 'plan-validated' || ownValue(semantics, 'actualUsage') !== 'unavailable'
     || !exactStringArray(ownValue(semantics, 'notRecordedOrRetained'), ['raw-provider-output', 'hidden-reasoning', 'provider-response-ids', 'image-data', 'goal', 'tool-arguments', 'credentials'])) return null;
-  const route = GEMINI_PLANNING_PROFILE_ROUTES[plannerRole];
-  if (modelLabel !== route.model || thinkingLevel !== route.thinkingLevel || maxRounds !== route.maxRounds || maxOutputTokens !== route.maxOutputTokens || observedRound < 1 || observedRound > route.maxRounds) return null;
+  const route = recognizedGeminiPlanningRoute(plannerRole, { model: modelLabel, thinkingLevel, maxRounds, maxOutputTokens });
+  if (route === null || observedRound < 1 || observedRound > route.maxRounds) return null;
   return nullRecord<AutomationPlanningReceiptV1>([
     ['schemaVersion', 1], ['kind', 'gimpshop-planning-receipt'], ['verification', 'unverified-reported-planner'], ['source', 'local-companion'],
     ['planner', nullRecord<AutomationPlanningReceiptV1['planner']>([['providerLabel', 'Gemini'], ['modelLabel', modelLabel], ['plannerRole', plannerRole], ['intentMode', intentMode]])],

@@ -68,13 +68,13 @@ describe('provider model selection', () => {
     expect(resolveGeminiPlanningProfile('fast')).toMatchObject({
       maxOutputTokens: 2048,
       maxRounds: 3,
-      model: 'gemini-3.5-flash-lite',
-      thinkingLevel: 'minimal',
+      model: 'gemini-4-carbon',
+      thinkingLevel: 'low',
     });
     expect(resolveGeminiPlanningProfile('reasoning')).toMatchObject({
       maxOutputTokens: 8192,
       maxRounds: 6,
-      model: 'gemini-3.6-flash',
+      model: 'gemini-4-carbon',
       thinkingLevel: 'medium',
     });
   });

@@ -61,19 +61,19 @@ const PORTABLE_LOOK_IDS = new Set(['vivid', 'matte-fade', 'sepia']);
 // loading happens before Vite's @ alias resolver is available. The actual app
 // modules are loaded through server.ssrLoadModule only after dev startup.
 const LOCAL_AI_COMPANION_PATH = '/__gimpshop/local-ai';
-const PROJECT_TARGET_CRITERIA_MODEL = 'gemini-3.5-flash-lite';
+const PROJECT_TARGET_CRITERIA_MODEL = 'gemini-4-carbon';
 const PROJECT_TARGET_CRITERIA_MAX_OUTPUT_TOKENS = 1024;
 const PROJECT_TARGET_CRITERIA_MAX_REQUESTS = 2;
 /** Agent Runs are an explicitly local, opt-in companion capability. */
 export const LOCAL_AGENT_RUN_STATUS_ROUTE = '/agent/status';
 export const LOCAL_AGENT_RUN_TURN_ROUTE = '/agent/turn';
-// The one deliberate copy of GEMINI_AGENT_RUN_MODEL
+// The one deliberate copy of GEMINI_LATEST_MODEL (GEMINI_AGENT_RUN_MODEL)
 // (src/lib/automation/provider/providerDefaults.ts). A value import would pull
 // application code into the Vite config bundle, breaking the dependency-free
 // rule stated above; this module may only take `import type` from that file.
 // Keep the two in step by hand — scripts/gemini-model-literal.test.ts names
 // this line as the single allowed exception and fails if a third copy appears.
-export const LOCAL_AGENT_RUN_MODEL = 'gemini-3.6-flash';
+export const LOCAL_AGENT_RUN_MODEL = 'gemini-4-carbon';
 export const LOCAL_AGENT_RUN_PROFILE = 'agentic-reasoning-v1';
 /** Evaluation-only, identity-free canary selector. Never use a user or project identifier. */
 export const LOCAL_AGENT_LIVE_EVAL_SCENARIO_HEADER =
@@ -1866,7 +1866,7 @@ export function localAiCompanionPlugin(
             let responder: ((providerRequest: unknown) => Promise<unknown>) | null = null;
             try {
               const result = await planningGate.run({ deadlineMs: Math.min(planningDeadlineMs, 15_000), request, response }, async (signal) => {
-                responder = modules.geminiResponder({ apiKey, signal, thinkingLevel: 'minimal' });
+                responder = modules.geminiResponder({ apiKey, signal, thinkingLevel: 'low' });
                 const providerResult = await responder(modules.createProcedureSkillProviderRequest(skillRequest, modules.defaultModel));
                 const advice = modules.parseProcedureSkillProviderResponse(providerResult, skillRequest.summary);
                 if (!advice) throw new Error('Invalid Procedure skill advice.');
@@ -1935,7 +1935,7 @@ export function localAiCompanionPlugin(
                     responderOptions: {
                       apiKey,
                       signal,
-                      thinkingLevel: 'minimal',
+                      thinkingLevel: 'low',
                     },
                     transport,
                   });

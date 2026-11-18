@@ -8,7 +8,8 @@ import { isCancellation, validOpaqueProviderValue } from './providerValueHygiene
 
 /** The external CLI defaults here; no Gemini code or credential reaches the browser bundle. */
 export { GEMINI_AUTOMATION_DEFAULT_MODEL } from './providerDefaults';
-export const GEMINI_AUTOMATION_DEFAULT_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta';
+/** v1 is Gemini's stable version; generateContent, countTokens and the Interactions core match v1beta for these bodies. */
+export const GEMINI_AUTOMATION_DEFAULT_ENDPOINT = 'https://generativelanguage.googleapis.com/v1';
 export const GEMINI_AUTOMATION_INTERACTIONS_ENDPOINT = GEMINI_AUTOMATION_DEFAULT_ENDPOINT + '/interactions';
 
 type GeminiPart =
