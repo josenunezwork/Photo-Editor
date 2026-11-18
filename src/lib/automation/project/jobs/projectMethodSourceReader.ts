@@ -1,5 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, loadProjectDocumentSnapshotResource } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
 
@@ -14,14 +15,14 @@ export class ProjectMethodSourceError extends Error {
 
 /** Reads one project photo on this device. Nothing here prompts for access or leaves the device. */
 export async function readProjectMethodSource(project: Pick<LibraryProject, 'documents'>, documentRefId: string,
-  options: { readonly ensureReadPermission?: (handle: FileSystemFileHandle) => Promise<boolean> } = {}): Promise<LocalMethodSource> {
+  options: { readonly ensureReadPermission?: (handle: FileSystemFileHandle) => Promise<boolean>; readonly maxPixels?: number } = {}): Promise<LocalMethodSource> {
   // Older rows can share a ref ID; reading the first match could bind a method to the wrong photo.
   const matches = project.documents.filter(row => row.id === documentRefId);
   if (matches.length > 1) throw new ProjectMethodSourceError('source-unavailable', 'project-photo-ambiguous');
   const ref = matches[0];
   if (!ref) throw new ProjectMethodSourceError('source-unavailable', 'project-photo-missing');
   if (ref.source.kind === 'snapshot') {
-    const pixels = await loadProjectDocumentSnapshotResource(ref.source.tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
+    const pixels = await loadProjectDocumentSnapshotResource(ref.source.tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, options.maxPixels);
     if (!pixels || pixels.data.length !== pixels.width * pixels.height * 4) throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable');
     const rgba = pixels.data instanceof Uint8Array ? pixels.data : new Uint8Array(pixels.data);
     return { width: pixels.width, height: pixels.height, rgba, identity: ref.id,
@@ -37,6 +38,13 @@ export async function readProjectMethodSource(project: Pick<LibraryProject, 'doc
     }
     throw error;
   });
+  if (options.maxPixels !== undefined) {
+    // A linked file can change since import, so the stored dimensions cannot bound its decode.
+    const size = await probeImageDimensionsFast(file);
+    if (!size || size.width * size.height > options.maxPixels) {
+      throw new ProjectMethodSourceError('unsupported-source-intake', 'project-photo-decode-limit');
+    }
+  }
   const bytes = new Uint8Array(await file.arrayBuffer());
   const { decodeBlobToSrgbBitmap, ImageDecodeError } = await import('@/lib/image/open');
   const bitmap = await decodeBlobToSrgbBitmap(new Blob([bytes], { type: file.type })).catch((error: unknown) => {
@@ -46,6 +54,9 @@ export async function readProjectMethodSource(project: Pick<LibraryProject, 'doc
     throw error;
   });
   try {
+    if (options.maxPixels !== undefined && bitmap.width * bitmap.height > options.maxPixels) {
+      throw new ProjectMethodSourceError('unsupported-source-intake', 'project-photo-decode-limit');
+    }
     // A decode readback, not compositing: the editor's own open path uploads this same sRGB surface.
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
