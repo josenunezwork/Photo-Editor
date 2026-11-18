@@ -54,6 +54,17 @@ function uniqueRef(project: LibraryProject | null, id: string): LibraryDocumentR
 }
 const rowJson = (ref: LibraryDocumentRef) => { const { originalHandle: _handle, ...row } = ref; return methodJobJson(JSON.parse(JSON.stringify(row))); };
 
+/** WebGL can clear RGB under zero alpha on reopen. The stored source retains those bytes under its exact digest. */
+function sameVisiblePixels(actual: Uint8Array, stored: Uint8Array): boolean {
+  if (actual.length !== stored.length) return false;
+  for (let i = 0; i < actual.length; i += 4) {
+    const alpha = actual[i + 3];
+    if (alpha !== stored[i + 3] || (alpha !== 0
+      && (actual[i] !== stored[i] || actual[i + 1] !== stored[i + 1] || actual[i + 2] !== stored[i + 2]))) return false;
+  }
+  return true;
+}
+
 /** No implicit capture or head advancement: this adapter is handed only to explicit Keep. */
 export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) {
   const liveCommands = new Map<string, { readonly command: Command; readonly documentId: string }>();
@@ -70,7 +81,11 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           || useEditorStore.getState().document !== context.document) throw new Error(COPY.changedDuringKeep);
         const source = projectMethodSource(request.target);
         const pixels = context.renderer.readCompositePixelsSrgb(context.document);
-        if (pixels.width !== source.width || pixels.height !== source.height || await sha256Bytes(pixels.data) !== source.pixelDigest
+        if (pixels.width !== source.width || pixels.height !== source.height) throw new Error(COPY.changedDuringKeep);
+        const storedPixels = request.candidate.candidate.source.rgba;
+        const sourceMatches = await sha256Bytes(pixels.data) === source.pixelDigest
+          || (sameVisiblePixels(pixels.data, storedPixels) && await sha256Bytes(storedPixels) === source.pixelDigest);
+        if (!sourceMatches
           || request.target.revisionAtAdd !== null && context.document.revision !== request.target.revisionAtAdd
           || !context.assertActive() || useEditorStore.getState().document !== context.document) throw new Error(COPY.changedDuringKeep);
         if ((ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) throw new Error(COPY.versionSlotsFull);

@@ -32,13 +32,14 @@ async function setup(handleSource = false) {
   before.revision = 1;
   useEditorStore.getState().setDocument(before);
   let open = true; let active = true;
-  const renderer = { readCompositePixelsSrgb: () => ({ width: source.width, height: source.height, data: source.rgba.slice() }), uploadAndVerifyPixelsToLayerChecked: () => true, uploadMaskDataTopDown: () => undefined,
+  const readCompositePixelsSrgb = vi.fn(() => ({ width: source.width, height: source.height, data: source.rgba.slice() }));
+  const renderer = { readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked: () => true, uploadMaskDataTopDown: () => undefined,
     disposeLayerResource: vi.fn(), invalidate: () => undefined };
   const captureSnapshot = vi.fn(async () => ({ tileDocumentId: String(crypto.randomUUID()), estimatedBytes: 1000, fidelity: 'editable' as const }));
   const ports = createProjectMethodLibraryPorts({ database: s.database, readSource: s.publication.readSource, getProject: loadProject,
     withPhoto: async (_projectId, _refId, run) => run({ document: useEditorStore.getState().document!, renderer, assertActive: () => active, captureSnapshot }),
     isPhotoOpen: () => open, onProjectChanged: () => undefined, cloudBackupEnabled: () => false });
-  return { ...s, before, ports, captureSnapshot, setActive: (v: boolean) => { active = v; }, setOpen: (v: boolean) => { open = v; } };
+  return { ...s, before, ports, captureSnapshot, readCompositePixelsSrgb, setActive: (v: boolean) => { active = v; }, setOpen: (v: boolean) => { open = v; } };
 }
 it('publishes one editable version/command and restores the exact project ref and document on explicit Undo', async () => {
   const s = await setup();
@@ -89,6 +90,21 @@ it('refuses a mismatched live source before committing a command', async () => {
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['not-kept']);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   expect((await loadProject(s.project.id))!.documents[0]!.versions).toHaveLength(0);
+});
+
+it.each(['hidden RGB', 'visible RGB', 'alpha'] as const)('checks a reopened transparent photo when %s differs', async difference => {
+  const s = await setup();
+  const source = s.sources[0]!;
+  const data = source.rgba.slice();
+  const offset = data.findIndex((alpha, i) => i % 4 === 3 && (difference === 'visible RGB' ? alpha > 0 : alpha === 0));
+  expect(offset).toBeGreaterThanOrEqual(3);
+  data[offset - (difference === 'alpha' ? 0 : 3)]! ^= 1;
+  s.readCompositePixelsSrgb.mockReturnValueOnce({ width: source.width, height: source.height, data });
+  const allowed = difference === 'hidden RGB';
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual([allowed ? 'kept' : 'not-kept']);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(allowed ? 1 : 0);
+  if (allowed) expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
 });
 
 it('stages a handle-backed project photo without changing it and restores its exact handle after Keep/Undo', async () => {
