@@ -3,9 +3,10 @@ import type { ProjectContextManifestV1 } from '@/lib/automation/agent/creativePa
 import { loadProjectContextV1, subscribeProjectContextChangedV1, type ProjectContextSnapshotV1, type ProjectContextRefusalV1 } from '@/lib/library/creativeContinuityDb';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
-import { openAskEntry } from '@/lib/shell/askEntryRouting';
+import { openHubAskEntry } from '@/lib/shell/askEntryRouting';
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useEditorStore } from '@/state/editorStore';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectContextController } from './projectContextController';
 import { ProjectContextReturnCard } from './ProjectContextReturnCard';
@@ -97,8 +98,20 @@ export function ProjectContextReturnMount({ project, onNavigateToAsk, askAvailab
     const occupied = useProjectContextHandoffStore.getState().assignmentOccupied || useAskWorkspaceDraftStore.getState().composerOccupied
       || useAskWorkspaceDraftStore.getState().pending !== null || useAgentWorkspaceStore.getState().liveRunGuard;
     if (queue || occupied) { setStatus(COPY.handoffQueued); return; }
-    if (openAskEntry(askAvailable)) { setStatus(COPY.handoffOpened); onNavigateToAsk(); }
+    if (openHubAskEntry(askAvailable, project.id)) setStatus(COPY.handoffOpened);
     else setStatus(COPY.handoffOpenFailed);
+  }
+  function returnToActive() {
+    if (!askAvailable) return;
+    const workspace = useAgentWorkspaceStore.getState();
+    if (workspace.hubAskProjectId === project.id) {
+      workspace.returnToWorkspace();
+    } else if (useEditorStore.getState().document) {
+      workspace.openWorkspace();
+      onNavigateToAsk();
+    } else if (!openHubAskEntry(askAvailable, project.id)) {
+      setStatus(COPY.handoffOpenFailed);
+    }
   }
   const inventory = read.projectId === project.id ? read.inventory : null;
   const pending = read.projectId !== project.id || read.pending;
@@ -116,7 +129,7 @@ export function ProjectContextReturnMount({ project, onNavigateToAsk, askAvailab
     canPreparePreview={ready} onPreparePreview={() => handoff('preview')} onPreview={() => handoff('preview')}
     onEditContext={() => handoff('edit-context')} onStartFresh={() => handoff('fresh')}
     onQueueProject={() => handoff('preview', true)}
-    onReturnToActive={() => { if (askAvailable) { useAgentWorkspaceStore.getState().openWorkspace(); onNavigateToAsk(); } }}
+    onReturnToActive={returnToActive}
     savedContext={<div className="space-y-2">
       {inventory && !ready && <p className="text-[12px] text-secondary">{pending ? COPY.historical : COPY.returnHistorical}</p>}
       {inventory?.records.map(record => <p key={record.id} className="whitespace-pre-wrap break-words text-[12px] text-secondary">
