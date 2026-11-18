@@ -11,7 +11,8 @@ import { BUTTON } from './projectMethodsStyles';
 type AuthoringClient = ReturnType<typeof import('@/lib/automation/generalImage/client').createProjectMethodAuthoringClient>;
 type Authored = Extract<ProjectMethodAuthoringResult, { status: 'authored' }>;
 
-interface Props {
+export interface ProjectMethodEngineCardProps {
+  readonly engine: ReturnType<typeof useProjectMethodAuthoringConnection>;
   readonly project: LibraryProject;
   readonly samples: readonly string[];
   readonly request: string;
@@ -21,20 +22,12 @@ interface Props {
   readonly onAuthored: (result: Authored, previews: readonly ProjectMethodPreview[]) => Promise<'matches-current' | 'cannot-prepare' | void>;
 }
 
-export function ProjectMethodEngineCard({ project, samples, request, readSource, onBusy, onRunStart, onAuthored }: Props) {
+export function useProjectMethodAuthoringConnection() {
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const [availability, setAvailability] = useState<{ readonly connection: typeof connection; readonly client: AuthoringClient } | null>(null);
   const client = availability?.connection === connection ? availability.client : null;
-  const [previews, setPreviews] = useState<readonly ProjectMethodPreview[] | null>(null);
-  const [activity, setActivity] = useState<'preparing' | 'writing' | null>(null);
-  const [call, setCall] = useState(0);
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<ProjectMethodAuthoringResult['spend'] | null>(null);
-  const [interrupted, setInterrupted] = useState<LastProjectMethodRun | null>(null);
-  const active = useRef<AbortController | null>(null);
   useEffect(() => {
-    void generalImageConnection.discover();
-    return () => active.current?.abort();
+    if (__AGENTIC_PROVIDERS__) void generalImageConnection.discover();
   }, []);
   useEffect(() => {
     if (!__AGENTIC_PROVIDERS__ || connection.phase !== 'connected') return;
@@ -44,6 +37,19 @@ export function ProjectMethodEngineCard({ project, samples, request, readSource,
     }).catch(() => { /* An older or disconnected engine leaves the on-device choice available. */ });
     return () => controller.abort();
   }, [connection]);
+  return { connection, client };
+}
+
+export function ProjectMethodEngineCard({ engine, project, samples, request, readSource, onBusy, onRunStart, onAuthored }: ProjectMethodEngineCardProps) {
+  const { connection, client } = engine;
+  const [previews, setPreviews] = useState<readonly ProjectMethodPreview[] | null>(null);
+  const [activity, setActivity] = useState<'preparing' | 'writing' | null>(null);
+  const [call, setCall] = useState(0);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<ProjectMethodAuthoringResult['spend'] | null>(null);
+  const [interrupted, setInterrupted] = useState<LastProjectMethodRun | null>(null);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
 
   const start = (phase: NonNullable<typeof activity>) => {
     const controller = new AbortController();
@@ -105,14 +111,24 @@ export function ProjectMethodEngineCard({ project, samples, request, readSource,
     finally { finish(controller); }
   };
 
-  // With no engine to send to there is nothing to consent to yet: say so in one line instead of a cost sheet
-  // above a button that cannot be pressed. The sharing and spending terms appear once an engine can take them.
-  if (!client && !activity && !refusal && !receipt && !interrupted) {
-    const canConnect = __AGENTIC_PROVIDERS__ && connection.phase !== 'checking';
-    return <div className="grid content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-engine-choice="idle">
-      <p className="text-[12px] font-medium text-primary">{COPY.engineTitle}</p>
-      <p className="text-[11px] text-secondary" role="status">{connection.phase === 'connected' ? COPY.engineUnavailable : canConnect ? COPY.engineNotConnected : COPY.engineAbsent}</p>
-      {canConnect ? <button className={`${BUTTON} w-fit`} onClick={() => void generalImageConnection.connect()} type="button">{connection.phase === 'found' ? COPY.engineConnect : COPY.engineCheck}</button> : null}
+  const runStatus = <>
+    {activity ? <p className="text-[11px] text-primary" role="status">{activity === 'preparing' ? COPY.enginePreparing : COPY.engineWriting(call)}</p> : null}
+    {refusal ? <p className="text-[11px] text-primary" role="status">{refusal}</p> : null}
+    {receipt ? <p className="text-[11px] text-primary" role="status">{COPY.engineSpend(receipt)}</p> : null}
+    {interrupted ? <ProjectMethodRecoveredReceipt run={interrupted} offerConnection={false} /> : null}
+  </>;
+  if (!client) {
+    const canConnect = __AGENTIC_PROVIDERS__ && !activity && connection.phase !== 'checking';
+    const status = !__AGENTIC_PROVIDERS__ ? COPY.engineAbsent
+      : connection.phase === 'connected' ? COPY.engineUnavailable
+      : connection.phase === 'checking' ? COPY.engineChecking : COPY.engineNotConnected;
+    return <div className="grid gap-2 border-t border-border pt-3" data-project-method-engine-choice="idle">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p className="text-[12px] font-medium text-secondary">{COPY.engineTitle}</p>
+        <p className="text-[11px] text-secondary" role="status">{status}</p>
+        {canConnect ? <button className={BUTTON} onClick={() => void generalImageConnection.connect()} type="button">{connection.phase === 'found' ? COPY.engineConnect : COPY.engineCheck}</button> : null}
+      </div>
+      {runStatus}
     </div>;
   }
   return <div className="grid content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-engine-choice="true">
@@ -129,16 +145,12 @@ export function ProjectMethodEngineCard({ project, samples, request, readSource,
     <p className="text-[11px] text-secondary">{COPY.engineRecipient} {COPY.engineRest}</p>
     <p className="text-[11px] text-primary">{COPY.engineCap}</p>
     <p className="text-[11px] text-secondary">{COPY.engineCapHelp}</p>
-    {!client && !activity ? <p className="text-[11px] text-primary" role="status">{connection.phase === 'connected' ? COPY.engineUnavailable : COPY.engineNotConnected}</p> : null}
-    {activity ? <p className="text-[11px] text-primary" role="status">{activity === 'preparing' ? COPY.enginePreparing : COPY.engineWriting(call)}</p> : null}
-    {refusal ? <p className="text-[11px] text-primary" role="status">{refusal}</p> : null}
-    {receipt ? <p className="text-[11px] text-primary" role="status">{COPY.engineSpend(receipt)}</p> : null}
-    {interrupted ? <ProjectMethodRecoveredReceipt run={interrupted} offerConnection={false} /> : null}
+    {runStatus}
     <div className="flex flex-wrap gap-2">
-      {__AGENTIC_PROVIDERS__ && !client && !activity && connection.phase !== 'checking' ?
-        <button className={BUTTON} onClick={() => void generalImageConnection.connect()} type="button">{connection.phase === 'found' ? COPY.engineConnect : COPY.engineCheck}</button> : null}
-      {client && !previews ? <button className={BUTTON} disabled={activity !== null || samples.length < 3 || samples.length > 5} onClick={() => void prepare()} type="button">{COPY.engineReviewShare}</button> : null}
-      <button className={BUTTON} disabled={!client || !previews || activity !== null || !request.trim()} onClick={() => void confirm()} type="button">{COPY.engineConfirm}</button>
+      {!previews ? <button className={BUTTON} disabled={activity !== null || samples.length < 3 || samples.length > 5} onClick={() => void prepare()} type="button">{COPY.engineReviewShare}</button> : null}
+      <button className={BUTTON} disabled={!previews || activity !== null || !request.trim()} onClick={() => void confirm()} type="button">{COPY.engineConfirm}</button>
     </div>
+    {!activity && !previews ? <p className="text-[11px] text-secondary">{samples.length < 3 || samples.length > 5 ? COPY.requestSamplesNeeded : COPY.engineReviewFirst}</p> : null}
+    {!activity && previews && !request.trim() ? <p className="text-[11px] text-secondary">{COPY.engineDescriptionNeeded}</p> : null}
   </div>;
 }

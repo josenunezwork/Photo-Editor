@@ -15,7 +15,7 @@ import { acceptProjectSample, localThumbnailDataUrl, deleteProjectMethodVersion,
   readSavedProjectMethods, saveProvenProjectMethod, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
   type ProjectMethodSourceReader, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
-import { ProjectMethodEngineCard } from './ProjectMethodEngineCard';
+import { ProjectMethodRequest, projectMethodSettingsSummary } from './ProjectMethodRequest';
 import { ProjectMethodRecoveredReceipt, readLastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
 import { readConfirmedProjectMethodSource } from './projectMethodAuthoringPreviews';
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
@@ -151,11 +151,13 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setTrials(finished); setTrialProgress(null);
     await settleProof(next, finished, decisionsNow.current);
   };
+  const requestBlockedReason = samples.length < 3 || samples.length > 5 ? COPY.requestSamplesNeeded
+    : !settings.name.trim() ? COPY.handNameNeeded : null;
   const tryOnSamples = async () => {
-    if (startingTrial.current || engineBusy) return;
+    if (startingTrial.current || engineBusy || requestBlockedReason) return;
     startingTrial.current = true;
     try {
-      const built = await handBuiltMethodVersion(settings);
+      const built = await handBuiltMethodVersion({ ...settings, request: projectMethodSettingsSummary(settings) });
       const next = base ? await successorProjectMethod(base.versions.at(-1)!.version, base.versions.map(v => v.version), built) : built;
       if (!next) { setMessage(COPY.saveRefused); return; }
       await tryVersion(next, samples);
@@ -307,49 +309,19 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         </>}
       </section> : null}
 
-      {view === 'request' ? <section aria-labelledby="project-methods-request" className={SECTION}>
-        <h3 className="text-[13px] font-semibold text-primary" id="project-methods-request">{COPY.requestTitle}</h3>
-        <label className="grid gap-1 text-[12px] text-primary">{COPY.requestLabel}
-          <textarea className="focus-ring min-h-16 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary" maxLength={500} disabled={engineBusy}
-            onChange={event => setSettings({ ...settings, request: event.currentTarget.value })} value={settings.request} /></label>
-        <label className="grid gap-1 text-[12px] text-primary">{COPY.nameLabel}
-          <input className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary" maxLength={80} disabled={engineBusy} placeholder={settings.request.slice(0, 60)}
-            onChange={event => setSettings({ ...settings, name: event.currentTarget.value })} value={settings.name} /></label>
-        <h4 className="text-[12px] font-semibold text-primary">{COPY.howTitle}</h4>
-        <div className="grid gap-3 md:grid-cols-2">
-          <ProjectMethodEngineCard project={project} samples={samples} request={settings.request} readSource={readSource} onBusy={setEngineBusy}
-            onRunStart={() => setLastEngineRun(null)}
-            onAuthored={async (result, previews) => {
-              const name = settings.name.trim();
-              const authored = await newProjectMethodVersion(name ? { ...result.method, name } : result.method, result.model);
-              const current = base?.versions.at(-1)?.version;
-              if (current?.contentDigest === authored.contentDigest) return 'matches-current';
-              const next = current && base ? await successorProjectMethod(current, base.versions.map(v => v.version), authored) : authored;
-              if (!next) return 'cannot-prepare';
-              setEngineBusy(false);
-              void tryVersion(next, previews.map(preview => preview.refId), readConfirmedProjectMethodSource(previews, readSource), result.spend);
-            }} />
-          <div className="grid content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-hand-choice="true">
-            <p className="text-[12px] font-medium text-primary">{COPY.handTitle}</p>
-            <p className="text-[11px] text-secondary">{COPY.handHelp}</p>
-            <label className="grid gap-1 text-[12px] text-primary">{COPY.margin} · {COPY.marginValue(Math.round(settings.margin * 100))}
-              <input max={20} min={5} onChange={event => setSettings({ ...settings, margin: Number(event.currentTarget.value) / 100 })} step={0.5} type="range" value={settings.margin * 100} /></label>
-            <label className="flex items-center gap-1.5 text-[12px] text-primary">
-              <input checked={settings.anchorClipped === true} onChange={event => setSettings({ ...settings, anchorClipped: event.currentTarget.checked })} type="checkbox" />
-              {COPY.anchorClipped}
-            </label>
-            <fieldset className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.background}</legend>
-              {([['#ffffff', COPY.white], ['#f2f2f2', COPY.lightGrey]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
-                <input checked={settings.background === value} name="project-method-background" onChange={() => setSettings({ ...settings, background: value })} type="radio" />{label}</label>)}
-            </fieldset>
-            <fieldset className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.shadow}</legend>
-              {([['keep', COPY.keepShadow], ['remove', COPY.removeShadow]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
-                <input checked={settings.shadow === value} name="project-method-shadow" onChange={() => setSettings({ ...settings, shadow: value })} type="radio" />{label}</label>)}
-            </fieldset>
-            <button className={`${PRIMARY} w-fit`} disabled={engineBusy || !settings.request.trim() || samples.length < 3} onClick={() => void tryOnSamples()} type="button">{COPY.tryOnSamples}</button>
-          </div>
-        </div>
-      </section> : null}
+      {view === 'request' ? <ProjectMethodRequest project={project} samples={samples} readSource={readSource}
+        settings={settings} engineBusy={engineBusy} blockedReason={requestBlockedReason}
+        onSettingsChange={setSettings} onTry={() => void tryOnSamples()} onBusy={setEngineBusy} onRunStart={() => setLastEngineRun(null)}
+        onAuthored={async (result, previews) => {
+          const name = settings.name.trim();
+          const authored = await newProjectMethodVersion(name ? { ...result.method, name } : result.method, result.model);
+          const current = base?.versions.at(-1)?.version;
+          if (current?.contentDigest === authored.contentDigest) return 'matches-current';
+          const next = current && base ? await successorProjectMethod(current, base.versions.map(v => v.version), authored) : authored;
+          if (!next) return 'cannot-prepare';
+          setEngineBusy(false);
+          void tryVersion(next, previews.map(preview => preview.refId), readConfirmedProjectMethodSource(previews, readSource), result.spend);
+        }} /> : null}
 
       {view === 'proof' ? <section aria-labelledby="project-methods-proof" className={SECTION}>
         <h3 className="text-[13px] font-semibold text-primary" id="project-methods-proof">{COPY.proofTitle}</h3>

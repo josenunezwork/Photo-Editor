@@ -88,7 +88,6 @@ test('samples → proof → saved method → run → review → Keep → Undo �
       await expect(engine).not.toContainText(COPY.engineCap);
       await expect(engine.getByRole('button', { name: COPY.engineConfirm })).toHaveCount(0);
       if (round === 0) {
-        await dialog.getByRole('textbox', { name: COPY.requestLabel }).fill('White background, product centred, same margin on every photo');
         await dialog.getByRole('textbox', { name: COPY.nameLabel }).fill('White Catalogue');
       }
       await dialog.getByRole('button', { name: COPY.tryOnSamples }).click();
