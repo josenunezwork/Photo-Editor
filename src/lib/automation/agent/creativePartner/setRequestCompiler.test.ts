@@ -222,3 +222,20 @@ it('preserves a plain background when only framing is requested and never consum
   expect(readAskSetRequest('centered in a forest', options)?.engineStepWords).toBeTruthy();
   expect(readAskSetRequest('make it centered', { hasOpenDocument: true, availableSetCount: 10 })).toBeNull();
 });
+
+it('serves shop set starters on-device while flagging straighten for the engine', () => {
+  const options = { hasOpenDocument: false, availableSetCount: 6 };
+  expect(readAskSetRequest('Put them on a white background', options)).toMatchObject({
+    backgroundFill: { hex: '#ffffff', transparent: false },
+    engineStepWords: null,
+  });
+  expect(readAskSetRequest('Even out the lighting', options)).toMatchObject({
+    toneMatch: 'full',
+    engineStepWords: null,
+  });
+  expect(readAskSetRequest('Make them sharper', options)).toMatchObject({
+    directAdjustmentWords: 'make it sharper',
+    engineStepWords: null,
+  });
+  expect(readAskSetRequest('Straighten', options)?.engineStepWords).toBeTruthy();
+});

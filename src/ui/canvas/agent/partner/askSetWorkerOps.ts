@@ -1,6 +1,6 @@
 import { guidedMaskSubjectShare, samplePlainBackdrop } from '@/lib/marketplace/pointProductBackdrop';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
-import { srgbToLinearChannel } from '@/lib/color/color';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -505,10 +505,59 @@ export async function renderSetTilePreviewInWorker(
   }
 
   if (input.operations.length > 0) {
-    currentRgba = applyOperationsPreviewRgba(currentRgba, outputWidth, outputHeight, input.operations);
+    currentRgba = applySetPreviewOperationsRgba(currentRgba, outputWidth, outputHeight, input.operations);
   }
 
   return encodeSetTilePreview(currentRgba, outputWidth, outputHeight);
+}
+
+/**
+ * Applies pixel-wise set adjustments plus an unsharp-mask preview pass for `sharpen` operations,
+ * which `applyOperationsPreviewRgba` leaves to the GPU Keep path.
+ */
+export function applySetPreviewOperationsRgba(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  operations: readonly CreativeAssignmentOperationValueV1[],
+): Uint8Array {
+  let out = applyOperationsPreviewRgba(rgba, width, height, operations);
+  for (const op of operations) {
+    if (op.kind !== 'sharpen' || width < 3 || height < 3 || op.scalePermille <= 0) continue;
+    const scale = op.scalePermille / 1000;
+    const threshold = op.thresholdPermille / 1000;
+    const n = width * height;
+    const lin = new Float32Array(n * 3);
+    for (let i = 0; i < n; i += 1) {
+      const p = i * 4;
+      lin[i * 3] = SRGB_TO_LIN[out[p]!]!;
+      lin[i * 3 + 1] = SRGB_TO_LIN[out[p + 1]!]!;
+      lin[i * 3 + 2] = SRGB_TO_LIN[out[p + 2]!]!;
+    }
+    const next = out.slice();
+    for (let y = 0; y < height; y += 1) {
+      const y0 = Math.max(0, y - 1), y1 = Math.min(height - 1, y + 1);
+      for (let x = 0; x < width; x += 1) {
+        const idx = y * width + x;
+        const p = idx * 4;
+        if (next[p + 3] === 0) continue;
+        const x0 = Math.max(0, x - 1), x1 = Math.min(width - 1, x + 1);
+        for (let c = 0; c < 3; c += 1) {
+          const orig = lin[idx * 3 + c]!;
+          const blur = (
+            lin[(y0 * width + x0) * 3 + c]! + 2 * lin[(y0 * width + x) * 3 + c]! + lin[(y0 * width + x1) * 3 + c]!
+            + 2 * lin[(y * width + x0) * 3 + c]! + 4 * orig + 2 * lin[(y * width + x1) * 3 + c]!
+            + lin[(y1 * width + x0) * 3 + c]! + 2 * lin[(y1 * width + x) * 3 + c]! + lin[(y1 * width + x1) * 3 + c]!
+          ) / 16;
+          const diff = orig - blur;
+          const sharpened = Math.abs(diff) > threshold ? Math.max(0, Math.min(1, orig + scale * diff)) : orig;
+          next[p + c] = Math.round(linearToSrgbChannel(sharpened) * 255);
+        }
+      }
+    }
+    out = next;
+  }
+  return out;
 }
 
 type AskToneRegionName = 'subject' | 'backdrop';
