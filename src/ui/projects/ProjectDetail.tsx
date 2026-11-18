@@ -617,6 +617,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     flag: (ref, value) => gridMetadata.flag(ref.id, value),
   });
   const revealGridPhoto = grid.revealPhoto;
+  const groupedOrderRef = useRef<readonly LibraryDocumentRef[] | null>(null);
   const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
     || flattenedAddPending !== null || versionsPopover !== null;
   const openSession = useProjectOpenSessionWorkflow({
@@ -1251,7 +1252,23 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
 
   const captureSelectedDocuments = () => {
     const currentProject = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
-    return selection.capture(sortDocuments(currentProject?.documents ?? [], docSort));
+    const sorted = sortDocuments(currentProject?.documents ?? [], docSort);
+    const grouped = grid.scope.groupByProduct ? groupedOrderRef.current : null;
+    if (!grouped || grouped.length === 0) return selection.capture(sorted);
+    const byId = new Map(sorted.map(doc => [doc.id, doc]));
+    const ordered: LibraryDocumentRef[] = [];
+    const seen = new Set<string>();
+    for (const ref of grouped) {
+      const current = byId.get(ref.id);
+      if (current && !seen.has(current.id)) {
+        ordered.push(current);
+        seen.add(current.id);
+      }
+    }
+    for (const doc of sorted) {
+      if (!seen.has(doc.id)) ordered.push(doc);
+    }
+    return selection.capture(ordered);
   };
   const runSelectedExportWithSettings = (
     settings: BatchExportSettings,
@@ -1989,7 +2006,14 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
                   aria-label="Cull documents"
                   className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   data-cull-open="true"
-                  onClick={() => { if (visibleDocuments.length > 0) openCull(project.id, 0, visibleDocuments.map((ref) => ref.id)); }}
+                  onClick={() => {
+                    if (visibleDocuments.length === 0) return;
+                    if (grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length) {
+                      openCull(project.id, 0, groupedOrderRef.current.map((ref) => ref.id));
+                      return;
+                    }
+                    openCull(project.id, 0, visibleDocuments.map((ref) => ref.id));
+                  }}
                   type="button"
                 >
                   <Eye aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2217,20 +2241,29 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         <Suspense fallback={null}>
           <ProjectProductFamiliesGrid
             methodsRefusal={methodsRefusal}
-            onActivatePhoto={(ref, event) => gridTileHost.current?.activate(ref, event)}
+            onActivatePhoto={(ref, event, ordered) => {
+              if (working) return;
+              if (event.shiftKey) selection.selectRange(ref.id, ordered, event.ctrlKey || event.metaKey || selection.enabled);
+              else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
+              else selection.selectOnly(ref.id);
+            }}
+            onFlagPhoto={(ref, value) => gridMetadata.flag(ref.id, value)}
             onLoadClose={() => grid.setGroupByProduct(false)}
             onMakeFamilyConsistent={(familyPhotos, opener) => {
               if (methodsRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
-              selection.clear();
-              selection.selectShown(familyPhotos);
-              selectProjectReviewPhotos(project.id, familyPhotos.map(ref => ref.id));
               if (opener) rememberDialogOpener(opener);
-              setMethodsOpen({ reviewJobId: null });
+              setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id) });
             }}
             onOpenPhoto={ref => gridTileHost.current?.open(ref)}
+            onOrderChange={ordered => { groupedOrderRef.current = ordered; }}
             onQuickLookPhoto={grid.openQuickLook}
-            onRenamePhoto={ref => gridTileHost.current?.rename(ref)}
-            onToggleCheckPhoto={(ref, extendRange) => gridTileHost.current?.check(ref, extendRange)}
+            onRatePhoto={(ref, value) => gridMetadata.rate(ref.id, value)}
+            onRenamePhoto={ref => gridTileHost.current?.renameFromMenu(ref)}
+            onToggleCheckPhoto={(ref, extendRange, ordered) => {
+              if (extendRange) selection.selectRange(ref.id, ordered, true);
+              else selection.toggle(ref.id);
+            }}
+            onUndo={gridUndo}
             photos={visibleDocuments}
             projectId={project.id}
             selectedIds={selection.ids}

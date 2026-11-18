@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -13,6 +14,8 @@ import { isRecord } from '@/lib/guards';
 import type { LibraryDocumentRef, LibraryProductFamilyOverride } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
+import { documentFlag, documentRating } from '@/ui/projects/browserModel';
+import { flagBadge, ratingLabel } from '@/ui/projects/detailModel';
 import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
@@ -33,11 +36,23 @@ export interface ProjectProductFamiliesGridProps {
   readonly square: boolean;
   readonly working: boolean;
   readonly methodsRefusal: string | null;
-  readonly onActivatePhoto: (photo: LibraryDocumentRef, event: MouseEvent<HTMLButtonElement>) => void;
-  readonly onToggleCheckPhoto: (photo: LibraryDocumentRef, extendRange: boolean) => void;
+  readonly onActivatePhoto: (
+    photo: LibraryDocumentRef,
+    event: MouseEvent<HTMLButtonElement>,
+    orderedPhotos: readonly LibraryDocumentRef[],
+  ) => void;
+  readonly onToggleCheckPhoto: (
+    photo: LibraryDocumentRef,
+    extendRange: boolean,
+    orderedPhotos: readonly LibraryDocumentRef[],
+  ) => void;
   readonly onOpenPhoto: (photo: LibraryDocumentRef) => void;
   readonly onQuickLookPhoto: (photo: LibraryDocumentRef) => void;
   readonly onRenamePhoto: (photo: LibraryDocumentRef) => void;
+  readonly onRatePhoto?: (photo: LibraryDocumentRef, rating: number) => void;
+  readonly onFlagPhoto?: (photo: LibraryDocumentRef, flag: 'pick' | 'reject') => void;
+  readonly onUndo?: () => void;
+  readonly onOrderChange?: (photos: readonly LibraryDocumentRef[] | null) => void;
   readonly onMakeFamilyConsistent: (photos: readonly LibraryDocumentRef[], opener?: HTMLButtonElement | null) => void;
 }
 
@@ -72,6 +87,10 @@ export function ProjectProductFamiliesGrid({
   onOpenPhoto,
   onQuickLookPhoto,
   onRenamePhoto,
+  onRatePhoto,
+  onFlagPhoto,
+  onUndo,
+  onOrderChange,
   onMakeFamilyConsistent,
 }: ProjectProductFamiliesGridProps) {
   const setDocumentProductFamily = useLibraryStore(state => state.setDocumentProductFamily);
@@ -89,6 +108,7 @@ export function ProjectProductFamiliesGrid({
   const [scanProgress, setScanProgress] = useState<{ done: number; total: number } | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<{ error: boolean; message: string } | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
 
   useEffect(() => {
@@ -117,11 +137,31 @@ export function ProjectProductFamiliesGrid({
     return () => controller.abort();
   }, [photos, initialShapes]);
 
-  const projection = useMemo(() => groupProductFamilies(photos, shapes), [photos, shapes]);
+  const activeShapes = useMemo(() => {
+    if (shapes === initialShapes) return initialShapes;
+    const merged = new Map<string, ProductShapeSignature | null>(initialShapes);
+    for (const photo of photos) {
+      if (!merged.has(photo.id) && shapes.has(photo.id)) {
+        merged.set(photo.id, shapes.get(photo.id) ?? null);
+      }
+    }
+    return merged;
+  }, [initialShapes, photos, shapes]);
+
+  const projection = useMemo(() => groupProductFamilies(photos, activeShapes), [photos, activeShapes]);
   const familyPhotoCount = useMemo(
     () => projection.families.reduce((sum, family) => sum + family.photos.length, 0),
     [projection.families],
   );
+  const orderedPhotos = useMemo(
+    () => [...projection.families.flatMap(family => family.photos), ...projection.loose],
+    [projection.families, projection.loose],
+  );
+
+  useLayoutEffect(() => {
+    onOrderChange?.(orderedPhotos);
+    return () => onOrderChange?.(null);
+  }, [onOrderChange, orderedPhotos]);
 
   const applyOverride = async (refId: string, override: LibraryProductFamilyOverride | null) => {
     if (working) return;
@@ -152,19 +192,50 @@ export function ProjectProductFamiliesGrid({
   };
 
   const onTileKeyDown = (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => {
-    if (working || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === ' ') {
+    if (working || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
+      if (!working && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey && onUndo) {
+        event.preventDefault();
+        event.stopPropagation();
+        onUndo();
+      }
+      return;
+    }
+    const key = event.key;
+    if (key === 'ArrowLeft' || key === 'ArrowUp' || key === 'ArrowRight' || key === 'ArrowDown') {
+      const index = orderedPhotos.findIndex(candidate => candidate.id === photo.id);
+      if (index < 0) return;
+      const delta = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
+      const next = orderedPhotos[index + delta];
+      if (!next) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const target = [...(sectionRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]') ?? [])]
+        .find(node => node.dataset.projectPhotoTarget === next.id);
+      target?.focus();
+      target?.scrollIntoView({ block: 'nearest' });
+      if (event.shiftKey) onToggleCheckPhoto(next, true, orderedPhotos);
+      return;
+    }
+    if (key === ' ') {
       event.preventDefault();
       event.stopPropagation();
       onQuickLookPhoto(photo);
-    } else if (event.key === 'Enter') {
+    } else if (key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
       if (photo.source.kind !== 'placeholder') onOpenPhoto(photo);
-    } else if (event.key === 'F2') {
+    } else if (key === 'F2') {
       event.preventDefault();
       event.stopPropagation();
       onRenamePhoto(photo);
+    } else if (/^[1-5]$/u.test(key) && onRatePhoto) {
+      event.preventDefault();
+      event.stopPropagation();
+      onRatePhoto(photo, Number(key));
+    } else if ((key === 'p' || key === 'P' || key === 'x' || key === 'X') && onFlagPhoto) {
+      event.preventDefault();
+      event.stopPropagation();
+      onFlagPhoto(photo, key.toLowerCase() === 'p' ? 'pick' : 'reject');
     }
   };
 
@@ -172,6 +243,9 @@ export function ProjectProductFamiliesGrid({
     const selected = selectedIds.has(photo.id);
     const cardMeta = projectPhotoCardMetaLine(photo);
     const isPlaceholder = photo.source.kind === 'placeholder';
+    const rating = documentRating(photo);
+    const flag = documentFlag(photo);
+    const flagLabel = flagBadge(photo);
     const otherFamilies = projection.families.filter(candidate => candidate.id !== owningFamily?.id);
     const looseCandidates = owningFamily === null
       ? projection.loose.filter(candidate => candidate.id !== photo.id).slice(0, 12)
@@ -184,6 +258,8 @@ export function ProjectProductFamiliesGrid({
           + (selected ? 'border-accent ring-2 ring-accent' : 'border-border')
         }
         data-product-family-tile={photo.id}
+        data-project-doc-flag={flag ?? 'none'}
+        data-project-doc-rating={(rating ?? 0).toString()}
         data-project-doc-tile={photo.id}
         draggable={!working}
         key={photo.id}
@@ -225,7 +301,7 @@ export function ProjectProductFamiliesGrid({
             aria-pressed={selected}
             className={'focus-ring absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')}
             data-project-photo-target={photo.id}
-            onClick={event => onActivatePhoto(photo, event)}
+            onClick={event => onActivatePhoto(photo, event, orderedPhotos)}
             onDoubleClick={() => { if (!working && !isPlaceholder) onOpenPhoto(photo); }}
             onKeyDown={event => onTileKeyDown(event, photo)}
             type="button"
@@ -238,9 +314,31 @@ export function ProjectProductFamiliesGrid({
               checked={selected}
               className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent"
               disabled={working}
-              onChange={event => onToggleCheckPhoto(photo, (event.nativeEvent as globalThis.MouseEvent).shiftKey)}
+              onChange={event => onToggleCheckPhoto(photo, (event.nativeEvent as globalThis.MouseEvent).shiftKey, orderedPhotos)}
               type="checkbox"
             />
+          ) : null}
+          {flagLabel ? (
+            <span
+              className={
+                'pointer-events-none absolute right-1.5 top-1.5 rounded border px-1.5 py-0.5 text-[9px] font-semibold text-primary '
+                + (flag === 'pick'
+                  ? 'border-accent bg-accent-surface'
+                  : 'border-danger bg-danger-surface')
+              }
+              data-project-doc-flag-badge={flag ?? 'none'}
+            >
+              {flagLabel}
+            </span>
+          ) : null}
+          {rating !== null ? (
+            <span
+              className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[9px] font-semibold text-primary"
+              data-project-doc-rating-badge={rating.toString()}
+            >
+              <span aria-hidden="true">{'★'.repeat(rating)}</span>
+              <span className="sr-only">{ratingLabel(photo)}</span>
+            </span>
           ) : null}
         </div>
         <div className="flex h-7 min-w-0 items-center gap-1 px-2">
@@ -341,6 +439,7 @@ export function ProjectProductFamiliesGrid({
         event.stopPropagation();
         setDropTargetId(null);
       }}
+      ref={sectionRef}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-secondary">
         <p data-project-families-summary="true">
@@ -389,7 +488,8 @@ export function ProjectProductFamiliesGrid({
                   onClick={() => {
                     const row = rowRefs.current.get(family.id);
                     row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-                    row?.querySelector<HTMLButtonElement>('[data-product-family-make-consistent]')?.focus({ preventScroll: true });
+                    (row?.querySelector<HTMLButtonElement>('[data-product-family-make-consistent]')
+                      ?? row?.querySelector<HTMLButtonElement>('[data-project-photo-target]'))?.focus({ preventScroll: true });
                   }}
                   type="button"
                 >
@@ -406,6 +506,7 @@ export function ProjectProductFamiliesGrid({
         {projection.families.map(family => {
           const isDropTarget = dropTargetId === family.id;
           const finding = family.framingFinding;
+          const canMakeConsistent = family.photos.filter(photo => photo.source.kind !== 'placeholder').length >= 3;
           return (
             <section
               aria-label={family.label}
@@ -460,33 +561,35 @@ export function ProjectProductFamiliesGrid({
                   {isDropTarget ? (
                     <span className="text-[11px] text-primary">{COPY.dropOnFamilyHint}</span>
                   ) : null}
-                  {finding ? (
-                    <button
-                      aria-disabled={working || methodsRefusal !== null || undefined}
-                      aria-label={COPY.makeFamilyConsistentLabel(family.label)}
-                      className="focus-ring inline-flex h-7 items-center rounded border border-action-border bg-action px-2.5 text-[11px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-                      data-product-family-make-consistent={family.id}
-                      onClick={event => {
-                        if (!working && methodsRefusal === null) onMakeFamilyConsistent(family.photos, event.currentTarget);
-                      }}
-                      type="button"
-                    >
-                      {COPY.makeConsistent}
-                    </button>
-                  ) : (
-                    <button
-                      aria-disabled={working || methodsRefusal !== null || undefined}
-                      aria-label={COPY.makeFamilyConsistentLabel(family.label)}
-                      className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-                      data-product-family-make-consistent={family.id}
-                      onClick={event => {
-                        if (!working && methodsRefusal === null) onMakeFamilyConsistent(family.photos, event.currentTarget);
-                      }}
-                      type="button"
-                    >
-                      {COPY.makeConsistent}
-                    </button>
-                  )}
+                  {canMakeConsistent ? (
+                    finding ? (
+                      <button
+                        aria-disabled={working || methodsRefusal !== null || undefined}
+                        aria-label={COPY.makeFamilyConsistentLabel(family.label)}
+                        className="focus-ring inline-flex h-7 items-center rounded border border-action-border bg-action px-2.5 text-[11px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                        data-product-family-make-consistent={family.id}
+                        onClick={event => {
+                          if (!working && methodsRefusal === null) onMakeFamilyConsistent(family.photos, event.currentTarget);
+                        }}
+                        type="button"
+                      >
+                        {COPY.makeConsistent}
+                      </button>
+                    ) : (
+                      <button
+                        aria-disabled={working || methodsRefusal !== null || undefined}
+                        aria-label={COPY.makeFamilyConsistentLabel(family.label)}
+                        className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                        data-product-family-make-consistent={family.id}
+                        onClick={event => {
+                          if (!working && methodsRefusal === null) onMakeFamilyConsistent(family.photos, event.currentTarget);
+                        }}
+                        type="button"
+                      >
+                        {COPY.makeConsistent}
+                      </button>
+                    )
+                  ) : null}
                 </div>
               </div>
               <div className="flex flex-wrap items-start gap-2">

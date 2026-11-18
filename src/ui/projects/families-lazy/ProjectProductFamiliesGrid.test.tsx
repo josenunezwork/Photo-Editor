@@ -61,19 +61,26 @@ function makeShape(fill: number, centreY = 0.5): ProductShapeSignature {
   };
 }
 
-it('renders product rows and loose photos as a read-only view, flags inconsistent framing, and scopes Make These Consistent to that family', async () => {
+it('renders product rows and Not grouped as a read-only view, flags inconsistent framing, and shows Make These Consistent only for families of 3 or more', async () => {
   const doorSilver = makePhoto('d1', '01-custom-door-engraving-silver.jpg');
-  const doorBlack = makePhoto('d2', '31-custom-door-engraving-black.jpg');
+  const doorGreen = makePhoto('d2', '28-custom-door-engraving-green.jpg');
+  const doorBlack = makePhoto('d3', '31-custom-door-engraving-black.jpg');
   const lockerGray = makePhoto('l1', '01-61362GY-A_f1.jpg', 320, 320);
   const lockerTan = makePhoto('l2', '02-62362TN-A_f.jpg', 320, 320);
+  const singletonManual: LibraryDocumentRef = {
+    ...makePhoto('m1', '99-lone-custom-item.jpg'),
+    productFamily: { kind: 'family', id: 'manual:lone', label: 'Lone Item' },
+  };
   const looseScene = makePhoto('s1', '67-band-room-installation.jpg', 1800, 1200);
-  const photos = [doorSilver, doorBlack, lockerGray, lockerTan, looseScene];
+  const photos = [doorSilver, doorGreen, doorBlack, lockerGray, lockerTan, singletonManual, looseScene];
 
   const shapes = new Map<string, ProductShapeSignature | null>([
     ['d1', makeShape(0.62, 0.5)],
-    ['d2', makeShape(0.84, 0.57)],
+    ['d2', makeShape(0.63, 0.5)],
+    ['d3', makeShape(0.84, 0.57)],
     ['l1', makeShape(0.76, 0.5)],
     ['l2', makeShape(0.77, 0.5)],
+    ['m1', makeShape(0.7, 0.5)],
     ['s1', null],
   ]);
   vi.mocked(cachedProductShape).mockReturnValue(undefined);
@@ -106,23 +113,97 @@ it('renders product rows and loose photos as a read-only view, flags inconsisten
 
   // Viewing grouped families writes nothing to stored project records.
   expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
-  expect(screen.getByText(COPY.summary(2, 4, 1))).toBeTruthy();
+  expect(COPY.looseTitle).toBe('Not grouped');
+  expect(screen.getByText(COPY.summary(2, 5, 2))).toBeTruthy();
 
   const doorRow = screen.getByRole('region', { name: 'Door Engraving' });
   const lockerRow = screen.getByRole('region', { name: 'Models 61362 – 62362' });
-  const looseRow = screen.getByRole('region', { name: COPY.looseTitle });
+  const notGroupedRow = screen.getByRole('region', { name: 'Not grouped' });
+  expect(screen.queryByRole('region', { name: 'Lone Item' })).toBeNull();
 
   expect(doorRow.getAttribute('data-product-family-framed-differently')).toBe('true');
   expect(lockerRow.getAttribute('data-product-family-framed-differently')).toBeNull();
-  expect(within(looseRow).getByText('67-band-room-installation.jpg')).toBeTruthy();
+  expect(within(notGroupedRow).getByText('67-band-room-installation.jpg')).toBeTruthy();
+  expect(within(notGroupedRow).getByText('99-lone-custom-item.jpg')).toBeTruthy();
 
+  // Make These Consistent… appears on the 3-photo family and is omitted on the 2-photo family.
+  expect(within(lockerRow).queryByRole('button', { name: COPY.makeFamilyConsistentLabel('Models 61362 – 62362') })).toBeNull();
   await user.click(within(doorRow).getByRole('button', { name: COPY.makeFamilyConsistentLabel('Door Engraving') }));
   expect(onMakeFamilyConsistent).toHaveBeenCalledTimes(1);
-  expect(onMakeFamilyConsistent.mock.calls[0]?.[0]).toEqual([doorSilver, doorBlack]);
+  expect(onMakeFamilyConsistent.mock.calls[0]?.[0]).toEqual([doorSilver, doorGreen, doorBlack]);
 
   const scanSignal = vi.mocked(scanProjectFamilyShapes).mock.calls[0]?.[1];
   unmount();
   expect(scanSignal?.aborted).toBe(true);
+});
+
+it('passes displayed grouped order for range selection and supports rating and flag shortcuts on visible tiles', async () => {
+  const doorA: LibraryDocumentRef = { ...makePhoto('d1', '01-custom-door-engraving-silver.jpg'), rating: 4, flag: 'pick' };
+  const lockerA = makePhoto('l1', '01-61362GY-A_f1.jpg', 320, 320);
+  const doorB = makePhoto('d2', '31-custom-door-engraving-black.jpg');
+  const photos = [doorA, lockerA, doorB];
+
+  const doorShape = makeShape(0.75, 0.5);
+  const lockerShape: ProductShapeSignature = { ...makeShape(0.75, 0.5), pixelAspect: 0.45 };
+  const shapeByThumb = new Map<string | null | undefined, ProductShapeSignature | null>([
+    [doorA.thumbnail, doorShape],
+    [doorB.thumbnail, doorShape],
+    [lockerA.thumbnail, lockerShape],
+  ]);
+  vi.mocked(cachedProductShape).mockImplementation(thumb => shapeByThumb.get(thumb));
+  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map([
+    ['d1', doorShape],
+    ['d2', doorShape],
+    ['l1', lockerShape],
+  ]));
+
+  const onActivatePhoto = vi.fn();
+  const onToggleCheckPhoto = vi.fn();
+  const onRatePhoto = vi.fn();
+  const onFlagPhoto = vi.fn();
+  const onOrderChange = vi.fn();
+  const user = userEvent.setup();
+
+  render(
+    <ProjectProductFamiliesGrid
+      methodsRefusal={null}
+      onActivatePhoto={onActivatePhoto}
+      onFlagPhoto={onFlagPhoto}
+      onMakeFamilyConsistent={vi.fn()}
+      onOpenPhoto={vi.fn()}
+      onOrderChange={onOrderChange}
+      onQuickLookPhoto={vi.fn()}
+      onRatePhoto={onRatePhoto}
+      onRenamePhoto={vi.fn()}
+      onToggleCheckPhoto={onToggleCheckPhoto}
+      photos={photos}
+      projectId="proj"
+      selectedIds={new Set(['d1'])}
+      selectionMode={true}
+      square={false}
+      tileSize={{ width: 168, height: 140 }}
+      working={false}
+    />,
+  );
+
+  // Grouped order places the Door Engraving pair ahead of the ungrouped locker singleton.
+  expect(onOrderChange).toHaveBeenLastCalledWith([doorA, doorB, lockerA]);
+
+  const tileD1 = document.querySelector<HTMLElement>('[data-project-doc-tile="d1"]')!;
+  expect(tileD1.getAttribute('data-project-doc-rating')).toBe('4');
+  expect(tileD1.getAttribute('data-project-doc-flag')).toBe('pick');
+
+  const secondDoorButton = document.querySelector<HTMLButtonElement>('[data-project-photo-target="d2"]')!;
+  fireEvent.click(secondDoorButton, { shiftKey: true });
+  expect(onActivatePhoto).toHaveBeenCalledTimes(1);
+  expect(onActivatePhoto.mock.calls[0]?.[0]).toBe(doorB);
+  expect(onActivatePhoto.mock.calls[0]?.[2]).toEqual([doorA, doorB, lockerA]);
+
+  secondDoorButton.focus();
+  await user.keyboard('5');
+  expect(onRatePhoto).toHaveBeenCalledWith(doorB, 5);
+  await user.keyboard('x');
+  expect(onFlagPhoto).toHaveBeenCalledWith(doorB, 'reject');
 });
 
 it('persists Not this product and drag-between-families overrides without bubbling to outer file-drop handlers', async () => {
