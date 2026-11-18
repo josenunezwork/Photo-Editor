@@ -1,3 +1,4 @@
+import type { GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
 import { chooseMarketplaceCutout, estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { isBusySceneOrMultiObject, segmentBusySceneSubject } from '@/lib/marketplace/busySceneCutout';
@@ -7,6 +8,11 @@ import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
+
+export function methodRequiresSubject(artifact: GeneralImageMethodRecipeArtifact): boolean {
+  return artifact.helpers.some(h => h.op !== 'measure-source' && h.op !== 'reference-tone')
+    || artifact.checks.some(c => c.scope === 'subject' || c.scope === 'background');
+}
 
 export interface LocalSubjectEvidence {
   readonly alpha: Uint8Array | null;
@@ -86,7 +92,7 @@ export const SUBJECT_MATTE_ADMISSION = Object.freeze({
   /** Share of the frame the subject may cover; outside this it is specks or the whole frame. */
   minimumCoverage: 0.01, maximumCoverage: 0.8,
   /** Largest per-side share of the outermost pixel ring the subject may touch: a product cut by the frame is incomplete. */
-  maximumFrameContact: 0.01,
+  maximumFrameContact: 0.025,
   /** A second piece at least this share of the largest makes the matte split rather than one product. */
   significantPiece: 0.02,
   /** Share of contour pixels that must sit on a real edge in the photograph. */
@@ -100,8 +106,10 @@ export const SUBJECT_MATTE_ADMISSION = Object.freeze({
    * A sneaker torn apart by a swing tag scored 0.90 and 0.52 while every clean product scored at least 0.97 or 0.88.
    */
   minimumBoxScore: 0.95, minimumTextScore: 0.8,
-  /** Below this overlap with a classical mask (intersection over the smaller area) the two describe different things. */
-  minimumClassicalOverlap: 0.3,
+  /** A second shoe can be partly occluded. The higher-scoring instance and classical silhouette must corroborate it. */
+  minimumPairedTextScore: 0.7,
+  /** Intersection over union also catches a plausible contour that leaves part of the product behind. */
+  minimumClassicalOverlap: 0.75,
   /** Share of the subject a detected person or animal may cover before the matte is refused. */
   maximumExcludedOverlap: 0.3,
 });
@@ -133,17 +141,19 @@ export function resampleAlphaArea(src: Uint8Array, sw: number, sh: number, dw: n
 }
 
 /**
- * Keeps the largest piece of a binary matte and fills its pinholes; specks a model leaves beside the subject go.
+ * Keeps the largest piece of a binary matte, or both significant pieces of a verified pair, and fills pinholes.
  * Returns how many pieces were large enough to count, so a split subject is still refused.
  */
-export function consolidateSubjectMatte(mask: Uint8Array, width: number, height: number): { mask: Uint8Array; pieces: number } {
+export function consolidateSubjectMatte(mask: Uint8Array, width: number, height: number, pair = false): { mask: Uint8Array; pieces: number } {
   const on = Uint8Array.from(mask, v => (v >= 128 ? 1 : 0));
   const { labels, components } = labelComponents(on, width, height, 8);
   if (!components.length) return { mask: new Uint8Array(mask.length), pieces: 0 };
   const largest = components.reduce((a, b) => (b.pixels > a.pixels ? b : a));
-  const pieces = components.filter(c => c.pixels >= largest.pixels * SUBJECT_MATTE_ADMISSION.significantPiece).length;
+  const significant = components.filter(c => c.pixels >= largest.pixels * SUBJECT_MATTE_ADMISSION.significantPiece);
+  const pieces = significant.length;
+  const keep = new Set(pair && pieces === 2 ? significant.map(c => c.id) : [largest.id]);
   const out = new Uint8Array(mask.length);
-  for (let i = 0; i < out.length; i++) if (labels[i] === largest.id) out[i] = 255;
+  for (let i = 0; i < out.length; i++) if (keep.has(labels[i]!)) out[i] = 255;
   // Holes smaller than a speck are model noise; larger openings (a handle, a strap loop) stay background.
   const holes = labelComponents(Uint8Array.from(out, v => (v ? 0 : 1)), width, height, 4);
   const pinhole = Math.max(4, largest.pixels * 0.002);
@@ -201,32 +211,36 @@ function edgeAgreement(working: { width: number; height: number; data: Uint8Arra
   return contour.filter(v => v >= edge).length / contour.length;
 }
 
+export function subjectMaskOverlap(mask: Uint8Array, other: Uint8Array) {
+  let overlap = 0, area = 0, union = 0;
+  for (let i = 0; i < mask.length; i++) {
+    const a = mask[i]! >= 128, b = other[i]! >= 128;
+    if (a) area++;
+    if (a && b) overlap++;
+    if (a || b) union++;
+  }
+  return { iou: union ? overlap / union : 0, inside: area ? overlap / area : 0 };
+}
+
 /**
- * Independent admission for a matte the classical routes did not produce. It never asks the classical mask to agree
- * (on the photos that need this route that mask is missing or wrong); it asks the photograph: one piece, inside the
- * frame, a plausible size, a contour that sits on real edges, no person or animal, and no gross contradiction of a
- * classical mask where one exists.
+ * Admission checks the contour against the photo and, when available, the non-busy classical silhouette. Only a
+ * pair supported by distinct detections can have two pieces.
  */
-export function assessSubjectMatte(working: { width: number; height: number; data: Uint8Array }, alpha: Uint8Array, options: { pieces: number; classical?: Uint8Array | null; excluded?: readonly Uint8Array[]; modelScore?: { kind: 'box' | 'text'; value: number } }): { measures: SubjectMatteMeasures; reason: string | null } {
+export function assessSubjectMatte(working: { width: number; height: number; data: Uint8Array }, alpha: Uint8Array, options: { pieces: number; pair?: boolean; classical?: Uint8Array | null; excluded?: readonly Uint8Array[]; modelScore?: { kind: 'box' | 'text'; value: number } }): { measures: SubjectMatteMeasures; reason: string | null } {
   const { width, height } = working, n = width * height;
   const on = Uint8Array.from(alpha, v => (v >= 128 ? 1 : 0));
   let area = 0;
   for (let i = 0; i < n; i++) area += on[i]!;
-  const overlapShare = (other: Uint8Array, denominator: 'subject' | 'smaller') => {
-    let both = 0, otherArea = 0;
-    for (let i = 0; i < n; i++) { const o = other[i]! >= 128; if (o) otherArea++; if (o && on[i]) both++; }
-    const base = denominator === 'subject' ? area : Math.min(area, otherArea);
-    return base ? both / base : 0;
-  };
   const coverage = area / n;
   const frameContact = measureMaxSourceEdgeContact(alpha, { width, height });
   const agreement = area ? edgeAgreement(working, on) : 0;
-  const classicalOverlap = options.classical ? overlapShare(options.classical, 'smaller') : null;
-  const excludedOverlap = Math.max(0, ...(options.excluded ?? []).map(mask => overlapShare(mask, 'subject')));
+  const classicalOverlap = options.classical ? subjectMaskOverlap(alpha, options.classical).iou : null;
+  const excludedOverlap = Math.max(0, ...(options.excluded ?? []).map(mask => subjectMaskOverlap(alpha, mask).inside));
   const limits = SUBJECT_MATTE_ADMISSION;
   const model = options.modelScore;
-  const reason = model && model.value < (model.kind === 'box' ? limits.minimumBoxScore : limits.minimumTextScore) ? 'model-unsure'
-    : options.pieces !== 1 ? (options.pieces ? 'split-subject' : 'no-subject')
+  const minimumScore = model?.kind === 'box' ? limits.minimumBoxScore : options.pair ? limits.minimumPairedTextScore : limits.minimumTextScore;
+  const reason = model && model.value < minimumScore ? 'model-unsure'
+    : options.pieces !== 1 && !(options.pair && options.pieces === 2) ? (options.pieces ? 'split-subject' : 'no-subject')
     : coverage < limits.minimumCoverage || coverage > limits.maximumCoverage ? 'implausible-subject-size'
     : frameContact > limits.maximumFrameContact ? 'cropped-at-source-frame'
     : excludedOverlap > limits.maximumExcludedOverlap ? 'person-or-animal'

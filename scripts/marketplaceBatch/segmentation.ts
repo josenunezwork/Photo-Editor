@@ -9,8 +9,11 @@ import { PNG } from 'pngjs';
 import { deltaE2000Srgb8 } from '@/lib/automation/agent/agentColorDifference';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { labelComponents, maskSanity, type MaskSanity, type SegmentationStatus } from '@/lib/marketplace';
-import { SAM31_MAX_DIMENSION, SAM31_MAX_PIXELS, SAM31_VERSION, type Sam31InteractivePrompts, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_VERSION, type Sam31InteractivePrompts, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
+import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import { cleanProductComponents, preserveProductInteriors, retainProductSource, separatePlainProduct, type ProductSeparation, type SubjectPolicy, type HolePolicy } from '@/lib/marketplace/productSeparation';
+
+export { downscaleForSam };
 
 export type SegmentationRoute = 'mask-dir' | 'alpha-input' | 'plain-background' | 'source-retained' | 'sam31-text' | 'sam31-box' | 'border-flood' | 'border-difference' | 'mask-cache';
 
@@ -167,26 +170,6 @@ export function borderDifferenceMask(source: Raster): Uint8Array | null {
   let count = 0;
   for (let i = 0; i < n; i++) if (!outside[i]) { mask[i] = 255; count += 1; }
   return count > 0 && count < n ? mask : null;
-}
-
-/** Area-average downscale so the SAM wire limits (4.19 MP, 8192 px) hold; returns the scale used. */
-export function downscaleForSam(source: Raster): { raster: Raster; scale: number } {
-  const scale = Math.min(1, Math.sqrt(SAM31_MAX_PIXELS / (source.width * source.height)), SAM31_MAX_DIMENSION / Math.max(source.width, source.height));
-  if (scale >= 1) return { raster: source, scale: 1 };
-  const width = Math.max(1, Math.floor(source.width * scale)); const height = Math.max(1, Math.floor(source.height * scale));
-  const rgba = new Uint8Array(width * height * 4);
-  const fx = source.width / width; const fy = source.height / height;
-  for (let y = 0; y < height; y++) {
-    const sy0 = Math.floor(y * fy); const sy1 = Math.max(sy0 + 1, Math.floor((y + 1) * fy));
-    for (let x = 0; x < width; x++) {
-      const sx0 = Math.floor(x * fx); const sx1 = Math.max(sx0 + 1, Math.floor((x + 1) * fx));
-      const sums = [0, 0, 0, 0]; let n = 0;
-      for (let sy = sy0; sy < sy1; sy++) for (let sx = sx0; sx < sx1; sx++) { const i = (sy * source.width + sx) * 4; sums[0]! += source.rgba[i]!; sums[1]! += source.rgba[i + 1]!; sums[2]! += source.rgba[i + 2]!; sums[3]! += source.rgba[i + 3]!; n += 1; }
-      const o = (y * width + x) * 4;
-      for (let c = 0; c < 4; c++) rgba[o + c] = Math.round(sums[c]! / n);
-    }
-  }
-  return { raster: { width, height, rgba }, scale: width / source.width };
 }
 
 /** Nearest-neighbour upscale of a binary alpha8 mask back to the source grid. */
@@ -467,60 +450,3 @@ export async function segmentSource(input: SegmentInput): Promise<CoarseMask> {
 }
 
 /** Nouns asked of the text detector only to keep people and animals out of a product matte. */
-export const SAM31_EXCLUDED_SUBJECT_NOUNS: readonly string[] = ['person', 'animal'];
-
-/** SAM 3.1 answers for one named subject, all on the same downscaled grid. Choosing and admitting a mask is the caller's. */
-export interface PromptedSubjectMasks {
-  readonly width: number;
-  readonly height: number;
-  /** Text detections for the subject noun, highest detector confidence first. */
-  readonly detections: readonly { readonly mask: Uint8Array; readonly score: number }[];
-  /** The interactive answer to a box drawn around the top detection, when it agrees with that detection. */
-  readonly refined: { readonly mask: Uint8Array; readonly score: number } | null;
-  /** People and animals the detector found anywhere in the frame. */
-  readonly excluded: readonly Uint8Array[];
-}
-
-function maskBox(mask: Uint8Array, width: number, height: number): { x: number; y: number; width: number; height: number } | null {
-  let minX = width, minY = height, maxX = -1, maxY = -1;
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (mask[y * width + x]! >= 128) {
-    if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
-  }
-  return maxX < 0 ? null : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
-}
-
-function maskIoU(a: Uint8Array, b: Uint8Array): number {
-  let both = 0, either = 0;
-  for (let i = 0; i < a.length; i++) { const p = a[i]! >= 128, q = b[i]! >= 128; if (p && q) both++; if (p || q) either++; }
-  return either ? both / either : 0;
-}
-
-/**
- * Text prompt first, then a box drawn from the best text detection so the interactive decoder can tighten the edge.
- * Everything runs in the local SAM 3.1 child over loopback: nothing leaves the device and nothing is spent.
- */
-export async function segmentPromptedSubject(source: Raster, noun: string, port: NonNullable<SegmenterPorts['sam31']>, signal: AbortSignal): Promise<PromptedSubjectMasks> {
-  const { raster } = downscaleForSam(source);
-  const samSource = { width: raster.width, height: raster.height, rgbaBase64: Buffer.from(raster.rgba).toString('base64'), sha256: sha256(raster.rgba) };
-  const requestId = 'method-' + samSource.sha256.slice(0, 16);
-  const text = async (value: string) => (await port.segment({ version: SAM31_VERSION, requestId, source: samSource, mode: 'text', text: value }, signal)).masks
-    .map(entry => ({ mask: binarise(new Uint8Array(Buffer.from(entry.alpha8Base64, 'base64'))), score: entry.score }));
-  const detections = await text(noun);
-  const excluded: Uint8Array[] = [];
-  for (const other of SAM31_EXCLUDED_SUBJECT_NOUNS) excluded.push(...(await text(other)).map(entry => entry.mask));
-  let refined: PromptedSubjectMasks['refined'] = null;
-  const top = detections[0], box = top ? maskBox(top.mask, raster.width, raster.height) : null;
-  if (top && box) {
-    const pad = Math.round(Math.max(box.width, box.height) * 0.02);
-    const x = Math.max(0, box.x - pad), y = Math.max(0, box.y - pad);
-    const padded = { x, y, width: Math.min(raster.width, box.x + box.width + pad) - x, height: Math.min(raster.height, box.y + box.height + pad) - y };
-    const response = await port.segment({ version: SAM31_VERSION, requestId, source: samSource, mode: 'interactive', prompts: { foreground: [], background: [], box: samBox(padded, raster) } }, signal);
-    // The box answer replaces the text mask only when both describe the same object.
-    for (const entry of response.masks) {
-      const mask = binarise(new Uint8Array(Buffer.from(entry.alpha8Base64, 'base64')));
-      const agreement = maskIoU(mask, top.mask);
-      if (agreement >= 0.85 && (!refined || entry.score > refined.score)) refined = { mask, score: entry.score };
-    }
-  }
-  return { width: raster.width, height: raster.height, detections, refined, excluded };
-}

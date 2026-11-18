@@ -6,8 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import { catalogueSubjectMask, catalogueSubjectPhoto, insetBottle, matchingShoes, shelfProducts } from '@/test/localMethodSamFixture';
+import { refineSamSubjectByBox } from '@/lib/automation/generalImage/methodLocalSam';
 import { localMethodFixture } from '@/test/localMethodFixture';
-import type { Sam31Request, Sam31Response } from '@/lib/segmentation/sam31Protocol';
+import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
 import { prepareCatalogueMethod } from './localMethod';
 import { runMethodFiles } from './methodRun';
 
@@ -31,13 +33,13 @@ function mask(on: (x: number, y: number) => boolean): string {
 const disc = mask((x, y) => inDisc(x, y));
 /** A local SAM stand-in answering the subject noun with `subject` and the people/animal nouns with `excluded`. */
 function segmenter(answers: { text?: { alpha: string; score: number }[]; box?: { alpha: string; score: number }[]; person?: string[] }) {
-  const calls: Sam31Request[] = [];
-  const port = { segment: vi.fn(async (request: Sam31Request): Promise<Sam31Response> => {
+  const calls: MethodSamRequest[] = [];
+  const port = { segment: vi.fn(async (request: MethodSamRequest): Promise<MethodSamResponse> => {
     calls.push(request);
     const masks = request.mode === 'interactive' ? answers.box ?? []
       : request.text === 'person' ? (answers.person ?? []).map(alpha => ({ alpha, score: 0.9 }))
-      : request.text === 'animal' ? [] : answers.text ?? [];
-    return { masks: masks.map(entry => ({ alpha8Base64: entry.alpha, score: entry.score, scoreKind: request.mode === 'text' ? 'detector-confidence' : 'predicted-iou' })) } as unknown as Sam31Response;
+      : request.text === 'animal' || request.text === 'product' ? [] : answers.text ?? [];
+    return { masks: masks.map(entry => ({ alpha8Base64: entry.alpha, score: entry.score, scoreKind: request.mode === 'text' ? 'detector-confidence' : 'predicted-iou' })) } as unknown as MethodSamResponse;
   }) };
   return { port, calls };
 }
@@ -54,24 +56,24 @@ describe('method subject from the local segmenter', () => {
   it('the classical routes refuse the busy fixture', () => {
     expect(deriveClassicalSubject(busyScene()).evidence.reason).not.toBeNull();
   });
-  it('admits a SAM matte that passes the independent checks and records its route', async () => {
+  it('admits a per-photo selection that passes the independent checks and records its route', async () => {
     const { port, calls } = segmenter({ text: [{ alpha: disc, score: 0.9 }], box: [{ alpha: disc, score: 0.98 }] });
-    const result = await prepareCatalogueMethod({ method: await promptedMethod(), bytes: bytes(), subject: { segmenter: port } });
+    const result = await prepareCatalogueMethod({ method: await promptedMethod(), bytes: bytes(), subject: { segmenter: port }, subjectOverride: 'jar' });
     expect(result.status).toBe('checks-passed');
     expect(result.receipt).toMatchObject({ subject: { route: 'sam31-box' }, subjectAdmission: { route: 'sam31-box' } });
-    expect(calls.map(c => c.mode === 'text' ? c.text : 'box')).toEqual(['jar', 'person', 'animal', 'box']);
+    expect(calls.map(c => c.mode === 'text' ? c.text : 'box')).toEqual(['person', 'animal', 'jar', 'box']);
   });
   it('keeps a SAM matte touching the frame as needs-check', async () => {
     const touching = mask((x, y) => inDisc(x, y) || (y > 150 && y < 170 && x < CX));
     const { port } = segmenter({ text: [{ alpha: touching, score: 0.9 }], box: [{ alpha: touching, score: 0.98 }] });
-    const result = await prepareCatalogueMethod({ method: await promptedMethod(), bytes: bytes(), subject: { segmenter: port } });
+    const result = await prepareCatalogueMethod({ method: await promptedMethod(), bytes: bytes(), subject: { segmenter: port }, subjectOverride: 'jar' });
     expect(result.status).toBe('needs-check');
     expect(result.receipt.failures.join()).toContain('cropped-at-source-frame');
   });
   it('keeps a split SAM matte as needs-check', async () => {
     const split = mask((x, y) => inDisc(x, y, 120, 160, 50) || inDisc(x, y, 290, 160, 50));
     const { port } = segmenter({ text: [{ alpha: split, score: 0.9 }], box: [{ alpha: split, score: 0.98 }] });
-    const result = await prepareCatalogueMethod({ method: await promptedMethod(), bytes: bytes(), subject: { segmenter: port } });
+    const result = await prepareCatalogueMethod({ method: await promptedMethod(), bytes: bytes(), subject: { segmenter: port }, subjectOverride: 'jar' });
     expect(result.status).toBe('needs-check');
     expect(result.receipt.failures.join()).toContain('split-subject');
   });
@@ -85,16 +87,43 @@ describe('method subject from the local segmenter', () => {
       [{ text: [] }, 'subject-prompt-not-found'],
     ];
     for (const [answers, reason] of cases) {
-      const result = await prepareCatalogueMethod({ method: await promptedMethod(), bytes: bytes(), subject: { segmenter: segmenter(answers).port } });
+      const result = await prepareCatalogueMethod({ method: await promptedMethod(), bytes: bytes(), subject: { segmenter: segmenter(answers).port }, subjectOverride: 'jar' });
       expect(result.status, reason).toBe('needs-check');
       expect(result.receipt.failures.join(), reason).toContain(reason);
     }
   });
-  it('never asks the segmenter without a subject noun', async () => {
-    const { port } = segmenter({ text: [{ alpha: disc, score: 0.9 }] });
-    const result = await prepareCatalogueMethod({ method: await promptedMethod(null), bytes: bytes(), subject: { segmenter: port } });
-    expect(result.status).toBe('needs-check');
+  it('admits both parts of a matching pair without a saved noun and refuses a partial mask', async () => {
+    const source = catalogueSubjectPhoto(matchingShoes);
+    expect(deriveClassicalSubject(source).evidence).toMatchObject({ reason: 'not-separated', route: 'contrast' });
+    const sourceBytes = encodeRgba8Png({ ...source, data: source.rgba });
+    const method = await localMethodFixture();
+    const text = matchingShoes.map((alpha, i) => ({ alpha: Buffer.from(alpha).toString('base64'), score: i ? 0.74 : 0.95 }));
+    const pair = segmenter({ text });
+    const admitted = await prepareCatalogueMethod({ method, bytes: sourceBytes, subject: { segmenter: pair.port } });
+    expect(admitted.status).toBe('checks-passed');
+    expect(admitted.receipt).toMatchObject({ subject: { route: 'sam31-text', borderContact: 0 } });
+    const partial = await prepareCatalogueMethod({ method, bytes: sourceBytes, subject: { segmenter: segmenter({ text: text.slice(0, 1) }).port } });
+    expect(partial.status).toBe('needs-check');
+    expect(partial.receipt.failures.join()).toContain('contradicts-classical-mask');
+  });
+
+  it('does not use generic model prompts to choose from a three-product shelf', async () => {
+    const source = catalogueSubjectPhoto(shelfProducts);
+    expect(deriveClassicalSubject(source).evidence.reason).toBe('more-than-one-product');
+    const { port } = segmenter({ text: [{ alpha: Buffer.from(shelfProducts[1]!).toString('base64'), score: 0.99 }] });
+    const result = await prepareCatalogueMethod({ method: await promptedMethod('jar'), bytes: encodeRgba8Png({ ...source, data: source.rgba }), subject: { segmenter: port } });
+    expect(result.receipt.failures.join()).toContain('more-than-one-product');
     expect(port.segment).not.toHaveBeenCalled();
+  });
+
+  it('keeps the box refinement for a bottle 1.5% inside the frame off the outer ring', async () => {
+    const bleed = catalogueSubjectMask((x, y) => !!insetBottle[y * W + x] || (y < 5 && x >= 153 && x < 247));
+    const refine = vi.fn(async () => [{ mask: bleed, score: 0.99 }, { mask: insetBottle, score: 0.98 }]);
+    const answer = await refineSamSubjectByBox({ mask: insetBottle, score: 0.96 }, { width: W, height: H }, refine);
+    expect(refine).toHaveBeenCalledWith(expect.objectContaining({ box: [[expect.any(Number), 2 / H], expect.any(Array)],
+      background: [expect.any(Array), expect.any(Array), expect.any(Array), expect.any(Array)] }));
+    expect(answer?.score).toBe(0.98);
+    expect(answer?.mask.subarray(0, W).some(Boolean)).toBe(false);
   });
 });
 

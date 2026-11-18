@@ -11,7 +11,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefinition } from './methodProtocol';
 import type { GeneralImageMethodNumberBinding, GeneralImageMethodRecipeCheck } from './methodRecipeTypes';
 import { localMethodCatalog } from './methodLocalCatalog';
-import { deriveLocalSubjectEvidence, estimateStudioSweepField, localMethodWorkingSource, type LocalSubjectEvidence } from './methodLocalSubject';
+import { deriveLocalSubjectEvidence, estimateStudioSweepField, localMethodWorkingSource, methodRequiresSubject, type LocalSubjectEvidence } from './methodLocalSubject';
 import { planLocalMethodLayout as planLayout } from './methodLocalFraming';
 import { renderLocalBackground } from './methodLocalPixels';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
@@ -123,7 +123,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (input.evidence && (input.evidence.pixelDigest !== pixelDigest || input.evidence.width !== source.width || input.evidence.height !== source.height)) return refuse('stale-subject-evidence');
     let admitted: LocalSubjectEvidence | undefined;
     if (input.evidence) admitted = { alpha: input.evidence.alpha ?? null, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: input.evidence.route ?? 'admitted-matte', borderContact: 0 };
-    const requiresSubject = artifact.helpers.some(h => h.op !== 'measure-source' && h.op !== 'reference-tone') || artifact.checks.some(c => c.scope === 'subject' || c.scope === 'background');
+    const requiresSubject = methodRequiresSubject(artifact);
     const subject = requiresSubject ? deriveLocalSubjectEvidence(source, admitted) : null;
     if (subject) { const { alpha: _alpha, ...summary } = subject; receipt = { ...receipt, subject: summary }; }
     if (requiresSubject && !subject?.alpha) return refuse(subject?.reason ?? 'subject-evidence-unavailable');
@@ -142,7 +142,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const working = localMethodWorkingSource(source);
     const sweep = estimateStudioSweepField(working);
     const tone = measureProductToneSample({ id: source.identity, width: source.width, height: source.height, rgba: source.rgba, subjectAlpha: mask, sweep });
-    receipt = { ...receipt, measurements: { sourceBounds: box, backgroundRgb: (() => { const border = cutoutBorderStatistics(working); return border ? Array.from(border.mean) : null; })(), tone } };
+    // Tone measurements can share the neutral point with the subject measurement; durable receipts require a JSON tree.
+    const receiptTone = { ...tone, neutralPoint: [...tone.neutralPoint] as const };
+    receipt = { ...receipt, measurements: { sourceBounds: box, backgroundRgb: (() => { const border = cutoutBorderStatistics(working); return border ? Array.from(border.mean) : null; })(), tone: receiptTone } };
     const operations: CreativeAssignmentOperationValueV1[] = [];
     if (target.tone.mode === 'reference') {
       const helper = artifact.helpers.find(h => h.op === 'reference-tone');

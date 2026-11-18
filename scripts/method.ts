@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { runMethodFiles } from './catalogue/methodRun';
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 
-const usage = 'npm run method -- run --method FILE --in DIR --out DIR [--parameters JSON] [--resume] [--jobs N] [--mattes DIR]\nLocal PNG/JPEG/WebP inputs, including nested product folders. No providers. --mattes holds mattes named <sha256 of the source file>.png; a method with a subject noun may also use the local SAM 3.1 runtime named in the engine settings. Inputs and existing outputs are never overwritten.\nWrites PNG, native .gimpshop, durable rows.ndjson, needs-check drafts and verified receipt.json. Jobs default to 2 and are capped by memory. Exit 0: all written; 2: needs-check entries; 1: invalid invocation or fatal delivery failure.';
+const usage = 'npm run method -- run --method FILE --in DIR --out DIR [--parameters JSON] [--resume] [--jobs N] [--mattes DIR] [--subject-map FILE]\nLocal PNG/JPEG/WebP inputs, including nested product folders. No providers. --mattes holds mattes named <sha256 of the source file>.png; methods can use the installed local SAM 3.1 runtime in the engine settings. --subject-map maps input paths or original SHA-256 hashes to product nouns and takes SHA-256 matches first. Inputs and existing outputs are never overwritten.\nWrites PNG, native .gimpshop, durable rows.ndjson, needs-check drafts and verified receipt.json. Jobs default to 2 and are capped by memory. Exit 0: all written; 2: needs-check entries; 1: invalid invocation or fatal delivery failure.';
 async function main() {
   const args = process.argv.slice(2).filter(arg => arg !== '--');
   if (args.includes('--help')) { console.log(usage); return; }
@@ -12,7 +12,7 @@ async function main() {
     const key = args.shift()!;
     if (key === '--resume' && !flags.has(key)) { flags.set(key, 'true'); continue; }
     const value = args.shift();
-    if (!['--method', '--in', '--out', '--parameters', '--jobs', '--mattes'].includes(key) || flags.has(key) || !value) throw new Error(usage);
+    if (!['--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map'].includes(key) || flags.has(key) || !value) throw new Error(usage);
     flags.set(key, value);
   }
   if (!flags.has('--method') || !flags.has('--in') || !flags.has('--out')) throw new Error(usage);
@@ -24,6 +24,7 @@ async function main() {
   const receipt = await runMethodFiles({ method: JSON.parse(methodBytes.toString('utf8')), input: flags.get('--in')!, out: flags.get('--out')!, parameters: rawParameters as LocalMethodParameters,
     resume: flags.has('--resume'), jobs: flags.has('--jobs') ? Number(flags.get('--jobs')) : 2,
     ...(flags.has('--mattes') ? { mattes: flags.get('--mattes')! } : {}),
+    ...(flags.has('--subject-map') ? { subjectMap: flags.get('--subject-map')! } : {}),
     onProgress: progress => { console.log(JSON.stringify({ type: 'photo', ...progress })); },
   });
   console.log(JSON.stringify({ methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written, needsCheck: receipt.needsCheck, providerRequests: 0, providerSpend: 0 }));

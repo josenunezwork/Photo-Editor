@@ -7,6 +7,9 @@ const canonicalStableJson = (value: unknown) => stableJson(value, { maxDepth: 24
 export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodLocalRunner.ts',
   'src/lib/automation/generalImage/methodLocalSubject.ts',
+  'src/lib/automation/generalImage/methodLocalSam.ts',
+  'src/lib/automation/generalImage/methodSamProtocol.ts',
+  'src/lib/segmentation/localSamRaster.ts',
   'src/lib/automation/generalImage/methodLocalPixels.ts',
   'src/lib/automation/generalImage/methodLocalFraming.ts',
   'src/lib/automation/generalImage/methodLocalOperations.ts',
