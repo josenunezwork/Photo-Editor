@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from '@/lib/automation/generalImage/methodAuthoringProtocol';
+import { GeneralImageWorkerHttpError } from '@/lib/automation/generalImage/errors';
 import { ProjectMethodEngineCard } from './ProjectMethodEngineCard';
 import { ProjectMethodRecoveredReceipt } from './ProjectMethodRecoveredReceipt';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
@@ -149,8 +150,38 @@ it('blocks Escape and the close button while writing and recovers the last recei
 it('offers reconnection from the recovered receipt and retains the possible charge while disconnected', () => {
   connection = { phase: 'found', worker: { workerId: 'replacement' } };
   render(<ProjectMethodRecoveredReceipt run={{ runId: crypto.randomUUID(), calls: 1, spend: null }} />);
-  expect(screen.getByText(COPY.engineInterruptedCharge(1, PROJECT_METHOD_AUTHORING.capMicros))).toBeTruthy();
+  expect(screen.getByText(COPY.engineInterruptedCharge(1, 500_000))).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.engineConnect }));
   expect(mocks.connect).toHaveBeenCalledOnce();
   expect(mocks.author).not.toHaveBeenCalled();
+});
+
+it('keeps a run active during a busy lookup and automatically recovers the finished receipt', async () => {
+  const spend = { calls: 2, actualMicros: 12_345, unsettledMicros: 0 };
+  mocks.receipt.mockResolvedValueOnce({ active: true, spend })
+    .mockRejectedValueOnce(new GeneralImageWorkerHttpError(429, 'busy'))
+    .mockResolvedValueOnce({ active: false, spend });
+  render(<ProjectMethodRecoveredReceipt run={{ runId: crypto.randomUUID(), calls: 2, spend: null }} />);
+  expect(await screen.findByText(COPY.engineWriting(2))).toBeTruthy();
+  await waitFor(() => expect(mocks.receipt).toHaveBeenCalledTimes(2));
+  expect(screen.getByText(COPY.engineWriting(2))).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.engineReceiptRetry })).toBeNull();
+  expect(await screen.findByText(COPY.engineSpend(spend))).toBeTruthy();
+  expect(mocks.receipt).toHaveBeenCalledTimes(3);
+});
+
+it('explains that no model calls were sent when the engine confirms a missing receipt and no calls were tracked', async () => {
+  mocks.receipt.mockResolvedValueOnce(null);
+  render(<ProjectMethodRecoveredReceipt run={{ runId: crypto.randomUUID(), calls: 0, spend: null }} />);
+  expect(await screen.findByText(COPY.engineNothingSent)).toBeTruthy();
+  expect(screen.queryByText(COPY.engineInterrupted)).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.engineReceiptRetry })).toBeNull();
+});
+
+it('retains the sent-call charge when a receipt is missing but calls were tracked', async () => {
+  mocks.receipt.mockResolvedValueOnce(null);
+  render(<ProjectMethodRecoveredReceipt run={{ runId: crypto.randomUUID(), calls: 2, spend: null }} />);
+  expect(await screen.findByRole('button', { name: COPY.engineReceiptRetry })).toBeTruthy();
+  expect(screen.getByText(COPY.engineInterruptedCharge(2, 1_000_000))).toBeTruthy();
+  expect(screen.queryByText(COPY.engineNothingSent)).toBeNull();
 });

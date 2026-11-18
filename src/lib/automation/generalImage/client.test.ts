@@ -297,4 +297,20 @@ describe('project method authoring transport', () => {
     await expect(client.author(input, signal, vi.fn())).rejects.toThrow(/busy/);
     expect(fetcher).toHaveBeenCalledOnce();
   });
+
+  it('reports an explicit missing receipt separately from a malformed success or a busy receipt lookup', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ code: 'not-found' }, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ active: false }))
+      .mockResolvedValueOnce(Response.json({ code: 'busy' }, { status: 429 }));
+    vi.stubGlobal('fetch', fetcher);
+    const client = createProjectMethodAuthoringClient(uri);
+    const signal = new AbortController().signal;
+    await expect(client.receipt(input.runId, signal)).resolves.toBeNull();
+    await expect(client.receipt(input.runId, signal)).rejects.toThrow(/invalid response/);
+    await expect(client.receipt(input.runId, signal)).rejects.toMatchObject({ status: 429, code: 'busy' });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher).toHaveBeenLastCalledWith(`http://127.0.0.1:48732/v1/${PROJECT_METHOD_AUTHORING.path}/receipt/${input.runId}`, expect.objectContaining({ method: 'GET', body: null }));
+  });
 });

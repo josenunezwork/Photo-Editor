@@ -44,6 +44,7 @@ export const GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE = 'GIMPshop Web built a re
 
 const SHORT_REQUEST_TIMEOUT_MS = 90_000;
 const LONG_REQUEST_TIMEOUT_MS = 15 * 60_000;
+const AUTHORING_RECEIPT_PATH = `${PROJECT_METHOD_AUTHORING.path}/receipt/`;
 
 function isShortControlPath(path: string, body: unknown): boolean {
   return body === null || path === 'cancel' || path === 'status' || path.startsWith('status?') || path.endsWith('/retire') || path.endsWith('/stop');
@@ -78,7 +79,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
   const pairing = parseGeneralImagePairing(pairingUri);
   if (!pairing) throw new Error('Enter the pairing address printed by the local image worker.');
   function throwResponseError(path: string, status: number, value: unknown): never {
-    if (path === 'delivery-gate/status') {
+    if (path === 'delivery-gate/status' || path.startsWith(AUTHORING_RECEIPT_PATH)) {
       const refusal = readExactDataRecord(value, { required: ['code'] });
       const code = typeof refusal?.code === 'string' && /^[a-z-]{1,64}$/.test(refusal.code) ? refusal.code : null;
       throw new GeneralImageWorkerHttpError(status, code);
@@ -214,7 +215,9 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         if (payload.size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
         continue;
       }
-      if (path !== PROJECT_METHOD_AUTHORING.path && response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
+      // Authoring confirmation is single-use, and the receipt view owns its polling schedule.
+      if (path !== PROJECT_METHOD_AUTHORING.path && !path.startsWith(AUTHORING_RECEIPT_PATH)
+        && response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
         const base = Math.min(4_000, 250 * 2 ** Math.min(attempt, 4));
         await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
         continue;
@@ -355,18 +358,18 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
 }
 
 export function createProjectMethodAuthoringClient(pairingAddress: string) {
-  const { request } = createTransport(pairingAddress);
+  const { request, admitted } = createTransport(pairingAddress);
   return {
     async ready(signal: AbortSignal): Promise<boolean> {
       const value = readExactDataRecord(await request(PROJECT_METHOD_AUTHORING.path, null, signal, SHORT_REQUEST_TIMEOUT_MS), { required: ['version', 'ready'] });
       return value?.version === PROJECT_METHOD_AUTHORING.version && value.ready === true;
     },
     async receipt(runId: string, signal: AbortSignal) {
-      if (!isProjectMethodAuthoringRunId(runId)) return null;
+      if (!isProjectMethodAuthoringRunId(runId)) throw new Error('The method authoring run ID is invalid.');
       try {
-        return parseProjectMethodAuthoringReceipt(await request(`${PROJECT_METHOD_AUTHORING.path}/receipt/${runId}`, null, signal, SHORT_REQUEST_TIMEOUT_MS));
+        return admitted(parseProjectMethodAuthoringReceipt(await request(`${AUTHORING_RECEIPT_PATH}${runId}`, null, signal, SHORT_REQUEST_TIMEOUT_MS)));
       } catch (error) {
-        if (error instanceof GeneralImageWorkerHttpError && error.status === 404) return null;
+        if (error instanceof GeneralImageWorkerHttpError && error.status === 404 && error.code === 'not-found') return null;
         throw error;
       }
     },

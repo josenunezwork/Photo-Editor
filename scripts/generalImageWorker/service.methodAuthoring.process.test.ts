@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -159,6 +159,23 @@ it('refuses to dispatch when the reservation cannot be committed to the receipt'
       expect(await (await post(request())).json()).toMatchObject({ status: 'unavailable', spend: { calls: 0, actualMicros: 0, unsettledMicros: 0 } });
       expect(dispatch).not.toHaveBeenCalled();
     }, blockedDirectory);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('distinguishes a claimed run with no receipt from a receipt that cannot be read', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'method-author-test-'));
+  const { runId } = request();
+  try {
+    await mkdir(join(directory, runId));
+    await withService(undefined, async (_post, receipt) => {
+      const missing = await receipt(runId);
+      expect(missing.status).toBe(404);
+      expect(await missing.json()).toEqual({ code: 'not-found' });
+      await writeFile(join(directory, runId, 'receipt.json'), '{');
+      const unreadable = await receipt(runId);
+      expect(unreadable.status).toBe(502);
+      expect(await unreadable.json()).toEqual({ code: 'worker-failed' });
+    }, directory);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

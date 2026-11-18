@@ -40,7 +40,12 @@ export function createMethodAuthoringRoute(author: MethodAuthorTransport | undef
       try {
         const { calls, ledger } = JSON.parse(await readFile(join(stateDirectory, runId, 'receipt.json'), 'utf8')) as StoredReceipt;
         return { active: wasActive || active.has(runId), spend: summarize(calls, ledger) };
-      } catch { return null; }
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+          return active.has(runId) ? { active: true, spend: EMPTY_SPEND } : null;
+        }
+        throw error;
+      }
     },
     async run(raw: unknown, signal: AbortSignal, acquireModel: () => Promise<() => void>, onCall: (call: number) => void): Promise<ProjectMethodAuthoringResult> {
       const sent = parseProjectMethodAuthoringRequest(raw);

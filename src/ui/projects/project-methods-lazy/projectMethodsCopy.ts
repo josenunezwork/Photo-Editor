@@ -43,6 +43,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   engineUnavailable: 'This engine cannot write methods with OpenAI. You can still build a method on this device.',
   enginePreviewFailed: 'A sample preview could not be prepared. Try again or build a method on this device.',
   engineInterrupted: 'The engine stopped responding. Check its connection before trying again. You can still build a method on this device.',
+  engineNothingSent: 'No model calls were sent. You can try again or build a method on this device.',
   engineInterruptedCharge: (calls: number, upperMicros: number) =>
     `${countNoun(calls, 'model call')} ${calls === 1 ? 'was' : 'were'} sent. Up to ${authoringMoney.format(upperMicros / 1_000_000)} may have been charged.`,
   engineLastRun: 'Last engine run',
