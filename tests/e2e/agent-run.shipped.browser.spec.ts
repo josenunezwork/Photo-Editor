@@ -408,6 +408,7 @@ test('loads Automation and Clear History on request, with safe cold-offline fall
     await page.reload();
     await awaitAutomationBridge(page);
     await openShippedLayeredSample(page);
+    await enterProWorkspace(page);
     await automationToggle(page).click();
     await expect(automationBody(page)).toBeAttached();
     await automationToggle(page).click();
