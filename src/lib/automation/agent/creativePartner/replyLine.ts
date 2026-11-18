@@ -49,6 +49,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
     redoChanged ? ' and the steps Redo offered before are gone' : ''}. You can undo either in History.`,
   /** Ask undoes the Keep (one History step) and puts the kept edit back on the photo as a draft. */
   keptUndone: 'Undone, so nothing is kept. Your edit is back as a draft to keep refining, then Keep or Discard.',
+  /** A draft that counters what an earlier visit kept on this photo; History from that visit is gone, so this is a new edit. */
+  earlierKeepUndone: (words: string | null) => `This draft takes back what you kept last time${words ? ` (“${words}”)` : ''}. Keep it to apply, or Discard.`,
   whichQuality: (direction: 'more' | 'less', qualities: readonly string[]) =>
     `${direction === 'more' ? 'More' : 'Less'} of which: ${joinWords(qualities, 'or')}?`,
   lookElsewhere: (label: string) => `Choose ${label} in Looks; Ask can’t draft that look on the photo yet.`,

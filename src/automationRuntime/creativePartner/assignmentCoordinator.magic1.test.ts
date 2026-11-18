@@ -497,3 +497,15 @@ describe('A reopened photo: the earlier Keep reaches the interpreter', () => {
     expect(g.warmth()).toBe(160);
   });
 });
+
+describe('A reopened photo: taking back the earlier Keep', () => {
+  it('"undo the warm look" drafts the counter-step, says so, and "undo that" then steps it back', async () => {
+    const f = fixture();
+    f.controller.host.rememberEarlierKeep?.(() => ({ operations: [{ kind: 'temperature', temperaturePermille: 480, tintPermille: 0 }], wordings: ['Make it warmer'], onPhoto: true }));
+    await f.say('undo the warm look');
+    expect(f.warmth()).toBe(-480);
+    expect(f.view().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.earlierKeepUndone('Make it warmer'));
+    await f.say('undo that');
+    expect(f.warmth() ?? 0).toBe(0);
+  });
+});

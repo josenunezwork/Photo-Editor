@@ -43,7 +43,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   describeAlreadySatisfiedReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentKeptUndoneReplyV1, describeCreativeAssignmentClauseBudgetHintV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
-  describeCreativeAssignmentHintV1, describeCreativeAssignmentInspectionV1, describeCreativeAssignmentUnchangedHintV1, retainedReplyTargetV1,
+  describeCreativeAssignmentHintV1, describeCreativeAssignmentInspectionV1, describeCreativeAssignmentUnchangedHintV1, retainedReplyTargetV1, CREATIVE_ASSIGNMENT_REPLY_COPY_V1,
 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
 import { projectCreativeAssignmentCompletenessV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
@@ -943,6 +943,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const undone = steps.pop()!;
           scopedUndo = preserveScopedUndoReplyV1(undone.after, settledGraph, options.targetForSubjectBackgroundRegion);
           reply = describeCreativeAssignmentDraftReplyV1({ text: undone.text, before: undone.after, after: settledGraph, undone: true, targetForRegion: options.targetForSubjectBackgroundRegion });
+        } else if (followKind === 'undo' && steps.length === 0 && talk.earlierKeep?.onPhoto) {
+          // Taking back an earlier visit's Keep is this visit's first change: "more" or "undo that" refer to it from now on.
+          steps.push(Object.freeze({ basis: Object.freeze({ before: startGraph, after: settledGraph, wordings: Object.freeze([input.text]) }),
+            before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }));
+          reply = Object.freeze({ kind: 'draft' as const, text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.earlierKeepUndone(talk.earlierKeep.wordings.at(-1) ?? null), parts: Object.freeze([]) });
         } else if (followKind === 'first' && steps.length > keptDepth) {
           const first = steps[keptDepth]!;
           steps.splice(keptDepth + 1);
