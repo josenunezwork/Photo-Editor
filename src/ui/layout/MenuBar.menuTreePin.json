@@ -83,12 +83,14 @@
             "shortcut": "Ctrl+S",
             "disabled": true,
             "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.save-project",
             "sideEffect": "external"
           },
           {
             "label": "Save Project As…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.save-project-as",
             "sideEffect": "external",
             "opensDialog": true
           },
@@ -2624,12 +2626,14 @@
             "shortcut": "Ctrl+S",
             "disabled": true,
             "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.save-project",
             "sideEffect": "external"
           },
           {
             "label": "Save Project As…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.save-project-as",
             "sideEffect": "external",
             "opensDialog": true
           },
@@ -5155,11 +5159,13 @@
             "label": "Save Project",
             "shortcut": "Ctrl+S",
             "disabled": false,
+            "commandId": "editor.file.save-project",
             "sideEffect": "external"
           },
           {
             "label": "Save Project As…",
             "disabled": false,
+            "commandId": "editor.file.save-project-as",
             "sideEffect": "external",
             "opensDialog": true
           },
