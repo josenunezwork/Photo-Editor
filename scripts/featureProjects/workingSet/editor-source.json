@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f2ef1430c888db27282ac268986d3aef0c1396b1",
-  "editorRevision": "f2ef1430c888db27282ac268986d3aef0c1396b1",
+  "qualifiedBase": "22be6aee86ad12a2de201b7cef060ffad7f7861c",
+  "editorRevision": "22be6aee86ad12a2de201b7cef060ffad7f7861c",
   "files": [
     {
       "path": "index.html",
@@ -1541,8 +1541,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiImageService.ts",
-      "sha256": "a7073386befdc1bccdf5d212c014190790c28de7a7be14897bfe5158e63ef217",
-      "bytes": 47857
+      "sha256": "d11ee7d3c87617044fec23c55428873ac0ae7806ecdd1f84bd55075023b210e0",
+      "bytes": 45908
     },
     {
       "path": "scripts/generalImageWorker/geminiJpegDecode.ts",
@@ -1601,8 +1601,8 @@
     },
     {
       "path": "scripts/generalImageWorker/imageEditBestOf.ts",
-      "sha256": "1366d3b741bd387a1fc7464c29922ea66fef76d341daddc06162c34463125017",
-      "bytes": 57050
+      "sha256": "c95291af63b445217a661b36d8f3e03d664c67295b5dc094f473cbe8ab0bb956",
+      "bytes": 57220
     },
     {
       "path": "scripts/generalImageWorker/imageServiceFailure.ts",
