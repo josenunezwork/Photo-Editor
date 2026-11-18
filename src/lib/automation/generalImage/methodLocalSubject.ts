@@ -110,6 +110,8 @@ export const SUBJECT_MATTE_ADMISSION = Object.freeze({
   minimumPairedTextScore: 0.7,
   /** Intersection over union also catches a plausible contour that leaves part of the product behind. */
   minimumClassicalOverlap: 0.75,
+  /** Two individually plausible masks can still omit a visible attachment from the shared silhouette. */
+  minimumPairedClassicalCoverage: 0.9,
   /** Share of the subject a detected person or animal may cover before the matte is refused. */
   maximumExcludedOverlap: 0.3,
 });
@@ -121,6 +123,7 @@ export interface SubjectMatteMeasures {
   readonly frameContact: number;
   readonly edgeAgreement: number;
   readonly classicalOverlap: number | null;
+  readonly classicalCoverage: number | null;
   readonly excludedOverlap: number;
 }
 
@@ -219,7 +222,8 @@ export function subjectMaskOverlap(mask: Uint8Array, other: Uint8Array) {
     if (a && b) overlap++;
     if (a || b) union++;
   }
-  return { iou: union ? overlap / union : 0, inside: area ? overlap / area : 0 };
+  const otherArea = union + overlap - area;
+  return { iou: union ? overlap / union : 0, inside: area ? overlap / area : 0, otherInside: otherArea ? overlap / otherArea : 0 };
 }
 
 /**
@@ -234,7 +238,8 @@ export function assessSubjectMatte(working: { width: number; height: number; dat
   const coverage = area / n;
   const frameContact = measureMaxSourceEdgeContact(alpha, { width, height });
   const agreement = area ? edgeAgreement(working, on) : 0;
-  const classicalOverlap = options.classical ? subjectMaskOverlap(alpha, options.classical).iou : null;
+  const comparison = options.classical ? subjectMaskOverlap(alpha, options.classical) : null;
+  const classicalOverlap = comparison?.iou ?? null, classicalCoverage = comparison?.otherInside ?? null;
   const excludedOverlap = Math.max(0, ...(options.excluded ?? []).map(mask => subjectMaskOverlap(alpha, mask).inside));
   const limits = SUBJECT_MATTE_ADMISSION;
   const model = options.modelScore;
@@ -245,8 +250,9 @@ export function assessSubjectMatte(working: { width: number; height: number; dat
     : frameContact > limits.maximumFrameContact ? 'cropped-at-source-frame'
     : excludedOverlap > limits.maximumExcludedOverlap ? 'person-or-animal'
     : agreement < limits.minimumEdgeAgreement ? 'edge-disagreement'
-    : classicalOverlap !== null && classicalOverlap < limits.minimumClassicalOverlap ? 'contradicts-classical-mask' : null;
-  return { measures: { ...(model ? { modelScore: model.value } : {}), pieces: options.pieces, coverage, frameContact, edgeAgreement: agreement, classicalOverlap, excludedOverlap }, reason };
+    : classicalOverlap !== null && classicalOverlap < limits.minimumClassicalOverlap ? 'contradicts-classical-mask'
+    : options.pair && (classicalCoverage ?? 0) < limits.minimumPairedClassicalCoverage ? 'incomplete-pair' : null;
+  return { measures: { ...(model ? { modelScore: model.value } : {}), pieces: options.pieces, coverage, frameContact, edgeAgreement: agreement, classicalOverlap, classicalCoverage, excludedOverlap }, reason };
 }
 
 /** A deterministic admission score above the runner's floor, rising with how well the contour sits on photographic edges. */

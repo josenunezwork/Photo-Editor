@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
-import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import { assessSubjectMatte, deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import { catalogueSubjectMask, catalogueSubjectPhoto, insetBottle, matchingShoes, shelfProducts } from '@/test/localMethodSamFixture';
 import { refineSamSubjectByBox } from '@/lib/automation/generalImage/methodLocalSam';
 import { localMethodFixture } from '@/test/localMethodFixture';
@@ -105,6 +105,18 @@ describe('method subject from the local segmenter', () => {
     const partial = await prepareCatalogueMethod({ method, bytes: sourceBytes, subject: { segmenter: segmenter({ text: text.slice(0, 1) }).port } });
     expect(partial.status).toBe('needs-check');
     expect(partial.receipt.failures.join()).toContain('contradicts-classical-mask');
+  });
+
+  it('refuses a pair missing a visible attachment even when the whole-mask IoU passes', () => {
+    const attachment = catalogueSubjectMask((x, y) => x >= 152 && x < 200 && y >= 143 && y < 203);
+    const source = catalogueSubjectPhoto([...matchingShoes, attachment]);
+    const pair = matchingShoes[0]!.map((value, i) => Math.max(value, matchingShoes[1]![i]!));
+    const classical = pair.map((value, i) => Math.max(value, attachment[i]!));
+    const result = assessSubjectMatte({ ...source, data: source.rgba }, pair, {
+      pieces: 2, pair: true, classical, modelScore: { kind: 'text', value: 0.9 },
+    });
+    expect(result.measures.classicalOverlap).toBeGreaterThan(0.75);
+    expect(result.reason).toBe('incomplete-pair');
   });
 
   it('does not use generic model prompts to choose from a three-product shelf', async () => {

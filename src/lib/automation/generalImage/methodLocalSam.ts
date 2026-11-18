@@ -118,7 +118,11 @@ export async function resolveMethodSamSubject(artifact: GeneralImageMethodRecipe
     if (!mask || mask.some(value => value !== 0 && value !== 255)) throw new Error('invalid-local-sam-mask');
     return { mask, score: entry.score };
   }).sort((a, b) => b.score - a.score);
-  const text = async (noun: string) => segmenter.segment({ ...base, mode: 'text', text: noun }, signal);
+  const dispatch = (request: MethodSamRequest) => {
+    signal.throwIfAborted();
+    return segmenter.segment(request, signal);
+  };
+  const text = (noun: string) => dispatch({ ...base, mode: 'text', text: noun });
   const toWorking = (mask: Uint8Array) => resampleAlphaArea(mask, model.width, model.height, working.width, working.height);
   const contrast = !classicalReason || initial.route === 'busy-scene' ? null : classical.workingAlpha;
   const pairSupport = initial.route === 'contrast' && contrast
@@ -142,7 +146,7 @@ export async function resolveMethodSamSubject(artifact: GeneralImageMethodRecipe
       }
       if (!subject) continue;
       const refined = subject.pair ? null : await refineSamSubjectByBox(subject, model, async prompts =>
-        decode(await segmenter.segment({ ...base, mode: 'interactive', prompts }, signal)));
+        decode(await dispatch({ ...base, mode: 'interactive', prompts })));
       const choices = [...(refined ? [{ ...refined, kind: 'box' as const }] : []), { ...subject, kind: 'text' as const }];
       for (const choice of choices) {
         const route = 'sam31-' + choice.kind;
@@ -152,7 +156,7 @@ export async function resolveMethodSamSubject(artifact: GeneralImageMethodRecipe
           modelScore: { kind: choice.kind, value: choice.score },
         });
         attempts.push({ route, reason, prompt: noun, measures });
-        if (reason === 'person-or-animal') return refuse(route, reason);
+        if (reason === 'person-or-animal' || reason === 'incomplete-pair') return refuse(route, reason);
         if (reason) { failure = { route, reason }; continue; }
         const alpha = upsampleAlpha8Bilinear(consolidated.mask, model.width, model.height, source.width, source.height);
         return outcome(route, { alpha, confidence: admittedMatteConfidence(measures) });
