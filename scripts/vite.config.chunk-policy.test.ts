@@ -87,10 +87,14 @@ const REVIEWED_WORKFLOW_CHUNK_NAMES = [
   'photoshop',
   'photoshop-vendor',
   'gpu-paint',
+  'automation-panel',
+  'clear-history',
+  'project-photo-conflict',
   'text-format',
   'color-comparison',
   'library-organization',
   'project-duplicates',
+  'project-families',
   'selection-refinement',
   'mask-reuse',
   'gradient-ramp',
@@ -225,8 +229,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(192);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(192);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(191);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(191);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/projects/projectDocumentLinkage.ts');
@@ -426,16 +430,16 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
 
   it('co-locates the frozen Replay set minus the shared Hub contracts by artifact mode', () => {
     // The retained projection excludes removed UI sources while pinning its exact membership.
-    expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(86);
-    expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(86);
+    expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(85);
+    expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(85);
     const replaySourceMapDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(replaySourceMapDigest).toBe('f898304d582c3a3871c2a2468d66bb9f4c201ff2cc000495fcde965c8e9b3f8c');
+    expect(replaySourceMapDigest).toBe('867a7bf548da60a12de3c2b4e5d14b1bfee38ffca2b51225ec6043b47c7cdc32');
     const commonDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(commonDigest).toBe('e8f2ecdf9b11886581fa2ea7dbe1020e12b8b562db329e030139c7b6220ab7bc');
+    expect(commonDigest).toBe('0c06cebed41e609b30a5a923a7cbea4e0628e846840ddbe1a8d0d1145c662a56');
     const agenticDeltaDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS].sort().join('\n')}\n`)
       .digest('hex');
@@ -447,8 +451,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
       ].sort().join('\n')}\n`)
       .digest('hex');
-    expect(agenticDigest).toBe('76a31e720833872509e0698b176e5e49b75e73b05861c3b7779d3b35b13ae30b');
-    expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(85);
+    expect(agenticDigest).toBe('78d94b9b0f6f7d192cb6afd4bd375d73b0fb1b76e3de129dfe9aff486c72e214');
+    expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(84);
     for (const path of AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS) {
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(WORKER_SHARED_SOURCE_OVERRIDES[path] ?? 'agent-run');
@@ -569,7 +573,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('keeps Agent execution optional while precaching the shared manual geometry codec', () => {
-    expect(manualChunkForPinnedSource('/project/src/ui/canvas/agent/agentDocumentGeometryExecution.ts')).toBe('agent-run');
+    expect(manualChunkForPinnedSource('/project/src/ui/canvas/agent/agentDocumentGeometryExecution.ts')).toBeUndefined();
     for (const path of [
       'src/engine/agentDocumentGeometryResourceCodec.ts',
       'src/engine/agentDocumentGeometryResources.ts',
@@ -1354,9 +1358,15 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },
   { chunk: 'gpu-paint', match: 'exact', path: 'src/engine/gpuPaint.ts' },
   { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/recipeRunFeedback.ts' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/AutomationPanel.tsx' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/automationPanelCopy.ts' },
+  { chunk: 'clear-history', match: 'exact', path: 'src/ui/dialogs/ClearHistoryDialog.tsx' },
+  { chunk: 'project-photo-conflict', match: 'exact', path: 'src/ui/projects/ProjectPhotoConflictNotice.tsx' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
   { chunk: 'project-duplicates', match: 'prefix', path: 'src/ui/projects/duplicates-lazy/' },
+  { chunk: 'project-families', match: 'prefix', path: 'src/ui/projects/families-lazy/' },
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/SelectionRefinementMount.tsx' },
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/selectionRefinementPlacement.ts' },
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
@@ -1781,5 +1791,33 @@ it('keeps worker entrypoints out of the Ask UI barrel and keeps eager scheduling
 it('keeps shared local method pixel helpers in the set worker graph', () => {
   for (const file of ['methodLocalFraming', 'methodLocalOperations', 'methodLocalPixels']) {
     expect(manualChunkForPinnedSource(`/repo/src/lib/automation/generalImage/${file}.ts`)).toBe('agent-set-pixels');
+  }
+});
+
+it('keeps static value imports of installed project screens out of first-use roots', () => {
+  const files = new Set(sourceFiles(resolve(process.cwd(), 'src')));
+  for (const importer of ['src/ui/projects/ProjectDetail.tsx', 'src/ui/hub/ProjectsSection.tsx']) {
+    const source = readFileSync(resolve(process.cwd(), importer), 'utf8');
+    const importerDir = importer.slice(0, importer.lastIndexOf('/'));
+    for (const match of source.matchAll(/^\s*import\s+(?!type\b)[\s\S]*?\s+from\s+['"]([^'"]+)['"]/gmu)) {
+      const specifier = match[1]!;
+      const stem = specifier.startsWith('@/')
+        ? `src/${specifier.slice(2)}`
+        : specifier.startsWith('./')
+          ? `${importerDir}/${specifier.slice(2)}`
+          : null;
+      if (!stem) continue;
+      const target = [stem, `${stem}.ts`, `${stem}.tsx`, `${stem}/index.ts`, `${stem}/index.tsx`].find(candidate => files.has(candidate));
+      expect(target, `${importer} -> ${specifier}`).toBeDefined();
+      for (const mode of ['standalone', 'agentic'] as const) {
+        const chunk = manualChunkForPinnedSource(`/repo/${target!}`, mode);
+        if (!chunk) continue;
+        const emitted = emittedChunkFileName(chunk);
+        expect(
+          PRECACHE_ON_DEMAND_PATH_SEGMENTS.some(segment => emitted.startsWith(segment)),
+          `${importer} statically imports ${target!} -> ${chunk} (${emitted}) in ${mode}`,
+        ).toBe(false);
+      }
+    }
   }
 });

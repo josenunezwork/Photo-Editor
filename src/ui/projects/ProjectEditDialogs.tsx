@@ -6,7 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
-import { ProjectPhotoConflictNotice } from './ProjectPhotoConflictNotice';
+import { ProjectPhotoConflictNotice } from './projectPhotoConflictPlacement';
 import { projectPhotoIsStale } from './projectDocumentLinkage';
 import { projectEditorSession } from './projectEditorSession';
 import { saveProjectEdit } from './saveProjectEdit';

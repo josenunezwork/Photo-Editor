@@ -103,7 +103,7 @@ ADR 0067 permits a tightly bound harness measurement record, but explicitly says
 
 ### 1.7 The raw heatmap exists only before CanvasView encodes it
 
-agentCheckpointDiffImage.ts computes an alpha-aware, bounded, Viridis-style heatmap from already bounded before/after samples (src/lib/automation/agent/agentCheckpointDiffImage.ts:1). The long edge is capped at 768 and each encoded raster at 350 KiB (src/lib/automation/agent/agentCheckpointDiffImage.ts:17). Its raw result contains a Uint8ClampedArray heatmap; the public result contains only PNG data URLs and numeric totals (src/lib/automation/agent/agentCheckpointDiffImage.ts:35, src/lib/automation/agent/agentCheckpointDiffImage.ts:58). Any one changed RGBA byte currently counts as a changed pixel (src/lib/automation/agent/agentCheckpointDiffImage.ts:110).
+agentCheckpointDiffImage.ts computes an alpha-aware, bounded, Viridis-style heatmap from already bounded before/after samples (`git show 78a583dfa:src/lib/automation/agent/agentCheckpointDiffImage.ts` (lines 1)). The long edge is capped at 768 and each encoded raster at 350 KiB (`git show 78a583dfa:src/lib/automation/agent/agentCheckpointDiffImage.ts` (lines 17)). Its raw result contains a Uint8ClampedArray heatmap; the public result contains only PNG data URLs and numeric totals (`git show 78a583dfa:src/lib/automation/agent/agentCheckpointDiffImage.ts` (lines 35), `git show 78a583dfa:src/lib/automation/agent/agentCheckpointDiffImage.ts` (lines 58)). Any one changed RGBA byte currently counts as a changed pixel (`git show 78a583dfa:src/lib/automation/agent/agentCheckpointDiffImage.ts` (lines 110)).
 
 The actual workspace capture is at src/ui/automation/agentRun/AgentRunWorkspace.tsx:4851. The mutation executes at src/ui/automation/agentRun/AgentRunWorkspace.tsx:4911. Lines 4978–4996 prepare and journal the post-commit preview; the diff request itself is at src/ui/automation/agentRun/AgentRunWorkspace.tsx:5003. CanvasView holds raw rasters at src/ui/canvas/CanvasView.tsx:4501, encodes them at src/ui/canvas/CanvasView.tsx:4505, and returns the reduced result at src/ui/canvas/CanvasView.tsx:4513.
 
@@ -271,7 +271,7 @@ The implementation reuses, without rebuilding:
 - auto-enhance math: src/lib/autoEnhance.ts:62, src/lib/autoEnhance.ts:78, src/lib/autoEnhance.ts:84;
 - exact store publication, witness, and checkpoint: src/lib/automation/agent/execution/agentExactStoreCommand.ts:237, src/lib/automation/agent/execution/agentCommitWitness.ts:11, src/lib/automation/agent/run/agentMutationCheckpoint.ts:114;
 - expectation vocabulary/evaluator: src/lib/automation/agent/agentOutcomeAssertion.ts:71 and src/lib/automation/agent/agentOutcomeAssertion.ts:399;
-- current raw checkpoint-diff computation: src/lib/automation/agent/agentCheckpointDiffImage.ts:116;
+- current raw checkpoint-diff computation: `git show 78a583dfa:src/lib/automation/agent/agentCheckpointDiffImage.ts` (lines 116);
 - quick-mask screen-raster/tint approach and overlay-painter purity: src/ui/canvas/overlay/quickMaskOverlay.ts:57 and src/ui/canvas/overlay/overlayPainters.tsx:1;
 - AnnotationOverlay's projection/pointer pattern only: src/ui/canvas/overlay/AnnotationOverlay.tsx:13 and src/ui/canvas/overlay/AnnotationOverlay.tsx:64; and
 - on-demand, human-only Pixel Provenance: src/lib/pixelOps/pixelProvenance.ts:405.

@@ -49,3 +49,14 @@ On-demand Agent Run 460 → 470 kB (measured 461.90 kB) for Ask's per-photo edit
 before", exact removal of an earlier Keep); non-Agent on-demand 855 → 865 kB (measured 855.87 kB; agentic 860 → 870
 kB) for the clear-glass cutout and the method exceptions/escalation block. All of it loads on first use; entry, boot
 and install precache are unchanged.
+
+## Sixth amendment (2026-11-18)
+
+Non-Agent on-demand 865 → 930 kB (measured 873.88 kB across 85 chunks on Node 24.20.0; agentic 870 → 935 kB, keeping
+its 5 kB mode allowance), decided by the planning session under the owner's delegation. An audit of the 85 chunks
+found no duplicate modules or libraries across page chunks and no unreached files. The ceiling pays for first-use
+features merged the same day (looks from other projects and look files, proof sheets with PDF generation, shop filters,
+Find Duplicates, Catalogue Check, and moving the automation panel, Clear History confirmation and save-conflict
+controls to first use so install precache stays at 1541.46 / 1555 kB) plus the incoming catalogue work (product
+families, product-list matching, grouped review, replace-on-drop). Entry, boot, install precache and Agent Run ceilings
+do not move, and each feature chunk still downloads only on its own first use, costing nothing at start-up or install.

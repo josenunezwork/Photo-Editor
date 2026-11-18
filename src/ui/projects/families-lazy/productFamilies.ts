@@ -1,0 +1,491 @@
+/**
+ * On-device product and colourway family grouping for the project grid.
+ *
+ * Combines the CLI catalogue pipeline's `productToneGroup` (ADR 0155), structured
+ * SKU and word-slug stems (stripping colour, finish, tier/door count and view
+ * suffixes), colour-invariant product silhouettes from `productFamilyShapes.ts`,
+ * and any explicit per-photo override remembered on `LibraryDocumentRef`.
+ * Room scenes stay separate from studio cutouts so lifestyle shots do not enter
+ * colourway strips.
+ */
+
+import { isProductFamilyOverride } from '@/lib/library/libraryDb';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { productToneGroup } from '@/lib/marketplace/toneMatch';
+import {
+  assessFamilyFraming,
+  sameProductShape,
+  shapeOverlap,
+  type FamilyFramingFinding,
+  type ProductShapeSignature,
+} from './productFamilyShapes';
+
+export type ProductFamilyCategory =
+  | 'mailbox'
+  | 'enclosure'
+  | 'locker'
+  | 'bench'
+  | 'diagram'
+  | 'generic'
+  | 'other';
+
+export interface ProductNameStem {
+  readonly skuCode: string | null;
+  readonly seriesKey: string | null;
+  readonly label: string;
+  readonly category: ProductFamilyCategory;
+  readonly genericName: boolean;
+}
+
+export interface ProductFamilyGroup {
+  readonly id: string;
+  readonly label: string;
+  readonly photos: readonly LibraryDocumentRef[];
+  readonly framingFinding: FamilyFramingFinding | null;
+}
+
+export interface ProductFamiliesProjection {
+  readonly families: readonly ProductFamilyGroup[];
+  readonly loose: readonly LibraryDocumentRef[];
+  readonly flaggedFamilies: readonly ProductFamilyGroup[];
+}
+
+const UNIT_WORDS = new Set([
+  'wide', 'door', 'doors', 'tier', 'tiers', 'sided', 'person', 'high', 'inch', 'in', 'ft', 'mm', 'cm', 'pack', 'piece',
+]);
+
+const COLOR_FINISH_WORDS = new Set([
+  'gray', 'grey', 'gry', 'gy', 'tan', 'tn', 'blue', 'blu', 'bl', 'black', 'blk', 'bk',
+  'white', 'wht', 'wt', 'wf', 'green', 'grn', 'silver', 'slv', 'bronze', 'brz',
+  'sandstone', 'cherry', 'che', 'maple', 'mpl', 'mahogany', 'mah', 'oak', 'ro', 'ash', 'st',
+  'driftwood', 'sw', 'fog', 'red', 'yellow', 'gold', 'beige',
+]);
+
+const CLAUSE_BREAK_WORDS = new Set(['for', 'with', 'includes', 'including', 'to', 'option']);
+
+const MOUNT_AND_LEADING_WORDS = new Set([
+  'standard', 'std', 'replacement', 'custom', 'maximum', 'height',
+  'recessed', 'surface', 'mounted', 'mounte', 'free', 'standing', 'freestanding', 'bolt', 'ground',
+  'front', 'rear', 'loading', 'usps', 'private',
+  'storage', 'unit', 'ada', 'metal', 'wood', 'alum',
+]);
+
+const TRAILING_VIEW_WORDS = new Set([
+  'f', 'f1', 'f2', 'f3', 'ff', 'b', 'featured', 'front', 'side', 'back', 'bm', 'fs', 'u', 'u1', 'a', 'be',
+]);
+
+const SMALL_TITLE_WORDS = new Set(['and', 'or', 'for', 'of', 'on', 'in', 'to', 'with']);
+const ACRONYM_WORDS = /^(?:4b|4c|cbu|ada|usps|ew)$/iu;
+const GENERIC_CAMERA_NAME = /^(?:img|dscn?|pxl|photo|photos|image|images|picture|shot|capture|scan|screenshot|untitled|item)[-_0-9\s]*$/iu;
+
+function titleCaseTokens(words: readonly string[]): string {
+  return words.map((word, index) => {
+    if (ACRONYM_WORDS.test(word)) return word.toUpperCase();
+    if (index > 0 && SMALL_TITLE_WORDS.has(word)) return word;
+    return word.charAt(0).toUpperCase() + word.slice(1);
+  }).join(' ');
+}
+
+export function parseProductNameStem(rawTitle: string): ProductNameStem {
+  const base = rawTitle.replace(/\.[a-z0-9]{2,8}$/iu, '').trim();
+  if (!base || GENERIC_CAMERA_NAME.test(base) || /^\d+$/u.test(base)) {
+    return { skuCode: null, seriesKey: null, label: base || 'Product', category: 'generic', genericName: true };
+  }
+
+  let core = base;
+  const indexMatch = /^(\d{1,3})[-_]+(.+)$/u.exec(core);
+  if (indexMatch && indexMatch[2]!.length >= 4) {
+    const nextToken = indexMatch[2]!.split(/[-_]+/u)[0]?.toLowerCase() ?? '';
+    if (!UNIT_WORDS.has(nextToken)) core = indexMatch[2]!;
+  }
+
+  if (/(?:options?\d*|^surface$|^recess$|^freestanding$)$/iu.test(core)) {
+    return {
+      skuCode: null,
+      seriesKey: null,
+      label: base,
+      category: 'diagram',
+      genericName: false,
+    };
+  }
+
+  const skuMatch = /^(?:(s)[-_])?(?:(\d{2})[-_])?(\d{5})([a-z]{0,3})(?:[-_](?:a|u|be|u\d|\d+))*(?:[-_]+(?:f\d*|ff|featured))?$/iu.exec(core);
+  if (skuMatch) {
+    const prefix = skuMatch[1] ? 'S-' : '';
+    const digits = skuMatch[3]!;
+    const series = digits[0]!;
+    const widthPair = Number(digits.slice(2, 4));
+    const widthGroup = widthPair === 35 || widthPair === 36 ? '36' : digits.slice(2, 4);
+    return {
+      skuCode: `${prefix}${digits}`,
+      seriesKey: `sku-series:${prefix.toLowerCase()}${series}-${widthGroup}`,
+      label: `${prefix}${digits}`,
+      category: 'locker',
+      genericName: false,
+    };
+  }
+
+  const expanded = core
+    .replace(/([a-z])([A-Z])/gu, '$1-$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/gu, '$1-$2')
+    .replace(/(single|double|triple|four|five|six|eight)(tier|door)/giu, '$1-$2')
+    .replace(/([a-z]{3,})(\d+)(tier|door|wide)(\d*)/giu, '$1-$2-$3')
+    .replace(/(\d+)(gry|che|blu|tan|blk|wht)(\d*)/giu, '$1-$2')
+    .replace(/([a-z]{3,})(\d+)$/giu, '$1-$2')
+    .replace(/mahsstyle/giu, 'mah-s-style')
+    .replace(/openaccess/giu, 'open-access')
+    .replace(/cellphone/giu, 'cell-phone')
+    .replace(/woodlockers/giu, 'wood-lockers')
+    .replace(/gearlockers/giu, 'gear-lockers')
+    .toLowerCase();
+
+  const rawTokens = expanded.split(/[^a-z0-9]+/u).filter(Boolean);
+  if (rawTokens.some(token => token === 'room' || token === 'corridor' || token === 'hallway' || token === 'club' || token === 'gym')) {
+    return {
+      skuCode: null,
+      seriesKey: null,
+      label: base,
+      category: 'other',
+      genericName: false,
+    };
+  }
+  const hasEnclosure = rawTokens.includes('enclosure') || rawTokens.includes('enclosures');
+  const hasCellPhone = rawTokens.includes('cell') && rawTokens.includes('phone');
+  const category: ProductFamilyCategory =
+    hasEnclosure && !hasCellPhone ? 'enclosure'
+    : rawTokens.some(token => token === 'mailbox' || token === 'mailboxes' || token === 'cbu' || token === 'usps' || token === 'spreader') ? 'mailbox'
+    : rawTokens.some(token => token === 'bench' || token === 'benches') ? 'bench'
+    : rawTokens.some(token => token === 'locker' || token === 'lockers' || token === 'tier' || token === 'open' || token === 'gear') ? 'locker'
+    : 'other';
+
+  if (rawTokens.includes('anchor') && rawTokens.includes('mounting') && rawTokens.includes('kit')) {
+    return {
+      skuCode: null,
+      seriesKey: 'stem:expansion-wedge-anchor-kit',
+      label: 'Expansion Wedge Anchor Kit',
+      category: 'mailbox',
+      genericName: false,
+    };
+  }
+  if (rawTokens[0] === '18' && ['single', 'double', 'triple', 'four'].includes(rawTokens[1] ?? '') && rawTokens[2] === 'tier') {
+    return {
+      skuCode: null,
+      seriesKey: 'stem:18-tier-locker',
+      label: '18" Tier Lockers',
+      category: 'locker',
+      genericName: false,
+    };
+  }
+
+  const cutTokens: string[] = [];
+  for (let i = 0; i < rawTokens.length; i += 1) {
+    const token = rawTokens[i]!;
+    const next = rawTokens[i + 1];
+    if (CLAUSE_BREAK_WORDS.has(token) && cutTokens.length >= 1) {
+      const meaningful = cutTokens.filter(word => !MOUNT_AND_LEADING_WORDS.has(word) && !COLOR_FINISH_WORDS.has(word));
+      if (meaningful.length >= 1) break;
+    }
+    if ((/^\d+$/u.test(token) || ['single', 'double', 'triple', 'four', 'five', 'six', 'eight'].includes(token))
+      && next && ['door', 'doors', 'tier', 'tiers', 'wide'].includes(next)) {
+      const meaningful = cutTokens.filter(word => !MOUNT_AND_LEADING_WORDS.has(word) && !COLOR_FINISH_WORDS.has(word) && !/^\d+$/u.test(word));
+      if (meaningful.length >= 1) break;
+      i += 1;
+      if (rawTokens[i + 1] === 'high') i += 1;
+      if (rawTokens[i + 1] === 'unit') i += 1;
+      continue;
+    }
+    cutTokens.push(token);
+  }
+
+  const preserveAluminum = cutTokens[0] === 'aluminum' && (cutTokens[1] === 'mailbox' || cutTokens[1] === 'mailboxes');
+  const preserveStandardMetal = rawTokens.includes('std') && rawTokens.includes('metal');
+
+  const filtered: string[] = [];
+  for (let i = 0; i < cutTokens.length; i += 1) {
+    const token = cutTokens[i]!;
+    const next = cutTokens[i + 1];
+    if (token === 's' && next === 'style') {
+      i += 1;
+      continue;
+    }
+    if (token === 'aluminum' && preserveAluminum && i === 0) {
+      filtered.push(token);
+      continue;
+    }
+    if (COLOR_FINISH_WORDS.has(token)) continue;
+    if (MOUNT_AND_LEADING_WORDS.has(token)) continue;
+    if (TRAILING_VIEW_WORDS.has(token) && i >= cutTokens.length - 2) continue;
+    if (/^(?:v\d+|\d+d|g\d+|\d+)$/u.test(token)) continue;
+    if (token === 'regular' || token === 'filled' || token === 'types') continue;
+    if ((token === 'enclosure' || token === 'enclosures') && hasCellPhone) continue;
+    if (token === 'access' && filtered[filtered.length - 1] !== 'open') continue;
+    filtered.push(token);
+  }
+
+  if (preserveStandardMetal && filtered.length === 0) {
+    return { skuCode: null, seriesKey: null, label: base, category: 'locker', genericName: false };
+  }
+
+  const normalized = filtered.map(token => {
+    if (token === 'benches') return 'bench';
+    if (token === 'mailboxes') return 'mailbox';
+    if (token === 'lockers') return 'locker';
+    if (token === 'doors') return 'door';
+    if (token === 'enclosures') return 'enclosure';
+    return token;
+  });
+
+  if (normalized.length === 0) {
+    return { skuCode: null, seriesKey: null, label: base, category, genericName: false };
+  }
+
+  const joined = normalized.join('-');
+  if (joined === 'cell-phone') normalized.push('locker');
+  if (joined === 'open-access') normalized.push('locker');
+  if (joined === 'designer') normalized.push('locker');
+  if (joined === 'gear' || joined === 'designer-gear-locker') {
+    return { skuCode: null, seriesKey: 'stem:gear-locker', label: 'Gear Lockers', category: 'locker', genericName: false };
+  }
+  if (joined === 'bench') normalized.unshift('locker');
+  if (normalized.includes('enclosure') && !hasCellPhone) {
+    return { skuCode: null, seriesKey: 'stem:mailbox-enclosure', label: 'Mailbox Enclosure', category: 'enclosure', genericName: false };
+  }
+
+  return {
+    skuCode: null,
+    seriesKey: `stem:${normalized.join('-')}`,
+    label: titleCaseTokens(normalized),
+    category,
+    genericName: false,
+  };
+}
+
+function skuSeriesLabel(stems: readonly ProductNameStem[], fallback: string): string {
+  const codes = [...new Set(stems.map(stem => stem.skuCode).filter((code): code is string => Boolean(code)))].sort();
+  if (codes.length === 0) return fallback;
+  if (codes.length === 1) return `Model ${codes[0]}`;
+  return `Models ${codes[0]} – ${codes[codes.length - 1]}`;
+}
+
+function cliToneLabel(toneGroup: string): string {
+  const raw = toneGroup.replace(/^(?:sku|folder):/u, '');
+  const words = raw.replace(/^\d{1,3}[-_]+/u, '').split(/[-_/]+/u).filter(Boolean);
+  return words.length ? titleCaseTokens(words) : raw;
+}
+
+function categoriesCompatible(left: ProductFamilyCategory, right: ProductFamilyCategory): boolean {
+  if (left === 'diagram' || right === 'diagram') return false;
+  if (left === 'other' || left === 'generic' || right === 'other' || right === 'generic') return true;
+  return left === right;
+}
+
+export function groupProductFamilies(
+  photos: readonly LibraryDocumentRef[],
+  shapes: ReadonlyMap<string, ProductShapeSignature | null> = new Map(),
+): ProductFamiliesProjection {
+  if (photos.length === 0) {
+    return { families: [], loose: [], flaggedFamilies: [] };
+  }
+
+  const orderIndex = new Map(photos.map((photo, index) => [photo.id, index]));
+  const items = photos.map(photo => {
+    const stem = parseProductNameStem(photo.title);
+    return {
+      photo,
+      toneGroup: stem.genericName ? null : productToneGroup(photo.title),
+      stem,
+      shape: shapes.get(photo.id) ?? null,
+      hasMeasuredShape: shapes.has(photo.id),
+    };
+  });
+  type Item = (typeof items)[number];
+
+  const forcedLoose = new Set<string>();
+  const forcedFamily = new Map<string, { id: string; label: string }>();
+  for (const item of items) {
+    const override = item.photo.productFamily;
+    if (!isProductFamilyOverride(override)) continue;
+    if (override.kind === 'loose') forcedLoose.add(item.photo.id);
+    else forcedFamily.set(item.photo.id, { id: override.id, label: override.label });
+  }
+
+  const autoPool = items.filter(item => !forcedLoose.has(item.photo.id) && !forcedFamily.has(item.photo.id));
+
+  // Count CLI `productToneGroup` occurrences first (ADR 0155).
+  const toneCounts = new Map<string, number>();
+  for (const item of autoPool) {
+    if (item.toneGroup) toneCounts.set(item.toneGroup, (toneCounts.get(item.toneGroup) ?? 0) + 1);
+  }
+
+  const stemBuckets = new Map<string, Item[]>();
+  for (const item of autoPool) {
+    const key = item.toneGroup && (toneCounts.get(item.toneGroup) ?? 0) >= 2
+      ? item.toneGroup
+      : item.stem.seriesKey;
+    if (!key) continue;
+    const bucket = stemBuckets.get(key) ?? [];
+    bucket.push(item);
+    stemBuckets.set(key, bucket);
+  }
+
+  interface WorkingFamily {
+    id: string;
+    label: string;
+    category: ProductFamilyCategory;
+    members: Item[];
+  }
+
+  const familyMap = new Map<string, WorkingFamily>();
+  const assigned = new Set<string>();
+  const forcedTargetIds = new Set([...forcedFamily.values()].map(target => target.id));
+
+  for (const [key, bucket] of stemBuckets) {
+    // Only split studio cutouts from non-studio room scenes once shapes have been measured.
+    const anyMeasured = bucket.some(item => item.hasMeasuredShape);
+    if (!anyMeasured) {
+      if (bucket.length >= 2 || (bucket.length === 1 && forcedTargetIds.has(key))) {
+        const label = key.startsWith('sku-series:')
+          ? skuSeriesLabel(bucket.map(item => item.stem), bucket[0]!.stem.label)
+          : key.startsWith('sku:') || key.startsWith('folder:')
+            ? cliToneLabel(key)
+            : bucket[0]!.stem.label;
+        familyMap.set(key, { id: key, label, category: bucket[0]!.stem.category, members: [...bucket] });
+        for (const item of bucket) assigned.add(item.photo.id);
+      }
+      continue;
+    }
+
+    const studio = bucket.filter(item => item.shape?.plainStudio || !item.hasMeasuredShape);
+    const nonStudio = bucket.filter(item => item.hasMeasuredShape && !item.shape?.plainStudio);
+    if (studio.length >= 2 || (studio.length === 1 && forcedTargetIds.has(key))) {
+      const label = key.startsWith('sku-series:')
+        ? skuSeriesLabel(studio.map(item => item.stem), studio[0]!.stem.label)
+        : key.startsWith('sku:') || key.startsWith('folder:')
+          ? cliToneLabel(key)
+          : studio[0]!.stem.label;
+      familyMap.set(key, { id: key, label, category: studio[0]!.stem.category, members: [...studio] });
+      for (const item of studio) assigned.add(item.photo.id);
+    }
+    if (nonStudio.length >= 2 || (nonStudio.length === 1 && studio.length === 0 && forcedTargetIds.has(key))) {
+      const sceneKey = studio.length >= 2 ? `${key}:scenes` : key;
+      const baseLabel = key.startsWith('sku-series:')
+        ? skuSeriesLabel(nonStudio.map(item => item.stem), nonStudio[0]!.stem.label)
+        : key.startsWith('sku:') || key.startsWith('folder:')
+          ? cliToneLabel(key)
+          : nonStudio[0]!.stem.label;
+      const label = studio.length >= 2 ? `${baseLabel} (Scenes)` : baseLabel;
+      familyMap.set(sceneKey, { id: sceneKey, label, category: nonStudio[0]!.stem.category, members: [...nonStudio] });
+      for (const item of nonStudio) assigned.add(item.photo.id);
+    }
+  }
+
+  // Attach remaining studio cutouts whose colour-invariant silhouette strongly matches an existing family.
+  for (const item of autoPool) {
+    if (assigned.has(item.photo.id) || !item.shape?.plainStudio || item.stem.category === 'diagram') continue;
+    let bestKey: string | null = null;
+    let bestOverlap = 0;
+    for (const [key, family] of familyMap) {
+      if (!categoriesCompatible(item.stem.category, family.category)) continue;
+      const peers = family.members.filter(peer => peer.shape?.plainStudio);
+      if (peers.length < 2) continue;
+      let matches = 0;
+      let overlapSum = 0;
+      for (const peer of peers) {
+        if (sameProductShape(item.shape, peer.shape!, 0.93)) {
+          matches += 1;
+          overlapSum += shapeOverlap(item.shape, peer.shape!);
+        }
+      }
+      if (matches >= Math.ceil(peers.length * 0.6)) {
+        const average = overlapSum / matches;
+        if (average > bestOverlap) {
+          bestOverlap = average;
+          bestKey = key;
+        }
+      }
+    }
+    if (bestKey) {
+      familyMap.get(bestKey)!.members.push(item);
+      assigned.add(item.photo.id);
+    }
+  }
+
+  // Pure shape grouping among generic camera-named studio photos (e.g. IMG_001, IMG_002).
+  const genericStudio = autoPool.filter(item => !assigned.has(item.photo.id) && item.stem.genericName && item.shape?.plainStudio);
+  const shapeCliques: Item[][] = [];
+  for (const item of genericStudio) {
+    let matched: Item[] | undefined;
+    for (const clique of shapeCliques) {
+      if (clique.every(peer => sameProductShape(item.shape!, peer.shape!, 0.92))) {
+        matched = clique;
+        break;
+      }
+    }
+    if (matched) matched.push(item);
+    else shapeCliques.push([item]);
+  }
+  shapeCliques.filter(clique => clique.length >= 2).forEach((clique, index) => {
+    const id = `shape:${clique[0]!.photo.id}`;
+    familyMap.set(id, {
+      id,
+      label: `Product ${(index + 1).toString()}`,
+      category: 'generic',
+      members: clique,
+    });
+    for (const item of clique) assigned.add(item.photo.id);
+  });
+
+  // Apply explicit `{ kind: 'family', id, label }` overrides last so manual moves attach
+  // to an existing family or form a pair with another photo sharing that family id.
+  for (const item of items) {
+    const target = forcedFamily.get(item.photo.id);
+    if (!target) continue;
+    let family = familyMap.get(target.id);
+    if (!family) {
+      family = { id: target.id, label: target.label, category: item.stem.category, members: [] };
+      familyMap.set(target.id, family);
+    }
+    family.members.push(item);
+    assigned.add(item.photo.id);
+  }
+
+  const families: ProductFamilyGroup[] = [];
+  for (const family of familyMap.values()) {
+    // A family of one is not a family; singletons always belong in Not grouped.
+    if (family.members.length < 2) {
+      for (const member of family.members) assigned.delete(member.photo.id);
+      continue;
+    }
+    const sortedMembers = [...family.members].sort(
+      (a, b) => (orderIndex.get(a.photo.id) ?? 0) - (orderIndex.get(b.photo.id) ?? 0),
+    );
+    const framingFinding = assessFamilyFraming(
+      sortedMembers.map(member => ({
+        width: member.photo.width,
+        height: member.photo.height,
+        shape: member.shape,
+      })),
+    );
+    families.push({
+      id: family.id,
+      label: family.label,
+      photos: sortedMembers.map(member => member.photo),
+      framingFinding,
+    });
+  }
+
+  families.sort((a, b) => (orderIndex.get(a.photos[0]!.id) ?? 0) - (orderIndex.get(b.photos[0]!.id) ?? 0));
+
+  const loose = items
+    .filter(item => !assigned.has(item.photo.id))
+    .map(item => item.photo);
+
+  const flaggedFamilies = families.filter(family => family.framingFinding !== null);
+  return { families, loose, flaggedFamilies };
+}
+
+export function customFamilyForPair(anchor: LibraryDocumentRef): { id: string; label: string } {
+  const stem = parseProductNameStem(anchor.title);
+  const label = stem.genericName ? anchor.title.replace(/\.[a-z0-9]{2,8}$/iu, '').trim() || 'Product' : stem.label;
+  return { id: stem.seriesKey ?? `manual:${anchor.id}`, label: label.slice(0, 120) };
+}

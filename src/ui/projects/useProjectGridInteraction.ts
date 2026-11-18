@@ -264,7 +264,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- syncViewport reads only refs and functional state updates, so the first render's copy stays correct for the pane's lifetime.
   }, [ports.pane]);
   useEffect(() => {
-    if (scope.projectId === ports.projectId) writeProjectGridView(ports.projectId, { size: scope.size, square: scope.square, sort: scope.sort });
+    if (scope.projectId === ports.projectId) writeProjectGridView(ports.projectId, { size: scope.size, square: scope.square, groupByProduct: scope.groupByProduct, sort: scope.sort });
   }, [ports.projectId, scope]);
   const focusPhoto = (index: number, extendRange = false) => {
     const photo = ports.shown[index];
@@ -422,6 +422,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     gridRef, scope, size,
     setSize: (next: number) => setScope(current => ({ ...current, size: next })),
     setSquare: (square: boolean) => setScope(current => ({ ...current, square })),
+    setGroupByProduct: (groupByProduct: boolean) => setScope(current => ({ ...current, groupByProduct })),
     setSort: (sort: typeof scope.sort) => setScope(current => ({ ...current, sort })),
     onScroll: () => {
       const pane = ports.pane.current;
@@ -445,6 +446,11 @@ export function useProjectGridInteraction(ports: GridPorts) {
     beginRename,
     quickLook,
     quickLookIndex,
+    openQuickLook: (photo: LibraryDocumentRef) => {
+      if (ports.busy) return;
+      setFocusedPhoto(photo.id, indexById.get(photo.id) ?? -1);
+      setQuickLookId(photo.id);
+    },
     stepQuickLook,
     closeQuickLook: () => setQuickLookId(null),
     keyDown,

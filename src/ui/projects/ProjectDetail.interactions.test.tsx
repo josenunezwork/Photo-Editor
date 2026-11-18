@@ -60,6 +60,7 @@ import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 import { PROJECT_VERSION_REVIEW_COPY } from './projectVersionReviewCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
+import { PRODUCT_FAMILY_COPY } from './families-lazy/productFamilyCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY as FOOTER_COPY, projectVersionDescription } from './projectDetailCopy';
@@ -1218,6 +1219,75 @@ describe('photo manager grid', () => {
     expect(useEditorStore.getState()).toMatchObject({ hubOpen: true, document: null });
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', hubAskProjectId: shown.id, projectScopeId: shown.id });
     expect(projectPhotoSelection(shown.id)).toEqual(docs.slice(0, count).map(doc => doc.id));
+  });
+
+  it('respects active size filters and search in Group by product and keeps Select and Cull scoped to visible photos', async () => {
+    const { markedProject } = await import('@/lib/library/projectReviewMarks');
+    const docs: LibraryDocumentRef[] = [
+      { ...versionedDocument(), id: 'd-small-1', title: '01-custom-door-engraving-silver.jpg', width: 640, height: 640, thumbnail: null, addedAt: 106 },
+      { ...versionedDocument(), id: 'l-small-1', title: '01-61362GY-A_f1.jpg', width: 320, height: 320, thumbnail: null, addedAt: 105 },
+      { ...versionedDocument(), id: 'd-small-2', title: '28-custom-door-engraving-green.jpg', width: 640, height: 640, thumbnail: null, addedAt: 104 },
+      { ...versionedDocument(), id: 'd-large-3', title: '31-custom-door-engraving-black.jpg', width: 1400, height: 1400, thumbnail: null, addedAt: 103 },
+      { ...versionedDocument(), id: 'l-large-2', title: '02-62362TN-A_f.jpg', width: 1200, height: 1200, thumbnail: null, addedAt: 102 },
+      { ...versionedDocument(), id: 'room-large', title: '67-band-room-installation.jpg', width: 1800, height: 1200, thumbnail: null, addedAt: 101 },
+    ];
+    const shown = project('project-1', docs);
+    const setDocumentsMark = vi.fn(async (_id: string, ids: readonly string[], mark: Parameters<typeof markedProject>[2]) => {
+      const marked = markedProject(useLibraryStore.getState().projects[0]!, ids, mark)!;
+      useLibraryStore.setState({ projects: [marked.project] });
+      return { result: { status: 'changed' as const, project: marked.project }, receipt: marked.receipt };
+    });
+    useLibraryStore.setState({ projects: [shown], cullRequest: null, setDocumentsMark });
+    writeProjectGridView(shown.id, { groupByProduct: true, expanded: true });
+
+    const user = userEvent.setup();
+    renderDetail(shown);
+
+    const familiesRegion = await screen.findByRole('region', { name: PRODUCT_FAMILY_COPY.regionLabel });
+    expect(within(familiesRegion).getByText(PRODUCT_FAMILY_COPY.summary(2, 5, 1))).toBeTruthy();
+
+    // Filter to "Smaller than 1000 px": large variants disappear, Door Engraving shrinks from 3 to 2 (so Make These Consistent hides),
+    // and the 1 remaining locker photo moves to Not grouped instead of staying a 1-photo family.
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.under1000 }));
+
+    await waitFor(() => {
+      expect(within(familiesRegion).getByText(PRODUCT_FAMILY_COPY.summary(1, 2, 1))).toBeTruthy();
+    });
+    expect(document.querySelector('[data-project-doc-tile="d-large-3"]')).toBeNull();
+    expect(document.querySelector('[data-project-doc-tile="l-large-2"]')).toBeNull();
+    expect(document.querySelector('[data-project-doc-tile="room-large"]')).toBeNull();
+    expect(within(familiesRegion).queryByRole('region', { name: 'Models 61362 – 62362' })).toBeNull();
+
+    const doorRow = within(familiesRegion).getByRole('region', { name: 'Door Engraving' });
+    const notGroupedRow = within(familiesRegion).getByRole('region', { name: 'Not grouped' });
+    expect(within(doorRow).queryByRole('button', { name: PRODUCT_FAMILY_COPY.makeFamilyConsistentLabel('Door Engraving') })).toBeNull();
+    expect(within(notGroupedRow).getByText('01-61362GY-A_f1.jpg')).toBeTruthy();
+
+    // Cull opens on the 3 visible photos in displayed grouped order (Door Engraving pair, then Not grouped).
+    await user.click(document.querySelector<HTMLButtonElement>('[data-cull-open="true"]')!);
+    expect(useLibraryStore.getState().cullRequest).toMatchObject({
+      projectId: shown.id,
+      documentIds: ['d-small-1', 'd-small-2', 'l-small-1'],
+    });
+    useLibraryStore.setState({ cullRequest: null });
+
+    // Select mode + Select Shown + selection Flag action operate only on what is visible, in grouped order.
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectPhotos }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }));
+    const selectionBar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
+    expect(within(selectionBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0))).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
+    await waitFor(() => {
+      expect(setDocumentsMark).toHaveBeenCalledWith(shown.id, ['d-small-1', 'd-small-2', 'l-small-1'], { field: 'flag', value: 'pick' });
+    });
+
+    // Narrow further with search: only matching visible photos stay shown.
+    fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'door-engraving' } });
+    await waitFor(() => {
+      expect(within(familiesRegion).getByText(PRODUCT_FAMILY_COPY.summary(1, 2, 0))).toBeTruthy();
+    });
+    expect(document.querySelector('[data-project-doc-tile="l-small-1"]')).toBeNull();
   });
 });
 

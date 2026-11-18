@@ -1,6 +1,6 @@
 export const PROJECT_GRID_COPY = {
   view: 'View', shortcuts: 'Shortcuts',
-  size: 'Thumbnail size', sizes: ['S', 'M', 'L'], square: 'Square crop',
+  size: 'Thumbnail size', sizes: ['S', 'M', 'L'], square: 'Square crop', groupByProduct: 'Group by product',
   details: (title: string) => `Photo details: ${title}`,
   select: (title: string) => `Select photo: ${title}`,
   rename: 'Rename Photos', name: 'Display name', pattern: 'Name pattern',

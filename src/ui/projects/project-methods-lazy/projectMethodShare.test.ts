@@ -158,7 +158,7 @@ it('pins the exact CLI look file format with zero photo thumbnails, names, paths
     shadow: 'remove',
   });
 
-  // Prove the exact saved file runs directly through the CLI method pipeline (`npm run method`).
+  // Prove the exact saved file runs directly through the command-line method pipeline.
   const root = await mkdtemp(join(tmpdir(), 'lookshare-cli-'));
   tempRoots.push(root);
   const input = join(root, 'in');

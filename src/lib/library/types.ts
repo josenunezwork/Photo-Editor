@@ -92,6 +92,12 @@ export interface LibraryDocumentRef {
    * on write; excluded from Cloud and portable projections.
    */
   replacedSource?: LibraryPhotoReplacement;
+  /**
+   * Local-only manual family assignment when a person moves a photo between
+   * product families or marks it as loose in the grouped grid view. Excluded
+   * from Cloud and portable allowlists so manual grouping never uploads.
+   */
+  productFamily?: LibraryProductFamilyOverride;
 }
 
 export interface LibraryPhotoReplacement {
@@ -102,6 +108,11 @@ export interface LibraryPhotoReplacement {
   /** Version-shelf entry ids already present once that replacement archived the prior head. */
   readonly priorVersionIds: readonly string[];
 }
+
+/** Manual override for a photo's product-family row in the grouped grid view. */
+export type LibraryProductFamilyOverride =
+  | { readonly kind: 'family'; readonly id: string; readonly label: string }
+  | { readonly kind: 'loose' };
 
 /**
  * A ref as stored in a project row. `thumbnailRev` names the record in the

@@ -4,7 +4,7 @@ import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/pro
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
-import { sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
+import { muchSmallerProjectMethodPhotos, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
 
@@ -20,6 +20,7 @@ interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' 
   readonly photoSize?: Size;
   readonly exactPhotoSize?: boolean;
   readonly measuredMargin?: boolean;
+  readonly measuringMargin?: boolean;
   readonly sizeScope?: readonly Size[];
   readonly onUsePhotoSize?: () => void;
 }
@@ -47,7 +48,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 const INPUT = 'focus-ring rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, sizeScope, onUsePhotoSize, ...engineProps }: Props) {
+export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sizeScope, onUsePhotoSize, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
@@ -55,6 +56,8 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const sizeHelpId = useId();
   const sizeErrorId = useId();
   const largerSizeId = useId();
+  const smallerResultId = useId();
+  const marginMeasuringId = useId();
   const backgroundErrorId = useId();
   const backgroundBriefId = useId();
   const [editingCustomSize, setEditingCustomSize] = useState(false);
@@ -62,7 +65,10 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const preset = SIZE_PRESETS.find(([, value]) => value.width === size.width && value.height === size.height);
   const selectedSize = editingCustomSize ? 'custom' : photoSize && sameProjectMethodSize(photoSize, size) ? 'photos' : preset?.[0] ?? 'custom';
   const smallerCount = sizeScope ? smallerProjectMethodPhotos(sizeScope, size).length : 0;
+  const shrunkPhotos = sizeScope ? muchSmallerProjectMethodPhotos(sizeScope, size) : [];
+  const shrunkOrigin = representativeProjectMethodSize(shrunkPhotos);
   const sizeIssue = handBuiltSizeIssue(size);
+  const sizeNoticeIds = [!sizeIssue && smallerCount ? largerSizeId : null, !sizeIssue && shrunkPhotos.length && shrunkOrigin ? smallerResultId : null].filter(Boolean).join(' ') || undefined;
   const backgroundValid = validHandBuiltBackground(settings.background);
   const backgroundConflictsWithBrief = backgroundValid && settings.background.toLowerCase() !== HAND_BUILT_DEFAULTS.background
     && mapProjectBriefRules(engineProps.project.brief).protectWhiteBackground;
@@ -80,7 +86,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     <fieldset className="grid gap-3" disabled={engineBusy}>
       <div className="grid gap-2 text-[12px] text-primary">
         <label className="grid w-fit gap-1">{COPY.resultSizeLabel}
-          <select aria-describedby={!sizeIssue && smallerCount ? largerSizeId : undefined} className={`${INPUT} max-w-full`} onChange={event => {
+          <select aria-describedby={sizeNoticeIds} className={`${INPUT} max-w-full`} onChange={event => {
             const choice = event.currentTarget.value;
             const selection = SIZE_PRESETS.find(([id]) => id === choice);
             setEditingCustomSize(choice === 'custom');
@@ -95,6 +101,9 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           </select>
         </label>
         {!sizeIssue && smallerCount ? <p className="text-[11px] text-secondary" id={largerSizeId} role="status">{COPY.largerSizeWarning(smallerCount)}</p> : null}
+        {!sizeIssue && shrunkPhotos.length && shrunkOrigin ? <p className="text-[11px] text-secondary" id={smallerResultId} role="status">
+          {COPY.smallerThanOriginalPhotos(shrunkPhotos.length, shrunkOrigin.width, shrunkOrigin.height, size.width, size.height)}
+        </p> : null}
         {selectedSize === 'custom' ? <>
           <div className="flex flex-wrap gap-3">
             {([['width', COPY.sizeWidth], ['height', COPY.sizeHeight]] as const).map(([axis, label]) => <label className="grid gap-1" key={axis}>{label}
@@ -110,11 +119,15 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         </> : null}
       </div>
       <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
-        <label className="grid w-56 gap-1 text-[12px] text-primary">
-          <span>{COPY.margin} <span aria-hidden="true" className="ml-1 tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span></span>
-          <input max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100} onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
-            ref={marginSlider} step="any" type="range" value={settings.margin * 100} />
-        </label>
+        <div className="grid w-56 gap-1">
+          <label className="grid gap-1 text-[12px] text-primary">
+            <span>{COPY.margin} <span aria-hidden="true" className="ml-1 tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span></span>
+            <input aria-describedby={measuringMargin ? marginMeasuringId : undefined} max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100}
+              onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
+              ref={marginSlider} step="any" type="range" value={marginPercent(settings.margin)} />
+          </label>
+          {measuringMargin ? <p className="text-[11px] text-secondary" data-project-method-measuring-margin="true" id={marginMeasuringId} role="status">{COPY.measuringChosenPhotos}</p> : null}
+        </div>
         <fieldset aria-describedby={backgroundConflictsWithBrief ? backgroundBriefId : undefined} className="grid min-w-0 gap-1.5 text-[12px] text-primary"><legend className="mb-1">{COPY.background}</legend>
           <div className="flex flex-wrap items-center gap-3">
             {([['#ffffff', COPY.white], ['#f2f2f2', COPY.lightGrey]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>

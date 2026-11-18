@@ -55,6 +55,7 @@ import type {
   LibraryDocumentRef,
   LibraryDocumentSource,
   LibraryDocumentVersion,
+  LibraryProductFamilyOverride,
   LibraryProject,
   LibraryProjectBriefV1,
   LibraryProjectDecisionV1,
@@ -183,6 +184,9 @@ export const MAX_DOCUMENT_VERSIONS = 20;
  * tweak can never retroactively invalidate records already on disk.
  */
 const MAX_CAPTURE_STRING_CHARS = 128;
+/** Write-guard cap on a manual product-family id or display label. */
+const MAX_PRODUCT_FAMILY_CHARS = 240;
+const PRODUCT_FAMILY_OVERRIDE_STORAGE_ERROR = 'Cannot store a malformed product family override.';
 
 let libraryMutationQueue: Promise<void> = Promise.resolve();
 
@@ -372,8 +376,11 @@ function assertProjectStorable(project: LibraryProject): void {
   }
 
   for (const doc of project.documents) {
-    if (doc.replacedSource !== undefined && !isValidPhotoReplacement(doc.replacedSource)) {
+    if (!hasValidStorableReplacedSource(doc)) {
       throw new Error('Cannot store a malformed library project.');
+    }
+    if (!hasValidStorableProductFamily(doc)) {
+      throw new Error(PRODUCT_FAMILY_OVERRIDE_STORAGE_ERROR);
     }
     if (typeof doc.thumbnail === 'string' && utf8ByteLength(doc.thumbnail) > MAX_LIBRARY_THUMBNAIL_BYTES) {
       throw new Error(`Library document "${doc.title}" thumbnail exceeds the ${MAX_LIBRARY_THUMBNAIL_BYTES}-byte cap.`);
@@ -508,13 +515,43 @@ interface ProjectRows {
   corruptMaintenanceCount: number;
 }
 
+function withoutInvalidProductFamily(doc: LibraryDocumentRef): LibraryDocumentRef {
+  if (!('productFamily' in doc)) return doc;
+  const descriptor = Object.getOwnPropertyDescriptor(doc, 'productFamily');
+  if (descriptor?.enumerable && 'value' in descriptor && isProductFamilyOverride(descriptor.value)) {
+    return doc;
+  }
+  const { productFamily: _ignored, ...rest } = doc;
+  return rest;
+}
+
+/**
+ * Strips any `productFamily` value this build does not recognize from the in-memory
+ * projection without touching the stored row, so an unknown or malformed optional
+ * override never hides a project, blocks a mutation, or drops tile references.
+ */
+function withoutInvalidProductFamilies(project: LibraryProject): LibraryProject {
+  let changed = false;
+  const documents = project.documents.map((doc) => {
+    const next = withoutInvalidProductFamily(doc);
+    if (next !== doc) changed = true;
+    return next;
+  });
+  return changed ? { ...project, documents } : project;
+}
+
+function loadedProjectRow(tx: IDBTransaction, row: LibraryProject): LibraryProject {
+  const normalized = withoutInvalidProductFamilies(row);
+  return referenceProjectThumbnails(tx, [normalized])[0] ?? normalized;
+}
+
 function classifyProjectRows(values: readonly unknown[]): ProjectRows {
   const projects: LibraryProject[] = [];
   const maintenance = new Map<string, TileMaintenanceRecord>();
   let corruptMaintenanceCount = 0;
   for (const value of values) {
     if (isLibraryProject(value)) {
-      projects.push(value);
+      projects.push(withoutInvalidProductFamilies(value));
       continue;
     }
     const record = decodeTileMaintenanceRecord(value);
@@ -733,7 +770,7 @@ export async function runCreativeExampleTransactionV1<T>(
         collectionRows(collectionStoreSet, readImageStorage),
       ]);
       return work(
-        (projectValues as unknown[]).filter(isLibraryProject),
+        (projectValues as unknown[]).filter(isLibraryProject).map(withoutInvalidProductFamilies),
         exampleValues as unknown[],
         store,
         continuityValues as unknown[],
@@ -1046,7 +1083,7 @@ export async function mutateProject(
     if (!isLibraryProject(row)) {
       throw new Error(`Cannot mutate malformed library project "${id}".`);
     }
-    const value = referenceProjectThumbnails(tx, [row])[0] ?? row;
+    const value = loadedProjectRow(tx, row);
 
     // Validate the durable preimage before handing it to user code. This
     // keeps a corrupt/over-budget row from being normalized accidentally by
@@ -1166,7 +1203,7 @@ export async function appendProjectDocuments(
     const store = tx.objectStore(PROJECTS_STORE);
     const row: unknown = await idbRequestResult(store.get(projectId), 'Failed to read the Library project.');
     if (row === undefined || !isLibraryProject(row)) return { status: 'missing' } as const;
-    const project = referenceProjectThumbnails(tx, [row])[0] ?? row;
+    const project = loadedProjectRow(tx, row);
     // A project in Recently deleted takes no new photos; the facade reports this
     // as a removed project rather than as photos added.
     if (refs.length === 0 || project.deletedAt !== undefined) return { status: 'no-op', project } as const;
@@ -1210,7 +1247,7 @@ export async function replaceProjectDocumentThumbnail(
     const store = tx.objectStore(PROJECTS_STORE);
     const row: unknown = await idbRequestResult(store.get(projectId), 'Failed to read the Library project.');
     if (row === undefined || !isLibraryProject(row)) return { status: 'missing' } as const;
-    const project = referenceProjectThumbnails(tx, [row])[0] ?? row;
+    const project = loadedProjectRow(tx, row);
     const current = project.documents.find((doc) => doc.id === refId);
     // A shared id in an old row cannot say which photo the render belongs to.
     if (!current || !isUniqueDocumentId(project, refId) || !accept(current) || await sameStoredThumbnail(tx, current.thumbnail, thumbnail)) {
@@ -1610,7 +1647,7 @@ export async function readProjectSubsetDestination(id: string, incarnation: stri
       idbRequestResult<unknown>(store.get(projectIncarnationKey(id)), 'Failed to read the created project identity.'),
     ]);
     if (!isLibraryProject(project) || !isRecord(identity) || identity.incarnation !== incarnation) return null;
-    return referenceProjectThumbnails(tx, [project])[0] ?? project;
+    return loadedProjectRow(tx, project);
   });
 }
 
@@ -1624,7 +1661,7 @@ async function loadProjectFromStorage(id: string): Promise<LibraryProject | null
   await libraryMutationQueue;
   return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
     const value: unknown = await idbRequestResult(tx.objectStore(PROJECTS_STORE).get(id), 'Library store operation failed.');
-    return isLibraryProject(value) ? referenceProjectThumbnails(tx, [value])[0] ?? value : null;
+    return isLibraryProject(value) ? loadedProjectRow(tx, value) : null;
   });
 }
 
@@ -1650,7 +1687,7 @@ async function loadProjectsFromStorage(): Promise<LibraryProject[]> {
   await libraryMutationQueue;
   return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
     const values = await idbRequestResult<unknown[]>(tx.objectStore(PROJECTS_STORE).getAll(), 'Library store operation failed.');
-    const projects = referenceProjectThumbnails(tx, values.filter(isLibraryProject));
+    const projects = referenceProjectThumbnails(tx, values.filter(isLibraryProject).map(withoutInvalidProductFamilies));
     return projects.sort((a, b) => b.updatedAt - a.updatedAt);
   });
 }
@@ -2378,12 +2415,53 @@ function isLibraryDocumentSource(value: unknown): value is LibraryDocumentSource
   return false;
 }
 
+export function isProductFamilyOverride(value: unknown): value is LibraryProductFamilyOverride {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  const mark = value as Partial<LibraryProductFamilyOverride> & { id?: unknown; label?: unknown };
+  if (mark.kind === 'loose') {
+    return hasExactEnumerableDataProperties(mark, ['kind']);
+  }
+  if (mark.kind === 'family') {
+    return hasExactEnumerableDataProperties(mark, ['kind', 'id', 'label'])
+      && isNonEmptyString(mark.id)
+      && mark.id.length <= MAX_PRODUCT_FAMILY_CHARS
+      && isNonEmptyString(mark.label)
+      && mark.label.length <= MAX_PRODUCT_FAMILY_CHARS;
+  }
+  return false;
+}
+
+export function assertProductFamilyOverride(value: unknown): asserts value is LibraryProductFamilyOverride {
+  if (!isProductFamilyOverride(value)) {
+    throw new Error(PRODUCT_FAMILY_OVERRIDE_STORAGE_ERROR);
+  }
+}
+
+function hasValidStorableReplacedSource(doc: LibraryDocumentRef): boolean {
+  const descriptor = Object.getOwnPropertyDescriptor(doc, 'replacedSource');
+  if (!descriptor) return !('replacedSource' in doc);
+  if (!descriptor.enumerable || !('value' in descriptor)) return false;
+  return descriptor.value === undefined || isValidPhotoReplacement(descriptor.value);
+}
+
+function hasValidStorableProductFamily(doc: LibraryDocumentRef): boolean {
+  const descriptor = Object.getOwnPropertyDescriptor(doc, 'productFamily');
+  if (!descriptor) return !('productFamily' in doc);
+  if (!descriptor.enumerable || !('value' in descriptor)) return false;
+  return descriptor.value === undefined || isProductFamilyOverride(descriptor.value);
+}
+
 function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
   if (!value || typeof value !== 'object') {
     return false;
   }
 
   const ref = value as Partial<StoredLibraryDocumentRef>;
+  // Optional `productFamily` is intentionally not gated here: an unrecognized or
+  // malformed override is ignored on load (`withoutInvalidProductFamily`) and
+  // refused on write (`assertProjectStorable`), never costing a photo or project.
   return isNonEmptyString(ref.id)
     && typeof ref.title === 'string'
     && validDimension(ref.width)

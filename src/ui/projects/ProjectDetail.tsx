@@ -96,7 +96,7 @@ import {
   type DocumentSortOrder,
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
-import { useProjectPhotoLookStates } from './useProjectMethodCoverage';
+import { useProjectPhotoLookStates } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectGridViewControls } from './ProjectGridViewControls';
 import { projectPhotoHitNeedsReset, type ProjectPhotoQuery } from './projectPhotoQueryModel';
@@ -206,6 +206,8 @@ const AgentProjectBriefEditor = retryableSurface(async () => (await import('@/ui
 const ProjectContextReturnMount = retryableSurface(async () => (await import('@/ui/projects/projectContextReturnMountLazyEntry')).loadProjectContextReturnMountV1(), 'Project Context', 'inline');
 
 const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates);
+
+const ProjectProductFamiliesGrid = retryableSurface(async () => ({ default: (await import('@/ui/projects/families-lazy/ProjectProductFamiliesGrid')).ProjectProductFamiliesGrid }), PROJECT_GRID_COPY.groupByProduct, 'inline');
 
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
@@ -615,6 +617,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     flag: (ref, value) => gridMetadata.flag(ref.id, value),
   });
   const revealGridPhoto = grid.revealPhoto;
+  const groupedOrderRef = useRef<readonly LibraryDocumentRef[] | null>(null);
   const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
     || flattenedAddPending !== null || versionsPopover !== null;
   const openSession = useProjectOpenSessionWorkflow({
@@ -1249,7 +1252,23 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
 
   const captureSelectedDocuments = () => {
     const currentProject = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
-    return selection.capture(sortDocuments(currentProject?.documents ?? [], docSort));
+    const sorted = sortDocuments(currentProject?.documents ?? [], docSort);
+    const grouped = grid.scope.groupByProduct ? groupedOrderRef.current : null;
+    if (!grouped || grouped.length === 0) return selection.capture(sorted);
+    const byId = new Map(sorted.map(doc => [doc.id, doc]));
+    const ordered: LibraryDocumentRef[] = [];
+    const seen = new Set<string>();
+    for (const ref of grouped) {
+      const current = byId.get(ref.id);
+      if (current && !seen.has(current.id)) {
+        ordered.push(current);
+        seen.add(current.id);
+      }
+    }
+    for (const doc of sorted) {
+      if (!seen.has(doc.id)) ordered.push(doc);
+    }
+    return selection.capture(ordered);
   };
   const runSelectedExportWithSettings = (
     settings: BatchExportSettings,
@@ -1491,6 +1510,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       // tabs — without this, an ingest drop is double-handled by both.
       event.stopPropagation();
       setDragActive(false);
+      if (Array.from(event.dataTransfer.types ?? []).includes('application/x-gimpshop-family-photo')) return;
       if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) {
         actions?.showToast(PROJECT_INGEST_BUSY, 'info');
         return;
@@ -1714,6 +1734,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         }
       }}
       onDragOver={(event) => {
+        if (Array.from(event.dataTransfer.types ?? []).includes('application/x-gimpshop-family-photo')) return;
         event.preventDefault();
         if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) {
           setDragActive(false);
@@ -1748,7 +1769,20 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         setMethodsOpen(null);
       }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds}
         onLooksChanged={onLooksChanged}
-        onReviewJob={jobId => setMethodsOpen({ reviewJobId: jobId, targetPhotoIds: methodsOpen.targetPhotoIds })}
+        onReviewJob={(jobId, nextTargets) => setMethodsOpen({
+          reviewJobId: jobId,
+          targetPhotoIds: nextTargets === null ? undefined : nextTargets ?? methodsOpen.targetPhotoIds,
+        })}
+        onSelectPhotos={ids => {
+          tileCull.cancelFocus();
+          photoQuery.clear();
+          if (triageResult) clearProjectTriage();
+          selectProjectReviewPhotos(project.id, ids);
+          if (ids[0]) revealGridPhoto(ids[0], 'nearest', { afterCommit: true, minReset: photoQueryResetRef.current + 1 });
+          const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
+          if (active) rememberClosedProjectMethodRun(project.id, active.id);
+          setMethodsOpen(null);
+        }}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
         onOpenInEditor={actions && !openSessionBlocked ? (refId, opener) => {
           const ref = project.documents.find(photo => photo.id === refId);
@@ -1992,7 +2026,14 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
                   aria-label="Cull documents"
                   className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   data-cull-open="true"
-                  onClick={() => { if (visibleDocuments.length > 0) openCull(project.id, 0, visibleDocuments.map((ref) => ref.id)); }}
+                  onClick={() => {
+                    if (visibleDocuments.length === 0) return;
+                    if (grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length) {
+                      openCull(project.id, 0, groupedOrderRef.current.map((ref) => ref.id));
+                      return;
+                    }
+                    openCull(project.id, 0, visibleDocuments.map((ref) => ref.id));
+                  }}
                   type="button"
                 >
                   <Eye aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2020,7 +2061,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
               />
             </div>
             {selectionToggle}
-            <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} onSizeChange={grid.setSize} onSquareChange={grid.setSquare} />
+            <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} groupByProduct={grid.scope.groupByProduct}
+              onSizeChange={grid.setSize} onSquareChange={grid.setSquare} onGroupByProductChange={grid.setGroupByProduct} />
           </ProjectPhotoFilterBar>
         ) : selectionToggle}
       </div>
@@ -2215,6 +2257,42 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             {PROJECT_PHOTO_QUERY_COPY.clear}
           </button>
         </div>
+      ) : grid.scope.groupByProduct ? (
+        <Suspense fallback={null}>
+          <ProjectProductFamiliesGrid
+            methodsRefusal={methodsRefusal}
+            onActivatePhoto={(ref, event, ordered) => {
+              if (working) return;
+              if (event.shiftKey) selection.selectRange(ref.id, ordered, event.ctrlKey || event.metaKey || selection.enabled);
+              else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
+              else selection.selectOnly(ref.id);
+            }}
+            onFlagPhoto={(ref, value) => gridMetadata.flag(ref.id, value)}
+            onLoadClose={() => grid.setGroupByProduct(false)}
+            onMakeFamilyConsistent={(familyPhotos, opener) => {
+              if (methodsRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
+              if (opener) rememberDialogOpener(opener);
+              setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id) });
+            }}
+            onOpenPhoto={ref => gridTileHost.current?.open(ref)}
+            onOrderChange={ordered => { groupedOrderRef.current = ordered; }}
+            onQuickLookPhoto={grid.openQuickLook}
+            onRatePhoto={(ref, value) => gridMetadata.rate(ref.id, value)}
+            onRenamePhoto={ref => gridTileHost.current?.renameFromMenu(ref)}
+            onToggleCheckPhoto={(ref, extendRange, ordered) => {
+              if (extendRange) selection.selectRange(ref.id, ordered, true);
+              else selection.toggle(ref.id);
+            }}
+            onUndo={gridUndo}
+            photos={visibleDocuments}
+            projectId={project.id}
+            selectedIds={selection.ids}
+            selectionMode={selection.enabled}
+            square={grid.scope.square}
+            tileSize={grid.size}
+            working={working}
+          />
+        </Suspense>
       ) : (
         <div
           className="mt-1.5 grid items-start gap-2"
