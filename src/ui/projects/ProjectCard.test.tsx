@@ -44,7 +44,6 @@ function renderCard(documents: LibraryDocumentRef[], ingestPhase?: 'preparing') 
 
 describe('ProjectCard cover', () => {
   it.each([
-    { count: 1, tiles: 1, columns: 'grid-cols-1', rows: 'grid-rows-1' },
     { count: 2, tiles: 2, columns: 'grid-cols-2', rows: 'grid-rows-1' },
     { count: 3, tiles: 3, columns: 'grid-cols-[2fr_1fr]', rows: 'grid-rows-2' },
     { count: 4, tiles: 4, columns: 'grid-cols-2', rows: 'grid-rows-2' },
@@ -60,6 +59,18 @@ describe('ProjectCard cover', () => {
     expect(mosaic.querySelectorAll('img.object-cover')).toHaveLength(tiles);
     expect(mosaic.querySelectorAll(`[data-project-card-cover="${project.id}"]`)).toHaveLength(1);
     if (count === 3) expect(mosaic.firstElementChild?.classList.contains('row-span-2')).toBe(true);
+  });
+
+  it('fits a single photo without enlarging its thumbnail', () => {
+    const { container } = renderCard([photo(0)]);
+    const mosaic = container.querySelector('[data-project-card-mosaic="1"]')!;
+    expect(mosaic.classList.contains('bg-inset')).toBe(true);
+    expect(mosaic.querySelector(`img.object-scale-down[data-project-card-cover="${project.id}"]`)).not.toBeNull();
+  });
+
+  it('fills the cover when only one thumbnail is available in a multi-photo project', () => {
+    const { container } = renderCard([photo(0), { ...photo(1), thumbnail: null }]);
+    expect(container.querySelector('[data-project-card-mosaic="1"] img.object-cover')).not.toBeNull();
   });
 
   it('shows an empty cover when there are no stored thumbnails', () => {
