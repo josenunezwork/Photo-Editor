@@ -147,7 +147,7 @@ function staticChunkViolation(
 
 function isProjectMethodOrAskChunk(path: string): boolean {
   // The shared marketplace directory also contains two Ask-only chunks.
-  return /^(?:project-methods?|agent(?:-[^/]+)?|ask(?:-[^/]+)?)-lazy\//u.test(path)
+  return /^(?:project-methods?|agent(?:-[^/]+)?|ask(?:-[^/]+)?|canvas-extension)-lazy\//u.test(path)
     || /^marketplace-batch-lazy\/(?:agent-ask-set|ask-set-compare)-/u.test(path);
 }
 

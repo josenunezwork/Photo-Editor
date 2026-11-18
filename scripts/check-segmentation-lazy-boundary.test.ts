@@ -107,6 +107,7 @@ describe('segmentation built artifact evaluator', () => {
     'agent-brief-lazy/agent-brief-test.js',
     'agent-look-lazy/agent-look-test.js',
     'agent-provider-lazy/agent-provider-test.js',
+    'canvas-extension-lazy/canvas-extension-test.js',
     'marketplace-batch-lazy/agent-ask-set-test.js',
     'marketplace-batch-lazy/ask-set-compare-test.js',
   ])('rejects the dependency %s through a shared chunk', (path) => {
