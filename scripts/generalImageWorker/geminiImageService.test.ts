@@ -62,7 +62,7 @@ describe('Gemini image service', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([10, 20, 30, 42, 200, 200, 200, 255, 0, 0, 0, 0, 200, 200, 200, 4]));
     expect(result).toMatchObject({
-      chargedMicros: 36_992, costStatus: 'actual', reservedMicros: cap,
+      chargedMicros: 41_942, costStatus: 'actual', reservedMicros: cap,
       usage: { textInputTokens: 41, imageInputTokens: 1120, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 },
     });
     expect(result.measurements).toEqual({ sourceWidth: 2, sourceHeight: 2, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 511, carrierSourceY: 511, carrierSourceAreaFraction: 4 / (1024 * 1024), providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 2, detailSourceFraction: 0, detailCandidateFraction: 1 });
@@ -181,7 +181,7 @@ it('uses the isolated 2K identity, centered carrier and exact protected source c
     expect([padded.width, padded.height]).toEqual([2528, 1696]);
     expect(Array.from(padded.data.slice((48 * 2528 + 64) * 4, (48 * 2528 + 64) * 4 + 4))).toEqual([33, 33, 33, 33]);
     expect(Array.from(padded.data.slice(0, 4))).toEqual([0, 0, 0, 0]);
-    return output(response);
+    return output(response, { usage: capturedUsage });
   });
   const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, imageSize: '2K', fetcher });
   expect(await adapter.status(signal())).toMatchObject({ executionRevision: 'gemini-image-jpeg-2k-v3', maxCostMicrosPerCall: cap });
@@ -191,7 +191,9 @@ it('uses the isolated 2K identity, centered carrier and exact protected source c
   expect(Array.from(actual.slice(0, 12))).toEqual([33, 33, 33, 33, 180, 180, 180, 33, 33, 33, 33, 33]);
   const expected = Uint8Array.from(rgba); expected.set([180, 180, 180, 33], 4);
   expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
-  expect(result.chargedMicros).toBe(812_256);
+  expect(result).toMatchObject({ chargedMicros: 812_256, costStatus: 'upper-bound' });
+  expect(result).not.toHaveProperty('usage');
+  expect(result).not.toHaveProperty('reservedMicros');
   expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth: 2528, carrierHeight: 1696, carrierSourceX: 64, carrierSourceY: 48, carrierSourceAreaFraction: width * height / (2528 * 1696), providerOutputWidth: 2528, providerOutputHeight: 1696, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 2, detailSourceFraction: 0, detailCandidateFraction: 1 });
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
 }, 20000);
@@ -238,7 +240,7 @@ it('retains the actual receipt when a geometry-valid JPEG fails decoding', async
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(corrupt.toString('base64'), { usage: capturedUsage }) : catalog());
   await expect(service(fetcher).imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
     name: 'ImageServiceFailure', kind: 'invalid', dispatch: 'sent', diagnostic: { revision: diagnosticRevision, reason: 'image-decode' },
-    receipt: { chargedMicros: 36_992, costStatus: 'actual', reservedMicros: cap },
+    receipt: { chargedMicros: 41_942, costStatus: 'actual', reservedMicros: cap },
   });
 });
 

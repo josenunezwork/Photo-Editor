@@ -35,12 +35,24 @@ const interactionsUsage = {
   output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'text', tokens: 3 }],
 };
 it.each([
-  [geminiModel, 39_588],
-  ['gemini-3.1-flash-lite-image', 34_669],
-])('prices aggregate input, image output, and remaining output plus thought for %s', (model, chargedMicros) => {
-  expect(geminiImageActualCost(model, interactionsUsage)).toEqual({ chargedMicros, usage: {
+  [geminiModel, 45_870],
+  ['gemini-3.1-flash-lite-image', 42_399],
+])('prices unclassified output at the image rate and text output and thought at the text rate for %s', (model, chargedMicros) => {
+  expect(geminiImageActualCost(model, interactionsUsage, '1K')).toEqual({ chargedMicros, usage: {
     textInputTokens: 277, imageInputTokens: 2300, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120,
   } });
+});
+it.each([
+  [undefined, 37_563], [2500, 37_563], [2715, 37_770],
+])('bills the larger input count once with initial_input_tokens=%s', (initial_input_tokens, chargedMicros) => {
+  const usage = { ...interactionsUsage, initial_input_tokens, total_output_tokens: 1123, total_tokens: 3710 };
+  expect(geminiImageActualCost(geminiModel, usage, '1K')?.chargedMicros).toBe(chargedMicros);
+});
+it.each([
+  ['1K', 1119, false], ['1K', 1120, true], ['2K', 1679, false], ['2K', 1680, true],
+] as const)('requires a complete %s image even when the output total covers it (%i image tokens)', (size, tokens, accepted) => {
+  const usage = { ...interactionsUsage, total_output_tokens: 1800, total_tokens: 4387, output_tokens_by_modality: [{ modality: 'image', tokens }] };
+  expect(geminiImageActualCost(geminiModel, usage, size) !== null).toBe(accepted);
 });
 it.each([
   { total_input_tokens: '2577' }, { initial_input_tokens: -1 }, { total_output_tokens: 1393.5 },
@@ -50,12 +62,25 @@ it.each([
   { output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'text', tokens: 274 }] },
   { output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'audio', tokens: 1 }] },
 ])('refuses incomplete or contradictory Interactions usage (%j)', overrides => {
-  expect(geminiImageActualCost(geminiModel, { ...interactionsUsage, ...overrides })).toBeNull();
+  expect(geminiImageActualCost(geminiModel, { ...interactionsUsage, ...overrides }, '1K')).toBeNull();
 });
-it('keeps reported Gemini overages eligible for actual settlement', () => {
-  const usage = { ...interactionsUsage, total_thought_tokens: 200_000, total_tokens: undefined };
-  expect(geminiImageActualCost(geminiModel, usage)?.chargedMicros).toBe(1_539_513);
-  expect(geminiImageActualCost('unreviewed', usage)).toBeNull();
+it.each([
+  { total_input_tokens: 131_073 }, { initial_input_tokens: 131_073 },
+  { total_output_tokens: 4097 }, { total_thought_tokens: 32_769 },
+])('keeps the bound for a reported Gemini overage (%j)', overrides => {
+  expect(geminiImageActualCost(geminiModel, { ...interactionsUsage, total_tokens: undefined, ...overrides }, '1K')).toBeNull();
+});
+it('keeps the Lite bound above its input limit or the Gemini settlement thought limit', () => {
+  const lite = 'gemini-3.1-flash-lite-image';
+  expect(geminiImageActualCost(lite, { ...interactionsUsage, initial_input_tokens: 65_537 }, '1K')).toBeNull();
+  expect(geminiImageActualCost(lite, { ...interactionsUsage, total_thought_tokens: 32_769, total_tokens: undefined }, '1K')).toBeNull();
+});
+it('accepts usage at the admitted maxima and rejects unknown models and unsupported sizes', () => {
+  const usage = { ...interactionsUsage, total_input_tokens: 131_072, initial_input_tokens: 131_072, total_output_tokens: 4096,
+    total_thought_tokens: 32_768, total_tokens: 167_936 };
+  expect(geminiImageActualCost(geminiModel, usage, '1K')?.chargedMicros).toBe(565_181);
+  expect(geminiImageActualCost('unreviewed', interactionsUsage, '1K')).toBeNull();
+  expect(geminiImageActualCost('gemini-3.1-flash-lite-image', interactionsUsage, '2K')).toBeNull();
 });
 
 it.each([

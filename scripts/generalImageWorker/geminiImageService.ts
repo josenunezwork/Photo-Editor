@@ -1,4 +1,4 @@
-import { geminiImageActualCost, geminiImageCostBound } from './imagePrices';
+import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound } from './imagePrices';
 import { createHash, randomBytes } from 'node:crypto';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, type GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type OriginalReferenceCall } from './originalReferenceBinding';
@@ -473,7 +473,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       if (mask) input.push({ type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' }, { type: 'image', mime_type: 'image/png', data: Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: mapping ? prepareGeminiFullFrameMask(target.mask!, mapping) : maskGuide(mask, width, height, canvas, x, y) })).toString('base64') });
       input.push(...detailParts, ...selectedReferenceParts);
       abortIfNeeded(signal);
-      const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: imageSize } });
+      const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: GEMINI_IMAGE_MAX_OUTPUT_TOKENS, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: imageSize } });
       if ((selectedReference || originalReferenceEnabled) && Buffer.byteLength(body, 'utf8') > GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES) throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference request exceeded its byte limit.');
       abortIfNeeded(signal);
       if (referenceCall && (!recipientDigest || !consumeOriginalReferenceSend(referenceCall, request, recipientDigest, body, GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES, signal))) throw new ImageServiceFailure('input', 'notSent', 'Original reference disclosure is no longer current.');
@@ -483,7 +483,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       catch { throw new ImageServiceFailure('unknown', 'unknown'); }
       if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
       const payload = await boundedJson(response, MAX_RESPONSE_BYTES, true, signal);
-      const actual = isRecord(payload) && payload.model === model ? geminiImageActualCost(model, payload.usage) : null;
+      const actual = isRecord(payload) && payload.model === model ? geminiImageActualCost(model, payload.usage, imageSize) : null;
       const receipt = actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : undefined;
       const bindingFailure = () => new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.', undefined, undefined, receipt);
       if (!stillBound()) throw bindingFailure();

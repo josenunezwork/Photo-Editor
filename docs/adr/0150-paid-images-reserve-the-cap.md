@@ -12,6 +12,7 @@ the published rates in `imagePrices.ts`, releases the rest of the reservation an
 Missing or implausible usage keeps the full ceiling as the charge. A charge above the ceiling is recorded truthfully,
 stops further paid images in that run (durably, across resume) and is shown to the person. Direct image edits are
 priced at full uncached input rates.
+Gemini settlement bills the larger of total and initial input, bills image and unclassified output at the image rate, and bills text output and thought at the text rate. Usage below the requested size’s one-image floor or above the admitted limits keeps the bound.
 
 ## Reason
 

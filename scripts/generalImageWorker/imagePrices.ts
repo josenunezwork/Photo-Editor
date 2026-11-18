@@ -11,6 +11,8 @@ import type { GeneralImageImageUsage } from '@/lib/automation/generalImage/types
  * Pre-checks assume no cache or batch discount. Unknown model identities fail closed.
  */
 export const IMAGE_PRICE_REVIEW_DATE = '2026-11-16';
+export const GEMINI_IMAGE_MAX_OUTPUT_TOKENS = 4096;
+const GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS = 32_768;
 export const IMAGE_PRICES = Object.freeze({
   'gpt-image-2.5-sunburst': Object.freeze({ input: 8, textInput: 5, cachedTextInput: 5, cachedImageInput: 8, imageOutput: 30, partialTokens: 100, qualityEdges: Object.freeze({ low: 16, medium: 24, high: 48, xhigh: 64, max: 96 }),
     source: 'https://developers.openai.com/api/docs/guides/image-generation#calculating-costs',
@@ -31,7 +33,7 @@ export const IMAGE_PRICES = Object.freeze({
     reviewedAt: '2026-11-17',
     inputTokenFormula: null,
   }),
-  'gemini-nano-banana-2.1': Object.freeze({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 131_072, maxThought: 32_768, image1K: 33_600, image2K: 50_400 }),
+  'gemini-nano-banana-2.1': Object.freeze({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 131_072, maxThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS, image1K: 33_600, image2K: 50_400 }),
   'gemini-3.1-flash-lite-image': Object.freeze({ input: 0.25, textOutput: 1.5, imageOutput: 30, maxInput: 65_536, maxThought: 65_536, image1K: 33_600, image2K: null }),
 });
 export type ImageQuality = keyof typeof IMAGE_PRICES['gpt-image-2.5-sunburst']['qualityEdges'] | 'auto';
@@ -133,14 +135,14 @@ export function geminiImageCostBound(model: string, size: '1K' | '2K'): number |
   const price = IMAGE_PRICES[model], imageCost = size === '1K' ? price.image1K : price.image2K;
   if (imageCost === null) return null;
   // The request caps output at 4096; charge it all at the image rate as well as a complete output image.
-  return Math.ceil(price.maxInput * 2 * price.input + 4096 * price.imageOutput + price.maxThought * price.textOutput + imageCost);
+  return Math.ceil(price.maxInput * 2 * price.input + GEMINI_IMAGE_MAX_OUTPUT_TOKENS * price.imageOutput + price.maxThought * price.textOutput + imageCost);
 }
 
 function tokenCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-function geminiImageTokens(breakdown: unknown, total: number): number | null {
+function geminiTokenBreakdown(breakdown: unknown, total: number): { image: number; text: number } | null {
   if (!Array.isArray(breakdown)) return null;
   const counts = new Map<string, number>();
   for (const entry of breakdown) {
@@ -149,26 +151,29 @@ function geminiImageTokens(breakdown: unknown, total: number): number | null {
     counts.set(entry.modality, entry.tokens);
   }
   const image = counts.get('image') ?? 0;
-  return image > 0 && image <= total - (counts.get('text') ?? 0) ? image : null;
+  const text = counts.get('text') ?? 0;
+  return image > 0 && image <= total - text ? { image, text } : null;
 }
 
 /** Prices one Interactions edit from its usage at standard, uncached rates. */
-export function geminiImageActualCost(model: string, value: unknown): { chargedMicros: number; usage: GeneralImageImageUsage } | null {
+export function geminiImageActualCost(model: string, value: unknown, size: '1K' | '2K'): { chargedMicros: number; usage: GeneralImageImageUsage } | null {
   if (model !== 'gemini-nano-banana-2.1' && model !== 'gemini-3.1-flash-lite-image') return null;
   if (!isRecord(value)) return null;
   const { total_input_tokens: input, total_output_tokens: output, total_thought_tokens: thought = 0,
     total_tokens: total, total_tool_use_tokens: tool = 0, total_cached_tokens: cached = 0, initial_input_tokens: initial } = value;
   if (!tokenCount(input) || !tokenCount(output) || !tokenCount(thought) || !tokenCount(cached) || cached > input
     || (initial !== undefined && !tokenCount(initial)) || tool !== 0) return null;
-  if (total !== undefined && (!tokenCount(total) || total !== input + output + thought)) return null;
-  const imageInput = geminiImageTokens(value.input_tokens_by_modality, input);
-  const imageOutput = geminiImageTokens(value.output_tokens_by_modality, output);
-  if (imageInput === null || imageOutput === null) return null;
   const price = IMAGE_PRICES[model];
-  // Interactions also reports the first-turn input count. The aggregate input is charged once.
-  // The output split can leave tokens unclassified, so charge the remainder at the text rate.
-  const chargedMicros = Math.ceil(input * price.input + imageOutput * price.imageOutput + (output - imageOutput + thought) * price.textOutput);
-  if (!Number.isSafeInteger(chargedMicros)) return null;
-  return { chargedMicros, usage: { textInputTokens: input - imageInput, imageInputTokens: imageInput,
-    cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: imageOutput } };
+  const billedInput = Math.max(input, initial ?? input);
+  if (billedInput > price.maxInput || output > GEMINI_IMAGE_MAX_OUTPUT_TOKENS || thought > GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS) return null;
+  if (total !== undefined && (!tokenCount(total) || total !== input + output + thought)) return null;
+  const inputBreakdown = geminiTokenBreakdown(value.input_tokens_by_modality, input);
+  const outputBreakdown = geminiTokenBreakdown(value.output_tokens_by_modality, output);
+  const imageCost = size === '1K' ? price.image1K : price.image2K;
+  if (!inputBreakdown || !outputBreakdown || imageCost === null || outputBreakdown.image < imageCost / price.imageOutput) return null;
+  // Only classified text output gets the lower rate because unclassified output might be image tokens.
+  const chargedMicros = Math.ceil(billedInput * price.input + (output - outputBreakdown.text) * price.imageOutput
+    + (outputBreakdown.text + thought) * price.textOutput);
+  return { chargedMicros, usage: { textInputTokens: input - inputBreakdown.image, imageInputTokens: inputBreakdown.image,
+    cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: outputBreakdown.image } };
 }
