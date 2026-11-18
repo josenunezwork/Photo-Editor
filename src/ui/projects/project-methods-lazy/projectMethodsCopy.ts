@@ -155,6 +155,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   reviewTitle: 'Review Results',
   resultSize: (width: number, height: number) => `Results are ${dimensionText(width, height)}`,
   readySection: (count: number) => `Ready to keep (${count})`,
+  keptSection: (count: number) => `Kept (${count})`,
   preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need a check (${count})`,
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,

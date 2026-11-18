@@ -253,12 +253,14 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await firstResult.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect(firstResult).toHaveAttribute('data-project-method-result-state', 'kept', { timeout: 120_000 });
   await expect(footer.getByText(COPY.keptCount(1, 5))).toBeVisible();
+  await expect(review.getByRole('heading', { name: COPY.readySection(4), exact: true })).toBeVisible();
 
   // The other four results each get one saved version.
   await footer.getByRole('button', { name: COPY.keepPassing(4), exact: true }).click();
   await expect(footer.getByText(COPY.keptCount(5, 5))).toBeVisible({ timeout: 600_000 });
   await expect(dialog.locator('[data-project-method-activity="keep"]')).toHaveCount(0, { timeout: 600_000 });
   await expect(dialog).toBeVisible();
+  await expect(review.getByRole('region', { name: COPY.keptSection(5), exact: true })).toBeVisible();
   await expect(review.locator('[data-project-method-keep-refusal]')).toHaveCount(0);
   const kept = await storedRefs(page, project.id);
   for (const ref of kept) {

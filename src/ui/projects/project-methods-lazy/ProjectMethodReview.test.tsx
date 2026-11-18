@@ -200,6 +200,8 @@ it('keeps and undoes only the clicked card, and updates the pinned counts', asyn
   await card.findByText(COPY.kept);
   expect(keep.mock.calls[0]![1]).toEqual([2]);
   expect(footer.getByText(COPY.keptCount(1, 2))).toBeTruthy();
+  const remaining = screen.getByRole('region', { name: COPY.readySection(1) });
+  expect(within(remaining).getByText(COPY.kept)).toBeTruthy();
   expect(await footer.findByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
   fireEvent.click(card.getByRole('button', { name: COPY.undo }));
   await card.findByText(COPY.undone);
@@ -208,6 +210,20 @@ it('keeps and undoes only the clicked card, and updates the pinned counts', asyn
   fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
   expect(keep.mock.calls[1]![1]).toEqual([0]);
   await footer.findByText(COPY.keptCount(1, 2));
+});
+
+it('names the section after the kept photos once every result has been kept', async () => {
+  await capacityJob();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  keep.mockImplementation(async (_jobId, ordinals) => ordinals.map(ordinal => {
+    items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+    return 'kept';
+  }));
+  const footer = renderReview();
+  fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(2) }));
+  const kept = await screen.findByRole('region', { name: COPY.keptSection(2) });
+  expect(within(kept).getAllByText(COPY.kept)).toHaveLength(2);
+  expect(footer.getByText(COPY.keptCount(2, 2))).toBeTruthy();
 });
 
 it('offers a single Ask handoff only with a live engine in a provider build', async () => {

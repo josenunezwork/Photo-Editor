@@ -233,6 +233,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     </li>;
   };
 
+  const preparedHeading = refusals.size || (changed.length === 0 && kept === 0)
+    ? COPY.preparedSection(prepared.length)
+    : changed.length > 0 ? COPY.readySection(changed.length) : COPY.keptSection(kept);
   return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={terminal ? 'ready' : 'running'}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-[13px] font-semibold text-primary" id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.reviewTitle}</h3>
@@ -243,7 +246,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     {terminal && !actions && (changed.length > 0 || kept > 0) ? <p className="text-[12px] text-secondary">{COPY.keepUnavailable}</p> : null}
     {prepared.length ? <section aria-labelledby="method-review-prepared" className="grid gap-2">
       <h4 className="text-[13px] font-semibold text-primary" id="method-review-prepared" ref={initialSection === 'ready' ? setSectionTarget : undefined} tabIndex={-1}>
-        {refusals.size ? COPY.preparedSection(prepared.length) : COPY.readySection(prepared.length)}
+        {preparedHeading}
       </h4>
       <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3">
         {prepared.map(row => {
