@@ -5,8 +5,10 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import {
   BRAND_MARK_PATCH,
   BRAND_MARK_RULES,
+  detectEdgeTextOrMarks,
   detectOverlayText,
   findBrandMark,
+  findRenderedDetachedIslands,
   learnBrandMarks,
   type BrandMarkBox,
   type BrandMarkCorner,
@@ -15,8 +17,11 @@ import {
   type BrandMarkScaleAnchor,
   type BrandMarkSet,
   type BrandMarkTemplate,
+  type EdgeTextOrMarksFinding,
+  type FrameEdgeSide,
   type OverlayTextFinding,
   type OverlayTextKind,
+  type RenderedDetachedIslandsFinding,
 } from '@/lib/marketplace/brandMarks';
 import type { LocalMethodDerivedSummary } from './methodLocalRunner';
 import type { LocalMethodMarkEvidence } from './methodLocalSubject';
@@ -34,8 +39,10 @@ import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 export {
   BRAND_MARK_PATCH,
   BRAND_MARK_RULES,
+  detectEdgeTextOrMarks,
   detectOverlayText,
   findBrandMark,
+  findRenderedDetachedIslands,
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   learnBrandMarks,
   type BrandMarkBox,
@@ -45,12 +52,15 @@ export {
   type BrandMarkScaleAnchor,
   type BrandMarkSet,
   type BrandMarkTemplate,
+  type EdgeTextOrMarksFinding,
+  type FrameEdgeSide,
   type GeneralImageMethodLogoCorner,
   type GeneralImageMethodLogos,
   type GeneralImageMethodReplacementMark,
   type GeneralImageMethodWhenTooSmall,
   type OverlayTextFinding,
   type OverlayTextKind,
+  type RenderedDetachedIslandsFinding,
 };
 
 export interface PhotoBrandMarkAnalysis {

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   BRAND_MARK_RULES,
+  detectEdgeTextOrMarks,
   detectOverlayText,
   findBrandMark,
+  findRenderedDetachedIslands,
   learnBrandMarks,
   type BrandMarkRaster,
 } from './brandMarks';
@@ -370,5 +372,55 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
         }
       }
     }
+  });
+
+  it('catches clipped caption glyph tops and rulers along any frame edge and catches detached ink islands on rendered results', () => {
+    // Fixture-shaped test for clipped bottom caption: product above, 2-px grey glyph tops along bottom edge.
+    const clippedBottom = canvas(320, 320);
+    paintRect(clippedBottom, 82, 12, 154, 296, [182, 184, 186]);
+    paintRect(clippedBottom, 82, 292, 154, 18, [16, 16, 18]); // dark product base
+    const alpha = new Uint8Array(320 * 320);
+    for (let y = 12; y < 310; y++) for (let x = 82; x < 236; x++) alpha[y * 320 + x] = 255;
+    for (let k = 0; k < 10; k++) {
+      paintRect(clippedBottom, 36 + k * 19, 318, 3, 2, [155, 155, 155]);
+    }
+    const bottomHit = detectEdgeTextOrMarks(clippedBottom, alpha);
+    expect(bottomHit).not.toBeNull();
+    expect(bottomHit!.edge).toBe('bottom');
+    expect(bottomHit!.componentCount).toBeGreaterThanOrEqual(3);
+
+    // Same class along the top edge (clipped page header / ruler).
+    const clippedTop = canvas(320, 320);
+    paintRect(clippedTop, 90, 42, 140, 240, [95, 112, 130]);
+    const topAlpha = new Uint8Array(320 * 320);
+    for (let y = 42; y < 282; y++) for (let x = 90; x < 230; x++) topAlpha[y * 320 + x] = 255;
+    paintRect(clippedTop, 40, 2, 120, 2, [120, 120, 120]);
+    expect(detectEdgeTextOrMarks(clippedTop, topAlpha)?.edge).toBe('top');
+
+    // Clean product with no edge marks passes both edge check and rendered island check.
+    const clean = canvas(320, 320);
+    paintRect(clean, 82, 24, 154, 260, [140, 145, 152]);
+    const cleanAlpha = new Uint8Array(320 * 320);
+    const renderedAlpha = new Float32Array(320 * 320);
+    for (let y = 24; y < 284; y++) for (let x = 82; x < 236; x++) {
+      cleanAlpha[y * 320 + x] = 255;
+      renderedAlpha[y * 320 + x] = 1;
+    }
+    // Smooth grounded shadow directly touching the product base stays connected and is NOT a detached island.
+    for (let dy = 0; dy < 10; dy++) {
+      const tone = Math.min(255, 200 + dy * 5);
+      paintRect(clean, 86, 284 + dy, 146, 1, [tone, tone, tone]);
+    }
+    expect(detectEdgeTextOrMarks(clean, cleanAlpha)).toBeNull();
+    expect(findRenderedDetachedIslands(clean.rgba, renderedAlpha, 320, 320, [255, 255, 255])).toBeNull();
+
+    // Adding a row of detached grey glyph tops 6 px below the shadow/base triggers findRenderedDetachedIslands.
+    for (let k = 0; k < 6; k++) {
+      paintRect(clean, 96 + k * 20, 302, 4, 2, [185, 185, 185]);
+    }
+    const islands = findRenderedDetachedIslands(clean.rgba, renderedAlpha, 320, 320, [255, 255, 255]);
+    expect(islands).not.toBeNull();
+    expect(islands!.islandCount).toBeGreaterThanOrEqual(5);
+    expect(islands!.inkPixels).toBeGreaterThanOrEqual(6);
   });
 });

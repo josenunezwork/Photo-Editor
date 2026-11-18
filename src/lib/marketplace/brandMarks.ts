@@ -1,6 +1,6 @@
 import { cutoutBorderStatistics } from './cutoutDetails';
 import { dilate, erode, labelComponents } from './morphology';
-import { estimateStudioSweepField } from './plainBackgroundCutout';
+import { estimateStudioSweepField, sampleStudioSweepAt } from './plainBackgroundCutout';
 
 /**
  * Brand marks learned from a set of catalogue photos, with no model and no network.
@@ -859,4 +859,241 @@ export function detectOverlayText(image: BrandMarkRaster, markInk?: { readonly b
     }
   }
   return kinds.size ? { confidence: high ? 'high' : 'low', kinds: [...kinds], boxes } : null;
+}
+
+export type FrameEdgeSide = 'top' | 'bottom' | 'left' | 'right';
+
+export interface EdgeTextOrMarksFinding {
+  readonly edge: FrameEdgeSide;
+  readonly componentCount: number;
+  readonly pixels: number;
+  readonly spanFraction: number;
+}
+
+/**
+ * Detects detached small ink components (clipped captions, page furniture, rulers) sitting in a narrow band along any
+ * frame edge on a plain backdrop, outside the product's main silhouette. Uses only the largest `maxMainPieces`
+ * matte components as the product so edge fragments that leaked into a matte are still caught.
+ */
+export function detectEdgeTextOrMarks(
+  image: BrandMarkRaster,
+  subjectAlpha: Uint8Array,
+  maxMainPieces = 1,
+): EdgeTextOrMarksFinding | null {
+  const { width: sw, height: sh, rgba: srcRgba } = image;
+  if (sw < 32 || sh < 32 || srcRgba.length !== sw * sh * 4 || subjectAlpha.length !== sw * sh) return null;
+  const scale = Math.min(1, 500 / Math.max(sw, sh));
+  const w = Math.max(16, Math.round(sw * scale)), h = Math.max(16, Math.round(sh * scale)), n = w * h;
+  const rgba = scale === 1 ? srcRgba : (() => {
+    const out = new Uint8Array(n * 4);
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.floor(y * sh / h), y1 = Math.max(y0 + 1, Math.ceil((y + 1) * sh / h));
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.floor(x * sw / w), x1 = Math.max(x0 + 1, Math.ceil((x + 1) * sw / w));
+        let r = 0, g = 0, b = 0, a = 0;
+        for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++) {
+          const p = (sy * sw + sx) * 4;
+          r += srcRgba[p]!; g += srcRgba[p + 1]!; b += srcRgba[p + 2]!; a += srcRgba[p + 3]!;
+        }
+        const count = (x1 - x0) * (y1 - y0), o = (y * w + x) * 4;
+        out[o] = Math.round(r / count); out[o + 1] = Math.round(g / count); out[o + 2] = Math.round(b / count); out[o + 3] = Math.round(a / count);
+      }
+    }
+    return out;
+  })();
+
+  const working = { width: w, height: h, data: rgba };
+  const sweep = estimateStudioSweepField(working);
+  const border = sweep ? null : cutoutBorderStatistics(working);
+  const plainBackdrop = sweep !== null || (border !== null && Math.min(...border.mean) >= 210);
+  if (!plainBackdrop) return null;
+
+  const rawProd = new Uint8Array(n);
+  for (let y = 0; y < h; y++) {
+    const sy0 = Math.floor(y * sh / h), sy1 = Math.max(sy0 + 1, Math.ceil((y + 1) * sh / h));
+    for (let x = 0; x < w; x++) {
+      const sx0 = Math.floor(x * sw / w), sx1 = Math.max(sx0 + 1, Math.ceil((x + 1) * sw / w));
+      let on = 0;
+      for (let sy = sy0; sy < sy1 && !on; sy++) for (let sx = sx0; sx < sx1; sx++) {
+        if (subjectAlpha[sy * sw + sx]! >= 16) { on = 1; break; }
+      }
+      rawProd[y * w + x] = on;
+    }
+  }
+  const prodLabeled = labelComponents(rawProd, w, h, 8);
+  const prodComps = [...prodLabeled.components].sort((a, b) => b.pixels - a.pixels);
+  if (!prodComps.length) return null;
+  const mainIds = new Set(prodComps.slice(0, Math.max(1, maxMainPieces)).map(c => c.id));
+  const mainProd = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (mainIds.has(prodLabeled.labels[i]!)) mainProd[i] = 1;
+  const prodHalo = dilate(mainProd, w, h, 2);
+
+  const bPix = new Float64Array(3);
+  const bgMean = border ? border.mean : [255, 255, 255];
+  const ink = new Uint8Array(n);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (prodHalo[i]) continue;
+      const p = i * 4;
+      if (rgba[p + 3]! < 200) continue;
+      let br: number, bg: number, bb: number;
+      if (sweep) {
+        const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / w));
+        const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / h));
+        sampleStudioSweepAt(sweep, wx, wy, bPix);
+        br = bPix[0]!; bg = bPix[1]!; bb = bPix[2]!;
+      } else {
+        br = bgMean[0]!; bg = bgMean[1]!; bb = bgMean[2]!;
+      }
+      if (Math.max(Math.abs(rgba[p]! - br), Math.abs(rgba[p + 1]! - bg), Math.abs(rgba[p + 2]! - bb)) > 22) ink[i] = 1;
+    }
+  }
+
+  const { components } = labelComponents(ink, w, h, 8);
+  const bandY = Math.max(8, Math.round(h * 0.06));
+  const bandX = Math.max(8, Math.round(w * 0.06));
+  const maxCompPx = Math.max(24, Math.round(n * 0.003));
+  const sides: readonly {
+    readonly edge: FrameEdgeSide;
+    readonly items: typeof components;
+    readonly axis: 'x' | 'y';
+    readonly limit: number;
+    readonly band: number;
+  }[] = [
+    { edge: 'bottom', items: components.filter(c => c.pixels >= 2 && c.pixels <= maxCompPx && c.box.y >= h - bandY && c.box.height <= bandY), axis: 'x', limit: w, band: bandY },
+    { edge: 'top', items: components.filter(c => c.pixels >= 2 && c.pixels <= maxCompPx && c.box.y + c.box.height <= bandY && c.box.height <= bandY), axis: 'x', limit: w, band: bandY },
+    { edge: 'left', items: components.filter(c => c.pixels >= 2 && c.pixels <= maxCompPx && c.box.x + c.box.width <= bandX && c.box.width <= bandX), axis: 'y', limit: h, band: bandX },
+    { edge: 'right', items: components.filter(c => c.pixels >= 2 && c.pixels <= maxCompPx && c.box.x >= w - bandX && c.box.width <= bandX), axis: 'y', limit: h, band: bandX },
+  ];
+
+  for (const side of sides) {
+    if (!side.items.length) continue;
+    const totalPx = side.items.reduce((s, c) => s + c.pixels, 0);
+    const minC = Math.min(...side.items.map(c => (side.axis === 'x' ? c.box.x : c.box.y)));
+    const maxC = Math.max(...side.items.map(c => (side.axis === 'x' ? c.box.x + c.box.width : c.box.y + c.box.height)));
+    const spanFraction = (maxC - minC) / side.limit;
+    if (side.items.length >= 3 && totalPx >= 10 && spanFraction >= 0.08) {
+      return { edge: side.edge, componentCount: side.items.length, pixels: totalPx, spanFraction };
+    }
+    // Single thin bar/ruler or clipped page-furniture mark touching an edge.
+    for (const c of side.items) {
+      const along = side.axis === 'x' ? c.box.width : c.box.height;
+      const across = side.axis === 'x' ? c.box.height : c.box.width;
+      const elongatedRule = c.pixels >= 12 && along >= side.limit * 0.12 && across <= Math.max(6, Math.round(side.band * 0.5));
+      const frameMark = c.touchesFrame && c.pixels >= 18 && along >= side.limit * 0.06;
+      if (elongatedRule || frameMark) {
+        return { edge: side.edge, componentCount: side.items.length, pixels: totalPx, spanFraction: Math.max(spanFraction, along / side.limit) };
+      }
+    }
+  }
+  return null;
+}
+
+export interface RenderedDetachedIslandsFinding {
+  readonly islandCount: number;
+  readonly inkPixels: number;
+  readonly maxIslandPixels: number;
+}
+
+/**
+ * Checks the rendered result (prior to compositing an intentional corner logo layer) for visible ink islands
+ * detached from the product's main silhouette and its directly connected contact shadow. Uses max-pooling when
+ * downscaling large outputs so thin caption lines remain visible.
+ */
+export function findRenderedDetachedIslands(
+  renderedRgba: Uint8Array,
+  renderedAlpha: Float32Array,
+  width: number,
+  height: number,
+  background: readonly [number, number, number],
+  maxMainPieces = 1,
+): RenderedDetachedIslandsFinding | null {
+  if (width < 16 || height < 16 || renderedRgba.length !== width * height * 4 || renderedAlpha.length !== width * height) {
+    return null;
+  }
+  const scale = Math.min(1, 500 / Math.max(width, height));
+  const w = Math.max(16, Math.round(width * scale)), h = Math.max(16, Math.round(height * scale)), n = w * h;
+  const prod = new Uint8Array(n);
+  const softVisible = new Uint8Array(n);
+  const strongVisible = new Uint8Array(n);
+
+  for (let y = 0; y < h; y++) {
+    const sy0 = Math.floor(y * height / h), sy1 = Math.max(sy0 + 1, Math.ceil((y + 1) * height / h));
+    for (let x = 0; x < w; x++) {
+      const sx0 = Math.floor(x * width / w), sx1 = Math.max(sx0 + 1, Math.ceil((x + 1) * width / w));
+      let maxA = 0, maxD = 0;
+      for (let sy = sy0; sy < sy1; sy++) {
+        for (let sx = sx0; sx < sx1; sx++) {
+          const si = sy * width + sx;
+          const a = renderedAlpha[si]!;
+          if (a > maxA) maxA = a;
+          const sp = si * 4;
+          const d = Math.max(
+            Math.abs(renderedRgba[sp]! - background[0]),
+            Math.abs(renderedRgba[sp + 1]! - background[1]),
+            Math.abs(renderedRgba[sp + 2]! - background[2]),
+          );
+          if (d > maxD) maxD = d;
+        }
+      }
+      const i = y * w + x;
+      if (maxA >= 0.05) prod[i] = 1;
+      if (maxD >= 5) softVisible[i] = 1;
+      if (maxD >= 16) strongVisible[i] = 1;
+    }
+  }
+
+  const prodLabeled = labelComponents(prod, w, h, 8);
+  const prodComps = [...prodLabeled.components].sort((a, b) => b.pixels - a.pixels);
+  if (!prodComps.length) return null;
+  const mainIds = new Set(prodComps.slice(0, Math.max(1, maxMainPieces)).map(c => c.id));
+  const mainSeed = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (mainIds.has(prodLabeled.labels[i]!)) mainSeed[i] = 1;
+
+  // Dilate main silhouette by 2 px and flood-fill through the soft shadow ramp (>= 5) so genuine attached
+  // contact shadows stay connected while any detached ink island across clean background remains unreached.
+  const mainHalo = dilate(mainSeed, w, h, 2);
+  const connected = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  for (let i = 0; i < n; i++) {
+    if (mainHalo[i]) {
+      connected[i] = 1;
+      queue[tail++] = i;
+    }
+  }
+  while (head < tail) {
+    const cur = queue[head++]!;
+    const cx = cur % w, cy = (cur - cx) / w;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx;
+        if (nx < 0 || nx >= w) continue;
+        const ni = ny * w + nx;
+        if (!connected[ni] && softVisible[ni]) {
+          connected[ni] = 1;
+          queue[tail++] = ni;
+        }
+      }
+    }
+  }
+
+  const detached = new Uint8Array(n);
+  let detachedAny = 0;
+  for (let i = 0; i < n; i++) {
+    if (strongVisible[i] && !connected[i]) {
+      detached[i] = 1;
+      detachedAny++;
+    }
+  }
+  if (detachedAny === 0) return null;
+  const detComps = labelComponents(detached, w, h, 8).components.filter(c => c.pixels >= 2);
+  const inkPixels = detComps.reduce((s, c) => s + c.pixels, 0);
+  const maxIslandPixels = detComps.reduce((m, c) => Math.max(m, c.pixels), 0);
+  // Ignore isolated 1–3 px quantization specks; catch dotted rows of clipped glyph tops (>= 6 px) or any >= 4 px island.
+  if (inkPixels < 6 && maxIslandPixels < 4) return null;
+  return { islandCount: detComps.length, inkPixels, maxIslandPixels };
 }

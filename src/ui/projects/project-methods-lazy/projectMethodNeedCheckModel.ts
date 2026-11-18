@@ -118,6 +118,11 @@ const REDUNDANT_GROUP_CARD_REASONS: Readonly<Record<ProjectMethodNeedCheckGroupK
     PROJECT_METHODS_COPY.checkFailed,
     'Needs check',
   ]),
+  'edge-text-or-marks': new Set([
+    projectMethodReasonText(['edge-text-or-marks']),
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
   'logo-check': new Set([
     PROJECT_METHODS_COPY.checkFailed,
     'Needs check',
@@ -240,6 +245,8 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
       if (token === 'mark-overlap') return 'logo-overlap';
       if (token === 'overlay-text') return 'overlay-text';
       if (token === 'possible-overlay-text') return 'possible-overlay-text';
+      if (token === 'edge-text-or-marks') return 'edge-text-or-marks';
+      if (token === 'detached-ink-islands') return 'background-check';
       if (token === 'mark-not-found' || token === 'mark-not-on-plain-background' || token === 'mark-not-visible' || token === 'invalid-replacement-mark') {
         return 'logo-check';
       }

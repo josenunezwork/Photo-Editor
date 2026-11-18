@@ -2,6 +2,7 @@ import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonic
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
+import { detectEdgeTextOrMarks, findRenderedDetachedIslands } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -489,6 +490,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     }
     const mask = subject?.alpha ? subject.alpha.slice() : new Uint8Array(n).fill(255);
     if (subject?.alpha && verifiedPlainMark) clearMarkFromAlpha(mask, source.width, verifiedPlainMark);
+    const maxMainPieces = subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour' ? 2 : 1;
+    if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
     const box = frame ? wholeProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };
     if (!box) return refuse('empty-subject');
@@ -560,6 +563,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       frameSubject: true, margin, shadow }, hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
       targetSize: { width: target.width, height: target.height }, transform });
     if (logo && renderedSubjectOverlapsLogo(rendered.alpha, rendered.width, rendered.height, logo)) return refuse('mark-overlap');
+    if (requiresSubject && findRenderedDetachedIslands(rendered.rgba, rendered.alpha, rendered.width, rendered.height, background, maxMainPieces)) {
+      return refuse('detached-ink-islands');
+    }
 
     const bounds = alphaBoundingBox(rendered.alpha, rendered, 0.12);
     const values = new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();

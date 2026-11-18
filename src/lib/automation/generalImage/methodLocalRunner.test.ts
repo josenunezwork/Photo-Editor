@@ -501,4 +501,65 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const replace400 = { ...keepSize400, artifact: { ...keepSize400.artifact, logos: { policy: 'replace' as const, mark: shopMark } } };
     expect((await runLocalMethod(replace400, inBoundsPromo)).receipt.failures).toEqual(['possible-overlay-text']);
   });
+
+  it('refuses a product with clipped caption glyph tops at the bottom edge and refuses detached ink islands in the rendered result', async () => {
+    // Fixture-shaped test: locker-like product with a row of clipped glyph tops along the bottom frame edge.
+    const clippedCaption = studioProductWithCornerMark({
+      width: 320,
+      height: 320,
+      productBox: { x: 82, y: 12, w: 154, h: 294, rgb: [165, 168, 172] },
+      withMark: false,
+    });
+    for (let y = 290; y < 306; y++) {
+      for (let x = 82; x < 236; x++) clippedCaption.rgba.set([18, 18, 20, 255], (y * 320 + x) * 4);
+    }
+    for (let k = 0; k < 10; k++) {
+      for (let y = 318; y < 320; y++) {
+        for (let x = 36 + k * 19; x < 39 + k * 19; x++) {
+          clippedCaption.rgba.set([165, 165, 165, 255], (y * 320 + x) * 4);
+        }
+      }
+    }
+    const method = await whiteMethod();
+    const native320 = {
+      ...method,
+      artifact: {
+        ...method.artifact,
+        targetProfile: { ...method.artifact.targetProfile, width: 320, height: 320 },
+        maxEnlargement: 1.25,
+      },
+    };
+    const res = await runLocalMethod(native320, clippedCaption);
+    expect(res.status).toBe('needs-check');
+    expect(res.receipt.failures).toEqual(['edge-text-or-marks']);
+
+    // Detached ink fragments NOT near a frame edge that still sneak into the rendered result via a supplied matte fail the rendered island check.
+    const withStrayDot = studioProductWithCornerMark({
+      width: 320,
+      height: 320,
+      productBox: { x: 82, y: 40, w: 154, h: 200, rgb: [110, 122, 138] },
+      withMark: false,
+    });
+    for (let k = 0; k < 4; k++) {
+      for (let y = 258; y < 262; y++) {
+        for (let x = 110 + k * 24; x < 115 + k * 24; x++) {
+          withStrayDot.rgba.set([90, 90, 90, 255], (y * 320 + x) * 4);
+        }
+      }
+    }
+    const strayAlpha = new Uint8Array(320 * 320);
+    for (let y = 40; y < 240; y++) for (let x = 82; x < 236; x++) strayAlpha[y * 320 + x] = 255;
+    for (let k = 0; k < 4; k++) {
+      for (let y = 258; y < 262; y++) {
+        for (let x = 110 + k * 24; x < 115 + k * 24; x++) strayAlpha[y * 320 + x] = 255;
+      }
+    }
+    const strayDigest = await sha256Bytes(withStrayDot.rgba);
+    const strayRes = await runLocalMethod(native320, {
+      ...withStrayDot,
+      evidence: { width: 320, height: 320, pixelDigest: strayDigest, alpha: strayAlpha, confidence: 0.99, route: 'admitted-matte' },
+    });
+    expect(strayRes.status).toBe('needs-check');
+    expect(strayRes.receipt.failures).toEqual(['detached-ink-islands']);
+  });
 });

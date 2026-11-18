@@ -390,6 +390,8 @@ export const PROJECT_METHOD_MARK_REASONS = Object.freeze({
   overlap: 'The product would overlap the logo.',
   overlayText: 'Text over the product.',
   possibleOverlayText: 'Possible text over the product.',
+  edgeTextOrMarks: 'Text or marks at the edge of the photo.',
+  detachedInkIslands: 'Extra marks or fragments remain outside the product.',
   markNotFound: 'The logo could not be found on this photo.',
   notPlainBackground: 'The corner logo does not sit on a plain background.',
   notVisible: 'The corner logo would not show against this background.',
@@ -422,6 +424,8 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'mark-overlap': PROJECT_METHOD_MARK_REASONS.overlap,
   'overlay-text': PROJECT_METHOD_MARK_REASONS.overlayText,
   'possible-overlay-text': PROJECT_METHOD_MARK_REASONS.possibleOverlayText,
+  'edge-text-or-marks': PROJECT_METHOD_MARK_REASONS.edgeTextOrMarks,
+  'detached-ink-islands': PROJECT_METHOD_MARK_REASONS.detachedInkIslands,
   'mark-not-found': PROJECT_METHOD_MARK_REASONS.markNotFound,
   'mark-not-on-plain-background': PROJECT_METHOD_MARK_REASONS.notPlainBackground,
   'mark-not-visible': PROJECT_METHOD_MARK_REASONS.notVisible,
@@ -501,6 +505,10 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   'possible-overlay-text': {
     title: 'Possible text over the product',
     fix: 'Open in the editor to check whether text was laid over the product, or select in the project to set aside.',
+  },
+  'edge-text-or-marks': {
+    title: 'Text or marks at the edge of the photo',
+    fix: 'Open in the editor to crop or clean up text or marks at the edge, or select in the project to set aside.',
   },
   'logo-check': {
     title: 'Corner logo needs a check',
