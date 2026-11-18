@@ -4,7 +4,8 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
-import { applyProjectMethodCandidate } from './projectMethodResources';
+import { applyProjectMethodCandidate, projectMethodResultDocument } from './projectMethodResources';
+import * as snapshots from '@/lib/library/projectDocuments';
 
 const initial = useEditorStore.getState();
 afterEach(() => useEditorStore.setState(initial, true));
@@ -69,4 +70,33 @@ it('uses opaque decontaminated foreground with one editable soft-alpha mask', as
   const subject = kept.after.layers.at(-1)!;
   expect(pixels.get(subject.id)![index * 4 + 3]).toBe(255);
   expect(masks.get(subject.id)![index]).toBeCloseTo(128 / 255);
+});
+
+it.each([[8495, 5663], [5792, 8688]])('fits an editable shadow result on a %i × %i original without allocating original pixels', (width, height) => {
+  const sizes = { width, height };
+  const original = createRasterLayer({ name: 'Original', ...sizes });
+  const before = createDocument({ name: 'Photo', ...sizes, layers: [original] });
+  const result = projectMethodResultDocument(before, { width: 1200, height: 1200, source: sizes, hasShadow: true });
+  expect(result.document.layers[0]).toEqual({ ...original, visible: false });
+  expect(result.subject.sourceSize).toEqual({ w: width, h: height });
+  expect(result.shadow?.sourceSize).toEqual({ w: 1200, h: 1200 });
+  expect(result.shadow?.hasMask).toBe(true);
+  expect(snapshots.estimateProjectSnapshotBytes(result.document, 'editable')).toBeLessThan(snapshots.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES);
+});
+
+it('samples the compact editable shadow at output pixel centers with the framing translation', async () => {
+  const { before, c, renderer, masks } = await setup();
+  const budget = vi.spyOn(snapshots, 'estimateProjectSnapshotBytes').mockReturnValue(snapshots.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES + 1);
+  const shadowAlpha = new Uint8Array(c.source.width * c.source.height);
+  shadowAlpha.set([0, 64]);
+  shadowAlpha.set([128, 255], c.source.width);
+  try {
+    const { after } = applyProjectMethodCandidate({ ...c, shadowAlpha,
+      transform: { ...c.transform, scale: 0.5, translateX: 1, translateY: 0 } }, before, renderer)!;
+    const shadow = after.layers.at(-2)!;
+    const mask = masks.get(shadow.id)!;
+    expect(mask).toHaveLength(c.width * c.height);
+    expect(mask[0]).toBe(0);
+    expect(mask[1]).toBeCloseTo((64 + 128 + 255) / (4 * 255), 6);
+  } finally { budget.mockRestore(); }
 });

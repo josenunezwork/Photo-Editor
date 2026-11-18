@@ -1,12 +1,18 @@
+import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectMethodLibraryPorts, type ProjectMethodPhotoContext } from '@/lib/automation/project/jobs/projectMethodLibrary';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
-import type { ProjectMethodKeepPorts } from '@/lib/automation/project/jobs/projectMethodKeep';
-import { projectMethodSource } from '@/lib/automation/project/jobs/projectMethodTypes';
-import { loadProjectStrict } from '@/lib/library/libraryDb';
+import type { ProjectMethodKeepPorts, ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { projectMethodSource, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { loadProjectStrict, MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
+import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
+  projectSnapshotStorageHeadroom } from '@/lib/library/projectDocuments';
+import { projectMethodResultDocument } from '@/lib/automation/project/jobs/projectMethodResources';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
-import type { Document } from '@/model/Document';
+import { documentTextureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
@@ -14,7 +20,9 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import type { LibraryProject } from '@/lib/library/types';
 
-let ports: ProjectMethodKeepPorts | null = null;
+export type ProjectMethodKeepEstimate = number | ProjectMethodKeepRefusal | null;
+
+let ports: (ProjectMethodKeepPorts & { estimatePublication: typeof estimatePublication }) | null = null;
 let probedLimit: number | null | undefined;
 /** Before the editor's renderer exists, the same WebGL2 limit is read from a throwaway context. */
 function probedTextureLimit(): number | null {
@@ -32,6 +40,33 @@ function actions(): CanvasActions {
   return liveActions;
 }
 
+async function estimatePublication(projectId: string, target: ProjectMethodTarget,
+  profile: GeneralImageMethodRecipeArtifact['targetProfile']): Promise<ProjectMethodKeepEstimate> {
+  try {
+    const limit = actions().projectMethodRenderer?.()?.maxTextureSize ?? probedTextureLimit();
+    const source = projectMethodSource(target);
+    if (limit && Math.max(source.width, source.height, profile.width, profile.height) > limit) return 'cannot-open';
+    if (target.versionCount >= MAX_DOCUMENT_VERSIONS) return 'versions-full';
+    if (!limit) return null;
+    const tabs = useDocumentTabsStore.getState();
+    const open = projectEditorSession(projectId, target.documentRefId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
+    const original = open?.document ?? (target.headTileDocumentId
+      ? (await loadProjectDocumentSnapshotHeader(target.headTileDocumentId))?.document
+      : createDocument({ name: target.documentRefId, width: source.width, height: source.height,
+        layers: [createRasterLayer({ name: target.documentRefId, width: source.width, height: source.height })] }));
+    if (!original) return null;
+    if (documentTextureLimitError(original, limit)) return 'cannot-open';
+    const { document } = projectMethodResultDocument(original, { ...profile, source, hasShadow: profile.shadow === 'keep' });
+    const resultBytes = estimateProjectSnapshotBytes(document, 'editable');
+    const originalBytes = target.headTileDocumentId ? 0 : estimateProjectSnapshotBytes(original, 'editable');
+    if (Math.max(resultBytes, originalBytes) > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) return 'keep-storage';
+    // A file handle has no saved original to archive, so Keep captures it before saving the result.
+    return resultBytes + originalBytes;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * One adapter for the tab: its live History receipts must survive between a Keep and its Undo, even when a rerender
  * replaces the canvas actions object. A photo that is not open is borrowed in a transient tab and returned; an open
@@ -40,7 +75,8 @@ function actions(): CanvasActions {
 export function projectMethodKeepPorts(current: CanvasActions) {
   liveActions = current;
   if (ports) return ports;
-  const capture = (document: Document) => actions().captureLibrarySnapshot('editable', { documentId: document.id, expectedDocument: document, expectedRevision: document.revision });
+  const capture = (document: Document) => actions().captureLibrarySnapshot('editable', { documentId: document.id, expectedDocument: document,
+    expectedRevision: document.revision, ownedFresh: true });
   const thumbnail = (document: Document) => captureFittingLibraryThumbnail(async () => (await actions().snapshotComposite({ maxEdge: 192, documentId: document.id,
     expectedDocument: document, expectedRevision: document.revision }))?.dataUrl ?? null);
   const context = (assertActive: () => boolean, isolationToken?: DocumentIsolationToken): ProjectMethodPhotoContext => {
@@ -88,10 +124,11 @@ export function projectMethodKeepPorts(current: CanvasActions) {
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
   });
-  ports = { ...created, refusePublication: target => {
-    const limit = actions().projectMethodRenderer?.()?.maxTextureSize ?? probedTextureLimit();
-    const source = projectMethodSource(target);
-    return limit && Math.max(source.width, source.height) > limit ? 'texture-limit' : null;
+  ports = { ...created, estimatePublication, async refusePublication(project, target, profile) {
+    const required = await estimatePublication(project.id, target, profile);
+    if (typeof required !== 'number') return required;
+    const free = await projectSnapshotStorageHeadroom();
+    return free !== null && required > free ? 'keep-storage' : null;
   } };
   return ports;
 }

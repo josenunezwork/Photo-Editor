@@ -7,6 +7,8 @@ import { disposeHistoryCommands, type Command, type HistoryState } from '@/state
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
+import { discardFreshProjectDocumentSnapshotV1, ProjectSnapshotCapacityError,
+  type AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { Document } from '@/model/Document';
 import { hasPendingRasterCommit, useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import type { AutomationJobsDatabase } from './database';
@@ -34,7 +36,7 @@ export interface ProjectMethodPhotoContext {
   /** A transient photo already has its own strict lock, released by the host. */
   readonly isolationToken?: DocumentIsolationToken;
   readonly assertActive: () => boolean;
-  readonly captureSnapshot: (document: Document) => Promise<{ tileDocumentId: string; estimatedBytes: number; fidelity?: 'editable' | 'flattened' }>;
+  readonly captureSnapshot: (document: Document) => Promise<AuthoritativeSavedProjectDocumentSnapshot>;
   /** The grid shows the kept result; Undo restores the prior thumbnail with the prior row. */
   readonly captureThumbnail?: (document: Document) => Promise<string | null>;
 }
@@ -54,6 +56,8 @@ function uniqueRef(project: LibraryProject | null, id: string): LibraryDocumentR
   return matches.length === 1 ? matches[0] : undefined;
 }
 const rowJson = (ref: LibraryDocumentRef) => { const { originalHandle: _handle, ...row } = ref; return methodJobJson(JSON.parse(JSON.stringify(row))); };
+const isCapacityError = (error: unknown) => error instanceof ProjectSnapshotCapacityError
+  || error instanceof Error && error.name === 'QuotaExceededError';
 
 /** WebGL can clear RGB under zero alpha on reopen. The stored source retains those bytes under its exact digest. */
 function sameVisiblePixels(actual: Uint8Array, stored: Uint8Array): boolean {
@@ -88,6 +92,8 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
       if (host.cloudBackupEnabled(request.projectId)) throw new ProjectMethodNotPublishedError(COPY.cloudBackup);
       if (useEditorStore.getState().automationDocumentIsolationActive) throw new ProjectMethodNotPublishedError(COPY.keepRefused, false, true);
       let applying = false;
+      let publicationAttempted = false;
+      const staged: AuthoritativeSavedProjectDocumentSnapshot[] = [];
       try {
       return await host.withPhoto(request.projectId, request.target.documentRefId, async context => {
         const project = await host.getProject(request.projectId);
@@ -104,9 +110,6 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           || request.target.revisionAtAdd !== null && context.document.revision !== request.target.revisionAtAdd
           || !context.assertActive() || useEditorStore.getState().document !== context.document) throw new Error(COPY.changedDuringKeep);
         if ((ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) throw new Error(COPY.versionSlotsFull);
-        const originalSnapshot = ref.source.kind === 'handle' ? await context.captureSnapshot(context.document) : null;
-        if (originalSnapshot && originalSnapshot.fidelity !== 'editable' || !context.assertActive() || useEditorStore.getState().document !== context.document) throw new Error(COPY.captureRefused);
-        const priorHeadTileDocumentId = ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : originalSnapshot!.tileDocumentId;
         // A new command would retire the person's Redo steps before Keep is known to succeed.
         const editor = useEditorStore.getState();
         if (editor.history.redoStack.length) throw new Error(COPY.redoPending);
@@ -117,18 +120,26 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         } catch { throw new ProjectMethodNotPublishedError(COPY.keepRefused, false, true); }
         let expectedDocument = context.document;
         try {
+          const capture = async (document: Document) => {
+            const snapshot = await context.captureSnapshot(document);
+            staged.push(snapshot);
+            return snapshot;
+          };
+          const originalSnapshot = ref.source.kind === 'handle' ? await capture(context.document) : null;
+          if (originalSnapshot && originalSnapshot.fidelity !== 'editable' || !context.assertActive() || useEditorStore.getState().document !== context.document) throw new Error(COPY.captureRefused);
+          const priorHeadTileDocumentId = ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : originalSnapshot!.tileDocumentId;
           applying = true;
           const applied = applyProjectMethodCandidate(request.candidate.candidate, context.document, context.renderer, { isolationToken: isolation }, request.candidate.nativePixels);
           if (!applied) throw new Error(COPY.keepRefused);
           expectedDocument = applied.after;
-          let publicationAttempted = false, markerWritten = false;
+          let markerWritten = false;
           const isCurrent = () => {
             const state = useEditorStore.getState();
             return context.assertActive() && state.document === applied.after && state.history.undoStack.at(-1) === applied.command
               && !state.opacityDraft && !state.effectDraft && !hasPendingRasterCommit();
           };
           try {
-            const saved = await context.captureSnapshot(applied.after);
+            const saved = await capture(applied.after);
             if (saved.fidelity !== 'editable' || !isCurrent()) throw new Error(COPY.captureRefused);
             const thumbnail = await context.captureThumbnail?.(applied.after) ?? null;
             if (!isCurrent()) throw new Error(COPY.captureRefused);
@@ -188,7 +199,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
                 useEditorStore.setState({ history: { ...history, redoStack: history.redoStack.slice(0, -1) } });
                 disposeHistoryCommands([applied.command]);
               }
-              throw new ProjectMethodNotPublishedError(error instanceof Error ? error.message : COPY.keepRefused, markerWritten);
+              throw new ProjectMethodNotPublishedError(error instanceof Error ? error.message : COPY.keepRefused, markerWritten, false, isCapacityError(error));
             }
             throw error;
           }
@@ -198,8 +209,13 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
       });
       } catch (error) {
         // Before the candidate is applied nothing can have changed: the photo could not be borrowed or was not current.
-        if (!applying && !(error instanceof ProjectMethodNotPublishedError)) throw new ProjectMethodNotPublishedError(error instanceof Error ? error.message : COPY.keepRefused);
+        if (!applying && !(error instanceof ProjectMethodNotPublishedError)) throw new ProjectMethodNotPublishedError(error instanceof Error ? error.message : COPY.keepRefused, false, false, isCapacityError(error));
         throw error;
+      } finally {
+        if (!publicationAttempted) {
+          // Only discard snapshots created by this attempt. The repair queue can retry a failed discard.
+          for (const snapshot of staged) await discardFreshProjectDocumentSnapshotV1(snapshot).catch(() => undefined);
+        }
       }
     },
     async undo(request: ProjectMethodUndoRequest, start: () => Promise<boolean>): Promise<boolean | ProjectMethodUndoRefusal> {
