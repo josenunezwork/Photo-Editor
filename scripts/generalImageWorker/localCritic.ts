@@ -267,7 +267,7 @@ export function runGeneralImageLocalCritic(input: GeneralImageLocalCriticInput):
   if (frame.repaired) {
     working = frame.repaired; defects.add('frame'); repairs.push('frame-cropped');
     notes.push(`The result was padded (${sides}); the padding was cropped and the photo scaled back into place.`);
-  } else if (banded) notes.push(`The result has flat edge bands (${sides}) that are not a scaled-down photo; they were left as content.`);
+  }
 
   const outside = support ? measureOutside(working, source, support, width, height) : null;
   let pixels = encodeGeneralImagePixels(width, height, working);
@@ -301,7 +301,8 @@ export function runGeneralImageLocalCritic(input: GeneralImageLocalCriticInput):
   // Only defects no prompt intends refuse a result; the rest go to the paid critic exactly as before.
   const broken = checkerFraction >= CHECKER_BROKEN_FRACTION || blank;
   const open = [...defects].filter(defect => !(defect === 'frame' && frame.repaired) && !(defect === 'outside-change' && input.restore));
-  const verdict: GeneralImageLocalCriticReport['verdict'] = broken ? 'broken' : open.length === 0 && !(banded && !frame.repaired) ? 'clean' : 'uncertain';
+  // Flat edges that fail the padding test are content (a plain backdrop), so they are measured but never held against the result.
+  const verdict: GeneralImageLocalCriticReport['verdict'] = broken ? 'broken' : open.length === 0 ? 'clean' : 'uncertain';
   const summary = (notes.length === 0 ? 'The local check found no frame, checkerboard, transparency or outside-region defect.' : notes.join(' ')).slice(0, GENERAL_IMAGE_LOCAL_CRITIC_SUMMARY_CHARACTERS);
   return { pixels, report: Object.freeze({ verdict, defects: Object.freeze([...defects]), repairs: Object.freeze(repairs), measurements: Object.freeze(measurements), summary }) };
 }

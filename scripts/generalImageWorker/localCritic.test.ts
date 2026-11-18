@@ -71,7 +71,8 @@ describe('local critic', () => {
     for (let y = 30; y < 62; y++) for (let x = 50; x < 92; x++) result.set(source.subarray((y * W + x) * 4, (y * W + x) * 4 + 4), (y * W + x) * 4);
     const outcome = runGeneralImageLocalCritic({ source: pixels(source), result: pixels(result), mask: null })!;
     expect(outcome.report.repairs).toEqual([]);
-    expect(outcome.report.verdict).toBe('uncertain');
+    expect(outcome.report.defects).toEqual([]);
+    expect(outcome.report.measurements.frameLeft).toBeGreaterThan(0);
     expect(decodeGeneralImagePixels(outcome.pixels)).toEqual(result);
   });
 
