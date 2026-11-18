@@ -161,3 +161,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0152 | [Project Thumbnails Live in Their Own Store; Projects Hold up to 5,000 Photos](0152-project-thumbnails-own-store.md) |
 | 0153 | [Budgets for Project Methods, Library Scale and Ask's On-Device Drafts](0153-budgets-for-methods-and-library-scale.md) |
 | 0154 | [Ask Drafts On-Device Alternatives, Undoes Its Own Keep; Dropping Photos Makes a Project](0154-ask-and-hub-round-decisions.md) |
+| 0155 | [Catalogue Tone Matches Backdrops Across a Set and Products Only Within Their Own Group](0155-catalogue-tone-within-product-groups.md) |
