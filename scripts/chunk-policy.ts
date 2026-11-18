@@ -170,7 +170,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/agentImageInspectionProtocol.ts',
   'src/lib/automation/agent/agentObservationContractV2.ts',
   'src/lib/automation/agent/agentRasterTransform.ts',
-  'src/lib/automation/agent/execution/agentCanvasCapability.ts',
   'src/lib/automation/agent/recipe/agentRecipeDocumentBuilders.ts',
   'src/lib/automation/agent/selection/agentColorRangeSelectionContract.ts',
   'src/lib/automation/agent/trust/agentAuthorityProfile.ts',
@@ -437,7 +436,6 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/recipe/agentRecipeActionExecution.ts',
   'src/lib/automation/agent/selection/agentSelectionExecution.ts',
   'src/lib/automation/agent/layer/agentLayerMaskExecution.ts',
-  'src/lib/automation/agent/local/agentLocalToolExecution.ts',
   'src/lib/automation/agent/review/agentObservation.ts',
   'src/lib/automation/agent/agentRunBudget.ts',
   'src/lib/automation/agent/run/agentRunReceipt.ts',
@@ -626,7 +624,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
 ] as const);
 
 /** Independent first-use chunks share accounting, never a static implementation bundle. */
-export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint'] as const);
+export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint', 'automation-panel', 'clear-history', 'project-photo-conflict'] as const);
 
 /**
  * The main-thread host of the Magic Wand worker. The worker it starts already ships in

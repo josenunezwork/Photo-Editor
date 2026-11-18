@@ -485,6 +485,15 @@ describe('standalonePrecachePaths', () => {
     expect(list).toEqual(['./', './index.html', './assets/app.js', './assets/catalogue-check-lazy/nested.js']);
   });
 
+  it('omits optional editor surfaces while retaining the installed save and History code', () => {
+    const list = JSON.parse(standalonePrecachePaths(['editor-core.js', 'saveProjectEdit.js'], [], [], {
+      automationPanel: ['automation-panel-abc123.js'],
+      clearHistory: ['clear-history-def456.js'],
+      projectPhotoConflict: ['project-photo-conflict-ghi789.js'],
+    }));
+    expect(list).toEqual(['./', './index.html', './assets/editor-core.js', './assets/saveProjectEdit.js']);
+  });
+
   it('matches the worker-build root without capturing a nested lookalike', () => {
     expect(isOnDemandWorkerAssetPath('worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);
     expect(isOnDemandWorkerAssetPath('./worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);

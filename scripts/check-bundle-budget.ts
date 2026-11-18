@@ -375,6 +375,9 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/ui/projects/snapshot-open-lazy/',
   'src/ui/dialogs/export-size-set-lazy/',
   'src/ui/automation/jobs/job-history-lazy/',
+  'src/ui/panels/AutomationPanel.tsx',
+  'src/ui/dialogs/ClearHistoryDialog.tsx',
+  'src/ui/projects/ProjectPhotoConflictNotice.tsx',
   'src/ui/dialogs/saved-selection-reuse-lazy/',
   'src/ui/panels/layer-grouping-lazy/',
   'src/ui/panels/layer-naming-lazy/',
@@ -651,6 +654,9 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'photoshop-',
   'photoshop-vendor-',
   'gpu-paint-',
+  'automation-panel-',
+  'clear-history-',
+  'project-photo-conflict-',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -714,6 +720,9 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   // Strokes fall back to CPU coverage until it has arrived, so painting works
   // offline before the first fetch; it is not an install cost.
   'gpu-paint-lazy/',
+  'automation-panel-lazy/',
+  'clear-history-lazy/',
+  'project-photo-conflict-lazy/',
   'text-format-lazy/',
   'color-comparison-lazy/',
   'library-organization-lazy/',
@@ -843,6 +852,9 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'photoshop-lazy',
   'photoshop-vendor-lazy',
   'gpu-paint-lazy',
+  'automation-panel-lazy',
+  'clear-history-lazy',
+  'project-photo-conflict-lazy',
   'text-format-lazy',
   'color-comparison-lazy',
   'library-organization-lazy',

@@ -258,6 +258,9 @@ function hostedArtifactPostBuild() {
         photoshop: emittedFiles(resolve(dist, 'photoshop-lazy')),
         photoshopVendor: emittedFiles(resolve(dist, 'photoshop-vendor-lazy')),
         gpuPaint: emittedFiles(resolve(dist, 'gpu-paint-lazy')),
+        automationPanel: emittedFiles(resolve(dist, 'automation-panel-lazy')),
+        clearHistory: emittedFiles(resolve(dist, 'clear-history-lazy')),
+        projectPhotoConflict: emittedFiles(resolve(dist, 'project-photo-conflict-lazy')),
         textFormat: emittedFiles(resolve(dist, 'text-format-lazy')),
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
@@ -526,7 +529,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
 
   // Only the closed Agent execution modules consume completed-command witnesses.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentCommitWitness.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentRasterTransformExecution.ts' },
   // These shared leaves are reached only after their owning workspace opens.
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/provider/localPlanningFailure.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/memory/procedureSkillRetrieval.ts' },
@@ -704,6 +706,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Vite's `?worker` wrapper for the factory's import: its module id carries the query, so only a
   // prefix pin reaches it. Unpinned it becomes a source-less install-precached chunk of its own.
   { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },
+  // The Pro panel and the review interfaces load at their own triggers. Shared write guards stay installed.
+  { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/recipeRunFeedback.ts' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/AutomationPanel.tsx' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/automationPanelCopy.ts' },
+  { chunk: 'clear-history', match: 'exact', path: 'src/ui/dialogs/ClearHistoryDialog.tsx' },
+  { chunk: 'project-photo-conflict', match: 'exact', path: 'src/ui/projects/ProjectPhotoConflictNotice.tsx' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
   { chunk: 'project-duplicates', match: 'prefix', path: 'src/ui/projects/duplicates-lazy/' },
@@ -1005,11 +1013,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts' },
   // Ask's colour words; the batch fill does not read them.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/selection/subjectBackgroundColours.ts' },
-  // Geometry execution enters CanvasView only through its reviewed dynamic
-  // import. Its static Agent-family dependencies otherwise form an assets/
-  // chunk that cannot resolve after an offline install, so bind this exact
-  // adapter to the already-loaded Agent Run family rather than minting a root.
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentDocumentGeometryExecution.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/photoToneCopy.ts' },
   // ResourceManager reaches the codec only through its fixed dynamic import;
@@ -1153,7 +1156,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // is that consumer, reached by `await import()` like its two neighbours, so
   // the pin and the reachability arrive together.
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionInspectionPair' },
-  { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentCheckpointDiff' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentCheckpointDiff.ts' },
   // cr-bytes B3: the run limits and the tool-name table were emitted as their
   // own install-precached `assets/agentRunLimits-*` chunk. Every static
   // importer is already under `agent-lazy/` or `agent-learn-lazy/` (the

@@ -11,6 +11,7 @@ export interface LazySurfaceBoundaryProps {
   onRetry?: () => void;
   onClose?: () => void;
   presentation?: 'dialog' | 'inline';
+  loadFailure?: ReactNode;
   visible?: boolean;
   checkpoint?: () => Promise<RecoveryCheckpointResult>;
   reload?: () => void;
@@ -29,6 +30,7 @@ export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { e
     if (!error) return this.props.children;
     if (!isModulePreloadError(error)) throw error;
     if (this.props.visible === false) return null;
+    if (this.props.loadFailure !== undefined) return this.props.loadFailure;
     return <LazySurfaceFailure {...this.props} onRetry={this.props.onRetry ? this.retry : undefined}
       offerReload={attempts > 0 || isStaleChunkError(error)} stale={isStaleChunkError(error)} />;
   }
