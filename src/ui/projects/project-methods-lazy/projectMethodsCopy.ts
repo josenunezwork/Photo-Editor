@@ -193,6 +193,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   largerCanvasPadding: 'The background fills the extra space.',
   productEnlarged: (factor: string) => `Product enlarged ${factor}`,
   keptOriginalSize: (marginPercent: number) => `Kept at original size (${marginPercent}% margin)`,
+  logoKept: 'Corner logo kept',
+  logoRemoved: 'Corner logo removed',
+  logoReplaced: 'Corner logo replaced',
   acceptedCount: (count: number, total: number) => `${count} of ${total} accepted`,
   acceptRemaining: 'Accept All Remaining',
   acceptRemainingHelp: 'Accepts only samples that passed and are still undecided.',
@@ -364,9 +367,29 @@ export const PROJECT_METHOD_SUBJECT_REASONS = Object.freeze({
   busy: 'The background is too busy.',
 });
 
+export function formatMethodResultCardNotes(notes: {
+  readonly enlargementLabel?: string | null;
+  readonly marginAdjusted?: boolean;
+  readonly effectiveMargin?: number | null;
+  readonly markAction?: 'kept' | 'removed' | 'replaced' | null;
+}): string | null {
+  const parts: string[] = [];
+  if (notes.enlargementLabel) parts.push(PROJECT_METHODS_COPY.productEnlarged(notes.enlargementLabel));
+  if (notes.marginAdjusted) {
+    const percent = typeof notes.effectiveMargin === 'number' ? Math.round(notes.effectiveMargin * 1000) / 10 : 0;
+    parts.push(PROJECT_METHODS_COPY.keptOriginalSize(percent));
+  }
+  if (notes.markAction === 'kept') parts.push(PROJECT_METHODS_COPY.logoKept);
+  else if (notes.markAction === 'removed') parts.push(PROJECT_METHODS_COPY.logoRemoved);
+  else if (notes.markAction === 'replaced') parts.push(PROJECT_METHODS_COPY.logoReplaced);
+  return parts.length ? parts.join(' · ') : null;
+}
+
 export const PROJECT_METHOD_MARK_REASONS = Object.freeze({
   overlap: 'The product would overlap the logo.',
   overlayText: 'Text over the product.',
+  possibleOverlayText: 'Possible text over the product.',
+  markNotFound: 'The logo could not be found on this photo.',
   notPlainBackground: 'The corner logo does not sit on a plain background.',
   notVisible: 'The corner logo would not show against this background.',
   invalidReplacement: 'The replacement logo image could not be read.',
@@ -397,6 +420,8 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'model-unsure': 'The product outline is uncertain.',
   'mark-overlap': PROJECT_METHOD_MARK_REASONS.overlap,
   'overlay-text': PROJECT_METHOD_MARK_REASONS.overlayText,
+  'possible-overlay-text': PROJECT_METHOD_MARK_REASONS.possibleOverlayText,
+  'mark-not-found': PROJECT_METHOD_MARK_REASONS.markNotFound,
   'mark-not-on-plain-background': PROJECT_METHOD_MARK_REASONS.notPlainBackground,
   'mark-not-visible': PROJECT_METHOD_MARK_REASONS.notVisible,
   'invalid-replacement-mark': PROJECT_METHOD_MARK_REASONS.invalidReplacement,
@@ -471,6 +496,10 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   'overlay-text': {
     title: 'Text over the product',
     fix: 'Open in the editor or Ask to clean up text over the product, or select in the project to set aside.',
+  },
+  'possible-overlay-text': {
+    title: 'Possible text over the product',
+    fix: 'Open in the editor to check whether text was laid over the product, or select in the project to set aside.',
   },
   'logo-check': {
     title: 'Corner logo needs a check',

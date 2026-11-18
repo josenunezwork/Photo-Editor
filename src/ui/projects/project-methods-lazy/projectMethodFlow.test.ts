@@ -22,7 +22,7 @@ import { catalogueSubjectPhoto, matchingShoes } from '@/test/localMethodSamFixtu
 import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
   consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, subscribeProjectMethodRunStarts,
   tryProjectMethodOnSamples } from './projectMethodFlow';
-import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
 import { prepareProjectLookReproof } from './projectMethodReproof';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
@@ -132,7 +132,7 @@ describe('project method proof and Save', () => {
     const retry = await prepareProjectLookReproof(method, method.versions[0]!);
     const next = retry?.next;
     expect(next).toMatchObject({ methodId: version.methodId, version: 2, parentDigest: stale.version.contentDigest,
-      definition: version.definition, provenance: version.provenance });
+      definition: { ...version.definition, artifact: { ...version.definition.artifact, logos: HAND_BUILT_LOGOS_DEFAULT } }, provenance: version.provenance });
     const trials = await tryProjectMethodOnSamples(project, next!, {}, ids, source);
     for (const trial of trials) expect(await acceptProjectSample(trial)).toBe(true);
     const accepted = (await proveProjectMethod(next!, {}, trials))!;
@@ -160,7 +160,7 @@ describe('project method proof and Save', () => {
     const stale = { ...await staleSampleTestLook(version, { ...proof, parameters: { margin: 0.16 } }), stale: true };
     const method = { methodId: version.methodId, name: settings.name, versions: [stale] };
     const retry = await prepareProjectLookReproof(method, stale);
-    expect(retry?.settings).toEqual({ ...settings, margin: 0.16 });
+    expect(retry?.settings).toEqual({ ...settings, margin: 0.16, logos: HAND_BUILT_LOGOS_DEFAULT });
     expect(handBuiltSettingsOf(retry!.next!)).toEqual(retry?.settings);
     const definition = structuredClone(stale.version.definition);
     if (definition.schema !== 'general-image-method-v6') throw new Error('Expected a local fixture');
@@ -365,16 +365,18 @@ describe('project method runs', () => {
 });
 
 describe('hand-built methods and copy', () => {
-  it('builds a valid device-local method and reads its settings back', async () => {
+  it('builds a valid device-local method with logos=keep by default and reads its settings back', async () => {
     const version = await handBuiltMethodVersion({ name: 'Studio white', request: 'White, centred', margin: 0.1, background: '#f2f2f2', shadow: 'remove' });
     expect(version.definition.schema).toBe('general-image-method-v6');
+    if (version.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6 look');
+    expect(version.definition.artifact.logos).toEqual(HAND_BUILT_LOGOS_DEFAULT);
     expect(handBuiltSettingsOf(version)).toEqual({ name: 'Studio white', request: 'White, centred', margin: 0.1, background: '#f2f2f2', shadow: 'remove',
-      size: { width: 1200, height: 1200 } });
+      size: { width: 1200, height: 1200 }, logos: HAND_BUILT_LOGOS_DEFAULT });
   });
   it('freezes and reads back an explicit flush-edge preference', async () => {
     const settings = { name: 'Cut edge', request: 'White studio', margin: 0.1, background: '#ffffff', shadow: 'remove', anchorClipped: true } as const;
     const version = await handBuiltMethodVersion(settings);
-    expect(handBuiltSettingsOf(version)).toEqual({ ...settings, size: { width: 1200, height: 1200 } });
+    expect(handBuiltSettingsOf(version)).toEqual({ ...settings, size: { width: 1200, height: 1200 }, logos: HAND_BUILT_LOGOS_DEFAULT });
     expect(version.definition.artifact).toMatchObject({ helpers: expect.arrayContaining([expect.objectContaining({ op: 'frame-subject', edgeClipped: 'anchor-flush' })]) });
   });
   it('distinguishes a found product, a blank preview, and an unreadable preview', () => {
@@ -408,6 +410,8 @@ describe('hand-built methods and copy', () => {
     expect(projectMethodReasonText(['mask covers 0.9000 of the frame (> 0.85)'])).toMatch(/too small or too large/);
     expect(projectMethodReasonText(['mark-overlap'])).toBe(PROJECT_METHOD_MARK_REASONS.overlap);
     expect(projectMethodReasonText(['overlay-text'])).toBe(PROJECT_METHOD_MARK_REASONS.overlayText);
+    expect(projectMethodReasonText(['possible-overlay-text'])).toBe(PROJECT_METHOD_MARK_REASONS.possibleOverlayText);
+    expect(projectMethodReasonText(['mark-not-found'])).toBe(PROJECT_METHOD_MARK_REASONS.markNotFound);
     expect(projectMethodReasonText(['mark-not-on-plain-background'])).toBe(PROJECT_METHOD_MARK_REASONS.notPlainBackground);
     expect(projectMethodReasonText(['something-new'])).toBe('A required check did not pass.');
   });

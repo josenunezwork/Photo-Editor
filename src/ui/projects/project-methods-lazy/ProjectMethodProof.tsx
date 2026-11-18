@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
+import { describeMethodResultNotes } from '@/lib/automation/generalImage/methodBrandMarks';
 import { methodSampleTrialView } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { isMuchSmallerProjectMethodResult } from './projectMethodSizing';
-import { PROJECT_METHODS_COPY as COPY, projectMethodSampleCheckText } from './projectMethodsCopy';
+import { formatMethodResultCardNotes, PROJECT_METHODS_COPY as COPY, projectMethodSampleCheckText } from './projectMethodsCopy';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
 
@@ -24,6 +25,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   const checkedAll = checks.length > 0 && checks.every(check => check.status === 'pass');
   const reason = fix ? COPY.sampleWouldEnlarge : trial.reason ?? COPY.noSampleResult;
   const passed = result?.status === 'checks-passed';
+  const cardNotes = passed ? formatMethodResultCardNotes(describeMethodResultNotes(result.receipt.derived)) : null;
   const bounds = passed ? result.receipt.measurements?.sourceBounds : undefined;
   const comparison = useMemo(() => candidate ? prepareMethodComparison(candidate, 512, bounds, passed) : null, [candidate, bounds, passed]);
   const original = trial.witness ?? ref;
@@ -32,6 +34,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   return <li className="grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-sample={trial.refId}
     data-project-method-sample-state={previousSettings ? 'previous-settings' : accepted ? 'accepted' : rejected ? 'rejected' : passed ? 'checks-passed' : 'needs-check'}>
     <ProjectMethodComparison afterFallback={COPY.noSampleResult} comparison={comparison} thumbnail={ref?.thumbnail} title={title} />
+    {cardNotes ? <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p> : null}
     {larger ? <p className="text-[11px] text-secondary">{COPY.largerThanOriginal(original.width, original.height)}
       {candidate ? ` ${COPY.largerCanvasPadding}` : ''}</p> : null}
     {smaller ? <p className="text-[11px] text-secondary">{COPY.smallerThanOriginal(original.width, original.height, targetSize.width, targetSize.height)}</p> : null}

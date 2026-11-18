@@ -144,11 +144,13 @@ it('pins the exact CLI look file format with zero photo thumbnails, names, paths
     'helpers',
     'kind',
     'limits',
+    'logos',
     'onCheckFailure',
     'recipe',
     'referenceProfileDigest',
     'targetProfile',
   ]);
+  expect(artifact.logos).toEqual({ policy: 'keep' });
   expect(artifact.referenceProfileDigest).toBeNull();
   expect(artifact.targetProfile).toEqual({
     width: 32,

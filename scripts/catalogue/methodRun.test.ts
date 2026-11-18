@@ -114,7 +114,11 @@ it('refuses unavailable capabilities and invalid parameters before creating a de
   await expect(runMethodFiles({ ...fixture, parameters: { margin: 3 } })).rejects.toThrow('parameter-out-of-range');
   const method = structuredClone(fixture.method);
   (method.artifact.helpers[0] as { digest: string }).digest = '0'.repeat(64);
-  await expect(runMethodFiles({ ...fixture, method })).rejects.toThrow(/try the look on samples again.*updated method file/i);
+  const execute = vi.fn(executeMethodWork);
+  await expect(runMethodFiles({ ...fixture, method, execute })).rejects.toThrow(
+    /made with an earlier version of the editor.*Make These Consistent.*try the look on samples again.*updated method file/i,
+  );
+  expect(execute).not.toHaveBeenCalled();
   expect(await readdir(fixture.root)).toEqual(['in']);
 });
 
@@ -426,7 +430,76 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
   const marksFile = join(root, 'marks.json');
   await writeFile(marksFile, serializeBrandMarkSet(learnBrandMarks(rasters)));
   const fileReceipt = await runMethodFiles({ method: roundTripped, input, out: outFile, jobs: 1, execute: executeMethodWork, brandMarks: marksFile });
-  expect(fileReceipt).toMatchObject({ count: 3, written: 3, needsCheck: 0 });
+  expect(fileReceipt).toMatchObject({ count: 3, written: 3, needsCheck: 0, brandMarks: { mode: 'file', photos: 3, templates: 1 } });
   await expect(runMethodFiles({ method: roundTripped, input, out: outFile, jobs: 1, execute: executeMethodWork, brandMarks: 'off', resume: true }))
     .rejects.toThrow('existing-output-hash-mismatch');
+
+  // A look WITHOUT a `logos` field still learns marks by default on the CLI (`keep` behaviour), while `--brand-marks off` opts out and records `off` in receipt.json.
+  const outDefaultNoLogos = join(root, 'out-default-no-logos'), outOptedOut = join(root, 'out-off');
+  const methodWithoutLogos = {
+    ...baseMethod,
+    artifact: {
+      ...baseMethod.artifact,
+      targetProfile: { ...baseMethod.artifact.targetProfile, width: 240, height: 240 },
+      maxEnlargement: 1.25,
+      whenTooSmall: 'keep-size' as const,
+    },
+  };
+  expect(methodWithoutLogos.artifact).not.toHaveProperty('logos');
+  const defaultNoLogosReceipt = await runMethodFiles({ method: methodWithoutLogos, input, out: outDefaultNoLogos, jobs: 1, execute: executeMethodWork });
+  expect(defaultNoLogosReceipt).toMatchObject({
+    count: 3,
+    written: 3,
+    needsCheck: 0,
+    brandMarks: { mode: 'auto', photos: 3, templates: 1 },
+  });
+  const firstExecution = defaultNoLogosReceipt.rows[0]!.execution as { derived?: { markAction?: string } };
+  expect(firstExecution.derived?.markAction).toBe('kept');
+
+  const offReceipt = await runMethodFiles({ method: methodWithoutLogos, input, out: outOptedOut, jobs: 1, execute: executeMethodWork, brandMarks: 'off' });
+  expect(offReceipt.brandMarks).toBe('off');
+  expect(JSON.parse(await readFile(join(outOptedOut, 'receipt.json'), 'utf8')).brandMarks).toBe('off');
+  // Without mark learning, the detached corner badge triggers more-than-one-product rather than sneaking into the matte.
+  expect(offReceipt).toMatchObject({ count: 3, written: 0, needsCheck: 3 });
+  expect(offReceipt.rows.every(r => r.failures.includes('more-than-one-product'))).toBe(true);
+});
+
+it('tells the person in plain words when the CLI is given an earlier-version method file and does not run it', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const execFileAsync = promisify(execFile);
+  const fixture = await setup();
+  const staleMethod = structuredClone(fixture.method);
+  const PRIOR_DIGEST = '2aee6b0e09c75b751a76d14bc37595b29674410c41748a0c42bdaacdeb2885fb';
+  (staleMethod.artifact.helpers[0] as { digest: string }).digest = PRIOR_DIGEST;
+  const stalePath = join(fixture.root, 'old.look.json');
+  await writeFile(stalePath, JSON.stringify(staleMethod, null, 2));
+
+  let exitCode = 0;
+  let stderr = '';
+  let stdout = '';
+  try {
+    await execFileAsync(process.execPath, [
+      './node_modules/vite-node/vite-node.mjs',
+      'scripts/method.ts',
+      'run',
+      '--method',
+      stalePath,
+      '--in',
+      fixture.input,
+      '--out',
+      fixture.out,
+    ], { cwd: process.cwd() });
+  } catch (error) {
+    const failed = error as { code?: number; stderr?: string; stdout?: string };
+    exitCode = failed.code ?? 1;
+    stderr = failed.stderr ?? '';
+    stdout = failed.stdout ?? '';
+  }
+  expect(exitCode).toBe(1);
+  expect(stdout.trim()).toBe('');
+  expect(stderr).not.toContain('local-capability-mismatch');
+  expect(stderr).toMatch(/made with an earlier version of the editor/i);
+  expect(stderr).toMatch(/Make These Consistent.*try the look on samples again.*updated method file/i);
+  expect(await readdir(fixture.root)).toEqual(['in', 'old.look.json']);
 });

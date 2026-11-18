@@ -117,8 +117,7 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
   await requireCurrentProjectLook(version);
   const trials: ProjectSampleTrial[] = [];
   let learnedMarkSet: BrandMarkSet | null | undefined = markSet;
-  const usesBrandMarks = markSet !== undefined && markSet !== null
-    || (version.definition.schema === 'general-image-method-v6' && version.definition.artifact.logos !== undefined);
+  const usesBrandMarks = markSet !== null && version.definition.schema === 'general-image-method-v6';
   for (const refId of refIds) {
     if (signal?.aborted) break;
     let result: ProjectSampleTrial;
@@ -135,7 +134,7 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
       const markEvidence = witness && learnedMarkSet
         ? await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest)
         : undefined;
-      const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
+      const sourceWithMark = markEvidence?.mark || markEvidence?.overlayText ? { ...source, markEvidence } : source;
       // Samples see the same on-device subject evidence the batch run will, so the proof describes the run.
       const evidence = witness ? await subjectEvidence?.(version.definition, sourceWithMark, signal) : undefined;
       if (signal?.aborted) break;

@@ -92,7 +92,8 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
       if (token === 'person-or-animal') return 'person-or-animal';
       if (token === 'mark-overlap') return 'logo-overlap';
       if (token === 'overlay-text') return 'overlay-text';
-      if (token === 'mark-not-on-plain-background' || token === 'mark-not-visible' || token === 'invalid-replacement-mark') {
+      if (token === 'possible-overlay-text') return 'possible-overlay-text';
+      if (token === 'mark-not-found' || token === 'mark-not-on-plain-background' || token === 'mark-not-visible' || token === 'invalid-replacement-mark') {
         return 'logo-check';
       }
       if (NO_PRODUCT_TOKENS.has(token)) return 'no-product-found';

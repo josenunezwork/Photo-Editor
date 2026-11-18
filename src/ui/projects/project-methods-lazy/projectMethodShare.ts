@@ -17,7 +17,7 @@ import { loadProjectsStrict, readProjectLookLabels } from '@/lib/library/library
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { localThumbnailDataUrl, readSavedProjectMethods, type ProjectSampleTrial, type SavedProjectMethod, type SavedProjectMethodVersion } from './projectMethodFlow';
-import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { projectMethodSettingsSummary } from './ProjectMethodRequest';
 import type { RgbaPixels } from './RgbaView';
@@ -87,6 +87,7 @@ export async function prepareImportedProjectLook(
   if (!rawSettings) return null;
   const settings: HandBuiltMethodSettings = {
     ...rawSettings,
+    logos: rawSettings.logos ?? HAND_BUILT_LOGOS_DEFAULT,
     name: resolvedName,
     request: projectMethodSettingsSummary(rawSettings),
   };
@@ -103,7 +104,7 @@ export async function prepareImportedProjectLook(
     && helpers.every(Boolean) && checks.every(Boolean)) {
     const invocation = await resolveLocalMethodInvocation({
       ...updated,
-      artifact: { ...artifact, helpers, checks },
+      artifact: { ...artifact, helpers, checks, logos: artifact.logos ?? HAND_BUILT_LOGOS_DEFAULT },
     }).catch(() => null);
     if (invocation) {
       next = await newProjectMethodVersion(invocation.method, options.model === 'on-device' || !options.model ? 'on-device' : options.model);

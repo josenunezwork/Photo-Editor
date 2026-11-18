@@ -88,7 +88,7 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
         { ...await localMethodIdentity('source-preservation'), scope: 'subject', unit: 'fraction', required: true, maximum: 0 },
         { ...await localMethodIdentity('output-size'), scope: 'output', unit: 'pixels', required: true }],
       onCheckFailure: 'needs-check',
-      ...(settings.logos !== undefined ? { logos: settings.logos } : {}),
+      logos: settings.logos ?? HAND_BUILT_LOGOS_DEFAULT,
       ...(settings.maxEnlargement !== undefined ? { maxEnlargement: settings.maxEnlargement } : {}),
       ...(settings.whenTooSmall !== undefined ? { whenTooSmall: settings.whenTooSmall } : {}),
     },

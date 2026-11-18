@@ -3,13 +3,13 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
-import { learnBrandMarks, parseBrandMarkSet, serializeBrandMarkSet, type BrandMarkRaster, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { BRAND_MARK_RULES, learnBrandMarks, parseBrandMarkSet, serializeBrandMarkSet, type BrandMarkRaster, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
-import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, REQUALIFY_METHOD } from './methodSubjectAdmission';
+import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { createMethodWorker, executeMethodWork, methodWorkerCount, type MethodWork, type MethodWorkResult } from './methodWorker';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -22,7 +22,7 @@ export interface MethodRunOptions {
   readonly mattes?: string;
   /** JSON file mapping an original SHA-256 or an input path to a product noun. */
   readonly subjectMap?: string;
-  /** Set-level brand-mark source: `'auto'` (default when `artifact.logos` is set), `'off'`, a JSON file path, or an in-memory `BrandMarkSet`. */
+  /** Set-level brand-mark source: `'auto'` (default across `--in`), `'off'`, a JSON file path, or an in-memory `BrandMarkSet`. */
   readonly brandMarks?: 'auto' | 'off' | string | BrandMarkSet;
   readonly onProgress?: (progress: { readonly completed: number; readonly count: number; readonly skipped: boolean; readonly row: MethodRunRow }) => void | Promise<void>;
   /** In-process execution is available for small hosts and deterministic tests. */
@@ -172,19 +172,25 @@ async function resolveRunBrandMarkSet(
   entries: readonly string[],
 ): Promise<BrandMarkSet | undefined> {
   if (option && typeof option === 'object') return option;
-  const mode = option ?? (invocation.method.artifact.logos !== undefined ? 'auto' : 'off');
+  const mode = option ?? 'auto';
   if (mode === 'off') return undefined;
   if (mode !== 'auto') {
     const bytes = await readOriginal(mode, 2 * 1024 * 1024);
     return parseBrandMarkSet(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   }
+  const supportedFiles: string[] = [];
+  for (const name of entries) {
+    if (!isSupportedInput(name)) continue;
+    const sourcePath = join(input, name);
+    if ((await exists(sourcePath))?.isFile()) supportedFiles.push(sourcePath);
+  }
+  if (supportedFiles.length < BRAND_MARK_RULES.minimumWitnesses) {
+    return { templates: [], photos: supportedFiles.length };
+  }
   let decoder: Promise<BrowserColorDecoder> | undefined;
   const images: BrandMarkRaster[] = [];
   try {
-    for (const name of entries) {
-      if (!isSupportedInput(name)) continue;
-      const sourcePath = join(input, name);
-      if (!(await exists(sourcePath))?.isFile()) continue;
+    for (const sourcePath of supportedFiles) {
       const bytes = await readOriginal(sourcePath, invocation.method.artifact.limits.bytes).catch(() => null);
       if (!bytes) continue;
       const decoded = await decodeSourceSrgb(bytes, () => (decoder ??= startBrowserColorDecoder())).catch(() => null);
@@ -223,7 +229,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
   const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
-    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(REQUALIFY_METHOD);
+    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
     throw error;
   });
   const entries = await sourceEntries(input);
@@ -236,7 +242,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
     parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
-    ...(brandMarksDigest ? { brandMarksDigest } : {}),
+    ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const } : brandMarksDigest ? { brandMarksDigest } : {}),
     subjectAdmission };
   const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
   const bindingDigest = hash(bindingBytes);
@@ -343,8 +349,20 @@ export async function runMethodFiles(options: MethodRunOptions) {
     await Promise.all(workers.map(worker => worker.close()));
     await journal.close();
   }
+  const brandMarksReceipt = options.brandMarks === 'off'
+    ? 'off' as const
+    : {
+        mode: typeof options.brandMarks === 'object'
+          ? 'supplied' as const
+          : options.brandMarks && options.brandMarks !== 'auto'
+            ? 'file' as const
+            : 'auto' as const,
+        photos: markSet!.photos,
+        templates: markSet!.templates.length,
+      };
   const receipt = { schema: 'local-method-files-v1', methodDigest: invocation.methodDigest, parameters: invocation.parameters,
-    localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length, written: rows.filter(row => row.status === 'written').length,
+    brandMarks: brandMarksReceipt, localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length,
+    written: rows.filter(row => row.status === 'written').length,
     needsCheck: rows.filter(row => row.status === 'needs-check').length, rows };
   // The exceptions list is what an escalation reads; it is written before the receipt so a receipt implies it exists.
   const exceptions = { schema: 'local-method-exceptions-v1', methodDigest: invocation.methodDigest, count: receipt.needsCheck, exceptions: methodRunExceptions(rows) };
