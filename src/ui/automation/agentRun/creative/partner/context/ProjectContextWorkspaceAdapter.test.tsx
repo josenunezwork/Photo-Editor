@@ -289,7 +289,7 @@ describe('mounted context adapter with real persistence', () => {
   it('edits the canonical project brief through its real existing store-backed editor', async () => {
     const input = await setup();
     fireEvent.click(screen.getByRole('button', { name: COPY.editBrief }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Project brief objective' }), { target: { value: 'Keep a quiet evening mood' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Instructions for Ask goal' }), { target: { value: 'Keep a quiet evening mood' } });
     await waitFor(async () => expect(await loadProjectStrict('project')).toMatchObject({ brief: { objective: 'Keep a quiet evening mood' } }), { timeout: 2500 });
     fireEvent.click(screen.getByRole('button', { name: COPY.closeBrief }));
     await waitFor(() => expect(input.owner.getSnapshot().inventory).toMatchObject({ code: 'ready', brief: { objective: 'Keep a quiet evening mood' } }));
