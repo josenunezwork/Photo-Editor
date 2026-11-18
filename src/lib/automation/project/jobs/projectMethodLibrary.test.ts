@@ -7,6 +7,8 @@ import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { sha256Text } from '@/lib/automation/core/digest';
+import { AUTOMATION_METHOD_PUBLICATIONS_STORE } from './database';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { createProjectMethodLibraryPorts } from './projectMethodLibrary';
 import { keepProjectMethodResults, undoProjectMethodResult, reconcileProjectMethodKeep, reconcileProjectMethodUndo } from './projectMethodKeep';
@@ -105,6 +107,37 @@ it('keeps the same candidate again and restores the original bytes, versions and
   }
   expect(operations.size).toBe(2);
   expect(await s.database.readMethodCandidate('method-job', 0)).toEqual(candidate);
+});
+
+it('keeps again when an existing undone row still has its ordinal-keyed publication receipt', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const [kept] = (await s.database.listItems('method-job')).items;
+  const operationId = kept!.methodKeep!.operationId;
+  const current = (await s.database.readMethodPublicationData(operationId))!;
+  const legacy = { ...current, id: 'publication:method-job:0' };
+  // The original receipt hashes sorted object keys, including keys in the prior row.
+  const keys = (value: unknown): string[] => value && typeof value === 'object'
+    ? Object.entries(value).flatMap(([key, child]) => [key, ...keys(child)]) : [];
+  const digest = await sha256Text(JSON.stringify(legacy, [...new Set(keys(legacy))].sort((a, b) => a.localeCompare(b))));
+  await new Promise<void>((resolve, reject) => {
+    const open = s.indexedDb.open(s.databaseName);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction(AUTOMATION_METHOD_PUBLICATIONS_STORE, 'readwrite');
+      const store = tx.objectStore(AUTOMATION_METHOD_PUBLICATIONS_STORE);
+      store.delete(current.id);
+      store.add({ ...legacy, digest });
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+      tx.onabort = () => { open.result.close(); reject(tx.error); };
+    };
+  });
+  expect(await s.database.readMethodPublicationData(operationId)).toEqual(legacy);
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  expect(await s.database.readMethodPublicationData(operationId)).toEqual(legacy);
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
 });
 
 it.each(['head', 'revision', 'digest', 'live edit'] as const)('refuses a changed %s before writing a second Keep intent', async change => {
