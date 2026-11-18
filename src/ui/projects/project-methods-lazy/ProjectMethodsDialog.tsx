@@ -33,6 +33,8 @@ import { projectMethodRepeatEditorState, projectMethodSourceHasUnsavedEdit } fro
 import { UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
+import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
 import { useProjectSampleSubjectChecks } from './useProjectSampleSubjectChecks';
 
@@ -161,6 +163,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const savedLooks = staleLookId && saved ? [...saved].sort((a, b) => Number(b.methodId === staleLookId) - Number(a.methodId === staleLookId)) : saved;
   const [renaming, setRenaming] = useState<{ method: SavedProjectMethod; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
+  const [proofSheetMethod, setProofSheetMethod] = useState<SavedProjectMethod | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const live = useRef(true);
   const savedRead = useRef(0);
@@ -609,6 +612,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                     {!newPhotoLimit && selectedIds.length ? <button className={BUTTON} onClick={() => { setRunScope('selection'); setRunTarget(latest); setView('run'); }} type="button">{COPY.applySelected}</button> : null}
                     {!newPhotoLimit ? <button className={BUTTON} onClick={() => setRenaming({ method, name: method.name })} type="button">{COPY.rename}</button> : null}
                   </>}
+                  {!newPhotoLimit && progress && (progress.kept > 0 || progress.prepared > 0) ? (
+                    <button className={BUTTON} onClick={() => setProofSheetMethod(method)} type="button">
+                      {PROOF_SHEET_COPY.launch}
+                    </button>
+                  ) : null}
                   {!newPhotoLimit ? <button aria-expanded={expanded === method.methodId} className={BUTTON} onClick={() => setExpanded(expanded === method.methodId ? null : method.methodId)} type="button">{COPY.versions}</button> : null}
                 </div>
               </div>
@@ -751,5 +759,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         <button className={`${BUTTON} hover:border-danger`} onClick={() => { const target = deleting; setDeleting(null); void deleteProjectMethodVersion(project.id, target).then(() => { onLooksChanged?.(); return reload(); }); }} type="button">{COPY.deleteAction}</button>
       </div>
     </Dialog> : null}
+    {proofSheetMethod ? (
+      <ProjectMethodProofSheetDialog
+        onClose={() => setProofSheetMethod(null)}
+        project={project}
+        source={{ kind: 'method', method: proofSheetMethod }}
+      />
+    ) : null}
   </Dialog>;
 }

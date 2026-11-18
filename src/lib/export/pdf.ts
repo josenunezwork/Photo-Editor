@@ -152,19 +152,16 @@ async function compressWithBrowserDeflate(bytes: Uint8Array): Promise<Uint8Array
     return null;
   }
 
-  let compressionStream: CompressionStream;
-
   try {
-    compressionStream = new CompressionStream('deflate');
+    const compressionStream = new CompressionStream('deflate');
+    const copy = new Uint8Array(bytes);
+    const compressed = await new Response(
+      new Blob([copy.buffer]).stream().pipeThrough(compressionStream),
+    ).arrayBuffer();
+    return new Uint8Array(compressed);
   } catch {
     return null;
   }
-
-  const copy = new Uint8Array(bytes);
-  const compressed = await new Response(
-    new Blob([copy.buffer]).stream().pipeThrough(compressionStream),
-  ).arrayBuffer();
-  return new Uint8Array(compressed);
 }
 
 async function encodeLosslessStream(

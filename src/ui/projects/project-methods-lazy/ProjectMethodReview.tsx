@@ -22,6 +22,8 @@ import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMetho
 import { passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
+import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 
 const CARD = 'grid min-w-0 content-start gap-2 rounded border border-border bg-panel-raised p-3';
@@ -64,6 +66,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const [previews, setPreviews] = useState<ReadonlyMap<number, ReturnType<typeof prepareMethodComparison> | null>>(new Map());
   const [activity, setActivity] = useState<{ kind: 'keep'; done: number; total: number } | { kind: 'undo' } | null>(null);
+  const [proofSheetOpen, setProofSheetOpen] = useState(false);
   const busy = activity !== null;
   const [messages, setMessages] = useState<ReadonlyMap<number, ResultMessage>>(new Map());
   const [keepChecks, setKeepChecks] = useState<ReadonlyMap<number, ProjectMethodKeepEstimate>>(new Map());
@@ -442,10 +445,22 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
         {terminal ? <p className="pr-1 text-[12px] tabular-nums text-primary" role="status">{COPY.keptCount(kept, prepared.length)}</p> : null}
+        {terminal && (kept > 0 || changed.length > 0) ? (
+          <button className={BUTTON} disabled={busy} onClick={() => setProofSheetOpen(true)} type="button">
+            {PROOF_SHEET_COPY.launch}
+          </button>
+        ) : null}
         {terminal && actions && prepared.length > 0 ? <button className={PRIMARY} disabled={busy || passing.length === 0 || changed.some(awaitingCapacity)}
           onClick={() => void keep(passing, 'ready-only')} type="button">{COPY.keepPassing(passing.length)}</button> : null}
         <button className={BUTTON} disabled={busy} onClick={onDone} type="button">{COPY.done}</button>
       </div>
     </div>, footerHost) : null}
+    {proofSheetOpen ? (
+      <ProjectMethodProofSheetDialog
+        onClose={() => setProofSheetOpen(false)}
+        project={project}
+        source={{ kind: 'job', jobId }}
+      />
+    ) : null}
   </section>;
 }
