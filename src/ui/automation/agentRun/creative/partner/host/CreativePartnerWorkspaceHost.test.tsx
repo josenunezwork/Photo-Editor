@@ -20,7 +20,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerProtectionControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, type Document as EditorDocument } from '@/model/Document';
 import { commandPublishedForWitness, registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { createRasterLayer } from '@/model/Layer';
 import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
@@ -1265,7 +1265,7 @@ describe('Ask production workspace host', () => {
   });
 
   /** A Keep host whose snapshots are distinct, so a test can tell which Keep Ask chose to bring back. */
-  async function keepUndoHost(hooks?: { beforeCommit?: () => Promise<void>; beforeSettlement?: () => Promise<void> }) {
+  async function keepUndoHost(hooks?: { beforeCommit?: () => Promise<void>; beforeSettlement?: () => Promise<void>; document?: EditorDocument }) {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     let view: CreativeAssignmentViewV1 = checked;
     let kept = false;
@@ -1294,8 +1294,8 @@ describe('Ask production workspace host', () => {
         return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
       }) };
     actions.createCreativePartnerSession.mockResolvedValue(session);
-    act(() => useEditorStore.getState().setDocument(createBlankDocument(9, 5, 'Photo')));
-    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    act(() => useEditorStore.getState().setDocument(hooks?.document ?? createBlankDocument(9, 5, 'Photo')));
+    const { unmount } = render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const keep = async () => {
       if (view.publication === 'committed') act(() => publish({ ...checked, viewRevision: view.viewRevision + 1 }));
       await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.keep })); });
@@ -1307,7 +1307,7 @@ describe('Ask production workspace host', () => {
       await waitFor(() => expect(restoreUndoneKeep.mock.calls.length).toBe(calls + 1));
       return restoreUndoneKeep.mock.calls.at(-1)![0];
     };
-    return { keep, sayUndo, snapshots, fixture };
+    return { keep, sayUndo, snapshots, fixture, unmount };
   }
 
   it.each(['beforeCommit', 'beforeSettlement'] as const)('tracks the Keep alone when a manual edit lands %s', async (stage) => {
@@ -1331,6 +1331,35 @@ describe('Ask production workspace host', () => {
     } else {
       expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
     }
+  });
+
+  it('restores the next Keep as a draft when admitting it trims the only earlier Keep', async () => {
+    const host = await keepUndoHost();
+    await host.keep();
+    const earlier = useEditorStore.getState().history.undoStack.at(-1)!;
+    act(() => useEditorStore.setState(({ history }) => ({ history: { ...history, maxDepth: 1 } })));
+    await host.keep();
+    const stack = useEditorStore.getState().history.undoStack;
+    expect(stack).toHaveLength(1);
+    expect(stack).not.toContain(earlier);
+    expect(await host.sayUndo()).toBe(host.snapshots.at(-1));
+    expect(host.snapshots).toHaveLength(2);
+  });
+
+  it('restores the first Keep in fresh History after reopening the same photo', async () => {
+    const host = await keepUndoHost();
+    await host.keep();
+    const { document, history } = useEditorStore.getState();
+    expect(askKeepInHistory(history.undoStack)).toBe(true);
+    host.unmount();
+    act(() => useEditorStore.getState().setDocument(null));
+
+    const reopened = await keepUndoHost({ document: structuredClone(document!) });
+    expect(useEditorStore.getState().document?.id).toBe(document!.id);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await reopened.keep();
+    expect(await reopened.sayUndo()).toBe(reopened.snapshots[0]);
+    expect(reopened.snapshots).toHaveLength(1);
   });
 
   it('reads from History that a Keep redone after Ask\'s Undo sits below the next Keep, so that Keep is not drafted again', async () => {

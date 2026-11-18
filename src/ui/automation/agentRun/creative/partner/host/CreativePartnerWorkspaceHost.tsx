@@ -1616,7 +1616,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const keepingView = live.client.getView();
     const keptGraph = keepingView.displayedFrame?.attempt.origin === 'local' ? keepingView.currentDraft?.graph : null;
     const lookName = keepingView.brief?.originalText ?? '';
-    const undoBefore = useEditorStore.getState().history.undoStack;
     setUndone(false);
     const outcome = await live.keep(review);
     if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
@@ -1635,7 +1634,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const keptDocument = commandPublishedForDocument(document) === outcome.historyCommand && undoStack.at(-1) === outcome.historyCommand
         ? document : null;
       if (keptDocument?.activeLayerId) {
-        const restorable = askKeepInHistory(undoBefore) ? null : live.peekRestorableKeep?.() ?? null;
+        // History may have trimmed an earlier Keep while publishing this one.
+        const restorable = askKeepInHistory(undoStack.slice(0, -1)) ? null : live.peekRestorableKeep?.() ?? null;
         keptUndo.admitCommand(outcome.historyCommand, keptDocument.activeLayerId, { restorable, requests: keptRequests });
       } else {
         keptUndo.retire();
