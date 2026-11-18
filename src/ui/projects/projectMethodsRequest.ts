@@ -37,3 +37,23 @@ export function subscribeProjectMethodsRequest(listener: () => void): () => void
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
+
+let pendingReview: { projectId: string; jobId: string } | null = null;
+const reviewListeners = new Set<() => void>();
+
+export function requestProjectMethodReview(projectId: string, jobId: string): void {
+  pendingReview = { projectId, jobId };
+  for (const listener of reviewListeners) listener();
+}
+
+export function takeProjectMethodReview(projectId: string): string | null {
+  if (pendingReview?.projectId !== projectId) return null;
+  const { jobId } = pendingReview;
+  pendingReview = null;
+  return jobId;
+}
+
+export function subscribeProjectMethodReview(listener: () => void): () => void {
+  reviewListeners.add(listener);
+  return () => { reviewListeners.delete(listener); };
+}

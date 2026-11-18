@@ -107,7 +107,7 @@ describe('Project Hub nav rail', () => {
 
     expect(glyphs).toHaveLength(3);
     expect(new Set(glyphs).size).toBe(3);
-    expect(screen.queryByRole('button', { name: 'Review', exact: true })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
   });
 });
 

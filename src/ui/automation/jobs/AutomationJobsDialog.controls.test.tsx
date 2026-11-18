@@ -6,8 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AutomationJobsDatabase, automationJobsDatabase, type AutomationJobMutationResult } from '@/lib/automation/project/jobs/database';
 import * as library from '@/lib/library/libraryDb';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import type { LibraryProject } from '@/lib/library/types';
+import { JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 
+import { ACTIVITY_COPY } from './automationJobsCopy';
 import { AutomationJobsDialog } from './AutomationJobsDialog';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY, automationJobControlReturnedText } from './automationJobControlOutcomeCopy';
 import { automationJobSavedControlState } from './automationJobControlOutcomes';
@@ -148,7 +151,7 @@ describe('retained Jobs control presentation', () => {
     expect((within(row()).getByRole('button', { name: 'Resume' }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(row()).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(false);
     expect(latest().textContent).toContain(AUTOMATION_JOB_CONTROL_OUTCOME_COPY.latestHeading);
-    const close = screen.getByRole('button', { name: 'Close automation jobs' });
+    const close = screen.getByRole('button', { name: ACTIVITY_COPY.close });
     close.focus();
     await act(async () => { release.resolve(); await release.promise; });
     const saved = (await database.load('control-row')).job!;
@@ -181,4 +184,29 @@ describe('retained Jobs control presentation', () => {
     expect(automationJobsDatabase.load).toHaveBeenCalledExactlyOnceWith('control-row');
     expect(coordinator.setJobPinned).toHaveBeenCalledExactlyOnceWith('control-row', true);
   });
+});
+
+it('opens the exact look results and scopes Recipe History to recipes from the requested project', async () => {
+  const recipe = await seed('local-recipe');
+  const otherRecipe = { ...recipe, id: 'other-recipe',
+    plan: { ...recipe.plan, target: { kind: 'project' as const, projectId: 'project-2' } } };
+  const look = { ...recipe, id: 'catalogue-look', plan: { ...recipe.plan, kind: 'project-method-v1' as const } };
+  const project: LibraryProject = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
+  useLibraryStore.setState({ projects: [project] });
+  useAutomationJobsStore.setState({ jobs: [recipe, look, otherRecipe] });
+
+  const onOpenProject = vi.fn();
+  const props = { open: true, onOpenChange: vi.fn(), onOpenProject };
+  const { rerender } = render(<AutomationJobsDialog {...props} />);
+  const lookRow = within(document.querySelector<HTMLElement>('[data-automation-job="catalogue-look"]')!);
+  expect(lookRow.getByText(/Catalogue/)).toBeTruthy();
+  fireEvent.click(lookRow.getByRole('button', { name: ACTIVITY_COPY.openProject }));
+  expect(onOpenProject).toHaveBeenLastCalledWith(project.id);
+  fireEvent.click(lookRow.getByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults }));
+  expect(onOpenProject).toHaveBeenLastCalledWith(project.id, look.id);
+
+  rerender(<AutomationJobsDialog {...props} recipeHistoryProjectId={project.id} />);
+  expect(screen.getByText(ACTIVITY_COPY.recipeHistory(project.name))).toBeTruthy();
+  expect([...document.querySelectorAll('[data-automation-job]')].map(row => row.getAttribute('data-automation-job')))
+    .toEqual([recipe.id]);
 });

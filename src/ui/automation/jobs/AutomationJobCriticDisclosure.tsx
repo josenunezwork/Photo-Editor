@@ -284,33 +284,6 @@ export default function AutomationJobCriticDisclosure({
 }
 
 /**
- * Notes one available pixel-check summary in the SESSION Review inbox slice.
- *
- * Dynamically imported so the Review-inbox channel never becomes a static
- * dependency of the Jobs first-use surface, and a no-op for a clear digest:
- * "every check ran and found nothing" is not something to notify anyone about.
- */
-function noteCriticNotification(
-  jobId: string,
-  jobName: string,
-  updatedAt: number,
-  digest: AutomationJobCriticDigestV1,
-): void {
-  if (digest.clear) return;
-  void import('@/lib/automation/agent/review/agentReviewInboxChannel')
-    .then((module) => module.noteAutomationJobCriticNotificationV1({ jobId, jobName, updatedAt }))
-    .catch(() => undefined);
-}
-
-/** The disclosure's own explicit-load notification, for the Jobs card to pass down. */
-export function automationJobCriticDigestLoadedNotifier(
-  job: Pick<AutomationJobRecord, 'id' | 'updatedAt'>,
-  jobName: string,
-): (digest: AutomationJobCriticDigestV1) => void {
-  return (digest) => noteCriticNotification(job.id, jobName, job.updatedAt, digest);
-}
-
-/**
  * CR8 — the one aggregate sentence a job's terminal narration may carry.
  *
  * The ledger is read exactly once, on the transition into a terminal status
@@ -320,14 +293,13 @@ export function automationJobCriticDigestLoadedNotifier(
  * would announce history.
  */
 export function useAutomationJobTerminalCriticSummary(
-  job: Pick<AutomationJobRecord, 'id' | 'status' | 'updatedAt' | 'plan'>,
-  jobName: string,
+  job: Pick<AutomationJobRecord, 'id' | 'status' | 'plan'>,
   listItems?: typeof automationJobsDatabase.listItems,
 ): string | null {
   const [summary, setSummary] = useState<string | null>(null);
   const previousStatusRef = useRef<string | null>(null);
   const projectBatch = job.plan.kind === 'project-batch-v1';
-  const { id: jobId, status, updatedAt } = job;
+  const { id: jobId, status } = job;
 
   useEffect(() => {
     const previous = previousStatusRef.current;
@@ -339,8 +311,7 @@ export function useAutomationJobTerminalCriticSummary(
       try {
         const result = await (listItems ?? automationJobsDatabase.listItems.bind(automationJobsDatabase))(jobId);
         if (!active) return;
-        // No thresholds here on purpose: this path reads `digest.summary` and
-        // `digest.clear`, both of which are aggregate counts. Ranking is a
+        // No thresholds here on purpose: this path reads `digest.summary`, which contains aggregate counts. Ranking is a
         // property of the expanded rows nobody is looking at yet, so settling a
         // job must not pay for a chunk fetch to order a list it never renders.
         const digest = automationJobCriticDigestV1({
@@ -350,13 +321,12 @@ export function useAutomationJobTerminalCriticSummary(
         });
         if (!digest) return;
         setSummary(digest.summary);
-        noteCriticNotification(jobId, jobName, updatedAt, digest);
       } catch {
         // Advisory: an unreadable ledger simply adds no sentence.
       }
     })();
     return () => { active = false; };
-  }, [jobId, jobName, listItems, projectBatch, status, updatedAt]);
+  }, [jobId, listItems, projectBatch, status]);
 
   return summary;
 }

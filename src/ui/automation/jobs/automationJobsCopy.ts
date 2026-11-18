@@ -1,15 +1,34 @@
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
-export const AUTOMATION_JOBS_EMPTY_COPY =
-  `Open a project and choose Make These Consistent or ${arrowText('Options', 'Run Recipe…')}. Runs you start appear here.`;
+export const ACTIVITY_COPY = {
+  title: 'Activity',
+  open: 'Open activity',
+  close: 'Close activity',
+  description: 'Progress and results saved on this device.',
+  openProject: 'Open Project',
+  recipeHistory: (projectName: string) => `Recipe history for “${projectName}”`,
+  emptyRecipeHistory: 'No Recipe History Yet',
+  emptyRecipeHistoryHint: 'Recipes you apply in this project will appear here.',
+  progress: (status: AutomationJobRecord['status'], lookName: string | null,
+    counts?: Pick<NonNullable<AutomationJobRecord['batchSummary']>, 'completed' | 'total'>) => {
+    const label = status === 'running' ? (lookName ? `Applying ${lookName}` : 'Applying recipe')
+      : status === 'queued' ? (lookName ? `${lookName} is waiting` : 'Recipe waiting')
+        : lookName ? `${lookName} stopped` : 'Recipe stopped';
+    return counts ? `${label} · ${counts.completed} of ${counts.total}` : label;
+  },
+};
 
-export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Jobs';
+export const AUTOMATION_JOBS_EMPTY_COPY =
+  `Open a project and choose Make These Consistent or ${arrowText('Options', 'Apply Recipe…')}`;
+
+export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Activity';
 
 export const AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY =
-  'Clears this warning only; status, results, and artifacts do not change. Unpinned acknowledged jobs are eligible for normal local cleanup. Keep this job pinned before acknowledging to retain it beyond normal cleanup.';
+  'Acknowledged activity may be cleaned up automatically. Pin this entry to keep it in your history.';
 
 export const AUTOMATION_JOBS_RUNNER_AVAILABLE_FOOTER_COPY =
-  'The local job runner is available. Keep jobs pinned to retain them beyond normal local cleanup.';
+  'Pin an entry to keep it in your history.';
 
 export const AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY =
   'Resume cannot be confirmed for this saved batch. Review the project to start a new batch.';
@@ -21,12 +40,12 @@ export const AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY =
   'Resume continues only the remaining targets.';
 
 export const AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY =
-  'Review the project before running again; this job cannot auto-resume.';
+  'Review the project before running again; this recipe cannot resume automatically.';
 
 export const AUTOMATION_JOBS_RESUME_SAVED_COPY = 'Resume saved.';
 
 export const AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY =
-  'The requested job could not be verified. The current Jobs status is shown.';
+  'Could not verify that entry. Here is your current activity.';
 
 export const AUTOMATION_JOBS_ARTIFACT_COPY = Object.freeze({
   next: 'Next Artifacts',
@@ -37,16 +56,16 @@ export const AUTOMATION_JOBS_ARTIFACT_COPY = Object.freeze({
 
 export const AUTOMATION_JOBS_HISTORY_SEARCH_COPY = Object.freeze({
   label: 'Search History',
-  placeholder: 'Search job or project name',
+  placeholder: 'Search recipe, look, or project name',
   clear: 'Clear Search',
-  noResults: 'No History jobs match this search.',
+  noResults: 'No activity matches this search.',
 });
 
 export function automationJobsHistorySearchCount(
   visible: number,
   total: number,
 ): string {
-  return `Showing ${countNoun(visible, 'job')} of ${countNoun(total, 'History job')}.`;
+  return `Showing ${countNoun(visible, 'entry', 'entries')} of ${countNoun(total, 'entry', 'entries')}.`;
 }
 
 export function automationJobsEmptyPresentation(
@@ -55,21 +74,21 @@ export function automationJobsEmptyPresentation(
 ): { heading: string; body: string } {
   if (snapshotStale && corruptCount > 0)
     return {
-      heading: 'No Readable Jobs in This Snapshot',
-      body: 'The last saved local snapshot has no readable jobs and may be out of date. Refresh Jobs to check again.',
+      heading: 'Activity History Unreadable',
+      body: 'The last saved local snapshot has no readable activity and may be out of date. Refresh Activity to check again.',
     };
   if (snapshotStale)
     return {
-      heading: 'No Jobs in This Snapshot',
-      body: 'The last saved local snapshot has no jobs and may be out of date. Refresh Jobs to check again.',
+      heading: 'Activity History Unavailable',
+      body: 'The last saved local snapshot has no activity and may be out of date. Refresh Activity to check again.',
     };
   if (corruptCount > 0)
     return {
-      heading: 'No Readable Jobs',
-      body: 'Unreadable job records were skipped. Their details cannot be shown here.',
+      heading: 'Activity History Unreadable',
+      body: 'Unreadable activity records were skipped. Their details cannot be shown here.',
     };
   return {
-    heading: 'No Automation Jobs Yet',
+    heading: 'No Activity Yet',
     body: AUTOMATION_JOBS_EMPTY_COPY,
   };
 }

@@ -8,7 +8,7 @@ import {
   AUTOMATION_JOBS_LAUNCHER_BASE_CLASS,
   automationJobsOpenRequest,
   automationJobsExactTargetMatches,
-  automationJobsReviewReturnTarget,
+  hubActivityLine,
   automationJobsFocusAttentionForSource,
   automationJobsLauncherSummary,
   automationJobsLauncherPositionClass,
@@ -59,30 +59,12 @@ describe('openJobProjectDestination', () => {
     expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'project-l', token: 'return-token' } }))).toEqual({ kind: 'project-l', token: 'return-token' });
     expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'project-l' } }))).toBeNull();
     expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'unknown', token: 'return-token' } }))).toBeNull();
-    // CR8 — the session pixel-check notification names its exact record, and
-    // a request without a usable job id is refused rather than opening Jobs
-    // with nothing selected.
-    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-critic', jobId: 'job-7' } }))).toEqual({ kind: 'job-critic', jobId: 'job-7' });
-    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-critic' } }))).toBeNull();
-    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-critic', jobId: '' } }))).toBeNull();
-    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-critic', jobId: 7 } }))).toBeNull();
+    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'recipe-history', projectId: 'catalogue' } }))).toEqual({ kind: 'recipe-history', projectId: 'catalogue' });
+    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'recipe-history' } }))).toBeNull();
+    expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-critic', jobId: 'retired' } }))).toBeNull();
   });
 
-  it('returns exact Review opens to their visible opener, then a surviving Review rail before Jobs', () => {
-    const node = (isConnected: boolean) => ({ isConnected } as HTMLElement);
-    const opener = node(true);
-    const desktopReview = node(true);
-    const mobileReview = node(true);
-    const visible = new Set([opener, mobileReview]);
-    const isVisible = (element: HTMLElement) => visible.has(element);
-
-    expect(automationJobsReviewReturnTarget(opener, [desktopReview, mobileReview], isVisible)).toBe(opener);
-    expect(automationJobsReviewReturnTarget(node(false), [desktopReview, mobileReview], isVisible)).toBe(mobileReview);
-    visible.delete(mobileReview);
-    expect(automationJobsReviewReturnTarget(null, [desktopReview, mobileReview], isVisible)).toBeNull();
-  });
-
-  it('forwards a one-use exact target, clears normal opens, and delays critic consumption until resolution', () => {
+  it('forwards a one-use exact target and clears it on a normal open', () => {
     const target = { jobId: 'job-7', requestToken: 'request-7' };
     expect(automationJobsExactTargetMatches(target, target)).toBe(true);
     expect(automationJobsExactTargetMatches(target, { ...target, requestToken: 'stale-request' })).toBe(false);
@@ -91,14 +73,7 @@ describe('openJobProjectDestination', () => {
     expect(source).toContain('requestToken: crypto.randomUUID()');
     expect(source).toContain('exactTarget={jobsExactTarget}');
     expect(source).toContain('onExactTargetResolved={onJobsExactTargetResolved}');
-    expect(source).toContain('[data-hub-section-focus="review"]');
     expect(source).toContain('replaceJobsExactTarget(null);');
-    const resolution = source.indexOf('const onJobsExactTargetResolved');
-    const consume = source.indexOf('consumeAutomationJobCriticNotificationsV1');
-    const eventHandler = source.indexOf('const openFromReviewedSurface');
-    expect(resolution).toBeGreaterThan(-1);
-    expect(consume).toBeGreaterThan(resolution);
-    expect(consume).toBeLessThan(eventHandler);
   });
 
   it('keeps the transient AI treatment overlay available to the global automation host', () => {
@@ -237,4 +212,25 @@ it('routes a skipped-photo request to the exact job results', () => {
   expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-results', jobId: 'partial' } })))
     .toEqual({ kind: 'job-results', jobId: 'partial' });
   expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-results' } }))).toBeNull();
+});
+
+describe('Hub Activity', () => {
+  it('has no corner launcher for an empty or completed history', () => {
+    expect(hubActivityLine([])).toBeNull();
+    expect(hubActivityLine([job('succeeded'), job('cancelled')])).toBeNull();
+  });
+
+  it('describes the look being applied and the count of photos already processed', () => {
+    const look = job('running');
+    look.plan = { ...look.plan, kind: 'project-method-v1', recipeSnapshot: { ...look.plan.recipeSnapshot, name: 'White Catalogue' } };
+    look.batchSummary = { total: 10, completed: 4, processed: 3, skipped: 1, exported: 0, nextOrdinal: 4, activeOrdinal: 4, activeTimeMs: null, resumeSafety: 'safe' };
+    expect(hubActivityLine([look])).toBe('Applying White Catalogue · 4 of 10');
+  });
+
+  it('keeps a resumable recipe visible after its warning is acknowledged', () => {
+    const recipe = job('paused');
+    recipe.attentionReviewedAt = 3;
+    recipe.batchSummary = { total: 20, completed: 6, processed: 6, skipped: 0, exported: 0, nextOrdinal: 6, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' };
+    expect(hubActivityLine([recipe])).toBe('Recipe stopped · 6 of 20');
+  });
 });
