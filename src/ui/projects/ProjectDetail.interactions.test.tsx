@@ -233,7 +233,7 @@ describe('Project Detail footer', () => {
     const view = renderDetail(project());
     const footer = within(screen.getByRole('region', { name: FOOTER_COPY.region }));
     const details = footer.getByRole('button', { name: FOOTER_COPY.details });
-    expect(footer.getByText(FOOTER_COPY.count(1, false), { exact: false })).toBeTruthy();
+    expect(footer.getByText(FOOTER_COPY.count(1, true), { exact: false })).toBeTruthy();
     expect(details.getAttribute('aria-expanded')).toBe('false');
     expect(footer.queryByText(FOOTER_COPY.layers)).toBeNull();
     expect(footer.queryByText(FOOTER_COPY.deviceStorage)).toBeNull();
@@ -1131,7 +1131,7 @@ describe('photo manager grid', () => {
     fireEvent.click(tile('ref-1'), { metaKey: true });
     fireEvent.click(tile('ref-2'), { shiftKey: true });
     expect(pressedIds()).toEqual(['ref-1', 'ref-2']);
-    expect(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.select }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectPhotos }).getAttribute('aria-pressed')).toBe('false');
 
     const rangeBar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
     const consistency = within(rangeBar).getByRole('button', { name: PROJECT_METHODS_LAUNCH });

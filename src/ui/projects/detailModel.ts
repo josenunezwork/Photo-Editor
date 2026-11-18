@@ -21,6 +21,7 @@ import {
   documentRating,
   filterDocumentsByCull,
   type DocumentCullFilter,
+  isProjectPhoto,
 } from './browserModel';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
@@ -284,17 +285,8 @@ export function photoQueryBatchExportLabel(query: ProjectPhotoQuery): string {
   return query.flag === 'pick' ? PROJECT_PHOTO_QUERY_COPY.exportPicks : PROJECT_PHOTO_QUERY_COPY.exportShown;
 }
 
-const PHOTO_FILE_EXTENSION = /\.(?:jpe?g|png|webp)$/iu;
-
-function hasPhotoSource(ref: LibraryDocumentRef): boolean {
-  if (ref.capture) return true;
-  const handle = ref.source.kind === 'handle' ? ref.source.handle : ref.originalHandle;
-  // Saved titles are editable and import often strips the extension. A retained original name also survives a rename.
-  return PHOTO_FILE_EXTENSION.test(handle?.name ?? ref.title);
-}
-
 export function projectContainsOnlyPhotos(documents: readonly LibraryDocumentRef[]): boolean {
-  return documents.length > 0 && documents.every(hasPhotoSource);
+  return documents.length > 0 && documents.every(isProjectPhoto);
 }
 
 export function projectFooterSummary(project: LibraryProject, sizeBytes: number | null, now = Date.now()) {

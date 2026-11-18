@@ -350,7 +350,19 @@ export function pickCoverThumbnails(documents: readonly LibraryDocumentRef[]): L
   return cover;
 }
 
+const PHOTO_FILE_EXTENSION = /\.(?:jpe?g|png|webp)$/iu;
+
 const LAYERED_PROJECT_EXTENSION = /\.(?:gimpshop|ora|psd|psb)$/iu;
+
+/** One rule for "photo" wherever a project is counted, so the hub card, toolbar and footer use the same word. */
+export function isProjectPhoto(ref: LibraryDocumentRef): boolean {
+  if (ref.capture) return true;
+  const handle = ref.source.kind === 'handle' ? ref.source.handle : ref.originalHandle;
+  // Saved titles are editable and import often strips the extension. A retained original name also survives a rename.
+  const name = handle?.name ?? ref.title;
+  // A dropped photo keeps no file name; a single-layer document that is not a layered project file is still a photo.
+  return PHOTO_FILE_EXTENSION.test(name) || (ref.layerCount === 1 && !LAYERED_PROJECT_EXTENSION.test(name));
+}
 
 export function projectCardDocumentSummary(documents: readonly LibraryDocumentRef[]) {
   let allPhotos = documents.length > 0;
@@ -358,9 +370,7 @@ export function projectCardDocumentSummary(documents: readonly LibraryDocumentRe
   let unflagged = 0;
 
   for (const document of documents) {
-    // Raster imports have one layer. The handle can still identify a project file when its title omits the extension.
-    const filename = document.source.kind === 'handle' ? document.source.handle.name : document.title;
-    allPhotos &&= document.layerCount === 1 && !LAYERED_PROJECT_EXTENSION.test(filename);
+    allPhotos &&= isProjectPhoto(document);
 
     const flag = documentFlag(document);
     if (flag === 'reject') rejects += 1;

@@ -302,13 +302,14 @@ describe('projectFooterSummary', () => {
     expect(projectFooterSummary(makeProject({ documents: [captured] }), null, now).count).toBe(FOOTER_COPY.count(1, true));
   });
 
-  it('uses documents for empty, mixed or unidentified projects and omits unknown size', () => {
+  it('uses documents for empty, mixed or layered projects, photos for a single-layer import with no file name, and omits unknown size', () => {
     const empty = projectFooterSummary(makeProject(), null, now);
     expect(empty.count).toBe(FOOTER_COPY.count(0, false));
     expect(empty.size).toBeNull();
     const artwork = makeRef({ title: 'Artwork.jpg', source: { kind: 'handle', handle: { name: 'artwork.psd' } as FileSystemFileHandle } });
     expect(projectFooterSummary(makeProject({ documents: [captured, artwork] }), null, now).count).toBe(FOOTER_COPY.count(2, false));
-    expect(projectFooterSummary(makeProject({ documents: [makeRef()] }), null, now).count).toBe(FOOTER_COPY.count(1, false));
+    expect(projectFooterSummary(makeProject({ documents: [makeRef({ layerCount: 1 })] }), null, now).count).toBe(FOOTER_COPY.count(1, true));
+    expect(projectFooterSummary(makeProject({ documents: [makeRef({ layerCount: 3 })] }), null, now).count).toBe(FOOTER_COPY.count(1, false));
   });
 });
 
