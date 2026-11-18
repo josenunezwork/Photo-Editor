@@ -1874,6 +1874,15 @@ it('seats project-scoped Ask beside the open Project Hub and hides it when leavi
     expect(shell.dataset.active).toBe('true');
     expect(document.querySelector('main')?.style.gridTemplateColumns).toBe('minmax(0, 1fr) 4px 380px');
 
+    act(() => {
+      setViewportWidth(1280);
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 720 });
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(shell.dataset.active).toBe('true');
+    expect(document.querySelector('main')?.dataset.agentWorkspace).toBe('column');
+    expect(document.querySelector('main')?.style.gridTemplateColumns).toBe('minmax(0, 1fr) 4px 380px');
+
     act(() => useLibraryStore.setState({ hubProjectId: null }));
     await waitFor(() => expect(host?.dataset.agentWorkspacePreserved).toBe('hidden'));
     expect(shell.dataset.active).toBe('false');

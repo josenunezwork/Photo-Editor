@@ -316,7 +316,8 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     spendingLimitMicros: engineSetup ? engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros : null,
     onOpenEngine: generalImageTasksAvailable ? (words: string) => openEngineRef.current?.(words) : undefined,
   }), [engineSetup, setEstimate.costMicros]);
-  const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && (!hubOpen || projectScopeId !== null),
+  const inlineSetReview = props.presentation === 'sheet-review' || props.presentation === 'sheet-peek';
+  const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && (!hubOpen || projectScopeId !== null), inline: inlineSetReview,
     onReply: (reply, drafted, actionId, savedPhotos) => { setReplyBridgeRef.current?.(reply, drafted, actionId, savedPhotos); },
     getReplyHandler: () => setReplyBridgeRef.current ?? undefined, engineCost: setEngineCost });
   const askSetLook = useMemo<AskSetLookBinding>(() => ({
@@ -325,12 +326,13 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     keep: (look, receipt) => setKept(current => ({ look: look ?? current.look, receipt })),
     open: () => setSetSheetOpen(true),
   }), [kept]);
+  const inlineSetReviewOpen = inlineSetReview && askSet.view.open;
   return <div className="flex h-full min-h-0 flex-col">
     {exportPlan && project && exportPlan.project.id === project.id && actions ? <div className="max-h-[45%] shrink-0 overflow-y-auto p-2"><Suspense fallback={null}><AskProjectExport key={exportPlan.id} plan={exportPlan} actions={actions} active={activeProjectExport(props)} onReply={(text, ids) => {
       if (!projectConversation.update(messages => [...messages, { id: `ask-export-result-${Date.now()}`, role: 'assistant', text, photoIds: ids }])) setStorageFailed(true);
     }} /></Suspense></div> : null}
     {/* Linking an open photo to a project changes its context, not the lifetime of its Ask session or review. */}
-    <div className="min-h-0 flex-1"><AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId ? `photo:${documentId}` : `project:${projectKey ?? ''}`} {...props} projectWorkspace={projectWorkspace} documentWorkspace={binding} askSetLook={askSetLook} askSet={askSet} setReplyBridgeRef={setReplyBridgeRef} openEngineRef={openEngineRef} />}</AskDocumentWorkspace></div>
+    <div className={inlineSetReviewOpen ? 'hidden' : 'min-h-0 flex-1'}><AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId ? `photo:${documentId}` : `project:${projectKey ?? ''}`} {...props} projectWorkspace={projectWorkspace} documentWorkspace={binding} askSetLook={askSetLook} askSet={askSet} setReplyBridgeRef={setReplyBridgeRef} openEngineRef={openEngineRef} />}</AskDocumentWorkspace></div>
     {setSheetOpen && kept.look && actions ? <Suspense fallback={null}><AskSetSheet look={kept.look} actions={actions} onClose={() => setSetSheetOpen(false)} /></Suspense> : null}
     {setReviewSurface}
   </div>;

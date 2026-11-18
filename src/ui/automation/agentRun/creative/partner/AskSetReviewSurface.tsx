@@ -23,6 +23,8 @@ export interface AskSetEngineCostSummary {
 export interface AskSetReviewSurfaceProps {
   readonly view: AskSetSessionView;
   readonly engineCost?: AskSetEngineCostSummary | null;
+  /** Renders inside the active Ask sheet instead of portalling into the inert canvas behind it. */
+  readonly inline?: boolean;
   readonly onToggleChecked: (tileId: string, checked: boolean) => void;
   readonly onKeepTile: (tileId: string) => void;
   readonly onKeepAll: () => void;
@@ -334,6 +336,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const {
     view,
     engineCost = null,
+    inline = false,
     onToggleChecked,
     onKeepTile,
     onKeepAll,
@@ -350,12 +353,13 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!view.open || typeof document === 'undefined') {
+    if (!view.open || inline || typeof document === 'undefined') {
       setPortalHost(null);
       return;
     }
-    setPortalHost(document.getElementById('canvas-workspace'));
-  }, [view.open]);
+    const host = document.getElementById('canvas-workspace');
+    setPortalHost(host && !host.closest('[inert], [hidden], [aria-hidden="true"]') ? host : null);
+  }, [inline, view.open]);
 
   if (!view.open || !view.intent) return null;
 

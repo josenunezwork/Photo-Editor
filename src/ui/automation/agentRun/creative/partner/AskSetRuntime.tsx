@@ -18,6 +18,7 @@ export function AskSetRuntime(props: {
   readonly request: AskSetRequest;
   readonly actions: CanvasActions | null;
   readonly visible: boolean;
+  readonly inline?: boolean;
   readonly engineCost: AskSetReviewSurfaceProps['engineCost'];
   readonly onReply: AskSetReplyHandler;
   readonly getReplyHandler?: () => AskSetReplyHandler | undefined;
@@ -58,7 +59,7 @@ export function AskSetRuntime(props: {
   const { onScopeLabelChange } = props;
   useEffect(() => { onScopeLabelChange(scopeLabel); }, [scopeLabel, onScopeLabelChange]);
   if (!props.visible || !targetMatches) return null;
-  return <AskSetReviewSurface view={view} engineCost={props.engineCost}
+  return <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
     onKeepAll={() => { void controller.keepAll(); }} onToggleSkipTile={controller.toggleSkipTile}
     onUndoTile={id => { void controller.undoTile(id); }} onInspectTile100={id => { void controller.inspectTile100(id); }}

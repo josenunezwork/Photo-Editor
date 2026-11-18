@@ -14,6 +14,7 @@ export interface AskSetRequest { readonly id: number; readonly intent: AskSetCom
 export function useDeferredAskSet(options: {
   readonly actions: CanvasActions | null;
   readonly visible: boolean;
+  readonly inline?: boolean;
   readonly onReply: AskSetReplyHandler;
   readonly getReplyHandler?: () => AskSetReplyHandler | undefined;
   readonly engineCost: AskSetReviewSurfaceProps['engineCost'];
