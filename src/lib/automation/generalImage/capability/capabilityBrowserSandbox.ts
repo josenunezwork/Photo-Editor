@@ -1,16 +1,20 @@
 /**
- * Browser `Blob` Worker sandbox coordinator for `project-capability-v1`.
+ * Browser opaque-origin sandboxed `iframe` + `Blob` Worker coordinator for `project-capability-v1`.
  *
- * Untrusted capability code runs off the main thread inside a dedicated `Blob` Worker whose ambient
- * globals and prototypes are locked down at startup. Inputs cross `postMessage` only as copied,
- * transferred `ArrayBuffer`s; an external wall-clock timer calls `worker.terminate()` on deadline;
- * any error, timeout, or malformed Worker reply terminates and replaces the Worker; and every
- * returned buffer passes `validateCapabilityOutput` before callers can read it.
+ * Untrusted capability code runs inside a dedicated `Blob` Worker hosted by a hidden
+ * `<iframe sandbox="allow-scripts" srcdoc="...">` WITHOUT `allow-same-origin`, giving the iframe
+ * and its Worker an opaque `null` origin isolated from the app's `IndexedDB`, `CacheStorage`,
+ * `localStorage`, and OPFS stores, and governed by an inner `<meta>` CSP (`default-src 'none';
+ * connect-src 'none'; worker-src blob:; script-src 'sha256-...'`). By default each photo run spawns
+ * a fresh Worker (`freshWorkerPerRun: true`); inputs and outputs cross a dedicated `MessageChannel`
+ * as transferred `ArrayBuffer`s; deadlines and errors remove the `iframe` from the DOM immediately;
+ * and every reply passes `validateWorkerReplyEnvelope` and `validateCapabilityOutput`.
  *
- * Fail direction: invalid definitions, bad raster dimensions, Worker crashes, timeouts, unapproved
- * reply shapes, or out-of-range outputs reject fail-closed and tear down the Worker.
+ * Fail direction: invalid definitions, bad raster dimensions, Worker/iframe crashes, timeouts,
+ * malformed reply envelopes, or out-of-range outputs reject fail-closed and remove the `iframe`.
  *
- * Pointer: `scripts/catalogue/capabilityNodeSandbox.ts` mirrors these exact limits on the CLI.
+ * Pointer: `scripts/catalogue/capabilityNodeSandbox.ts` mirrors these limits on the CLI using a
+ * `--permission` child process and per-run `node:vm` contexts.
  */
 import {
   CAPABILITY_HARD_CEILINGS,
@@ -26,6 +30,16 @@ import {
   buildCapabilityWorkerSource,
   type CapabilityWorkerInternalTestOptions,
 } from './capabilityWorkerSource';
+
+export const CAPABILITY_IFRAME_BRIDGE_SCRIPT = `"use strict";(()=>{let b="",f=true,s=null,p=null;const k=()=>{if(s){const w=s;s=null;w.terminate();}};const r=(q)=>{const id=q&&typeof q.id==="number"?q.id:0;let w;try{w=f?new Worker(b):(s||(s=new Worker(b)));}catch(e){p.postMessage({id,ok:false,error:e&&e.message?String(e.message).slice(0,512):"capability-worker-init-failed"});return;}let d=false;const fin=(m,x,bad)=>{if(d)return;d=true;w.removeEventListener("message",onM);w.removeEventListener("error",onE);w.removeEventListener("messageerror",onME);if(f||bad){if(w===s)s=null;w.terminate();}p.postMessage(m,x);};const onM=(ev)=>{const v=ev.data;const x=v&&v.buffer instanceof ArrayBuffer?[v.buffer]:[];fin(v,x,!(v&&v.ok===true));};const onE=(ev)=>{if(ev&&ev.preventDefault)ev.preventDefault();fin({id,ok:false,error:ev&&ev.message?String(ev.message).slice(0,512):"capability-worker-crashed"},[],true);};const onME=()=>{fin({id,ok:false,error:"capability-worker-message-error"},[],true);};w.addEventListener("message",onM);w.addEventListener("error",onE);w.addEventListener("messageerror",onME);const ix=[];if(q&&q.rgbaBuffer instanceof ArrayBuffer)ix.push(q.rgbaBuffer);if(q&&q.summaryBuffer instanceof ArrayBuffer)ix.push(q.summaryBuffer);w.postMessage(q,ix);};const onI=(ev)=>{const d=ev.data;if(!d||d.op!=="init"||typeof d.workerSource!=="string"||!ev.ports||!ev.ports[0])return;window.removeEventListener("message",onI);f=d.freshWorkerPerRun!==false;b=URL.createObjectURL(new Blob([d.workerSource],{type:"text/javascript"}));p=ev.ports[0];p.onmessage=(pev)=>{const c=pev.data;if(c&&c.op==="close"){k();if(b){URL.revokeObjectURL(b);b="";}p.close();return;}r(c);};p.postMessage({ready:true});};window.addEventListener("message",onI);})();`;
+
+export const CAPABILITY_IFRAME_BRIDGE_SHA256 = "'sha256-RhrC9n/V5Qggtg2lxIrknNvGy7Str5snqvtBdjgRwHo='" as const;
+
+export const CAPABILITY_IFRAME_CSP_META =
+  `default-src 'none'; script-src ${CAPABILITY_IFRAME_BRIDGE_SHA256}; worker-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'` as const;
+
+export const CAPABILITY_IFRAME_SRCDOC =
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CAPABILITY_IFRAME_CSP_META}"></head><body><script>${CAPABILITY_IFRAME_BRIDGE_SCRIPT}</script></body></html>` as const;
 
 export interface CapabilityPhotoInput {
   readonly width: number;
@@ -53,6 +67,7 @@ export interface CapabilityMaskRunOutput extends CapabilityExecutionMetrics {
 }
 
 export interface CapabilityBrowserSandboxOptions extends CapabilityWorkerInternalTestOptions {
+  /** Defaults to `true` (one fresh `Blob` Worker per photo run inside the opaque-origin iframe). */
   readonly freshWorkerPerRun?: boolean;
 }
 
@@ -119,6 +134,11 @@ function assertValidSetRastersInput(def: CapabilityDefinition, rasters: Capabili
   }
 }
 
+interface MountedSandboxFrame {
+  readonly iframe: HTMLIFrameElement;
+  readonly port: MessagePort;
+}
+
 export function openBrowserCapabilitySandbox(
   def: CapabilityDefinition,
   options?: CapabilityBrowserSandboxOptions,
@@ -129,29 +149,113 @@ export function openBrowserCapabilitySandbox(
     throw new Error('Invalid capability definition.');
   }
 
-  const script = buildCapabilityWorkerSource(validated, 'browser', options);
-  const blob = new Blob([script], { type: 'text/javascript' });
-  const blobUrl = URL.createObjectURL(blob);
+  const workerSource = buildCapabilityWorkerSource(validated, 'browser', options);
+  const freshWorkerPerRun = options?.freshWorkerPerRun ?? true;
 
-  let worker: Worker | null = null;
+  let mounted: MountedSandboxFrame | null = null;
   let closed = false;
   let nextId = 1;
   let queue: Promise<void> = Promise.resolve();
 
-  const killWorker = (): void => {
-    if (worker) {
-      const dead = worker;
-      worker = null;
-      dead.terminate();
-    }
+  const killFrame = (): void => {
+    if (!mounted) return;
+    const dead = mounted;
+    mounted = null;
+    try {
+      dead.port.postMessage({ op: 'close' });
+    } catch {}
+    try {
+      dead.port.close();
+    } catch {}
+    try {
+      dead.iframe.remove();
+    } catch {}
   };
 
-  const ensureWorker = (): Worker => {
+  const ensureFrame = async (timeoutMs: number): Promise<MountedSandboxFrame> => {
     if (closed) throw new Error('capability-session-closed');
-    if (!worker) {
-      worker = new Worker(blobUrl);
+    if (mounted && mounted.iframe.isConnected) {
+      return mounted;
     }
-    return worker;
+    killFrame();
+
+    const hostParent = document.body ?? document.documentElement;
+    if (!hostParent) {
+      throw new Error('capability-no-document-host');
+    }
+
+    const iframe = document.createElement('iframe');
+    // Opaque unique nonce origin: `allow-scripts` WITHOUT `allow-same-origin`.
+    iframe.setAttribute('sandbox', 'allow-scripts');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.tabIndex = -1;
+    iframe.style.display = 'none';
+    iframe.srcdoc = CAPABILITY_IFRAME_SRCDOC;
+
+    const frameReady = new Promise<MountedSandboxFrame>((resolveReady, rejectReady) => {
+      let settled = false;
+      const failInit = (reason: string): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(initTimer);
+        try {
+          iframe.remove();
+        } catch {}
+        rejectReady(new Error(reason));
+      };
+
+      const initTimer = setTimeout(() => {
+        failInit('capability-sandbox-frame-timeout');
+      }, Math.max(2_000, timeoutMs * 4));
+
+      iframe.addEventListener(
+        'load',
+        () => {
+          if (settled) return;
+          const win = iframe.contentWindow;
+          if (!win) {
+            failInit('capability-sandbox-frame-detached');
+            return;
+          }
+          const channel = new MessageChannel();
+          channel.port1.onmessage = (ev: MessageEvent<unknown>) => {
+            if (settled) return;
+            const d = ev.data as { ready?: unknown } | null;
+            if (!d || d.ready !== true) {
+              channel.port1.close();
+              failInit('capability-invalid-worker-message');
+              return;
+            }
+            settled = true;
+            clearTimeout(initTimer);
+            channel.port1.onmessage = null;
+            resolveReady({ iframe, port: channel.port1 });
+          };
+          win.postMessage(
+            { op: 'init', workerSource, freshWorkerPerRun },
+            '*',
+            [channel.port2],
+          );
+        },
+        { once: true },
+      );
+
+      iframe.addEventListener(
+        'error',
+        () => {
+          failInit('capability-sandbox-frame-error');
+        },
+        { once: true },
+      );
+    });
+
+    hostParent.appendChild(iframe);
+    mounted = await frameReady;
+    if (closed) {
+      killFrame();
+      throw new Error('capability-session-closed');
+    }
+    return mounted;
   };
 
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
@@ -167,8 +271,8 @@ export function openBrowserCapabilitySandbox(
     inputByteLength: number,
     timeoutMs: number,
   ): Promise<{ readonly buffer: ArrayBuffer } & CapabilityExecutionMetrics> =>
-    enqueue(() => {
-      const w = ensureWorker();
+    enqueue(async () => {
+      const frame = await ensureFrame(timeoutMs);
       const id = nextId++;
       const maxAllowedMemoryBytes = effectiveCapabilityMemoryBytes(
         validated.limits.maxMemoryBytes,
@@ -179,23 +283,23 @@ export function openBrowserCapabilitySandbox(
       return new Promise((resolve, reject) => {
         let settled = false;
         const cleanup = (): void => {
-          w.removeEventListener('message', onMessage);
-          w.removeEventListener('error', onError);
-          w.removeEventListener('messageerror', onMessageError);
+          frame.port.onmessage = null;
+          frame.port.onmessageerror = null;
         };
         const finishError = (message: string): void => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
           cleanup();
-          killWorker();
+          // Hard terminate on error or deadline by removing the sandboxed iframe from DOM.
+          killFrame();
           reject(new Error(message));
         };
         const timer = setTimeout(() => {
           finishError('capability-deadline-exceeded');
         }, timeoutMs);
 
-        const onMessage = (ev: MessageEvent<unknown>): void => {
+        frame.port.onmessage = (ev: MessageEvent<unknown>): void => {
           if (settled) return;
           const env = validateWorkerReplyEnvelope(ev.data, id, expectedKind, maxAllowedMemoryBytes);
           if (!env.valid) {
@@ -209,9 +313,6 @@ export function openBrowserCapabilitySandbox(
           settled = true;
           clearTimeout(timer);
           cleanup();
-          if (options?.freshWorkerPerRun) {
-            killWorker();
-          }
           const elapsedMs = performance.now() - t0;
           resolve({
             buffer: env.buffer,
@@ -221,19 +322,11 @@ export function openBrowserCapabilitySandbox(
           });
         };
 
-        const onError = (ev: ErrorEvent): void => {
-          ev.preventDefault();
-          finishError(ev.message || 'capability-worker-crashed');
-        };
-
-        const onMessageError = (): void => {
+        frame.port.onmessageerror = (): void => {
           finishError('capability-worker-message-error');
         };
 
-        w.addEventListener('message', onMessage);
-        w.addEventListener('error', onError);
-        w.addEventListener('messageerror', onMessageError);
-        w.postMessage({ ...payload, id }, transfer);
+        frame.port.postMessage({ ...payload, id }, transfer);
       });
     });
 
@@ -256,6 +349,7 @@ export function openBrowserCapabilitySandbox(
         Math.min(4_000, Math.max(1_000, validated.limits.maxMilliseconds * 4)),
       );
       if (res.buffer.byteLength > CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes) {
+        killFrame();
         throw new Error('invalid-set-summary');
       }
       return {
@@ -289,7 +383,7 @@ export function openBrowserCapabilitySandbox(
       );
       const checked = validateCapabilityOutput(validated, res.buffer, photo.width, photo.height);
       if (!checked.ok) {
-        killWorker();
+        killFrame();
         throw new Error(checked.reason);
       }
       return {
@@ -318,8 +412,7 @@ export function openBrowserCapabilitySandbox(
     close() {
       if (closed) return;
       closed = true;
-      killWorker();
-      URL.revokeObjectURL(blobUrl);
+      killFrame();
     },
   };
 }

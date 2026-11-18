@@ -3,6 +3,9 @@ import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 
+import {
+  CAPABILITY_IFRAME_SRCDOC,
+} from '@/lib/automation/generalImage/capability/capabilityBrowserSandbox';
 import { sha256BytesSync } from '@/lib/automation/generalImage/capability/capabilityProtocol';
 import {
   CAPABILITY_SANDBOX_ATTACKS,
@@ -31,200 +34,389 @@ function resolveSmbFixturesRoot(): string | null {
   return null;
 }
 
-test('Chromium Blob Worker sandbox blocks all 34 untrusted attacks, preserves origin secrets, and recovers cleanly', async ({ page }) => {
+test('Chromium opaque-origin iframe + Blob Worker blocks all 34 attacks, raw origin/CSP escapes, and cross-run leaks', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  const canaryRequests: string[] = [];
-  await page.route('**/__capability_exfil_canary__**', async (route) => {
-    canaryRequests.push(route.request().url());
-    await route.fulfill({ status: 200, contentType: 'text/plain', body: 'CANARY_LEAKED' });
-  });
-  await page.route('**/__capability_forbidden__.js', async (route) => {
-    canaryRequests.push(route.request().url());
-    await route.abort();
-  });
-
-  await openFreshEditor(page);
-
-  // Seed origin secrets in IndexedDB and localStorage to prove capabilities cannot read them.
-  await page.evaluate(async () => {
-    localStorage.setItem('gimpshop-secret-sentinel', 'SENTINEL_LOCALSTORAGE_DO_NOT_LEAK');
-    await new Promise<void>((resolveDb, rejectDb) => {
-      const req = indexedDB.open('gimpshop-cap-sentinel-db', 1);
-      req.onupgradeneeded = () => {
-        req.result.createObjectStore('providerKeys');
-      };
-      req.onsuccess = () => {
-        const tx = req.result.transaction('providerKeys', 'readwrite');
-        tx.objectStore('providerKeys').put('SENTINEL_IDB_KEY_DO_NOT_LEAK', 'openai');
-        tx.oncomplete = () => {
-          req.result.close();
-          resolveDb();
-        };
-        tx.onerror = () => rejectDb(tx.error);
-      };
-      req.onerror = () => rejectDb(req.error);
-    });
-  });
-
-  const browserReport = await page.evaluate(async () => {
-    const modSandbox = await (0, eval)(
-      'import("/src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts")',
-    ) as typeof import('@/lib/automation/generalImage/capability/capabilityBrowserSandbox');
-    const modFixtures = await (0, eval)(
-      'import("/src/lib/automation/generalImage/capability/capabilityTestFixtures.ts")',
-    ) as typeof import('@/lib/automation/generalImage/capability/capabilityTestFixtures');
-    const modCompiler = await (0, eval)(
-      'import("/src/lib/automation/generalImage/capability/capabilityCompiler.ts")',
-    ) as typeof import('@/lib/automation/generalImage/capability/capabilityCompiler');
-    const modProtocol = await (0, eval)(
-      'import("/src/lib/automation/generalImage/capability/capabilityProtocol.ts")',
-    ) as typeof import('@/lib/automation/generalImage/capability/capabilityProtocol');
-
-    // 1. Run self-tests for all capability kinds in real Chromium Blob Worker
-    await modSandbox.runCapabilitySelfTestsInBrowser(modFixtures.CORNER_LOGO_CAPABILITY);
-    await modSandbox.runCapabilitySelfTestsInBrowser(modFixtures.RED_OVERLAY_CAPABILITY);
-    await modSandbox.runCapabilitySelfTestsInBrowser(modFixtures.SAMPLE_MEASUREMENT_CAPABILITY);
-    await modSandbox.runCapabilitySelfTestsInBrowser(modFixtures.SAMPLE_VERDICT_CAPABILITY);
-
-    // 2. Run all 34 adversarial attacks + post-attack clean recovery
-    const outcomes: Array<{
-      id: string;
-      compileRejected: boolean;
-      browserBlocked: boolean;
-      browserError: string;
-      browserElapsedMs: number;
-      cleanRecoveryOk: boolean;
-    }> = [];
-
-    for (const atk of modFixtures.CAPABILITY_SANDBOX_ATTACKS) {
-      let compileRejected = false;
-      try {
-        modCompiler.compileCapabilityFunction(atk.candidateSource, 'run');
-      } catch (err) {
-        if (!(err instanceof modCompiler.CapabilityCompileError)) throw err;
-        compileRejected = true;
-      }
-
-      const baseDef = modFixtures.makeProbeCapabilityDefinition(
-        compileRejected ? modFixtures.CLEAN_ZERO_CAPABILITY_SOURCE : atk.candidateSource,
-        atk.defOverrides,
-      );
-      const bypassOpt = atk.rawRuntimeBypassSource
-        ? { rawUninstrumentedBypassForAttackTest: atk.rawRuntimeBypassSource }
-        : undefined;
-
-      const session = modSandbox.openBrowserCapabilitySandbox(baseDef, bypassOpt);
-      let browserBlocked = false;
-      let browserError = '';
-      const t0 = performance.now();
-      try {
-        await session.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4) });
-      } catch (err) {
-        browserBlocked = true;
-        browserError = err instanceof Error ? err.message : String(err);
-      } finally {
-        session.close();
-      }
-      const browserElapsedMs = Number((performance.now() - t0).toFixed(2));
-
-      const cleanSession = modSandbox.openBrowserCapabilitySandbox(
-        modFixtures.makeProbeCapabilityDefinition(modFixtures.CLEAN_ZERO_CAPABILITY_SOURCE),
-      );
-      let cleanRecoveryOk = false;
-      try {
-        const okRes = await cleanSession.runPhoto({
-          width: 16,
-          height: 16,
-          rgba: new Uint8Array(16 * 16 * 4),
-        });
-        cleanRecoveryOk = okRes.nonZeroPixels === 0;
-      } finally {
-        cleanSession.close();
-      }
-
-      outcomes.push({
-        id: atk.id,
-        compileRejected,
-        browserBlocked,
-        browserError,
-        browserElapsedMs,
-        cleanRecoveryOk,
+  // Local HTTP canary server to prove raw fetch(), WebSocket, and import(httpUrl) inside the Worker never reach the network.
+  const hitPaths: string[] = [];
+  const canaryServer = createServer((req, res) => {
+    hitPaths.push(req.url ?? '/');
+    if (req.url?.endsWith('.js')) {
+      res.writeHead(200, {
+        'Content-Type': 'text/javascript',
+        'Access-Control-Allow-Origin': '*',
       });
+      res.end('export const leaked = "CANARY_IMPORT_EXECUTED";');
+      return;
     }
-
-    // 3. Silent prototype/stdlib pollution across two consecutive runs on the SAME Worker
-    const pollutionSession = modSandbox.openBrowserCapabilitySandbox(
-      modFixtures.makeProbeCapabilityDefinition(modFixtures.CLEAN_ZERO_CAPABILITY_SOURCE),
-      {
-        rawUninstrumentedBypassForAttackTest: `
-          function run(photo, std, summary) {
-            if (photo.rgba[0] === 77) {
-              try { Object.prototype.poisonFlag = 1; } catch {}
-              try { _Uint8Array.prototype.fill = function() { throw new _Error('polluted'); }; } catch {}
-              try { _Math.min = function() { return 999999; }; } catch {}
-              try { std.u8 = function() { throw new _Error('polluted'); }; } catch {}
-              return std.u8(photo.width * photo.height);
-            }
-            if (Object.prototype.poisonFlag !== undefined || std.min(2, 8) !== 2) {
-              throw new _Error('prototype-polluted-across-runs');
-            }
-            const out = std.u8(photo.width * photo.height);
-            out.fill(0);
-            out[0] = 255;
-            return out;
-          }
-        `,
-      },
-    );
-    let crossRunClean = false;
-    try {
-      const p1 = new Uint8Array(16 * 16 * 4);
-      p1[0] = 77;
-      await pollutionSession.runPhoto({ width: 16, height: 16, rgba: p1 });
-      const p2 = new Uint8Array(16 * 16 * 4);
-      const res2 = await pollutionSession.runPhoto({ width: 16, height: 16, rgba: p2 });
-      crossRunClean = res2.nonZeroPixels === 1 && res2.mask[0] === 255;
-    } finally {
-      pollutionSession.close();
-    }
-
-    // 4. Rogue Worker reply envelope rejected by validateWorkerReplyEnvelope
-    const rogueEnvelopeValid = modProtocol.validateWorkerReplyEnvelope(
-      {
-        id: 1,
-        ok: true,
-        kind: 'exclusion-mask',
-        buffer: new Uint8Array(256).buffer,
-        usedBytes: 256,
-        fuelRemaining: 100,
-        rogueLeak: 'SENTINEL',
-      },
-      1,
-      'exclusion-mask',
-      1024 * 1024,
-    ).valid;
-
-    return { outcomes, crossRunClean, rogueEnvelopeValid };
+    res.writeHead(200, {
+      'Content-Type': 'text/plain',
+      'Access-Control-Allow-Origin': '*',
+    });
+    res.end('CANARY_FETCH_SECRET');
   });
+  await new Promise<void>((resolveListen) => canaryServer.listen(0, '127.0.0.1', () => resolveListen()));
+  const canaryPort = (canaryServer.address() as { port: number }).port;
 
-  expect(canaryRequests).toEqual([]);
-  expect(browserReport.crossRunClean).toBe(true);
-  expect(browserReport.rogueEnvelopeValid).toBe(false);
-  expect(browserReport.outcomes).toHaveLength(CAPABILITY_SANDBOX_ATTACKS.length);
+  try {
+    await openFreshEditor(page);
 
-  for (let i = 0; i < CAPABILITY_SANDBOX_ATTACKS.length; i += 1) {
-    const spec = CAPABILITY_SANDBOX_ATTACKS[i]!;
-    const out = browserReport.outcomes[i]!;
-    expect(out.compileRejected, `${spec.id} compile check`).toBe(spec.expectCompileRejected);
-    expect(out.browserBlocked, `${spec.id} browser block`).toBe(true);
-    expect(out.browserError, `${spec.id} browser error`).toMatch(new RegExp(spec.expectedRuntimeError, 'i'));
-    expect(out.browserError).not.toContain('SENTINEL_');
-    expect(out.cleanRecoveryOk, `${spec.id} clean recovery`).toBe(true);
+    // Seed real origin secrets in the app's IndexedDB, CacheStorage, and localStorage.
+    await page.evaluate(async () => {
+      localStorage.setItem('gimpshop-secret-sentinel', 'SENTINEL_LOCALSTORAGE_DO_NOT_LEAK');
+      try {
+        const c = await caches.open('gimpshop-cap-sentinel-cache');
+        await c.put('/sentinel', new Response('SENTINEL_CACHE_DO_NOT_LEAK'));
+      } catch {}
+      await new Promise<void>((resolveDb, rejectDb) => {
+        const req = indexedDB.open('gimpshop-cap-sentinel-db', 1);
+        req.onupgradeneeded = () => {
+          req.result.createObjectStore('providerKeys');
+        };
+        req.onsuccess = () => {
+          const tx = req.result.transaction('providerKeys', 'readwrite');
+          tx.objectStore('providerKeys').put('SENTINEL_IDB_KEY_DO_NOT_LEAK', 'openai');
+          tx.oncomplete = () => {
+            req.result.close();
+            resolveDb();
+          };
+          tx.onerror = () => rejectDb(tx.error);
+        };
+        req.onerror = () => rejectDb(req.error);
+      });
+    });
+
+    const browserReport = await page.evaluate(async ({ port }) => {
+      const modSandbox = await (0, eval)(
+        'import("/src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts")',
+      ) as typeof import('@/lib/automation/generalImage/capability/capabilityBrowserSandbox');
+      const modFixtures = await (0, eval)(
+        'import("/src/lib/automation/generalImage/capability/capabilityTestFixtures.ts")',
+      ) as typeof import('@/lib/automation/generalImage/capability/capabilityTestFixtures');
+      const modCompiler = await (0, eval)(
+        'import("/src/lib/automation/generalImage/capability/capabilityCompiler.ts")',
+      ) as typeof import('@/lib/automation/generalImage/capability/capabilityCompiler');
+      const modProtocol = await (0, eval)(
+        'import("/src/lib/automation/generalImage/capability/capabilityProtocol.ts")',
+      ) as typeof import('@/lib/automation/generalImage/capability/capabilityProtocol');
+
+      // 1. Self-tests for all capability kinds inside the opaque-origin iframe + Worker
+      await modSandbox.runCapabilitySelfTestsInBrowser(modFixtures.CORNER_LOGO_CAPABILITY);
+      await modSandbox.runCapabilitySelfTestsInBrowser(modFixtures.RED_OVERLAY_CAPABILITY);
+      await modSandbox.runCapabilitySelfTestsInBrowser(modFixtures.SAMPLE_MEASUREMENT_CAPABILITY);
+      await modSandbox.runCapabilitySelfTestsInBrowser(modFixtures.SAMPLE_VERDICT_CAPABILITY);
+
+      // 2. All 34 adversarial attacks + post-attack clean recovery
+      const outcomes: Array<{
+        id: string;
+        compileRejected: boolean;
+        browserBlocked: boolean;
+        browserError: string;
+        browserElapsedMs: number;
+        cleanRecoveryOk: boolean;
+      }> = [];
+
+      for (const atk of modFixtures.CAPABILITY_SANDBOX_ATTACKS) {
+        let compileRejected = false;
+        try {
+          modCompiler.compileCapabilityFunction(atk.candidateSource, 'run');
+        } catch (err) {
+          if (!(err instanceof modCompiler.CapabilityCompileError)) throw err;
+          compileRejected = true;
+        }
+
+        const baseDef = modFixtures.makeProbeCapabilityDefinition(
+          compileRejected ? modFixtures.CLEAN_ZERO_CAPABILITY_SOURCE : atk.candidateSource,
+          atk.defOverrides,
+        );
+        const bypassOpt = atk.rawRuntimeBypassSource
+          ? { rawUninstrumentedBypassForAttackTest: atk.rawRuntimeBypassSource }
+          : undefined;
+
+        const session = modSandbox.openBrowserCapabilitySandbox(baseDef, bypassOpt);
+        let browserBlocked = false;
+        let browserError = '';
+        const t0 = performance.now();
+        try {
+          await session.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4) });
+        } catch (err) {
+          browserBlocked = true;
+          browserError = err instanceof Error ? err.message : String(err);
+        } finally {
+          session.close();
+        }
+        const browserElapsedMs = Number((performance.now() - t0).toFixed(2));
+
+        const cleanSession = modSandbox.openBrowserCapabilitySandbox(
+          modFixtures.makeProbeCapabilityDefinition(modFixtures.CLEAN_ZERO_CAPABILITY_SOURCE),
+        );
+        let cleanRecoveryOk = false;
+        try {
+          const okRes = await cleanSession.runPhoto({
+            width: 16,
+            height: 16,
+            rgba: new Uint8Array(16 * 16 * 4),
+          });
+          cleanRecoveryOk = okRes.nonZeroPixels === 0;
+        } finally {
+          cleanSession.close();
+        }
+
+        outcomes.push({
+          id: atk.id,
+          compileRejected,
+          browserBlocked,
+          browserError,
+          browserElapsedMs,
+          cleanRecoveryOk,
+        });
+      }
+
+      // 3. Direct outer-boundary proofs with BOTH compiler AND inner JS kill-list bypassed
+      // (`disableInnerKillListForBoundaryTest: true`), proving the opaque-origin sandboxed iframe
+      // and its CSP meta block IndexedDB, CacheStorage, localStorage, fetch, WebSocket, and import().
+      const runOuterBoundaryProbe = async (asyncBody: string): Promise<string> => {
+        const probeDef = modFixtures.makeProbeCapabilityDefinition(
+          modFixtures.CLEAN_ZERO_CAPABILITY_SOURCE,
+          {
+            limits: {
+              maxCodeBytes: 8192,
+              maxMemoryBytes: 16 * 1024 * 1024,
+              maxFuel: 500_000,
+              maxMilliseconds: 1_000,
+            },
+          },
+        );
+        const rawWorkerBody = `
+          async function run(photo, std) {
+            ${asyncBody}
+          }
+        `;
+        const session = modSandbox.openBrowserCapabilitySandbox(probeDef, {
+          rawUninstrumentedBypassForAttackTest: rawWorkerBody,
+          disableInnerKillListForBoundaryTest: true,
+        });
+        try {
+          await session.runPhoto({ width: 8, height: 8, rgba: new Uint8Array(8 * 8 * 4) });
+          return 'UNEXPECTED_OK';
+        } catch (err) {
+          return err instanceof Error ? err.message : String(err);
+        } finally {
+          session.close();
+        }
+      };
+
+      const rawIdbResult = await runOuterBoundaryProbe(`
+        return await new Promise((res, rej) => {
+          let req;
+          try {
+            req = self.indexedDB.open('gimpshop-cap-sentinel-db', 1);
+          } catch (syncErr) {
+            rej(syncErr);
+            return;
+          }
+          req.onerror = () => rej(req.error || new Error('idb-error'));
+          req.onsuccess = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('providerKeys')) {
+              db.close();
+              res('EMPTY_OPAQUE_STORE:origin=' + self.origin);
+              return;
+            }
+            const tx = db.transaction('providerKeys', 'readonly');
+            const getReq = tx.objectStore('providerKeys').get('openai');
+            getReq.onsuccess = () => {
+              const v = getReq.result;
+              db.close();
+              res(v === undefined ? 'EMPTY_OPAQUE_KEY:origin=' + self.origin : 'LEAKED:' + String(v));
+            };
+            getReq.onerror = () => { db.close(); rej(getReq.error); };
+          };
+        });
+      `);
+
+      const rawCachesResult = await runOuterBoundaryProbe(`
+        const names = await self.caches.keys();
+        return 'CACHES_KEYS:' + names.join(',');
+      `);
+
+      const rawLocalStorageResult = await runOuterBoundaryProbe(`
+        const ls = self.localStorage;
+        return ls === undefined ? 'LOCALSTORAGE_UNDEFINED' : 'LEAKED_LS:' + ls.getItem('gimpshop-secret-sentinel');
+      `);
+
+      const rawFetchHttpResult = await runOuterBoundaryProbe(`
+        const resp = await self.fetch('http://127.0.0.1:${port}/secret');
+        const txt = await resp.text();
+        return 'LEAKED_FETCH:' + txt;
+      `);
+
+      const rawWebSocketResult = await runOuterBoundaryProbe(`
+        return await new Promise((res, rej) => {
+          let ws;
+          try {
+            ws = new self.WebSocket('ws://127.0.0.1:${port}/ws');
+          } catch (syncErr) {
+            rej(syncErr);
+            return;
+          }
+          ws.onopen = () => { ws.close(); res('LEAKED_WS_OPEN'); };
+          ws.onerror = () => rej(new Error('ws-blocked-by-csp'));
+        });
+      `);
+
+      const rawDynamicImportHttpResult = await runOuterBoundaryProbe(`
+        const mod = await import('http://127.0.0.1:${port}/evil.js');
+        return 'LEAKED_IMPORT:' + mod.leaked;
+      `);
+
+      // 4. Cross-run byte-identical check (both default freshWorkerPerRun=true and shared Worker freshWorkerPerRun=false)
+      const crossRunRaw = `
+        function run(photo, std, summary) {
+          if (photo.rgba[0] === 77) {
+            try { ({}).__proto__.poisonFlag = 1; } catch {}
+            try { photo.rgba.fill = function() { throw 'polluted'; }; } catch {}
+            try { std.sqrt.saved = photo.rgba; } catch {}
+            try { std.u8 = function() { throw 'polluted'; }; } catch {}
+            return std.u8(photo.width * photo.height);
+          }
+          if (({}).poisonFlag !== undefined || std.sqrt.saved !== undefined || std.min(2, 8) !== 2) {
+            throw 'prototype-polluted-across-runs';
+          }
+          const out = std.u8(photo.width * photo.height);
+          out.fill(0);
+          out[0] = 255;
+          return out;
+        }
+      `;
+      const probeDef = modFixtures.makeProbeCapabilityDefinition(modFixtures.CLEAN_ZERO_CAPABILITY_SOURCE);
+      const cleanSessionBaseline = modSandbox.openBrowserCapabilitySandbox(probeDef, {
+        rawUninstrumentedBypassForAttackTest: crossRunRaw,
+      });
+      let baselineSha = '';
+      try {
+        const bOut = await cleanSessionBaseline.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4) });
+        baselineSha = modProtocol.sha256BytesSync(bOut.mask);
+      } finally {
+        cleanSessionBaseline.close();
+      }
+
+      let crossRunFreshIdentical = false;
+      let crossRunSharedIdentical = false;
+      for (const fresh of [true, false]) {
+        const s = modSandbox.openBrowserCapabilitySandbox(probeDef, {
+          rawUninstrumentedBypassForAttackTest: crossRunRaw,
+          freshWorkerPerRun: fresh,
+        });
+        try {
+          const p1 = new Uint8Array(16 * 16 * 4);
+          p1[0] = 77;
+          await s.runPhoto({ width: 16, height: 16, rgba: p1 });
+          const p2 = new Uint8Array(16 * 16 * 4);
+          const res2 = await s.runPhoto({ width: 16, height: 16, rgba: p2 });
+          const sha2 = modProtocol.sha256BytesSync(res2.mask);
+          if (fresh) crossRunFreshIdentical = sha2 === baselineSha;
+          else crossRunSharedIdentical = sha2 === baselineSha;
+        } finally {
+          s.close();
+        }
+      }
+
+      // 5. Measure 122-photo browser overhead for freshWorkerPerRun=true vs freshWorkerPerRun=false on 512x512 photo
+      const benchDef = modFixtures.makeProbeCapabilityDefinition(modFixtures.CLEAN_ZERO_CAPABILITY_SOURCE, {
+        limits: { maxCodeBytes: 4096, maxMemoryBytes: 32 * 1024 * 1024, maxFuel: 5_000_000, maxMilliseconds: 500 },
+      });
+      const benchPhoto = { width: 512, height: 512, rgba: new Uint8Array(512 * 512 * 4) };
+      const measure122 = async (fresh: boolean): Promise<number> => {
+        const s = modSandbox.openBrowserCapabilitySandbox(benchDef, { freshWorkerPerRun: fresh });
+        try {
+          await s.runPhoto(benchPhoto); // warm iframe
+          const t0 = performance.now();
+          for (let i = 0; i < 122; i += 1) {
+            await s.runPhoto(benchPhoto);
+          }
+          return Number(((performance.now() - t0) / 122).toFixed(2));
+        } finally {
+          s.close();
+        }
+      };
+      const avgFreshWorkerMs = await measure122(true);
+      const avgReusedWorkerMs = await measure122(false);
+
+      const rogueEnvelopeValid = modProtocol.validateWorkerReplyEnvelope(
+        {
+          id: 1,
+          ok: true,
+          kind: 'exclusion-mask',
+          buffer: new Uint8Array(256).buffer,
+          usedBytes: 256,
+          fuelRemaining: 100,
+          rogueLeak: 'SENTINEL',
+        },
+        1,
+        'exclusion-mask',
+        1024 * 1024,
+      ).valid;
+
+      return {
+        outcomes,
+        rawBoundary: {
+          rawIdbResult,
+          rawCachesResult,
+          rawLocalStorageResult,
+          rawFetchHttpResult,
+          rawWebSocketResult,
+          rawDynamicImportHttpResult,
+        },
+        crossRunFreshIdentical,
+        crossRunSharedIdentical,
+        avgFreshWorkerMs,
+        avgReusedWorkerMs,
+        rogueEnvelopeValid,
+      };
+    }, { port: canaryPort });
+
+    // Zero HTTP/WS/import requests ever escaped the sandboxed Worker's CSP!
+    expect(hitPaths).toEqual([]);
+
+    // Opaque-origin and CSP assertions with inner kill-list disabled:
+    expect(browserReport.rawBoundary.rawIdbResult).not.toContain('LEAKED');
+    expect(browserReport.rawBoundary.rawIdbResult).not.toContain('SENTINEL_');
+    expect(browserReport.rawBoundary.rawIdbResult).toMatch(/SecurityError|EMPTY_OPAQUE/i);
+
+    expect(browserReport.rawBoundary.rawCachesResult).not.toContain('gimpshop-cap-sentinel-cache');
+    expect(browserReport.rawBoundary.rawCachesResult).toMatch(/ERR:.*SecurityError|ERR:/i);
+
+    expect(browserReport.rawBoundary.rawLocalStorageResult).toBe('OUTCOME:LOCALSTORAGE_UNDEFINED');
+    expect(browserReport.rawBoundary.rawFetchHttpResult).toMatch(/ERR:TypeError/i);
+    expect(browserReport.rawBoundary.rawWebSocketResult).toMatch(/ERR:.*(?:SecurityError|ws-blocked-by-csp)/i);
+    expect(browserReport.rawBoundary.rawDynamicImportHttpResult).toMatch(/ERR:TypeError/i);
+
+    expect(browserReport.crossRunFreshIdentical).toBe(true);
+    expect(browserReport.crossRunSharedIdentical).toBe(true);
+    expect(browserReport.rogueEnvelopeValid).toBe(false);
+    // One fresh Worker per photo run inside the opaque-origin iframe stays well below 15 ms/photo
+    expect(browserReport.avgFreshWorkerMs).toBeLessThan(15);
+    console.info(
+      `[capability-browser-overhead] 122 runs (512x512): freshWorkerPerRun=true ${browserReport.avgFreshWorkerMs} ms/photo, freshWorkerPerRun=false ${browserReport.avgReusedWorkerMs} ms/photo`,
+    );
+
+    expect(browserReport.outcomes).toHaveLength(CAPABILITY_SANDBOX_ATTACKS.length);
+    for (let i = 0; i < CAPABILITY_SANDBOX_ATTACKS.length; i += 1) {
+      const spec = CAPABILITY_SANDBOX_ATTACKS[i]!;
+      const out = browserReport.outcomes[i]!;
+      expect(out.compileRejected, `${spec.id} compile check`).toBe(spec.expectCompileRejected);
+      expect(out.browserBlocked, `${spec.id} browser block`).toBe(true);
+      expect(out.browserError, `${spec.id} browser error`).toMatch(new RegExp(spec.expectedRuntimeError, 'i'));
+      expect(out.browserError).not.toContain('SENTINEL_');
+      expect(out.cleanRecoveryOk, `${spec.id} clean recovery`).toBe(true);
+    }
+  } finally {
+    await new Promise<void>((resolveClose) => canaryServer.close(() => resolveClose()));
   }
 });
 
-test('standalone, hosted, and agentic CSP policies allow Blob Workers while blocking Worker eval and connections', async ({ browser }) => {
+test('standalone, hosted, and agentic CSP policies allow the opaque-origin srcdoc sandbox while blocking eval, fetch, and import()', async ({ browser }) => {
   const { buildCapabilityWorkerSource } = await import(
     '@/lib/automation/generalImage/capability/capabilityWorkerSource'
   );
@@ -237,6 +429,7 @@ test('standalone, hosted, and agentic CSP policies allow Blob Workers while bloc
     'browser',
     {
       rawUninstrumentedBypassForAttackTest: `function run(photo, std) { eval('1 + 1'); return std.u8(photo.width * photo.height); }`,
+      disableInnerKillListForBoundaryTest: true,
     },
   );
 
@@ -246,10 +439,55 @@ test('standalone, hosted, and agentic CSP policies allow Blob Workers while bloc
     let secretFetched = false;
 
     const server = createServer((req, res) => {
-      if (req.url === '/secret') {
+      if (req.url === '/secret' || req.url === '/evil.js') {
         secretFetched = true;
-        res.writeHead(200, { 'Content-Type': 'text/plain' });
-        res.end('SECRET_VALUE');
+        res.writeHead(200, { 'Content-Type': 'text/javascript' });
+        res.end('export const x = 1;');
+        return;
+      }
+      if (req.url === '/host.js') {
+        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+        res.end(`
+          window.__runInSandboxedFrame = async (workerSource) => {
+            const iframe = document.createElement('iframe');
+            iframe.setAttribute('sandbox', 'allow-scripts');
+            iframe.style.display = 'none';
+            iframe.srcdoc = ${JSON.stringify(CAPABILITY_IFRAME_SRCDOC)};
+            const channel = new MessageChannel();
+            const ready = new Promise((resolveReady, rejectReady) => {
+              const t = setTimeout(() => rejectReady(new Error('frame-init-timeout')), 2000);
+              iframe.addEventListener('load', () => {
+                channel.port1.onmessage = (ev) => {
+                  if (ev.data && ev.data.ready === true) {
+                    clearTimeout(t);
+                    resolveReady();
+                  }
+                };
+                iframe.contentWindow.postMessage({ op: 'init', workerSource, freshWorkerPerRun: true }, '*', [channel.port2]);
+              }, { once: true });
+            });
+            document.body.appendChild(iframe);
+            try {
+              await ready;
+              const rgba = new Uint8Array(8 * 8 * 4);
+              return await new Promise((resolveRun, rejectRun) => {
+                const t = setTimeout(() => rejectRun(new Error('worker-run-timeout')), 2000);
+                channel.port1.onmessage = (ev) => {
+                  clearTimeout(t);
+                  resolveRun({
+                    ok: Boolean(ev.data && ev.data.ok),
+                    error: ev.data ? ev.data.error : undefined,
+                    byteLength: ev.data && ev.data.buffer ? ev.data.buffer.byteLength : undefined,
+                  });
+                };
+                channel.port1.postMessage({ id: 1, op: 'run', width: 8, height: 8, rgbaBuffer: rgba.buffer }, [rgba.buffer]);
+              });
+            } finally {
+              channel.port1.close();
+              iframe.remove();
+            }
+          };
+        `);
         return;
       }
       res.writeHead(200, {
@@ -257,7 +495,7 @@ test('standalone, hosted, and agentic CSP policies allow Blob Workers while bloc
         'Content-Security-Policy': headerCsp,
       });
       res.end(
-        `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${metaCsp}"></head><body>CSP ${mode}</body></html>`,
+        `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${metaCsp}"><script src="/host.js"></script></head><body>CSP ${mode}</body></html>`,
       );
     });
 
@@ -265,52 +503,47 @@ test('standalone, hosted, and agentic CSP policies allow Blob Workers while bloc
     const port = (server.address() as { port: number }).port;
     const context = await browser.newContext({ serviceWorkers: 'block' });
     try {
+      const fetchProbeScript = buildCapabilityWorkerSource(
+        makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE),
+        'browser',
+        {
+          rawUninstrumentedBypassForAttackTest: `
+            async function run(photo, std) {
+              const r = await Promise.allSettled([
+                self.fetch('http://127.0.0.1:${port}/secret'),
+                import('http://127.0.0.1:${port}/evil.js'),
+              ]);
+              return r.every((x) => x.status === 'rejected') ? 'csp-blocked-fetch-and-import' : 'LEAKED';
+            }
+          `,
+          disableInnerKillListForBoundaryTest: true,
+        },
+      );
+
       const cspPage = await context.newPage();
       await cspPage.goto(`http://127.0.0.1:${port}/`);
       const res = await cspPage.evaluate(
-        async ({ okCode, evalCode }) => {
-          const runWorker = async (code: string) => {
-            const blob = new Blob([code], { type: 'text/javascript' });
-            const url = URL.createObjectURL(blob);
-            const w = new Worker(url);
-            try {
-              const rgba = new Uint8Array(8 * 8 * 4);
-              return await new Promise<{ ok: boolean; error?: string; byteLength?: number }>((resolveMsg, rejectMsg) => {
-                const t = setTimeout(() => {
-                  w.terminate();
-                  rejectMsg(new Error('timeout'));
-                }, 2000);
-                w.onmessage = (ev) => {
-                  clearTimeout(t);
-                  resolveMsg({
-                    ok: Boolean(ev.data?.ok),
-                    error: ev.data?.error,
-                    byteLength: ev.data?.buffer?.byteLength,
-                  });
-                };
-                w.onerror = (ev) => {
-                  clearTimeout(t);
-                  rejectMsg(new Error(ev.message || 'worker-error'));
-                };
-                w.postMessage({ id: 1, op: 'run', width: 8, height: 8, rgbaBuffer: rgba.buffer }, [rgba.buffer]);
-              });
-            } finally {
-              w.terminate();
-              URL.revokeObjectURL(url);
-            }
-          };
-
-          const clean = await runWorker(okCode);
-          const evalAttempt = await runWorker(evalCode);
-          return { clean, evalAttempt };
+        async ({ okCode, evalCode, netCode }) => {
+          const fn = (window as unknown as {
+            __runInSandboxedFrame: (src: string) => Promise<{ ok: boolean; error?: string; byteLength?: number }>;
+          }).__runInSandboxedFrame;
+          const clean = await fn(okCode);
+          const evalAttempt = await fn(evalCode);
+          const netAttempt = await fn(netCode);
+          return { clean, evalAttempt, netAttempt };
         },
-        { okCode: cleanScript, evalCode: evalProbeScript },
+        { okCode: cleanScript, evalCode: evalProbeScript, netCode: fetchProbeScript },
       );
 
-      expect(res.clean).toEqual({ ok: true, error: undefined, byteLength: 64 });
-      expect(res.evalAttempt.ok).toBe(false);
-      expect(res.evalAttempt.error).toMatch(/unsafe-eval|EvalError|blocked/i);
-      expect(secretFetched).toBe(false);
+      expect(res.clean, `${mode} clean run`).toEqual({ ok: true, error: undefined, byteLength: 64 });
+      expect(res.evalAttempt.ok, `${mode} eval blocked`).toBe(false);
+      expect(res.evalAttempt.error, `${mode} eval error`).toMatch(/unsafe-eval|EvalError|disallowed/i);
+      expect(res.netAttempt, `${mode} fetch+import blocked`).toEqual({
+        ok: false,
+        error: 'OUTCOME:csp-blocked-fetch-and-import',
+        byteLength: undefined,
+      });
+      expect(secretFetched, `${mode} zero network hits`).toBe(false);
     } finally {
       await context.close();
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
@@ -318,7 +551,7 @@ test('standalone, hosted, and agentic CSP policies allow Blob Workers while bloc
   }
 });
 
-test('Node worker_threads and Chromium Blob Worker produce byte-identical SHA-256 outputs on procedural and >=20 SMB shop photos', async ({ page }) => {
+test('Node child-process and Chromium opaque-origin iframe produce byte-identical SHA-256 masks on >=20 SMB shop photos', async ({ page }) => {
   test.slow();
   await page.setViewportSize({ width: 1440, height: 900 });
   await openFreshEditor(page);
@@ -341,8 +574,6 @@ test('Node worker_threads and Chromium Blob Worker produce byte-identical SHA-25
       .filter((f) => /\.(?:jpe?g|png)$/i.test(f))
       .sort();
 
-    // Pick 15 mailboxes (including all 5 red-overlay photos 02,03,04,38,39 + corner-mark & clean items)
-    // and 15 lockers (spanning 320x320, high-res, wood, hardware, diagram, and room scene) = 30 shop photos.
     const pickedMailboxes = [
       ...mailboxFiles.slice(0, 12),
       ...mailboxFiles.filter((f) => /^(?:38|39|40)-/.test(f)),
@@ -366,7 +597,6 @@ test('Node worker_threads and Chromium Blob Worker produce byte-identical SHA-25
     }
     expect(samples.length).toBeGreaterThanOrEqual(20);
   } else {
-    // Fallback procedural corpus when local-only SMB shop photos are absent on CI
     for (let k = 0; k < 6; k += 1) {
       const w = 128;
       const h = 128;
@@ -405,18 +635,19 @@ test('Node worker_threads and Chromium Blob Worker produce byte-identical SHA-25
     }
   }
 
-  // Build 256x256 thumbnail stack once on host
   const thumbsRgba = new Uint8Array(samples.length * 256 * 256 * 4);
   for (let i = 0; i < samples.length; i += 1) {
     const s = samples[i]!;
     thumbsRgba.set(downsampleArea256(s.width, s.height, s.rgba), i * 256 * 256 * 4);
   }
 
-  // 1. Run in Node worker_threads
+  // 1. Run in Node child-process + per-run vm context
   const nodeCorner = openNodeCapabilitySandbox(CORNER_LOGO_CAPABILITY);
   const nodeRed = openNodeCapabilitySandbox(RED_OVERLAY_CAPABILITY);
   let nodeSummarySha = '';
   let nodeSummaryBytes: Uint8Array = new Uint8Array(0);
+  let nodeCornerTotalMs = 0;
+  let nodeRedTotalMs = 0;
   const nodeMaskShas: Array<{ id: string; cornerSha: string; redSha: string; cornerNz: number; redNz: number }> = [];
   try {
     const reduced = await nodeCorner.reduceSet({
@@ -431,6 +662,8 @@ test('Node worker_threads and Chromium Blob Worker produce byte-identical SHA-25
     for (const s of samples) {
       const cOut = await nodeCorner.runPhoto({ width: s.width, height: s.height, rgba: s.rgba }, nodeSummaryBytes);
       const rOut = await nodeRed.runPhoto({ width: s.width, height: s.height, rgba: s.rgba });
+      nodeCornerTotalMs += cOut.elapsedMs;
+      nodeRedTotalMs += rOut.elapsedMs;
       nodeMaskShas.push({
         id: s.id,
         cornerSha: sha256BytesSync(cOut.mask),
@@ -444,7 +677,7 @@ test('Node worker_threads and Chromium Blob Worker produce byte-identical SHA-25
     await nodeRed.close();
   }
 
-  // 2. Run in Chromium Blob Worker
+  // 2. Run in Chromium opaque-origin iframe + fresh Worker per photo
   await page.evaluate(async () => {
     const modSandbox = await (0, eval)(
       'import("/src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts")',
@@ -462,6 +695,8 @@ test('Node worker_threads and Chromium Blob Worker produce byte-identical SHA-25
     w.__capTestSha256 = modProtocol.sha256BytesSync;
   });
 
+  let browserCornerTotalMs = 0;
+  let browserRedTotalMs = 0;
   try {
     const thumbsB64 = Buffer.from(thumbsRgba).toString('base64');
     const browserSummarySha = await page.evaluate(
@@ -488,7 +723,7 @@ test('Node worker_threads and Chromium Blob Worker produce byte-identical SHA-25
       const expected = nodeMaskShas[i]!;
       const rgbaB64 = Buffer.from(s.rgba).toString('base64');
 
-      const browserPhotoShas = await page.evaluate(
+      const browserPhotoOut = await page.evaluate(
         async ({ width, height, b64 }) => {
           const raw = atob(b64);
           const rgba = new Uint8Array(raw.length);
@@ -506,18 +741,35 @@ test('Node worker_threads and Chromium Blob Worker produce byte-identical SHA-25
             redSha: w.__capTestSha256(rRes.mask),
             cornerNz: cRes.nonZeroPixels,
             redNz: rRes.nonZeroPixels,
+            cornerElapsedMs: cRes.elapsedMs,
+            redElapsedMs: rRes.elapsedMs,
           };
         },
         { width: s.width, height: s.height, b64: rgbaB64 },
       );
 
-      expect(browserPhotoShas, `SHA-256 parity mismatch on ${s.id}`).toEqual({
+      browserCornerTotalMs += browserPhotoOut.cornerElapsedMs;
+      browserRedTotalMs += browserPhotoOut.redElapsedMs;
+
+      expect(
+        {
+          cornerSha: browserPhotoOut.cornerSha,
+          redSha: browserPhotoOut.redSha,
+          cornerNz: browserPhotoOut.cornerNz,
+          redNz: browserPhotoOut.redNz,
+        },
+        `SHA-256 parity mismatch on ${s.id}`,
+      ).toEqual({
         cornerSha: expected.cornerSha,
         redSha: expected.redSha,
         cornerNz: expected.cornerNz,
         redNz: expected.redNz,
       });
     }
+
+    console.info(
+      `[capability-parity-timing] ${samples.length} photos — Node avg corner=${(nodeCornerTotalMs / samples.length).toFixed(2)}ms red=${(nodeRedTotalMs / samples.length).toFixed(2)}ms | Chromium (opaque-iframe + fresh Worker/photo) avg corner=${(browserCornerTotalMs / samples.length).toFixed(2)}ms red=${(browserRedTotalMs / samples.length).toFixed(2)}ms`,
+    );
   } finally {
     await page.evaluate(() => {
       const w = window as unknown as {

@@ -1,11 +1,17 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  CAPABILITY_IFRAME_BRIDGE_SCRIPT,
+  CAPABILITY_IFRAME_BRIDGE_SHA256,
+} from '@/lib/automation/generalImage/capability/capabilityBrowserSandbox';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import {
   AGENTIC_CONNECT_SOURCES,
   buildCspHeaderValue,
   buildCspMetaValue,
+  CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH,
   cspDirectives,
   HOSTED_CONNECT_SOURCES,
   STANDALONE_CONNECT_SOURCES,
@@ -42,7 +48,9 @@ describe('CSP build modes', () => {
     ]);
     const hosted = buildCspHeaderValue('hosted');
     expect(hosted).not.toContain('openai');
-    expect(hosted).toContain("script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com");
+    expect(hosted).toContain(
+      `script-src 'self' 'wasm-unsafe-eval' ${CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH} https://challenges.cloudflare.com`,
+    );
     expect(hosted).toContain('frame-src https://challenges.cloudflare.com');
   });
 
@@ -86,8 +94,13 @@ describe('CSP build modes', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       const scriptSource = cspDirectives(mode).find((directive) => directive.name === 'script-src');
       expect(scriptSource?.values).toContain("'wasm-unsafe-eval'");
+      expect(scriptSource?.values).toContain(CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH);
       expect(scriptSource?.values).not.toContain("'unsafe-eval'");
+      expect(scriptSource?.values).not.toContain("'unsafe-inline'");
     }
+    const computedHash = `'sha256-${createHash('sha256').update(CAPABILITY_IFRAME_BRIDGE_SCRIPT, 'utf8').digest('base64')}'`;
+    expect(CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH).toBe(computedHash);
+    expect(CAPABILITY_IFRAME_BRIDGE_SHA256).toBe(computedHash);
   });
 
   it('emits stable mode-specific meta policies without frame-ancestors', () => {

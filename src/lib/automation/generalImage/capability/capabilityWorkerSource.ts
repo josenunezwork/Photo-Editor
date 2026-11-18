@@ -432,6 +432,9 @@ function buildRealmLockdownPreamble(
           ? new _Uint8Array(summaryBuf)
           : new _Uint8Array(0);
         const res = cap.run(photo, std, summary);
+        if (${disableKillList ? 'true' : 'false'} && res && typeof res.then === 'function') {
+          return [2, res];
+        }
         if (!(res instanceof _EXPECTED_CTOR)) {
           throw new _Error('invalid-output-type');
         }
@@ -547,6 +550,18 @@ export function buildCapabilityWorkerSource(
           msg ? msg.rgbaBuffer : null,
           msg ? msg.summaryBuffer : null,
         );
+        if (res[0] === 2) {
+          res[1].then(
+            (val) => {
+              _hostPostMessage({ id: _id, ok: false, error: 'OUTCOME:' + String(val).slice(0, 480) }, []);
+            },
+            (err) => {
+              const em = err && err.name ? (err.name + ':' + err.message) : String(err);
+              _hostPostMessage({ id: _id, ok: false, error: 'ERR:' + em.slice(0, 480) }, []);
+            },
+          );
+          return;
+        }
         _hostPostMessage(
           { id: _id, ok: true, kind: res[1], buffer: res[2], usedBytes: res[3], fuelRemaining: res[4] },
           [res[2]],
