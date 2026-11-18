@@ -312,6 +312,12 @@ export function ProjectProductListDialog({
       dismissable={!saving}
       footer={
         <>
+          <p
+            className="mr-auto min-w-0 text-[11px] leading-4 text-muted"
+            data-product-list-local-note="true"
+          >
+            {COPY.localStorageNote}
+          </p>
           <button
             className={DIALOG_CANCEL_BUTTON_CLASS}
             disabled={saving}

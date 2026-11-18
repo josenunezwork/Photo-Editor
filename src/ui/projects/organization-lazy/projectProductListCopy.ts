@@ -12,6 +12,8 @@ export const PROJECT_PRODUCT_LIST_COPY = Object.freeze({
   title: 'Match to a Product List',
   description:
     'Choose a product CSV from your device (such as a Shopify product export). Everything stays on this device, and nothing is saved until you confirm.',
+  localStorageNote:
+    'Product details stay on this device and are not included in Cloud backup or an exported project file.',
   chooseFile: 'Choose CSV File…',
   chooseAnotherFile: 'Choose Another CSV…',
   dropHint: 'Or drop a .csv file here',

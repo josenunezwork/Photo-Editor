@@ -119,6 +119,7 @@ describe('ProjectProductListDialog', () => {
     await waitFor(() => {
       expect(screen.getByText(COPY.matchedHeading(2))).toBeTruthy();
     });
+    expect(screen.getByText(COPY.localStorageNote)).toBeTruthy();
     expect(screen.getByText(COPY.containedSkuHeading(1))).toBeTruthy();
     expect(screen.getByText(COPY.ambiguousHeading(1))).toBeTruthy();
     expect(screen.getByText(COPY.unmatchedHeading(1))).toBeTruthy();
