@@ -1,0 +1,42 @@
+import { expect, it } from 'vitest';
+import type { AutomationJobItem, AutomationJobRecord, AutomationJobStatus } from '@/lib/automation/project/jobs/types';
+import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
+import { projectCullWaiting, projectMethodWaiting, projectNewLookPhotos, projectWaitingMethod } from './projectWaitingModel';
+
+function application(status: AutomationJobStatus, createdAt = 2): AutomationJobRecord {
+  return { id: 'a', status, createdAt, plan: { projectMethod: { targets: Array.from({ length: 5 }, (_, ordinal) => ({ documentRefId: String(ordinal) })) } },
+    batchSummary: { processed: 90, needsCheck: 99, nextOrdinal: 120 },
+  } as unknown as AutomationJobRecord;
+}
+function rows(...states: ('changed' | 'kept' | 'undone' | 'skipped' | 'pending')[]): AutomationJobItem[] {
+  return states.map((state, ordinal) => ({
+    ordinal, documentRefId: String(ordinal), status: state === 'skipped' || state === 'pending' ? state : 'succeeded',
+    methodResult: state === 'skipped' || state === 'pending' ? undefined : {},
+    methodKeep: state === 'kept' || state === 'undone' ? { state } : undefined,
+  } as unknown as AutomationJobItem));
+}
+
+it('prioritizes live progress, ready photos, a stop, and checks in that order', () => {
+  const settled = rows('changed', 'kept', 'undone', 'skipped', 'pending');
+  expect(projectMethodWaiting(application('running'), settled)).toEqual({ label: COPY.preparing(4, 5), destination: { kind: 'review', jobId: 'a', section: 'progress' } });
+  expect(projectMethodWaiting(application('interrupted'), settled)).toEqual({ label: COPY.ready(1), destination: { kind: 'review', jobId: 'a', section: 'ready' } });
+  const kept = rows('kept', 'kept', 'undone', 'skipped', 'pending');
+  expect(projectMethodWaiting(application('interrupted'), kept)).toEqual({ label: COPY.stopped(4, 5), destination: { kind: 'review', jobId: 'a', section: 'stopped' } });
+  const completed = rows('kept', 'kept', 'undone', 'skipped', 'skipped');
+  expect(projectMethodWaiting(application('succeeded'), completed)).toEqual({ label: COPY.checks(2), destination: { kind: 'review', jobId: 'a', section: 'checks' } });
+  expect(projectMethodWaiting(application('succeeded'), rows('kept', 'kept', 'undone', 'kept', 'undone'))).toBeNull();
+});
+
+it('opens a currently applying look ahead of a more recent finished one', () => {
+  const live = application('queued');
+  expect(projectWaitingMethod([application('succeeded', 10), live])).toBe(live);
+});
+
+it('targets the Cull filter and only calls photos new if no saved look has tried them', () => {
+  expect(projectCullWaiting({ allPhotos: true, rejects: 1, unflagged: 2 }, 5)?.destination).toEqual({ kind: 'cull', flag: 'reject' });
+  expect(projectCullWaiting({ allPhotos: true, rejects: 0, unflagged: 2 }, 5)?.destination).toEqual({ kind: 'cull', flag: 'unflagged' });
+  const looks = [{ methodId: 'a', name: 'White' }, { methodId: 'b', name: 'Grey' }];
+  const coverage = (newPhotoIds: string[]) => ({ kept: 1, total: 3, prepared: 0, newPhotoIds });
+  expect(projectNewLookPhotos(looks, new Map([['a', coverage(['fresh', 'old'])], ['b', coverage(['fresh'])]])))
+    .toEqual({ photoIds: ['fresh'], look: undefined });
+});

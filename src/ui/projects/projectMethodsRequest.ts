@@ -25,8 +25,11 @@ export interface ProjectMethodNewPhotoScope {
   readonly methodId?: string;
   readonly photoIds: readonly string[];
 }
+export type ProjectMethodReviewSection = 'progress' | 'ready' | 'stopped' | 'checks';
+
 export interface OpenProjectMethodsFlow {
   readonly reviewJobId: string | null;
+  readonly reviewSection?: ProjectMethodReviewSection;
   readonly newPhotos?: ProjectMethodNewPhotoScope;
 }
 const openFlows = new Map<string, OpenProjectMethodsFlow>();

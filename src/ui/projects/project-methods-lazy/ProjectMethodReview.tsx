@@ -6,6 +6,8 @@ import { keepProjectMethodResults, reconcileProjectMethodUndo, undoProjectMethod
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { projectMethodReviewIsLive, projectMethodReviewStopped } from '@/ui/projects/projectMethodReviewModel';
+import type { ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
@@ -14,13 +16,13 @@ import { projectMethodKeepPorts } from './projectMethodKeepHost';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 
-const TERMINAL = new Set(['succeeded', 'failed', 'cancelled', 'interrupted', 'paused']);
 const CARD = 'grid min-w-0 content-start gap-2 rounded border border-border bg-panel-raised p-3';
 const isPrepared = ({ state }: ProjectMethodResultRow) => state === 'changed' || state === 'kept' || state === 'undone';
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
 
 interface ProjectMethodReviewProps {
   readonly jobId: string;
+  readonly initialSection?: ProjectMethodReviewSection;
   readonly project: LibraryProject;
   readonly actions: CanvasActions | null;
   readonly footerHost: HTMLElement | null;
@@ -34,7 +36,7 @@ export function ProjectMethodReview(props: ProjectMethodReviewProps) {
   return <ReviewJob key={props.jobId} {...props} />;
 }
 
-function ReviewJob({ jobId, project, actions, footerHost, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
@@ -44,12 +46,15 @@ function ReviewJob({ jobId, project, actions, footerHost, onDone, onOpenInAsk, o
   const [messages, setMessages] = useState<ReadonlyMap<number, string>>(new Map());
   const loading = useRef(false);
   const refreshVersion = useRef(0);
-  const terminal = job ? TERMINAL.has(job.status) && !job.lease : false;
+  const terminal = job ? !projectMethodReviewIsLive(job) : false;
+  const sectionTarget = useRef<HTMLElement | null>(null);
+  const setSectionTarget = useCallback((element: HTMLElement | null) => { sectionTarget.current = element; }, []);
+  const focusedSection = useRef(false);
 
   const refresh = useCallback(async (recoverUndo = false) => {
     const version = ++refreshVersion.current;
     const latest = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
-    const finished = latest && TERMINAL.has(latest.status) && !latest.lease;
+    const finished = latest && !projectMethodReviewIsLive(latest);
     try {
       const next = await projectMethodResultRows(automationJobsDatabase, jobId, {
         finishedTargets: finished ? latest.plan.projectMethod?.targets : undefined,
@@ -64,6 +69,17 @@ function ReviewJob({ jobId, project, actions, footerHost, onDone, onOpenInAsk, o
     const timer = window.setInterval(() => { void useAutomationJobsStore.getState().refresh().catch(() => undefined); void refresh(); }, 700);
     return () => window.clearInterval(timer);
   }, [refresh, terminal, job?.updatedAt]);
+  useEffect(() => {
+    if (!initialSection || focusedSection.current || !sectionTarget.current) return;
+    const frame = requestAnimationFrame(() => {
+      const target = sectionTarget.current;
+      if (!target) return;
+      focusedSection.current = true;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initialSection, rows]);
   useEffect(() => {
     // Staged candidates may contain full-size photos. Read one at a time and retain only the display copies.
     if (loading.current) return;
@@ -88,7 +104,11 @@ function ReviewJob({ jobId, project, actions, footerHost, onDone, onOpenInAsk, o
         await refresh();
       });
       setMessages(current => { const next = new Map(current); ordinals.forEach((ordinal, i) => next.set(ordinal, COPY.keepOutcome[outcomes[i] ?? 'unavailable'])); return next; });
-    } finally { await refresh(); setActivity(null); }
+    } finally {
+      await refresh();
+      await useAutomationJobsStore.getState().refresh().catch(() => undefined);
+      setActivity(null);
+    }
   };
   const undo = async (ordinal: number) => {
     if (!actions || busy) return;
@@ -96,7 +116,11 @@ function ReviewJob({ jobId, project, actions, footerHost, onDone, onOpenInAsk, o
     try {
       const outcome = await undoProjectMethodResult(jobId, ordinal, projectMethodKeepPorts(actions));
       setMessages(current => new Map(current).set(ordinal, COPY.undoOutcome[outcome]));
-    } finally { await refresh(); setActivity(null); }
+    } finally {
+      await refresh();
+      await useAutomationJobsStore.getState().refresh().catch(() => undefined);
+      setActivity(null);
+    }
   };
   const prepared = rows.filter(isPrepared);
   const kept = prepared.filter(row => row.state === 'kept').length;
@@ -106,7 +130,7 @@ function ReviewJob({ jobId, project, actions, footerHost, onDone, onOpenInAsk, o
   const pending = terminal ? [] : remaining.filter(row => row.state === 'pending' || row.state === 'running');
   const done = rows.filter(row => !row.missing && row.state !== 'pending' && row.state !== 'running').length;
   const total = job?.plan.projectMethod?.targets.length || rows.length;
-  const progress = Math.max(done, job?.batchSummary?.nextOrdinal ?? 0);
+  const stopped = job && projectMethodReviewStopped(job, done, total);
   const refs = new Map(project.documents.map(ref => [ref.id, ref]));
   const openEditor = (row: ProjectMethodResultRow) => <button className={BUTTON}
     disabled={busy || !onOpenInEditor || !refs.has(row.documentRefId) || refs.get(row.documentRefId)?.source.kind === 'placeholder'}
@@ -136,13 +160,13 @@ function ReviewJob({ jobId, project, actions, footerHost, onDone, onOpenInAsk, o
 
   return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={terminal ? 'ready' : 'running'}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-[13px] font-semibold text-primary" id="project-method-review-title">{COPY.reviewTitle}</h3>
-      {!terminal ? <p className="text-[12px] text-secondary" role="status">{total ? COPY.preparing(progress, total) : COPY.starting}</p> : null}
+      <h3 className="text-[13px] font-semibold text-primary" id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.reviewTitle}</h3>
+      {!terminal ? <p className="text-[12px] text-secondary" role="status">{total ? COPY.preparing(done, total) : COPY.starting}</p> : null}
     </div>
-    {terminal && job?.status !== 'succeeded' && done < total ? <p className="text-[12px] text-secondary">{COPY.runStopped(done, total)}</p> : null}
+    {stopped ? <p className="text-[12px] text-secondary" ref={initialSection === 'stopped' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.runStopped(done, total)}</p> : null}
     {terminal && !actions && (passing.length > 0 || kept > 0) ? <p className="text-[12px] text-secondary">{COPY.keepUnavailable}</p> : null}
     {prepared.length ? <section aria-labelledby="method-review-prepared" className="grid gap-2">
-      <h4 className="text-[13px] font-semibold text-primary" id="method-review-prepared">{COPY.readySection(prepared.length)}</h4>
+      <h4 className="text-[13px] font-semibold text-primary" id="method-review-prepared" ref={initialSection === 'ready' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.readySection(prepared.length)}</h4>
       <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3">
         {prepared.map(row => {
           const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
@@ -167,7 +191,7 @@ function ReviewJob({ jobId, project, actions, footerHost, onDone, onOpenInAsk, o
       </ul>
     </section> : null}
     {checks.length ? <section aria-labelledby="method-review-checks" className="grid gap-2">
-      <h4 className="text-[13px] font-semibold text-primary" id="method-review-checks">{COPY.checksSection(checks.length)}</h4>
+      <h4 className="text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.checksSection(checks.length)}</h4>
       <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{checks.map(checkCard)}</ul>
     </section> : null}
     {pending.length ? <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{pending.map(checkCard)}</ul> : null}

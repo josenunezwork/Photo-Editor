@@ -18,6 +18,8 @@ import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { ProjectCardSyncBadge } from './SyncControls';
+import { projectCullWaiting, type ProjectWaiting, type ProjectWaitingDestination } from './projectWaitingModel';
+import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
 
 // Re-exported so pre-existing importers (`ProjectDetail`, hub `ProjectsSection`)
 // keep resolving the swatch map from here; the canonical copy lives in
@@ -66,7 +68,8 @@ function ProjectCardMosaic({ cover, projectId }: { cover: readonly LibraryDocume
 interface ProjectCardProps {
   project: LibraryProject;
   /** Selects this project's detail view (`selectHubProject`). */
-  onOpen: (id: string) => void;
+  onOpen: (id: string, destination?: ProjectWaitingDestination) => void;
+  waitingInputs?: ProjectWaitingInputs;
   /** An accepted parent visit owns focus after the overflow menu closes. */
   onDuplicate: (id: string, name: string, opener: HTMLButtonElement | null) => boolean;
   duplicateBusy?: boolean;
@@ -89,6 +92,26 @@ interface ProjectCardProps {
   onCardDrop?: (event: DragEvent<HTMLDivElement>) => void;
 }
 
+function CardWaitingButton({ projectId, status, onOpen }: {
+  projectId: string; status: ProjectWaiting; onOpen: ProjectCardProps['onOpen'];
+}) {
+  const review = status.destination.kind === 'review' ? status.destination.section : null;
+  const tone = review === 'checks' || review === 'stopped' ? 'bg-warn' : review ? 'bg-ask' : 'bg-muted';
+  return <button className="focus-ring flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-[12px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+    data-project-card-status={projectId} onClick={() => onOpen(projectId, status.destination)} type="button">
+    <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${tone}`} />
+    <span className="truncate" title={status.label}>{status.label}</span>
+  </button>;
+}
+
+function CardLookWaiting({ project, inputs, cull, onOpen }: {
+  project: LibraryProject; inputs: ProjectWaitingInputs; cull: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen'];
+}) {
+  const { waiting } = useProjectWaiting(project, inputs);
+  const status = waiting ?? cull;
+  return status ? <CardWaitingButton projectId={project.id} status={status} onOpen={onOpen} /> : null;
+}
+
 /**
  * A single project tile in the Projects-browser grid. The card body is a `button`
  * that opens the detail view; the corner overflow menu ("…") is a *sibling* of that
@@ -100,6 +123,7 @@ interface ProjectCardProps {
 export function ProjectCard({
   project,
   onOpen,
+  waitingInputs,
   onDuplicate,
   duplicateBusy = false,
   dropActive = false,
@@ -118,11 +142,9 @@ export function ProjectCard({
   const duplicateHandoff = useRef(false);
 
   const cover = useMemo(() => pickCoverThumbnails(project.documents), [project.documents]);
-  const { allPhotos, rejects, unflagged } = useMemo(() => projectCardDocumentSummary(project.documents), [project.documents]);
+  const summary = useMemo(() => projectCardDocumentSummary(project.documents), [project.documents]);
   const documentCount = project.documents.length;
-  const cullStatus = rejects > 0
-    ? PROJECT_CARD_COPY.rejectsToReview(rejects)
-    : unflagged > 0 && unflagged < documentCount ? PROJECT_CARD_COPY.leftToSort(unflagged, allPhotos) : null;
+  const cull = projectCullWaiting(summary, documentCount);
 
   const handleDuplicate = () => {
     if (!duplicateBusy) duplicateHandoff.current = onDuplicate(project.id, project.name, menuTrigger.current);
@@ -201,14 +223,16 @@ export function ProjectCard({
             <ProjectCardSyncBadge project={project} />
           </div>
           <div className="numeric flex items-center justify-between gap-2 text-[11px] text-muted">
-            <span>{PROJECT_CARD_COPY.itemCount(documentCount, allPhotos)}</span>
+            <span>{PROJECT_CARD_COPY.itemCount(documentCount, summary.allPhotos)}</span>
             <span>{PROJECT_CARD_COPY.edited(formatRecentRelativeTime(project.updatedAt))}</span>
           </div>
-          {cullStatus && !shownIngestPhase ? (
-            <span className="truncate text-[11px] text-secondary" data-project-card-status={project.id}>{cullStatus}</span>
-          ) : null}
         </div>
       </button>
+
+      {!shownIngestPhase ? (waitingInputs?.jobs?.length || waitingInputs?.looks?.length)
+        ? <CardLookWaiting project={project} inputs={waitingInputs} cull={cull} onOpen={onOpen} />
+        : cull ? <CardWaitingButton projectId={project.id} status={cull} onOpen={onOpen} /> : null
+        : null}
 
       <button aria-label={PROJECT_CARD_COPY.openProject(project.name)} className="focus-ring absolute left-2 top-2 inline-flex h-7 items-center gap-1.5 rounded bg-panel-raised px-2.5 text-[12px] text-primary opacity-0 transition-opacity hover:bg-hover focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:opacity-100" onClick={() => onOpen(project.id)} type="button">
         <Pencil aria-hidden="true" className="h-3.5 w-3.5" />{PROJECT_CARD_COPY.openAction}

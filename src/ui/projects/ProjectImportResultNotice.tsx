@@ -1,12 +1,13 @@
+import type { ReactNode } from 'react';
 import { PROJECT_IMPORT_RESULT_COPY as COPY } from './projectImportResultCopy';
 import type { ProjectImportResults } from './useProjectImportResults';
 
-export function ProjectImportResultNotice({ workflow }: { workflow: ProjectImportResults }) {
-  if (!workflow.reports.length) return null;
+export function ProjectImportResultNotice({ workflow, extraAction }: { workflow: ProjectImportResults; extraAction?: ReactNode }) {
+  const result = workflow.reports.at(-1);
+  if (!result) return null;
   const shown = workflow.review;
   return <section aria-label={COPY.title} data-project-import-results className="shrink-0 border-b border-border bg-panel px-4 py-1.5 text-[11px]">
-    <div className="max-h-24 space-y-1 overflow-y-auto">
-      {workflow.reports.map(result => <div key={result.id} data-project-import-result={result.id} className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+      <div key={result.id} data-project-import-result={result.id} className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <span className="font-medium text-primary">{COPY.title}</span>
         <span className="min-w-0 flex-1 truncate text-secondary" title={COPY.retention}>
           {COPY.notice(result)}{result.kind === 'returned' ? ` · ${COPY.summary(result)}` : ''}
@@ -18,14 +19,12 @@ export function ProjectImportResultNotice({ workflow }: { workflow: ProjectImpor
             const button = event.currentTarget;
             const notice = button.closest('[data-project-import-results]');
             if (button.ownerDocument.activeElement === button && notice) {
-              const target = Array.from(notice.querySelectorAll<HTMLButtonElement>('[data-project-import-review]'))
-                .find(candidate => candidate.closest('[data-project-import-result]') !== button.closest('[data-project-import-result]'));
-              (target ?? notice.parentElement)?.focus({ preventScroll: true });
+              notice.parentElement?.focus({ preventScroll: true });
             }
             workflow.dismiss(result.id);
           }}>{COPY.dismiss}</button>
-      </div>)}
-    </div>
+        {extraAction}
+      </div>
     {shown && shown.phase !== 'ready' ? <div data-project-import-result-pending={shown.id} className="mt-1.5 flex flex-wrap items-center gap-2">
       <p role={shown.phase === 'unavailable' ? 'alert' : 'status'} className="min-w-0 flex-1 text-primary">
         {shown.phase === 'loading' ? COPY.loading : COPY.unavailable}</p>

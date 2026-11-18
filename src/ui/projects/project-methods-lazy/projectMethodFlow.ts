@@ -12,6 +12,7 @@ import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/
 import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
+import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/ui/projects/projectMethodReviewModel';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
 import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
@@ -227,7 +228,7 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
   })) : items.map(item => ({ ordinal: item.ordinal, documentRefId: item.documentRefId, item }));
   const rows: ProjectMethodResultRow[] = [];
   for (const { ordinal, documentRefId, item } of review) {
-    if (!item || item.documentRefId !== documentRefId || finishedTargets?.length && item.status === 'succeeded' && !item.methodResult) {
+    if (!item || projectMethodReviewItemMissing(item, documentRefId, !!finishedTargets?.length)) {
       rows.push({ ordinal, documentRefId, state: 'needs-check', reason: null, missing: true });
       continue;
     }
@@ -241,9 +242,7 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
       if (typeof summary?.subject?.route === 'string') subjectRoute = summary.subject.route;
       if (Array.isArray(recorded)) failures = recorded.filter((reason): reason is string => typeof reason === 'string');
     } catch { /* Missing failure details leave the original skip reason available. */ }
-    const state: ProjectMethodResultRow['state'] = keep === 'kept' ? 'kept' : keep === 'undone' ? 'undone' : keep ? 'uncertain'
-      : item.status === 'succeeded' ? 'changed' : item.status === 'skipped' ? 'needs-check' : item.status === 'running' ? 'running'
-        : item.status === 'uncertain' ? 'uncertain' : 'pending';
+    const state = projectMethodReviewItemState(item, keep);
     rows.push({ ordinal, documentRefId, state,
       reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });
   }

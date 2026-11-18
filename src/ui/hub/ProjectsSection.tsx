@@ -47,6 +47,10 @@ import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNoti
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { writeProjectGridView } from '@/ui/projects/projectGridViewState';
 import { HubPhotoEntry } from './HubPhotoEntry';
+import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
+import { projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
+import { rememberProjectMethodsFlow } from '@/ui/projects/projectMethodsRequest';
+import type { ProjectPhotoQuery } from '@/ui/projects/projectPhotoQueryModel';
 import { DROP_STAGING_PROJECT_ID, clearPendingDropProjects, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropProjectRequest } from './hubDropProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
@@ -184,11 +188,22 @@ export function ProjectsSection() {
   const hydrationFailure = useLibraryStore((state) => state.hydrationFailure);
   const allProjects = useLibraryStore((state) => state.projects);
   const projects = useMemo(() => projectsInView(allProjects, 'active'), [allProjects]);
+  const { jobsByProject, lookLabels, refreshLooks } = useProjectWaitingInputs(projects);
   const [lifecycleView, setLifecycleView] = useState<ProjectLifecycleView>('active');
   const remoteProjects = useLibraryStore((state) => state.remoteProjects);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
   const selectHubProject = useLibraryStore((state) => state.selectHubProject);
+  const [cullEntry, setCullEntry] = useState<{ projectId: string; query: ProjectPhotoQuery } | null>(null);
+  const openProject = (projectId: string, destination?: ProjectWaitingDestination) => {
+    const query = destination ? projectWaitingCullQuery(destination) : null;
+    setCullEntry(query ? { projectId, query } : null);
+    if (destination) {
+      const methods = projectWaitingMethodsFlow(destination);
+      if (methods) rememberProjectMethodsFlow(projectId, methods);
+    }
+    selectHubProject(projectId);
+  };
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const addDocumentsToProject = useLibraryStore((state) => state.addDocumentsToProject);
   const actions = useCanvasActions();
@@ -809,40 +824,49 @@ export function ProjectsSection() {
   const canRetryLoad = libraryLoadErrorCanRetry(loadErrorCause);
   const importResultReview = importResults.review;
   const ImportResultBody = importResultReview?.Body;
-  const reviewedImportResult = importResults.reports.find(entry => entry.id === importResultReview?.id);
+  const shownImportResults = selectedProject ? importResults.reports.filter(entry =>
+    entry.projectId === selectedProject.id && entry.projectCreatedAt === selectedProject.createdAt) : importResults.reports;
+  const reviewedImportResult = shownImportResults.find(entry => entry.id === importResultReview?.id);
+  const landingInView = dropLanding && (dropLanding.projectId === null ? !selectedProject : selectedProject?.id === dropLanding.projectId)
+    ? dropLanding : null;
+  const landingWithReport = landingInView && (landingInView.phase === 'returned' || landingInView.phase === 'landed') && shownImportResults.length > 0;
+  const openDroppedInTabs = landingInView ? (
+    <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
+      data-hub-drop-open-tabs="true" onClick={landingInView.openInTabs} type="button">{START_SECTION_COPY.openInTabs}</button>
+  ) : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
       <ProjectDeletionNotice />
       {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={setLifecycleView} /> : null}
-      <ProjectImportResultNotice workflow={importResults} />
-      {dropLanding && (dropLanding.projectId === null ? !selectedProject : selectedProject?.id === dropLanding.projectId) ? (
-        <section aria-label={START_SECTION_COPY.dropProjectRegion} data-hub-drop-project={dropLanding.phase}
+      <ProjectImportResultNotice workflow={{ ...importResults, reports: shownImportResults }}
+        extraAction={landingWithReport ? openDroppedInTabs : undefined} />
+      {landingInView && !landingWithReport ? (
+        <section aria-label={START_SECTION_COPY.dropProjectRegion} data-hub-drop-project={landingInView.phase}
           className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-panel px-4 py-1.5 text-[12px]">
-          <p className="min-w-0 flex-1 text-primary" role="status">{dropLandingStatus(dropLanding)}</p>
-          {dropLanding.phase === 'adding' || dropLanding.phase === 'stopping' ? (
+          <p className="min-w-0 flex-1 text-primary" role="status">{dropLandingStatus(landingInView)}</p>
+          {landingInView.phase === 'adding' || landingInView.phase === 'stopping' ? (
             <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-              disabled={dropLanding.phase === 'stopping'} onClick={dropLanding.stop} type="button">{START_SECTION_COPY.dropProjectStop}</button>
+              disabled={landingInView.phase === 'stopping'} onClick={landingInView.stop} type="button">{START_SECTION_COPY.dropProjectStop}</button>
           ) : null}
-          {dropLanding.projectId === null && queuedDrops > 0 ? (
+          {landingInView.projectId === null && queuedDrops > 0 ? (
             <>
               <span className="text-secondary" role="status">{START_SECTION_COPY.dropProjectQueued(queuedDrops)}</span>
               <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
                 onClick={() => {
-                  if (dropLanding.phase === 'adding') dropLanding.stop();
+                  if (landingInView.phase === 'adding') landingInView.stop();
                   clearPendingDropProjects();
                 }} type="button">{START_SECTION_COPY.dropProjectStopAll}</button>
             </>
           ) : null}
-          <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
-            data-hub-drop-open-tabs="true" onClick={dropLanding.openInTabs} type="button">{START_SECTION_COPY.openInTabs}</button>
-          {dropLanding.omitted > 0 ? (
-            <p className="basis-full text-secondary">{START_SECTION_COPY.dropProjectLimit(MAX_LIBRARY_PROJECT_DOCUMENTS, dropLanding.omitted)}</p>
+          {openDroppedInTabs}
+          {landingInView.omitted > 0 ? (
+            <p className="basis-full text-secondary">{START_SECTION_COPY.dropProjectLimit(MAX_LIBRARY_PROJECT_DOCUMENTS, landingInView.omitted)}</p>
           ) : null}
         </section>
       ) : null}
       {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={reviewedImportResult.id}
-        result={reviewedImportResult} review={importResultReview}
+        result={reviewedImportResult} reports={shownImportResults} review={importResultReview}
         workflow={{ close: importResults.close, dismiss: importResults.dismiss, restoreFocus: importResults.restoreFocus }} /> : null}
       {hydrationStatus === 'loading' && !hydrated ? (
         <ProjectsLoading />
@@ -886,16 +910,19 @@ export function ProjectsSection() {
           <ProjectDetailLazy
             cardIngest={cardIngest}
             importResults={{ capture: captureImportResult, publish: publishImportResult }}
-            onBack={() => selectHubProject(null)}
+            initialCullQuery={cullEntry?.projectId === selectedProject.id ? cullEntry.query : undefined}
+            onBack={() => { setCullEntry(null); selectHubProject(null); }}
             onDeleted={handleDeleted}
             onDialogOpenChange={setDetailDialogOpen}
             project={selectedProject}
+            waitingInputs={{ jobs: jobsByProject.get(selectedProject.id), looks: lookLabels?.get(selectedProject.id) }}
+            onLooksChanged={refreshLooks}
           />
         </Suspense>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 sm:px-10">
           <div className="mx-auto flex min-h-full max-w-[1100px] flex-col">
-          <HubPhotoEntry prominent={!hasNothing} onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
+          <HubPhotoEntry compact={!hasNothing} prominent={!hasNothing} onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
           {/* Grid-scoped toolbar: renders only over the grid (never above
               ProjectDetail) and only when the library is non-empty — the empty
               state carries its own create CTA, so the toolbar is suppressed there. */}
@@ -1052,7 +1079,7 @@ export function ProjectsSection() {
                       onCardDragLeave={(event) => handleCardDragLeave(project.id, event)}
                       onCardDragOver={(event) => handleCardDragOver(project.id, event)}
                       onCardDrop={(event) => handleCardDrop(project.id, event)}
-                      onOpen={selectHubProject}
+                      onOpen={openProject}
                       onDuplicate={duplicate.begin}
                       onStopIngest={
                         ingestState[project.id]
@@ -1060,6 +1087,7 @@ export function ProjectsSection() {
                           : undefined
                       }
                       project={project}
+                      waitingInputs={{ jobs: jobsByProject.get(project.id), looks: lookLabels?.get(project.id) }}
                     />
                   ))}
                 </div>

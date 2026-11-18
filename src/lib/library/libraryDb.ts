@@ -736,14 +736,37 @@ export function imageMethodProjectId(key: IDBValidKey): string | null {
   } catch { return null; }
 }
 
-/** Checking for saved looks needs only the project-bound key, including on projects with an empty write fence. */
-export async function projectHasImageMethodRows(projectId: string): Promise<boolean> {
-  requireIdb('check for saved looks');
+function imageMethodProjectRange(projectId: string): IDBKeyRange {
   const prefix = `["image-method",${JSON.stringify(projectId)},`;
-  return libraryDb.transact(IMAGE_METHODS_STORE, 'readonly', async tx => (
-    await idbRequestResult(tx.objectStore(IMAGE_METHODS_STORE).getKey(IDBKeyRange.bound(prefix, prefix + '\uffff')),
-      'Failed to check for saved looks.')
-  ) !== undefined);
+  return IDBKeyRange.bound(prefix, prefix + '\uffff');
+}
+
+export interface ProjectLookLabel { readonly methodId: string; readonly name: string }
+
+/** The Hub needs labels only. Confirmation still reads and verifies the saved look and its sample proof. */
+export async function readProjectLookLabels(projectIds: readonly string[]): Promise<ReadonlyMap<string, readonly ProjectLookLabel[]>> {
+  if (!projectIds.length) return new Map();
+  requireIdb('read saved look names');
+  return libraryDb.transact(IMAGE_METHODS_STORE, 'readonly', async tx => {
+    const store = tx.objectStore(IMAGE_METHODS_STORE);
+    const labels = new Map<string, readonly ProjectLookLabel[]>();
+    await Promise.all(projectIds.map(async projectId => {
+      const rows: unknown[] = await idbRequestResult(store.getAll(imageMethodProjectRange(projectId)), 'Failed to read saved look names.');
+      const latest = new Map<string, ProjectLookLabel & { version: number }>();
+      for (const row of rows) {
+        if (!isRecord(row) || row.projectId !== projectId || !isRecord(row.version) || !isRecord(row.evidence)) continue;
+        const { methodId, version, definition, contentDigest } = row.version;
+        if (typeof methodId !== 'string' || typeof version !== 'number' || !Number.isSafeInteger(version)
+          || typeof contentDigest !== 'string' || row.id !== JSON.stringify(['image-method', projectId, methodId, contentDigest])
+          || !isRecord(definition) || definition.schema !== 'general-image-method-v6'
+          || typeof definition.name !== 'string' || !isRecord(row.evidence.sampleProof)
+          || row.evidence.sampleProof.methodContentDigest !== contentDigest) continue;
+        if ((latest.get(methodId)?.version ?? 0) < version) latest.set(methodId, { methodId, name: definition.name, version });
+      }
+      if (latest.size) labels.set(projectId, [...latest.values()].map(({ methodId, name }) => ({ methodId, name })));
+    }));
+    return labels;
+  });
 }
 
 /** Project identity, forget fence and method writes share a transaction with project deletion. */

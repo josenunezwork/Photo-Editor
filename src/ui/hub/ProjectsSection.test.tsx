@@ -16,6 +16,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { writeProjectGridView } from '@/ui/projects/projectGridViewState';
+import { EMPTY_PROJECT_PHOTO_QUERY, type ProjectPhotoQuery } from '@/ui/projects/projectPhotoQueryModel';
+import { openProjectMethodsFlow, rememberProjectMethodsFlow } from '@/ui/projects/projectMethodsRequest';
+import { PROJECT_CARD_COPY as WAITING } from '@/ui/projects/projectCardCopy';
 // `useCanvasActions` throws without a provider (it delegates to
 // `useCanvasActionsRegistry`, where a missing provider is a loud wiring bug);
 // only `useOptionalCanvasActions` degrades to `null`. Wrapping is the cheap,
@@ -32,8 +39,9 @@ vi.mock('@/ui/projects/SyncControls', () => ({
 }));
 
 vi.mock('@/ui/projects/ProjectDetail', () => ({
-  ProjectDetail: ({ onBack, onDeleted, project }: { onBack: () => void; onDeleted?: (result: { deletedProjectId: string }) => void; project: LibraryProject }) => (
+  ProjectDetail: ({ initialCullQuery, onBack, onDeleted, project }: { initialCullQuery?: ProjectPhotoQuery; onBack: () => void; onDeleted?: (result: { deletedProjectId: string }) => void; project: LibraryProject }) => (
     <button
+      data-initial-cull-flag={initialCullQuery?.flag}
       onClick={() => {
         useLibraryStore.setState((state) => ({ projects: state.projects.filter((candidate) => candidate.id !== project.id) }));
         onDeleted?.({ deletedProjectId: project.id });
@@ -65,6 +73,7 @@ import { ProjectCard } from '@/ui/projects/ProjectCard';
 
 import { ProjectsSection } from './ProjectsSection';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
+import { START_SECTION_COPY } from './startSectionCopy';
 
 const persistedMock = vi.mocked(browserStoragePersisted);
 const requestMock = vi.mocked(requestBrowserStoragePersistence);
@@ -101,6 +110,63 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+it('keeps the welcome on an empty device and uses one compact entry row above existing projects', () => {
+  const empty = renderSection();
+  expect(empty.container.querySelector('[data-hub-photo-entry="welcome"]')).not.toBeNull();
+  expect(screen.getByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeTruthy();
+  empty.unmount();
+  seed([project({ id: 'row', name: 'Catalogue' })]);
+  const populated = renderSection();
+  expect(populated.container.querySelector('[data-hub-photo-entry="compact"]')).not.toBeNull();
+  expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
+});
+
+it('opens the exact review from the waiting line and opens plain detail from the rest of the card', async () => {
+  const id = 'waiting-review';
+  const shown = project({ id, name: 'Catalogue' });
+  const record = { id: 'look-result', createdAt: 3, updatedAt: 3, status: 'succeeded', plan: { kind: 'project-method-v1',
+    target: { kind: 'project', projectId: id }, projectMethod: { projectCreatedAt: shown.createdAt, targets: [{ documentRefId: 'photo' }] } },
+  } as unknown as AutomationJobRecord;
+  const read = vi.spyOn(automationJobsDatabase, 'listItems').mockResolvedValue({
+    items: [{ ordinal: 0, documentRefId: 'photo', status: 'succeeded', methodResult: {} } as AutomationJobItem], corruptCount: 0,
+  });
+  try {
+    seed([shown]);
+    useAutomationJobsStore.setState({ jobs: [record] });
+    const grid = renderSection();
+    const line = await screen.findByRole('button', { name: WAITING.ready(1) });
+    expect(grid.container.querySelectorAll('[data-project-card-status]')).toHaveLength(1);
+    expect(line.closest('[data-project-card]')).toBeNull();
+    await userEvent.click(grid.container.querySelector('[data-project-card]')!);
+    await screen.findByRole('button', { name: 'Delete Catalogue' });
+    expect(openProjectMethodsFlow(id)).toBeNull();
+    grid.unmount();
+
+    seed([shown]);
+    renderSection();
+    const status = await screen.findByRole('button', { name: WAITING.ready(1) });
+    status.focus();
+    await userEvent.keyboard('{Enter}');
+    await screen.findByRole('button', { name: 'Delete Catalogue' });
+    expect(openProjectMethodsFlow(id)).toEqual({ reviewJobId: record.id, reviewSection: 'ready' });
+  } finally {
+    rememberProjectMethodsFlow(id, null);
+    useAutomationJobsStore.setState({ jobs: [] });
+    read.mockRestore();
+  }
+});
+
+it('takes the Cull line to the exact flag filter even if different filters were saved', async () => {
+  const id = 'waiting-cull';
+  writeProjectGridView(id, { query: { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'A different photo', flag: 'pick' } });
+  seed([project({ id, name: 'Catalogue', documents: [{ id: 'photo', flag: 'reject', title: 'Product', width: 10, height: 10,
+    addedAt: 1, layerCount: 1, thumbnail: null, source: { kind: 'snapshot', tileDocumentId: 'product' } }] })]);
+  renderSection();
+  await userEvent.click(screen.getByRole('button', { name: WAITING.rejectsToReview(1) }));
+  const detail = await screen.findByRole('button', { name: 'Delete Catalogue' });
+  expect(detail.dataset.initialCullFlag).toBe('reject');
+});
 
 describe('what the Projects pane shows while the library loads', () => {
   it('keeps the announcement for AT and draws the grid it is about to become', () => {
