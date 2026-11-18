@@ -405,15 +405,14 @@ the full storage and network picture.
 
 ### Default standalone build: nothing
 
-There is no upload path at all, and it is enforced at the network layer rather than by
-convention: the shipped Content-Security-Policy pins `connect-src` and `default-src` to `'self'`,
-so the page cannot open a connection to any other host. No analytics, no telemetry, no tracker,
-no account.
+The standalone editor has no upload path. Its Content Security Policy permits same-origin connections and the
+pinned first-use IS-Net download. The request carries no photo or project data. See
+[ADR 0157](../adr/0157-on-device-object-segmentation.md).
 
 ### Hosted build: identity, admission, billing, and optional backup
 
-A hosted build permits connections to the deployment's Supabase project and to Cloudflare's
-Turnstile endpoint, and nothing else. Across those connections travel:
+A hosted build also permits connections to the deployment's Supabase project and Cloudflare's Turnstile endpoint.
+Those connections carry the following data.
 
 | What is sent | When | To whom |
 | --- | --- | --- |
