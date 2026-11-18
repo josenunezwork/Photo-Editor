@@ -104,7 +104,7 @@ it.each(['keep', 'undo', 'repeat Keep'] as const)('refuses cross-tab %s before w
   } finally { remote.mockRestore(); write.mockRestore(); }
 });
 
-it('waits for an in-flight Undo and rereads the settled journal before reconciling', async () => {
+it('skips the busy Undo row and rereads its settled journal after lock release', async () => {
   const s = await setup();
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
   let pauseReached!: () => void;
@@ -120,18 +120,19 @@ it('waits for an in-flight Undo and rereads the settled journal before reconcili
       return started;
     }),
   });
-  let recovering: ReturnType<typeof reconcileProjectMethodUndo> | undefined;
+  let interrupted: Awaited<ReturnType<typeof s.database.listItems>>['items'][number] | undefined;
   try {
     await Promise.race([paused, undoing.then(outcome => { throw new Error(`Undo did not pause: ${outcome}`); })]);
     const [item] = (await s.database.listItems('method-job')).items;
+    interrupted = item;
     expect(item!.methodKeep!.state).toBe('undo-intent');
     expect(await reconcileProjectMethodUndo('method-job', item!, s.ports)).toBe('uncertain');
-    recovering = reconcileProjectMethodUndo('method-job', item!, s.ports, true);
+    expect(await reconcileProjectMethodUndo('method-job', item!, s.ports, 'review')).toBe('peer-busy');
     const name = `${scopedResourceName(PROCESS_RESOURCE_NAMES.methodKeepItem)}:${JSON.stringify(['method-job', 0])}`;
-    await vi.waitFor(async () => expect((await navigator.locks.query()).pending?.some(lock => lock.name === name)).toBe(true));
-  } finally { resume(); await undoing; await recovering; }
+    expect((await navigator.locks.query()).pending?.some(lock => lock.name === name)).toBe(false);
+  } finally { resume(); await undoing; }
   expect(await undoing).toBe('undone');
-  expect(await recovering).toBe('undone');
+  expect(await reconcileProjectMethodUndo('method-job', interrupted!, s.ports, 'review')).toBe('undone');
   expect((await s.database.listItems('method-job')).items[0]?.methodKeep?.state).toBe('undone');
   expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
 });
@@ -146,10 +147,10 @@ it('leaves an Undo intent intact when a peer is detected without Web Locks', asy
   vi.stubGlobal('navigator', {});
   const peer = vi.spyOn(projectTabPresence, 'anotherProjectTabDetected').mockResolvedValue(true);
   try {
-    expect(await reconcileProjectMethodUndo('method-job', interrupted!, s.ports, true)).toBe('uncertain');
+    expect(await reconcileProjectMethodUndo('method-job', interrupted!, s.ports, 'review')).toBe('peer-busy');
     expect((await s.database.listItems('method-job')).items[0]?.methodKeep).toEqual(intent);
     peer.mockResolvedValue(false);
-    expect(await reconcileProjectMethodUndo('method-job', interrupted!, s.ports, true)).toBe('kept');
+    expect(await reconcileProjectMethodUndo('method-job', interrupted!, s.ports, 'review')).toBe('kept');
   } finally { peer.mockRestore(); }
 });
 

@@ -6,6 +6,7 @@ import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectM
   type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
+import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import { projectSnapshotStorageHeadroom } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -102,8 +103,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     try {
       const next = await projectMethodResultRows(automationJobsDatabase, jobId, {
         finishedTargets: finished ? latest.plan.projectMethod?.targets : undefined,
-        reconcileUndo: finished && recoverIntents ? item => reconcileProjectMethodUndo(jobId, item, { database: automationJobsDatabase, getProject: loadProjectStrict }, true) : undefined,
-        reconcileKeep: finished && recoverIntents ? ordinal => reconcileProjectMethodKeep(jobId, ordinal, { database: automationJobsDatabase, getProject: loadProjectStrict }, true) : undefined,
+        reconcileUndo: finished && recoverIntents ? item => reconcileProjectMethodUndo(jobId, item, { database: automationJobsDatabase, getProject: loadProjectStrict }, 'review') : undefined,
+        reconcileKeep: finished && recoverIntents ? ordinal => reconcileProjectMethodKeep(jobId, ordinal, { database: automationJobsDatabase, getProject: loadProjectStrict }, 'review') : undefined,
       });
       if (version === refreshVersion.current) setRows(next);
     } catch { /* The job record remains the durable source. */ }
@@ -112,13 +113,24 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     const previous = lastRefresh.current;
     if (previous?.terminal !== terminal || previous.updatedAt !== job?.updatedAt) {
       lastRefresh.current = { terminal, updatedAt: job?.updatedAt };
-      // A live peer's journal may be between databases. Only entering a finished review checks recovery.
-      void refresh(terminal && !previous?.terminal);
+      void refresh(terminal);
     }
     if (terminal) return;
     const timer = window.setInterval(() => { void useAutomationJobsStore.getState().refresh().catch(() => undefined); void refresh(); }, 700);
     return () => window.clearInterval(timer);
   }, [refresh, terminal, job?.updatedAt]);
+  useEffect(() => {
+    if (!terminal) return;
+    return subscribeLibraryChanges(change => {
+      if (!change || change.kind === 'look-results-changed' && change.jobId === jobId) void refresh(true);
+    });
+  }, [jobId, refresh, terminal]);
+  useEffect(() => {
+    if (!rows.some(row => row.peerBusy)) return;
+    // A peer can release its lock without another journal write, such as when its tab closes.
+    const timer = window.setTimeout(() => { void refresh(true); }, 700);
+    return () => window.clearTimeout(timer);
+  }, [refresh, rows]);
   useEffect(() => {
     if (!initialSection || focusedSection.current || !sectionTarget.current) return;
     const frame = requestAnimationFrame(() => {
@@ -327,7 +339,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const checkCard = (row: ProjectMethodResultRow) => {
     const ref = refs.get(row.documentRefId);
     const title = ref?.title ?? row.documentRefId;
-    const reason = row.missing ? COPY.noResult
+    const reason = row.peerBusy ? COPY.peerBusy : row.missing ? COPY.noResult
       : row.state === 'uncertain' ? COPY.uncertain
         : row.state === 'needs-check' ? row.reason ?? COPY.checkFailed
           : terminal ? COPY.notProcessed : row.state === 'running' ? COPY.processing : COPY.waiting;
@@ -335,7 +347,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
       <LibraryThumbnailImage alt={title} className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail}
         wrapperClassName="flex h-28 items-center justify-center overflow-hidden rounded border border-border bg-input" />
-      <p className="text-[12px] text-secondary">{reason}</p>
+      <p className="text-[12px] text-secondary" role={row.peerBusy ? 'status' : undefined}>{reason}</p>
       {terminal ? <div className="flex flex-wrap gap-2">
         {openEditor(row)}
         {connected && row.state === 'needs-check' && onOpenInAsk && ref && ref.source.kind !== 'placeholder'

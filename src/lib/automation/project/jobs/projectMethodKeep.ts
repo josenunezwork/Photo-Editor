@@ -145,12 +145,12 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
 
 const localMethodItems = new Set<string>();
 
-async function withMethodKeepItem<T, R>(jobId: string, ordinal: number, mode: 'action' | 'wait' | 'skip',
-  busy: R, run: () => Promise<T>): Promise<T | R> {
+async function withMethodKeepItem<T, R>(jobId: string, ordinal: number, mode: 'action' | 'recovery',
+  busy: R, run: () => Promise<T>, failed: T | R = busy): Promise<T | R> {
   const name = `${scopedResourceName(PROCESS_RESOURCE_NAMES.methodKeepItem)}:${JSON.stringify([jobId, ordinal])}`;
   const locks = globalThis.navigator?.locks;
   try {
-    if (locks) return await locks.request(name, { ifAvailable: mode !== 'wait' }, lock => lock ? run() : busy);
+    if (locks) return await locks.request(name, { ifAvailable: true }, lock => lock ? run() : busy);
     if (localMethodItems.has(name)) return busy;
     localMethodItems.add(name);
     try {
@@ -158,7 +158,7 @@ async function withMethodKeepItem<T, R>(jobId: string, ordinal: number, mode: 'a
       // has no photo writer, so it must make that check here.
       return mode !== 'action' && await anotherProjectTabDetected() ? busy : await run();
     } finally { localMethodItems.delete(name); }
-  } catch { return busy; }
+  } catch { return failed; }
 }
 
 function matchesKeptHead(ref: LibraryDocumentRef | undefined, target: ProjectMethodTarget, receipt: ProjectMethodPublicationReceipt): boolean {
@@ -210,10 +210,12 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
 }
 
 /** A reopened review can settle an old intent from the Library head without replaying History or writing any photo. */
+export type ProjectMethodUndoReconciliation = 'kept' | 'undone' | 'uncertain' | 'peer-busy';
+
 export function reconcileProjectMethodUndo(jobId: string, item: AutomationJobItem,
-  ports: Pick<ProjectMethodKeepPorts, 'database' | 'getProject'>, waitForActive = false): Promise<'kept' | 'undone' | 'uncertain'> {
+  ports: Pick<ProjectMethodKeepPorts, 'database' | 'getProject'>, mode?: 'review'): Promise<ProjectMethodUndoReconciliation> {
   if (item.jobId !== jobId || item.methodKeep?.state !== 'undo-intent') return Promise.resolve('uncertain');
-  return withMethodKeepItem<'kept' | 'undone' | 'uncertain', 'uncertain'>(jobId, item.ordinal, waitForActive ? 'wait' : 'skip', 'uncertain', async () => {
+  return withMethodKeepItem<ProjectMethodUndoReconciliation, 'uncertain' | 'peer-busy'>(jobId, item.ordinal, 'recovery', mode === 'review' ? 'peer-busy' : 'uncertain', async () => {
     const job = (await ports.database.load(jobId)).job;
     if (!job || job.lease) return 'uncertain';
     const fresh = (await ports.database.listItems(jobId)).items.find(row => row.ordinal === item.ordinal);
@@ -231,23 +233,23 @@ export function reconcileProjectMethodUndo(jobId: string, item: AutomationJobIte
       : projectMethodTargetCurrent(project, scope, target) ? 'undone' : null;
     if (!state) return 'uncertain';
     return (await ports.database.writeMethodKeepJournal(jobId, item.ordinal, intent, { ...intent, state })).status === 'updated' ? state : 'uncertain';
-  });
+  }, 'uncertain');
 }
 
-export type ProjectMethodKeepReconciliation = 'kept' | 'prepared' | 'uncertain' | 'unavailable' | { readonly undoneOperationId: string };
+export type ProjectMethodKeepReconciliation = 'kept' | 'prepared' | 'uncertain' | 'unavailable' | 'peer-busy' | { readonly undoneOperationId: string };
 
 /** A lost Keep acknowledgement can settle the journal without replaying History or writing a photo. */
 export function reconcileProjectMethodKeep(jobId: string, ordinal: number,
-  ports: Pick<ProjectMethodKeepPorts, 'database' | 'getProject'>, waitForActive = false): Promise<ProjectMethodKeepReconciliation> {
-  return withMethodKeepItem<ProjectMethodKeepReconciliation, 'uncertain'>(jobId, ordinal, waitForActive ? 'wait' : 'skip', 'uncertain', async () => {
+  ports: Pick<ProjectMethodKeepPorts, 'database' | 'getProject'>, mode?: 'review'): Promise<ProjectMethodKeepReconciliation> {
+  return withMethodKeepItem<ProjectMethodKeepReconciliation, 'uncertain' | 'peer-busy'>(jobId, ordinal, 'recovery', mode === 'review' ? 'peer-busy' : 'uncertain', async () => {
     const job = (await ports.database.load(jobId)).job;
     if (!job || job.lease) return 'unavailable';
     const { scope, projectId } = await readProjectMethodPlan(job.plan);
     const item = (await ports.database.listItems(jobId)).items.find(row => row.ordinal === ordinal);
     const journal = item?.methodKeep;
     if (!item?.methodResult) return 'unavailable';
-    if (!journal) return waitForActive ? 'prepared' : 'unavailable';
-    if (waitForActive && journal.state === 'undone') return { undoneOperationId: journal.operationId };
+    if (!journal) return mode === 'review' ? 'prepared' : 'unavailable';
+    if (mode === 'review' && journal.state === 'undone') return { undoneOperationId: journal.operationId };
     if (journal.state === 'kept') return 'kept';
     if (!['intent', 'uncertain'].includes(journal.state) || journal.publication) return 'uncertain';
     // Check raw receipt absence and withdraw in one Jobs transaction. A concurrent publisher
@@ -271,5 +273,5 @@ export function reconcileProjectMethodKeep(jobId: string, ordinal: number,
       headTileDocumentId: data.nextTileDocumentId, priorHeadTileDocumentId: data.priorRef.source.tileDocumentId, documentRevision: data.nextRevision };
     return (await ports.database.writeMethodKeepJournal(jobId, ordinal, journal, { operationId: journal.operationId, state: 'kept', publication })).status === 'updated'
       ? 'kept' : 'uncertain';
-  });
+  }, 'uncertain');
 }

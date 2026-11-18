@@ -1,4 +1,4 @@
-import type { ProjectMethodKeepReconciliation } from '@/lib/automation/project/jobs/projectMethodKeep';
+import type { ProjectMethodKeepReconciliation, ProjectMethodUndoReconciliation } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
 import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod } from '@/lib/automation/generalImage/methodLibrary';
@@ -222,10 +222,11 @@ export interface ProjectMethodResultRow {
   readonly missing?: true;
   readonly undoneOperationId?: string;
   readonly staleLook?: true;
+  readonly peerBusy?: true;
 }
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string, options: {
   readonly finishedTargets?: readonly { documentRefId: string }[];
-  readonly reconcileUndo?: (item: AutomationJobItem) => Promise<'kept' | 'undone' | 'uncertain'>;
+  readonly reconcileUndo?: (item: AutomationJobItem) => Promise<ProjectMethodUndoReconciliation>;
   readonly reconcileKeep?: (ordinal: number) => Promise<ProjectMethodKeepReconciliation>;
 } = {}): Promise<ProjectMethodResultRow[]> {
   const { items } = await database.listItems(jobId);
@@ -242,10 +243,15 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
     }
     let keep = item.methodKeep?.state;
     let undoneOperationId = item.methodKeep?.operationId;
-    if (keep === 'undo-intent' && reconcileUndo) keep = await reconcileUndo(item);
-    else if ((keep === 'intent' || keep === 'uncertain') && reconcileKeep) {
+    let peerBusy = false;
+    if (keep === 'undo-intent' && reconcileUndo) {
+      const recovered = await reconcileUndo(item);
+      if (recovered === 'peer-busy') peerBusy = true;
+      else keep = recovered;
+    } else if ((keep === 'intent' || keep === 'uncertain') && reconcileKeep) {
       const recovered = await reconcileKeep(ordinal);
-      if (recovered === 'kept') keep = 'kept';
+      if (recovered === 'peer-busy') peerBusy = true;
+      else if (recovered === 'kept') keep = 'kept';
       else if (recovered === 'prepared') keep = undefined;
       else if (typeof recovered === 'object') {
         keep = 'undone';
@@ -263,6 +269,7 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
     } catch { /* Missing failure details leave the original skip reason available. */ }
     const state = projectMethodReviewItemState(item, keep ?? null);
     rows.push({ ordinal, documentRefId, state,
+      ...(peerBusy ? { peerBusy: true } : {}),
       ...(state === 'undone' && undoneOperationId ? { undoneOperationId } : {}),
       ...(projectMethodItemHasStaleLook(item) ? { staleLook: true } : {}),
       reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });

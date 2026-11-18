@@ -386,7 +386,7 @@ it('shows Undo when reopening a committed Keep with a lost acknowledgement', asy
   reconcileKeep.mockResolvedValue('kept');
   renderReview();
   expect(await screen.findByRole('button', { name: COPY.undo })).toBeTruthy();
-  expect(reconcileKeep).toHaveBeenCalledWith('job', 0, expect.anything(), true);
+  expect(reconcileKeep).toHaveBeenCalledWith('job', 0, expect.anything(), 'review');
   expect(keep).not.toHaveBeenCalled();
 });
 
@@ -540,22 +540,27 @@ it('reconciles a stale Undo record when the review opens', async () => {
   reconcileUndo.mockResolvedValue('kept');
   render(<StrictMode><ProjectMethodReview actions={{} as CanvasActions} footerHost={null} jobId="job" onDone={vi.fn()} project={project} /></StrictMode>);
   expect(await screen.findByRole('button', { name: COPY.undo })).toBeTruthy();
-  expect(reconcileUndo).toHaveBeenCalledExactlyOnceWith('job', items.value[0], expect.anything(), true);
+  expect(reconcileUndo).toHaveBeenCalledExactlyOnceWith('job', items.value[0], expect.anything(), 'review');
   expect(undo).not.toHaveBeenCalled();
 });
 
-it('refreshes peer result rows without treating an in-flight Undo as abandoned', async () => {
+it('shows a busy peer row without blocking other results and refreshes on lock release', async () => {
   items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'kept' } });
+  items.value[2] = item(2, 'succeeded', { methodKeep: { state: 'kept' } });
   renderReview();
-  await screen.findByText(COPY.kept);
-  for (const [updatedAt, state] of [[2, 'undo-intent'], [3, 'undone']] as const) {
-    items.value[0] = item(0, 'succeeded', { methodKeep: { state, operationId: 'operation' } });
-    await act(async () => {
-      useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), updatedAt }] });
-    });
-  }
-  await screen.findByText(COPY.undone);
-  expect(reconcileUndo).not.toHaveBeenCalled();
+  expect(await screen.findAllByRole('button', { name: COPY.undo })).toHaveLength(2);
+  reconcileUndo.mockResolvedValue('peer-busy');
+  items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'undo-intent', operationId: 'operation' } });
+  await act(async () => {
+    useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), updatedAt: 2 }] });
+  });
+  const busy = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
+  expect(await busy.findByText(COPY.peerBusy)).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: COPY.undo })).toHaveLength(1);
+
+  reconcileUndo.mockResolvedValue('undone');
+  expect(await screen.findByText(COPY.undone)).toBeTruthy();
+  expect(screen.queryByText(COPY.peerBusy)).toBeNull();
   expect(reconcileKeep).not.toHaveBeenCalled();
 });
 
