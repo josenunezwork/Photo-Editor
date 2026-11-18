@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "321fabfe869f78567697d1bd0da2df8a54bdbbe9",
-  "editorRevision": "321fabfe869f78567697d1bd0da2df8a54bdbbe9",
+  "qualifiedBase": "83dadc4025d78d5330558721a3f309aaa9d6ce06",
+  "editorRevision": "83dadc4025d78d5330558721a3f309aaa9d6ce06",
   "files": [
     {
       "path": "index.html",
@@ -11131,8 +11131,8 @@
     },
     {
       "path": "src/ui/automation/jobs/AutomationJobsDialog.tsx",
-      "sha256": "4d5a463c1be26e03088aa9718009789695e33adbf8899737c8204a785b1f3a3c",
-      "bytes": 140545
+      "sha256": "563fdcffac39ca89f6ccda7f4fc8233eb211e827a13fe37cdfe5fe1370a00505",
+      "bytes": 141453
     },
     {
       "path": "src/ui/automation/jobs/AutomationJobsHistorySearch.tsx",
@@ -11181,8 +11181,8 @@
     },
     {
       "path": "src/ui/automation/jobs/automationJobsCopy.ts",
-      "sha256": "c218c6acfd8bad4fedcbfb70370290542a5906304b487c84130f1adddb343ef9",
-      "bytes": 4848
+      "sha256": "0f387af0d990b34fab9a0d15824818ddc70f28faa56c02b8691eacbcd6ae1a05",
+      "bytes": 5295
     },
     {
       "path": "src/ui/automation/jobs/automationJobsHealth.ts",
@@ -14751,8 +14751,8 @@
     },
     {
       "path": "src/ui/projects/ProjectCard.tsx",
-      "sha256": "ea215bb4269f3b5ea33e01e3627f29b09dd2ec3b74c9df838ff017f05a7e9834",
-      "bytes": 17669
+      "sha256": "cd597ecb8dbe2183c2d92b04832f56784e8e359347bf4364224cf2369e339353",
+      "bytes": 17912
     },
     {
       "path": "src/ui/projects/ProjectCleanupNotice.tsx",
@@ -14771,8 +14771,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "15f4adab5512accf962ed2610f470390677f1782892c19ce5994639eef353f12",
-      "bytes": 161894
+      "sha256": "14460637713a57faa610de3b77efedbe20303e66055392f71d1e0f6d0211fb0b",
+      "bytes": 161895
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -14921,8 +14921,8 @@
     },
     {
       "path": "src/ui/projects/ProjectWaitingNotice.tsx",
-      "sha256": "693f94a49e8ceb8b4d17caa2f0c3d79b839a150f795034708564e608e7b7964d",
-      "bytes": 1393
+      "sha256": "f7a940bae9dbbe605a3a6dc3e5a631a004689efc40fb626beca38569e34ae019",
+      "bytes": 2048
     },
     {
       "path": "src/ui/projects/SyncControls.tsx",
@@ -15116,8 +15116,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "bc021d67cb96362ae6381c097a09f7e8b940cbf7a0af8c99a513f21118f85816",
-      "bytes": 19936
+      "sha256": "facff323ef07bec2f5e8a46ff52ee0df40fb3116cf47caba6826bf76c305811f",
+      "bytes": 20072
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
@@ -15176,8 +15176,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsCopy.ts",
-      "sha256": "7167980ebe5dc919892586a90f3e6f8e5257cd8cf4a3b35303ab553d2ab01013",
-      "bytes": 19923
+      "sha256": "60baa3e8647252323113342d078ee781ab827f63af262111a749f8c57553f9bb",
+      "bytes": 20022
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsStyles.ts",
@@ -15221,8 +15221,8 @@
     },
     {
       "path": "src/ui/projects/projectCardCopy.ts",
-      "sha256": "0f247071bf301d31a97808df8b14baee3f5094cc5e122001ed6c53ef8f790302",
-      "bytes": 3493
+      "sha256": "af5ac627e7c8a11623b68b9c770660afa1a51291267bfaa4716980510ddac1df",
+      "bytes": 3706
     },
     {
       "path": "src/ui/projects/projectCleanupCopy.ts",
