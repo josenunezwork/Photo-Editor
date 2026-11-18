@@ -1998,4 +1998,68 @@ describe('hub drop of several photos', () => {
     expect(openImage).toHaveBeenCalledTimes(1);
     expect(takeDropProjectRequest()).toBeNull();
   });
+
+  it('resolves dropped folders and loose files together before choosing the route and preserves every file handle', async () => {
+    useEditorStore.getState().setHubOpen(true);
+    const { result, openImage, openPhotoshop, showToast } = renderDropHook();
+    const makeHandle = (name: string) => {
+      const file = new File(['jpg'], name, { type: 'image/jpeg' });
+      return { kind: 'file', name, file, getFile: async () => file } as unknown as FileSystemFileHandle & { readonly file: File };
+    };
+    const folderHandles = Array.from({ length: 10 }, (_, idx) => makeHandle(`folder-${idx.toString()}.jpg`));
+    const folder = {
+      kind: 'directory',
+      name: 'Batch',
+      async *values() {
+        for (const entry of folderHandles) yield entry;
+      },
+    } as unknown as FileSystemDirectoryHandle;
+    const looseOne = makeHandle('loose-1.jpg');
+
+    // Case 1: folder of 10 JPEGs + 1 loose JPEG (index-aligned DataTransfer.files placeholder for directory).
+    await result.current.handleCanvasDrop(
+      [new File([], 'Batch'), looseOne.file],
+      [Promise.resolve(folder), Promise.resolve(looseOne)],
+    );
+
+    expect(openImage).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    const firstRequest = takeDropProjectRequest();
+    expect(firstRequest?.folderName).toBeNull();
+    expect(firstRequest?.files.map((file) => file.name)).toEqual([
+      ...folderHandles.map((entry) => entry.name),
+      'loose-1.jpg',
+    ]);
+    expect(firstRequest?.handles).toEqual([...folderHandles, looseOne]);
+
+    // Case 2: folder of 10 JPEGs + 2 loose JPEGs where browser omitted directory from DataTransfer.files.
+    const looseTwo = new File(['jpg'], 'loose-2.jpg', { type: 'image/jpeg' });
+    await result.current.handleCanvasDrop(
+      [looseOne.file, looseTwo],
+      [Promise.resolve(folder), Promise.resolve(looseOne), Promise.resolve(null)],
+    );
+
+    const secondRequest = takeDropProjectRequest();
+    expect(secondRequest?.files.map((file) => file.name)).toEqual([
+      ...folderHandles.map((entry) => entry.name),
+      'loose-1.jpg',
+      'loose-2.jpg',
+    ]);
+    expect(secondRequest?.handles).toEqual([...folderHandles, looseOne, null]);
+
+    // Case 3: folder containing a PSD + loose JPEG keeps the multi-tab path instead of dropping the PSD.
+    const psdHandle = makeHandle('comp.psd');
+    const mixedFolder = {
+      kind: 'directory',
+      name: 'Mixed',
+      async *values() { yield folderHandles[0]!; yield psdHandle; },
+    } as unknown as FileSystemDirectoryHandle;
+    await result.current.handleCanvasDrop(
+      [new File([], 'Mixed'), looseOne.file],
+      [Promise.resolve(mixedFolder), Promise.resolve(looseOne)],
+    );
+    expect(takeDropProjectRequest()).toBeNull();
+    expect(openImage).toHaveBeenCalledTimes(2);
+    expect(openPhotoshop).toHaveBeenCalledTimes(1);
+  });
 });

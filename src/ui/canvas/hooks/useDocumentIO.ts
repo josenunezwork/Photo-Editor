@@ -122,7 +122,7 @@ import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
-import { DROP_PROJECT_MIN_PHOTOS, hubDropRoutesToProject, isDropProjectPhotoName, requestDropProject } from '@/ui/hub/hubDropProject';
+import { hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
 import {
   liveSessionIsTransientDocument,
 } from '@/ui/canvas/pixelOps/spatialContentAwareFill';
@@ -3618,47 +3618,71 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     // person dropped, not to where the hub is once the handles resolve.
     const hubOpenAtDrop = useEditorStore.getState().hubOpen;
     const dropHandles = handlePromises.length > 0 ? await Promise.all(handlePromises) : [];
-    const handleForFile = (index: number): FileSystemFileHandle | undefined => {
-      const handle = dropHandles[index];
-      return handle?.kind === 'file' ? handle : undefined;
-    };
-    const openable = files.flatMap((file, index) => isOpenableFile(file) ? [{ file, handle: handleForFile(index) ?? null }] : []);
-    const unsupported = files.length - openable.length;
-    const routeToProject = (
-      photos: readonly File[],
-      photoHandles: readonly (FileSystemFileHandle | null)[],
-      folderName: string | null,
-    ) => {
-      const library = useLibraryStore.getState();
-      library.selectHubProject(null);
-      library.setHubSection('projects');
-      requestDropProject({
-        files: photos,
-        handles: photoHandles,
-        folderName,
-        openInTabs: () => { void openFileList([...photos], {}, photoHandles); },
-      });
-    };
+    const hasDirectory = dropHandles.some((handle) => handle?.kind === 'directory');
+    const openable: Array<{ file: File; handle: FileSystemFileHandle | null }> = [];
+    let unsupported = 0;
+    let folderCount = 0;
+    let looseCount = 0;
+    let scanTruncated = false;
 
-    if (hubOpenAtDrop && openable.length === 0) {
-      const folders = dropHandles.filter((handle): handle is FileSystemDirectoryHandle => handle?.kind === 'directory');
-      if (folders.length > 0) {
-        const scans = await Promise.all(folders.map((folder) => listOpenableFilesInDirectory(folder, isDropProjectPhotoName).catch(() => [])));
-        const entries = scans.flat();
-        if (scans.some((scan) => folderScanWasTruncated(scan.length))) showToast(folderScanLimitNotice('ingest'), 'info');
-        if (entries.length >= DROP_PROJECT_MIN_PHOTOS) {
-          routeToProject(entries.map((entry) => entry.file), entries.map((entry) => entry.handle), folders.length === 1 ? folders[0]!.name : null);
-          return;
+    if (!hasDirectory) {
+      looseCount = files.length;
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index]!;
+        const handle = dropHandles[index];
+        const fileHandle = handle?.kind === 'file' ? handle : null;
+        if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
+        else unsupported += 1;
+      }
+    } else if (dropHandles.length === files.length) {
+      for (let index = 0; index < files.length; index += 1) {
+        const handle = dropHandles[index] ?? null;
+        if (handle?.kind === 'directory') {
+          folderCount += 1;
+          const entries = await listOpenableFilesInDirectory(handle, isOpenableFileName).catch(() => []);
+          if (folderScanWasTruncated(entries.length)) scanTruncated = true;
+          for (const entry of entries) openable.push({ file: entry.file, handle: entry.handle });
+        } else {
+          looseCount += 1;
+          const file = files[index]!;
+          const fileHandle = handle?.kind === 'file' ? handle : null;
+          if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
+          else unsupported += 1;
         }
-        if (entries.length === 1) {
-          await openFileByMode(entries[0]!.file, 'open', {}, entries[0]!.handle);
-          return;
+      }
+    } else {
+      let fileIndex = 0;
+      for (const handle of dropHandles) {
+        if (handle?.kind === 'directory') {
+          folderCount += 1;
+          const entries = await listOpenableFilesInDirectory(handle, isOpenableFileName).catch(() => []);
+          if (folderScanWasTruncated(entries.length)) scanTruncated = true;
+          for (const entry of entries) openable.push({ file: entry.file, handle: entry.handle });
+        } else {
+          looseCount += 1;
+          const file = files[fileIndex] ?? (handle?.kind === 'file' ? await handle.getFile().catch(() => undefined) : undefined);
+          if (files[fileIndex]) fileIndex += 1;
+          if (!file) continue;
+          const fileHandle = handle?.kind === 'file' ? handle : null;
+          if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
+          else unsupported += 1;
         }
+      }
+      for (; fileIndex < files.length; fileIndex += 1) {
+        looseCount += 1;
+        const file = files[fileIndex]!;
+        if (isOpenableFile(file)) openable.push({ file, handle: null });
+        else unsupported += 1;
       }
     }
 
+    const routesToProject = hubDropRoutesToProject(hubOpenAtDrop, openable.map((entry) => entry.file.name));
+    if (scanTruncated) {
+      showToast(folderScanLimitNotice(routesToProject ? 'ingest' : 'tabs'), 'info');
+    }
+
     if (openable.length === 0) {
-      if (files.length > 0) {
+      if (files.length > 0 || folderCount > 0) {
         showToast(
           UNSUPPORTED_OPEN_FILE_MESSAGE,
           'error',
@@ -3670,8 +3694,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
     // Intent comes from the original gesture, not the filtered result. A
     // PNG+TXT drop is a multi-file import, so the PNG must open in a new tab.
-    if (files.length === 1) {
-      const { file, handle } = openable[0];
+    if (!hasDirectory && files.length === 1) {
+      const { file, handle } = openable[0]!;
       await openFileByMode(
         file,
         intent === 'place'
@@ -3690,12 +3714,31 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (unsupported > 0) {
       showToast(unsupportedDropMessage(unsupported), 'info');
     }
-    if (hubDropRoutesToProject(hubOpenAtDrop, openable.map((entry) => entry.file.name))) {
-      routeToProject(openable.map((entry) => entry.file), openable.map((entry) => entry.handle), null);
+    if (hasDirectory && openable.length === 1) {
+      const { file, handle } = openable[0]!;
+      await openFileByMode(file, 'open', {}, handle ?? undefined);
+      return;
+    }
+    const singleFolderName =
+      folderCount === 1 && looseCount === 0
+        ? (dropHandles.find((handle): handle is FileSystemDirectoryHandle => handle?.kind === 'directory')?.name ?? null)
+        : null;
+    if (routesToProject) {
+      const photos = openable.map((entry) => entry.file);
+      const photoHandles = openable.map((entry) => entry.handle);
+      const library = useLibraryStore.getState();
+      library.selectHubProject(null);
+      library.setHubSection('projects');
+      requestDropProject({
+        files: photos,
+        handles: photoHandles,
+        folderName: singleFolderName,
+        openInTabs: () => { void openFileList([...photos], {}, photoHandles); },
+      });
       return;
     }
     await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle));
-  }, [isOpenableFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, showToast]);
+  }, [isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, showToast]);
 
   const captureLibrarySnapshot = useCallback(async (
     fidelity: SnapshotFidelity,
