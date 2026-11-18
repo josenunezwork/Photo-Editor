@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "549ea2f55714b9dd960f842005ad0e3a14ee4f8f",
-  "editorRevision": "549ea2f55714b9dd960f842005ad0e3a14ee4f8f",
+  "qualifiedBase": "2c934c0600d669ef6ecb354a9013e587970ebfa5",
+  "editorRevision": "2c934c0600d669ef6ecb354a9013e587970ebfa5",
   "files": [
     {
       "path": "index.html",
@@ -15256,8 +15256,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "5bee2f6b593b4c3b2dd7afdf503fa45c69a0bad8c0c7895a86462f332cdd1164",
-      "bytes": 28269
+      "sha256": "dad91f720aacf7654a3204216216820fbee4a65d4b2dd5061db00a2b8cc5e44e",
+      "bytes": 28255
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
@@ -15811,8 +15811,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "dce094f90d487a48806e46d3eac0c0dd7afd04696a2585438178101956b41f8a",
-      "bytes": 126505
+      "sha256": "ec923ad1d17cbb5ece50bb068f4b803fdfe924487013636888d718f728d7a343",
+      "bytes": 126917
     }
   ]
 }
