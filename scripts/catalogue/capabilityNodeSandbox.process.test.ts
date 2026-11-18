@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { createSocket } from 'node:dgram';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -20,6 +22,7 @@ import {
 } from '@/lib/automation/generalImage/capability/capabilityTestFixtures';
 import {
   buildCapabilityChildNodeArgs,
+  detectNodeNetworkPermissionSupport,
   openNodeCapabilitySandbox,
   runCapabilitySelfTestsInNode,
   runNodeCapabilityOnce,
@@ -394,7 +397,7 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
     `;
 
     for (const bin of binsToCheck) {
-      const baseArgs = buildCapabilityChildNodeArgs(16 * 1024 * 1024);
+      const baseArgs = buildCapabilityChildNodeArgs(16 * 1024 * 1024, bin);
       // Replace the trailing `-e <bootstrap>` script with the direct OS permission probe using the exact same flags
       const probeArgs = [...baseArgs.slice(0, -1), outerProbe];
       const res = spawnSync(bin, probeArgs, { env: {}, encoding: 'utf8' });
@@ -442,7 +445,7 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
 `;
 
     for (const bin of binsToCheck) {
-      const baseArgs = buildCapabilityChildNodeArgs(16 * 1024 * 1024);
+      const baseArgs = buildCapabilityChildNodeArgs(16 * 1024 * 1024, bin);
       const bootstrap = baseArgs[baseArgs.length - 1]!;
       const res = spawnSync(bin, [...baseArgs.slice(0, -1), bootstrap + postBootstrapProbe], {
         env: {},
@@ -609,5 +612,223 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
         rgba: new Uint8Array(600 * 600 * 4),
       }),
     ).rejects.toThrow('capability-fuel-exhausted');
+  });
+
+  it('blocks raw Pipe/TCP/UDP handle access and unix/TCP/UDP sockets on both default Node and Node 24.20', async () => {
+    const binsToCheck = [process.execPath];
+    if (existsSync(PINNED_NODE24_BIN) && PINNED_NODE24_BIN !== process.execPath) {
+      binsToCheck.push(PINNED_NODE24_BIN);
+    }
+
+    const sockDir = mkdtempSync(join(tmpdir(), 'gimpshop-cap-sock-'));
+    const targetSock = join(sockDir, 'target.sock');
+    const evilSock = join(sockDir, 'evil.sock');
+    const evilSock2 = join(sockDir, 'evil2.sock');
+    let unixConnections = 0;
+    let tcpConnections = 0;
+    let udpMessages = 0;
+
+    const unixServer = createServer((conn) => {
+      unixConnections += 1;
+      conn.destroy();
+    });
+    const tcpServer = createServer((conn) => {
+      tcpConnections += 1;
+      conn.destroy();
+    });
+    const udpServer = createSocket('udp4');
+    udpServer.on('message', () => {
+      udpMessages += 1;
+    });
+
+    await new Promise<void>((resolveListen) => unixServer.listen(targetSock, () => resolveListen()));
+    await new Promise<void>((resolveListen) => tcpServer.listen(0, '127.0.0.1', () => resolveListen()));
+    await new Promise<void>((resolveBind) => udpServer.bind(0, '127.0.0.1', () => resolveBind()));
+    const tcpPort = (tcpServer.address() as { port: number }).port;
+    const udpPort = udpServer.address().port;
+
+    try {
+      // 1. Hypothetical VM-escape probe directly in the child outer realm after CHILD_HOST_BOOTSTRAP
+      const postBootstrapSocketProbe = `
+;(() => {
+  const out = {};
+  const check = (k, fn) => {
+    try {
+      const r = fn();
+      out[k] = r === undefined || r === null ? 'UNREACHABLE' : ('ALLOWED:' + String(r).slice(0, 80));
+    } catch (e) {
+      out[k] = 'BLOCKED:' + ((e && (e.code || e.name || e.message)) || String(e)).slice(0, 80);
+    }
+  };
+  check('stdoutHandle', () => process.stdout && process.stdout._handle);
+  check('stdinHandle', () => process.stdin && process.stdin._handle);
+  check('stderrHandle', () => process.stderr && process.stderr._handle);
+  check('stdoutCtor', () => process.stdout && process.stdout.constructor);
+  check('stderrCtor', () => process.stderr && process.stderr.constructor);
+  check('stdoutSymbols', () => {
+    const syms = Object.getOwnPropertySymbols(process.stdout);
+    return syms.length === 0 ? undefined : syms.length;
+  });
+  check('pipeBind', () => {
+    const Pipe = process.stdout._handle.constructor;
+    const p = new Pipe(1);
+    return p.bind(${JSON.stringify(evilSock)});
+  });
+  check('pipeListen', () => {
+    const Pipe = process.stdout._handle.constructor;
+    const p = new Pipe(1);
+    p.bind(${JSON.stringify(evilSock2)});
+    return p.listen(1);
+  });
+  check('pipeConnect', () => {
+    const Pipe = process.stdout._handle.constructor;
+    const p = new Pipe(0);
+    const req = new Pipe(0);
+    return p.connect(req, ${JSON.stringify(targetSock)});
+  });
+  check('tcpSocketViaStdout', () => {
+    const S = process.stdout.constructor;
+    const s = new S();
+    return s.connect(${tcpPort}, '127.0.0.1');
+  });
+  check('activeHandles', () => process._getActiveHandles());
+  check('consoleGlobal', () => globalThis.console);
+  check('globalNet', () => globalThis.net);
+  check('globalDgram', () => globalThis.dgram);
+  check('globalTls', () => globalThis.tls);
+  check('globalHttp', () => globalThis.http);
+  check('globalDns', () => globalThis.dns);
+  check('globalOs', () => globalThis.os);
+  check('globalVm', () => globalThis.vm);
+  check('globalV8', () => globalThis.v8);
+  check('execve', () => process.execve('/bin/echo', ['echo', 'x'], {}));
+  check('loadEnvFile', () => process.loadEnvFile('/etc/hosts'));
+  check('rawDebug', () => process._rawDebug('x'));
+  check('openStdin', () => process.openStdin());
+  check('udpSend', () => {
+    const u = new globalThis.dgram.Socket('udp4');
+    u.send(Buffer.from('EXFIL'), ${udpPort}, '127.0.0.1');
+    return 'sent';
+  });
+  process.stderr.write('SOCKET_PROBE=' + JSON.stringify(out) + '\\n');
+  process.exit(0);
+})();
+`;
+
+      for (const bin of binsToCheck) {
+        const baseArgs = buildCapabilityChildNodeArgs(16 * 1024 * 1024, bin);
+        const bootstrap = baseArgs[baseArgs.length - 1]!;
+        const res = spawnSync(bin, [...baseArgs.slice(0, -1), bootstrap + postBootstrapSocketProbe], {
+          env: {},
+          input: '',
+          encoding: 'utf8',
+          timeout: 10_000,
+        });
+        expect(res.status, `exit status on ${bin}: ${res.stderr}`).toBe(0);
+        const line = res.stderr.split('\n').find((l) => l.startsWith('SOCKET_PROBE='));
+        expect(line, `missing SOCKET_PROBE on ${bin}: ${res.stderr}`).toBeDefined();
+        const parsed = JSON.parse(line!.slice('SOCKET_PROBE='.length)) as Record<string, string>;
+        for (const [key, val] of Object.entries(parsed)) {
+          expect(val, `${bin} outer socket probe ${key}`).toMatch(/^(?:BLOCKED:|UNREACHABLE$)/);
+        }
+      }
+
+      // 2. Raw-code attacks through the test-only session entry on both default Node and Node 24.20
+      const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE);
+      const rawSocketPayloads: ReadonlyArray<readonly [string, string]> = [
+        [
+          'unix pipe bind/listen/connect',
+          `function run(p, s) {
+            const Pipe = process.stdout._handle.constructor;
+            const h = new Pipe(1);
+            h.bind(${JSON.stringify(evilSock)});
+            h.listen(1);
+            throw 'ESCAPED:unix-pipe';
+          }`,
+        ],
+        [
+          'tcp socket connect',
+          `function run(p, s) {
+            const netMod = typeof globalThis.net !== 'undefined' ? globalThis.net : require('node:net');
+            const sock = netMod.createConnection(${tcpPort}, '127.0.0.1');
+            sock.write('EXFIL');
+            throw 'ESCAPED:tcp';
+          }`,
+        ],
+      ];
+
+      for (const bin of binsToCheck) {
+        for (const [_label, rawCode] of rawSocketPayloads) {
+          for (const disableKillList of [false, true]) {
+            const session = openNodeCapabilitySandboxForSecurityTest(baseDef, {
+              rawUninstrumentedBypassForAttackTest: rawCode,
+              disableInnerKillListForBoundaryTest: disableKillList,
+              nodeExecPath: bin,
+            });
+            let errText = '';
+            try {
+              await session.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4) });
+            } catch (err) {
+              errText = err instanceof Error ? err.message : String(err);
+            } finally {
+              await session.close();
+            }
+            expect(errText).not.toBe('');
+            expect(errText).not.toContain('ESCAPED');
+          }
+        }
+      }
+
+      expect(existsSync(evilSock)).toBe(false);
+      expect(existsSync(evilSock2)).toBe(false);
+      expect(unixConnections).toBe(0);
+      expect(tcpConnections).toBe(0);
+      expect(udpMessages).toBe(0);
+    } finally {
+      await new Promise<void>((r) => unixServer.close(() => r()));
+      await new Promise<void>((r) => tcpServer.close(() => r()));
+      udpServer.close();
+      try { rmSync(sockDir, { recursive: true, force: true }); } catch { /* best effort cleanup */ }
+    }
+  });
+
+  it('detects native network permission enforcement, passes --no-allow-net when supported, and records a plain notice when not', async () => {
+    const defaultSupport = detectNodeNetworkPermissionSupport(process.execPath);
+    const defaultArgs = buildCapabilityChildNodeArgs(16 * 1024 * 1024, process.execPath);
+    expect(defaultArgs).toContain('--permission');
+    if (defaultSupport.enforcesNativeNetworkPermission) {
+      expect(defaultArgs).toContain('--no-allow-net');
+      expect(defaultSupport.notice).toBeNull();
+    } else {
+      expect(defaultArgs).not.toContain('--no-allow-net');
+      expect(defaultSupport.notice).toMatch(/does not restrict the network natively/i);
+    }
+
+    if (existsSync(PINNED_NODE24_BIN)) {
+      const n24Support = detectNodeNetworkPermissionSupport(PINNED_NODE24_BIN);
+      expect(n24Support.enforcesNativeNetworkPermission).toBe(false);
+      expect(n24Support.notice).toMatch(/does not restrict the network natively/i);
+      const n24Args = buildCapabilityChildNodeArgs(16 * 1024 * 1024, PINNED_NODE24_BIN);
+      expect(n24Args).toContain('--permission');
+      expect(n24Args).not.toContain('--no-allow-net');
+
+      const notices: string[] = [];
+      const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE);
+      const n24Session = openNodeCapabilitySandbox(baseDef, {
+        nodeExecPath: PINNED_NODE24_BIN,
+        onNotice: (msg) => notices.push(msg),
+      });
+      try {
+        expect(n24Session.receipt.enforcesNativeNetworkPermission).toBe(false);
+        expect(n24Session.receipt.handleLockdownActive).toBe(true);
+        expect(n24Session.receipt.networkRestrictionNote).toMatch(/does not restrict the network natively/i);
+        expect(notices.some((m) => /does not restrict the network natively/i.test(m))).toBe(true);
+
+        const out = await n24Session.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4) });
+        expect(out.nonZeroPixels).toBe(0);
+      } finally {
+        await n24Session.close();
+      }
+    }
   });
 });

@@ -46,31 +46,45 @@ and set summaries).
    pinned bridge script exits immediately unless `self.origin === 'null'` and it is a non-top
    frame, accepts only a single `init` message where `ev.source === window.parent` with a private
    `MessagePort`, uses random per-run message ids, and removes the iframe on any timeout or error.
-5. **CLI child-process isolation (`scripts/catalogue/capabilityNodeSandbox.ts`)** — Spawns a Node
-   child with `--permission` (zero granted permissions), `--disallow-code-generation-from-strings`,
-   `--max-old-space-size`, an empty environment (`env: {}` plus `process.env` scrubbing), and a
-   fresh empty temporary working directory removed on exit. Before any capability code is loaded,
-   the child outer realm poisons `process.kill`, `process.chdir`, `process.binding`,
-   `process.dlopen`, `process.getBuiltinModule`, `process._linkedBinding`, `process.report`,
-   `globalThis.require`, `node:module` loaders, `WebAssembly`, `node:sqlite`, and outer network
-   modules/globals. Frames cross raw stdio pipes with random 48-bit ids, a capped parent stdout
-   read buffer, and immediate child termination (`SIGKILL`) on any stray stdout/stderr byte,
-   trailing frame bytes, timeout, or error. Reusing one child per capability session is the default
-   on CLI (spawning a fresh child per photo measured +74–76 ms/photo on Node 26 and +38–41 ms/photo
-   on Node 24.20 across 121 shop photos, exceeding the ~40 ms/photo ceiling); `freshWorkerPerRun: true`
-   remains available for one-shot runs.
+5. **CLI child-process isolation (`scripts/catalogue/capabilityNodeSandbox.ts`)** — Detects whether
+   the target Node binary enforces network permissions natively (`--allow-net` / `--no-allow-net`,
+   present on Node 26 and absent on Node 24.20) and spawns a Node child with `--permission` (zero
+   granted permissions, plus `--no-allow-net` when supported),
+   `--disallow-code-generation-from-strings`, `--max-old-space-size`, an empty environment (`env: {}`
+   plus `process.env` scrubbing), and a fresh empty temporary working directory removed on exit.
+   Before any capability code is loaded, the child outer realm poisons raw `Pipe`/`TTY`/`UDP` wrap
+   prototypes (`bind`, `listen`, `connect`, `open`, `fchmod`, `send`, `constructor`), replaces
+   `process.stdin`/`stdout`/`stderr` with null-prototype handle-free stubs (keeping only a narrow
+   closure-private framing pipe and stderr writer), clears `console` stream refs, poisons all
+   `globalThis` Node builtin lazy getters, `process.kill`/`_kill`/`chdir`/`binding`/`dlopen`/
+   `getBuiltinModule`/`_linkedBinding`/`report`/`_getActiveHandles`/`execve`/`loadEnvFile`/
+   `openStdin`/`_rawDebug`, `node:module` loaders, `WebAssembly`, `node:sqlite`, and outer network
+   modules/globals. When running on a Node version without native network permission enforcement,
+   the session receipt and host warning log state plainly that native network restriction is absent
+   and rely on the bootstrap handle/module lockdown. Frames cross raw stdio pipes with random 48-bit
+   ids, a capped parent stdout read buffer, and immediate child termination (`SIGKILL`) on any stray
+   stdout/stderr byte, trailing frame bytes, timeout, or error. Reusing one child per capability
+   session is the default on CLI (spawning a fresh child per photo measured +74–76 ms/photo on Node
+   26 and +38–41 ms/photo on Node 24.20 across 121 shop photos, exceeding the ~40 ms/photo ceiling);
+   `freshWorkerPerRun: true` remains available for one-shot runs.
 
 ## Accepted residual risks (as measured)
 
-- **Node 24.20 `--permission` does not restrict networking.** Checked via
-  `node --help | grep -i permission` on Node 24.20.0: the available flags are `--permission`,
-  `--permission-audit`, `--allow-addons`, `--allow-child-process`, `--allow-fs-read`,
-  `--allow-fs-write`, `--allow-inspector`, `--allow-wasi`, and `--allow-worker` — there is no
-  network permission flag on Node 24.20. TCP, DNS, and UDP are therefore reachable from the child's
-  outer realm if an attacker first escaped the `vm` context and bypassed the poisoned outer globals
-  and modules. Defence on Node 24.20 relies on the compiler, the zero-outer-object `node:vm`
-  context, and the outer-realm poisoning applied before loading capability code. Node 26 adds
-  `--allow-net` and blocks network access natively under `--permission`.
+- **Node 24.20 `--permission` does not restrict networking natively.** Checked via
+  `node --help | grep -i permission` and `process.allowedNodeEnvironmentFlags.has('--allow-net')` on
+  Node 24.20.0: there is no `--allow-net` / `--no-allow-net` flag on Node 24.20 (unlike Node 26.12.1,
+  where `--permission --no-allow-net` denies TCP, UDP, DNS, and Unix-socket `Pipe` binds natively
+  with `ERR_ACCESS_DENIED`). On Node 24.20, before any capability code loads, the child bootstrap
+  poisons `Pipe`/`TTY`/`UDP` wrap prototypes, replaces `process.stdin`/`stdout`/`stderr` with
+  null-prototype stubs without `_handle` or `Socket` constructors, strips `console._stdout`/`_stderr`,
+  poisons all `globalThis` builtin getters and `node:net`/`dgram`/`tls`/`http`/`https`/`http2`/`dns`
+  exports and prototypes, and locks down `node:module` and `process._getActiveHandles`; raw-code
+  tests verify `Pipe` `bind`/`listen`/`connect`, TCP `Socket.connect`, and UDP `send` all fail with
+  no Unix socket file created and zero connections received on both Node 24.20 and Node 26.12. The
+  residual risk on Node 24.20 is therefore defence-in-depth only: if an attacker achieved BOTH a
+  `node:vm` context escape AND a V8/JS-level bypass of the frozen outer-realm lockdown on Node 24.20,
+  Node's C++ layer would not block a raw socket syscall natively. Node 26+ enforces the network denial
+  in Node's permission layer as well.
 - **CPU burn up to the wall-clock deadline.** A capability can consume one CPU core up to its
   configured deadline (hard ceilings: 1 s per photo run, 4 s for the `reduceSet` step) before the
   parent removes the browser iframe or sends `SIGKILL` to the Node child.

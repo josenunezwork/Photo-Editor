@@ -15,7 +15,7 @@
  * Pointer: `src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts` is the paired
  * opaque-origin browser coordinator.
  */
-import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcessByStdio } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -41,13 +41,31 @@ import {
 } from '@/lib/automation/generalImage/capability/capabilityProtocol';
 import { buildCapabilityWorkerSource } from '@/lib/automation/generalImage/capability/capabilityWorkerSource';
 
+export interface CapabilityNodeNetworkSupport {
+  readonly nodeExecPath: string;
+  readonly nodeVersion: string;
+  readonly enforcesNativeNetworkPermission: boolean;
+  readonly notice: string | null;
+}
+
+export interface CapabilityNodeSandboxReceipt {
+  readonly nodeExecPath: string;
+  readonly nodeVersion: string;
+  readonly enforcesNativeNetworkPermission: boolean;
+  readonly handleLockdownActive: true;
+  readonly networkRestrictionNote: string;
+}
+
 export interface CapabilityNodeSandboxOptions {
   readonly freshWorkerPerRun?: boolean;
   /** Optional explicit Node binary path (for testing Node 24.20 vs active `process.execPath`). */
   readonly nodeExecPath?: string;
+  /** Optional callback receiving plain-English host capability notices (such as Node 24 native network limits). */
+  readonly onNotice?: (message: string) => void;
 }
 
 export interface CapabilityNodeSession {
+  readonly receipt: CapabilityNodeSandboxReceipt;
   reduceSet(rasters: CapabilitySetRastersInput): Promise<{
     readonly summary: Uint8Array;
     readonly elapsedMs: number;
@@ -60,6 +78,61 @@ export interface CapabilityNodeSession {
   ): Promise<{ readonly result: CapabilityValidatedResult } & CapabilityExecutionMetrics>;
   runPhoto(photo: CapabilityPhotoInput, summary?: Uint8Array): Promise<CapabilityMaskRunOutput>;
   close(): Promise<void>;
+}
+
+const networkSupportCache = new Map<string, CapabilityNodeNetworkSupport>();
+const loggedUnsupportedNetworkNodes = new Set<string>();
+
+/**
+ * Detects whether the target Node binary enforces the network permission natively under
+ * `--permission` (Node 26+ supports `--allow-net` / `--no-allow-net`; Node 24.20 does not).
+ */
+export function detectNodeNetworkPermissionSupport(
+  nodeExecPath: string = process.execPath,
+): CapabilityNodeNetworkSupport {
+  const cached = networkSupportCache.get(nodeExecPath);
+  if (cached) return cached;
+
+  let nodeVersion = 'unknown';
+  let enforcesNativeNetworkPermission = false;
+
+  if (nodeExecPath === process.execPath) {
+    nodeVersion = process.version;
+    enforcesNativeNetworkPermission = process.allowedNodeEnvironmentFlags.has('--allow-net');
+  } else {
+    const probe = spawnSync(
+      nodeExecPath,
+      [
+        '--permission',
+        '--no-warnings',
+        '-e',
+        'process.stdout.write(JSON.stringify({ version: process.version, allowNet: process.allowedNodeEnvironmentFlags.has("--allow-net") }));',
+      ],
+      { env: {}, encoding: 'utf8', timeout: 5_000, windowsHide: true },
+    );
+    if (probe.status === 0 && probe.stdout) {
+      try {
+        const parsed = JSON.parse(probe.stdout.trim()) as { version?: unknown; allowNet?: unknown };
+        if (typeof parsed.version === 'string') nodeVersion = parsed.version;
+        enforcesNativeNetworkPermission = parsed.allowNet === true;
+      } catch {
+        enforcesNativeNetworkPermission = false;
+      }
+    }
+  }
+
+  const notice = enforcesNativeNetworkPermission
+    ? null
+    : `This Node version (${nodeVersion}) does not restrict the network natively under --permission; network and local-socket access are blocked in the child bootstrap before capability code loads.`;
+
+  const result: CapabilityNodeNetworkSupport = Object.freeze({
+    nodeExecPath,
+    nodeVersion,
+    enforcesNativeNetworkPermission,
+    notice,
+  });
+  networkSupportCache.set(nodeExecPath, result);
+  return result;
 }
 
 export const MAX_CAPABILITY_HEADER_BYTES = 4_096;
@@ -185,6 +258,8 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
   const _BufferConcat = Buffer.concat;
   const _stdin = process.stdin;
   const _stdout = process.stdout;
+  const _stderr = process.stderr;
+  const _stderrWrite = _stderr.write.bind(_stderr);
   const _exit = process.exit.bind(process);
   const _jsonParse = JSON.parse;
   const _jsonStringify = JSON.stringify;
@@ -204,18 +279,83 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
   };
 
   // Defence in depth in the child's outer realm before any capability code or VM script is loaded:
-  // poison network modules (crucial on Node 24.20 where --permission has no --allow-net), sqlite,
-  // WebAssembly, module loaders, global require, and dangerous process methods.
+  // poison raw Pipe/TCP/UDP wrap prototypes, replace stdio with narrow handle-free stubs, poison
+  // network and OS modules (crucial on Node 24.20 where --permission has no --allow-net), sqlite,
+  // WebAssembly, module loaders, global builtin getters, and dangerous process methods.
   const _denyNet = _makeDenied('network');
-  const _poisonModuleExports = (m, denyFn) => {
-    if (!m || (typeof m !== 'object' && typeof m !== 'function')) return;
-    if (m.Socket && m.Socket.prototype) {
-      for (const fn of ['connect', 'bind', 'send']) {
-        if (typeof m.Socket.prototype[fn] === 'function') {
-          try { Object.defineProperty(m.Socket.prototype, fn, { value: denyFn, writable: false, configurable: false }); } catch {}
+  const _poisonProtoProps = (proto, keys, denyFn, freezeLeaf) => {
+    if (!proto || proto === Object.prototype) return;
+    for (const k of keys) {
+      if (Object.prototype.hasOwnProperty.call(proto, k)) {
+        try { Object.defineProperty(proto, k, { value: denyFn, writable: false, configurable: false }); } catch {}
+      }
+    }
+    if (freezeLeaf) {
+      try { Object.freeze(proto); } catch {}
+    }
+  };
+
+  // 1. Poison Pipe / TTY / StreamBase wrap prototypes reachable from stdio handles before hiding stdio.
+  const _wrapDenyKeys = ['bind', 'bind6', 'listen', 'connect', 'connect6', 'open', 'fchmod', 'send', 'send6', 'recvStart', 'constructor'];
+  for (const sObj of [_stdin, _stdout, _stderr]) {
+    try {
+      const h = sObj && sObj._handle;
+      if (h && typeof h === 'object') {
+        let cur = Object.getPrototypeOf(h);
+        let isLeaf = true;
+        while (cur && cur !== Object.prototype) {
+          _poisonProtoProps(cur, _wrapDenyKeys, _denyNet, isLeaf);
+          isLeaf = false;
+          cur = Object.getPrototypeOf(cur);
         }
       }
-      try { Object.freeze(m.Socket.prototype); } catch {}
+    } catch {}
+  }
+
+  // 2. Poison UDP wrap prototype directly via a short-lived closed dgram handle before poisoning node:dgram.
+  try {
+    const dgramPre = require('node:dgram');
+    if (dgramPre && typeof dgramPre.Socket === 'function') {
+      const tmpUdp = new dgramPre.Socket('udp4');
+      try {
+        for (const sym of Object.getOwnPropertySymbols(tmpUdp)) {
+          const st = tmpUdp[sym];
+          if (st && typeof st === 'object' && st.handle && typeof st.handle === 'object') {
+            let cur = Object.getPrototypeOf(st.handle);
+            let isLeaf = true;
+            while (cur && cur !== Object.prototype) {
+              _poisonProtoProps(cur, _wrapDenyKeys, _denyNet, isLeaf);
+              isLeaf = false;
+              cur = Object.getPrototypeOf(cur);
+            }
+          }
+        }
+      } finally {
+        try { tmpUdp.close(); } catch {}
+      }
+    }
+  } catch {}
+
+  const _poisonModuleExports = (m, denyFn, keepProtoKeys) => {
+    if (!m || (typeof m !== 'object' && typeof m !== 'function')) return;
+    for (const ctorName of ['Socket', 'Server', 'TLSSocket', 'Agent']) {
+      if (m[ctorName] && m[ctorName].prototype) {
+        const proto = m[ctorName].prototype;
+        const targets = ['connect', 'bind', 'listen', 'send', 'open', 'createConnection', 'addRequest', 'createSocket', '_listen2', 'constructor'];
+        for (const fn of targets) {
+          if (keepProtoKeys && keepProtoKeys.indexOf(fn) !== -1) continue;
+          if (typeof proto[fn] === 'function') {
+            try { Object.defineProperty(proto, fn, { value: denyFn, writable: false, configurable: false }); } catch {}
+          }
+        }
+        try { Object.freeze(proto); } catch {}
+      }
+    }
+    if (m.globalAgent && typeof m.globalAgent === 'object') {
+      for (const ak of ['createConnection', 'addRequest', 'createSocket']) {
+        try { Object.defineProperty(m.globalAgent, ak, { value: denyFn, writable: false, configurable: false }); } catch {}
+      }
+      try { Object.freeze(m.globalAgent); } catch {}
     }
     if (m.promises && typeof m.promises === 'object') {
       for (const pk of Object.keys(m.promises)) {
@@ -226,16 +366,21 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
       try { Object.freeze(m.promises); } catch {}
     }
     for (const k of Object.keys(m)) {
-      if (typeof m[k] === 'function' && k !== 'Socket') {
+      if (typeof m[k] === 'function') {
         try { Object.defineProperty(m, k, { value: denyFn, writable: false, configurable: false }); } catch {}
       }
     }
     try { Object.freeze(m); } catch {}
   };
 
-  for (const modName of ['node:net', 'node:dgram', 'node:tls', 'node:dns', 'node:dns/promises', 'node:http', 'node:https', 'node:http2']) {
+  for (const modName of [
+    'node:net', 'node:dgram', 'node:tls', 'node:dns', 'node:dns/promises',
+    'node:http', 'node:https', 'node:http2',
+    'node:os', 'node:v8', 'node:vm', 'node:inspector',
+    'node:child_process', 'node:worker_threads', 'node:fs', 'node:fs/promises',
+  ]) {
     try {
-      _poisonModuleExports(require(modName), _denyNet);
+      _poisonModuleExports(require(modName), _denyNet, null);
     } catch {}
   }
 
@@ -254,7 +399,7 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
   try {
     const _denyMod = _makeDenied('module-load');
     const Mod = require('node:module');
-    for (const mKey of ['_load', 'createRequire', '_resolveFilename']) {
+    for (const mKey of ['_load', 'createRequire', '_resolveFilename', '_extensions', '_cache', 'builtinModules']) {
       try {
         Object.defineProperty(Mod, mKey, {
           value: _denyMod,
@@ -264,16 +409,30 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
       } catch {}
     }
     if (Mod.prototype) {
-      try {
-        Object.defineProperty(Mod.prototype, 'require', {
-          value: _denyMod,
-          writable: false,
-          configurable: false,
-        });
-      } catch {}
+      for (const mpKey of ['require', 'load']) {
+        try {
+          Object.defineProperty(Mod.prototype, mpKey, {
+            value: _denyMod,
+            writable: false,
+            configurable: false,
+          });
+        } catch {}
+      }
+      try { Object.freeze(Mod.prototype); } catch {}
+    }
+    try { Object.freeze(Mod); } catch {}
+  } catch {}
+
+  // Detach console's direct references to the original stdout/stderr Socket objects before poisoning globalThis.console.
+  try {
+    if (globalThis.console && typeof globalThis.console === 'object') {
+      try { delete globalThis.console._stdout; } catch {}
+      try { delete globalThis.console._stderr; } catch {}
     }
   } catch {}
 
+  // Poison network globals and all lazy builtin module getters attached by Node -e on globalThis.
+  const _denyBuiltin = _makeDenied('builtin');
   for (const gKey of ['fetch', 'WebSocket', 'EventSource', 'XMLHttpRequest']) {
     try { delete globalThis[gKey]; } catch {}
     try {
@@ -284,18 +443,47 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
     } catch {}
   }
 
-  for (const gKey of ['require', 'WebAssembly']) {
-    const _denyGlobal = _makeDenied(gKey);
+  for (const gKey of [
+    'require', 'module', 'exports', '__filename', '__dirname', 'WebAssembly', 'console',
+    'assert', 'async_hooks', 'buffer', 'child_process', 'cluster', 'constants',
+    'dgram', 'diagnostics_channel', 'dns', 'domain', 'events', 'fs',
+    'http', 'http2', 'https', 'inspector', 'net', 'os', 'path', 'perf_hooks',
+    'punycode', 'querystring', 'readline', 'repl', 'stream', 'string_decoder',
+    'sys', 'timers', 'tls', 'trace_events', 'tty', 'url', 'util', 'v8', 'vm',
+    'wasi', 'worker_threads', 'zlib', 'node:ffi', 'node:sea', 'node:sqlite', 'node:test',
+  ]) {
+    const _denyGlobal = gKey === 'require' || gKey === 'WebAssembly' ? _makeDenied(gKey) : _denyBuiltin;
+    const _isEvalSlot = gKey === 'module' || gKey === 'exports' || gKey === '__filename' || gKey === '__dirname';
     try { delete globalThis[gKey]; } catch {}
     try {
       Object.defineProperty(globalThis, gKey, {
         get: _denyGlobal,
+        ...(_isEvalSlot ? { set() {} } : {}),
         configurable: false,
       });
     } catch {}
   }
 
-  for (const pKey of ['kill', 'chdir', 'binding', 'dlopen', 'getBuiltinModule', '_linkedBinding', 'report']) {
+  // Replace process.stdin / process.stdout / process.stderr with null-prototype stubs that expose
+  // zero Socket/Pipe handles, zero symbols, and zero constructor chains.
+  const _inertStream = Object.freeze(Object.create(null));
+  const _narrowStderr = Object.freeze(
+    Object.assign(Object.create(null), {
+      write: Object.freeze((chunk) => {
+        _stderrWrite(chunk);
+        return true;
+      }),
+    }),
+  );
+  try { Object.defineProperty(process, 'stdin', { value: _inertStream, writable: false, configurable: false }); } catch {}
+  try { Object.defineProperty(process, 'stdout', { value: _inertStream, writable: false, configurable: false }); } catch {}
+  try { Object.defineProperty(process, 'stderr', { value: _narrowStderr, writable: false, configurable: false }); } catch {}
+
+  for (const pKey of [
+    'kill', '_kill', 'chdir', 'binding', 'dlopen', 'getBuiltinModule', '_linkedBinding',
+    'report', '_getActiveHandles', '_getActiveRequests', 'execve', 'loadEnvFile',
+    'openStdin', '_rawDebug', 'mainModule', 'setUncaughtExceptionCaptureCallback', 'abort',
+  ]) {
     const _denyProc = _makeDenied(pKey);
     try {
       Object.defineProperty(process, pKey, {
@@ -441,10 +629,15 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
 })();
 `;
 
-export function buildCapabilityChildNodeArgs(maxMemoryBytes: number): string[] {
+export function buildCapabilityChildNodeArgs(
+  maxMemoryBytes: number,
+  nodeExecPath: string = process.execPath,
+): string[] {
   const maxOldSpaceMb = Math.max(48, Math.ceil(maxMemoryBytes / (1024 * 1024)) + 32);
+  const netSupport = detectNodeNetworkPermissionSupport(nodeExecPath);
   return [
     '--permission',
+    ...(netSupport.enforcesNativeNetworkPermission ? ['--no-allow-net'] : []),
     '--disallow-code-generation-from-strings',
     '--no-warnings',
     `--max-old-space-size=${maxOldSpaceMb}`,
@@ -541,7 +734,24 @@ function createNodeCapabilitySandboxSession(
 ): CapabilityNodeSession {
   const vmScriptBytes = new TextEncoder().encode(vmScriptSource);
   const execPath = options?.nodeExecPath ?? process.execPath;
-  const spawnArgs = buildCapabilityChildNodeArgs(validated.limits.maxMemoryBytes);
+  const netSupport = detectNodeNetworkPermissionSupport(execPath);
+  const spawnArgs = buildCapabilityChildNodeArgs(validated.limits.maxMemoryBytes, execPath);
+  const receipt: CapabilityNodeSandboxReceipt = Object.freeze({
+    nodeExecPath: execPath,
+    nodeVersion: netSupport.nodeVersion,
+    enforcesNativeNetworkPermission: netSupport.enforcesNativeNetworkPermission,
+    handleLockdownActive: true,
+    networkRestrictionNote: netSupport.notice
+      ?? `Node ${netSupport.nodeVersion} restricts the network natively under --permission --no-allow-net, and the child bootstrap removes raw socket handle constructors.`,
+  });
+  if (netSupport.notice) {
+    if (options?.onNotice) {
+      options.onNotice(netSupport.notice);
+    } else if (!loggedUnsupportedNetworkNodes.has(execPath)) {
+      loggedUnsupportedNetworkNodes.add(execPath);
+      console.warn(`[capability-sandbox] ${netSupport.notice}`);
+    }
+  }
 
   let activeChild: ActiveChildState | null = null;
   let closed = false;
@@ -815,6 +1025,7 @@ function createNodeCapabilitySandboxSession(
     });
 
   return {
+    receipt,
     async reduceSet(rasters) {
       assertValidSetRastersInput(validated, rasters);
       const res = await dispatchOnce(

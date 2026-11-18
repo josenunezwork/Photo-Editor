@@ -79,7 +79,7 @@ export async function probeNodeChildEnvironmentForSecurityTest(
   let childCwd = '';
   let envKeys: string[] = [];
   try {
-    const baseArgs = buildCapabilityChildNodeArgs(def.limits.maxMemoryBytes);
+    const baseArgs = buildCapabilityChildNodeArgs(def.limits.maxMemoryBytes, execPath);
     const bootstrap = baseArgs[baseArgs.length - 1]!;
     const suffix = `;(() => { process.stderr.write('ENV_CWD=' + JSON.stringify({ cwd: process.cwd(), env: Object.keys(process.env) }) + '\\n'); process.exit(0); })();`;
     const proc = spawn(execPath, [...baseArgs.slice(0, -1), bootstrap + suffix], {
