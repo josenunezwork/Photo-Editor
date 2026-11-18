@@ -629,6 +629,7 @@ export function validateBrandMarkTemplatePatch(
   const patchBg: [number, number, number] = [median(bgCh[0]!), median(bgCh[1]!), median(bgCh[2]!)];
   let contrastingInkCells = 0;
   let inkAlphaCells = 0;
+  let nonInkAlphaCells = 0;
   for (let i = 0; i < total; i++) {
     const diff = channelDistance(patchRgba, i * 4, patchBg);
     const alpha = patchRgba[i * 4 + 3]!;
@@ -636,10 +637,13 @@ export function validateBrandMarkTemplatePatch(
       if (diff > 12) contrastingInkCells++;
       if (alpha > 0) inkAlphaCells++;
     } else if (alpha > 0) {
-      // Non-ink cells may carry only faint antialias fringe where RGB actually departs from patchBg.
-      if (diff <= 8 || alpha > 64) return { ok: false };
+      // Non-ink cells may carry only faint antialias fringe (alpha <= 64, RGB genuinely departed from patchBg;
+      // learned templates cap non-ink alpha at 37 and patchBg sits within ~3 levels of the corner backdrop).
+      if (diff < 4 || alpha > 64) return { ok: false };
+      nonInkAlphaCells++;
     }
   }
+  if (nonInkAlphaCells > Math.ceil(total * 0.12)) return { ok: false };
   if (contrastingInkCells < Math.max(16, Math.ceil(activeInkCells * 0.50))) return { ok: false };
   if (inkAlphaCells < Math.ceil(contrastingInkCells * 0.50)) return { ok: false };
   return { ok: true, patchBg };
