@@ -132,6 +132,18 @@ describe('Ask review keys', () => {
     for (const hint of ASK_SHORTCUT_HINTS) expect(within(list as HTMLElement).getByText(hint.action)).not.toBeNull();
   });
 
+  it('Cmd/Ctrl+Enter sends from the box, and the send control names its keys', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    for (const chord of [{ metaKey: true }, { ctrlKey: true }]) {
+      const onInput = vi.fn();
+      const rendered = render(<AskExperience {...props(checked, { onInput, draft: { text: 'cooler', context: checked.inputContext } })} />);
+      fireEvent.keyDown(composer(), { key: 'Enter', ...chord });
+      expect(onInput).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: 'cooler' }));
+      expect(document.querySelector('button[type="submit"]')?.getAttribute('aria-keyshortcuts')).toContain('Meta+Enter');
+      rendered.unmount();
+    }
+  });
+
   it('] and [ step through the starter looks, auditioning each on the photo', () => {
     const audition = vi.fn();
     const ranked = ['golden hour', 'enhance', 'vignette'];
