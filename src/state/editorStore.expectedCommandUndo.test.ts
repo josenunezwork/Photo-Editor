@@ -28,6 +28,19 @@ async function loadStore() {
   return import('./editorStore');
 }
 
+it('replays an ordinary edit without retaining an extra preimage for expected-command Undo', async () => {
+  const { useEditorStore } = await loadStore();
+  const before = createBlankDocument(4, 4, 'Photo');
+  useEditorStore.getState().setDocument(before);
+  useEditorStore.getState().setLayerName(before.activeLayerId!, 'Ordinary edit');
+  const after = useEditorStore.getState().document;
+  const command = useEditorStore.getState().history.undoStack.at(-1)!;
+  expect(useEditorStore.getState().undoExpectedCommand(command)).toEqual({ code: 'undone', preimage: null });
+  expect(useEditorStore.getState().document).toBe(before);
+  useEditorStore.getState().redo();
+  expect(useEditorStore.getState().document).toBe(after);
+});
+
 describe('expected-command Undo of a disk-backed command', () => {
   it.each(['failed', 'rejected'])('reports a %s disk read as unavailable without moving History', async (readResult) => {
     const { useEditorStore } = await loadStore();

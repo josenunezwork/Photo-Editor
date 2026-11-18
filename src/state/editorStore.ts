@@ -1369,7 +1369,6 @@ interface CompletedResourceCommandWitness {
 // bumps so subscriber-throw recovery can distinguish publication from a
 // pre-publication resource failure.
 const completedResourceCommandWitnesses = new WeakMap<Command, CompletedResourceCommandWitness>();
-const commandUndoPreimages = new WeakMap<Command, Document>();
 
 // A commit witness is created inside the Zustand updater before synchronous
 // subscribers can replace the document or history. Retain its exact command
@@ -2629,8 +2628,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const nativeWitness = completedDocumentCommandWitnesses.get(command);
     if (nativeWitness) completedDocumentCommandWitnesses.set(contextualCommand, nativeWitness);
     const source = get();
-    const undoPreimage = commandUndoPreimages.get(command) ?? nativeWitness?.before ?? source.document;
-    if (undoPreimage) commandUndoPreimages.set(contextualCommand, undoPreimage);
     const publicationAttempt: CommandDocumentPublicationAttempt = {
       command: contextualCommand,
       sourceDocument: source.document,
@@ -2732,12 +2729,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (completedDocumentWitness) completedDocumentCommandWitnesses.set(contextual.command, completedDocumentWitness);
     const completedResourceWitness = completedResourceCommandWitnesses.get(command);
     if (completedResourceWitness) completedResourceCommandWitnesses.set(contextual.command, completedResourceWitness);
-    const completedUndoPreimage = commandUndoPreimages.get(command)
-      ?? completedDocumentWitness?.before
-      ?? completedEffectDraft?.before
-      ?? completedOpacityDraft?.before
-      ?? expectedPredecessor;
-    if (completedUndoPreimage) commandUndoPreimages.set(contextual.command, completedUndoPreimage);
     // `bumpRevision` below only replaces the wrapper object, so the selection
     // identity the estimator compares is already decided here — and computing
     // it outside the updater keeps that updater free of side effects.
@@ -3220,7 +3211,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
     };
     if (nativeReplayWitness) completedDocumentCommandWitnesses.set(command, nativeReplayWitness);
-    commandUndoPreimages.set(command, undoDocument);
     executeCommand(command, options);
   };
 
@@ -3612,8 +3602,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         cursorNotificationErrors,
         cursorFatalError,
       );
+      // Ask Keeps already carry native replay witnesses. Ordinary edits need no extra
+      // reference to their predecessor just to make it available for draft restoration.
       const expectedPreimage = witness?.before
-        ?? commandUndoPreimages.get(result.command)
         ?? (resourceWitness?.predecessor && resourceWitness.undoDocument
           && documentMatchesHistoryCheckpoint(resourceWitness.undoDocument, resourceWitness.predecessor)
           ? resourceWitness.undoDocument
