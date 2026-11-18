@@ -41,23 +41,31 @@ function vector(o: MethodSampleOption): readonly number[] {
   return [width / (width + height), Math.log2(width * height) / 28, ...featureKeys.map(k => o[k] ?? 0.5)];
 }
 const distance = (a: readonly number[], b: readonly number[]) => a.reduce((sum, v, i) => sum + (v - b[i]!) ** 2, 0);
-/** A medoid starts the selection; farthest remaining features and uncovered groups supply difficult extremes. */
+const subjectPriority = (option: MethodSampleOption) => option.subjectConfidence === null ? 1 : option.subjectConfidence > 0 ? 2 : 0;
+
+/** Prefer photos with a found product. If there aren't three, try unmeasured photos before known failures. */
 export function suggestMethodSamples(options: readonly MethodSampleOption[], count = 3): MethodSampleSelectionView {
   if (!inventoryValid(options) || !Number.isInteger(count) || count < 3 || count > 5) return methodSampleSelectionView(options, []);
-  const candidates = [...options].sort((a, b) => a.sample.id < b.sample.id ? -1 : a.sample.id > b.sample.id ? 1 : 0)
-    .filter((o, i, all) => all.findIndex(c => c.sample.originalByteDigest === o.sample.originalByteDigest) === i);
+  const ordered = [...options].sort((a, b) => subjectPriority(b) - subjectPriority(a)
+    || (a.sample.id < b.sample.id ? -1 : a.sample.id > b.sample.id ? 1 : 0));
+  const distinct = new Map<string, MethodSampleOption>();
+  for (const option of ordered) {
+    if (!distinct.has(option.sample.originalByteDigest)) distinct.set(option.sample.originalByteDigest, option);
+  }
+  const candidates = [...distinct.values()];
+  if (!candidates.length) return methodSampleSelectionView(options, []);
+  const foundCount = candidates.filter(o => subjectPriority(o) === 2).length;
+  const target = Math.min(count, Math.max(3, foundCount), candidates.length);
+  const preferred = candidates.filter(o => subjectPriority(o) === subjectPriority(candidates[0]!));
   const vectors = new Map(candidates.map(o => [o, vector(o)]));
-  const centre = Array.from({ length: 7 }, (_, i) => candidates.reduce((sum, c) => sum + vectors.get(c)![i]!, 0) / Math.max(1, candidates.length));
+  const centre = Array.from({ length: 7 }, (_, i) => preferred.reduce((sum, c) => sum + vectors.get(c)![i]!, 0) / preferred.length);
   const score = (o: MethodSampleOption) => distance(vectors.get(o)!, centre);
-  const first = [...candidates].sort((a, b) => score(a) - score(b))[0];
-  const selected = first ? [first] : [];
-  while (selected.length < Math.min(count, candidates.length)) {
+  const selected = [preferred.sort((a, b) => score(a) - score(b))[0]!];
+  while (selected.length < target) {
     const remaining = candidates.filter(c => !selected.includes(c));
     const rank = (o: MethodSampleOption) => Math.min(...selected.map(s => distance(vectors.get(o)!, vectors.get(s)!)))
       + (selected.some(s => s.group === o.group) ? 0 : 8);
-    const next = remaining.sort((a, b) => rank(b) - rank(a))[0];
-    if (!next) break;
-    selected.push(next);
+    selected.push(remaining.sort((a, b) => subjectPriority(b) - subjectPriority(a) || rank(b) - rank(a))[0]!);
   }
   return methodSampleSelectionView(options, selected.map(o => o.sample.id));
 }

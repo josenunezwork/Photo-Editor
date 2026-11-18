@@ -202,10 +202,15 @@ describe('hand-built methods and copy', () => {
     expect(handBuiltSettingsOf(version)).toEqual(settings);
     expect(version.definition.artifact).toMatchObject({ helpers: expect.arrayContaining([expect.objectContaining({ op: 'frame-subject', edgeClipped: 'anchor-flush' })]) });
   });
-  it('describes sample features from local thumbnails only, and unknowns stay unknown', () => {
-    expect(projectSampleFeatures(null)).toMatchObject({ group: 'Unknown', alpha: null, tone: null });
-    const data = new Uint8Array(4 * 4 * 4).fill(255);
-    expect(projectSampleFeatures({ width: 4, height: 4, data })).toMatchObject({ group: 'Plain background', alpha: 0, subjectConfidence: null, materialRisk: null });
+  it('distinguishes a found product, a blank preview, and an unreadable preview', () => {
+    expect(projectSampleFeatures(null)).toMatchObject({ group: 'Unknown', alpha: null, tone: null, subjectConfidence: null });
+    const width = 32, height = 32;
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    expect(projectSampleFeatures({ width, height, data })).toMatchObject({ group: 'Plain background', alpha: 0, subjectConfidence: 0, materialRisk: null });
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      if (x < 8 || x >= 24 || y < 8 || y >= 24) data[(y * width + x) * 4 + 3] = 0;
+    }
+    expect(projectSampleFeatures({ width, height, data })).toMatchObject({ group: 'Transparent background', alpha: 0.75, subjectConfidence: 1, materialRisk: null });
   });
   it('turns machine failure codes into plain words', () => {
     expect(projectMethodReasonText(['cropped-at-source-frame'])).toBe('The product touches the edge of the photo.');

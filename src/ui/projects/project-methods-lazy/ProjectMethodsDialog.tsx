@@ -36,6 +36,8 @@ export interface ProjectMethodsDialogProps {
 }
 type View = 'list' | 'samples' | 'request' | 'proof' | 'run' | 'review';
 const readSource = (project: LibraryProject, id: string) => readProjectMethodSource(project, id, { ensureReadPermission });
+// Small previews lose product edges; bounding the raster keeps busy scenes cheap to check.
+const SAMPLE_PREVIEW_EDGE = 240;
 
 async function thumbnailPixels(dataUrl: string | null): Promise<ThumbnailPixels | null> {
   if (!dataUrl) return null;
@@ -43,7 +45,7 @@ async function thumbnailPixels(dataUrl: string | null): Promise<ThumbnailPixels 
     const image = new Image();
     image.src = dataUrl;
     await image.decode();
-    const scale = Math.min(1, 64 / Math.max(image.naturalWidth, image.naturalHeight));
+    const scale = Math.min(1, SAMPLE_PREVIEW_EDGE / Math.max(image.naturalWidth, image.naturalHeight));
     const width = Math.max(2, Math.round(image.naturalWidth * scale)), height = Math.max(2, Math.round(image.naturalHeight * scale));
     const canvas = new OffscreenCanvas(width, height);
     const context = canvas.getContext('2d', { willReadFrequently: true });
@@ -63,6 +65,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [saved, setSaved] = useState<readonly SavedProjectMethod[] | null>(null);
   const [loadMessage, setLoadMessage] = useState<string | null>(null);
   const [options, setOptions] = useState<readonly MethodSampleOption[] | null>(null);
+  const [photosRead, setPhotosRead] = useState(0);
   const [suggested, setSuggested] = useState<readonly string[]>([]);
   const [samples, setSamples] = useState<readonly string[]>([]);
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ name: '', request: COPY.requestDefault, margin: HAND_BUILT_DEFAULTS.margin, background: HAND_BUILT_DEFAULTS.background, shadow: HAND_BUILT_DEFAULTS.shadow });
@@ -105,21 +108,31 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   useEffect(() => { void reload(); }, [project.id]); // eslint-disable-line react-hooks/exhaustive-deps -- the list reloads only for a new project.
 
   useEffect(() => {
-    if (view !== 'samples' || options) return;
+    if (view !== 'samples' || options || scopeIds.length < 3) return;
+    let cancelled = false;
+    setPhotosRead(0);
     void (async () => {
       const built: MethodSampleOption[] = [];
-      for (const id of scopeIds) {
+      for (const [index, id] of scopeIds.entries()) {
         const ref = project.documents.find(item => item.id === id);
-        if (ref) built.push(await projectSampleOption(ref, await thumbnailPixels(await localThumbnailDataUrl(ref))));
+        if (ref) {
+          const thumbnail = await localThumbnailDataUrl(ref);
+          const pixels = await thumbnailPixels(thumbnail);
+          if (cancelled) return;
+          built.push(await projectSampleOption(ref, thumbnail, pixels));
+        }
+        if (cancelled) return;
+        setPhotosRead(index + 1);
       }
-      if (!live.current) return;
-      const picks = built.length >= 3 ? suggestProjectSamples(built) : [];
+      const picks = suggestProjectSamples(built);
       setOptions(built); setSuggested(picks);
       setSamples(current => current.length ? current : picks);
     })();
+    return () => { cancelled = true; };
   }, [view, options, scopeIds, project.documents]);
 
   const selection = options ? methodSampleSelectionView(options, samples) : null;
+  const findableOptions = options?.filter(option => (option.subjectConfidence ?? 0) > 0);
   const resetProof = () => { setTrials([]); setDecisions(new Map()); setProof(null); setMessage(null); setEngineSpend(null); setReplacing(false); };
   /** The proof exists only while every sample of the finished trial is accepted. */
   const settleProof = async (next: GeneralImageMethodVersion, finished: readonly ProjectSampleTrial[], accepted: ReadonlyMap<string, 'accepted' | 'rejected'>) => {
@@ -285,22 +298,28 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {view === 'samples' ? <section aria-labelledby="project-methods-samples" className={SECTION}>
         <h3 className="text-[13px] font-semibold text-primary" id="project-methods-samples">{COPY.samplesTitle}</h3>
         <p className="text-[12px] text-secondary">{COPY.samplesHelp} {COPY.scope(scopeIds.length, scopeIds.length < project.documents.length)}</p>
-        {scopeIds.length < 3 ? <p className="text-[12px] text-primary">{COPY.tooFewPhotos}</p> : !options ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(0, scopeIds.length)}</p> : <>
+        {scopeIds.length < 3 ? <p className="text-[12px] text-primary">{COPY.tooFewPhotos}</p> : !options ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(photosRead, scopeIds.length)}</p> : <>
+          {findableOptions && findableOptions.length < 3 ? <p className="text-[12px] text-secondary">{COPY.fewFindableSamples}</p> : null}
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2">
             {options.map(option => {
               const id = option.sample.id, chosen = samples.includes(id), ref = project.documents.find(item => item.id === id);
-              return <li key={id}><button aria-label={COPY.chooseSample(ref?.title ?? id)} aria-pressed={chosen}
-                className={`focus-ring grid w-full gap-1 rounded border p-1.5 text-left ${chosen ? 'border-accent bg-accent-surface' : 'border-border bg-panel-raised hover:bg-hover'}`}
+              const hasPreview = option.subjectConfidence !== null;
+              const note = !hasPreview ? COPY.samplePreviewUnavailable : option.subjectConfidence === 0 ? COPY.sampleProductNotFound : null;
+              const noteId = `project-method-sample-note-${id}`;
+              const details = [hasPreview ? option.group : null, suggested.includes(id) ? COPY.suggested : null].filter(Boolean).join(' · ');
+              return <li key={id}><button aria-describedby={note ? noteId : undefined} aria-label={COPY.chooseSample(ref?.title ?? id)} aria-pressed={chosen}
+                className={`focus-ring grid h-full w-full content-start gap-1 rounded border p-1.5 text-left ${chosen ? 'border-accent bg-accent-surface' : 'border-border bg-panel-raised hover:bg-hover'}`}
                 data-project-method-sample-option={id}
                 onClick={() => setSamples(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])} type="button">
-                <span className="grid h-[96px] place-items-center overflow-hidden rounded bg-input"><LibraryThumbnailImage className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" /></span>
+                <span className="grid h-[96px] place-items-center overflow-hidden rounded bg-input">{hasPreview ? <LibraryThumbnailImage className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" /> : null}</span>
                 <span className="truncate text-[11px] text-primary">{ref?.title ?? id}</span>
-                <span className="text-[10px] text-secondary">{option.group}{suggested.includes(id) ? ` · ${COPY.suggested}` : ''}</span>
+                {details ? <span className="text-[10px] text-secondary">{details}</span> : null}
+                {note ? <span className="text-[11px] text-secondary" id={noteId}>{note}</span> : null}
               </button></li>;
             })}
           </ul>
           <p aria-live="polite" className="text-[12px] text-primary" role="status">{COPY.sampleCount(samples.length)}{selection?.message ? ` · ${selection.message}` : ''}</p>
-          {selection?.coverageMessage ? <p className="text-[11px] text-secondary">{selection.coverageMessage}</p> : null}
+          {findableOptions?.some(option => selection?.uncoveredGroups.includes(option.group)) ? <p className="text-[11px] text-secondary">{selection?.coverageMessage}</p> : null}
           {keptTrials.length && version ? <>
             <p className="text-[11px] text-secondary">{COPY.replacingHelp}</p>
             <button className={`${PRIMARY} w-fit`} data-project-method-try-new="true" disabled={!selection?.canTry} type="button"
