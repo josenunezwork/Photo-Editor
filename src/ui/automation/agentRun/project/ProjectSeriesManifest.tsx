@@ -1,4 +1,5 @@
 import type { LibraryProject } from '@/lib/library/types';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { useEffect, useRef, useState } from 'react';
 import type { CreativeSeriesAcceptanceV1, CreativeSeriesIntentV1, CreativeSeriesNeutralPatchV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { digestCreativeSeriesManifestV1, parseCreativeSeriesAcceptanceV1 } from '@/lib/automation/agent/creative/creativeSeriesManifest';
@@ -115,7 +116,8 @@ export function ProjectSeriesIntentControls({ project, canaryDocumentRefId, orde
       const patch = patches[id];
       return <li className="rounded border border-border p-2" key={id}>
         <p className="break-words text-[12px] font-medium text-primary">{ref.title}</p>
-        {previewUrls?.get(id) ?? ref.thumbnail ? <img alt={ref.title} className="mt-2 max-h-36 w-full rounded border border-border object-contain" src={previewUrls?.get(id) ?? ref.thumbnail ?? undefined} /> : null}
+        {previewUrls?.get(id) ? <img alt={ref.title} className="mt-2 max-h-36 w-full rounded border border-border object-contain" src={previewUrls.get(id)} />
+          : <LibraryThumbnailImage alt={ref.title} className="mt-2 max-h-36 w-full rounded border border-border object-contain" fallback={null} value={ref.thumbnail} wrapperClassName="block" />}
         <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary"><input checked={excluded.includes(id)} onChange={(event) => setExcluded((current) => setMembership(current, id, event.target.checked))} type="checkbox" />{INTENT_COPY.exclude(ref.title)}</label>
         <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary"><input checked={mood.includes(id)} onChange={(event) => setMood((current) => setMembership(current, id, event.target.checked))} type="checkbox" />{INTENT_COPY.mood(ref.title)}</label>
         <details className="text-[11px] leading-5 text-secondary"><summary className="focus-ring min-h-11 cursor-pointer rounded py-3 text-primary">{INTENT_COPY.patch}</summary>

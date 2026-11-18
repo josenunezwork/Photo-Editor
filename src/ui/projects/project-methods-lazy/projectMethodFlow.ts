@@ -12,12 +12,14 @@ import type { AutomationJobSubmission } from '@/lib/automation/project/jobs/type
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
 
 export type ProjectMethodSourceReader = (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
 
-/** A stored thumbnail is shown or decoded only when it is a bounded local data URL; any other string could fetch. */
-export function localThumbnail(ref: Pick<LibraryDocumentRef, 'thumbnail'> | undefined): string | null {
-  return ref && isBoundedLocalLibraryThumbnail(ref.thumbnail) ? ref.thumbnail : null;
+/** A stored thumbnail is decoded only as a bounded local data URL; any other string could fetch. */
+export async function localThumbnailDataUrl(ref: Pick<LibraryDocumentRef, 'thumbnail'> | undefined): Promise<string | null> {
+  const value = ref ? await libraryThumbnailDataUrl(ref.thumbnail) : null;
+  return isBoundedLocalLibraryThumbnail(value) ? value : null;
 }
 
 // ── Samples ─────────────────────────────────────────────────────────────────
@@ -51,7 +53,9 @@ export function projectSampleFeatures(pixels: ThumbnailPixels | null): Pick<Meth
  * only identifies the tile; Try reads the full original and binds the real witness.
  */
 export async function projectSampleOption(ref: LibraryDocumentRef, pixels: ThumbnailPixels | null): Promise<MethodSampleOption> {
-  const digest = await sha256Text(`${ref.id}\n${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : ref.source.kind}\n${ref.thumbnail ?? ''}`);
+  // The digest is over the thumbnail bytes, not the storage reference, so it does not change when a project is reread.
+  const thumbnail = await libraryThumbnailDataUrl(ref.thumbnail);
+  const digest = await sha256Text(`${ref.id}\n${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : ref.source.kind}\n${thumbnail ?? ''}`);
   return { sample: { id: ref.id, sourceIdentity: ref.id, revision: 'thumbnail', originalByteDigest: digest, pixelDigest: digest,
     width: Math.max(1, ref.width), height: Math.max(1, ref.height), decoder: 'thumbnail', orientation: 1, profile: 'srgb', originalProfile: null },
   ...projectSampleFeatures(pixels) };

@@ -22,7 +22,7 @@ import { ConfirmDialog, Tooltip } from '@/ui/primitives';
 import { downloadBlob } from '@/lib/export/encode';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 // The dock caption is an 11px line with no room for a persistence control, and a
 // sentence that flips under the reader as an async promise resolves is worse than
 // one that is true in the default case and merely conservative in the rare
@@ -519,16 +519,12 @@ export function ProjectPanel() {
                       key={ref.id}
                     >
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-border bg-input">
-                        {isBoundedLocalLibraryThumbnail(ref.thumbnail) ? (
-                          <img
-                            alt=""
-                            className="h-full w-full object-cover"
-                            data-project-document-thumbnail={ref.id}
-                            src={ref.thumbnail}
-                          />
-                        ) : (
-                          <ImagePlus aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
-                        )}
+                        <LibraryThumbnailImage
+                          className="h-full w-full object-cover"
+                          data-project-document-thumbnail={ref.id}
+                          fallback={<span className="grid h-full w-full place-items-center"><ImagePlus aria-hidden="true" className="h-3.5 w-3.5 text-muted" /></span>}
+                          value={ref.thumbnail}
+                        />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[11px] font-medium text-primary" data-project-document-title={ref.id}>

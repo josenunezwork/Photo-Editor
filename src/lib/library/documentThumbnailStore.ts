@@ -113,7 +113,9 @@ function validStoredThumbnail(value: unknown, projectId: string, refId: string, 
   if (record.projectId !== projectId || record.refId !== refId || record.id !== documentThumbnailKey(projectId, refId)) return null;
   if (typeof record.rev !== 'string' || (rev !== undefined && record.rev !== rev)) return null;
   if (typeof record.header !== 'string' || !THUMBNAIL_HEADER.test(record.header)) return null;
-  if (!(record.bytes instanceof ArrayBuffer) || record.bytes.byteLength === 0 || record.bytes.byteLength > MAX_STORED_THUMBNAIL_BYTES) return null;
+  // Compared by tag as well as by class, so a buffer cloned in another realm (a worker, a test DOM) still counts.
+  if (!record.bytes || !(record.bytes instanceof ArrayBuffer || Object.prototype.toString.call(record.bytes) === '[object ArrayBuffer]')
+    || record.bytes.byteLength === 0 || record.bytes.byteLength > MAX_STORED_THUMBNAIL_BYTES) return null;
   return record as StoredDocumentThumbnail;
 }
 

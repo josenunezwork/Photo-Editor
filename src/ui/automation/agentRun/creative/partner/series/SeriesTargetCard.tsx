@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { SERIES_COPY as COPY, seriesTargetLabel } from './seriesCopy';
 import { seriesStatusCopy, type SeriesTargetView } from './seriesView';
 
@@ -10,7 +11,7 @@ export function SeriesTargetCard({ target, targetControlsDisabled = false, onSel
 }) {
   const id = useId();
   return <article aria-labelledby={id} className="min-w-0 rounded border border-border bg-panel p-3 text-[12px] text-primary">
-    {target.thumbnailUrl ? <img src={target.thumbnailUrl} alt="" loading="lazy" className="mb-2 aspect-[4/3] w-full rounded object-contain" /> : null}
+    <LibraryThumbnailImage value={target.thumbnailUrl} fallback={null} wrapperClassName="block" className="mb-2 aspect-[4/3] w-full rounded object-contain" />
     <h4 id={id} className="break-words font-medium">{target.name}</h4>
     <p className="break-words text-secondary">{target.sourceLabel}</p>
     <p className="mt-2">{seriesStatusCopy(target.status)}</p>

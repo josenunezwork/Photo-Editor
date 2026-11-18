@@ -11,8 +11,9 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { hasLibraryThumbnail } from '@/lib/library/libraryThumbnailUrls';
 import { pickCoverDocument, pickCoverThumbnail } from './browserModel';
+import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
@@ -91,9 +92,9 @@ export function ProjectCard({
   const duplicateHandoff = useRef(false);
 
   const coverDocument = pickCoverDocument(project);
-  const cover = pickCoverThumbnail(project);
+  const cover = useLibraryThumbnailSource(pickCoverThumbnail(project));
   const useGridCover = coverDocument !== null
-    && (coverDocument.source.kind !== 'placeholder' || isBoundedLocalLibraryThumbnail(coverDocument.thumbnail));
+    && (coverDocument.source.kind !== 'placeholder' || hasLibraryThumbnail(coverDocument.thumbnail));
   const documentLabel = countNoun(project.documents.length, 'document');
 
   const handleDuplicate = () => {

@@ -21,7 +21,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
-import { MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
+import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
 import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -846,9 +846,10 @@ export function useAskSetController(options: {
           });
         }
       } else if (project) {
-        const docs = project.documents.filter(
+        // Targets show their stored thumbnail as the before image until a draft exists.
+        const docs = await refsWithLibraryThumbnailDataUrls(project.documents.filter(
           ref => ref.source.kind !== 'placeholder' && (chosenScope === 'project' || selectedIds.has(ref.id)),
-        );
+        ));
         for (const ref of docs) {
           rawTargets.push({
             id: ref.id,
@@ -1513,6 +1514,8 @@ export function useAskSetController(options: {
           useEditorStore.getState().document,
         );
 
+        // Undo writes this thumbnail back after the save below has replaced its stored record, so keep its bytes.
+        const beforeThumbnail = await libraryThumbnailDataUrl(beforeRef.thumbnail);
         let savedRef: LibraryDocumentRef;
         let tabUndoReceipt: AskSetUndoReceipt['tabUndo'] | undefined;
 
@@ -1582,7 +1585,7 @@ export function useAskSetController(options: {
             keptFidelity: savedRef.source.fidelity,
             keptStorageBytes: savedRef.storageBytes,
             keptRevision: savedRef.revisionAtAdd ?? 1,
-            beforeThumbnail: beforeRef.thumbnail,
+            beforeThumbnail,
             beforeWidth: beforeRef.width,
             beforeHeight: beforeRef.height,
             beforeLayerCount: beforeRef.layerCount,

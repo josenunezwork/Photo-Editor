@@ -22,6 +22,7 @@ import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { projectAutomationSelection } from './projectAutomationSelection';
 import { PROJECT_AUTOMATION_LOCAL_COPY, PROJECT_AUTOMATION_SCOPE_COPY } from './projectAutomationWorkspaceCopy';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useProjectWithThumbnailDataUrls } from '@/ui/projects/useLibraryThumbnailSource';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE } from '@/lib/automation/recipe/status';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
@@ -273,10 +274,11 @@ export function ProjectAutomationWorkspace({
 }: ProjectAutomationWorkspaceProps) {
   const adaptiveRuntime = useAutomationRuntime();
   const [selectedPhotoIds] = useState(() => projectPhotoSelection(projectId));
-  const project = useLibraryStore(
+  // These surfaces read and send thumbnails as data URLs; project reads carry stored ones as references.
+  const project = useProjectWithThumbnailDataUrls(useLibraryStore(
     (state) =>
       state.projects.find((candidate) => candidate.id === projectId) ?? null,
-  );
+  ));
   const [initialAgentLocalRegionHandoff] = useState(() =>
     peekAgentLocalRegionHandoffV1(projectId),
   );

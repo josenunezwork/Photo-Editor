@@ -46,6 +46,7 @@ vi.mock('@/lib/library/libraryDb', () => ({
   readProjectSyncWriteReplayV2: controllerMocks.readProjectSyncWriteReplayV2,
   readProjectSyncAuthorityV1: controllerMocks.readProjectSyncAuthorityV1,
   reserveProjectSyncOperationV2: controllerMocks.reserveProjectSyncOperationV2,
+  withLibraryThumbnailDataUrls: (project: unknown) => Promise.resolve(project),
 }));
 
 vi.mock('@/lib/hosted/projectSync', async (importOriginal) => ({
