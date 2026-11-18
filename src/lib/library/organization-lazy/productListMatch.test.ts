@@ -151,6 +151,64 @@ describe('parseProductListCsv and matchPhotosToProductList', () => {
     expect(report.absentProducts.map((candidate) => candidate.sku)).toEqual(['BENCH-MAPLE-99']);
   });
 
+  it('never matches contained SKUs inside longer alphanumeric tokens and sends hyphen-extended stems to needs-a-choice', async () => {
+    const csv = [
+      'Handle,Title,Variant SKU',
+      'locker-3700,Single Tier Locker 3700,3700',
+      'pedestal-abc,Pedestal Base,ABC',
+    ].join('\n');
+
+    const parsed = await parseProductListCsv(csv);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const photos = [
+      makePhoto('sub-num', '37005.jpg', '37005.jpg'),
+      makePhoto('sub-img', 'IMG_37001.jpg', 'IMG_37001.jpg'),
+      makePhoto('bounded-ok', 'IMG_3700.jpg', 'IMG_3700.jpg'),
+      makePhoto('hyphen-ext', 'ABC-3.jpg', 'ABC-3.jpg'),
+    ];
+
+    const report = await matchPhotosToProductList(photos, parsed.candidates);
+    expect(report).not.toBeNull();
+    if (!report) return;
+
+    expect(report.matched.map((item) => ({
+      id: item.photo.id,
+      sku: item.candidate.sku,
+      by: item.matchedBy,
+    }))).toEqual([
+      { id: 'bounded-ok', sku: '3700', by: 'sku-in-name' },
+    ]);
+
+    expect(report.ambiguous.map((item) => ({
+      id: item.photo.id,
+      skus: item.candidates.map((entry) => entry.candidate.sku),
+    }))).toEqual([
+      { id: 'hyphen-ext', skus: ['ABC'] },
+    ]);
+
+    expect(report.unmatched.map((photo) => photo.id)).toEqual(['sub-num', 'sub-img']);
+
+    // When SKU ABC-3 itself exists in the product list, ABC-3.jpg matches ABC-3 directly by stem.
+    const parsedWithVariant = await parseProductListCsv(
+      `${csv}\npedestal-abc-3,Pedestal Base 3,ABC-3\n`,
+    );
+    expect(parsedWithVariant.ok).toBe(true);
+    if (!parsedWithVariant.ok) return;
+    const variantReport = await matchPhotosToProductList(
+      [makePhoto('hyphen-exact', 'ABC-3.jpg', 'ABC-3.jpg')],
+      parsedWithVariant.candidates,
+    );
+    expect(variantReport?.matched.map((item) => ({
+      id: item.photo.id,
+      sku: item.candidate.sku,
+      by: item.matchedBy,
+    }))).toEqual([
+      { id: 'hyphen-exact', sku: 'ABC-3', by: 'stem' },
+    ]);
+  });
+
   it('commits confirmed matches atomically and undoes them cleanly', async () => {
     const project: LibraryProject = {
       id: 'proj-sync',

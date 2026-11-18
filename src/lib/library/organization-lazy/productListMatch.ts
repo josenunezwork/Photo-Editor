@@ -689,26 +689,45 @@ export async function parseProductListCsv(
   };
 }
 
-function isAsciiAlphaNumeric(code: number): boolean {
-  return (code >= 48 && code <= 57) || (code >= 97 && code <= 122);
+function isTokenWordChar(ch: string | undefined): boolean {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  if ((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
+    return true;
+  }
+  return code > 127 && /[\p{L}\p{N}]/u.test(ch);
 }
 
 /**
- * Checks whether `tokenLower` appears in `haystackLower` bounded by non-alphanumeric
- * separators (such as `-`, `_`, `.`, spaces, or string ends) without building a RegExp.
+ * Classifies how `tokenLower` appears in `haystackLower` on non-alphanumeric
+ * boundaries without building a RegExp. When every bounded occurrence is
+ * immediately followed by `-` and another alphanumeric token (such as `ABC` in
+ * `abc-3`), the hit is marked `hyphen-extended` so the person chooses rather
+ * than silently assigning `ABC` to a variant whose own SKU is absent from the CSV.
  */
-function containsBoundedSkuToken(haystackLower: string, tokenLower: string): boolean {
+function matchBoundedSkuToken(
+  haystackLower: string,
+  tokenLower: string,
+): 'none' | 'clean' | 'hyphen-extended' {
   let fromIndex = 0;
+  let sawHyphenExtended = false;
   while (fromIndex <= haystackLower.length - tokenLower.length) {
     const found = haystackLower.indexOf(tokenLower, fromIndex);
-    if (found < 0) return false;
-    const beforeOk = found === 0 || !isAsciiAlphaNumeric(haystackLower.charCodeAt(found - 1));
+    if (found < 0) break;
+    const beforeChar = found > 0 ? haystackLower[found - 1] : undefined;
     const afterIdx = found + tokenLower.length;
-    const afterOk = afterIdx === haystackLower.length || !isAsciiAlphaNumeric(haystackLower.charCodeAt(afterIdx));
-    if (beforeOk && afterOk) return true;
+    const afterChar = afterIdx < haystackLower.length ? haystackLower[afterIdx] : undefined;
+    if (!isTokenWordChar(beforeChar) && !isTokenWordChar(afterChar)) {
+      const followedByHyphenToken =
+        afterChar === '-' && isTokenWordChar(haystackLower[afterIdx + 1]);
+      if (!followedByHyphenToken) {
+        return 'clean';
+      }
+      sawHyphenExtended = true;
+    }
     fromIndex = found + 1;
   }
-  return false;
+  return sawHyphenExtended ? 'hyphen-extended' : 'none';
 }
 
 function stripLeadingIndexPrefix(stemLower: string): string | null {
@@ -854,39 +873,45 @@ export async function matchPhotosToProductList(
       continue;
     }
 
-    // 3. A SKU contained in the filename.
+    // 3. A SKU contained in the filename on token boundaries.
     const haystacks =
       tokens.handleStemLower && tokens.handleStemLower !== tokens.stemLower
         ? [tokens.stemLower, tokens.handleStemLower]
         : [tokens.stemLower];
 
-    const boundedHits: { candidate: ProductListCandidate }[] = [];
+    const boundedByKey = new Map<string, { candidate: ProductListCandidate; hyphenExtended: boolean }>();
     for (const candidate of skuCandidates) {
       const skuLower = candidate.skuLower!;
-      if (haystacks.some((haystack) => containsBoundedSkuToken(haystack, skuLower))) {
-        boundedHits.push({ candidate });
-      }
-    }
-    let tier3 = dedupeHits(boundedHits);
-
-    if (tier3.length === 0) {
-      const substringHits: { candidate: ProductListCandidate }[] = [];
-      for (const candidate of skuCandidates) {
-        const skuLower = candidate.skuLower!;
-        if (skuLower.length >= 4 && haystacks.some((haystack) => haystack.includes(skuLower))) {
-          substringHits.push({ candidate });
+      let best: 'none' | 'clean' | 'hyphen-extended' = 'none';
+      for (const haystack of haystacks) {
+        const kind = matchBoundedSkuToken(haystack, skuLower);
+        if (kind === 'clean') {
+          best = 'clean';
+          break;
+        }
+        if (kind === 'hyphen-extended') {
+          best = 'hyphen-extended';
         }
       }
-      tier3 = dedupeHits(substringHits);
+      if (best === 'none') continue;
+      const hyphenExtended = best === 'hyphen-extended';
+      const prior = boundedByKey.get(candidate.key);
+      if (!prior || (prior.hyphenExtended && !hyphenExtended)) {
+        boundedByKey.set(candidate.key, { candidate, hyphenExtended });
+      }
     }
+    const tier3 = [...boundedByKey.values()];
 
-    if (tier3.length === 1) {
+    if (tier3.length === 1 && !tier3[0]!.hyphenExtended) {
       const hit = tier3[0]!;
       referencedCandidateKeys.add(hit.candidate.key);
       matched.push({ photo, candidate: hit.candidate, matchedBy: 'sku-in-name' });
-    } else if (tier3.length > 1) {
+    } else if (tier3.length >= 1) {
       for (const hit of tier3) referencedCandidateKeys.add(hit.candidate.key);
-      ambiguous.push({ photo, candidates: tier3 });
+      ambiguous.push({
+        photo,
+        candidates: tier3.map(({ candidate }) => ({ candidate })),
+      });
     } else {
       unmatched.push(photo);
     }

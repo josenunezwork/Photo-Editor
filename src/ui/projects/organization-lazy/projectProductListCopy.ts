@@ -24,8 +24,8 @@ export const PROJECT_PRODUCT_LIST_COPY = Object.freeze({
   fileSummary: (fileName: string, productCount: number, capped: boolean) =>
     `${fileName} · ${countNoun(productCount, 'product')} in list${capped ? ` (first ${countNoun(MAX_PRODUCT_CSV_ROWS, 'row')} read)` : ''}`,
   matchedHeading: (count: number) => `Matched (${count.toString()})`,
-  ambiguousHeading: (count: number) => `More than one possible product (${count.toString()})`,
-  ambiguousHint: 'Pick which product belongs to each photo below, or leave it skipped.',
+  ambiguousHeading: (count: number) => `Needs a choice (${count.toString()})`,
+  ambiguousHint: 'Choose which product belongs to each photo below, or leave it unmatched.',
   unmatchedHeading: (count: number) => `No product found (${count.toString()})`,
   absentHeading: (count: number) => `${countNoun(count, 'product')} in this list had no matching photo`,
   pickLabel: (photoTitle: string) => `Product for “${photoTitle}”`,
