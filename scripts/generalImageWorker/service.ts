@@ -1,3 +1,6 @@
+import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
+import type { MethodAuthorTransport } from './methodAuthoring';
+import { createMethodAuthoringRoute } from './methodAuthoringRoute';
 import { isRecord } from '@/lib/guards';
 import { generalImageReceiptFromResult, parseGeneralImageImageReceipt } from '@/lib/automation/generalImage/imageReceipt';
 import { GENERAL_IMAGE_REGION_LIMITS } from '@/lib/automation/generalImage/regionTypes';
@@ -111,7 +114,7 @@ export interface GeneralImageComputeRunner {
 }
 export interface Sam31WorkerRunner { prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions {
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal }
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_PENDING = 32;
 /** Retired task ids are remembered so an id is not admitted twice; the oldest are forgotten so the memory, not the worker's lifetime task count, is bounded. */
@@ -479,6 +482,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     return{version:GENERAL_IMAGE_METHOD_SUPPORT_SET_SCHEMA,executionRevision:GENERAL_IMAGE_METHOD_SUPPORT_SET_REVISION,ready:source.ready,models:source.models};
   };
   const pairing = createEnginePairing();
+  const methodAuthoring = createMethodAuthoringRoute(options.methodAuthor);
   const imageCache = new ImagePacketCache();
   const cacheOutput = (pixels: GeneralImageAsset | { width: number; height: number; rgbaBase64: string }, response: ServerResponse) => {
     const digest = sourceDigest(pixels);
@@ -560,8 +564,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const requestsContinuationStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA);
       const requestsRepairStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_REPAIR_INPUT_SCHEMA),requestsQualityStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA);
       // Parent Stop shares the cancel controls so queued parent work cannot exhaust its admission slots.
-      const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
-      const isOperation = request.method === 'POST' && ['/v1/sam/prewarm','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
+      const authorPath = `/v1/${PROJECT_METHOD_AUTHORING.path}`;
+      const authorStatus = request.method === 'GET' && path === authorPath;
+      const authorRun = request.method === 'POST' && path === authorPath;
+      const isControl = authorStatus || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
+      const isOperation = authorRun || request.method === 'POST' && ['/v1/sam/prewarm','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
@@ -572,7 +579,21 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       let settle!: () => void;
       operation = { taskId: null, collectionParentKey:null, collectionEpochKey:null, controller, cleanup: null, computeStarted: false, settled: new Promise<void>(resolve => { settle = resolve; }), settle: () => settle() };
       operations.add(operation);
+      if (authorRun) requestDeadline = Date.now() + PROJECT_METHOD_AUTHORING.milliseconds;
       timer = setTimeout(() => { controller.abort(); if (operation) void cleanup(operation).catch(() => undefined); }, Math.max(1, requestDeadline - Date.now()));
+      if (authorStatus) { send(response, 200, methodAuthoring.status(), origin); return; }
+      if (authorRun) {
+        const body = await readBody(request, PROJECT_METHOD_AUTHORING.wireBytes, controller.signal, imageCache);
+        if (!beforeDeadline()) throw new Error('cancelled');
+        const result = await methodAuthoring.run(body, controller.signal, () => scheduler.acquireModel(controller.signal), call => {
+          if (!response.headersSent) response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': origin, Vary: 'Origin' });
+          response.write(JSON.stringify({ call }) + '\n');
+        });
+        if (response.headersSent) response.end(JSON.stringify({ result }) + '\n');
+        else send(response, 200, result, origin);
+        return;
+      }
       if (path === '/v1/status' || path === '/v1/sam/status') {
         const backendStatus = path === '/v1/status' ? await options.backend.status(controller.signal) : null;
         if (!beforeDeadline()) throw new Error('cancelled');

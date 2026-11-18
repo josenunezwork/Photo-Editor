@@ -1,3 +1,4 @@
+import { parseProjectMethodAuthoringProgress, parseProjectMethodAuthoringRequest, parseProjectMethodAuthoringResult, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
 import {
   clonePacketInput,
   decodeImagePacket,
@@ -213,7 +214,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         if (payload.size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
         continue;
       }
-      if (response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
+      if (path !== PROJECT_METHOD_AUTHORING.path && response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
         const base = Math.min(4_000, 250 * 2 ** Math.min(attempt, 4));
         await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
         continue;
@@ -351,6 +352,30 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     return value;
   }
   return { request, requestImageEdit, admitted, sendable, statusRequest: (signal: AbortSignal) => createGeneralImageStatusRequest(pairing!, signal, onTransportFailure, response => { if (response.headers.get(IMAGE_PACKET_HEADER) === IMAGE_PACKET_VERSION) binaryTransport = true; rememberRasters(response); }) };
+}
+
+export function createProjectMethodAuthoringClient(pairingAddress: string) {
+  const { request } = createTransport(pairingAddress);
+  return {
+    async ready(signal: AbortSignal): Promise<boolean> {
+      const value = readExactDataRecord(await request(PROJECT_METHOD_AUTHORING.path, null, signal, SHORT_REQUEST_TIMEOUT_MS), { required: ['version', 'ready'] });
+      return value?.version === PROJECT_METHOD_AUTHORING.version && value.ready === true;
+    },
+    async author(input: ProjectMethodAuthoringRequest, signal: AbortSignal, onCall: (call: number) => void) {
+      const admitted = parseProjectMethodAuthoringRequest(input);
+      if (!admitted) throw new Error('The sample sharing choice is incomplete.');
+      let attempts = 0;
+      const value = await request(PROJECT_METHOD_AUTHORING.path, admitted, signal, PROJECT_METHOD_AUTHORING.milliseconds + SHORT_REQUEST_TIMEOUT_MS, async event => {
+        const call = parseProjectMethodAuthoringProgress(event);
+        if (call !== attempts + 1) throw new Error('The engine returned invalid authoring progress.');
+        attempts = call;
+        onCall(call);
+      });
+      const result = parseProjectMethodAuthoringResult(value);
+      if (!result || result.spend.calls !== attempts || (result.status === 'authored' && result.spend.actualMicros > admitted.capMicros)) throw new Error('The engine returned an invalid authoring receipt.');
+      return result;
+    },
+  };
 }
 
 /** Pairing remains memory-only and cannot select a remote recipient or follow a redirect. */
