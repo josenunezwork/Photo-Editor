@@ -16,7 +16,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
-import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_SUBJECT_REASONS } from './projectMethodsCopy';
+import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[], ..._options: unknown[]) => ordinals.map(() => 'kept')));
@@ -97,7 +97,7 @@ it('groups results in order and Keep All Ready requests only the prepared ordina
   const checks = screen.getByRole('region', { name: COPY.checksSection(1) });
   expect(ready.compareDocumentPosition(checks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(ready).getAllByRole('button', { name: COPY.keep })).toHaveLength(2);
-  expect(within(checks).getByText(PROJECT_METHOD_SUBJECT_REASONS.cropped)).toBeTruthy();
+  expect(within(checks).getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['cropped-at-edge'].title, 1))).toBeTruthy();
   expect(within(checks).queryByRole('button', { name: COPY.keep })).toBeNull();
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(keep).not.toHaveBeenCalled();
@@ -554,13 +554,14 @@ it('shows a busy peer row without blocking other results and refreshes on lock r
   await act(async () => {
     useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), updatedAt: 2 }] });
   });
-  const busy = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
-  expect(await busy.findByText(COPY.peerBusy)).toBeTruthy();
+  const busyHeading = COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['peer-busy'].title, 1);
+  expect(await screen.findByText(busyHeading)).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Photo a' })).toBeTruthy();
   expect(screen.getAllByRole('button', { name: COPY.undo })).toHaveLength(1);
 
   reconcileUndo.mockResolvedValue('undone');
   expect(await screen.findByText(COPY.undone)).toBeTruthy();
-  expect(screen.queryByText(COPY.peerBusy)).toBeNull();
+  expect(screen.queryByText(busyHeading)).toBeNull();
   expect(reconcileKeep).not.toHaveBeenCalled();
 });
 
@@ -606,12 +607,11 @@ it('shows a finished run with a missing result and the actions for that photo', 
   const settings = vi.fn();
   const ask = vi.fn();
   renderReview({ onOpenInEditor: open, onChangeSettings: settings, onOpenInAsk: ask });
-  const missing = await screen.findAllByText(COPY.noResult);
-  expect(missing).toHaveLength(2);
+  expect(await screen.findByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['source-unreadable'].title, 2))).toBeTruthy();
   expect(screen.getByRole('heading', { name: COPY.readySection(1) })).toBeTruthy();
   expect(screen.getByRole('heading', { name: COPY.checksSection(2) })).toBeTruthy();
   expect(screen.queryByText(COPY.runStopped(1, 3))).toBeNull();
-  const card = within(missing[1]!.closest('li')!);
+  const card = within(screen.getByRole('heading', { name: 'Photo c' }).closest('li')!);
   expect(card.queryByRole('checkbox')).toBeNull();
   fireEvent.click(card.getByRole('button', { name: COPY.openInEditor }));
   expect(open).toHaveBeenCalledWith('c', expect.any(HTMLButtonElement));
@@ -633,13 +633,13 @@ it('counts completed photos as running results arrive and reports an interrupted
   act(() => useAutomationJobsStore.setState({ jobs: [{ ...running, status: 'interrupted', lease: null, updatedAt: 3 }] }));
   await screen.findByText(COPY.runStopped(2, 3));
   await waitFor(() => expect(document.activeElement?.textContent).toBe(COPY.runStopped(2, 3)));
-  expect(screen.getByText(COPY.notProcessed)).toBeTruthy();
+  expect(screen.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['not-processed'].title, 1))).toBeTruthy();
 });
 
 it.each([
   ['null', 'Original skip reason'],
   ['{"failures":"cropped-at-source-frame"}', 'Original skip reason'],
-  ['{"failures":[42,"cropped-at-source-frame"]}', PROJECT_METHOD_SUBJECT_REASONS.cropped],
+  ['{"failures":[42,"cropped-at-source-frame"]}', COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['cropped-at-edge'].title, 1)],
 ])('keeps a row reviewable with partial failure data %s', async (methodFailureJson, reason) => {
   items.value[1] = item(1, 'skipped', { needsCheck: true, skipReason: 'Original skip reason', methodFailureJson });
   renderReview({ actions: null, onOpenInAsk: vi.fn() });
