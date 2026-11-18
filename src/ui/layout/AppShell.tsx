@@ -21,7 +21,7 @@ import { retryableSurface } from './LazySurfaceBoundary';
 import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
-import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/ProjectPhotoConflictNotice';
+import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type {

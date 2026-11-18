@@ -102,7 +102,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ProjectEditorPhotoConflictNotice } from '@/ui/projects/ProjectPhotoConflictNotice';
+import { ProjectEditorPhotoConflictNotice } from '@/ui/projects/projectPhotoConflictPlacement';
 import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ProjectPanel } from './ProjectPanel';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';

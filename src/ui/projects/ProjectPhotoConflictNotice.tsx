@@ -1,16 +1,16 @@
-import { createContext, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import { projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
-import { useLibraryStore } from '@/state/libraryStore';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { getProjectDocumentLink, projectDocumentLink, projectPhotoIsStale, rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { projectDocumentLink, projectPhotoIsStale, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+import { RELOAD_BUTTON_ID } from './projectPhotoConflictPlacement';
 import { refreshProjectPhotoCache, saveProjectEdit } from './saveProjectEdit';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
 import { editableSnapshotDecision } from './projectSnapshotModel';
@@ -96,27 +96,7 @@ export function ProjectPhotoConflictNotice({ actions, project, photo, document, 
 }
 
 
-const RELOAD_BUTTON_ID = 'project-photo-conflict-reload';
-export const ProjectPhotoConflictCanvasContext = createContext(false);
-
-export function ProjectPhotoConflictLink({ className = BUTTON }: { className?: string }) {
-  const busy = useSyncExternalStore(subscribeProjectVersionWorkLease, getProjectVersionWorkLease) !== null;
-  return <button type="button" className={className} disabled={busy}
-    onClick={event => event.currentTarget.ownerDocument.getElementById(RELOAD_BUTTON_ID)?.focus()}>{COPY.reviewSaveConflict}</button>;
-}
-
-/** The editor owns one notice across dock changes. The project page and modal Ask have their own seat. */
-export function ProjectEditorPhotoConflictNotice({ actions }: { actions: CanvasActions | null }) {
-  const document = useEditorStore(state => state.document);
-  const tabId = useDocumentTabsStore(state => state.activeTabId);
-  const link = document && getProjectDocumentLink(document.id);
-  const project = useLibraryStore(state => state.projects.find(item => item.id === link?.projectId && item.deletedAt === undefined));
-  const photo = project?.documents.find(item => item.id === link?.refId);
-  if (!actions || !document || !tabId || !project || !photo || !projectPhotoIsStale(document, project, photo)) return null;
-  return <EditorConflictRecovery key={tabId + ':' + document.id} actions={actions} document={document} photo={photo} project={project} tabId={tabId} />;
-}
-
-function EditorConflictRecovery({ actions, document, photo, project, tabId }: {
+export function EditorConflictRecovery({ actions, document, photo, project, tabId }: {
   actions: CanvasActions; document: Document; photo: LibraryDocumentRef; project: LibraryProject; tabId: string;
 }) {
   const busy = useSyncExternalStore(subscribeProjectVersionWorkLease, getProjectVersionWorkLease) !== null;

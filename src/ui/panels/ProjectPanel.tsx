@@ -1,4 +1,4 @@
-import { ProjectPhotoConflictLink } from '@/ui/projects/ProjectPhotoConflictNotice';
+import { ProjectPhotoConflictLink } from '@/ui/projects/projectPhotoConflictPlacement';
 import { ProjectDeletionNotice } from '@/ui/projects/ProjectLifecycleArea';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';

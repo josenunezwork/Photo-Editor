@@ -1,6 +1,7 @@
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
-import { ProjectPhotoConflictCanvasContext, ProjectPhotoConflictLink, ProjectPhotoConflictNotice } from '@/ui/projects/ProjectPhotoConflictNotice';
+import { ProjectPhotoConflictCanvasContext, ProjectPhotoConflictLink } from '@/ui/projects/projectPhotoConflictPlacement';
+import { ProjectPhotoConflictNotice } from '@/ui/projects/ProjectPhotoConflictNotice';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import { useEditorStore } from '@/state/editorStore';

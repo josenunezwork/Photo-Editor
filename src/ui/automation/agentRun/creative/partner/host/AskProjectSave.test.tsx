@@ -9,7 +9,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
-import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/ProjectPhotoConflictNotice';
+import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { AskProjectSave } from './AskProjectSave';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 
@@ -70,7 +70,7 @@ it('offers explicit conflict actions and saves against the head shown when the p
   }
 });
 
-it('directs Ask to the one canvas notice when both are visible', () => {
+it('directs Ask to the one canvas notice when both are visible', async () => {
   const tabs = useDocumentTabsStore.getState();
   const previous = project.documents[0];
   rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, previous, document.revision, project.createdAt));
@@ -81,7 +81,7 @@ it('directs Ask to the one canvas notice when both are visible', () => {
     render(<ProjectPhotoConflictCanvasContext.Provider value>
       <ProjectEditorPhotoConflictNotice actions={actions} /><AskProjectSave actions={actions} active />
     </ProjectPhotoConflictCanvasContext.Provider>);
-    expect(screen.getAllByText(PROJECT_LINKED_COPY.stalePhoto)).toHaveLength(1);
+    expect(await screen.findAllByText(PROJECT_LINKED_COPY.stalePhoto)).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: PROJECT_LINKED_COPY.reviewSaveConflict }));
     expect(globalThis.document.activeElement).toBe(screen.getByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest }));
   } finally {
