@@ -162,7 +162,10 @@ export function SaveProjectAsDialog({
             ) : null}
           </div>
         </div>
-        <p className="text-[11px] leading-5 text-secondary">{projectCopy ? SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote : SAVE_PROJECT_AS_DIALOG_COPY.copyNote}</p>
+        <p className="text-[11px] leading-5 text-secondary">
+          {copyReason ? SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote
+            : projectCopy ? SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote : SAVE_PROJECT_AS_DIALOG_COPY.copyNote}
+        </p>
         {saveError ? (
           <div className="rounded border border-danger bg-danger-surface px-3 py-2 text-[12px] text-primary" role="alert">
             {saveError}

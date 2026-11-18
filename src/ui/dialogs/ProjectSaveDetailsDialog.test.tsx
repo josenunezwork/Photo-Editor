@@ -10,6 +10,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { clearProjectDocumentLinks, forgetProjectDocumentLink, getProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { PROJECT_SAVE_DETAILS_COPY as COPY } from './projectSaveDetailsCopy';
+import { SAVE_PROJECT_AS_DIALOG_COPY } from './SaveProjectAsDialog.copy';
 import { ProjectSaveDetailsDialog } from './ProjectSaveDetailsDialog';
 
 const mocks = vi.hoisted(() => ({ destination: vi.fn(), attempt: vi.fn(), save: vi.fn(), saveCurrent: vi.fn() }));
@@ -76,6 +77,9 @@ describe('project save details', () => {
       fireEvent.click(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveCopy }));
       await waitFor(() => expect(getProjectDocumentLink(photo.id)).toBeUndefined());
       expect(await screen.findByRole('textbox')).toHaveProperty('value', 'Untitled.gimpshop');
+      expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote)).toBeTruthy();
+      expect(screen.queryByText(SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote)).toBeNull();
+      expect(screen.getAllByText(PROJECT_LINKED_COPY.photoRemoved('Catalogue'))).toHaveLength(1);
       expect(mocks.save).not.toHaveBeenCalled();
     } finally {
       view.unmount();

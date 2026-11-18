@@ -104,6 +104,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
       ? actions.saveProject(saveAsName, onRefusal, onOutcome) : Promise.resolve(false)}
     open={true}
     projectCopy={collectionStatus !== null}
+    copyReason={collectionStatus?.state === 'detached' ? collectionStatus.reason : undefined}
   />;
 
   const buttonClass = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-control bg-input px-3 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11`;

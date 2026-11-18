@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6cb7e7e53057ec00cd098c69900e2d8466bc9091",
-  "editorRevision": "6cb7e7e53057ec00cd098c69900e2d8466bc9091",
+  "qualifiedBase": "41ee3945923537e340b488d83238ab5d21ff5a24",
+  "editorRevision": "41ee3945923537e340b488d83238ab5d21ff5a24",
   "files": [
     {
       "path": "index.html",
@@ -12691,8 +12691,8 @@
     },
     {
       "path": "src/ui/dialogs/ProjectSaveDetailsDialog.tsx",
-      "sha256": "013907cdde1cb7d9bef49c9d9c15cd94e8a43c1dfc17d44d821b7b56dcc4b484",
-      "bytes": 13915
+      "sha256": "6854ccd8ba169fb20c54699efe5cc05e2e716e596f1b236e27e7125c760d35be",
+      "bytes": 14009
     },
     {
       "path": "src/ui/dialogs/RecentFilesDialog.tsx",
@@ -12711,13 +12711,13 @@
     },
     {
       "path": "src/ui/dialogs/SaveProjectAsDialog.copy.ts",
-      "sha256": "af1f70038df559b2f656ade6c19b80b48fd936bbdffe3503bfb6171776ed6894",
-      "bytes": 1814
+      "sha256": "9fbba3d347280d8db86ca1f7fa4c8ba1ca02bcbe3b25c0c43be09f7a4033f718",
+      "bytes": 1892
     },
     {
       "path": "src/ui/dialogs/SaveProjectAsDialog.tsx",
-      "sha256": "ddf4b816ae2d2becc598263e4a1c6086d485f7b40047d366cb7a2b4877529c66",
-      "bytes": 8923
+      "sha256": "796d31293e224fe8530fb9ab241557c5758580710559b90f067b075c995e478e",
+      "bytes": 9015
     },
     {
       "path": "src/ui/dialogs/SavedSelectionDialog.tsx",
