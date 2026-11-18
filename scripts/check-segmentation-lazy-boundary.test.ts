@@ -48,7 +48,6 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/circleItCopy.ts',
   '../../src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
   '../../src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
-  '../../src/lib/segmentation/localObjectSubject.ts',
   '../../src/lib/segmentation/salientObjectModel.ts',
 ] as const;
 
@@ -90,23 +89,52 @@ describe('segmentation built artifact evaluator', () => {
     expect(evaluateSegmentationLazyArtifact(artifact())).toEqual([]);
   });
 
-  it('rejects a static Agent dependency that would couple ordinary selection to Ask initialization', () => {
-    const dist = artifact();
-    writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js'), 'import{worker}from"../agent-lazy/agent-run-test.js";export{worker};');
-    expect(evaluateSegmentationLazyArtifact(dist)).toEqual(['Segmentation lazy boundary: local selection statically reaches the Agent bundle']);
-  });
-
-  it('rejects a transitive Agent dependency through project-method chunks', () => {
+  it('rejects the object adapter’s old static edge into the saved method and Ask graph', () => {
     const dist = artifact();
     mkdirSync(resolve(dist, 'project-method-lazy'));
+    mkdirSync(resolve(dist, 'agent-lazy'));
     writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js'), 'export{method}from"../project-method-lazy/project-method-test.js";');
     writeFileSync(resolve(dist, 'project-method-lazy/project-method-test.js'), 'import"../agent-lazy/agent-run-test.js";export const method=0;');
-    expect(evaluateSegmentationLazyArtifact(dist)).toEqual(['Segmentation lazy boundary: local selection statically reaches the Agent bundle']);
+    writeFileSync(resolve(dist, 'agent-lazy/agent-run-test.js'), 'export {};');
+    expect(evaluateSegmentationLazyArtifact(dist)).toEqual([
+      'Segmentation lazy boundary: local selection statically reaches project-method-lazy/project-method-test.js',
+    ]);
+  });
+
+  it.each([
+    'project-method-lazy/project-method-test.js',
+    'agent-lazy/agent-run-test.js',
+    'agent-brief-lazy/agent-brief-test.js',
+    'agent-look-lazy/agent-look-test.js',
+    'agent-provider-lazy/agent-provider-test.js',
+    'marketplace-batch-lazy/agent-ask-set-test.js',
+    'marketplace-batch-lazy/ask-set-compare-test.js',
+  ])('rejects the dependency %s through a shared chunk', (path) => {
+    const dist = artifact();
+    mkdirSync(resolve(dist, path, '..'), { recursive: true });
+    writeFileSync(resolve(dist, path), 'export {};');
+    writeFileSync(resolve(dist, 'assets/shared.js'), `import "/${path}";`);
+    writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js'), 'import "../assets/shared.js";');
+    expect(evaluateSegmentationLazyArtifact(dist)).toEqual([
+      `Segmentation lazy boundary: local selection statically reaches ${path}`,
+    ]);
+  });
+
+  it.each(['./missing.js', 'missing-package', './', '../../outside.js'])('rejects unresolved static specifier %s', (specifier) => {
+    const dist = artifact();
+    writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js'), 'export * from "../assets/shared.js";');
+    writeFileSync(resolve(dist, 'assets/shared.js'), `import "${specifier}";`);
+    expect(evaluateSegmentationLazyArtifact(dist)).toEqual([
+      `Segmentation lazy boundary: local selection has unresolved static import "${specifier}" in assets/shared.js`,
+    ]);
   });
 
   it('allows segmentation to defer Ask through a dynamic import', () => {
     const dist = artifact();
-    writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js'), 'export const load=()=>import("../agent-lazy/agent-run-test.js");');
+    writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js'), `
+      export const load = () => import("../agent-lazy/agent-run-test.js");
+      export const label = 'import "this is ordinary text"';
+    `);
     expect(evaluateSegmentationLazyArtifact(dist)).toEqual([]);
   });
 

@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
+import ts from 'typescript';
 import { buildCspMetaValue } from '@/lib/security/cspPolicy';
 
 const dist = resolve(process.cwd(), 'dist');
@@ -47,7 +48,6 @@ const LOCAL_SEGMENTATION_SOURCES = [
   // The on-device object model for saved methods; its model file is fetched on first use and is not a build artifact.
   'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
   'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
-  'src/lib/segmentation/localObjectSubject.ts',
   'src/lib/segmentation/salientObjectModel.ts',
 ] as const;
 
@@ -111,46 +111,58 @@ function nativeSamLeaks(directory: string): string[] {
   return leaked;
 }
 
-/** Follow emitted static imports and re-exports through shared chunks without following dynamic imports. */
-function staticChunkReaches(
+/** Report the first forbidden or unresolved static edge, including imports through shared chunks. */
+function staticChunkViolation(
   distPath: string,
   entry: string,
   forbidden: (file: string) => boolean,
-  refuseUnresolved = false,
-): boolean {
+): string | undefined {
   const pending = [resolve(distPath, entry)];
   const visited = new Set<string>();
   while (pending.length) {
     const file = pending.pop()!;
     if (visited.has(file)) continue;
     visited.add(file);
-    if (forbidden(file)) return true;
-    if (!existsSync(file)) {
-      if (refuseUnresolved) return true;
-      continue;
-    }
-    const code = readFileSync(file, 'utf8');
-    for (const match of code.matchAll(/\b(?:from|import)\s*["']([^"']+)["']/gu)) {
-      const specifier = match[1]!;
-      if (specifier.startsWith('.')) pending.push(resolve(dirname(file), specifier));
-      else if (specifier.startsWith('/')) pending.push(resolve(distPath, '.' + specifier));
-      else if (refuseUnresolved) return true;
+    const path = relative(distPath, file).split(sep).join('/');
+    if (forbidden(file)) return `statically reaches ${path}`;
+    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest);
+    for (const statement of source.statements) {
+      if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
+      const module = statement.moduleSpecifier;
+      if (!module || !ts.isStringLiteral(module)) continue;
+      const specifier = module.text;
+      const target = specifier.startsWith('./') || specifier.startsWith('../')
+        ? resolve(dirname(file), specifier)
+        : specifier.startsWith('/') && !specifier.startsWith('//')
+          ? resolve(distPath, '.' + specifier)
+          : undefined;
+      if (!target || !target.startsWith(`${distPath}${sep}`) || !statSync(target, { throwIfNoEntry: false })?.isFile()) {
+        return `has unresolved static import ${JSON.stringify(specifier)} in ${path}`;
+      }
+      pending.push(target);
     }
   }
-  return false;
+  return undefined;
+}
+
+function isProjectMethodOrAskChunk(path: string): boolean {
+  // The shared marketplace directory also contains two Ask-only chunks.
+  return /^(?:project-methods?|agent(?:-[^/]+)?|ask(?:-[^/]+)?)-lazy\//u.test(path)
+    || /^marketplace-batch-lazy\/(?:agent-ask-set|ask-set-compare)-/u.test(path);
 }
 
 function workerMathReachesUi(distPath: string, entry: string): boolean {
-  return staticChunkReaches(distPath, entry, file => {
+  return staticChunkViolation(distPath, entry, file => {
     const map = `${file}.map`;
     if (!existsSync(map)) return false;
     const parsed = JSON.parse(readFileSync(map, 'utf8')) as { sources?: string[] };
     return parsed.sources?.some(source => /\.tsx$|\/src\/state\/|node_modules\/(?:react|react-dom|@radix-ui)\//u.test(source)) ?? false;
-  }, true);
+  }) !== undefined;
 }
 
 /** Proves the shipped first-use root, not merely the manual-chunk source rule. */
-export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
+export function evaluateSegmentationLazyArtifact(artifactPath = dist): string[] {
+  const distPath = resolve(artifactPath);
   const errors: string[] = [];
   const root = resolve(distPath, 'segmentation-lazy');
   const assets = resolve(distPath, 'assets');
@@ -168,8 +180,10 @@ export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
   const worker = files.find((file) => /^segmentation-worker-math-[^/]+\.js$/.test(file));
   const litert = files.find((file) => /^litert-runtime-[^/]+\.js$/.test(file));
   if (!local || !worker || !litert) return ['Segmentation lazy boundary: missing reviewed local-segmentation, segmentation-worker-math or litert-runtime chunk'];
-  if (staticChunkReaches(distPath, `segmentation-lazy/${local}`, file => relative(distPath, file).startsWith(`agent-lazy${sep}`))) {
-    errors.push('Segmentation lazy boundary: local selection statically reaches the Agent bundle');
+  const localViolation = staticChunkViolation(distPath, `segmentation-lazy/${local}`, file =>
+    isProjectMethodOrAskChunk(relative(distPath, file).split(sep).join('/')));
+  if (localViolation) {
+    errors.push(`Segmentation lazy boundary: local selection ${localViolation}`);
   }
 
   const localSources = sourcesFor(distPath, local);
