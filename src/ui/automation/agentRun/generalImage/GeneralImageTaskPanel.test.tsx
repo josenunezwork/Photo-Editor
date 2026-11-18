@@ -1174,6 +1174,32 @@ describe('GeneralImageTaskPanel', () => {
     expect(task.controller.keep).not.toHaveBeenCalled();
   });
 
+  it('steps from the presented option and only keeps when the controller still has that selection', async () => {
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:option');
+      static revokeObjectURL = vi.fn();
+    });
+    const alternate = { ...candidate, id: 'candidate-2' };
+    const ready: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'ready', source, humanCandidates: true,
+      candidates: [candidate, alternate], selectedCandidateId: candidate.id };
+    const task = liveController(ready);
+    await pairTask(task.controller);
+    const keep = screen.getByRole('button', { name: COPY.keep });
+    fireEvent.keyDown(keep, { key: '[' });
+    expect(task.controller.selectCandidate).toHaveBeenCalledExactlyOnceWith(alternate.id);
+
+    const moved = { ...ready, selectedCandidateId: alternate.id };
+    vi.spyOn(task.controller, 'getSnapshot').mockReturnValueOnce(moved);
+    fireEvent.keyDown(keep, { key: 'k' });
+    expect(task.controller.keep).not.toHaveBeenCalled();
+
+    act(() => task.setView(moved));
+    fireEvent.keyDown(keep, { key: ']' });
+    expect(task.controller.selectCandidate).toHaveBeenLastCalledWith(candidate.id);
+    await act(async () => { fireEvent.keyDown(keep, { key: 'k' }); });
+    expect(task.controller.keep).toHaveBeenCalledExactlyOnceWith('human');
+  });
+
   it('labels proposed and staged editable compositions separately from raster candidates', async () => {
     const raster = { ...candidate, id: 'candidate-2' };
     const proposed = { ...candidate, id: 'candidate-3', composition: { kind: 'source-cutout' as const, regionId: 'region-1', name: 'Subject cutout' } };

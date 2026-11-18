@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ASK_ARIA_KEYS, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
 import type { KeyboardEvent } from 'react';
 import type { GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
@@ -8,27 +8,15 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageC
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { generalImagePresentedPhase, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
+import type { GeneralImageCanvasReview } from './GeneralImageCanvasResult';
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing']);
 const CONTINUATION_PHASES = new Set<GeneralImageTaskPhase>(['published', 'stopped', 'expired']);
 const RESULT_PHASES = new Set<GeneralImageTaskPhase>(['ready', 'partial', 'unsupported']);
 
-/** The result layer over the photo; its controls take the same review keys as this bar. */
-const RESULT_LAYER_SELECTOR = '[data-general-image-canvas-result]';
-
-/** The visible option thumbnails (the panel and the photo each may show the strip; only one is laid out). */
-function visibleOptions(): HTMLButtonElement[] {
-  const strips = [...document.querySelectorAll<HTMLElement>('[data-general-image-filmstrip]')];
-  const strip = strips.find(element => element.getClientRects().length > 0) ?? strips[0];
-  return strip ? [...strip.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')] : [];
-}
-
-/** The result layer's Before. It holds on its own Space press, so H presses it the same way and keeps one hold. */
-function pressResultBefore(type: 'keydown' | 'keyup'): boolean {
-  const before = document.querySelector<HTMLButtonElement>('[data-general-image-canvas-result-bar] button[aria-pressed]');
-  if (!before || before.disabled) return false;
-  before.dispatchEvent(new KeyboardEvent(type, { key: ' ', bubbles: true, cancelable: true }));
-  return true;
+interface ReviewControls {
+  readonly canvasReviewRef?: RefObject<GeneralImageCanvasReview | null>;
+  readonly onSelectOption?: (step: 1 | -1) => void;
 }
 
 /** Whether the selected result may be kept: the one rule the action bar and the result layer over the photo share. */
@@ -42,7 +30,7 @@ export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarPr
 }
 
 /** Persistent, phase-aware controls for the locally bounded General Image task. */
-export function GeneralImageActionBar(props: GeneralImageActionBarProps & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void }) {
+export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void }) {
   const [composing, setComposing] = useState(false);
   const view = props.view;
   const phase = view?.phase ?? 'idle';
@@ -74,44 +62,57 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & { read
   // typing; each acts on the result in view at the press. A consumed key stops there, so the editor's keymap never
   // also reads it (H is not the Hand tool here).
   const sectionRef = useRef<HTMLElement | null>(null);
-  const review = useRef({ props, canKeep, fenced, modelAccepted, result, keepShown: (held || result || active || phase === 'stopped') && canKeep });
-  review.current = { props, canKeep, fenced, modelAccepted, result, keepShown: (held || result || active || phase === 'stopped') && canKeep };
+  const committedReview = { props, fenced, modelAccepted, result, keepShown: (held || result || active || phase === 'stopped') && canKeep };
+  const review = useRef(committedReview);
+  useLayoutEffect(() => { review.current = committedReview; });
   useEffect(() => {
-    let holdingBefore = false;
+    let releaseBefore: (() => void) | undefined;
+    const endBefore = () => {
+      releaseBefore?.();
+      releaseBefore = undefined;
+    };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const section = sectionRef.current;
       if (event.defaultPrevented || !section || !(event.target instanceof Element)) return;
       const panel = section.closest('[data-ask-experience]') ?? section.closest('[data-automation-workspace-host]') ?? section;
-      const surface = panel.contains(event.target) ? panel : event.target.closest(RESULT_LAYER_SELECTOR);
-      const action = surface ? askKeyAction(event, surface) : null;
       const current = review.current;
+      const canvas = current.props.canvasReviewRef?.current;
+      const surface = panel.contains(event.target) ? panel : canvas?.element.contains(event.target) ? canvas.element : null;
+      const action = surface ? askKeyAction(event, surface) : null;
       if (!action || action === 'leave-field' || !current.props.selected) return;
-      let consumed = true;
       if (action === 'keep') {
         // While Before is held the photo shows the original, so there is nothing in view to keep.
-        if (current.keepShown && !current.fenced && !holdingBefore) current.props.onKeep(current.modelAccepted ? undefined : 'human');
+        if (current.keepShown && !current.fenced && !canvas?.before && !event.repeat) current.props.onKeep(current.modelAccepted ? undefined : 'human');
       } else if (action === 'discard') {
-        if (!current.result || !current.props.onDiscard) consumed = false;
-        else if (!current.fenced) current.props.onDiscard();
+        if ((!canvas && !current.result) || !current.props.onDiscard) return;
+        if (!current.fenced && !event.repeat) current.props.onDiscard();
       } else if (action === 'before') {
-        if (!event.repeat) holdingBefore = pressResultBefore('keydown');
+        if (canvas && !event.repeat) {
+          canvas.holdBefore(true);
+          releaseBefore = () => canvas.holdBefore(false);
+        }
       } else {
-        const options = visibleOptions();
-        const at = options.findIndex(option => option.getAttribute('aria-pressed') === 'true');
-        if (options.length < 2 || current.fenced) consumed = options.length >= 2;
-        else options[(at + (action === 'next' ? 1 : -1) + options.length) % options.length]?.click();
+        if (!current.props.onSelectOption) return;
+        if (!current.fenced) current.props.onSelectOption(action === 'next' ? 1 : -1);
       }
-      if (consumed) { event.preventDefault(); event.stopPropagation(); }
+      event.preventDefault();
+      event.stopPropagation();
     };
     const onKeyUp = (event: globalThis.KeyboardEvent) => {
-      if (!holdingBefore || !askKeyEndsBefore(event.key)) return;
-      holdingBefore = false; pressResultBefore('keyup');
+      if (!releaseBefore || !askKeyEndsBefore(event.key)) return;
+      endBefore();
+      event.preventDefault();
+      event.stopPropagation();
     };
-    const onBlur = () => { if (holdingBefore) { holdingBefore = false; pressResultBefore('keyup'); } };
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('keyup', onKeyUp, true);
-    window.addEventListener('blur', onBlur);
-    return () => { document.removeEventListener('keydown', onKeyDown); document.removeEventListener('keyup', onKeyUp, true); window.removeEventListener('blur', onBlur); };
+    window.addEventListener('blur', endBefore);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('blur', endBefore);
+      endBefore();
+    };
   }, []);
 
   const preventCompositionSubmit = (event: KeyboardEvent<HTMLInputElement>) => {

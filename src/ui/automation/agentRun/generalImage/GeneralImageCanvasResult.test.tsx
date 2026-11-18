@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
 import { canvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import * as generalImageCanvasHost from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
-import { GeneralImageCanvasProgress, GeneralImageCanvasResult, generalImageCanvasResultFrame, generalImageRegionFrame, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
+import { GeneralImageCanvasProgress, GeneralImageCanvasResult, generalImageCanvasResultFrame, generalImageRegionFrame, type GeneralImageCanvasReview, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
 
 const pixels = { width: 2, height: 1, rgbaBase64: 'AAAA/wAAAP8=' };
@@ -102,6 +104,34 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     expect(screen.queryByRole('group', { name: COPY.reasons })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.discard }));
     expect(props.onDiscard).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes the visible Before hold and names the review shortcuts on the photo controls', () => {
+    const reviewRef = createRef<GeneralImageCanvasReview | null>();
+    const { props, view } = show({ reviewRef });
+    const layer = screen.getByRole('region', { name: COPY.region });
+    expect(reviewRef.current?.element).toBe(layer);
+    const controls = [
+      [COPY.before, COPY.holdBefore, ASK_ARIA_KEYS.before, ASK_ARIA_KEYS.before],
+      [props.keepLabel!, COPY.keep, ASK_ARIA_KEYS.keep, ASK_ARIA_KEYS.keep],
+      [COPY.discard, COPY.discard, ASK_ARIA_KEYS.discard, 'Esc'],
+    ] as const;
+    for (const [name, label, ariaKey, hint] of controls) {
+      const button = within(layer).getByRole('button', { name });
+      expect(button.getAttribute('title')).toBe(askKeyTitle(label, hint));
+      expect(button.getAttribute('aria-keyshortcuts')).toBe(ariaKey);
+    }
+    const before = within(layer).getByRole('button', { name: COPY.before });
+    const hold = reviewRef.current!.holdBefore;
+    act(() => hold(true));
+    fireEvent.blur(before);
+    expect(before.getAttribute('aria-pressed')).toBe('true');
+    expect(reviewRef.current?.before).toBe(true);
+    expect(screen.getByAltText(COPY.resultAlt).style.clipPath).toBe('inset(0 0 0 100%)');
+    act(() => hold(false));
+    expect(screen.getByAltText(COPY.resultAlt).style.clipPath).toBe('inset(0 0 0 0%)');
+    view.unmount();
+    expect(reviewRef.current).toBeNull();
   });
 
   it('has no Keep when the result may not be kept, and disables every action while busy', () => {
