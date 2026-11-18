@@ -9,13 +9,38 @@ export interface ProjectImportResultTicket {
   projectCreatedAt: number;
   projectName: ImportResultText;
   route: ProjectImportRoute;
+  priorDocumentIds?: ReadonlySet<string>;
   consumed: boolean;
 }
 export type ProjectImportSettlement = {
-  kind: 'returned'; summary: IngestSummary; sources: readonly IngestSource[]; scanLimitReached: boolean;
+  kind: 'returned';
+  summary: IngestSummary;
+  sources: readonly IngestSource[];
+  scanLimitReached: boolean;
+  written?: readonly { readonly id: string; readonly fileName?: string }[];
 } | {
   kind: 'incomplete'; resolvedTotal: number | null; stopped: boolean; reason: string; scanLimitReached: boolean;
 };
+export type ProjectImportUpgradeState =
+  | {
+      readonly phase: 'available';
+      readonly pairs: readonly import('@/lib/library/organization-lazy/projectImportUpgradeMatch').ImportUpgradeMatchPair[];
+      readonly noticeText: string;
+      readonly actionLabel: string;
+    }
+  | {
+      readonly phase: 'replaced';
+      readonly replacedCount: number;
+      readonly skipped: readonly import('@/lib/library/organization-lazy/projectImportUpgradeActions').ImportUpgradeSkippedPair[];
+      readonly summaryText: string;
+      readonly undoReceipt: import('@/lib/library/organization-lazy/projectImportUpgradeActions').ProjectImportUpgradeUndoReceipt | null;
+      readonly undoing: boolean;
+      readonly undoError: string | null;
+    }
+  | {
+      readonly phase: 'undone';
+      readonly summaryText: string;
+    };
 export interface ProjectImportResultRow {
   kind: 'skipped' | 'unattempted'; name: ImportResultText; reason: ImportResultText | null;
 }
@@ -37,6 +62,7 @@ export interface ProjectImportResult {
   truncatedFields: number;
   scanLimitReached: boolean;
   failure: ImportResultText | null;
+  upgrade?: ProjectImportUpgradeState;
 }
 
 export function importResultText(value: string, limit: number): ImportResultText {
