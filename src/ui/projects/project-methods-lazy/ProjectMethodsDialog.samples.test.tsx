@@ -262,8 +262,7 @@ it('rechecks transparent photos against the flush-edge choice when returning to 
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   fireEvent.click(screen.getByRole('checkbox', { name: COPY.anchorClipped }));
   fireEvent.click(screen.getByRole('button', { name: COPY.back }));
-  await waitFor(() => expect(workers[1]?.reads()).toHaveLength(1));
-  expect(workers[1]!.postMessage.mock.lastCall?.[0].anchorClipped).toBe(true);
+  await waitFor(() => expect(workers.at(-1)?.postMessage.mock.lastCall?.[0].anchorClipped).toBe(true));
   expect(within(tile('d')).queryByText(COPY.sampleChecking)).toBeNull();
 });
 
@@ -359,7 +358,8 @@ it('accepts only passing undecided samples on click and names the saved look aft
     fireEvent.click(proceed);
     expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
     const size = screen.getByRole('combobox', { name: COPY.resultSizeLabel });
-    expect(size).toHaveProperty('value', 'square-1200');
+    expect(size).toHaveProperty('value', 'photos');
+    expect(screen.getByRole('option', { name: COPY.sameAsPhotos(2, 2) })).toBeTruthy();
     fireEvent.change(size, { target: { value: 'square-2000' } });
     expect(screen.getByText(COPY.handSummary(COPY.white, 7.5, 'keep', false, 2000, 2000))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
@@ -435,4 +435,51 @@ it('explains invalid custom dimensions or hex colour and tries the exact setting
   fireEvent.click(tryButton);
   expect(await screen.findByRole('textbox', { name: COPY.nameLabel })).toHaveProperty('value', COPY.handName('#B2C1D0', 7.5, 1500, 1800));
   expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.targetProfile).toMatchObject({ width: 1500, height: 1800, background: '#b2c1d0' });
+});
+
+it('uses original subject bounds for defaults and retries only the enlargement refusal on the quick fix', async () => {
+  const { photos, workers } = stubPickerChecks();
+  const documents = photos.documents.map(photo => ({ ...photo, width: 1000, height: 1000 }));
+  const sourceSize = { width: 1000, height: 1000 };
+  const framing = { sourceSize, bounds: { x: 120, y: 120, width: 760, height: 760 } };
+  const witness = { id: 'mock', ...sourceSize };
+  mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress) => {
+    const first = mocks.tryOnSamples.mock.calls.length === 1;
+    return refIds.map((refId, index) => {
+      const refused = first && refId === 'a';
+      const result = { refId, witness, ...(refused ? { enlargementFraming: framing } : {}), trial: { sample: witness, result: {
+        status: refused ? 'needs-check' : 'checks-passed', receipt: { checks: [] },
+        ...(refused ? {} : { candidate: { transform: { scale: 1, translateX: 0, translateY: 0 },
+          source: { width: 1, height: 1, rgba: new Uint8Array(4) }, preview: { width: 1, height: 1, rgba: new Uint8Array(4) } } }),
+      } }, reason: null };
+      onProgress(index + 1, result);
+      return result;
+    });
+  });
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  try {
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
+    await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
+    for (let index = 0; index < 3; index++) workers[0]!.finish({ ...found, framing });
+    fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+    expect(screen.getByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toHaveProperty('selected', true);
+    expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '12');
+    expect(screen.getByText(new RegExp(COPY.measuredMargin))).toBeTruthy();
+
+    fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.fixSampleMargin(12) }));
+    await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(2));
+    expect(mocks.tryOnSamples.mock.calls[1]![3]).toEqual(['a']);
+    expect(mocks.tryOnSamples.mock.calls[1]![1].definition.parameters[0].default).toBe(0.12);
+    expect(screen.getAllByText(COPY.previousSampleSettings)).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: COPY.accept, exact: true })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: COPY.saveLook })).toHaveProperty('disabled', true);
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.tryOtherSamples }));
+    await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(3));
+    expect(mocks.tryOnSamples.mock.calls[2]![3].sort()).toEqual(['b', 'c']);
+    expect(screen.queryByText(COPY.previousSampleSettings)).toBeNull();
+    expect(screen.getAllByRole('button', { name: COPY.accept, exact: true })).toHaveLength(3);
+  } finally { canvas.mockRestore(); }
 });

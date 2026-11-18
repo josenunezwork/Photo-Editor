@@ -1,6 +1,26 @@
-import { deriveClassicalSubject, deriveLocalSubjectEvidence, localObjectModelMayAnswer } from '@/lib/automation/generalImage/methodLocalSubject';
+import { deriveClassicalSubject, deriveLocalSubjectEvidence, localObjectModelMayAnswer, type LocalSubjectEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
+
+import { localMethodClippedEdges, METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
+import type { Rect, Size } from '@/lib/marketplace/types';
+import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
+
+export interface ProjectMethodSubjectFraming {
+  readonly sourceSize: Size;
+  readonly bounds: Rect;
+  readonly clipped?: ReturnType<typeof localMethodClippedEdges>;
+}
+
+export function projectMethodSubjectFraming(source: Size, subject: LocalSubjectEvidence, anchorClipped: boolean): ProjectMethodSubjectFraming | undefined {
+  const { alpha } = subject;
+  const bounds = alpha && wholeProductBounds(alpha, source);
+  if (!alpha || !bounds) return undefined;
+  const { width, height } = source;
+  return { sourceSize: { width, height }, bounds, ...(anchorClipped && subject.borderContact > METHOD_CLIPPED_CONTACT
+    ? { clipped: localMethodClippedEdges(alpha, source) } : {}) };
+}
 
 export interface ProjectSampleSubject {
+  readonly framing?: ProjectMethodSubjectFraming;
   readonly subjectConfidence: number | null;
   readonly subjectRefusal: { readonly reason: string; readonly route: string } | null;
 }
@@ -14,6 +34,7 @@ export function assessProjectSampleSubject(source: Parameters<typeof deriveClass
   const initial = classical.evidence;
   // The run rechecks admitted mattes after mapping them back to its working grid.
   const subject = original && initial.alpha ? deriveLocalSubjectEvidence(source, initial, anchorClipped) : initial;
-  return { subjectConfidence: subject.confidence,
+  const framing = original && projectMethodSubjectFraming(source, subject, anchorClipped);
+  return { ...(framing ? { framing } : {}), subjectConfidence: subject.confidence,
     subjectRefusal: subject.reason ? { reason: subject.reason, route: subject.route } : null };
 }

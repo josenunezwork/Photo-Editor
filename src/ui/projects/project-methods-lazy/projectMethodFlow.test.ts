@@ -384,7 +384,8 @@ describe('hand-built methods and copy', () => {
     expect(projectSampleFeatures(thumb)).toMatchObject(UNASSESSED_PROJECT_SAMPLE);
     expect(projectSampleFeatures(thumb, true)).toMatchObject({ subjectConfidence: 1, subjectRefusal: null });
     expect(assessProjectSampleSubject(source, true).subjectRefusal?.reason).toBe('cropped-at-source-frame');
-    expect(assessProjectSampleSubject(source, true, true)).toEqual({ subjectConfidence: 1, subjectRefusal: null });
+    expect(assessProjectSampleSubject(source, true, true)).toMatchObject({ subjectConfidence: 1, subjectRefusal: null,
+      framing: { sourceSize: { width, height }, bounds: { x: 0, y: 60, width: 150, height: 120 }, clipped: { left: true } } });
   });
   it('turns machine failure codes into plain words', () => {
     expect(projectMethodReasonText(['cropped-at-source-frame'])).toBe(PROJECT_METHOD_SUBJECT_REASONS.cropped);
@@ -440,7 +441,8 @@ it('uses originals to clear thumbnail misses and preserves studio refusals', asy
       expect(quick, kind).toMatchObject(UNASSESSED_PROJECT_SAMPLE);
       const confirmed = assessProjectSampleSubject(source, true);
       if (kind === 'light' || kind === 'glass') {
-        expect(confirmed, kind).toEqual({ subjectConfidence: full?.confidence, subjectRefusal: null });
+        expect(confirmed, kind).toMatchObject({ subjectConfidence: full?.confidence, subjectRefusal: null,
+          framing: { sourceSize: { width: source.width, height: source.height } } });
         expect(confirmed.subjectConfidence, kind).toBeGreaterThan(0);
       } else if (kind === 'two') {
         expect(confirmed.subjectRefusal?.reason).toBe('more-than-one-product');

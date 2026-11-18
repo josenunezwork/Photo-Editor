@@ -7,6 +7,7 @@ import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
 import { editMethodVersion, methodVersionView } from '@/lib/automation/generalImage/methodVersionModel';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import { deriveLocalSubjectEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
@@ -17,7 +18,7 @@ import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automatio
 import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/ui/projects/projectMethodReviewModel';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
-import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
+import { assessProjectSampleSubject, projectMethodSubjectFraming, UNASSESSED_PROJECT_SAMPLE, type ProjectMethodSubjectFraming, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
 
@@ -81,6 +82,7 @@ export class ProjectMethodStaleSampleError extends Error {}
 
 export interface ProjectSampleTrial {
   readonly refId: string;
+  readonly enlargementFraming?: ProjectMethodSubjectFraming;
   readonly witness: MethodSampleWitness | null;
   readonly trial: MethodSampleTrial | null;
   readonly reason: string | null;
@@ -103,7 +105,14 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
       const evidence = witness ? await subjectEvidence?.(version.definition, source, signal) : undefined;
       if (signal?.aborted) break;
       const trial = witness ? await runMethodSampleTrial(version, witness, evidence ? { ...source, evidence } : source, parameters) : null;
-      result = { refId, witness, trial, reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures, trial.result.receipt.subject?.route) : null };
+      let enlargementFraming: ProjectMethodSubjectFraming | undefined;
+      if (trial?.result.receipt.failures?.includes('source-enlargement-required') && version.definition.schema === 'general-image-method-v6') {
+        const anchor = version.definition.artifact.helpers.some(helper => helper.op === 'frame-subject' && helper.edgeClipped === 'anchor-flush');
+        const admitted = evidence && { alpha: evidence.alpha ?? null, confidence: evidence.confidence ?? 0, reason: evidence.refusalReason ?? null,
+          route: evidence.route ?? 'admitted-matte', borderContact: 0 };
+        enlargementFraming = projectMethodSubjectFraming(source, deriveLocalSubjectEvidence(source, admitted, anchor), anchor);
+      }
+      result = { refId, witness, trial, ...(enlargementFraming ? { enlargementFraming } : {}), reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures, trial.result.receipt.subject?.route) : null };
     } catch (error) {
       if (signal?.aborted) break;
       const reason = error instanceof ProjectMethodStaleSampleError ? 'stale-sample'

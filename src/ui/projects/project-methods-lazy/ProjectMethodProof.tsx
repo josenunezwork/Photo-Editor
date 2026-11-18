@@ -7,9 +7,11 @@ import { PROJECT_METHODS_COPY as COPY, projectMethodSampleCheckText } from './pr
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
 
-export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepted, rejected, busy, onAccept, onReject, onReplace }: {
+export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepted, rejected, busy, onAccept, onReject, onReplace, fix, previousSettings }: {
   readonly trial: ProjectSampleTrial; readonly photo: LibraryDocumentRef | undefined; readonly accepted: boolean; readonly rejected: boolean; readonly busy: boolean;
   readonly targetSize?: Size;
+  readonly fix?: { readonly label: string; readonly retry: () => void };
+  readonly previousSettings?: boolean;
   readonly onAccept: () => void; readonly onReject: () => void; readonly onReplace: () => void;
 }) {
   const title = ref?.title ?? trial.refId;
@@ -26,7 +28,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   const original = trial.witness ?? ref;
   const larger = original && targetSize && (targetSize.width > original.width || targetSize.height > original.height);
   return <li className="grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-sample={trial.refId}
-    data-project-method-sample-state={accepted ? 'accepted' : rejected ? 'rejected' : passed ? 'checks-passed' : 'needs-check'}>
+    data-project-method-sample-state={previousSettings ? 'previous-settings' : accepted ? 'accepted' : rejected ? 'rejected' : passed ? 'checks-passed' : 'needs-check'}>
     <ProjectMethodComparison afterFallback={COPY.noSampleResult} comparison={comparison} thumbnail={ref?.thumbnail} title={title} />
     {larger ? <p className="text-[11px] text-secondary">{COPY.largerThanOriginal(original.width, original.height)}
       {candidate ? ` ${COPY.largerCanvasPadding}` : ''}</p> : null}
@@ -39,11 +41,14 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
     {issues.length ? <ul className="grid gap-1 text-[12px] text-primary" data-project-method-sample-reason="true">
       {issues.map(check => <li key={check.metric}>{projectMethodSampleCheckText(check.metric, check.label, check.status === 'fail' ? 'fail' : 'unavailable')}</li>)}
     </ul> : !passed ? <p className="text-[12px] text-primary" data-project-method-sample-reason="true">{reason}</p> : null}
-    {passed ? <div className="flex flex-wrap items-center gap-2">
+    {previousSettings ? <p className="text-[11px] text-secondary">{COPY.previousSampleSettings}</p> : passed ? <div className="flex flex-wrap items-center gap-2">
       <button aria-pressed={accepted} className={accepted ? TOGGLE : PRIMARY} disabled={busy} onClick={onAccept} type="button">{accepted ? COPY.accepted : COPY.accept}</button>
       <button aria-pressed={rejected} className={TOGGLE} disabled={busy} onClick={onReject} type="button">{rejected ? COPY.rejected : COPY.reject}</button>
       {rejected ? <><span className="text-[11px] text-secondary">{COPY.rejectedHelp}</span>
         <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{COPY.replace}</button></> : null}
-    </div> : <button className={`${BUTTON} w-fit`} disabled={busy} onClick={onReplace} type="button">{COPY.replace}</button>}
+    </div> : <div className="flex flex-wrap gap-2">
+      {fix ? <button className={PRIMARY} disabled={busy} onClick={fix.retry} type="button">{fix.label}</button> : null}
+      <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{COPY.replace}</button>
+    </div>}
   </li>;
 }

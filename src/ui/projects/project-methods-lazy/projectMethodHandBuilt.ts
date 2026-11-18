@@ -20,6 +20,8 @@ export const HAND_BUILT_SIZES = {
   'portrait-1600-2000': { width: 1600, height: 2000 },
 } as const;
 export const HAND_BUILT_DEFAULTS = Object.freeze({ margin: 0.075, background: '#ffffff', shadow: 'keep' as const, size: HAND_BUILT_SIZES['square-1200'] });
+export const HAND_BUILT_MIN_MARGIN = 0.05;
+export const HAND_BUILT_MAX_MARGIN = 0.45;
 export const HAND_BUILT_MAX_EDGE = 16384; // The method recipe protocol caps each edge independently.
 const clip = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -56,7 +58,8 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
       : 'One whole product the photo shows completely, on a plain or separable background',
     excludes: settings.anchorClipped ? 'Several products, busy scenes, or outlines that cannot be separated'
       : 'Several products, busy scenes, products cut off at the photo edge, or outlines that cannot be separated', guidance: '',
-    parameters: [{ name: 'margin', type: 'number', min: 0.05, max: 0.2, default: Math.min(0.2, Math.max(0.05, settings.margin)) }], referenceSlots: [],
+    parameters: [{ name: 'margin', type: 'number', min: HAND_BUILT_MIN_MARGIN, max: HAND_BUILT_MAX_MARGIN,
+      default: Math.min(HAND_BUILT_MAX_MARGIN, Math.max(HAND_BUILT_MIN_MARGIN, settings.margin)) }], referenceSlots: [],
     artifact: { kind: 'recipe', execution: 'device-local', capabilityRevision: catalog.revision, referenceProfileDigest: null,
       targetProfile: { ...size, background: settings.background.toLowerCase(), tone: { mode: 'preserve' }, shadow: settings.shadow },
       limits: catalog.limits,
@@ -94,7 +97,7 @@ export function handBuiltSettingsOf(version: GeneralImageMethodVersion, fallback
   const margin = typeof binding === 'number' ? binding : d.parameters.find(p => p.name === (binding?.parameter ?? 'margin'))?.default;
   const { width, height, background, shadow } = d.artifact.targetProfile;
   const anchorClipped = frame ? frame.edgeClipped === 'anchor-flush' : fallback.anchorClipped;
-  return { name: d.name, request: d.purpose, margin: typeof margin === 'number' && margin >= 0.05 && margin <= 0.2 ? margin : fallback.margin,
+  return { name: d.name, request: d.purpose, margin: typeof margin === 'number' && margin >= HAND_BUILT_MIN_MARGIN && margin <= HAND_BUILT_MAX_MARGIN ? margin : fallback.margin,
     ...(anchorClipped ? { anchorClipped: true } : {}),
     size: { width, height }, background: validHandBuiltBackground(background) ? background.toLowerCase() : fallback.background,
     shadow: shadow === 'remove' || shadow === 'keep' ? shadow : fallback.shadow };

@@ -9,7 +9,7 @@ interface CheckResults {
   readonly results: ReadonlyMap<string, ProjectSampleSubject | null>;
 }
 
-export function useProjectSampleSubjectChecks(active: boolean, options: readonly ProjectSampleOption[] | null,
+export function useProjectSampleSubjectChecks(mode: 'all' | 'chosen' | null, options: readonly ProjectSampleOption[] | null,
   samples: readonly string[], documents: LibraryProject['documents'], anchorClipped: boolean): ReadonlyMap<string, ProjectSampleSubject | null> | null {
   const [completed, setCompleted] = useState<CheckResults | null>(null);
   const completedNow = useRef(completed);
@@ -19,9 +19,10 @@ export function useProjectSampleSubjectChecks(active: boolean, options: readonly
   useEffect(() => { latestDocuments.current = documents; }, [documents]);
 
   useEffect(() => {
-    if (!active || !options) return;
+    if (!mode || !options) return;
     const results = new Map(completedNow.current?.options === options ? completedNow.current.results : []);
-    const pending = new Set(options.map(option => option.sample.id).filter(id => !results.has(id)));
+    const ids = mode === 'chosen' ? chosen.current : options.map(option => option.sample.id);
+    const pending = new Set(ids.filter(id => !results.has(id)));
     if (!pending.size) return;
     let stopped = false;
     let running: string | undefined;
@@ -87,7 +88,7 @@ export function useProjectSampleSubjectChecks(active: boolean, options: readonly
     schedule();
     // Terminating the worker also interrupts a synchronous matte check or snapshot decode.
     return stop;
-  }, [active, options, anchorClipped]);
+  }, [mode, options, anchorClipped]);
 
   return completed?.options === options ? completed.results : null;
 }
