@@ -54,7 +54,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   engineReviewShare: 'Review Sample Previews',
   engineCancelPreviews: 'Cancel Previews',
   engineDescriptionNeeded: 'Describe the look before sharing.',
-  engineAbsent: 'This version of the editor uses the settings on this device.',
+  engineAbsent: 'Writing a look from a description needs the image engine, which this version of the app doesn’t include.',
   enginePreviewFailed: 'A sample preview couldn’t be prepared. Try again or use the controls on this device.',
   engineInterrupted: 'The image engine stopped responding. Check its connection or use the controls on this device.',
   engineNoPaidCalls: 'The engine hasn’t recorded a paid model call for this run. OpenAI may have received the previews and description to count tokens.',
