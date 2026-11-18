@@ -530,6 +530,17 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setRenaming(null); resetProof();
     setView('request');
   };
+  const renameForm = (lookExists: boolean) => renaming ? <div className="grid gap-2">
+    <label className="grid gap-1 text-[12px] text-primary">{COPY.renameTo}
+      <input className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary" maxLength={80}
+        onChange={event => setRenaming({ ...renaming, name: event.currentTarget.value })} value={renaming.name} /></label>
+    <p className="text-[11px] text-secondary">{lookExists ? COPY.renameHelp : COPY.renameUnavailable}</p>
+    <div className="flex gap-2">
+      <button className={PRIMARY} disabled={!lookExists || !renaming.name.trim() || renaming.name.trim() === renaming.method.name}
+        onClick={() => void startRename()} type="button">{COPY.renameContinue}</button>
+      <button className={BUTTON} onClick={() => setRenaming(null)} type="button">{COPY.cancel}</button>
+    </div>
+  </div> : null;
 
   const back = view === 'request' ? 'samples' : view === 'proof' ? reproof?.next ? 'samples' : 'request' : view === 'samples' && saved?.length ? 'list'
     : (view === 'run' && (runTarget || runProgress)) || view === 'review' ? 'list' : null;
@@ -602,16 +613,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 </div>
               </div>
               {latest.stale ? <p className="text-[12px] text-secondary">{COPY.staleLook}</p> : null}
-              {renaming?.method === method ? <div className="grid gap-2">
-                <label className="grid gap-1 text-[12px] text-primary">{COPY.renameTo}
-                  <input className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary" maxLength={80}
-                    onChange={event => setRenaming({ method, name: event.currentTarget.value })} value={renaming.name} /></label>
-                <p className="text-[11px] text-secondary">{COPY.renameHelp}</p>
-                <div className="flex gap-2">
-                  <button className={PRIMARY} disabled={!renaming.name.trim() || renaming.name.trim() === method.name} onClick={() => void startRename()} type="button">{COPY.renameContinue}</button>
-                  <button className={BUTTON} onClick={() => setRenaming(null)} type="button">{COPY.cancel}</button>
-                </div>
-              </div> : null}
+              {renaming?.method.methodId === method.methodId ? renameForm(true) : null}
               {expanded === method.methodId ? <ul className="grid gap-1">
                 {method.versions.map(entry => <li className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-primary" key={entry.version.contentDigest}>
                   <span>{entry.version.definition.name} · {COPY.version(entry.version.version)} · {COPY.provenOn(entry.proof.trials.length)}
@@ -630,6 +632,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             </li>;
           })}
         </ul>
+        {renaming && !savedLooks?.some(method => method.methodId === renaming.method.methodId) ? renameForm(false) : null}
       </section> : null}
 
       {view === 'samples' ? <section aria-labelledby="project-methods-samples" className={SECTION}>

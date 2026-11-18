@@ -48,7 +48,7 @@ function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 
   return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
 }
 
-it('refreshes saved looks from a scoped peer hint without navigating away from the list', async () => {
+it('refreshes saved looks from a scoped peer hint and keeps an unsaved rename available', async () => {
   const { project, method } = await catalogue();
   let receive: ((event: MessageEvent<unknown>) => void) | undefined;
   vi.stubGlobal('BroadcastChannel', class {
@@ -57,11 +57,21 @@ it('refreshes saved looks from a scoped peer hint without navigating away from t
   });
   const { container } = mount({ project, selectedIds: [] });
   await screen.findByText(method.name);
-  ports.saved.mockResolvedValue({ methods: [] });
-  await act(async () => { receive?.(new MessageEvent('message', { data: { kind: 'looks-changed', projectId: 'another' } })); });
+  fireEvent.click(screen.getByRole('button', { name: COPY.rename }));
+  fireEvent.change(screen.getByRole('textbox', { name: COPY.renameTo }), { target: { value: 'My draft name' } });
+  ports.saved.mockResolvedValue({ methods: [{ ...method, name: 'Peer name' }] });
+  const hint = (projectId: string) => receive?.(new MessageEvent('message', { data: { kind: 'looks-changed', projectId } }));
+  await act(async () => { hint('another'); });
   expect(ports.saved).toHaveBeenCalledTimes(1);
-  await act(async () => { receive?.(new MessageEvent('message', { data: { kind: 'looks-changed', projectId: project.id } })); });
-  expect(screen.queryByText(method.name)).toBeNull();
+  await act(async () => { hint(project.id); });
+  expect(screen.getByText('Peer name')).toBeTruthy();
+  expect((screen.getByRole('textbox', { name: COPY.renameTo }) as HTMLInputElement).value).toBe('My draft name');
+
+  ports.saved.mockResolvedValue({ methods: [] });
+  await act(async () => { hint(project.id); });
+  expect(screen.queryByText('Peer name')).toBeNull();
+  expect((screen.getByRole('textbox', { name: COPY.renameTo }) as HTMLInputElement).value).toBe('My draft name');
+  expect((screen.getByRole('button', { name: COPY.renameContinue }) as HTMLButtonElement).disabled).toBe(true);
   expect(container.ownerDocument.querySelector('[data-project-methods-view="list"]')).not.toBeNull();
 });
 
