@@ -59,4 +59,25 @@ describe('Project target criteria companion', () => {
     )).rejects.toThrow('Local AI companion is not enabled');
     expect(fetcher).not.toHaveBeenCalled();
   });
+
+  it('aborts one in-flight interpretation without waiting for the companion to respond', async () => {
+    const controller = new AbortController();
+    const fetcher = vi.fn<typeof fetch>(() => new Promise(() => undefined));
+    const pending = requestProjectTargetCriteriaCompanion(
+      { allowRemoteContent: true, criteriaText: 'Only picks' },
+      {
+        documentRef: { querySelector: () => ({ getAttribute: () => 'nonce' }) } as never,
+        fetcher,
+        locationRef: { origin: 'http://127.0.0.1:5173' },
+        signal: controller.signal,
+      },
+    );
+    const cancelled = new DOMException('Rule interpretation cancelled.', 'AbortError');
+    expect(fetcher).toHaveBeenCalledOnce();
+    const outcome = expect(pending).rejects.toBe(cancelled);
+    controller.abort(cancelled);
+    await outcome;
+    expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
 });
