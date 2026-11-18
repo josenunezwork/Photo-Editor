@@ -1,0 +1,64 @@
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { AutomationJobsDatabase } from './database';
+import { PROJECT_METHOD_JOB_KIND } from './projectMethodTypes';
+import { isTerminalAutomationJob, type AutomationJobItem, type AutomationJobRecord } from './types';
+
+export interface ProjectMethodCoverage {
+  readonly kept: number;
+  readonly prepared: number;
+  readonly total: number;
+  readonly newPhotoIds: readonly string[];
+}
+
+export function projectMethodPhotos(project: LibraryProject): LibraryDocumentRef[] {
+  const counts = new Map<string, number>();
+  for (const ref of project.documents) counts.set(ref.id, (counts.get(ref.id) ?? 0) + 1);
+  return project.documents.filter(ref => ref.source.kind !== 'placeholder' && counts.get(ref.id) === 1);
+}
+
+export function projectMethodJobs(jobs: readonly AutomationJobRecord[], project: Pick<LibraryProject, 'id' | 'createdAt'>): AutomationJobRecord[] {
+  return jobs.filter(({ plan }) => plan.kind === PROJECT_METHOD_JOB_KIND && plan.target.kind === 'project'
+    && plan.target.projectId === project.id && plan.projectMethod?.projectCreatedAt === project.createdAt);
+}
+
+const ATTEMPTED = 1, PREPARED = 2, KEPT = 3;
+function itemCoverage(item: AutomationJobItem, ref: LibraryDocumentRef, active: boolean): number {
+  const keep = item.methodKeep;
+  if (keep?.state === 'kept' || (keep?.state === 'undo-intent' || keep?.state === 'uncertain')
+    && keep.publication && ref.source.kind === 'snapshot' && ref.source.tileDocumentId === keep.publication.headTileDocumentId) return KEPT;
+  if (item.status === 'succeeded' && item.methodResult && !keep) return PREPARED;
+  // An unfinished run already owns its queued targets. A stopped run can leave untouched items in the ledger.
+  return active || item.startedAt !== null || keep || item.methodResult ? ATTEMPTED : 0;
+}
+
+/** Uses only saved Job metadata. Samples, detached pixels, and source files are never loaded here. */
+export async function readProjectMethodCoverage(project: LibraryProject, methodIds: readonly string[],
+  database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>): Promise<ReadonlyMap<string, ProjectMethodCoverage>> {
+  const photos = projectMethodPhotos(project);
+  const states = new Map(methodIds.map(id => [id, new Map<string, number>()]));
+  const refs = new Map(photos.map(ref => [ref.id, ref]));
+  const jobs = projectMethodJobs((await database.list()).jobs, project);
+  for (const job of jobs) {
+    const method = states.get(job.plan.recipeId);
+    const targets = job.plan.projectMethod!.targets;
+    if (!method || !targets.some(target => refs.has(target.documentRefId))) continue;
+    const { items, corruptCount } = await database.listItems(job.id);
+    if (corruptCount || items.length !== targets.length) throw new Error('Project look coverage is unavailable.');
+    const active = !isTerminalAutomationJob(job.status);
+    for (const item of items) {
+      const ref = refs.get(item.documentRefId);
+      if (!ref || targets[item.ordinal]?.documentRefId !== ref.id) continue;
+      method.set(ref.id, Math.max(method.get(ref.id) ?? 0, itemCoverage(item, ref, active)));
+    }
+  }
+  return new Map([...states].map(([id, coverage]) => {
+    let kept = 0, prepared = 0;
+    const newPhotoIds = photos.filter(ref => {
+      const state = coverage.get(ref.id) ?? 0;
+      if (state === KEPT) kept++;
+      if (state === PREPARED) prepared++;
+      return state === 0;
+    }).map(ref => ref.id);
+    return [id, { kept, prepared, total: photos.length, newPhotoIds }];
+  }));
+}

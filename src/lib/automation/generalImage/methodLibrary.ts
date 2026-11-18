@@ -137,20 +137,37 @@ function parseRow(value: unknown, projectId: string): ParsedMethodRow | null {
       baseBytes: methodLibraryBaseBytes(row), learning: readMethodLibrarySidecar(row, version) } : null;
 }
 
-/** Local project records retain inert definitions and advisory metadata; loading never authorizes execution. */
+type ReadProjectMethodsResult = GeneralImageMethodList | Readonly<{ status: 'empty' }>;
+
+/** Read-only views must work even before the first Save initializes the write fence. */
+export function readProjectMethods(projectId: string): Promise<ReadProjectMethodsResult> {
+  return loadProjectMethods(projectId, false);
+}
+
+/** Prepares the project fence used by Save, Delete, and learning mutations. */
 export async function listProjectMethods(projectId: string, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<GeneralImageMethodList> {
+  const result = await loadProjectMethods(projectId, true, preparedReferenceCapability, supportSetCapability);
+  return result.status === 'empty' ? { status: 'corrupt' } : result;
+}
+
+async function loadProjectMethods(projectId: string, initializeFence: boolean, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<ReadProjectMethodsResult> {
   const preparedReference = parseGeneralImageMethodPreparedReferenceCapability(preparedReferenceCapability);
   const supportSet = parseGeneralImageMethodSupportSetCapability(supportSetCapability);
   if (!validId(projectId)) return { status: 'project-missing' };
   try {
-    const identity = await readProjectIncarnationV1(projectId);
-    if (!identity) return { status: 'project-missing' };
-    const result = await runImageMethodTransaction(projectId, 'readwrite', (incarnation, rows, store) => {
-      if (incarnation !== identity) return null;
+    const identity = initializeFence ? await readProjectIncarnationV1(projectId) : null;
+    if (initializeFence && !identity) return { status: 'project-missing' };
+    const result = await runImageMethodTransaction(projectId, initializeFence ? 'readwrite' : 'readonly', (incarnation, rows, store) => {
+      if (initializeFence && incarnation !== identity) return null;
       let epoch = epochOf(rows, projectId);
-      if (!epoch && !rows.some(row => isRecord(row) && row.id === fenceKey(projectId))) { epoch = crypto.randomUUID(); store.put({ id: fenceKey(projectId), epoch }); }
-      return epoch ? { rows: methodRows(rows, projectId), fence: { incarnation, epoch } } : null;
+      if (!epoch && initializeFence && !rows.some(row => isRecord(row) && row.id === fenceKey(projectId))) {
+        epoch = crypto.randomUUID();
+        store.put({ id: fenceKey(projectId), epoch });
+      }
+      if (incarnation && epoch) return { rows: methodRows(rows, projectId), fence: { incarnation, epoch } };
+      return !initializeFence && rows.length === 0 ? 'empty' as const : null;
     });
+    if (result === 'empty') return { status: 'empty' };
     if (!result) return { status: 'corrupt' };
     if (result.rows.length > GENERAL_IMAGE_METHOD_LIMITS.projectMethods * GENERAL_IMAGE_METHOD_LIMITS.projectVersions) return { status: 'corrupt' };
     const unavailable = result.rows.map(row => readUnavailableMethodRow(row, projectId)).filter((row): row is GeneralImageUnavailableMethodRow => row !== null);

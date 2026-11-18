@@ -1,4 +1,4 @@
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBDatabase, IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
 import { sampleTestSources, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
@@ -38,6 +38,21 @@ describe('project method proof and Save', () => {
     await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [] });
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it('reads the latest saved looks in readonly transactions even before the first Save', async () => {
+    const transactions = vi.spyOn(IDBDatabase.prototype, 'transaction');
+    expect(await readSavedProjectMethods('project')).toEqual({ methods: [] });
+    expect(await rows()).toEqual([]);
+    expect(transactions).toHaveBeenCalled();
+    expect(transactions.mock.calls.every(([, mode]) => mode === 'readonly')).toBe(true);
+    const { context, proof } = await provenOnSamples();
+    expect(await saveProvenProjectMethod('project', context, proof)).toBe('saved');
+    const before = await rows();
+    transactions.mockClear();
+    expect((await readSavedProjectMethods('project'))?.methods).toHaveLength(1);
+    expect(await rows()).toEqual(before);
+    expect(transactions.mock.calls.every(([, mode]) => mode === 'readonly')).toBe(true);
+  });
 
   it('refuses Save when the method changed after its samples were accepted, and writes nothing', async () => {
     const { version, proof, context } = await provenOnSamples();
@@ -166,7 +181,9 @@ describe('project method runs', () => {
   it('a Run changes no project head or History until Keep, and Keep then Undo restores exactly', async () => {
     const s = await methodJobTestSetup();
     const before = structuredClone(s.project);
-    const { submission } = await projectMethodRunSubmission(s.project, s.version, s.proof, s.project.documents.map(d => d.id), s.publication.readSource);
+    const ids = s.project.documents.slice(1).map(d => d.id);
+    const { submission } = await projectMethodRunSubmission(s.project, s.version, s.proof, ids, s.publication.readSource, undefined, true);
+    expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, targets: ids.map(documentRefId => ({ documentRefId })) });
     expect(await sha256Text(methodJobJson(submission.plan))).toBe(await sha256Text(methodJobJson(JSON.parse(JSON.stringify(submission.plan)))));
     const created = await s.database.submit({ ...submission, id: 'run-two' });
     expect(created.status).toBe('created');
@@ -174,14 +191,16 @@ describe('project method runs', () => {
     expect(s.project).toEqual(before);
     expect(s.commands()).toBe(0);
     const results = await projectMethodResultRows(s.database, 'run-two');
-    expect(results.map(row => row.state)).toEqual(['changed', 'changed', 'changed']);
+    expect(results.map(row => row.documentRefId)).toEqual(ids);
+    expect(results.map(row => row.state)).toEqual(['changed', 'changed']);
     expect(await keepProjectMethodResults('run-two', passingOrdinals(results).slice(0, 1), { database: s.database, ...s.publication })).toEqual(['kept']);
     expect(s.commands()).toBe(1);
-    expect(s.project.documents[0]).not.toEqual(before.documents[0]);
+    expect(s.project.documents[0]).toEqual(before.documents[0]);
+    expect(s.project.documents[1]).not.toEqual(before.documents[1]);
     expect((await projectMethodResultRows(s.database, 'run-two'))[0]!.state).toBe('kept');
     expect(await undoProjectMethodResult('run-two', 0, { database: s.database, ...s.publication })).toBe('undone');
     expect(s.project).toEqual(before);
-    expect(passingOrdinals(await projectMethodResultRows(s.database, 'run-two'))).toEqual([1, 2]);
+    expect(passingOrdinals(await projectMethodResultRows(s.database, 'run-two'))).toEqual([1]);
   });
 
   it('refuses Keep of a photo this device cannot open before any durable intent, so it stays keepable elsewhere', async () => {

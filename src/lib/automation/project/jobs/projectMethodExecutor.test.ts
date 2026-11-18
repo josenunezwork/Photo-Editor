@@ -11,6 +11,31 @@ import { AutomationJobCoordinator } from './coordinator';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
 import { runProjectMethodJob } from './projectMethodExecutor';
+import { createProjectMethodSubmission } from './projectMethodPlan';
+import { projectMethodSource } from './projectMethodTypes';
+
+it('resolves a scoped run from durable browser-only metadata without calling the paired engine port', async () => {
+  const s = await methodJobTestSetup();
+  const target = s.submission.plan.projectMethod!.targets[1]!;
+  const scoped = await createProjectMethodSubmission({ id: 'browser-only', dedupeKey: 'browser-only', project: s.project,
+    version: s.version, proof: s.proof, targets: [{ documentRefId: target.documentRefId, source: projectMethodSource(target) }], browserOnly: true });
+  await s.database.submit(scoped);
+  const claimed = await s.database.claim('browser-only', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  const before = structuredClone(s.project.documents);
+  const paired = vi.fn(async () => undefined);
+  const browser = vi.fn(async () => undefined);
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource: s.publication.readSource, subjectEvidence: paired, browserSubjectEvidence: browser,
+  }, async () => s.project, { assertActive() {} });
+  expect((await s.database.listItems('browser-only')).items).toEqual([expect.objectContaining({
+    documentRefId: target.documentRefId, status: 'succeeded',
+  })]);
+  expect(browser).toHaveBeenCalledOnce();
+  expect(paired).not.toHaveBeenCalled();
+  expect(s.project.documents).toEqual(before);
+  expect(s.commands()).toBe(0);
+});
 
 const token = 'a'.repeat(64);
 afterEach(() => { generalImageSessionSetup.clear(); vi.unstubAllGlobals(); });

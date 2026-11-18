@@ -1,6 +1,6 @@
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
-import { listProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
+import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod } from '@/lib/automation/generalImage/methodLibrary';
 import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
@@ -127,37 +127,19 @@ export type ProjectMethodSaveOutcome = 'saved' | 'stale' | 'quota' | 'failed';
  * stale and nothing is written.
  */
 export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null): Promise<ProjectMethodSaveOutcome> {
-  const list = await listProjectMethods(projectId);
-  if (list.status !== 'ready') return 'failed';
-  const view = await methodVersionView(current, proof, list.methods);
+  const existing = await readProjectMethods(projectId);
+  if (existing.status !== 'ready' && existing.status !== 'empty') return 'failed';
+  const view = await methodVersionView(current, proof, existing.status === 'ready' ? existing.methods : []);
   if (view.proofStatus !== 'proven' || !proof) return 'stale';
   if (!view.canSave) return view.saved ? 'saved' : 'quota';
+  const list = existing.status === 'ready' ? existing : await listProjectMethods(projectId);
+  if (list.status !== 'ready') return 'failed';
   const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true);
   return saved.status === 'saved' || saved.status === 'existing' ? 'saved' : saved.status === 'quota' ? 'quota' : saved.status === 'invalid' ? 'stale' : 'failed';
 }
 
 // ── Saved methods ───────────────────────────────────────────────────────────
-export interface SavedProjectMethod {
-  readonly methodId: string;
-  readonly name: string;
-  readonly versions: readonly { readonly version: GeneralImageMethodVersion; readonly proof: MethodSampleProof }[];
-}
-export async function readSavedProjectMethods(projectId: string): Promise<{ readonly methods: readonly SavedProjectMethod[]; readonly fence: GeneralImageMethodFence } | null> {
-  const list = await listProjectMethods(projectId);
-  if (list.status !== 'ready') return null;
-  const groups = new Map<string, SavedProjectMethod['versions'][number][]>();
-  for (const version of list.methods) {
-    if (version.definition.schema !== 'general-image-method-v6') continue;
-    const proof = list.evidence.find(e => e.methodId === version.methodId && e.contentDigest === version.contentDigest)?.summary.sampleProof;
-    if (!proof) continue;
-    groups.set(version.methodId, [...(groups.get(version.methodId) ?? []), { version, proof }]);
-  }
-  const methods = [...groups.entries()].map(([methodId, versions]) => {
-    const sorted = versions.sort((a, b) => a.version.version - b.version.version);
-    return { methodId, name: sorted.at(-1)!.version.definition.name, versions: sorted };
-  }).sort((a, b) => a.name.localeCompare(b.name));
-  return { methods, fence: list.fence };
-}
+export { readSavedProjectMethods, type SavedProjectMethod } from './projectMethodSavedLooks';
 /** A rename or change makes a successor version; the old version and its proof stay untouched. */
 export async function successorProjectMethod(base: GeneralImageMethodVersion, history: readonly GeneralImageMethodVersion[], next: GeneralImageMethodVersion) {
   const edited = await editMethodVersion(base, history, { definition: next.definition });
@@ -203,7 +185,8 @@ export async function startProjectMethodRun(projectId: string, total: number,
  * project head or History until the person keeps a result.
  */
 export async function projectMethodRunSubmission(project: LibraryProject, version: GeneralImageMethodVersion, proof: MethodSampleProof,
-  refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
+  refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void,
+  browserOnly?: true): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
   const targets: { documentRefId: string; source: MethodSampleWitness }[] = [];
   const unreadable: string[] = [];
   for (const refId of refIds) {
@@ -215,7 +198,7 @@ export async function projectMethodRunSubmission(project: LibraryProject, versio
   }
   if (!targets.length) throw new Error('no-readable-targets');
   const submission = await createProjectMethodSubmission({ dedupeKey: `project-method:${project.id}:${version.methodId}:${version.version}:${crypto.randomUUID()}`,
-    project, version, proof, targets });
+    project, version, proof, targets, browserOnly });
   return { submission, unreadable };
 }
 

@@ -32,6 +32,7 @@ export interface ProjectMethodScope {
   readonly proofJson: string;
   readonly projectCreatedAt: number;
   readonly targets: readonly ProjectMethodTarget[];
+  readonly browserOnly?: true;
 }
 export interface ProjectMethodResultReceipt {
   readonly candidateId: string;
@@ -69,9 +70,10 @@ const jsonText = (v: unknown, max: number): v is string => typeof v === 'string'
 
 /** Only structural, bounded metadata parsing belongs in the boot-reachable Jobs decoder. */
 export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | null {
-  const v = readExactDataRecord(value, { required: ['versionJson', 'proofJson', 'projectCreatedAt', 'targets'] });
+  const v = readExactDataRecord(value, { required: ['versionJson', 'proofJson', 'projectCreatedAt', 'targets'], optional: ['browserOnly'] });
   const targets = v && readDenseDataArray(v.targets, 256);
-  if (!v || !jsonText(v.versionJson, 65536) || !jsonText(v.proofJson, 65536) || !integer(v.projectCreatedAt) || !targets?.length) return null;
+  if (!v || !jsonText(v.versionJson, 65536) || !jsonText(v.proofJson, 65536) || !integer(v.projectCreatedAt) || !targets?.length
+    || (v.browserOnly !== undefined && v.browserOnly !== true)) return null;
   const parsed: ProjectMethodTarget[] = [];
   for (const target of targets) {
     const t = readExactDataRecord(target, { required: ['documentRefId', 'headTileDocumentId', 'revisionAtAdd', 'versionCount', 'sourceJson'] });
@@ -86,7 +88,8 @@ export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | n
     parsed.push(t as unknown as ProjectMethodTarget);
   }
   if (new Set(parsed.map(t => t.documentRefId)).size !== parsed.length) return null;
-  return { versionJson: v.versionJson, proofJson: v.proofJson, projectCreatedAt: v.projectCreatedAt, targets: parsed };
+  return { versionJson: v.versionJson, proofJson: v.proofJson, projectCreatedAt: v.projectCreatedAt, targets: parsed,
+    ...(v.browserOnly ? { browserOnly: true } : {}) };
 }
 export function decodeProjectMethodResult(value: unknown): ProjectMethodResultReceipt | null {
   const v = readExactDataRecord(value, { required: ['candidateId', 'payloadDigest', 'storageBytes', 'executionJson'] });
