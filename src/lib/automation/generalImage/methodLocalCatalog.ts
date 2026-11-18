@@ -9,7 +9,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodLocalSubject.ts',
   'src/lib/automation/generalImage/methodLocalSam.ts',
   'src/lib/automation/generalImage/methodSamProtocol.ts',
-  'src/lib/segmentation/sam31Protocol.ts',
+  'src/lib/segmentation/localSamIdentity.ts',
   'src/lib/segmentation/localSamRaster.ts',
   'src/lib/automation/generalImage/methodLocalPixels.ts',
   'src/lib/automation/generalImage/methodLocalFraming.ts',
@@ -37,7 +37,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'e5c9b043a466837618528b501254f1098ae227a7d24a5c3208471b2cfe59d563';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'c05d59dbe81b1ba796673a95e80c4bf9d8cb97e7b5695ecb782cfd3409814538';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',

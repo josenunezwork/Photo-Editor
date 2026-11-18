@@ -1,9 +1,8 @@
 import { isExactDataRecord } from '@/lib/automation/guards';
+import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from './localSamIdentity';
 
+export { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID };
 export const SAM31_VERSION = 'sam3.1-selection-v1' as const;
-export const SAM31_MODEL_ID = 'sam3.1-multiplex' as const;
-export const SAM31_BACKEND = 'mps' as const;
-export const SAM31_CHECKPOINT_SHA256 = '0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6' as const;
 export const SAM31_MAX_PIXELS = 4_194_304;
 export const SAM31_MAX_DIMENSION = 8192;
 /** The request bound, shared with the browser selection protocol. A text answer can be larger: see SAM31_MAX_RESPONSE_BYTES. */

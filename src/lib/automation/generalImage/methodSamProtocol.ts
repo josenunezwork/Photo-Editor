@@ -1,5 +1,6 @@
 import { isExactDataRecord } from '@/lib/automation/guards';
-import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
+import type { Sam31Request, Sam31Response } from '@/lib/segmentation/sam31Protocol';
 
 export const METHOD_SAM_VERSION = 'method-sam-v1' as const;
 export const METHOD_SAM_MAX_PIXELS = 4_194_304;
