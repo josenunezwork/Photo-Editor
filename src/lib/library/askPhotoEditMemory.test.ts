@@ -7,7 +7,7 @@ import {
 
 beforeEach(() => { localStorage.clear(); });
 const warm = (visit = 'visit-1', temperaturePermille = 480): StoredAskKeep => ({
-  visit, effects: [{ id: 'effect-1', print: '0123456789abcdef' }], wordings: ['make it warmer'],
+  visit, effects: [{ id: 'effect-1', type: 'color-temperature', print: '0123456789abcdef' }], wordings: ['make it warmer'],
   operations: [{ kind: 'temperature', values: { temperaturePermille, tintPermille: 0 } }],
 });
 
@@ -40,7 +40,7 @@ it('reads a record it cannot trust as nothing remembered', () => {
   expect(stored({ version: 1, photos: [{ key: 'photo', keeps: [{ ...keep, operations: [{ kind: 'temperature', values: { temperaturePermille: '480' } }] }] }] })).toEqual([]);
   expect(stored({ version: 1, photos: [{ key: 'photo', keeps: [{ ...keep, operations: [{ kind: 'temperature', values: { temperaturePermille: 0.5 } }] }] }] })).toEqual([]);
   expect(stored({ version: 1, photos: [{ key: 'photo', keeps: [{ ...keep, effects: [] }] }] })).toEqual([]);
-  expect(stored({ version: 1, photos: [{ key: 'photo', keeps: [{ ...keep, effects: [{ id: 'effect-1' }] }] }] })).toEqual([]);
+  expect(stored({ version: 1, photos: [{ key: 'photo', keeps: [{ ...keep, effects: [{ id: 'effect-1', type: 'color-temperature' }] }] }] })).toEqual([]);
   expect(stored({ version: 1, photos: [{ key: 'photo', keeps: Array.from({ length: ASK_PHOTO_EDIT_MEMORY_KEEP_LIMIT + 1 }, () => keep) }] })).toEqual([]);
   localStorage.setItem(ASK_PHOTO_EDIT_MEMORY_KEY, '{not json');
   expect(readAskPhotoEditMemory('photo')).toEqual([]);

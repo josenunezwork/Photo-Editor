@@ -17,8 +17,8 @@ const EFFECT_LIMIT = 24;
 
 /** One kept operation: its kind and its numeric fields, exactly as the draft graph held them. */
 export type StoredAskKeptOperation = Readonly<{ kind: string; values: Readonly<Record<string, number>> }>;
-/** An adjustment node the Keep wrote: its document id and a fingerprint of its type and settings. */
-export type StoredAskKeptEffect = Readonly<{ id: string; print: string }>;
+/** An adjustment node the Keep wrote: its document id, its type, and a fingerprint of its type and settings. */
+export type StoredAskKeptEffect = Readonly<{ id: string; type: string; print: string }>;
 export interface StoredAskKeep {
   /** One Ask visit to the photo. A second Keep in the same visit replaces that visit's entry, since it carries the first. */
   readonly visit: string;
@@ -35,7 +35,7 @@ function isKeptOperation(value: unknown): value is StoredAskKeptOperation {
   const entries = Object.entries(value.values);
   return entries.length <= FIELD_LIMIT && entries.every(([field, amount]) => field.length <= 40 && typeof amount === 'number' && Number.isSafeInteger(amount));
 }
-const isKeptEffect = (value: unknown): value is StoredAskKeptEffect => isRecord(value) && shortText(value.id, 160) && shortText(value.print, 80);
+const isKeptEffect = (value: unknown): value is StoredAskKeptEffect => isRecord(value) && shortText(value.id, 160) && shortText(value.type, 40) && shortText(value.print, 80);
 function isKeep(value: unknown): value is StoredAskKeep {
   return isRecord(value) && shortText(value.visit, 80)
     && Array.isArray(value.effects) && value.effects.length > 0 && value.effects.length <= EFFECT_LIMIT && value.effects.every(isKeptEffect)
@@ -46,7 +46,7 @@ function isKeep(value: unknown): value is StoredAskKeep {
 function copyKeep(keep: StoredAskKeep): StoredAskKeep {
   return {
     visit: keep.visit, wordings: [...keep.wordings],
-    effects: keep.effects.map(effect => ({ id: effect.id, print: effect.print })),
+    effects: keep.effects.map(effect => ({ id: effect.id, type: effect.type, print: effect.print })),
     operations: keep.operations.map(operation => ({ kind: operation.kind, values: { ...operation.values } })),
   };
 }

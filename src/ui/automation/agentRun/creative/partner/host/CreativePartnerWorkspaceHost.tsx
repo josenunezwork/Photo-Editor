@@ -1166,12 +1166,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return { code: 'accepted' as const };
     }
     // With nothing drafted and no photo prepared, a bare "undo" has nothing of Ask's to step back: answer at once,
-    // never by preparing the photo (which could fail and answer about the photo instead).
+    // never by preparing the photo (which could fail and answer about the photo instead). An earlier visit's Keep
+    // still on the photo is something to take back, so the planner reads those words.
     if ((input.type === 'submit' || input.type === 'steer')
       && !keptUndo.available
       && live.client.getView().currentDraft === null
       && (!live.client.getView().source || live.client.getView().sourceStatus !== 'current')
-      && creativeAssignmentFollowUpV1(input.text)?.kind === 'undo') {
+      && creativeAssignmentFollowUpV1(input.text)?.kind === 'undo'
+      && readEarlierKeep()?.onPhoto !== true) {
       const generation = initialRequest.captureDraftGeneration();
       retireInitialRequest();
       consumeSubmittedKeepUndoWords(input, generation);

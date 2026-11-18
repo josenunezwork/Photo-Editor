@@ -218,7 +218,7 @@ export function askPhotoKeepMemory(input: Readonly<{
   const effects: StoredAskKeptEffect[] = [];
   for (const [id, node] of documentEffects(input.after)) {
     const print = effectPrint(node);
-    if (earlier.get(id) !== print || carried.has(id)) effects.push({ id, print });
+    if (earlier.get(id) !== print || carried.has(id)) effects.push({ id, type: node.type, print });
   }
   if (effects.length === 0 || effects.length > MEMORY_EFFECT_LIMIT) return null;
   const wordings = [...new Set(input.wordings.map(wording => wording.trim()).filter(Boolean))].slice(-MEMORY_WORDING_LIMIT).map(wording => wording.slice(0, 2000));
@@ -226,9 +226,10 @@ export function askPhotoKeepMemory(input: Readonly<{
 }
 
 /**
- * The newest Keep remembered for this photo, read against the photo as it is now. The photo carries it
- * when every node it wrote is present and unchanged, and has lost it when none is; when only some are, or
- * they were edited by hand, what is on the photo is neither, so nothing is offered.
+ * The newest Keep remembered for this photo, read against the photo as it is now. Nodes are matched by
+ * type and settings, not id, because reopening a saved photo gives its nodes new ids. The photo carries
+ * the Keep when every node it wrote is there unchanged, and has lost it when none is; when only some are,
+ * or they were edited by hand, what is on the photo is neither, so nothing is offered.
  */
 export function readAskEarlierKeep(storageKey: string | null, document: Document | null): CreativeAssignmentEarlierKeepV1 | null {
   if (!storageKey || !document) return null;
@@ -240,8 +241,15 @@ export function readAskEarlierKeep(storageKey: string | null, document: Document
     if (!value || UNREMEMBERED_KINDS.has(value.kind)) return null;
     operations.push(value);
   }
-  const live = documentEffects(document);
-  const present = keep.effects.filter(effect => live.has(effect.id));
-  if (present.length > 0 && (present.length < keep.effects.length || present.some(effect => effectPrint(live.get(effect.id)!) !== effect.print))) return null;
-  return Object.freeze({ operations: Object.freeze(operations), wordings: Object.freeze([...keep.wordings]), onPhoto: present.length > 0 });
+  const nodes = [...documentEffects(document).values()];
+  const unmatched = nodes.map(effectPrint);
+  let present = 0;
+  for (const effect of keep.effects) {
+    const index = unmatched.indexOf(effect.print);
+    if (index >= 0) { unmatched.splice(index, 1); present += 1; }
+  }
+  if (present > 0 && present < keep.effects.length) return null;
+  // A node of a kept type with other settings may be the kept one edited by hand: stacking the kept values again could double it.
+  if (present === 0 && keep.effects.some(effect => nodes.some(node => node.type === effect.type))) return null;
+  return Object.freeze({ operations: Object.freeze(operations), wordings: Object.freeze([...keep.wordings]), onPhoto: present > 0 });
 }
