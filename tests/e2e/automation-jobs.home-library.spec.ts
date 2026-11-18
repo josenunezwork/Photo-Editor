@@ -1141,7 +1141,7 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
   });
   await expect(reportDownload).toHaveCount(0);
   await jobMore(historyJob).click();
-  await expect(historyJob.getByText('Project: Automation Queue Journey')).toBeVisible();
+  await expect(historyJob.getByText('Project: Automation Queue Journey', { exact: true })).toBeVisible();
   await expect(reportDownload).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
   await reportDownload.click();
