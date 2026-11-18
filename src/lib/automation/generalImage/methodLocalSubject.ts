@@ -3,10 +3,11 @@ import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { isBusySceneOrMultiObject, segmentBusySceneSubject } from '@/lib/marketplace/busySceneCutout';
 import { maskSanity } from '@/lib/marketplace/subject';
 import { labelComponents } from '@/lib/marketplace/morphology';
-import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
+import { measureMaxSourceEdgeContact, measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
 import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
+import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
 
 export interface LocalSubjectEvidence {
   readonly alpha: Uint8Array | null;
@@ -36,7 +37,7 @@ export function localMethodWorkingSource(source: { width: number; height: number
 }
 
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
-export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean } {
+export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean } {
   const working = localMethodWorkingSource(source);
   const { width, height, data: rgba } = working;
   let alpha: Uint8Array | null = null, method: SubjectCutoutMethod = 'plain-background', route = 'source-alpha';
@@ -60,7 +61,11 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   if (!alpha) return result({ alpha: null, confidence: 0, reason: 'no-subject', route, borderContact: 1 });
   const sanity = maskSanity(alpha, { width, height });
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
-  let reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed' : borderContact > 0.025 ? 'cropped-at-source-frame' : null;
+  const clipped = borderContact > METHOD_CLIPPED_CONTACT;
+  // The source's own matte explicitly supplies the product. An opaque clipped scene still needs product evidence.
+  let reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed'
+    : clipped && !(anchorClipped && hasAlpha) ? 'cropped-at-source-frame' : null;
+  if (!reason && clipped && consolidateSubjectMatte(alpha, width, height).pieces > 1) reason = 'more-than-one-product';
   if (!reason && !hasAlpha && assessSubjectMatteConfidenceV1({ width, height, rgba, subjectAlpha: alpha, method, hasFace: false }) === 'low') reason = 'not-separated';
   return result({ alpha: reason ? null : hasAlpha ? Uint8Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]!)
     : upsampleAlpha8Bilinear(alpha, width, height, source.width, source.height),
@@ -68,16 +73,19 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
 }
 
 /** All segmentation is local. A refusal survives every fallback, including a supplied coarse matte. */
-export function deriveLocalSubjectEvidence(source: { width: number; height: number; rgba: Uint8Array }, admitted?: LocalSubjectEvidence): LocalSubjectEvidence {
+export function deriveLocalSubjectEvidence(source: { width: number; height: number; rgba: Uint8Array }, admitted?: LocalSubjectEvidence, anchorClipped = false): LocalSubjectEvidence {
   if (admitted?.reason) return { ...admitted, alpha: null };
-  if (!admitted?.alpha) return deriveClassicalSubject(source).evidence;
+  if (!admitted?.alpha) return deriveClassicalSubject(source, anchorClipped).evidence;
   const working = localMethodWorkingSource(source);
   const { width, height } = working;
   if (admitted.alpha.length !== source.width * source.height || !Number.isFinite(admitted.confidence) || admitted.confidence < 0.95) return { alpha: null, confidence: 0, reason: 'matte-confidence-unavailable', route: admitted.route, borderContact: 1 };
   const alpha = upsampleAlpha8Bilinear(admitted.alpha, source.width, source.height, width, height);
   const sanity = maskSanity(alpha, { width, height });
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
-  const reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed' : borderContact > 0.025 ? 'cropped-at-source-frame' : null;
+  const clipped = borderContact > METHOD_CLIPPED_CONTACT;
+  const reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed'
+    : clipped && !anchorClipped ? 'cropped-at-source-frame'
+    : clipped && consolidateSubjectMatte(alpha, width, height).pieces > 1 ? 'more-than-one-product' : null;
   return { alpha: reason ? null : admitted.alpha.slice(), confidence: reason ? 0 : admitted.confidence, reason, route: admitted.route, borderContact };
 }
 
@@ -207,7 +215,7 @@ function edgeAgreement(working: { width: number; height: number; data: Uint8Arra
  * frame, a plausible size, a contour that sits on real edges, no person or animal, and no gross contradiction of a
  * classical mask where one exists.
  */
-export function assessSubjectMatte(working: { width: number; height: number; data: Uint8Array }, alpha: Uint8Array, options: { pieces: number; classical?: Uint8Array | null; excluded?: readonly Uint8Array[]; modelScore?: { kind: 'box' | 'text'; value: number } }): { measures: SubjectMatteMeasures; reason: string | null } {
+export function assessSubjectMatte(working: { width: number; height: number; data: Uint8Array }, alpha: Uint8Array, options: { pieces: number; classical?: Uint8Array | null; excluded?: readonly Uint8Array[]; modelScore?: { kind: 'box' | 'text'; value: number }; anchorClipped?: boolean }): { measures: SubjectMatteMeasures; reason: string | null } {
   const { width, height } = working, n = width * height;
   const on = Uint8Array.from(alpha, v => (v >= 128 ? 1 : 0));
   let area = 0;
@@ -225,10 +233,13 @@ export function assessSubjectMatte(working: { width: number; height: number; dat
   const excludedOverlap = Math.max(0, ...(options.excluded ?? []).map(mask => overlapShare(mask, 'subject')));
   const limits = SUBJECT_MATTE_ADMISSION;
   const model = options.modelScore;
+  const clippedSides = options.anchorClipped && options.excluded && model
+    ? Object.values(measureSourceEdgeContacts(alpha, working)).filter(contact => contact > METHOD_CLIPPED_CONTACT).length : 0;
+  const canAnchor = clippedSides >= 1 && clippedSides <= 2 && excludedOverlap === 0;
   const reason = model && model.value < (model.kind === 'box' ? limits.minimumBoxScore : limits.minimumTextScore) ? 'model-unsure'
     : options.pieces !== 1 ? (options.pieces ? 'split-subject' : 'no-subject')
     : coverage < limits.minimumCoverage || coverage > limits.maximumCoverage ? 'implausible-subject-size'
-    : frameContact > limits.maximumFrameContact ? 'cropped-at-source-frame'
+    : frameContact > limits.maximumFrameContact && !canAnchor ? 'cropped-at-source-frame'
     : excludedOverlap > limits.maximumExcludedOverlap ? 'person-or-animal'
     : agreement < limits.minimumEdgeAgreement ? 'edge-disagreement'
     : classicalOverlap !== null && classicalOverlap < limits.minimumClassicalOverlap ? 'contradicts-classical-mask' : null;

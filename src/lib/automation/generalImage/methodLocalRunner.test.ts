@@ -34,6 +34,21 @@ export function product(width = 200, height = 160): LocalMethodSource {
 }
 
 describe('local frozen method execution', () => {
+  it('refuses a source-clipped bag by default and keeps its cut edge flush when opted in', async () => {
+    const method = await whiteMethod();
+    const source = product();
+    for (let y = 36; y < 124; y++) {
+      for (let x = 0; x < 130; x++) source.rgba.set([80, 100, 120, 255], (y * source.width + x) * 4);
+    }
+    expect((await runLocalMethod(method, source)).receipt.failures).toEqual(['cropped-at-source-frame']);
+    Object.assign(method.artifact.helpers.find(h => h.op === 'frame-subject')!, { edgeClipped: 'anchor-flush' });
+    const result = await runLocalMethod(method, source);
+    expect(result).toMatchObject({ status: 'checks-passed', candidate: { transform: { placedBox: { left: 0, right: 108 } } } });
+    if (result.status !== 'checks-passed') throw new Error(result.receipt.failures.join(', '));
+    const { preview, transform } = result.candidate;
+    expect(transform.translateX).toBe(0);
+    expect(preview.rgba[(60 * preview.width) * 4]).toBe(80);
+  });
   it('derives new geometry per source, preserves original pixels and returns editable structure', async () => {
     const method = await whiteMethod();
     const source = product(), original = source.rgba.slice();
@@ -56,6 +71,17 @@ describe('local frozen method execution', () => {
     expect(result).not.toHaveProperty('candidate');
     expect(result).not.toHaveProperty('draft');
     expect(result.receipt.checks.every(c => c.status === 'unavailable')).toBe(true);
+  });
+  it('keeps protected refusals and split clipped mattes out of anchor-flush', async () => {
+    const method = await whiteMethod();
+    Object.assign(method.artifact.helpers.find(h => h.op === 'frame-subject')!, { edgeClipped: 'anchor-flush' });
+    const source = product();
+    for (let y = 36; y < 124; y++) for (let x = 0; x < 35; x++) source.rgba[(y * source.width + x) * 4 + 3] = 255;
+    expect((await runLocalMethod(method, source)).receipt.failures).toEqual(['more-than-one-product']);
+    for (const refusalReason of ['person-or-animal', 'more-than-one-product']) {
+      source.evidence = { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba), refusalReason };
+      expect((await runLocalMethod(method, source)).receipt.failures).toEqual([refusalReason]);
+    }
   });
   it('refuses unknown helpers and embedded export before any work can escape', async () => {
     const method = await whiteMethod(); method.artifact.recipe.steps = [{ type: 'export', export: { format: 'png', fileSuffix: 'candidate' } }] as unknown as typeof method.artifact.recipe.steps;

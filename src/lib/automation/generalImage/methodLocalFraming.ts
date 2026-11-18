@@ -3,6 +3,9 @@ import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFram
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
+import { measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
+import type { Rect, Size } from '@/lib/marketplace/types';
 
 /** Fit the product on its limiting axis; reduce the frame before enlarging source pixels. */
 export function askSetFrameLayout(width: number, height: number, fill: AskSetBackgroundFillIntent, alpha: Uint8Array) {
@@ -41,4 +44,24 @@ export function askSetCanFrame(fill: AskSetBackgroundFillIntent, hasFace: boolea
   return fill.frameSubject && safe;
 }
 
-export { planLayout as planLocalMethodLayout } from '@/lib/marketplace/layout';
+export const METHOD_CLIPPED_CONTACT = 0.025;
+
+export function planLocalMethodLayout(box: Rect, source: Size, canvas: Size, margin: number, clippedMask?: Uint8Array): LayoutTransform | null {
+  const fill = 1 - 2 * margin;
+  if (!clippedMask) {
+    return planLayout(box, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: fill }, exportCanvas: canvas });
+  }
+  const contact = measureSourceEdgeContacts(clippedMask, source);
+  const left = contact.left > METHOD_CLIPPED_CONTACT, right = contact.right > METHOD_CLIPPED_CONTACT;
+  const top = contact.top > METHOD_CLIPPED_CONTACT, bottom = contact.bottom > METHOD_CLIPPED_CONTACT;
+  const xEdges = Number(left) + Number(right), yEdges = Number(top) + Number(bottom);
+  if ((!xEdges && !yEdges) || xEdges + yEdges > 2) return null;
+  const scale = Math.min(canvas.width * (fill + xEdges * margin) / box.width, canvas.height * (fill + yEdges * margin) / box.height);
+  const width = box.width * scale, height = box.height * scale;
+  // Opposite cuts can both stay flush only when the same scale fits the other axis without further cropping.
+  if ((xEdges === 2 && Math.abs(width - canvas.width) > 1e-6) || (yEdges === 2 && Math.abs(height - canvas.height) > 1e-6)) return null;
+  const x = left ? 0 : right ? canvas.width - width : (canvas.width - width) / 2;
+  const y = top ? 0 : bottom ? canvas.height - height : (canvas.height - height) / 2;
+  return { scale, translateX: x - box.x * scale, translateY: y - box.y * scale, canvas, mode: 'centre',
+    placedBox: { left: x, top: y, right: right ? canvas.width : x + width, bottom: bottom ? canvas.height : y + height } };
+}

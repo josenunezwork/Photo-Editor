@@ -11,7 +11,18 @@ const parameter = object({ parameter: { type: 'string', pattern: '^[A-Za-z0-9_-]
 const numeric = (maximum: number) => ({ anyOf: [{ type: 'number', minimum: 0, maximum }, parameter] });
 const boolean = { anyOf: [{ type: 'boolean' }, parameter] };
 const helper = (op: string, fields: Record<string, unknown>) => object({ op: enumeration(op), revision, digest: hash, ...fields });
+const frame = helper('frame-subject', { margin: numeric(0.45) });
 const check = (metric: string, scope: string, unit: string, fields: Record<string, unknown> = {}) => object({ metric: enumeration(metric), revision, digest: hash, scope: enumeration(scope), unit: enumeration(unit), required: { type: 'boolean' }, ...fields });
+const helperVariants = [
+  helper('measure-source', { measurement: enumeration('subject-bounds', 'background', 'tone') }),
+  helper('subject-evidence', { policy: enumeration('plain-or-admitted-matte', 'admitted-matte') }),
+  helper('cutout-subject', { policy: enumeration('admitted-matte'), minimumConfidence: numeric(1) }),
+  frame,
+  helper('background-fill', { mode: enumeration('plain-or-admitted-matte') }),
+  helper('shadow', { preserve: boolean }),
+  helper('reference-tone', { profileDigest: hash, evidence: enumeration('same-product', 'neutral-reference'), maximumEv: numeric(2) }),
+];
+const helperList = { type: 'array', minItems: 1, maxItems: LIMIT.helpers, items: { anyOf: helperVariants } };
 
 /** Storage/inspection schema only; method-create never advertises this artifact before a local runner exists. */
 const REQUIRED_ARTIFACT_SCHEMA = object({
@@ -22,15 +33,7 @@ const REQUIRED_ARTIFACT_SCHEMA = object({
     object({ mode: enumeration('reference'), evidence: enumeration('same-product', 'neutral-reference'), linearRgb: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number', minimum: 0, maximum: 1 } }, luminance: { type: 'number', minimum: 0, maximum: 1 } }),
   ] } }),
   limits: object({ steps: integer(LIMIT.steps), pixels: integer(LIMIT.pixels), bytes: integer(LIMIT.bytes), memoryBytes: integer(LIMIT.memoryBytes), checks: integer(LIMIT.checks), milliseconds: integer(LIMIT.milliseconds) }),
-  helpers: { type: 'array', minItems: 1, maxItems: LIMIT.helpers, items: { anyOf: [
-    helper('measure-source', { measurement: enumeration('subject-bounds', 'background', 'tone') }),
-    helper('subject-evidence', { policy: enumeration('plain-or-admitted-matte', 'admitted-matte') }),
-    helper('cutout-subject', { policy: enumeration('admitted-matte'), minimumConfidence: numeric(1) }),
-    helper('frame-subject', { margin: numeric(0.45) }),
-    helper('background-fill', { mode: enumeration('plain-or-admitted-matte') }),
-    helper('shadow', { preserve: boolean }),
-    helper('reference-tone', { profileDigest: hash, evidence: enumeration('same-product', 'neutral-reference'), maximumEv: numeric(2) }),
-  ] } },
+  helpers: helperList,
   recipe: { ...recipeSchema, properties: { ...AUTOMATION_RECIPE_SCHEMA.properties, tags: { ...AUTOMATION_RECIPE_SCHEMA.properties.tags, maxItems: 32 }, parameters: { ...AUTOMATION_RECIPE_SCHEMA.properties.parameters, maxItems: 8 }, steps: { ...AUTOMATION_RECIPE_SCHEMA.properties.steps, maxItems: LIMIT.steps } } },
   checks: { type: 'array', minItems: 1, maxItems: LIMIT.checks, items: { anyOf: [
     check('subject-position', 'subject', 'fraction', { tolerance: numeric(1) }),
@@ -45,5 +48,14 @@ const REQUIRED_ARTIFACT_SCHEMA = object({
 });
 /** The product noun for the local segmenter. Optional in storage, so methods saved before it existed keep their shape and digest. */
 export const METHOD_SUBJECT_PROMPT_SCHEMA = { type: 'string', pattern: '^[A-Za-z][A-Za-z -]{0,59}$' };
-export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = { ...REQUIRED_ARTIFACT_SCHEMA, properties: { ...REQUIRED_ARTIFACT_SCHEMA.properties, subjectPrompt: METHOD_SUBJECT_PROMPT_SCHEMA } };
+export const METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA = { ...REQUIRED_ARTIFACT_SCHEMA, properties: { ...REQUIRED_ARTIFACT_SCHEMA.properties, subjectPrompt: METHOD_SUBJECT_PROMPT_SCHEMA } };
+export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = {
+  ...METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA,
+  properties: { ...METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA.properties, helpers: {
+    ...helperList,
+    items: { anyOf: helperVariants.map(variant => variant === frame ? {
+      ...frame, properties: { ...frame.properties, edgeClipped: enumeration('needs-check', 'anchor-flush') },
+    } : variant) },
+  } },
+};
 

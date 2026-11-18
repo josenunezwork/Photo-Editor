@@ -137,6 +137,12 @@ describe('hand-built methods and copy', () => {
     expect(version.definition.schema).toBe('general-image-method-v6');
     expect(handBuiltSettingsOf(version)).toEqual({ name: 'Studio white', request: 'White, centred', margin: 0.1, background: '#f2f2f2', shadow: 'remove' });
   });
+  it('freezes and reads back an explicit flush-edge preference', async () => {
+    const settings = { name: 'Cut edge', request: 'White studio', margin: 0.1, background: '#ffffff', shadow: 'remove', anchorClipped: true } as const;
+    const version = await handBuiltMethodVersion(settings);
+    expect(handBuiltSettingsOf(version)).toEqual(settings);
+    expect(version.definition.artifact).toMatchObject({ helpers: expect.arrayContaining([expect.objectContaining({ op: 'frame-subject', edgeClipped: 'anchor-flush' })]) });
+  });
   it('describes sample features from local thumbnails only, and unknowns stay unknown', () => {
     expect(projectSampleFeatures(null)).toMatchObject({ group: 'Unknown', alpha: null, tone: null });
     const data = new Uint8Array(4 * 4 * 4).fill(255);

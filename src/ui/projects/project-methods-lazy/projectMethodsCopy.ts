@@ -37,6 +37,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   handHelp: 'Find the product, fit and centre it, set the background, keep or remove its contact shadow. Nothing leaves this device.',
   margin: 'Margin',
   marginValue: (percent: number) => `${percent}%`,
+  anchorClipped: 'Keep cut edges flush with the frame',
   background: 'Background',
   white: 'White', lightGrey: 'Light grey',
   shadow: 'Contact shadow',
