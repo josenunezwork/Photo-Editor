@@ -176,6 +176,53 @@ it('pins the exact CLI look file format with zero photo thumbnails, names, paths
   expect((await readFile(join(out, '0001-item.png-result.png'))).byteLength).toBeGreaterThan(0);
 });
 
+it('writes declared defaults only for text parameters when exporting an engine-written look', async () => {
+  const built = await handBuiltMethodVersion({
+    name: 'Engine Mailbox 32',
+    request: 'White background',
+    margin: 0.1,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 32, height: 32 },
+  });
+  if (built.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6 look');
+  const engineDefinition = parseStoredGeneralImageMethodDefinition({
+    ...built.definition,
+    parameters: [
+      ...built.definition.parameters,
+      { name: 'clientNote', type: 'text', maxLength: 120, default: 'Declared default note' },
+    ],
+    artifact: {
+      ...built.definition.artifact,
+      subjectPrompt: 'aluminum mailbox',
+    },
+  })!;
+  const version = await newProjectMethodVersion(engineDefinition, 'gpt-5.4');
+  const { proof } = await sampleTestProof(version);
+  const entry = {
+    version,
+    proof: {
+      ...proof,
+      parameters: {
+        margin: 0.15,
+        clientNote: 'Typed secret supplier note in Mailboxes Catalogue',
+      },
+    },
+  };
+
+  const exportedText = await serializeProjectLookFile({ name: 'Engine Mailbox 32' }, entry);
+  expect(exportedText).not.toContain('Typed secret supplier note');
+  const parsed = JSON.parse(exportedText) as {
+    parameters: readonly Record<string, unknown>[];
+    artifact: { subjectPrompt?: string };
+  };
+  expect(parsed.artifact.subjectPrompt).toBe('aluminum mailbox');
+  expect(parsed.parameters).toEqual([
+    { name: 'margin', type: 'number', min: 0.05, max: 0.45, default: 0.15 },
+    { name: 'clientNote', type: 'text', maxLength: 120, default: 'Declared default note' },
+  ]);
+});
+
 it('opens valid and stale-fingerprint CLI look files for sample trial and rejects invalid or oversized files', async () => {
   const version = await handBuiltMethodVersion({
     name: 'Locker Square 280',

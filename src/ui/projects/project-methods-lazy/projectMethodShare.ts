@@ -43,13 +43,16 @@ function definitionWithParameters(
   definition: GeneralImageMethodDefinition,
   name: string,
   parameters: Readonly<Record<string, GeneralImageMethodScalar>>,
+  options: { readonly keepDeclaredTextDefaults?: boolean } = {},
 ): Extract<GeneralImageMethodDefinition, { schema: 'general-image-method-v6' }> | null {
   const updated = parseStoredGeneralImageMethodDefinition({
     ...definition,
     name: clip(name, 80) || definition.name,
     parameters: definition.parameters.map(parameter => ({
       ...parameter,
-      default: Object.hasOwn(parameters, parameter.name) ? parameters[parameter.name]! : parameter.default,
+      default: !(options.keepDeclaredTextDefaults && parameter.type === 'text') && Object.hasOwn(parameters, parameter.name)
+        ? parameters[parameter.name]!
+        : parameter.default,
     })),
   });
   return updated?.schema === 'general-image-method-v6' ? updated : null;
@@ -282,7 +285,7 @@ export async function serializeProjectLookFile(
   entry: Pick<SavedProjectMethodVersion, 'version' | 'proof'>,
 ): Promise<string> {
   const name = clip(method.name || entry.version.definition.name, 80) || 'Consistent set';
-  const updated = definitionWithParameters(entry.version.definition, name, entry.proof.parameters);
+  const updated = definitionWithParameters(entry.version.definition, name, entry.proof.parameters, { keepDeclaredTextDefaults: true });
   if (!updated) throw new Error('The look cannot be saved to a file.');
   const settings = handBuiltSettingsOf({ ...entry.version, definition: updated });
   if (!settings) throw new Error('The look cannot be saved to a file.');
