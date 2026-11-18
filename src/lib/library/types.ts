@@ -86,6 +86,28 @@ export interface LibraryDocumentRef {
   capture?: LibraryCaptureMetadata;
   /** Local-only display-resolution evidence; excluded from Cloud and portable projections. */
   photoMeasurements?: import('./photoMeasurements').CachedPhotoMeasurements;
+  /**
+   * Local-only product identity matched from a shop product list CSV. Optional so
+   * existing records load unchanged and older builds ignore it; excluded from
+   * Cloud backup (`toSyncableProject`) and `.gimpshoproj` archives.
+   */
+  product?: LibraryDocumentProductMetadata;
+}
+
+/**
+ * Product identity fields retained locally when a photo is matched to a shop CSV.
+ * Only these four fields are kept; prices, descriptions, vendor columns, and
+ * external image URLs from the CSV are discarded on device.
+ */
+export interface LibraryDocumentProductMetadata {
+  /** Shop SKU, trimmed and length-capped. */
+  readonly sku?: string;
+  /** Shop URL handle or slug, trimmed and length-capped. */
+  readonly handle?: string;
+  /** Human-readable product title from the product list, trimmed and length-capped. */
+  readonly title?: string;
+  /** 1-based image order from the CSV (`Image Position`), when known. */
+  readonly imagePosition?: number;
 }
 
 /**

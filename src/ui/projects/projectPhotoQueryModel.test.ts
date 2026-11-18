@@ -91,4 +91,30 @@ describe('compound project photo discovery', () => {
       expect(projectPhotoQueryActive(query())).toBe(false);
       expect(projectPhotoHitNeedsReset(refs, query(), 'target')).toBe(false);
     });
+
+  it('finds photos by matched SKU, product handle, or product title alongside photo title', () => {
+    const locker = ref('img-01', {
+      title: 'photo-001',
+      product: {
+        sku: '61362GY-A',
+        handle: 'standard-metal-locker-gray',
+        title: 'Single Tier Locker',
+      },
+    });
+    const mailbox = ref('img-02', {
+      title: 'photo-002',
+      product: {
+        sku: 'MB-3705D',
+        handle: 'vertical-mailbox-3-doors',
+        title: 'Surface Mounted Mailbox',
+      },
+    });
+    const unmatched = ref('img-03', { title: 'band-room-scene' });
+    const all = [locker, mailbox, unmatched];
+
+    expect(filterProjectPhotos(all, query({ title: '61362gy' }))).toEqual([locker]);
+    expect(filterProjectPhotos(all, query({ title: 'vertical-mailbox' }))).toEqual([mailbox]);
+    expect(filterProjectPhotos(all, query({ title: 'Single Tier' }))).toEqual([locker]);
+    expect(filterProjectPhotos(all, query({ title: 'band-room' }))).toEqual([unmatched]);
+  });
 });

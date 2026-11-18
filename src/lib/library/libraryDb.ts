@@ -51,6 +51,7 @@ import type { ProjectNameReservation } from './projectNames';
 
 import type {
   LibraryCaptureMetadata,
+  LibraryDocumentProductMetadata,
   LibraryDocumentRef,
   LibraryDocumentSource,
   LibraryDocumentVersion,
@@ -182,6 +183,12 @@ export const MAX_DOCUMENT_VERSIONS = 20;
  * tweak can never retroactively invalidate records already on disk.
  */
 const MAX_CAPTURE_STRING_CHARS = 128;
+/** Load-guard caps on stored CSV product identity fields, kept inline so eager Library code never imports the lazy matcher. */
+export const MAX_PRODUCT_SKU_CHARS = 128;
+export const MAX_PRODUCT_HANDLE_CHARS = 256;
+export const MAX_PRODUCT_TITLE_CHARS = 256;
+export const MAX_PRODUCT_IMAGE_POSITION = 9_999;
+const PRODUCT_METADATA_KEYS = new Set(['sku', 'handle', 'title', 'imagePosition']);
 
 let libraryMutationQueue: Promise<void> = Promise.resolve();
 
@@ -2340,6 +2347,36 @@ function isOptionalCaptureMetadata(value: unknown): value is LibraryCaptureMetad
         && capture.orientation <= 8));
 }
 
+function isOptionalProductString(value: unknown, maxChars: number): value is string | undefined {
+  return value === undefined
+    || (typeof value === 'string' && value.length > 0 && value.length <= maxChars && !/[\u0000-\u001f\u007f]/u.test(value));
+}
+
+/**
+ * Closed-key guard for matched product metadata. Refusing unrecognised keys
+ * ensures extra spreadsheet columns can never be persisted in IndexedDB.
+ */
+function isOptionalProductMetadata(value: unknown): value is LibraryDocumentProductMetadata | undefined {
+  if (value === undefined) return true;
+  if (!isRecord(value)) return false;
+  const keys = Reflect.ownKeys(value);
+  if (keys.length === 0 || !keys.every((key) => typeof key === 'string' && PRODUCT_METADATA_KEYS.has(key))) {
+    return false;
+  }
+  const product = value as Partial<LibraryDocumentProductMetadata>;
+  if (!isOptionalProductString(product.sku, MAX_PRODUCT_SKU_CHARS)
+    || !isOptionalProductString(product.handle, MAX_PRODUCT_HANDLE_CHARS)
+    || !isOptionalProductString(product.title, MAX_PRODUCT_TITLE_CHARS)
+    || (product.imagePosition !== undefined
+      && (typeof product.imagePosition !== 'number'
+        || !Number.isInteger(product.imagePosition)
+        || product.imagePosition < 1
+        || product.imagePosition > MAX_PRODUCT_IMAGE_POSITION))) {
+    return false;
+  }
+  return product.sku !== undefined || product.handle !== undefined || product.title !== undefined;
+}
+
 /** Optional version history: absent, or an array of well-shaped entries. */
 function isOptionalVersions(value: unknown): value is readonly LibraryDocumentVersion[] | undefined {
   return value === undefined || (Array.isArray(value) && value.every(isLibraryDocumentVersion));
@@ -2403,7 +2440,8 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
     // Optional IMP9 version history: an array of well-shaped entries when present.
     && isOptionalVersions(ref.versions)
     // Optional IMP17 EXIF capture metadata: absent on every pre-IMP17 record.
-    && isOptionalCaptureMetadata(ref.capture);
+    && isOptionalCaptureMetadata(ref.capture)
+    && isOptionalProductMetadata(ref.product);
 }
 
 /** Optional cloud-backup bookkeeping: absent, or a well-shaped meta object. */
