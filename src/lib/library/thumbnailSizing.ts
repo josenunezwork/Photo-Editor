@@ -1,5 +1,6 @@
 import type { PixelBuffer } from '@/lib/export/encode';
 import { MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
+import { isLibraryThumbnailReference } from './documentThumbnailStore';
 
 /**
  * The preview edges we try, in order, when a detailed preview cannot meet the
@@ -41,6 +42,15 @@ export function isBoundedLocalLibraryThumbnail(value: unknown): value is string 
   return typeof value === 'string'
     && fitsLibraryThumbnailBudget(value)
     && LOCAL_LIBRARY_THUMBNAIL_DATA_URL.test(value);
+}
+
+/**
+ * Whether a ref has a thumbnail to show: inline bytes, or the reference a
+ * project read gives for a thumbnail kept in its own store. A reference is
+ * not an image source; screens load it through `libraryThumbnailUrls`.
+ */
+export function hasLibraryThumbnail(value: unknown): value is string {
+  return isBoundedLocalLibraryThumbnail(value) || isLibraryThumbnailReference(value);
 }
 
 /**

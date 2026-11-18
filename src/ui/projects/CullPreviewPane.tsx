@@ -2,7 +2,7 @@ import { useCallback, useRef, type ReactNode } from 'react';
 
 import { ImageIcon, Loader2 } from 'lucide-react';
 
-import { hasLibraryThumbnail } from '@/lib/library/libraryThumbnailUrls';
+import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import { CullPreviewCanvas } from './CullPreviewCanvas';

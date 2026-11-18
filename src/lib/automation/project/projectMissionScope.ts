@@ -8,7 +8,7 @@
  * version, a source file, or preview bytes. Those require their own later,
  * separately-consented execution-time checks.
  */
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import {
@@ -337,7 +337,8 @@ function detachCurrentProjectDocuments(
     detached.push(
       frozen({
         id,
-        previewAvailable: isBoundedLocalLibraryThumbnail(thumbnail),
+        // A stored thumbnail is named by reference in project reads; it is a preview all the same.
+        previewAvailable: hasLibraryThumbnail(thumbnail),
       }),
     );
   }

@@ -11,7 +11,7 @@ import type {
   AutomationJobTargetResultsSnapshot,
 } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import { saveTextFile } from '@/lib/export/encode';
-import { hasLibraryThumbnail } from '@/lib/library/libraryThumbnailUrls';
+import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import {

@@ -11,7 +11,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { hasLibraryThumbnail } from '@/lib/library/libraryThumbnailUrls';
+import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { pickCoverDocument, pickCoverThumbnail } from './browserModel';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';

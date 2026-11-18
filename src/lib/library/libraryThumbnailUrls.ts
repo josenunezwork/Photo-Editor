@@ -11,7 +11,6 @@
 
 import { isLibraryThumbnailReference, storedThumbnailDataUrl, storedThumbnailMimeType } from './documentThumbnailStore';
 import { readLibraryThumbnailRecords } from './libraryDb';
-import { isBoundedLocalLibraryThumbnail } from './thumbnailSizing';
 
 /** Comfortably more than a full-screen grid of small tiles, and a few megabytes of thumbnails at most. */
 export const MAX_LIBRARY_THUMBNAIL_URLS = 400;
@@ -115,9 +114,4 @@ export function resetLibraryThumbnailUrlsForTests(): void {
   holds.clear();
   inflight.clear();
   batch = null;
-}
-
-/** Whether a ref's thumbnail can be shown: inline bytes, or a stored thumbnail's reference. */
-export function hasLibraryThumbnail(value: unknown): value is string {
-  return isBoundedLocalLibraryThumbnail(value) || isLibraryThumbnailReference(value);
 }
