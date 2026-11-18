@@ -21,6 +21,7 @@ import { createId } from '@/model/Layer';
 import {
   appendProjectDocument,
   appendProjectDocuments,
+  assertProductFamilyOverride,
   LibraryProjectMissingError,
   deleteProjectWithTileIntegrity,
   duplicateProjectWithTileIntegrity,
@@ -63,6 +64,7 @@ import { markedProject, unmarkedProject, type ReviewMark, type ReviewMarkReceipt
 import type { ProjectNameReservation } from '@/lib/library/projectNames';
 import type {
   LibraryDocumentRef,
+  LibraryProductFamilyOverride,
   LibraryProject,
   LibraryProjectBriefV1,
   LibraryProjectDecisionV1,
@@ -373,6 +375,12 @@ interface LibraryState {
    * bumps `updatedAt`, and persists. Returns the native result after cache publication.
    */
   setDocumentFlag: (projectId: string, refId: string, flag: 'pick' | 'reject' | null) => Promise<ProjectMutationResult>;
+  /** Remembers (or, with `null`, clears) a photo's manual product-family assignment on this device. */
+  setDocumentProductFamily: (
+    projectId: string,
+    refId: string,
+    productFamily: LibraryProductFamilyOverride | null,
+  ) => Promise<ProjectMutationResult>;
   /**
    * Rates or flags many photos in one transaction and one project write.
    * The receipt lists each photo that changed with its earlier value, for Undo;
@@ -1060,6 +1068,41 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       };
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    return result;
+  },
+
+  setDocumentProductFamily: async (projectId, refId, productFamily) => {
+    if (productFamily !== null) {
+      assertProductFamilyOverride(productFamily);
+    }
+    const snapshot: LibraryProductFamilyOverride | null = productFamily === null
+      ? null
+      : productFamily.kind === 'loose'
+        ? { kind: 'loose' }
+        : { kind: 'family', id: productFamily.id, label: productFamily.label };
+    const now = Date.now();
+    const result = await mutateProject(projectId, (project) => {
+      if (!project.documents.some((document) => document.id === refId)) {
+        return null;
+      }
+      return {
+        ...project,
+        updatedAt: bumpedUpdatedAt(project, now),
+        documents: project.documents.map((document) => {
+          if (document.id !== refId) {
+            return document;
+          }
+          const updated: LibraryDocumentRef = { ...document };
+          if (snapshot === null) {
+            delete updated.productFamily;
+          } else {
+            updated.productFamily = snapshot;
+          }
+          return updated;
+        }),
+      };
+    });
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
     return result;
   },
 

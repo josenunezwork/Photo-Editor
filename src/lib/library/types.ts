@@ -86,7 +86,18 @@ export interface LibraryDocumentRef {
   capture?: LibraryCaptureMetadata;
   /** Local-only display-resolution evidence; excluded from Cloud and portable projections. */
   photoMeasurements?: import('./photoMeasurements').CachedPhotoMeasurements;
+  /**
+   * Local-only manual family assignment when a person moves a photo between
+   * product families or marks it as loose in the grouped grid view. Excluded
+   * from Cloud and portable allowlists so manual grouping never uploads.
+   */
+  productFamily?: LibraryProductFamilyOverride;
 }
+
+/** Manual override for a photo's product-family row in the grouped grid view. */
+export type LibraryProductFamilyOverride =
+  | { readonly kind: 'family'; readonly id: string; readonly label: string }
+  | { readonly kind: 'loose' };
 
 /**
  * A ref as stored in a project row. `thumbnailRev` names the record in the

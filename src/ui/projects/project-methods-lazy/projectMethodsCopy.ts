@@ -1,6 +1,6 @@
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import { RETRY_STALE_PROJECT_LOOK_LABEL, STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
@@ -33,8 +33,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   scope: (count: number, selected: boolean) => `${countNoun(count, 'photo')} ${selected ? 'selected' : 'in this project'}`,
   reading: (done: number, total: number) => `Reading photos on this device… ${done} of ${total}`,
   suggested: 'Suggested',
-  sampleChecking: 'Checking…',
-  checkingSamplePhotos: (done: number, total: number) => `Checking originals on this device… ${done} of ${total}`,
   sampleCheckUnavailable: 'Couldn’t check the original here.',
   sampleNeedsCheck: (reason: string) => `Will need a check. ${reason}`,
   samplePreviewUnavailable: 'Preview unavailable',
@@ -46,6 +44,30 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   continue: 'Continue',
   tooFewPhotos: 'Add at least 3 photos to the project to try a look.',
   tooFewInGroup: 'A new look needs 3 sample photos. You can apply a saved look to this group.',
+  mixedSizesLead: (groups: readonly { readonly count: number; readonly width: number; readonly height: number }[]) => {
+    const parts = groups.map(group => `${group.count} at ${dimensionText(group.width, group.height, '')}`);
+    const word = groups.length === 2 ? 'two' : String(groups.length);
+    const list = parts.length <= 2 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+    return `These photos come in ${word} sizes: ${list}. Make a look for each.`;
+  },
+  mixedSizesGroupSummary: (count: number, width: number, height: number) =>
+    `${countNoun(count, 'photo')} · ${dimensionText(width, height)}`,
+  startWithSizeGroup: (count: number, duplicateCount = false, width = 0, height = 0) =>
+    duplicateCount ? `Start with the ${count} (${dimensionText(width, height, '')})` : `Start with the ${count}`,
+  useOneSizeForAll: 'Use one size for all',
+  makeLookForEachSize: 'Make a look for each size',
+  mixedSizesOthers: (count: number) =>
+    `${countNoun(count, 'room or differently shaped photo')} ${count === 1 ? 'is' : 'are'} left as ${count === 1 ? 'it is' : 'they are'}.`,
+  applyLookToSmaller: (count: number) => `Apply a look to the ${countNoun(count, 'smaller photo')}…`,
+  applyLookToLarger: (count: number) => `Apply a look to the ${countNoun(count, 'larger photo')}…`,
+  applyLookToSizeGroup: (count: number, width: number, height: number) =>
+    `Apply a look to the ${countNoun(count, 'photo')} at ${dimensionText(width, height, '')}…`,
+  unmatchedSizeGroupHint: (donorName: string, width: number, height: number) =>
+    `Starts with the same margin, background and shadow as “${donorName}” at ${dimensionText(width, height)}.`,
+  applySizeGroup: (count: number, width: number, height: number) =>
+    `Apply to the ${count} (${dimensionText(width, height, '')})`,
+  runSizeGroup: (count: number, width: number, height: number) =>
+    `The ${countNoun(count, 'photo')} at ${dimensionText(width, height)}`,
   // Request
   requestTitle: 'How should every photo look?',
   requestLabel: 'Describe the look',
@@ -112,11 +134,18 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sameAsPhotos: (width: number, height: number) => `Same as these photos · ${dimensionText(width, height)}`,
   fittedToPhotos: (width: number, height: number) => `Fits these photos · ${dimensionText(width, height)}`,
   measuredMargin: 'Margin set so no product in the samples is enlarged.',
-  checkingSampleFit: 'Checking how the products fit from the original photos…',
+  measuringChosenPhotos: 'Measuring the chosen photos…',
   largerSizeWarning: (count: number) => `Larger than ${countNoun(count, 'photo')} here. Check ${count === 1 ? 'its result' : 'their results'} for enlargement.`,
   smallerPhotos: (count: number, width: number, height: number) =>
     `${countNoun(count, 'photo')} ${count === 1 ? 'is' : 'are'} smaller than ${dimensionText(width, height)}. Check ${count === 1 ? 'its result' : 'their results'}, or make a second look for ${count === 1 ? 'it' : 'them'}.`,
   selectSmallerPhotos: 'Select Those Photos',
+  smallerThanOriginal: (originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number) =>
+    `Smaller than the original (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))})`,
+  smallerThanOriginalPhotos: (count: number, originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number) =>
+    count === 1
+      ? `Smaller than the original (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))}).`
+      : `Smaller than the original (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))}) for ${countNoun(count, 'photo')}.`,
+  selectLargerPhotos: 'Select Larger Photos',
   squareSize: (edge: number) => `Square · ${edge}`,
   portraitSize: (width: number, height: number) => `Portrait 4:5 · ${dimensionText(width, height, '')}`,
   customSize: 'Custom…',
@@ -199,6 +228,12 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   keptSection: (count: number) => `Kept (${count})`,
   preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need a check (${count})`,
+  original: 'Original',
+  resultDraft: 'Draft',
+  needCheckGroupHeading: (title: string, count: number) => `${title} (${count})`,
+  tryGroupAgain: (count: number) => `Try These ${count} Again with Other Settings…`,
+  selectGroupInProject: (count: number) => count === 1 ? 'Select This Photo in the Project' : `Select These ${count} in the Project`,
+  tryGroupTooFew: 'Trying other settings needs at least 3 photos. Select in the project or open in the editor instead.',
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
   checkFailed: 'A required check did not pass.',
@@ -368,3 +403,74 @@ export function projectMethodReasonText(failures: readonly string[], subjectRout
   }
   return 'A required check did not pass.';
 }
+
+export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
+  'would-enlarge': {
+    title: 'Too small for this size',
+    fix: 'Use a smaller result size or a wider margin so the product isn’t stretched.',
+  },
+  'cropped-at-edge': {
+    title: 'Product touches the edge of the photo',
+    fix: 'Turn on Keep cut edges flush for transparent backgrounds, or adjust framing in the editor.',
+  },
+  'framing-check': {
+    title: 'Product framing needs a check',
+    fix: 'Try another margin or shape for these photos, or adjust framing in the editor.',
+  },
+  'background-check': {
+    title: 'Some of the old background still shows',
+    fix: 'Try another background setting, or clean up around the product in the editor.',
+  },
+  'tone-check': {
+    title: 'Light or dark detail could be lost',
+    fix: 'Try gentler settings on this device, or adjust lighting in the editor.',
+  },
+  'output-size-check': {
+    title: 'Result came out at the wrong size',
+    fix: 'Try another result size for these photos, or open in the editor.',
+  },
+  'busy-background': {
+    title: 'Background is too busy',
+    fix: 'Open in the editor to separate the product from the scene, or select in the project to set aside.',
+  },
+  'multiple-products': {
+    title: 'More than one product in the photo',
+    fix: 'Open in the editor to crop to one product, or select in the project to set aside.',
+  },
+  'outline-uncertain': {
+    title: 'Product outline wasn’t clear',
+    fix: 'Text over the product or soft edges can confuse the cutout. Open in the editor or select in the project.',
+  },
+  'no-product-found': {
+    title: 'No single product found',
+    fix: 'Open in the editor if it belongs in the catalogue, or select in the project to set aside.',
+  },
+  'person-or-animal': {
+    title: 'Person or animal in the photo',
+    fix: 'Select in the project to set lifestyle photos aside, or open in the editor.',
+  },
+  'source-changed': {
+    title: 'Photo changed during the run',
+    fix: 'Try again so the look reads the latest version of the photo.',
+  },
+  'not-processed': {
+    title: 'Not reached before the run stopped',
+    fix: 'Try again to finish preparing results for the remaining photos.',
+  },
+  'source-unreadable': {
+    title: 'Couldn’t prepare a result',
+    fix: 'Open in the editor to check the original file.',
+  },
+  uncertain: {
+    title: 'Interrupted while saving',
+    fix: 'Open in the editor to check this photo before continuing.',
+  },
+  'peer-busy': {
+    title: 'Being changed in another tab',
+    fix: 'Wait a moment for the other tab to finish.',
+  },
+  'other-check': {
+    title: 'Needs a closer look',
+    fix: 'Open in the editor to check the photo, or try again with other settings.',
+  },
+});

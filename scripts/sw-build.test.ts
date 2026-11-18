@@ -485,6 +485,15 @@ describe('standalonePrecachePaths', () => {
     expect(list).toEqual(['./', './index.html', './assets/app.js', './assets/catalogue-check-lazy/nested.js']);
   });
 
+  it('omits optional editor surfaces while retaining the installed save and History code', () => {
+    const list = JSON.parse(standalonePrecachePaths(['editor-core.js', 'saveProjectEdit.js'], [], [], {
+      automationPanel: ['automation-panel-abc123.js'],
+      clearHistory: ['clear-history-def456.js'],
+      projectPhotoConflict: ['project-photo-conflict-ghi789.js'],
+    }));
+    expect(list).toEqual(['./', './index.html', './assets/editor-core.js', './assets/saveProjectEdit.js']);
+  });
+
   it('matches the worker-build root without capturing a nested lookalike', () => {
     expect(isOnDemandWorkerAssetPath('worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);
     expect(isOnDemandWorkerAssetPath('./worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);
@@ -557,5 +566,12 @@ it('excludes the first-use duplicate review chunk from install precache', () => 
   expect(JSON.parse(standalonePrecachePaths(['app.js'], [], [], { projectDuplicates: ['review.js'] })))
     .toEqual(['./', './index.html', './assets/app.js']);
   expect(JSON.parse(buildPrecacheManifest(['project-duplicates-lazy/review.js'])))
+    .toEqual(['./', './index.html']);
+});
+
+it('excludes the first-use product families chunk from install precache', () => {
+  expect(JSON.parse(standalonePrecachePaths(['app.js'], [], [], { projectFamilies: ['families.js'] })))
+    .toEqual(['./', './index.html', './assets/app.js']);
+  expect(JSON.parse(buildPrecacheManifest(['project-families-lazy/families.js'])))
     .toEqual(['./', './index.html']);
 });
