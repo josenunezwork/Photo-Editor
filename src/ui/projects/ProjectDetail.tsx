@@ -88,6 +88,7 @@ import {
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
+import { ProjectGridViewControls } from './ProjectGridViewControls';
 import { projectPhotoHitNeedsReset } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
@@ -1844,13 +1845,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
               />
             </div>
             {selectionToggle}
-            <label className="flex items-center gap-1 text-[11px] text-secondary">{PROJECT_GRID_COPY.size}
-              <input aria-label={PROJECT_GRID_COPY.size} className="w-16 accent-accent" type="range" min={0} max={2} step={1}
-                value={grid.scope.size} onChange={event => grid.setSize(Number(event.currentTarget.value))} />
-              <span className="w-3">{PROJECT_GRID_COPY.sizes[grid.scope.size]}</span>
-            </label>
-            <label className="flex items-center gap-1 text-[11px] text-secondary"><input type="checkbox" checked={grid.scope.square}
-              onChange={event => grid.setSquare(event.currentTarget.checked)} />{PROJECT_GRID_COPY.square}</label>
+            <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} onSizeChange={grid.setSize} onSquareChange={grid.setSquare} />
           </ProjectPhotoFilterBar>
         ) : selectionToggle}
       </div>
@@ -2029,7 +2024,6 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       <ProjectTileCullStatus outcome={tileCull.outcome} onDismiss={tileCull.dismiss} />
       <ProjectOpenSessionStatus status={openSession.status} onDismiss={openSession.dismiss} />
 
-      {project.documents.length > 0 ? <p className="mt-1.5 text-[10px] text-muted">{PROJECT_GRID_COPY.keyboard}</p> : null}
       {project.documents.length === 0 ? (
         <div
           className="mt-2 rounded border border-dashed border-border bg-input px-3 py-6 text-center text-[12px] text-muted"
