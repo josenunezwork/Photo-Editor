@@ -13,6 +13,10 @@ function fakeCaches(entry?: Uint8Array<ArrayBuffer>) {
 }
 
 describe('the browser model download', () => {
+  it('stores models in a cache the service worker keeps across deploys', () => {
+    expect(LOCAL_MODEL_CACHE.startsWith('gimpshop-local-models-')).toBe(true);
+  });
+
   it('fetches the pinned URL without credentials or referrer and never caches bytes that fail the hash', async () => {
     const { caches, cache } = fakeCaches();
     const fetch = vi.fn(async () => new Response(new Uint8Array(32)));
