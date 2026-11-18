@@ -280,7 +280,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   deleteConfirm: (name: string, version: number) => `Delete ${name}, version ${version}? Photos you kept stay as they are. This cannot be undone.`,
   deleteAction: 'Delete Version',
   cancel: 'Cancel',
-  loadFailed: 'The editor couldn’t read your saved looks on this device.',
+  loadFailed: 'The editor couldn’t read your saved looks on this device. A look may have been saved by a newer version of the editor—reload this tab to use it.',
+  newerVersionLooks: (count: number) => count === 1
+    ? 'A saved look was made in a newer version of the editor. Reload this tab to use it.'
+    : `${countNoun(count, 'saved look')} were made in a newer version of the editor. Reload this tab to use them.`,
   methodsUnavailable: 'Saved looks are unavailable in this browser.',
   askStarter: 'Make These Consistent',
   // Shared looks

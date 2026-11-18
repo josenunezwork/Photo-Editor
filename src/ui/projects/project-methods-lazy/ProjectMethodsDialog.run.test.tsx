@@ -272,3 +272,41 @@ it('places secondary look actions in the row More menu in order, omits inapplica
   second.unmount();
   readKept.mockRestore();
 });
+
+it('explains plainly when saved looks come from a newer version and offers no destructive action', async () => {
+  const { method, project } = await catalogue();
+  let receive: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal('BroadcastChannel', class {
+    set onmessage(handler: typeof receive) { receive = handler; }
+    close() {}
+  });
+
+  ports.saved.mockResolvedValue(null);
+  const unreadable = mount({ project, selectedIds: [] });
+  const loadNotice = await screen.findByText(COPY.loadFailed);
+  expect(loadNotice.textContent).toMatch(/newer version/i);
+  expect(loadNotice.textContent).toMatch(/reload/i);
+  expect(screen.queryByRole('button', { name: COPY.deleteVersion })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.reviewMore })).toBeNull();
+  unreadable.unmount();
+
+  ports.saved.mockResolvedValue({ methods: [], unavailableCount: 1 });
+  const quarantined = mount({ project, selectedIds: [] });
+  const versionNotice = await screen.findByText(COPY.newerVersionLooks(1));
+  expect(versionNotice.textContent).toMatch(/newer version/i);
+  expect(versionNotice.textContent).toMatch(/reload/i);
+  expect(screen.queryByText(COPY.noSaved)).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.deleteVersion })).toBeNull();
+  quarantined.unmount();
+
+  ports.saved.mockResolvedValue({ methods: [method] });
+  mount({ project, selectedIds: [] });
+  await screen.findByText(method.name);
+  ports.saved.mockResolvedValue(null);
+  await act(async () => {
+    receive?.(new MessageEvent('message', { data: { kind: 'looks-changed', projectId: project.id } }));
+  });
+  await screen.findByText(COPY.loadFailed);
+  expect(screen.queryByText(method.name)).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.deleteVersion })).toBeNull();
+});

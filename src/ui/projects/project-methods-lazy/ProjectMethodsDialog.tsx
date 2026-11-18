@@ -144,6 +144,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [view, setView] = useState<View>(() => start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
   const [reviewFooterHost, setReviewFooterHost] = useState<HTMLDivElement | null>(null);
   const [saved, setSaved] = useState<readonly SavedProjectMethod[] | null>(null);
+  const [unavailableCount, setUnavailableCount] = useState(0);
   const coverage = useProjectMethodCoverage(project, saved, view === 'list');
   const newPhotoLimit = useMemo(() => newPhotos && new Set(newPhotos.photoIds), [newPhotos]);
   const initialMethodId = useRef(newPhotos?.methodId);
@@ -241,9 +242,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (!live.current || read !== savedRead.current) return undefined;
     if (result) {
       setSaved(result.methods);
+      setUnavailableCount(result.unavailableCount ?? 0);
       setLoadMessage(message => message === COPY.loadFailed ? null : message);
-    } else if (!passive) {
+    } else if (!passive || result === null) {
       setSaved([]);
+      setUnavailableCount(0);
+      setDeleting(null);
       setLoadMessage(COPY.loadFailed);
     }
     return result;
@@ -267,7 +271,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       const method = result.methods.find(entry => entry.methodId === retryMethodId);
       const latest = method?.versions.at(-1);
       if (method && latest?.stale) await retryStale(method, latest);
-    } else if (!result.methods.length && view === 'list' && !newPhotos && (!fixedScope || fixedScope.length >= 3)) {
+    } else if (!result.methods.length && !result.unavailableCount && view === 'list' && !newPhotos && (!fixedScope || fixedScope.length >= 3)) {
       const otherAvailable = await hasOtherProjectMethods(project.id);
       if (!live.current) return;
       setHasOtherLooks(otherAvailable);
@@ -789,7 +793,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         </div>
         {fixedScope ? <p className="text-[12px] text-secondary">{COPY.runSelection(fixedScope.length)}{fixedScope.length < 3 ? ` · ${COPY.tooFewInGroup}` : ''}</p> : null}
         {loadMessage ? <p className="text-[12px] text-primary" role="status">{loadMessage}</p> : null}
-        {saved && !saved.length ? <p className="text-[12px] text-secondary">{COPY.noSaved}</p> : null}
+        {unavailableCount > 0 ? <p className="text-[12px] text-primary" role="status">{COPY.newerVersionLooks(unavailableCount)}</p> : null}
+        {saved && !saved.length && !unavailableCount && !loadMessage ? <p className="text-[12px] text-secondary">{COPY.noSaved}</p> : null}
         <ul className="grid gap-2">
           {(savedLooks ?? []).map(method => {
             const latest = method.versions.at(-1)!;
