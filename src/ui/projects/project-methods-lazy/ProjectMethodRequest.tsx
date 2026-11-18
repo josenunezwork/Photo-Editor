@@ -4,7 +4,7 @@ import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/pro
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
-import { sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
+import { muchSmallerProjectMethodPhotos, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
 
@@ -56,6 +56,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const sizeHelpId = useId();
   const sizeErrorId = useId();
   const largerSizeId = useId();
+  const smallerResultId = useId();
   const marginMeasuringId = useId();
   const backgroundErrorId = useId();
   const backgroundBriefId = useId();
@@ -64,7 +65,10 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const preset = SIZE_PRESETS.find(([, value]) => value.width === size.width && value.height === size.height);
   const selectedSize = editingCustomSize ? 'custom' : photoSize && sameProjectMethodSize(photoSize, size) ? 'photos' : preset?.[0] ?? 'custom';
   const smallerCount = sizeScope ? smallerProjectMethodPhotos(sizeScope, size).length : 0;
+  const shrunkPhotos = sizeScope ? muchSmallerProjectMethodPhotos(sizeScope, size) : [];
+  const shrunkOrigin = representativeProjectMethodSize(shrunkPhotos);
   const sizeIssue = handBuiltSizeIssue(size);
+  const sizeNoticeIds = [!sizeIssue && smallerCount ? largerSizeId : null, !sizeIssue && shrunkPhotos.length && shrunkOrigin ? smallerResultId : null].filter(Boolean).join(' ') || undefined;
   const backgroundValid = validHandBuiltBackground(settings.background);
   const backgroundConflictsWithBrief = backgroundValid && settings.background.toLowerCase() !== HAND_BUILT_DEFAULTS.background
     && mapProjectBriefRules(engineProps.project.brief).protectWhiteBackground;
@@ -82,7 +86,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     <fieldset className="grid gap-3" disabled={engineBusy}>
       <div className="grid gap-2 text-[12px] text-primary">
         <label className="grid w-fit gap-1">{COPY.resultSizeLabel}
-          <select aria-describedby={!sizeIssue && smallerCount ? largerSizeId : undefined} className={`${INPUT} max-w-full`} onChange={event => {
+          <select aria-describedby={sizeNoticeIds} className={`${INPUT} max-w-full`} onChange={event => {
             const choice = event.currentTarget.value;
             const selection = SIZE_PRESETS.find(([id]) => id === choice);
             setEditingCustomSize(choice === 'custom');
@@ -97,6 +101,9 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           </select>
         </label>
         {!sizeIssue && smallerCount ? <p className="text-[11px] text-secondary" id={largerSizeId} role="status">{COPY.largerSizeWarning(smallerCount)}</p> : null}
+        {!sizeIssue && shrunkPhotos.length && shrunkOrigin ? <p className="text-[11px] text-secondary" id={smallerResultId} role="status">
+          {COPY.smallerThanOriginalPhotos(shrunkPhotos.length, shrunkOrigin.width, shrunkOrigin.height, size.width, size.height)}
+        </p> : null}
         {selectedSize === 'custom' ? <>
           <div className="flex flex-wrap gap-3">
             {([['width', COPY.sizeWidth], ['height', COPY.sizeHeight]] as const).map(([axis, label]) => <label className="grid gap-1" key={axis}>{label}

@@ -195,3 +195,22 @@ it('counts smaller photos in the run scope and selects just those photos without
     expect(ports.submit).not.toHaveBeenCalled();
   } finally { unsubscribe(); }
 });
+
+it('warns in the apply confirmation when a saved look is much smaller than originals in scope', async () => {
+  const { ids, project } = await catalogue();
+  const documents = project.documents.map((photo, index) => ({ ...photo, width: index < 2 ? 1000 : 32, height: index < 2 ? 1000 : 32 }));
+  const close = vi.fn();
+  const select = vi.fn();
+  const unsubscribe = subscribeProjectReviewPhotos(select);
+  try {
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={close} project={{ ...project, documents }} selectedIds={ids.slice(2)} /></TooltipProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.applySelected }));
+    expect(screen.queryByText(/Smaller than the original/)).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: COPY.runProject(5) }));
+    expect(screen.getByText(COPY.smallerThanOriginalPhotos(2, 1000, 1000, 32, 32))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.selectLargerPhotos }));
+    expect(select).toHaveBeenCalledExactlyOnceWith(project.id, ids.slice(0, 2));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(ports.submit).not.toHaveBeenCalled();
+  } finally { unsubscribe(); }
+});

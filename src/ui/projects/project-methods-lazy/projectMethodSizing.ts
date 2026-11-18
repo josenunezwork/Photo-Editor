@@ -3,12 +3,37 @@ import type { Size } from '@/lib/marketplace/types';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, handBuiltSizeIssue } from './projectMethodHandBuilt';
 import type { ProjectMethodSubjectFraming } from './projectMethodSampleSubject';
 
+export const PROJECT_METHOD_SIZE_TOLERANCE = 1.4;
+
 export function sameProjectMethodSize(a: Size, b: Size): boolean {
   return a.width === b.width && a.height === b.height;
 }
 
 export function smallerProjectMethodPhotos<T extends Size>(photos: readonly T[], size: Size): T[] {
   return photos.filter(photo => photo.width > 0 && photo.height > 0 && (photo.width < size.width || photo.height < size.height));
+}
+
+export function isMuchSmallerProjectMethodResult(original: Size, target: Size): boolean {
+  if (original.width <= 0 || original.height <= 0 || target.width <= 0 || target.height <= 0) return false;
+  return original.width > target.width * PROJECT_METHOD_SIZE_TOLERANCE
+    || original.height > target.height * PROJECT_METHOD_SIZE_TOLERANCE;
+}
+
+export function muchSmallerProjectMethodPhotos<T extends Size>(photos: readonly T[], size: Size): T[] {
+  return photos.filter(photo => isMuchSmallerProjectMethodResult(photo, size));
+}
+
+export function representativeProjectMethodSize(photos: readonly Size[]): Size | undefined {
+  const valid = photos.filter(photo => Number.isSafeInteger(photo.width) && Number.isSafeInteger(photo.height) && photo.width > 0 && photo.height > 0);
+  const sizes = new Map<string, { size: Size; count: number }>();
+  for (const { width, height } of valid) {
+    const key = `${width}x${height}`;
+    const entry = sizes.get(key);
+    if (entry) entry.count++;
+    else sizes.set(key, { size: { width, height }, count: 1 });
+  }
+  return [...sizes.values()].sort((a, b) => b.count - a.count
+    || b.size.width * b.size.height - a.size.width * a.size.height || b.size.width - a.size.width)[0]?.size;
 }
 
 export function projectMethodPhotoSize(photos: readonly Size[]): Size | undefined {

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { projectMethodDefaults, projectMethodFits, projectMethodPhotoSize, projectMethodSizingFix, smallerProjectMethodPhotos } from './projectMethodSizing';
+import { isMuchSmallerProjectMethodResult, muchSmallerProjectMethodPhotos, projectMethodDefaults, projectMethodFits, projectMethodPhotoSize, projectMethodSizingFix, representativeProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
 
 const mailbox = { width: 1000, height: 1000 };
 const locker = { width: 320, height: 320 };
@@ -36,4 +36,12 @@ it('offers a source-sized fix or the next whole-point margin that fits every ref
   expect(projectMethodSizingFix([mailbox, mailbox], [subject(mailbox, 790, 760), subject(mailbox, 770, 780)], mailbox, 0.075))
     .toEqual({ margin: 0.11 });
   expect(projectMethodSizingFix([mailbox], [], mailbox, 0.075)).toBeUndefined();
+});
+
+it('flags results much smaller than their originals without flagging minor trims', () => {
+  expect(isMuchSmallerProjectMethodResult(mailbox, locker)).toBe(true);
+  expect(isMuchSmallerProjectMethodResult({ width: 420, height: 420 }, locker)).toBe(false);
+  expect(isMuchSmallerProjectMethodResult({ width: 1280, height: 1280 }, { width: 1200, height: 1200 })).toBe(false);
+  expect(muchSmallerProjectMethodPhotos([mailbox, { width: 420, height: 420 }, locker], locker)).toEqual([mailbox]);
+  expect(representativeProjectMethodSize([locker, mailbox, mailbox, { width: 2000, height: 1341 }])).toEqual(mailbox);
 });

@@ -1,6 +1,6 @@
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import { RETRY_STALE_PROJECT_LOOK_LABEL, STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
@@ -114,6 +114,13 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   smallerPhotos: (count: number, width: number, height: number) =>
     `${countNoun(count, 'photo')} ${count === 1 ? 'is' : 'are'} smaller than ${dimensionText(width, height)}. Check ${count === 1 ? 'its result' : 'their results'}, or make a second look for ${count === 1 ? 'it' : 'them'}.`,
   selectSmallerPhotos: 'Select Those Photos',
+  smallerThanOriginal: (originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number) =>
+    `Smaller than the original (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))})`,
+  smallerThanOriginalPhotos: (count: number, originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number) =>
+    count === 1
+      ? `Smaller than the original (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))}).`
+      : `Smaller than the original (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))}) for ${countNoun(count, 'photo')}.`,
+  selectLargerPhotos: 'Select Larger Photos',
   squareSize: (edge: number) => `Square · ${edge}`,
   portraitSize: (width: number, height: number) => `Portrait 4:5 · ${dimensionText(width, height, '')}`,
   customSize: 'Custom…',

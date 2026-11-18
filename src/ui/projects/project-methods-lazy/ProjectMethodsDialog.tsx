@@ -32,7 +32,7 @@ import { prepareProjectLookReproof } from './projectMethodReproof';
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
 import { projectMethodRepeatEditorState, projectMethodSourceHasUnsavedEdit } from './projectMethodKeepHost';
-import { projectMethodDefaults, projectMethodSizingFix, sameProjectMethodSize, smallerProjectMethodPhotos, type ProjectMethodSizingFix } from './projectMethodSizing';
+import { muchSmallerProjectMethodPhotos, projectMethodDefaults, projectMethodSizingFix, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos, type ProjectMethodSizingFix } from './projectMethodSizing';
 import { UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
@@ -78,6 +78,18 @@ function SmallerPhotosNotice({ photos, size, onSelect }: {
   return size && photos.length ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
     <p className="text-[12px] text-secondary">{COPY.smallerPhotos(photos.length, size.width, size.height)}</p>
     <button className={BUTTON} onClick={() => onSelect(photos)} type="button">{COPY.selectSmallerPhotos}</button>
+  </div> : null;
+}
+
+function MuchSmallerResultNotice({ photos, size, onSelect }: {
+  readonly photos: readonly LibraryProject['documents'][number][];
+  readonly size: Size | undefined;
+  readonly onSelect: (ids: readonly string[]) => void;
+}) {
+  const origin = representativeProjectMethodSize(photos);
+  return size && origin && photos.length ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <p className="text-[12px] text-secondary">{COPY.smallerThanOriginalPhotos(photos.length, origin.width, origin.height, size.width, size.height)}</p>
+    <button className={BUTTON} onClick={() => onSelect(photos.map(photo => photo.id))} type="button">{COPY.selectLargerPhotos}</button>
   </div> : null;
 }
 
@@ -338,8 +350,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const size = settings.size ?? HAND_BUILT_DEFAULTS.size;
   const pickerSize = replacing ? methodSize(version) ?? size : size;
   const pickerSmaller = view === 'samples' ? smallerProjectMethodPhotos(sourcePhotos, pickerSize).map(photo => photo.id) : [];
+  const pickerShrunk = view === 'samples' ? muchSmallerProjectMethodPhotos(sourcePhotos, pickerSize) : [];
   const runSize = methodSize(runTarget?.version);
-  const runSmaller = view === 'run' && runSize ? smallerProjectMethodPhotos(runIds.flatMap(id => documentById.get(id) ?? []), runSize).map(photo => photo.id) : [];
+  const runPhotos = useMemo(() => runIds.flatMap(id => documentById.get(id) ?? []), [runIds, documentById]);
+  const runSmaller = view === 'run' && runSize ? smallerProjectMethodPhotos(runPhotos, runSize).map(photo => photo.id) : [];
+  const runShrunk = view === 'run' && runSize ? muchSmallerProjectMethodPhotos(runPhotos, runSize) : [];
   const selectSmaller = (ids: readonly string[]) => { selectProjectReviewPhotos(project.id, ids); onClose(); };
   const alternative = manualSamples && (replacing || assessedOptions?.some(option => option.subjectRefusal && samples.includes(option.sample.id)))
     && suggested.every(id => samples.includes(id))
@@ -738,6 +753,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         </div> : null}
         <p className="text-[12px] text-secondary">{COPY.samplesHelp} {COPY.scope(scopeIds.length, scopeIds.length < project.documents.length)}</p>
         <SmallerPhotosNotice onSelect={selectSmaller} photos={pickerSmaller} size={pickerSize} />
+        <MuchSmallerResultNotice onSelect={selectSmaller} photos={pickerShrunk} size={pickerSize} />
         {scopeIds.length < 3 ? <p className="text-[12px] text-primary">{COPY.tooFewPhotos}</p> : <>
           {!options ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(photosRead, scopeIds.length)}</p> : null}
           {assessedOptions && assessedOptions.length - definitelyRefused < 3 ? <p className="text-[12px] text-secondary">{COPY.fewFindableSamples}</p> : null}
@@ -834,6 +850,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             ? runTarget?.retryPhotoId ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId) : COPY.runNew(scopedRunIds.length)
             : COPY.newScopeUnavailable}</p> : null}
           {runTarget && !runProgress ? <SmallerPhotosNotice onSelect={selectSmaller} photos={runSmaller} size={runSize} /> : null}
+          {runTarget && !runProgress ? <MuchSmallerResultNotice onSelect={selectSmaller} photos={runShrunk} size={runSize} /> : null}
           <p className="text-[11px] text-secondary">{COPY.runHelp}</p>
           {runProgress ? <p className="text-[12px] text-primary" role="status">{runProgress.done === runProgress.total ? COPY.starting : COPY.reading(runProgress.done, runProgress.total)}</p> : null}
           {runTarget && !runProgress ? <button className={`${PRIMARY} w-fit`} disabled={scopedRunIds?.length === 0} onClick={() => void run()} type="button">{COPY.run}</button> : null}
