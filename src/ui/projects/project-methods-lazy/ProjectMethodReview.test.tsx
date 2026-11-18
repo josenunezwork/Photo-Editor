@@ -186,12 +186,22 @@ it('never presents the original thumbnail as a prepared result while its preview
   expect(await card.findByText(COPY.previewUnavailable)).toBeTruthy();
 });
 
-it('shows the saved progress immediately after reopening a run', () => {
+it('reads the current progress from the photos after reopening and focuses it', async () => {
   const job = completedJob('job');
-  useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running', batchSummary: { nextOrdinal: 2 },
+  items.value = [item(0, 'succeeded'), item(1, 'running'), item(2, 'pending')];
+  useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running', batchSummary: { nextOrdinal: 0 },
     plan: { projectMethod: { targets: Array(3).fill(null) } } } as unknown as AutomationJobRecord] });
-  renderReview();
-  expect(screen.getByText(COPY.preparing(2, 3))).toBeTruthy();
+  renderReview({ initialSection: 'progress' });
+  await screen.findByText(COPY.preparing(1, 3));
+  await waitFor(() => expect(document.activeElement?.id).toBe('project-method-review-title'));
+});
+
+it.each([
+  ['ready', 'method-review-prepared'],
+  ['checks', 'method-review-checks'],
+] as const)('focuses and scrolls to the %s section after the stored rows load', async (initialSection, heading) => {
+  renderReview({ initialSection });
+  await waitFor(() => expect(document.activeElement?.id).toBe(heading));
 });
 
 it('reports a later edit and opens that exact kept photo in the editor', async () => {
@@ -261,7 +271,7 @@ it('counts completed photos as running results arrive and reports an interrupted
   const running = { ...completedJob('job'), status: 'running' as const, lease: { ownerId: 'tab', fencingEpoch: 1, expiresAt: 99 }, outcome: null };
   useAutomationJobsStore.setState({ jobs: [running] });
   items.value = [item(0, 'succeeded'), item(1, 'running'), item(2, 'pending')];
-  renderReview();
+  renderReview({ initialSection: 'stopped' });
   await screen.findByText(COPY.preparing(1, 3));
   expect(screen.queryByRole('button', { name: COPY.keepPassing(1) })).toBeNull();
   items.value[1] = item(1, 'skipped', { skipReason: 'No result' });
@@ -269,6 +279,7 @@ it('counts completed photos as running results arrive and reports an interrupted
   await screen.findByText(COPY.preparing(2, 3));
   act(() => useAutomationJobsStore.setState({ jobs: [{ ...running, status: 'interrupted', lease: null, updatedAt: 3 }] }));
   await screen.findByText(COPY.runStopped(2, 3));
+  await waitFor(() => expect(document.activeElement?.textContent).toBe(COPY.runStopped(2, 3)));
   expect(screen.getByText(COPY.notProcessed)).toBeTruthy();
 });
 

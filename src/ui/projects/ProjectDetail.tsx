@@ -1,4 +1,7 @@
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
+import { ProjectWaitingNotice } from './ProjectWaitingNotice';
+import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow } from './projectWaitingModel';
+import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
@@ -85,13 +88,14 @@ import { addCurrentDocument } from './addCurrentDocument';
 import {
   documentFlag,
   documentRating,
+  projectCardDocumentSummary,
   sortDocuments,
   type DocumentSortOrder,
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectGridViewControls } from './ProjectGridViewControls';
-import { projectPhotoHitNeedsReset } from './projectPhotoQueryModel';
+import { projectPhotoHitNeedsReset, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
@@ -197,7 +201,6 @@ const ProjectContextReturnMount = retryableSurface(async () => (await import('@/
 
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
-const ProjectNewPhotosNotice = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectNewPhotosNotice')).ProjectNewPhotosNotice }), PROJECT_METHODS_LAUNCH, 'inline');
 
 
 // ── 2. Project Constants and Visibility ───────────────────────────────────────
@@ -262,6 +265,9 @@ export interface ProjectDetailCardIngest {
 }
 
 interface ProjectDetailProps {
+  initialCullQuery?: ProjectPhotoQuery;
+  waitingInputs?: ProjectWaitingInputs;
+  onLooksChanged?: () => void;
   cardIngest?: ProjectDetailCardIngest;
   importResults?: ProjectImportResultPublisher;
   project: LibraryProject;
@@ -310,7 +316,7 @@ interface DetailIngestOwner {
  */
 // ── 3. Project Detail Workspace Closure ───────────────────────────────────────
 
-export function ProjectDetail({ project, cardIngest, importResults, onBack, onDeleted, onDialogOpenChange }: ProjectDetailProps) {
+export function ProjectDetail({ project, cardIngest, importResults, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
@@ -398,7 +404,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
 
   // Project view preferences stay local and survive editor visits.
   const [docSort, setDocSort] = useState<DocumentSortOrder>(() => readProjectGridView(project.id).sort);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
@@ -1516,6 +1522,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const filterActive = photoQuery.active;
   const canPickFolder = supportsDirectoryPicker();
   const ingestBusy = ingestPhase !== null;
+  const { waiting, dismissNewPhotos } = useProjectWaiting(project, waitingInputs, !ingestBusy);
+  const cullWaiting = useMemo(() => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length), [project.documents]);
+  const waitingNotice = waiting ?? cullWaiting;
   const hasPhotos = project.documents.length > 0;
   const methodsRefusal = project.documents.length < 3 ? PROJECT_DETAIL_COPY.methodsNeedsPhotos : ingestBusy ? PROJECT_DETAIL_COPY.methodsIngestBusy : null;
   const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy);
@@ -1627,12 +1636,29 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       }}
       onDrop={handleIngestDrop}
     >
-      <ProjectJobOutcome projectId={project.id} onReviewMethod={jobId => setMethodsOpen({ reviewJobId: jobId })} />
+      {waitingNotice ? <ProjectWaitingNotice waiting={waitingNotice}
+        onDismissNewPhotos={() => {
+          dismissNewPhotos();
+          methodsTriggerRef.current?.focus({ preventScroll: true });
+        }}
+        onOpen={(destination, opener) => {
+          const query = projectWaitingCullQuery(destination);
+          if (query) {
+            tileCull.cancelFocus();
+            photoQuery.change(query);
+            photoQuery.setExpanded(true);
+            return;
+          }
+          if (destination.kind === 'new-photos' && (ingestOwnerRef.current || cardIngest?.hasRequest(project.id))) return;
+          rememberDialogOpener(opener);
+          setMethodsOpen(projectWaitingMethodsFlow(destination));
+        }} /> : null}
       {methodsOpen ? <ProjectMethodsDialog actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} newPhotos={methodsOpen.newPhotos}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos}
+        onLooksChanged={onLooksChanged}
         onReviewJob={jobId => setMethodsOpen({ reviewJobId: jobId })}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
         onOpenInEditor={actions && !openSessionBlocked ? (refId, opener) => {
@@ -1837,16 +1863,6 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
 
       <ProjectTriageResults projectId={project.id} createdAt={project.createdAt} documents={project.documents} disabled={working}
         onSelect={photos => { selection.clear(); selection.selectShown(photos); if (!selection.enabled) selection.toggleMode(); }} />
-
-      {hasPhotos && !methodsOpen ? <Suspense fallback={null}>
-        <ProjectNewPhotosNotice importing={ingestBusy} loadOpen={!ingestBusy} project={project}
-          onDismiss={() => methodsTriggerRef.current?.focus({ preventScroll: true })}
-          onApply={newPhotos => {
-            if (ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
-            rememberDialogOpener(methodsTriggerRef.current);
-            setMethodsOpen({ reviewJobId: null, newPhotos });
-          }} />
-      </Suspense> : null}
 
       <div className="mt-3">
         {project.documents.length > 0 ? (
@@ -2429,6 +2445,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         </div>
         <div data-project-metadata="true" hidden={!projectDetailsOpen} id={projectDetailsId}>
           {projectDetailsOpen ? (
+            <>
+            <ProjectJobOutcome projectId={project.id} />
             <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-2 border-l border-border pl-3">
               <CompactStat label={PROJECT_FOOTER_COPY.layers} value={rollup.layerCount.toString()} />
               <CompactStat label={PROJECT_FOOTER_COPY.megapixels} value={formatMegapixels(rollup.totalPixels)} />
@@ -2442,6 +2460,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                 </div>
               ) : null}
             </dl>
+            </>
           ) : null}
         </div>
         {/* A focusable roleless div is role=generic, where aria-label is

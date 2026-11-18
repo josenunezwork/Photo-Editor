@@ -1,6 +1,6 @@
 import { IDBDatabase, IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { projectHasImageMethodRows, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
+import { readProjectLookLabels, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
 import { listProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
 import { sampleTestSources, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
@@ -43,19 +43,20 @@ describe('project method proof and Save', () => {
   it('reads the latest saved looks in readonly transactions even before the first Save', async () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     const transactions = vi.spyOn(IDBDatabase.prototype, 'transaction');
-    expect(await projectHasImageMethodRows('project')).toBe(false);
+    expect(await readProjectLookLabels(['project'])).toEqual(new Map());
     expect(await readSavedProjectMethods('project')).toEqual({ methods: [] });
     expect(await rows()).toEqual([]);
     expect(transactions).toHaveBeenCalled();
     expect(transactions.mock.calls.every(([, mode]) => mode === 'readonly')).toBe(true);
     await listProjectMethods('project');
-    expect(await projectHasImageMethodRows('project')).toBe(false);
+    expect(await readProjectLookLabels(['project'])).toEqual(new Map());
     const { context, proof } = await provenOnSamples();
     expect(await saveProvenProjectMethod('project', context, proof)).toBe('saved');
     const before = await rows();
     transactions.mockClear();
-    expect(await projectHasImageMethodRows('project')).toBe(true);
-    expect(await projectHasImageMethodRows('project-copy')).toBe(false);
+    const labels = await readProjectLookLabels(['project', 'project-copy']);
+    expect(labels.get('project')).toMatchObject([{ methodId: context.version.methodId, name: context.version.definition.name }]);
+    expect(labels.has('project-copy')).toBe(false);
     expect((await readSavedProjectMethods('project'))?.methods).toHaveLength(1);
     expect(await rows()).toEqual(before);
     expect(transactions.mock.calls.every(([, mode]) => mode === 'readonly')).toBe(true);
@@ -77,6 +78,7 @@ describe('project method proof and Save', () => {
   });
 
   it('saves and reloads a look named after sample acceptance', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     const { context, trials, version } = await provenOnSamples();
     const named = await proveProjectMethod(version, context.parameters, trials, 'Storefront whites');
     if (!named) throw new Error('No proof for the new name');
@@ -84,6 +86,7 @@ describe('project method proof and Save', () => {
     const saved = await readSavedProjectMethods('project');
     expect(saved?.methods[0]).toMatchObject({ methodId: version.methodId, name: 'Storefront whites',
       versions: [{ version: named.context.version, proof: named.proof }] });
+    expect((await readProjectLookLabels(['project'])).get('project')).toMatchObject([{ methodId: version.methodId, name: 'Storefront whites' }]);
   });
 
   it('cannot accept a sample whose checks did not pass', async () => {

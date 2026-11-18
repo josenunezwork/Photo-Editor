@@ -2,9 +2,8 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
-import { PROJECT_NEW_PHOTOS_COPY as NOTICE } from '@/ui/projects/projectNewPhotosCopy';
+import { PROJECT_CARD_COPY as WAITING } from '@/ui/projects/projectCardCopy';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
-import { automationJobPhotoCountsLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
 
@@ -144,7 +143,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   expect(changed.length).toBeGreaterThanOrEqual(3);
   expect(await needsCheck.count()).toBeGreaterThan(0);
   const skipped = await needsCheck.count();
-  await expect(page.locator('[data-project-job-outcome]')).toContainText(automationJobPhotoCountsLabel({ processed: changed.length, skipped, needsCheck: skipped }, 'prepared'));
+  await expect(detail.locator('[data-project-waiting]')).toHaveText(WAITING.ready(changed.length));
   const readySection = review.getByRole('region', { name: COPY.readySection(changed.length) });
   const checksSection = review.getByRole('region', { name: COPY.checksSection(skipped) });
   const footer = dialog.locator('[data-project-method-review-footer]');
@@ -202,17 +201,18 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(dialog).toHaveCount(0);
   await expect(detail).toBeVisible();
 
-  // New arrivals go straight to a run of those exact photos, with no change before Keep.
+  // The waiting line still prioritizes review. The saved look can apply to the exact new arrivals.
   await dropPhotos(page, detail, photos.slice(8, 10));
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(10, { timeout: 180_000 });
   const beforeRerun = await storedRefs(page, project.id);
   const ids = beforeRerun.map(ref => ref.id).filter(id => !before.some(ref => ref.id === id));
   expect(ids).toHaveLength(2);
-  const notice = detail.locator('[data-project-new-photos]');
-  await expect(notice).toContainText(NOTICE.newPhotosNotice(2, 'White Catalogue'));
+  const stillReady = changed.length - keptIds.length;
+  await expect(detail.locator('[data-project-waiting]')).toHaveText(stillReady ? WAITING.ready(stillReady) : WAITING.checks(skipped));
   await page.screenshot({ path: testInfo.outputPath('project-grid-1440.png') });
-  await notice.getByRole('button', { name: NOTICE.applyToPhotos(2) }).click();
+  await detail.getByRole('button', { name: PROJECT_METHODS_LAUNCH }).click();
   const rerun = page.getByRole('dialog', { name: COPY.title });
+  await rerun.getByRole('button', { name: COPY.applyNew(2) }).click();
   await expect(rerun.getByRole('heading', { name: COPY.runTitle })).toBeVisible();
   await expect(rerun.getByText(COPY.runNew(2))).toBeVisible();
   await rerun.getByRole('button', { name: COPY.run }).click();

@@ -47,6 +47,10 @@ import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNoti
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { writeProjectGridView } from '@/ui/projects/projectGridViewState';
 import { HubPhotoEntry } from './HubPhotoEntry';
+import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
+import { projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
+import { rememberProjectMethodsFlow } from '@/ui/projects/projectMethodsRequest';
+import type { ProjectPhotoQuery } from '@/ui/projects/projectPhotoQueryModel';
 import { DROP_STAGING_PROJECT_ID, clearPendingDropProjects, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropProjectRequest } from './hubDropProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
@@ -184,11 +188,22 @@ export function ProjectsSection() {
   const hydrationFailure = useLibraryStore((state) => state.hydrationFailure);
   const allProjects = useLibraryStore((state) => state.projects);
   const projects = useMemo(() => projectsInView(allProjects, 'active'), [allProjects]);
+  const { jobsByProject, lookLabels, refreshLooks } = useProjectWaitingInputs(projects);
   const [lifecycleView, setLifecycleView] = useState<ProjectLifecycleView>('active');
   const remoteProjects = useLibraryStore((state) => state.remoteProjects);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
   const selectHubProject = useLibraryStore((state) => state.selectHubProject);
+  const [cullEntry, setCullEntry] = useState<{ projectId: string; query: ProjectPhotoQuery } | null>(null);
+  const openProject = (projectId: string, destination?: ProjectWaitingDestination) => {
+    const query = destination ? projectWaitingCullQuery(destination) : null;
+    setCullEntry(query ? { projectId, query } : null);
+    if (destination) {
+      const methods = projectWaitingMethodsFlow(destination);
+      if (methods) rememberProjectMethodsFlow(projectId, methods);
+    }
+    selectHubProject(projectId);
+  };
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const addDocumentsToProject = useLibraryStore((state) => state.addDocumentsToProject);
   const actions = useCanvasActions();
@@ -895,10 +910,13 @@ export function ProjectsSection() {
           <ProjectDetailLazy
             cardIngest={cardIngest}
             importResults={{ capture: captureImportResult, publish: publishImportResult }}
-            onBack={() => selectHubProject(null)}
+            initialCullQuery={cullEntry?.projectId === selectedProject.id ? cullEntry.query : undefined}
+            onBack={() => { setCullEntry(null); selectHubProject(null); }}
             onDeleted={handleDeleted}
             onDialogOpenChange={setDetailDialogOpen}
             project={selectedProject}
+            waitingInputs={{ jobs: jobsByProject.get(selectedProject.id), looks: lookLabels?.get(selectedProject.id) }}
+            onLooksChanged={refreshLooks}
           />
         </Suspense>
       ) : (
@@ -1061,7 +1079,7 @@ export function ProjectsSection() {
                       onCardDragLeave={(event) => handleCardDragLeave(project.id, event)}
                       onCardDragOver={(event) => handleCardDragOver(project.id, event)}
                       onCardDrop={(event) => handleCardDrop(project.id, event)}
-                      onOpen={selectHubProject}
+                      onOpen={openProject}
                       onDuplicate={duplicate.begin}
                       onStopIngest={
                         ingestState[project.id]
@@ -1069,6 +1087,7 @@ export function ProjectsSection() {
                           : undefined
                       }
                       project={project}
+                      waitingInputs={{ jobs: jobsByProject.get(project.id), looks: lookLabels?.get(project.id) }}
                     />
                   ))}
                 </div>
