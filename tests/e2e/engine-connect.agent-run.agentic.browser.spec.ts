@@ -88,6 +88,10 @@ test('reveals the command on setup and retains engine starting points and a type
   await expect(host.locator('[data-engine-connection="absent"]')).toContainText(COPY.absent);
   await expect(host.getByRole('button', { name: COPY.copy })).toHaveCount(0);
   await host.getByRole('button', { name: COPY.showSetup, exact: true }).click();
+  const troubleshooting = host.locator('[data-engine-setup] details');
+  await expect(troubleshooting).not.toHaveAttribute('open');
+  await expect(host.getByRole('button', { name: COPY.copyDoctor, exact: true })).toBeHidden();
+  await troubleshooting.getByText(COPY.troubleshooting, { exact: true }).click();
   for (const [index, script] of ['engine', 'engine:doctor'].entries()) {
     const command = host.locator('[data-engine-setup] code').nth(index);
     await expect(command).toContainText(`npm run ${script} -- --origin '${new URL(page.url()).origin}'`);
@@ -104,6 +108,8 @@ test('reveals the command on setup and retains engine starting points and a type
   await expect(page.locator('[data-general-image-task]')).toHaveCount(0);
   await host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true }).click();
   await expect(host.locator('[data-engine-setup]')).toBeVisible();
+  await expect(host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true })).toHaveCount(0);
+  await expect(host.getByRole('button', { name: COPY.showSetup, exact: true })).toHaveCount(0);
   await expect(composer).toHaveValue(ASK_ENGINE_STARTERS[1]!.text);
   await expect(host.getByText(ASK_COPY.staleDraft, { exact: true })).toHaveCount(0);
 });

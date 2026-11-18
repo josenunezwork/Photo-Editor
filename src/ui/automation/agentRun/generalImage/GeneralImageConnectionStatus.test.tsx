@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { generalImageConnection } from './generalImageConnection';
 import type { EngineConnection } from './generalImageConnection';
@@ -36,6 +36,11 @@ it('opens complete setup directly when Ask requests it', () => {
   expect(screen.getByText(COPY.setup)).toBeTruthy();
   expect(screen.getByText(COPY.prerequisites)).toBeTruthy();
   expect(screen.getByText(COPY.command)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.showSetup })).toBeNull();
+  const disclosure = screen.getByText(COPY.troubleshooting).closest('details');
+  expect(disclosure).toHaveProperty('open', false);
+  expect(`${COPY.setup} ${COPY.prerequisites}`.split(/\s+/).length).toBeLessThanOrEqual(22);
+  disclosure!.open = true;
   expect(screen.getByText(COPY.doctorCommand)).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.copyDoctor })).toBeTruthy();
 });
@@ -85,9 +90,10 @@ it('keeps the replay label visible while working', () => {
 const STATES: readonly (readonly [EngineConnectionState, EngineConnection, boolean, readonly string[]])[] = [
   ['checking', { phase: 'checking', worker: null }, false, []],
   ['absent', { phase: 'absent', worker: null }, false, [COPY.showSetup]],
-  ['origin-refused', { phase: 'origin-refused', worker: null }, false, [COPY.showSetup]],
+  ['origin-refused', { phase: 'origin-refused', worker: null }, false, [COPY.copyRestart, COPY.checkAgain]],
   ['found', { phase: 'found', worker: null }, false, [COPY.connect]],
-  ['model-missing', { phase: 'connected', worker: { ...candidateFixtureStatus, providerReady: false } }, true, [COPY.showSetup, COPY.checkAgain]],
+  ['model-missing', { phase: 'connected', worker: { ...candidateFixtureStatus, providerReady: false } }, true, [COPY.showSetup]],
+  ['runtime-unavailable', { phase: 'connected', worker: { ...candidateFixtureStatus, runtime: 'unavailable' } }, false, [COPY.showSetup]],
   ['connected', { phase: 'connected', worker: candidateFixtureStatus }, false, []],
   ['working', { phase: 'connected', worker: candidateFixtureStatus }, true, []],
   ['interrupted', { phase: 'interrupted', worker: null }, true, [COPY.checkAgain]],
@@ -104,7 +110,7 @@ it.each(STATES)('renders %s honestly', (state, connection, working, buttons) => 
   const { container } = render(<GeneralImageConnectionStatus active={false} working={working} onConnected={vi.fn()} />);
   expect(container.querySelector('[data-engine-connection]')?.getAttribute('data-engine-connection')).toBe(state);
   expect(screen.getAllByRole('status')[0]!.textContent).toBe(ENGINE_CONNECTION_STATES[state].sentence);
-  expect(screen.queryAllByRole('button').map(button => button.textContent)).toEqual(buttons);
+  expect(screen.queryAllByRole('button').filter(button => !button.closest('details:not([open])')).map(button => button.textContent)).toEqual(buttons);
   for (const other of Object.values(ENGINE_CONNECTION_STATES)) if (other.sentence !== ENGINE_CONNECTION_STATES[state].sentence) expect(screen.queryByText(other.sentence)).toBeNull();
 });
 
@@ -117,7 +123,7 @@ it('does not discover on an inactive indicator, focus, or a closed-panel timer',
   expect(generalImageConnection.discover).not.toHaveBeenCalled();
 });
 
-it('checks once when the panel opens and leaves an absent engine alone until Check', () => {
+it('checks once when the panel opens and leaves an absent engine alone until Check', async () => {
   vi.useFakeTimers();
   render(<GeneralImageConnectionStatus working={false} onConnected={vi.fn()} />);
   expect(generalImageConnection.discover).toHaveBeenCalledOnce();
@@ -125,17 +131,19 @@ it('checks once when the panel opens and leaves an absent engine alone until Che
   act(() => vi.advanceTimersByTime(60_000));
   expect(generalImageConnection.discover).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  expect(generalImageConnection.discover).toHaveBeenCalledOnce();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.checkAgain })); });
   expect(generalImageConnection.discover).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByRole('button', { name: COPY.checkAgain }));
-  expect(generalImageConnection.discover).toHaveBeenCalledTimes(3);
+  expect(screen.getByText(COPY.absent)).toBeTruthy();
 });
 
-it('connects only on the person’s Connect click', () => {
+it('connects only on the person’s Connect click', async () => {
   absent.phase = 'found';
   render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
   expect(generalImageConnection.connect).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: COPY.connect }));
   expect(generalImageConnection.connect).toHaveBeenCalledOnce();
+  expect(await screen.findByText(COPY.found)).toBeTruthy();
 });
 
 it('monitors a connected engine while its panel or task is active and stops when both close', () => {
@@ -161,11 +169,10 @@ it('copies the command shown with the current page origin and explains how to fi
   vi.stubGlobal('navigator', { clipboard: { writeText } });
   render(<GeneralImageConnectionStatus working={false} onConnected={() => {}} />);
   expect(screen.getByRole('status').textContent).toBe(COPY.originRefused);
-  fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.copy }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.copyRestart }));
   expect(writeText).toHaveBeenCalledWith(engineSetupCommand(null, 'engine', window.location.origin));
   expect(writeText.mock.calls[0]?.[0]).toContain(`--origin '${window.location.origin}'`);
-  expect(writeText.mock.calls[0]?.[0]).not.toContain('--image-cost-micros');
+  expect(writeText.mock.calls[0]?.[0]).not.toMatch(/--image-(provider|cost-micros)/);
   await screen.findByText(COPY.copied);
 });
 
@@ -186,4 +193,47 @@ it('does not call a replay or an available image service disabled', () => {
   absent.worker = candidateFixtureStatus;
   render(<GeneralImageConnectionStatus working={false} onConnected={() => {}} />);
   expect(screen.queryByText(COPY.imageServiceOff)).toBeNull();
+});
+
+it.each(STATES)('uses the same %s state in the project badge and disclosure', (state, connection, working, buttons) => {
+  absent.phase = connection.phase;
+  absent.worker = connection.worker;
+  render(<GeneralImageConnectionStatus variant="badge" working={working} />);
+  const { label, sentence } = ENGINE_CONNECTION_STATES[state];
+  if (state === 'checking') {
+    expect(screen.getByRole('status').textContent).toBe(sentence);
+    expect(screen.queryByRole('button')).toBeNull();
+    return;
+  }
+  fireEvent.click(screen.getByRole('button', { name: label }));
+  const details = within(screen.getByRole('dialog', { name: COPY.idle }));
+  expect(details.getByRole('status').textContent).toBe(sentence);
+  expect(details.queryAllByRole('button').filter(button => !button.closest('details:not([open])')).map(button => button.textContent)).toEqual(buttons);
+});
+
+it('probes on header open and checks before it offers an explicit connection', async () => {
+  absent.phase = 'checking';
+  vi.mocked(generalImageConnection.discover)
+    .mockImplementationOnce(async () => { absent.phase = 'absent'; })
+    .mockImplementationOnce(async () => { absent.phase = 'found'; });
+  const onConnected = vi.fn();
+  vi.mocked(generalImageConnection.connect).mockImplementationOnce(async () => {
+    absent.phase = 'connected'; absent.worker = candidateFixtureStatus;
+  });
+  render(<GeneralImageConnectionStatus variant="badge" probeOnOpen onConnected={onConnected} />);
+  expect(generalImageConnection.discover).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.idle }));
+  const details = within(screen.getByRole('dialog', { name: COPY.idle }));
+  expect(details.getByRole('status').textContent).toBe(COPY.checking);
+  await details.findByText(COPY.absent);
+  fireEvent.click(details.getByRole('button', { name: COPY.showSetup }));
+  expect(details.getByText(COPY.command)).toBeTruthy();
+  fireEvent.click(details.getByRole('button', { name: COPY.checkAgain }));
+  expect(details.getByRole('status').textContent).toBe(COPY.checking);
+  const connect = await details.findByRole('button', { name: COPY.connect });
+  expect(generalImageConnection.connect).not.toHaveBeenCalled();
+  fireEvent.click(connect);
+  await details.findByText(COPY.connected);
+  expect(onConnected).toHaveBeenCalledOnce();
+  expect(generalImageConnection.connect).toHaveBeenCalledOnce();
 });

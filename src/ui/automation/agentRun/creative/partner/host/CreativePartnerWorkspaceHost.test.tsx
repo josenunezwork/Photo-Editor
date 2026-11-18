@@ -2578,7 +2578,10 @@ it.each(['absent', 'origin-refused'] as const)('checks an unmet request once and
   expect(engineConnection.discover).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
   expect(engineConnection.connect).not.toHaveBeenCalled();
-  expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+  expect(screen.getByText(ENGINE_CONNECTION_COPY.command)).toBeTruthy();
+  expect(screen.getByRole('button', { name: phase === 'origin-refused' ? ENGINE_CONNECTION_COPY.copyRestart : ENGINE_CONNECTION_COPY.copy })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
 });
 
 it('keeps a set request reply after a later button action, including in the project transcript', async () => {
