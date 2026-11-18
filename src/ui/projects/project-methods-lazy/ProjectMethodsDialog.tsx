@@ -408,7 +408,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setSettings({ ...next, size: next.size && !sameProjectMethodSize(next.size, size) ? next.size : settingsDraft.size,
       margin: marginChanged ? next.margin : settingsDraft.margin });
   };
-  const useAuthoredSettings = (next: HandBuiltMethodSettings) => { setMarginEdited(true); setSettings(next); };
+  const applyAuthoredSettings = (next: HandBuiltMethodSettings) => { setMarginEdited(true); setSettings(next); };
   const mappedSettings = authoredSettings ? withAuthoredSettings(settings, authoredSettings) : settings;
   const tryOnSamples = async (changedSettings?: HandBuiltMethodSettings, kept: readonly ProjectSampleTrial[] = []) => {
     if (startingTrial.current || engineBusy || (!changedSettings && requestBlockedReason)) return;
@@ -764,14 +764,14 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         onUsePhotoSize={usePhotoSize} sizeScope={sourcePhotos}
         onSettingsChange={updateSettings} onTry={() => void tryOnSamples()} onBusy={setEngineBusy} onRunChange={setLastEngineRun}
         lastRun={lastEngineRun} canUseAuthoredSettings={!sameHandSettings(settings, mappedSettings)}
-        onUseOnDevice={() => useAuthoredSettings(mappedSettings)}
+        onUseOnDevice={() => applyAuthoredSettings(mappedSettings)}
         onReturnToResults={version && trials.length === samples.length && trials.length > 0 && trials.every(trial => samples.includes(trial.refId))
           ? () => setView('proof') : undefined}
         onAuthored={async (result, previews) => {
           const authored = await newProjectMethodVersion(result.method, result.model);
           setAuthoredSettings(authored);
           if (!handSettingsEdited.current && !base && !reproof) {
-            useAuthoredSettings(withAuthoredSettings(settings, authored));
+            applyAuthoredSettings(withAuthoredSettings(settings, authored));
           }
           const current = base?.versions.at(-1)?.version;
           if (current?.contentDigest === authored.contentDigest) return 'matches-current';
