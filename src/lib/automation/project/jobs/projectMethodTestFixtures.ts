@@ -2,13 +2,15 @@ import { IDBFactory } from 'fake-indexeddb';
 import { vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { LibraryProject } from '@/lib/library/types';
 import { AutomationJobsDatabase } from './database';
 import { AutomationJobCoordinator } from './coordinator';
 import { createProjectMethodSubmission } from './projectMethodPlan';
-export async function methodJobTestSetup(now?: () => number, handleSource = false) {
+export async function methodJobTestSetup(now?: () => number, handleSource = false, extraSources: readonly LocalMethodSource[] = []) {
   const version = await sampleTestVersion();
-  const { proof, sources } = await sampleTestProof(version);
+  const { proof, sources: samples } = await sampleTestProof(version);
+  const sources = [...samples, ...extraSources];
   const project: LibraryProject = { id: 'project', name: 'Photos', createdAt: 1, updatedAt: 1, documents: sources.map((source, index) => ({
     thumbnail: null, id: source.identity, title: `Photo ${index}`, addedAt: 1, width: source.width, height: source.height, layerCount: 1,
     revisionAtAdd: 1, source: { kind: 'snapshot' as const, tileDocumentId: `head-${index}`, fidelity: 'editable' as const }, versions: [],

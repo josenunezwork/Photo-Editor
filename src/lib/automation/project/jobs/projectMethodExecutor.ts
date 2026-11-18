@@ -1,3 +1,4 @@
+import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { projectMethodSource } from './projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -13,8 +14,7 @@ import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 /** Device-only intake; deliberately has no provider, export or publication port. */
 export interface ProjectMethodExecutionPorts {
   readonly readSource: (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
-  /** On-device subject evidence beyond the classical routes, for photos they refuse; undefined keeps those routes alone. */
-  readonly subjectEvidence?: (definition: unknown, source: LocalMethodSource) => Promise<LocalMethodSource['evidence']>;
+  readonly subjectEvidence?: (definition: GeneralImageMethodDefinition, source: LocalMethodSource, signal?: AbortSignal) => Promise<LocalMethodSource['evidence']>;
 }
 function requireWrite(result: AutomationJobMutationResult): void {
   if (result.status !== 'updated') throw new Error(COPY.checkpointRefused);
@@ -47,10 +47,10 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         guard.assertActive();
         if (methodJobJson(await methodSampleWitness(projectMethodSource(target).id, source)) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
         else {
-          // A failed model load or download leaves the photo on the classical routes, exactly as without the port.
-          const evidence = await ports.subjectEvidence?.(version.definition, source).catch(() => undefined);
+          const evidence = await ports.subjectEvidence?.(version.definition, source, guard.signal).catch(() => undefined);
           guard.assertActive();
-          result = await runLocalMethod(version.definition, evidence ? { ...source, evidence } : source, proof.parameters); reason = COPY.failedChecks;
+          result = await runLocalMethod(version.definition, evidence ? { ...source, evidence } : source, proof.parameters);
+          reason = COPY.failedChecks;
         }
       }
     } catch { guard.assertActive(); }

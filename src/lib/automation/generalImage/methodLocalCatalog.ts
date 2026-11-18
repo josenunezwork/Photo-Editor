@@ -7,6 +7,10 @@ const canonicalStableJson = (value: unknown) => stableJson(value, { maxDepth: 24
 export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodLocalRunner.ts',
   'src/lib/automation/generalImage/methodLocalSubject.ts',
+  'src/lib/automation/generalImage/methodLocalSam.ts',
+  'src/lib/automation/generalImage/methodSamProtocol.ts',
+  'src/lib/segmentation/localSamIdentity.ts',
+  'src/lib/segmentation/localSamRaster.ts',
   'src/lib/automation/generalImage/methodLocalPixels.ts',
   'src/lib/automation/generalImage/methodLocalFraming.ts',
   'src/lib/automation/generalImage/methodLocalOperations.ts',
@@ -20,6 +24,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/spatial/localSegmentation.ts',
   'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
   'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
+  'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts',
   'scripts/catalogue/localMethod.ts',
   'scripts/marketplaceBatch/localObjectModel.ts',
   'src/lib/selection/subjectMask.ts',
@@ -40,11 +45,11 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '64fe3731f9795382540d94a725153c863bfcfc4583e5a82e6528dc9ca1bcc58e';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '2aee6b0e09c75b751a76d14bc37595b29674410c41748a0c42bdaacdeb2885fb';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',
-  'subject-evidence': 'Source alpha, studio or bounded scene separation, a digest-bound agent matte, or a locally inferred matte admitted by independent piece, frame, size, edge, exclusion and model-confidence checks. In the CLI, native SAM 3.1 may answer the subject noun before IS-Net answers an eligible refusal.',
+  'subject-evidence': 'Source alpha, studio or bounded scene separation, a digest-bound agent matte, or a locally inferred matte admitted by independent piece, frame, size, edge, exclusion and model-confidence checks. When available, local SAM 3.1 precedes IS-Net on eligible refusals.',
   'cutout-subject': 'Only a fresh source-bound host matte with measured confidence. On-device inference sends no photo pixels to a provider.',
   'frame-subject': 'Uniform limiting-axis fill 1-2*margin and centre; retain complete source and editable transform.',
   'background-fill': 'Linear-light subject decontamination and background replacement from fresh admitted evidence.',

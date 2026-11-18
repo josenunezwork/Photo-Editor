@@ -8,6 +8,7 @@ import { editMethodVersion, methodVersionView } from '@/lib/automation/generalIm
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { methodProductPointDigest } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectMethodSourceReader';
@@ -17,7 +18,6 @@ import { projectMethodReasonText } from './projectMethodsCopy';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
 import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
-import { resolveLocalObjectEvidence } from '@/ui/canvas/segmentation-lazy/localObjectEvidence';
 
 export type ProjectMethodSourceReader = (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
 
@@ -78,31 +78,32 @@ export interface ProjectSampleTrial {
   readonly trial: MethodSampleTrial | null;
   readonly reason: string | null;
 }
-/** Only an eligible sample starts the on-device model. Any failure leaves the classical routes. */
-export async function projectMethodSubjectEvidence(definition: unknown, source: LocalMethodSource): Promise<LocalMethodSource['evidence']> {
-  try { return await resolveLocalObjectEvidence(definition, source); }
-  catch { return undefined; }
-}
 /** Runs the version on each sample on this device. Nothing is written, kept or sent. */
 export async function tryProjectMethodOnSamples(project: LibraryProject, version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'],
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number, trial: ProjectSampleTrial) => void,
-  subjectEvidence?: (definition: unknown, source: LocalMethodSource) => Promise<LocalMethodSource['evidence']>): Promise<ProjectSampleTrial[]> {
+  signal?: AbortSignal, subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence']): Promise<ProjectSampleTrial[]> {
   const trials: ProjectSampleTrial[] = [];
   for (const refId of refIds) {
+    if (signal?.aborted) break;
     let result: ProjectSampleTrial;
     try {
       const source = await readSource(project, refId);
+      if (signal?.aborted) break;
       const witness = await methodSampleWitness(refId, source);
+      if (signal?.aborted) break;
       // Samples see the same on-device subject evidence the batch run will, so the proof describes the run.
-      const evidence = witness ? await subjectEvidence?.(version.definition, source) : undefined;
+      const evidence = witness ? await subjectEvidence?.(version.definition, source, signal) : undefined;
+      if (signal?.aborted) break;
       const trial = witness ? await runMethodSampleTrial(version, witness, evidence ? { ...source, evidence } : source, parameters) : null;
       result = { refId, witness, trial, reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures) : null };
     } catch (error) {
+      if (signal?.aborted) break;
       const reason = error instanceof ProjectMethodStaleSampleError ? 'stale-sample'
         : error instanceof ProjectMethodSourceError ? error.reason : INTERNAL_METHOD_ERROR;
       if (reason === INTERNAL_METHOD_ERROR) reportBrowserMethodError(error);
       result = { refId, witness: null, trial: null, reason: projectMethodReasonText([reason]) };
     }
+    if (signal?.aborted) break;
     trials.push(result);
     onProgress?.(trials.length, result);
     await new Promise<void>(resolve => setTimeout(resolve, 0));

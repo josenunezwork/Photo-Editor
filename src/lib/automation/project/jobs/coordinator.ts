@@ -466,6 +466,7 @@ export class AutomationJobCoordinator {
   ): Promise<AutomationCoordinatorRunResult> {
     if (!job.batchSummary) return { status: 'ineligible', jobId: job.id };
     let stop: 'cancelled' | 'lost-fence' | null = null;
+    const methodStop = job.plan.kind === PROJECT_METHOD_JOB_KIND ? new AbortController() : null;
     let renewalInFlight: Promise<
       Extract<AutomationJobRecord, { status: 'running' }>
     > | null = null;
@@ -559,13 +560,15 @@ export class AutomationJobCoordinator {
       throw new Error(`The automation job could not ${operation}.`);
     };
     const heartbeat = setInterval(() => {
-      void renewAndObserve().catch(() => undefined);
+      void renewAndObserve().catch(error => methodStop?.abort(error));
     }, this.heartbeatMs);
     try {
       if (job.plan.kind === PROJECT_METHOD_JOB_KIND) {
         if (!this.options.projectMethod) throw new Error('Local method execution is unavailable.');
         const { runProjectMethodJob } = await import('./projectMethodExecutor');
-        await runProjectMethodJob(job, fence, this.options.database, this.options.projectMethod, this.options.getProject, guard);
+        await runProjectMethodJob(job, fence, this.options.database, this.options.projectMethod, this.options.getProject, {
+          ...guard, signal: methodStop?.signal,
+        });
         this.changed(job.id);
         return { status: 'ran', jobId: job.id };
       }

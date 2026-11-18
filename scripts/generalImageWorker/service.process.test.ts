@@ -3,6 +3,7 @@ import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImag
 import { GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { parseGeneralImageMethodRegionPreparationResult, parseGeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256 } from '@/lib/segmentation/sam31Protocol';
 import { GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA, GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION } from '@/lib/automation/generalImage/collection/collectionExecuteTypes';
 import { digestGeneralImageCollectionReferenceSet } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
@@ -491,6 +492,24 @@ describe('paired worker HTTP boundary', () => {
   expect(vi.mocked(sam.segment).mock.calls[0]![0]).toEqual({ version: SAM31_VERSION, requestId: 'sam_1', source: request.source, mode: 'interactive', prompts: request.prompts });
   vi.mocked(sam.segment).mockResolvedValueOnce({ ...interactiveSam('sam_2', 'a'.repeat(64), 1, 1, ['/w==']), mode: 'text', masks: [{ alpha8Base64: '/w==', score: 0.9, scoreKind: 'detector-confidence' }] });
   expect((await call('sam/segment', { ...request, requestId: 'sam_2' })).status).toBe(502);
+ });
+ it('runs the saved-method SAM route only for the paired origin, without a provider or edit runner', async () => {
+  const { call, sam, backend, runner } = await fixture();
+  const request = { version: METHOD_SAM_VERSION, requestId: 'method_1', mode: 'interactive',
+    source: { width: 1, height: 1, rgbaBase64: 'AAAAAA==', sha256: 'a'.repeat(64) },
+    prompts: { foreground: [[0.5, 0.5]], background: [], box: null } };
+  expect((await call('sam/subject', request, { Origin: 'https://other.example' })).status).toBe(403);
+  expect((await call('sam/subject', request, { Authorization: 'Bearer wrong' })).status).toBe(403);
+  expect(sam.segment).not.toHaveBeenCalled();
+  expect((await call('sam/subject', { ...request, extra: 'remote' })).status).toBe(400);
+  const result = await call('sam/subject', request);
+  expect(result.status).toBe(200);
+  expect(await result.json()).toEqual({ ...interactiveSam('method_1', 'a'.repeat(64), 1, 1, ['/w==']), version: METHOD_SAM_VERSION });
+  expect(sam.segment).toHaveBeenCalledOnce();
+  expect(backend.status).not.toHaveBeenCalled();
+  expect(backend.propose).not.toHaveBeenCalled();
+  expect(backend.imageEdit).not.toHaveBeenCalled();
+  expect(runner.experiment).not.toHaveBeenCalled();
  });
  it('reports an unavailable SAM 3.1 selection status and refuses segmentation without a configured runner', async () => {
   const { call } = await fixture(undefined, undefined, true);

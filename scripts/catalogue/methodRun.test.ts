@@ -237,3 +237,35 @@ it('refuses symlink output folders during resume', async () => {
   expect(execute).not.toHaveBeenCalled();
   expect(await readdir(join(fixture.root, 'elsewhere'))).toEqual([]);
 });
+
+it('binds --subject-map to the run, preferring SHA-256 to paths and refusing invalid product nouns', async () => {
+  const fixture = await setup();
+  const subjectMap = join(fixture.root, 'subjects.json');
+  const second = join(fixture.input, 'other.png');
+  await writeFile(second, new Uint8Array([1]));
+  const execute = vi.fn(async () => ({ status: 'needs-check' as const, receipt: { originalByteDigest: '', failures: ['test'] }, outputs: [] }));
+  await writeFile(subjectMap, JSON.stringify({ 'product.png': 'jar', [hash(fixture.bytes)]: 'bottle', [second]: 'shoe' }));
+  await runMethodFiles({ ...fixture, execute, subjectMap });
+  expect(execute).toHaveBeenNthCalledWith(1, expect.objectContaining({ subjectOverride: 'shoe' }));
+  expect(execute).toHaveBeenNthCalledWith(2, expect.objectContaining({ subjectOverride: 'bottle' }));
+  expect(JSON.parse(await readFile(join(fixture.out, 'run.json'), 'utf8')).subjectMapDigest).toMatch(/^[a-f0-9]{64}$/);
+  await writeFile(subjectMap, JSON.stringify({ 'product.png': 'woman' }));
+  await expect(runMethodFiles({ ...fixture, execute, subjectMap, resume: true })).rejects.toThrow(/valid product nouns/);
+  await writeFile(subjectMap, JSON.stringify({ 'product.png': 'bag' }));
+  await expect(runMethodFiles({ ...fixture, execute, subjectMap, resume: true })).rejects.toThrow('existing-output-hash-mismatch');
+  expect(execute).toHaveBeenCalledTimes(2);
+});
+
+it('lists every unmatched subject-map key before dispatching work or writing output', async () => {
+  const fixture = await setup();
+  const subjectMap = join(fixture.root, 'subjects.json');
+  const missingDigest = 'f'.repeat(64);
+  const missingPath = './missing.png';
+  await writeFile(subjectMap, JSON.stringify({ 'product.png': 'jar', [missingPath]: 'bottle', [missingDigest]: 'shoe' }));
+  const execute = vi.fn(executeMethodWork);
+  await expect(runMethodFiles({ ...fixture, execute, subjectMap })).rejects.toThrow(
+    `Unmatched --subject-map keys: "${missingPath}", "${missingDigest}"`,
+  );
+  expect(execute).not.toHaveBeenCalled();
+  await expect(readdir(fixture.out)).rejects.toMatchObject({ code: 'ENOENT' });
+});

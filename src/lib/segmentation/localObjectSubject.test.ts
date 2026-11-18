@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
-import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import { deriveClassicalSubject, LOCAL_OBJECT_ROUTE, methodRequiresSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import { localMethodFixture } from '@/test/localMethodFixture';
-import { LOCAL_OBJECT_ROUTE, methodRequiresSubject, resolveLocalObjectSubject, type LocalObjectModelPorts } from './localObjectSubject';
+import { resolveLocalObjectSubject, type LocalObjectModelPorts } from './localObjectSubject';
 import { SALIENT_OBJECT_MODEL, preprocessForSalientObject, salientObjectProbability } from './salientObjectModel';
 
 const W = 400, H = 320;
@@ -82,9 +82,15 @@ describe('the on-device object model as method subject evidence', () => {
 
   it('applies to a method only when the runner itself needs a subject', async () => {
     const method = await localMethodFixture();
-    expect(methodRequiresSubject(method)).toBe(true);
-    expect(methodRequiresSubject({ ...method, artifact: { ...method.artifact, helpers: [], checks: method.artifact.checks.filter(check => check.scope === 'output') } })).toBe(false);
-    expect(methodRequiresSubject({ schema: 'something-else' })).toBe(false);
+    expect(methodRequiresSubject(method.artifact)).toBe(true);
+    expect(methodRequiresSubject({ ...method.artifact, helpers: [], checks: method.artifact.checks.filter(check => check.scope === 'output') })).toBe(false);
+  });
+
+  it('stops before the person model when the object inference is cancelled', async () => {
+    const raster = darkOnDarkCloth(), controller = new AbortController();
+    const model = ports({ segmentObject: async () => { controller.abort(); return probability(inProduct); } });
+    await expect(resolveLocalObjectSubject(raster, deriveClassicalSubject(raster), model, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(model.segmentPeople).not.toHaveBeenCalled();
   });
 });
 

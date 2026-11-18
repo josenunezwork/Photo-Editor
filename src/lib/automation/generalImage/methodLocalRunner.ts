@@ -13,7 +13,7 @@ import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefini
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from './methodInvocation';
 import type { GeneralImageMethodNumberBinding, GeneralImageMethodRecipeCheck } from './methodRecipeTypes';
 import { localMethodCatalog } from './methodLocalCatalog';
-import { deriveLocalSubjectEvidence, estimateStudioSweepField, localMethodWorkingSource, STUDIO_GLASS_SUBJECT_ROUTE, type LocalSubjectEvidence } from './methodLocalSubject';
+import { deriveLocalSubjectEvidence, estimateStudioSweepField, localMethodWorkingSource, methodRequiresSubject, STUDIO_GLASS_SUBJECT_ROUTE, type LocalSubjectEvidence } from './methodLocalSubject';
 import { localMethodClippedEdges, measureLocalMethodPlacement, METHOD_CLIPPED_CONTACT, planLocalMethodLayout } from './methodLocalFraming';
 import { renderLocalBackground } from './methodLocalPixels';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
@@ -126,7 +126,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (input.evidence && (input.evidence.pixelDigest !== pixelDigest || input.evidence.width !== source.width || input.evidence.height !== source.height)) return refuse('stale-subject-evidence');
     let admitted: LocalSubjectEvidence | undefined;
     if (input.evidence) admitted = { alpha: input.evidence.alpha ?? null, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: input.evidence.route ?? 'admitted-matte', borderContact: 0 };
-    const requiresSubject = artifact.helpers.some(h => h.op !== 'measure-source' && h.op !== 'reference-tone') || artifact.checks.some(c => c.scope === 'subject' || c.scope === 'background');
+    const requiresSubject = methodRequiresSubject(artifact);
     const frame = artifact.helpers.find(h => h.op === 'frame-subject');
     const subject = requiresSubject ? deriveLocalSubjectEvidence(source, admitted, frame?.edgeClipped === 'anchor-flush') : null;
     if (subject) { const { alpha: _alpha, ...summary } = subject; receipt = { ...receipt, subject: summary }; }

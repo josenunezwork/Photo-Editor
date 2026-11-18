@@ -10,6 +10,7 @@ export interface MethodWork {
   readonly method: unknown; readonly parameters: LocalMethodParameters; readonly bytes: Uint8Array;
   /** Agent-supplied mattes named by the original file's sha256 (`--mattes`). */
   readonly matteDirectory?: string;
+  readonly subjectOverride?: string;
 }
 export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
   subjectSupport?: () => Promise<CatalogueSubjectSupport>) {

@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { LOCAL_OBJECT_ROUTE, type LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
+import { LOCAL_OBJECT_ROUTE } from '@/lib/automation/generalImage/methodLocalSubject';
+import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
-import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
+import { METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/sam31Protocol';
 import { localMethodFixture } from '@/test/localMethodFixture';
 import { prepareCatalogueMethod } from './localMethod';
 
@@ -54,20 +56,21 @@ describe('command-line methods with the on-device object model and no SAM worker
     ] } });
   });
 
-  it.each([false, true])('keeps the SAM decision when its subject passes or overlaps an animal (%s)', async excluded => {
+  it.each(['admitted', 'excluded', 'low-score-excluded'])('keeps the SAM decision when its subject is %s', async verdict => {
     const model = objectModel();
     const alpha8Base64 = Buffer.from(Uint8Array.from({ length: W * H }, (_, i) => inProduct(i % W, Math.floor(i / W)) ? 255 : 0)).toString('base64');
-    const segmenter = { segment: vi.fn(async (request: Sam31Request): Promise<Sam31Response> => {
-      const masks = request.mode === 'interactive' || request.text === 'jar' || (excluded && request.text === 'animal')
-        ? [{ alpha8Base64, score: 0.98, scoreKind: request.mode === 'interactive' ? 'predicted-iou' as const : 'detector-confidence' as const }]
+    const segmenter = { segment: vi.fn(async (request: MethodSamRequest): Promise<MethodSamResponse> => {
+      const masks = request.mode === 'interactive' || request.text === 'jar' || (verdict !== 'admitted' && request.text === 'animal')
+        ? [{ alpha8Base64, score: verdict === 'low-score-excluded' ? 0.7 : 0.98,
+          scoreKind: request.mode === 'interactive' ? 'predicted-iou' as const : 'detector-confidence' as const }]
         : [];
-      return { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256,
+      return { version: METHOD_SAM_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256,
         width: request.source.width, height: request.source.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256,
         backend: 'mps', mode: request.mode, masks, detectedCount: masks.length, hasMore: false, elapsedMs: { encode: 0, decode: 0 } };
     }) };
     const result = await prepareCatalogueMethod({ method: await nounMethod('jar'), bytes: darkOnDarkCloth(), subject: { objectModel: model, segmenter } });
     expect(model.segmentObject).not.toHaveBeenCalled();
-    if (excluded) {
+    if (verdict !== 'admitted') {
       expect(result.status).toBe('needs-check');
       expect(result.receipt.failures.join()).toContain('person-or-animal');
     } else {
@@ -85,6 +88,19 @@ describe('command-line methods with the on-device object model and no SAM worker
     const result = await prepareCatalogueMethod({ method: await nounMethod('jar'), bytes, subject: { objectModel: model, segmenter } });
     expect(result.status).toBe('checks-passed');
     expect(result.receipt).toMatchObject({ subject: { route: 'source-alpha' } });
+    expect(segmenter.segment).not.toHaveBeenCalled();
+    expect(model.segmentObject).not.toHaveBeenCalled();
+  });
+
+  it('keeps an admitted opaque classical matte even when the map names a subject', async () => {
+    const data = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i++) data.set(inProduct(i % W, Math.floor(i / W)) ? [12, 12, 14, 255] : [255, 255, 255, 255], i * 4);
+    const bytes = encodeRgba8Png({ width: W, height: H, data });
+    const model = objectModel();
+    const segmenter = { segment: vi.fn(async () => { throw new Error('unexpected SAM call'); }) };
+    const result = await prepareCatalogueMethod({ method: await nounMethod('jar'), bytes, subjectOverride: 'bottle', subject: { objectModel: model, segmenter } });
+    expect(result.status).toBe('checks-passed');
+    expect(result.receipt).toMatchObject({ subjectAdmission: { route: 'plain-background', attempts: [] } });
     expect(segmenter.segment).not.toHaveBeenCalled();
     expect(model.segmentObject).not.toHaveBeenCalled();
   });

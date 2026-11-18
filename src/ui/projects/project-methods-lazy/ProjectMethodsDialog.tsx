@@ -12,7 +12,7 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCo
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { acceptProjectSample, localThumbnailDataUrl, deleteProjectMethodVersion, projectMethodRunSubmission, projectSampleOption, proveProjectMethod,
-  projectMethodSubjectEvidence, readSavedProjectMethods, saveProvenProjectMethod, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
+  readSavedProjectMethods, saveProvenProjectMethod, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
   type ProjectMethodSourceReader, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { ProjectMethodEngineCard } from './ProjectMethodEngineCard';
@@ -84,7 +84,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [expanded, setExpanded] = useState<string | null>(null);
   const live = useRef(true);
   const startingTrial = useRef(false);
-  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const sampleTrial = useRef<AbortController | null>(null);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; sampleTrial.current?.abort(); };
+  }, [project.id]);
 
   const reload = async () => {
     const result = await readSavedProjectMethods(project.id);
@@ -117,10 +121,16 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     spend: ProjectMethodAuthoringSpend | null = null) => {
     if (!live.current) return;
     resetProof();
+    sampleTrial.current?.abort();
+    const trial = new AbortController();
+    sampleTrial.current = trial;
+    const { signal } = trial;
     setEngineSpend(spend);
     setVersion(next); setView('proof'); setTrialProgress(0);
-    const results = await tryProjectMethodOnSamples(project, next, {}, ids, reader, done => { if (live.current) setTrialProgress(done); }, projectMethodSubjectEvidence);
-    if (!live.current) return;
+    const { projectMethodSubjectEvidence } = await import('./projectMethodSamConnection');
+    const results = await tryProjectMethodOnSamples(project, next, {}, ids, reader, setTrialProgress, signal, projectMethodSubjectEvidence);
+    if (signal.aborted) return;
+    sampleTrial.current = null;
     setTrials(results); setTrialProgress(null);
   };
   const tryOnSamples = async () => {
@@ -192,7 +202,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const allAccepted = trials.length > 0 && trials.every(t => decisions.get(t.refId) === 'accepted');
 
   return <Dialog open title={COPY.title} description={COPY.description} surfaceWidthClass="w-[min(1080px,calc(100vw-32px))]"
-    dismissable={!engineBusy} showCloseButton={!engineBusy} onOpenChange={open => { if (!open && !engineBusy) onClose(); }}>
+    dismissable={!engineBusy} showCloseButton={!engineBusy} onOpenChange={open => { if (!open && !engineBusy) { sampleTrial.current?.abort(); onClose(); } }}>
     <div className="grid max-h-[calc(100vh-180px)] gap-3 overflow-y-auto py-3 pr-1" data-project-methods-view={view}>
       {lastEngineRun ? <ProjectMethodRecoveredReceipt run={lastEngineRun} /> : null}
       {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || trialProgress !== null} onClick={() => { setMessage(null); setView(back); }} type="button">{COPY.back}</button> : null}

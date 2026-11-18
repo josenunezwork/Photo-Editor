@@ -1,18 +1,23 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
-import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
 import { reportMethodExecutionError } from './localMethod';
 import { createMethodWorker, executeMethodWork, methodWorkerCount, type MethodWork, type MethodWorkResult } from './methodWorker';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
+const isSupportedInput = (name: string) => ['.png', '.jpg', '.jpeg', '.webp'].includes(extname(name).toLowerCase());
 export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
   readonly resume?: boolean; readonly jobs?: number;
   /** A directory of agent-supplied mattes named by the original file's sha256 (`--mattes`). */
   readonly mattes?: string;
+  /** JSON file mapping an original SHA-256 or an input path to a product noun. */
+  readonly subjectMap?: string;
   readonly onProgress?: (progress: { readonly completed: number; readonly count: number; readonly skipped: boolean; readonly row: MethodRunRow }) => void | Promise<void>;
   /** In-process execution is available for small hosts and deterministic tests. */
   readonly execute?: (work: MethodWork) => Promise<MethodWorkResult>;
@@ -72,6 +77,42 @@ async function sourceEntries(root: string, prefix = ''): Promise<string[]> {
     ? sourceEntries(root, join(prefix, entry.name)) : Promise.resolve([join(prefix, entry.name)])));
   return nested.flat().sort();
 }
+async function readSubjectMap(path: string, input: string, inputArgument: string, entries: readonly string[], maximumBytes: number): Promise<Map<string, string>> {
+  const raw: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readOriginal(path, 1024 * 1024)));
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Subject map must be a JSON object.');
+  const subjects = new Map<string, string>();
+  const unmatched = new Map<string, string>();
+  const unmatchedDigests = new Set<string>();
+  for (const [key, noun] of Object.entries(raw)) {
+    const digest = isDigest(key);
+    const underInput = (root: string) => relative(root, resolve(root, key));
+    const first = digest ? key : underInput(input);
+    const outside = (value: string) => value === '..' || value.startsWith('..' + sep) || isAbsolute(value);
+    const binding = outside(first) && isAbsolute(key) ? underInput(resolve(inputArgument)) : first;
+    if (!isProductSubjectPrompt(noun) || !binding || outside(binding)
+      || key.includes('\0') || subjects.has(binding)) throw new Error('Subject map needs unique input paths or SHA-256 keys and valid product nouns.');
+    subjects.set(binding, noun);
+    unmatched.set(binding, key);
+    if (digest) unmatchedDigests.add(binding);
+  }
+  // Validate before creating the destination or dispatching a worker, including on resume.
+  for (const name of entries) {
+    if (!unmatched.size) break;
+    if (!isSupportedInput(name) || (!unmatched.has(name) && !unmatchedDigests.size)) continue;
+    const source = join(input, name);
+    if (!(await exists(source))?.isFile()) continue;
+    unmatched.delete(name);
+    if (unmatchedDigests.size) {
+      const bytes = await readOriginal(source, maximumBytes).catch(() => null);
+      if (!bytes) continue;
+      const digest = hash(bytes);
+      unmatchedDigests.delete(digest);
+      unmatched.delete(digest);
+    }
+  }
+  if (unmatched.size) throw new Error('Unmatched --subject-map keys: ' + [...unmatched.values()].map(key => JSON.stringify(key)).join(', '));
+  return subjects;
+}
 async function readOutput(destination: string, path: string) {
   if (!path || path !== relative(destination, resolve(destination, path)) || path.startsWith('..' + sep)) throw new Error('Invalid journal output path.');
   let parent = dirname(path);
@@ -128,11 +169,14 @@ export async function runMethodFiles(options: MethodRunOptions) {
   const destination = await canonicalDestination(resolve(options.out));
   assertMethodDestination(input, destination);
   const entries = await sourceEntries(input);
+  const subjects = options.subjectMap
+    ? await readSubjectMap(options.subjectMap, input, options.input, entries, invocation.method.artifact.limits.bytes) : undefined;
+  const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
   const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
   if (await exists(destination) && !options.resume) throw new Error('Destination exists; use --resume to verify and continue.');
   await directory(destination);
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
-    parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input };
+    parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input, ...(subjectMapDigest ? { subjectMapDigest } : {}) };
   const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
   await deliver(destination, 'run.json', bindingBytes, hash(bindingBytes), !!options.resume);
   const journalPath = join(destination, 'rows.ndjson');
@@ -179,11 +223,12 @@ export async function runMethodFiles(options: MethodRunOptions) {
             row = prior; skipped = true;
           } else {
             if (prior && prior.sourceSha256 !== sourceSha256) throw new Error('resume-source-hash-mismatch');
-            if (!['.png', '.jpg', '.jpeg', '.webp'].includes(extname(name).toLowerCase())) throw new Error('unsupported-input-format');
+            if (!isSupportedInput(name)) throw new Error('unsupported-input-format');
+            const subjectOverride = subjects?.get(sourceSha256) ?? subjects?.get(name);
             let result: MethodWorkResult;
             let distance: number | null;
             try {
-              result = await execute({ method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}) });
+              result = await execute({ ...(subjectOverride ? { subjectOverride } : {}), method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}) });
               distance = thresholdDistance(result, invocation);
             } catch (error) {
               if (!(error instanceof Error) || error.message !== INTERNAL_METHOD_ERROR) reportMethodExecutionError(error);

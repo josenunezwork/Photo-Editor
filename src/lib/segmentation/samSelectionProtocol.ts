@@ -2,10 +2,8 @@
  * The editor's object-selection wire format for `/v1/sam/status` and `/v1/sam/segment`.
  *
  * It is browser-safe: the paired local worker translates it to and from its native SAM 3.1
- * protocol, which must never enter a browser bundle (`check-segmentation-lazy-boundary`). So this
- * module repeats SAM 3.1's model id and checkpoint digest instead of importing them; the worker's
- * adapter (`scripts/generalImageWorker/samSelectionAdapter.ts`) is type-locked to the native
- * constants, so the two cannot drift apart without a compile error.
+ * protocol, which must never enter a browser bundle (`check-segmentation-lazy-boundary`).
+ * The parsers share the model identity without importing the native wire format.
  *
  * Identity is truthful (ADR 0098): status and responses name the model that actually ran. Every
  * parser is exact-key and fails closed, so a worker that still speaks an older selection format is
@@ -13,10 +11,10 @@
  * dialog's prompt limit and its copy were built around that cap.
  */
 import { isExactDataRecord } from '@/lib/automation/guards';
+import { SAM31_MODEL_ID as SAM_SELECTION_MODEL_ID, SAM31_CHECKPOINT_SHA256 as SAM_SELECTION_CHECKPOINT_SHA256 } from './localSamIdentity';
 
+export { SAM_SELECTION_MODEL_ID, SAM_SELECTION_CHECKPOINT_SHA256 };
 export const SAM_SELECTION_VERSION = 'sam-selection-v1' as const;
-export const SAM_SELECTION_MODEL_ID = 'sam3.1-multiplex' as const;
-export const SAM_SELECTION_CHECKPOINT_SHA256 = '0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6' as const;
 export const SAM_SELECTION_MAX_PIXELS = 4_194_304;
 export const SAM_SELECTION_MAX_DIMENSION = 8192;
 export const SAM_SELECTION_MAX_WIRE_BYTES = 48 * 1024 * 1024;
