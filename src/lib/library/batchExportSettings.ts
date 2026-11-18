@@ -395,7 +395,7 @@ export function serializeBatchExportListCsv(rows: readonly BatchExportListRow[])
       row.sku,
       row.width.toString(),
       row.height.toString(),
-      `${row.width.toString()}x${row.height.toString()}`,
+      [row.width, row.height].join('x'),
     ]
       .map(quoteCsvCell)
       .join(','),

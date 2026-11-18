@@ -31,10 +31,10 @@ function changedAfterReplaceSentence(skippedTitles: readonly string[]): string {
   const count = skippedTitles.length;
   if (count === 0) return '';
   const names = formatNamedTitles(skippedTitles);
-  if (count === 1) {
-    return `1 photo was changed after the replace and was left as it is${names}.`;
-  }
-  return `${count.toLocaleString()} photos were changed after the replace and were left as they are${names}.`;
+  const subject = countNoun(count, 'photo');
+  return count === 1
+    ? `${subject} was changed after the replace and was left as it is${names}.`
+    : `${subject} were changed after the replace and were left as they are${names}.`;
 }
 
 export const PROJECT_IMPORT_UPGRADE_COPY = {
