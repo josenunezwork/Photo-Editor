@@ -1,21 +1,19 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useMemo, useRef, useState, type DragEvent } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { FolderKanban, MoreHorizontal, Pencil } from 'lucide-react';
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
-import type { LibraryProject, ProjectColorTag } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
+import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
-import { pickCoverDocument, pickCoverThumbnail } from './browserModel';
+import { pickCoverThumbnails, projectCardDocumentSummary } from './browserModel';
+import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
-import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
 import { PROJECT_COLOR_HEX } from './projectColor';
@@ -36,6 +34,34 @@ export type CardIngestPhase = 'preparing' | 'adding' | 'stopping';
 /** Sentence case, no terminal period — the export-batch Stop idiom (`exportBatchCopy.ts`). */
 export const INGEST_STOP_LABEL = 'Stop';
 export const INGEST_STOP_TOOLTIP = 'Stop after the file being added now';
+
+const COVER_LAYOUTS = [
+  '',
+  'grid-cols-1 grid-rows-1',
+  'grid-cols-2 grid-rows-1',
+  'grid-cols-[2fr_1fr] grid-rows-2',
+  'grid-cols-2 grid-rows-2',
+] as const;
+
+function ProjectCardCoverImage({ coverProjectId, document }: { coverProjectId?: string; document: LibraryDocumentRef }) {
+  const source = useLibraryThumbnailSource(document.thumbnail);
+  return source ? (
+    <img alt="" className="block h-full w-full object-cover" data-project-card-cover={coverProjectId} decoding="async" src={source} />
+  ) : null;
+}
+
+function ProjectCardMosaic({ cover, projectId }: { cover: readonly LibraryDocumentRef[]; projectId: string }) {
+  const { host, near } = useLibraryThumbnailVisibility<HTMLDivElement>();
+  return (
+    <div className={`absolute inset-0 grid gap-px ${near ? 'bg-border' : 'bg-inset'} ${COVER_LAYOUTS[cover.length]}`} data-project-card-mosaic={cover.length} ref={host}>
+      {near ? cover.map((document, index) => (
+        <div className={`min-h-0 min-w-0 overflow-hidden bg-inset ${cover.length === 3 && index === 0 ? 'row-span-2' : ''}`} key={document.id}>
+          <ProjectCardCoverImage coverProjectId={index === 0 ? projectId : undefined} document={document} />
+        </div>
+      )) : null}
+    </div>
+  );
+}
 
 interface ProjectCardProps {
   project: LibraryProject;
@@ -91,11 +117,12 @@ export function ProjectCard({
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const duplicateHandoff = useRef(false);
 
-  const coverDocument = pickCoverDocument(project);
-  const cover = useLibraryThumbnailSource(pickCoverThumbnail(project));
-  const useGridCover = coverDocument !== null
-    && (coverDocument.source.kind !== 'placeholder' || hasLibraryThumbnail(coverDocument.thumbnail));
-  const documentLabel = countNoun(project.documents.length, 'document');
+  const cover = useMemo(() => pickCoverThumbnails(project.documents), [project.documents]);
+  const { allPhotos, rejects, unflagged } = useMemo(() => projectCardDocumentSummary(project.documents), [project.documents]);
+  const documentCount = project.documents.length;
+  const cullStatus = rejects > 0
+    ? PROJECT_CARD_COPY.rejectsToReview(rejects)
+    : unflagged > 0 && unflagged < documentCount ? PROJECT_CARD_COPY.leftToSort(unflagged, allPhotos) : null;
 
   const handleDuplicate = () => {
     if (!duplicateBusy) duplicateHandoff.current = onDuplicate(project.id, project.name, menuTrigger.current);
@@ -144,17 +171,15 @@ export function ProjectCard({
         type="button"
       >
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-border bg-inset">
-          {useGridCover ? (
-            <ProjectGridThumbnail coverProjectId={project.id} photo={coverDocument} projectId={project.id} square={false} />
-          ) : cover ? (
-            <img alt="" className="h-full w-full object-contain" data-project-card-cover={project.id} src={cover} />
+          {cover.length > 0 ? (
+            <ProjectCardMosaic cover={cover} projectId={project.id} />
           ) : (
             <div className="grid h-full w-full place-items-center text-muted">
               <FolderKanban aria-hidden="true" className="h-8 w-8" />
             </div>
           )}
         </div>
-        <div className="flex min-w-0 flex-col gap-1 px-0.5 py-3">
+        <div className="flex w-full min-w-0 flex-col gap-1 px-0.5 py-3">
           <div className="flex items-center gap-1.5">
             {project.colorTag ? (
               <span
@@ -176,9 +201,12 @@ export function ProjectCard({
             <ProjectCardSyncBadge project={project} />
           </div>
           <div className="numeric flex items-center justify-between gap-2 text-[11px] text-muted">
-            <span>{documentLabel}</span>
+            <span>{PROJECT_CARD_COPY.itemCount(documentCount, allPhotos)}</span>
             <span>{PROJECT_CARD_COPY.edited(formatRecentRelativeTime(project.updatedAt))}</span>
           </div>
+          {cullStatus && !shownIngestPhase ? (
+            <span className="truncate text-[11px] text-secondary" data-project-card-status={project.id}>{cullStatus}</span>
+          ) : null}
         </div>
       </button>
 

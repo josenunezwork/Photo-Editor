@@ -6,6 +6,7 @@
  */
 
 import { projectMetadataBytes } from '@/lib/library/libraryDb';
+import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 
 /** The IMP9 hub sort orders for the project grid (`data-project-sort`). */
@@ -333,46 +334,38 @@ export function orderCullDocuments(
   return ordered;
 }
 
-/**
- * Most-recently-added local document eligible to render a project card cover,
- * preferring documents that already carry a thumbnail so legacy/placeholder sets
- * keep their cover selection order.
- */
-export function pickCoverDocument(project: LibraryProject): LibraryDocumentRef | null {
-  let withThumbnail: LibraryDocumentRef | null = null;
-  let localFallback: LibraryDocumentRef | null = null;
+const PROJECT_COVER_LIMIT = 4;
 
-  for (const document of project.documents) {
-    if (document.thumbnail !== null && (withThumbnail === null || document.addedAt > withThumbnail.addedAt)) {
-      withThumbnail = document;
-    }
-    if (document.source.kind !== 'placeholder' && (localFallback === null || document.addedAt > localFallback.addedAt)) {
-      localFallback = document;
-    }
+/** Keep the newest stored previews without sorting an entire project just to show its cover. */
+export function pickCoverThumbnails(documents: readonly LibraryDocumentRef[]): LibraryDocumentRef[] {
+  const cover: LibraryDocumentRef[] = [];
+  for (const document of documents) {
+    if (cover.length === PROJECT_COVER_LIMIT && document.addedAt <= cover[PROJECT_COVER_LIMIT - 1].addedAt) continue;
+    if (!hasLibraryThumbnail(document.thumbnail)) continue;
+    const before = cover.findIndex((selected) => document.addedAt > selected.addedAt);
+    if (before === -1) cover.push(document);
+    else cover.splice(before, 0, document);
+    if (cover.length > PROJECT_COVER_LIMIT) cover.pop();
   }
-
-  return withThumbnail ?? localFallback;
+  return cover;
 }
 
-/**
- * The cover thumbnail for a project card: the most-recently-added document that
- * actually has a thumbnail. Returns `null` when the project is empty or none of
- * its documents captured a preview (the card then renders the folder glyph). The
- * input `documents` order is not mutated — `addedAt` is compared explicitly so a
- * caller's ordering never changes the result.
- */
-export function pickCoverThumbnail(project: LibraryProject): string | null {
-  let best: { addedAt: number; thumbnail: string } | null = null;
+const LAYERED_PROJECT_EXTENSION = /\.(?:gimpshop|ora|psd|psb)$/iu;
 
-  for (const document of project.documents) {
-    if (document.thumbnail === null) {
-      continue;
-    }
+export function projectCardDocumentSummary(documents: readonly LibraryDocumentRef[]) {
+  let allPhotos = documents.length > 0;
+  let rejects = 0;
+  let unflagged = 0;
 
-    if (best === null || document.addedAt > best.addedAt) {
-      best = { addedAt: document.addedAt, thumbnail: document.thumbnail };
-    }
+  for (const document of documents) {
+    // Raster imports have one layer. The handle can still identify a project file when its title omits the extension.
+    const filename = document.source.kind === 'handle' ? document.source.handle.name : document.title;
+    allPhotos &&= document.layerCount === 1 && !LAYERED_PROJECT_EXTENSION.test(filename);
+
+    const flag = documentFlag(document);
+    if (flag === 'reject') rejects += 1;
+    if (flag === null) unflagged += 1;
   }
 
-  return best?.thumbnail ?? null;
+  return { allPhotos, rejects, unflagged };
 }
