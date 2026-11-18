@@ -1,7 +1,6 @@
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
-import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
-import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod } from '@/lib/automation/generalImage/methodLibrary';
 import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "330929a1cac502beeb3f50117a8f84398d7ace91",
-  "editorRevision": "330929a1cac502beeb3f50117a8f84398d7ace91",
+  "qualifiedBase": "c4075593482384b05c2f77fc54a37d6dd4d86bef",
+  "editorRevision": "c4075593482384b05c2f77fc54a37d6dd4d86bef",
   "files": [
     {
       "path": "index.html",
@@ -5976,8 +5976,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
-      "sha256": "305f05afff7eb34059caf71a1fac0c4d27367a12348b81bed5c90555914686db",
-      "bytes": 4202
+      "sha256": "572db5a3a9de015d3c3c605d47fcd3b5d43f711a965efeb218dc354e0489b479",
+      "bytes": 4911
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStorage.ts",
@@ -7771,8 +7771,8 @@
     },
     {
       "path": "src/lib/library/projectDocuments.ts",
-      "sha256": "4de02ad199614f19f7edd7bcb569e9cdb7e6354248bbd7c40582d0038f25d2fa",
-      "bytes": 63467
+      "sha256": "312d882f950f260734b00a8859c313f7e1d48e9f80da55ede420aeb209a5a8e5",
+      "bytes": 63635
     },
     {
       "path": "src/lib/library/projectGridThumbnails.ts",
@@ -15141,8 +15141,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodRequest.tsx",
-      "sha256": "60085ab8dffbf0b2b8e54b30cf328b99e2280a1f668216f6fed14dd03e1cedb1",
-      "bytes": 6010
+      "sha256": "c151d78a7a84a2938a9ff6da2dd9ff0dbca5e3d042aa405f14d330a1b53c6d6b",
+      "bytes": 6315
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
@@ -15151,8 +15151,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "15d783e838a4f0d9f8720494c27b767a574dbde254814b4df2af9a65d482417b",
-      "bytes": 39760
+      "sha256": "f7f6cbe7051c2790de5a50038bf4aedba28433b080fac80551beeb353044771c",
+      "bytes": 42847
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
@@ -15171,13 +15171,13 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
-      "sha256": "341a69e7810ca8b1526413ce867e367af16f88ba0c5660f00d15b91eb2fd5043",
-      "bytes": 17491
+      "sha256": "d2778d01aa91a5e2bbf8aed43d66d9b229f1c5b4b5c3e8cd94accbc28a3e123d",
+      "bytes": 17972
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodHandBuilt.ts",
-      "sha256": "b6b77d4fd67a70dc2120523e3458e629109bf6adecb1507857bd938a66c810c1",
-      "bytes": 5881
+      "sha256": "4a970cbcc7d056c31890eaabac9c5ace18d750bab7b060e15387c5357a213347",
+      "bytes": 5879
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts",
@@ -15190,19 +15190,34 @@
       "bytes": 2039
     },
     {
+      "path": "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.ts",
+      "sha256": "0c7a9d7666ab3a118351d48290f5fd0da81e63b2b6c7f4632df2e202557dbf63",
+      "bytes": 1206
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts",
+      "sha256": "508e036705382f19a365ebbe58a09f26da63494b686f3267ac13f4a409953d63",
+      "bytes": 1142
+    },
+    {
       "path": "src/ui/projects/project-methods-lazy/projectMethodSavedLooks.ts",
       "sha256": "6ed7309756ddf51db891d83f540acabeca617a6e4c6474f78ba79c69c0e0944a",
       "bytes": 1582
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsCopy.ts",
-      "sha256": "e5a74de9f26107391df65736e2316805e0d7a5762f83674515c138dde23808ad",
-      "bytes": 18572
+      "sha256": "88a87a7b7798fb7528eb3c20976bf7ad0f27af24452519cbffae9ca7db7fd0bf",
+      "bytes": 19384
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsStyles.ts",
       "sha256": "805bdf0425ae2a8d99c88adeee31c36ec4cdbea7a33e9c712f096915602b0365",
       "bytes": 598
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/useProjectSampleSubjectChecks.ts",
+      "sha256": "d932258f231f8aaaf1ec885b1d75d627c1ddbe977b5b6816e191b0fb65dc4063",
+      "bytes": 4006
     },
     {
       "path": "src/ui/projects/projectArchiveReceiptCopy.ts",
