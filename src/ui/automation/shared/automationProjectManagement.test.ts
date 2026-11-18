@@ -18,6 +18,8 @@ const project = (): LibraryProject => ({ id: 'p', name: 'Shoot', createdAt: 1, u
   documents: ['d', 'e'].map(id => ({ id, title: 'Original ' + id, width: 4000, height: 3000, layerCount: 1, thumbnail: null,
     addedAt: 1, revisionAtAdd: 0, source: { kind: 'snapshot', tileDocumentId: 'pixels-' + id } })) });
 const requests: Record<ProjectManagementCommand, Record<string, unknown>> = {
+  'list-project-looks': {}, 'list-project-photo-measurements': {},
+  'get-project-look-results': { methodId: 'look' }, 'run-project-look': { methodId: 'look' },
   'get-project-batch-status': { jobId: 'job' },
   'list-project-documents': {}, 'query-project-documents': {}, 'add-photos-to-project': { photos: [{ name: 'a.jpg', dataUrl: 'invalid' }] },
   'set-document-rating': { documentIds: ['d'], rating: 5 }, 'set-document-flag': { documentIds: ['d'], flag: 'pick' },

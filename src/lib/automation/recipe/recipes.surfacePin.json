@@ -3150,6 +3150,150 @@
         {
           "type": "object",
           "required": [
+            "command",
+            "payload"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "list-project-looks"
+            },
+            "payload": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "required": [
+                "projectId"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "payload"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "get-project-look-results"
+            },
+            "payload": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "methodId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "jobId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "required": [
+                "projectId",
+                "methodId"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "payload"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "list-project-photo-measurements"
+            },
+            "payload": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "required": [
+                "projectId"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "payload"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "run-project-look"
+            },
+            "payload": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "methodId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "documentIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "minItems": 1,
+                  "maxItems": 1000,
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "projectId",
+                "methodId"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
             "command"
           ],
           "additionalProperties": false,
@@ -11107,6 +11251,565 @@
         "visible-fallback"
       ],
       "validatesWith": "current project and batch target identity"
+    },
+    {
+      "command": "list-project-looks",
+      "browserMethod": "listProjectLooks(request)",
+      "description": "Read saved look versions, settings, compatibility and coverage for a local project.",
+      "input": "See inputSchema",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "looks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "methodId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "name": {
+                  "type": "string"
+                },
+                "versions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "compatible": {
+                        "type": "boolean"
+                      },
+                      "settings": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "width": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "height": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "background": {
+                            "type": "string"
+                          },
+                          "shadow": {
+                            "enum": [
+                              "keep",
+                              "remove"
+                            ]
+                          },
+                          "tone": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "mode": {
+                                "enum": [
+                                  "preserve",
+                                  "reference"
+                                ]
+                              },
+                              "evidence": {
+                                "enum": [
+                                  "same-product",
+                                  "neutral-reference"
+                                ]
+                              },
+                              "linearRgb": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number"
+                                },
+                                "minItems": 3,
+                                "maxItems": 3
+                              },
+                              "luminance": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "mode"
+                            ]
+                          },
+                          "margin": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "anchorClipped": {
+                            "type": "boolean"
+                          },
+                          "subjectPrompt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "parameters": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": [
+                                "number",
+                                "string",
+                                "boolean"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "width",
+                          "height",
+                          "background",
+                          "shadow",
+                          "tone",
+                          "margin",
+                          "anchorClipped",
+                          "subjectPrompt",
+                          "parameters"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "name",
+                      "compatible",
+                      "settings"
+                    ]
+                  }
+                },
+                "coverage": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kept": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "ready": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "needsCheck": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "noLookYet": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "preparing": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "kept",
+                    "ready",
+                    "needsCheck",
+                    "noLookYet",
+                    "preparing"
+                  ]
+                }
+              },
+              "required": [
+                "methodId",
+                "name",
+                "versions",
+                "coverage"
+              ]
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "looks"
+        ]
+      },
+      "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+      "producesRunReport": false,
+      "recommendedFor": [
+        "using saved looks on local project photos"
+      ],
+      "requiresOpenDocument": false,
+      "schemaRef": "schemas/visible-agent-command.schema.json",
+      "sideEffect": "none",
+      "toolName": "gimpshop.list_project_looks",
+      "transports": [
+        "window-api",
+        "dom-event",
+        "visible-fallback"
+      ],
+      "validatesWith": "parseProjectManagementRequest; saved look and current project membership"
+    },
+    {
+      "command": "get-project-look-results",
+      "browserMethod": "getProjectLookResults(request)",
+      "description": "Read each photo’s saved look state and review reason. Optionally inspect one version or job.",
+      "input": "See inputSchema",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "methodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "jobId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId",
+          "methodId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "methodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "coverage": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kept": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "ready": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "needsCheck": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "noLookYet": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "preparing": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kept",
+              "ready",
+              "needsCheck",
+              "noLookYet",
+              "preparing"
+            ]
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "state": {
+                  "enum": [
+                    "kept",
+                    "ready",
+                    "needs-check",
+                    "no-look-yet",
+                    "preparing"
+                  ]
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "jobId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "documentId",
+                "state",
+                "reason"
+              ]
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "methodId",
+          "coverage",
+          "photos"
+        ]
+      },
+      "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+      "producesRunReport": false,
+      "recommendedFor": [
+        "using saved looks on local project photos"
+      ],
+      "requiresOpenDocument": false,
+      "schemaRef": "schemas/visible-agent-command.schema.json",
+      "sideEffect": "none",
+      "toolName": "gimpshop.get_project_look_results",
+      "transports": [
+        "window-api",
+        "dom-event",
+        "visible-fallback"
+      ],
+      "validatesWith": "parseProjectManagementRequest; saved look and current project membership"
+    },
+    {
+      "command": "list-project-photo-measurements",
+      "browserMethod": "listProjectPhotoMeasurements(request)",
+      "description": "Read stored photo dimensions, shape and known plain-background findings. Leaves unknown measurements blank.",
+      "input": "See inputSchema",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "shape": {
+                  "enum": [
+                    "square",
+                    "portrait",
+                    "landscape",
+                    null
+                  ]
+                },
+                "plainBackground": {
+                  "enum": [
+                    true,
+                    null
+                  ]
+                }
+              },
+              "required": [
+                "documentId",
+                "width",
+                "height",
+                "shape",
+                "plainBackground"
+              ]
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "photos"
+        ]
+      },
+      "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+      "producesRunReport": false,
+      "recommendedFor": [
+        "using saved looks on local project photos"
+      ],
+      "requiresOpenDocument": false,
+      "schemaRef": "schemas/visible-agent-command.schema.json",
+      "sideEffect": "none",
+      "toolName": "gimpshop.list_project_photo_measurements",
+      "transports": [
+        "window-api",
+        "dom-event",
+        "visible-fallback"
+      ],
+      "validatesWith": "parseProjectManagementRequest; saved look and current project membership"
+    },
+    {
+      "command": "run-project-look",
+      "browserMethod": "runProjectLook(request)",
+      "description": "Prepare a saved look on this device for the project or selected photos. Returns a job ID. Keep requires a person in Review Results.",
+      "input": "See inputSchema",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "methodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "documentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "projectId",
+          "methodId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "methodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "jobId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "unreadableDocumentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "methodId",
+          "version",
+          "jobId",
+          "unreadableDocumentIds"
+        ]
+      },
+      "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+      "producesRunReport": false,
+      "recommendedFor": [
+        "using saved looks on local project photos"
+      ],
+      "requiresOpenDocument": false,
+      "schemaRef": "schemas/visible-agent-command.schema.json",
+      "sideEffect": "project-library",
+      "toolName": "gimpshop.run_project_look",
+      "transports": [
+        "window-api",
+        "dom-event",
+        "visible-fallback"
+      ],
+      "validatesWith": "parseProjectManagementRequest; saved look and current project membership"
     }
   ],
   "llmToolManifest": {
@@ -11685,7 +12388,11 @@
         "getProjectBrief(request)",
         "renameProject(request)",
         "runProjectSelection(request)",
-        "getProjectBatchStatus(request)"
+        "getProjectBatchStatus(request)",
+        "listProjectLooks(request)",
+        "getProjectLookResults(request)",
+        "listProjectPhotoMeasurements(request)",
+        "runProjectLook(request)"
       ],
       "domEvents": {
         "command": "gimpshop:automation-command",
@@ -11742,7 +12449,11 @@
           "get-project-brief",
           "rename-project",
           "run-project-selection",
-          "get-project-batch-status"
+          "get-project-batch-status",
+          "list-project-looks",
+          "get-project-look-results",
+          "list-project-photo-measurements",
+          "run-project-look"
         ],
         "manifestElementId": "gimpshop-automation-manifest",
         "openAiRun": "gimpshop:openai-automation-run",
@@ -12826,6 +13537,150 @@
                     "projectId",
                     "documentIds",
                     "recipe"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "command",
+                "payload"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "list-project-looks"
+                },
+                "payload": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "projectId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  },
+                  "required": [
+                    "projectId"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "command",
+                "payload"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "get-project-look-results"
+                },
+                "payload": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "projectId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    },
+                    "methodId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "jobId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  },
+                  "required": [
+                    "projectId",
+                    "methodId"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "command",
+                "payload"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "list-project-photo-measurements"
+                },
+                "payload": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "projectId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  },
+                  "required": [
+                    "projectId"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "command",
+                "payload"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "run-project-look"
+                },
+                "payload": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "projectId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    },
+                    "methodId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "documentIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "minItems": 1,
+                      "maxItems": 1000,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "projectId",
+                    "methodId"
                   ]
                 }
               }
@@ -20750,6 +21605,565 @@
           "visible-fallback"
         ],
         "validatesWith": "current project and batch target identity"
+      },
+      {
+        "command": "list-project-looks",
+        "browserMethod": "listProjectLooks(request)",
+        "description": "Read saved look versions, settings, compatibility and coverage for a local project.",
+        "input": "See inputSchema",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "projectId"
+          ]
+        },
+        "outputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "looks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "methodId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "versions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "compatible": {
+                          "type": "boolean"
+                        },
+                        "settings": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "width": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "height": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "background": {
+                              "type": "string"
+                            },
+                            "shadow": {
+                              "enum": [
+                                "keep",
+                                "remove"
+                              ]
+                            },
+                            "tone": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "mode": {
+                                  "enum": [
+                                    "preserve",
+                                    "reference"
+                                  ]
+                                },
+                                "evidence": {
+                                  "enum": [
+                                    "same-product",
+                                    "neutral-reference"
+                                  ]
+                                },
+                                "linearRgb": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3
+                                },
+                                "luminance": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "mode"
+                              ]
+                            },
+                            "margin": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "anchorClipped": {
+                              "type": "boolean"
+                            },
+                            "subjectPrompt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "parameters": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": [
+                                  "number",
+                                  "string",
+                                  "boolean"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "width",
+                            "height",
+                            "background",
+                            "shadow",
+                            "tone",
+                            "margin",
+                            "anchorClipped",
+                            "subjectPrompt",
+                            "parameters"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "name",
+                        "compatible",
+                        "settings"
+                      ]
+                    }
+                  },
+                  "coverage": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kept": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "ready": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "needsCheck": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "noLookYet": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "preparing": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "kept",
+                      "ready",
+                      "needsCheck",
+                      "noLookYet",
+                      "preparing"
+                    ]
+                  }
+                },
+                "required": [
+                  "methodId",
+                  "name",
+                  "versions",
+                  "coverage"
+                ]
+              }
+            }
+          },
+          "required": [
+            "projectId",
+            "looks"
+          ]
+        },
+        "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+        "producesRunReport": false,
+        "recommendedFor": [
+          "using saved looks on local project photos"
+        ],
+        "requiresOpenDocument": false,
+        "schemaRef": "schemas/visible-agent-command.schema.json",
+        "sideEffect": "none",
+        "toolName": "gimpshop.list_project_looks",
+        "transports": [
+          "window-api",
+          "dom-event",
+          "visible-fallback"
+        ],
+        "validatesWith": "parseProjectManagementRequest; saved look and current project membership"
+      },
+      {
+        "command": "get-project-look-results",
+        "browserMethod": "getProjectLookResults(request)",
+        "description": "Read each photo’s saved look state and review reason. Optionally inspect one version or job.",
+        "input": "See inputSchema",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "methodId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "jobId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "projectId",
+            "methodId"
+          ]
+        },
+        "outputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "methodId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "coverage": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kept": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "ready": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "needsCheck": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "noLookYet": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "preparing": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "kept",
+                "ready",
+                "needsCheck",
+                "noLookYet",
+                "preparing"
+              ]
+            },
+            "photos": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "documentId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "state": {
+                    "enum": [
+                      "kept",
+                      "ready",
+                      "needs-check",
+                      "no-look-yet",
+                      "preparing"
+                    ]
+                  },
+                  "reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "jobId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "documentId",
+                  "state",
+                  "reason"
+                ]
+              }
+            }
+          },
+          "required": [
+            "projectId",
+            "methodId",
+            "coverage",
+            "photos"
+          ]
+        },
+        "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+        "producesRunReport": false,
+        "recommendedFor": [
+          "using saved looks on local project photos"
+        ],
+        "requiresOpenDocument": false,
+        "schemaRef": "schemas/visible-agent-command.schema.json",
+        "sideEffect": "none",
+        "toolName": "gimpshop.get_project_look_results",
+        "transports": [
+          "window-api",
+          "dom-event",
+          "visible-fallback"
+        ],
+        "validatesWith": "parseProjectManagementRequest; saved look and current project membership"
+      },
+      {
+        "command": "list-project-photo-measurements",
+        "browserMethod": "listProjectPhotoMeasurements(request)",
+        "description": "Read stored photo dimensions, shape and known plain-background findings. Leaves unknown measurements blank.",
+        "input": "See inputSchema",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "projectId"
+          ]
+        },
+        "outputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "photos": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "documentId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "shape": {
+                    "enum": [
+                      "square",
+                      "portrait",
+                      "landscape",
+                      null
+                    ]
+                  },
+                  "plainBackground": {
+                    "enum": [
+                      true,
+                      null
+                    ]
+                  }
+                },
+                "required": [
+                  "documentId",
+                  "width",
+                  "height",
+                  "shape",
+                  "plainBackground"
+                ]
+              }
+            }
+          },
+          "required": [
+            "projectId",
+            "photos"
+          ]
+        },
+        "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+        "producesRunReport": false,
+        "recommendedFor": [
+          "using saved looks on local project photos"
+        ],
+        "requiresOpenDocument": false,
+        "schemaRef": "schemas/visible-agent-command.schema.json",
+        "sideEffect": "none",
+        "toolName": "gimpshop.list_project_photo_measurements",
+        "transports": [
+          "window-api",
+          "dom-event",
+          "visible-fallback"
+        ],
+        "validatesWith": "parseProjectManagementRequest; saved look and current project membership"
+      },
+      {
+        "command": "run-project-look",
+        "browserMethod": "runProjectLook(request)",
+        "description": "Prepare a saved look on this device for the project or selected photos. Returns a job ID. Keep requires a person in Review Results.",
+        "input": "See inputSchema",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "methodId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "documentIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "minItems": 1,
+              "maxItems": 1000,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "projectId",
+            "methodId"
+          ]
+        },
+        "outputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "methodId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "jobId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "unreadableDocumentIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "required": [
+            "projectId",
+            "methodId",
+            "version",
+            "jobId",
+            "unreadableDocumentIds"
+          ]
+        },
+        "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+        "producesRunReport": false,
+        "recommendedFor": [
+          "using saved looks on local project photos"
+        ],
+        "requiresOpenDocument": false,
+        "schemaRef": "schemas/visible-agent-command.schema.json",
+        "sideEffect": "project-library",
+        "toolName": "gimpshop.run_project_look",
+        "transports": [
+          "window-api",
+          "dom-event",
+          "visible-fallback"
+        ],
+        "validatesWith": "parseProjectManagementRequest; saved look and current project membership"
       }
     ],
     "tools": [
@@ -25984,6 +27398,114 @@
             "projectId",
             "documentIds",
             "recipe"
+          ]
+        }
+      },
+      {
+        "name": "gimpshop.list_project_looks",
+        "description": "Read saved look versions, settings, compatibility and coverage for a local project.",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "projectId"
+          ]
+        }
+      },
+      {
+        "name": "gimpshop.get_project_look_results",
+        "description": "Read each photo’s saved look state and review reason. Optionally inspect one version or job.",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "methodId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "jobId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "projectId",
+            "methodId"
+          ]
+        }
+      },
+      {
+        "name": "gimpshop.list_project_photo_measurements",
+        "description": "Read stored photo dimensions, shape and known plain-background findings. Leaves unknown measurements blank.",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "projectId"
+          ]
+        }
+      },
+      {
+        "name": "gimpshop.run_project_look",
+        "description": "Prepare a saved look on this device for the project or selected photos. Returns a job ID. Keep requires a person in Review Results.",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "methodId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "documentIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "minItems": 1,
+              "maxItems": 1000,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "projectId",
+            "methodId"
           ]
         }
       }
@@ -32297,6 +33819,122 @@
         ]
       },
       "x_gimpshopToolName": "gimpshop.run_project_selection"
+    },
+    {
+      "type": "function",
+      "name": "gimpshop_list_project_looks",
+      "description": "Read saved look versions, settings, compatibility and coverage for a local project.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "x_gimpshopToolName": "gimpshop.list_project_looks"
+    },
+    {
+      "type": "function",
+      "name": "gimpshop_get_project_look_results",
+      "description": "Read each photo’s saved look state and review reason. Optionally inspect one version or job.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "methodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "jobId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId",
+          "methodId"
+        ]
+      },
+      "x_gimpshopToolName": "gimpshop.get_project_look_results"
+    },
+    {
+      "type": "function",
+      "name": "gimpshop_list_project_photo_measurements",
+      "description": "Read stored photo dimensions, shape and known plain-background findings. Leaves unknown measurements blank.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "x_gimpshopToolName": "gimpshop.list_project_photo_measurements"
+    },
+    {
+      "type": "function",
+      "name": "gimpshop_run_project_look",
+      "description": "Prepare a saved look on this device for the project or selected photos. Returns a job ID. Keep requires a person in Review Results.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "methodId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "documentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "projectId",
+          "methodId"
+        ]
+      },
+      "x_gimpshopToolName": "gimpshop.run_project_look"
     }
   ],
   "builtInMarkdown": [

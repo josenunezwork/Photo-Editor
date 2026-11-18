@@ -34,6 +34,10 @@ existing output files, saves bytes and returns `filesWritten`. An export preset 
 `{format:"jpeg", longEdge:2000, quality:0.92}` is a long-edge ceiling, with no enlargement. A durable
 selection-batch receipt is not proof of completion or that exported files were saved.
 
+Use the [saved project look commands](manual/automation-recipes.md#use-a-saved-project-look-from-the-command-line)
+to inspect saved settings and photo results, read cached photo facts and queue detached results on
+the device. The preparation command returns a Jobs receipt. Only the screen offers Keep.
+
 ## Coding-agent CLI batch work
 
 Start with `automation-agent-kit/AGENT_RULES.md`, a generated agent-neutral rules

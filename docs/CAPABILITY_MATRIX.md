@@ -152,7 +152,8 @@ Layer tests the flattened run.
 
 **Status:** shipped: closed browser API, event commands, visible Agent Command, function tools and local CLI
 
-All commands below use `project-library` side-effect classification. Their input/output schemas,
+Project management commands use `project-library` classification. The three saved-look and photo
+measurement reads declare `none`. Their input/output schemas,
 `recommendedFor`, browser methods and CLI route are published in the generated agent capability manifest.
 The CLI route is `npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR`.
 
@@ -170,6 +171,9 @@ The CLI route is `npm run automation:project -- --url http://127.0.0.1:38100 --p
 | `get-project-brief`, `set-project-brief` | Read, set or clear the local brief within the same storage validator's limits. No execution or provider request. |
 | `rename-project` | Existing project-store rename action. |
 | `get-project-batch-status` | Durable job and per-document status without scraping Jobs or replaying work. |
+| `list-project-looks`, `get-project-look-results` | Saved versions, settings, installed compatibility, coverage, and per-photo states with review reasons. |
+| `list-project-photo-measurements` | Saved photo dimensions, shape and available plain-background findings, with no analysis or writes. |
+| `run-project-look` | The existing on-device preparation job for up to 256 project photos. A person chooses Keep from Review Results. |
 | `run-project-selection` | Existing durable batch machinery for explicit project-order document IDs; returns a job receipt rather than completion. `run-project-batch` keeps its original whole-project schema. |
 
 **Boundary:** No upload, provider, arbitrary path, filesystem, shell or script authority is added to the

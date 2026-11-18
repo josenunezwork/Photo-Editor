@@ -13,6 +13,74 @@ Use **Make These Consistent** to review samples and save a look for a set.
 
 ---
 
+## Use a saved project look from the command line
+
+Save a look through **Make These Consistent** first. Put each command below in its own JSON file.
+Use the same loopback origin and Chromium profile that hold your project, and choose a new output
+directory for each call. For example, to list looks from a local development server:
+
+```sh
+npm run automation:project -- --url http://127.0.0.1:38100 --profile ./catalogue-profile --command list.json --out ./list-receipt
+```
+
+The CLI prints JSON with `command`, `elapsedMs`, `result` and `filesWritten` and saves the same
+receipt in the output directory. The examples show the `result` value. Get project and photo IDs
+with `list-projects` or `list-project-documents`.
+
+**List saved looks** with `list.json`. Each look includes its versions, settings and compatibility.
+Coverage counts each eligible photo once across the look's versions.
+
+```json
+{"command":"list-project-looks","payload":{"projectId":"p"}}
+```
+
+```json
+{"projectId":"p","looks":[{"methodId":"studio","name":"Studio","versions":[{"version":1,"name":"Studio","compatible":true,"settings":{"width":800,"height":800,"background":"#ffffff","shadow":"keep","tone":{"mode":"preserve"},"margin":0.15,"anchorClipped":false,"subjectPrompt":null,"parameters":{"margin":0.15}}}],"coverage":{"kept":0,"ready":0,"needsCheck":0,"noLookYet":3,"preparing":0}}]}
+```
+
+**Prepare a look** with `run.json`. Omit `version` for the latest saved version and `documentIds`
+for all eligible photos. One job accepts up to 256 photos. An earlier editor version prompts you to
+try the look on samples again. Unreadable sources are returned by ID if at least one photo can run.
+
+```json
+{"command":"run-project-look","payload":{"projectId":"p","methodId":"studio","version":1,"documentIds":["a","b"]}}
+```
+
+```json
+{"projectId":"p","methodId":"studio","version":1,"jobId":"job-1","unreadableDocumentIds":[]}
+```
+
+The receipt identifies the queued job. The standalone CLI keeps its browser open while the job is
+queued or running. Read the results after it exits and use **Jobs → Review Results** to inspect
+photos and choose **Keep**. The job prepares separate results on this device, with no provider
+request, saved photo change or History entry. The same job controls manage pauses and cancellation.
+
+**Read results** with `results.json`. Include `jobId` to inspect the run you just started, or omit
+it for coverage across matching jobs. You can scope the read to one version. Coverage across jobs
+prefers a kept or ready result over an unsuccessful attempt. Photos outside the selected run still
+appear as `no-look-yet`.
+
+```json
+{"command":"get-project-look-results","payload":{"projectId":"p","methodId":"studio","jobId":"job-1"}}
+```
+
+```json
+{"projectId":"p","methodId":"studio","coverage":{"kept":0,"ready":1,"needsCheck":1,"noLookYet":1,"preparing":0},"photos":[{"documentId":"a","state":"ready","reason":null,"jobId":"job-1","version":1},{"documentId":"b","state":"needs-check","reason":"This photo could not be read on the device.","jobId":"job-1","version":1},{"documentId":"c","state":"no-look-yet","reason":null}]}
+```
+
+**Read stored measurements** with `measurements.json`. Dimensions and shape come from the project
+photo. `plainBackground: true` means an existing measurement found usable plain-background
+evidence for this saved source. `null` means the finding is unknown. The command reads metadata
+without decoding a photo or updating the measurement cache.
+
+```json
+{"command":"list-project-photo-measurements","payload":{"projectId":"p"}}
+```
+
+```json
+{"projectId":"p","photos":[{"documentId":"a","width":1000,"height":1000,"shape":"square","plainBackground":true},{"documentId":"b","width":320,"height":320,"shape":"square","plainBackground":null},{"documentId":"c","width":800,"height":600,"shape":"landscape","plainBackground":null}]}
+```
+
 ## Optional General Image Task
 
 **General Image Task** is an optional, local-worker path for a broader request such as

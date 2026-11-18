@@ -5310,5 +5310,121 @@
       ]
     },
     "x_gimpshopToolName": "gimpshop.run_project_selection"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_list_project_looks",
+    "description": "Read saved look versions, settings, compatibility and coverage for a local project.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.list_project_looks"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_get_project_look_results",
+    "description": "Read each photo’s saved look state and review reason. Optionally inspect one version or job.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "methodId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "jobId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "methodId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.get_project_look_results"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_list_project_photo_measurements",
+    "description": "Read stored photo dimensions, shape and known plain-background findings. Leaves unknown measurements blank.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.list_project_photo_measurements"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_run_project_look",
+    "description": "Prepare a saved look on this device for the project or selected photos. Returns a job ID. Keep requires a person in Review Results.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "methodId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 1000,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "projectId",
+        "methodId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.run_project_look"
   }
 ]

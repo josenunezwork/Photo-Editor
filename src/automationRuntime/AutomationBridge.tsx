@@ -1,6 +1,6 @@
 import type { AutomationLocalMethodRequest } from '@/lib/automation/recipe/localMethodCommand';
 import type { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAutomation';
-import { parseProjectManagementRequest, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
+import { parseProjectManagementRequest, type ProjectLookCommandResults, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
 import type { ProjectManagementResult } from '@/ui/automation/shared/automationProjectManagement';
 import { projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { TonePolicy } from '@/lib/automation/recipe/tonePolicySchema';
@@ -170,6 +170,10 @@ export interface GimpshopAutomationApi {
   createAndRunRecipeJsonVariants: (payload: AutomationCreateAndRunRecipeJsonVariantsPayload) => Promise<AutomationVariantRunResult>;
   createBlankDocument: (payload: AutomationCreateBlankDocumentPayload) => Promise<AutomationEditorStatus>;
   /** Create + persist a new empty Library project; returns its serializable summary. */
+  listProjectLooks: (request: ProjectManagementRequests['list-project-looks']) => Promise<ProjectLookCommandResults['list-project-looks']>;
+  getProjectLookResults: (request: ProjectManagementRequests['get-project-look-results']) => Promise<ProjectLookCommandResults['get-project-look-results']>;
+  listProjectPhotoMeasurements: (request: ProjectManagementRequests['list-project-photo-measurements']) => Promise<ProjectLookCommandResults['list-project-photo-measurements']>;
+  runProjectLook: (request: ProjectManagementRequests['run-project-look']) => Promise<ProjectLookCommandResults['run-project-look']>;
   listProjectDocuments: (request: ProjectManagementRequests['list-project-documents']) => Promise<ProjectManagementResult>;
   addPhotosToProject: (request: ProjectManagementRequests['add-photos-to-project']) => Promise<ProjectManagementResult>;
   renameDocuments: (request: ProjectManagementRequests['rename-documents']) => Promise<ProjectManagementResult>;
@@ -475,6 +479,7 @@ interface AutomationBridgeDependencies {
   readonly actions: ReturnType<typeof useCanvasActions>;
   readonly editorCommandRegistry: EditorCommandRegistryValue;
   readonly runtime: AutomationRuntime;
+  readonly submitProjectMethod: ReturnType<typeof useAutomationJobCoordinator>['submitProjectMethod'];
   readonly submitProjectBatch: ReturnType<typeof useAutomationJobCoordinator>['submitProjectBatch'];
 }
 
@@ -500,6 +505,7 @@ function createAutomationBridgeInstance({
   editorCommandRegistry,
   runtime,
   submitProjectBatch,
+  submitProjectMethod,
 }: AutomationBridgeDependencies): AutomationBridgeInstance {
   // The annotation is required, not decorative: the callbacks below close over
   // `executor`, so without it the initializer would reference its own inferred type.
@@ -629,7 +635,7 @@ function createAutomationBridgeInstance({
   const projectManagement = async <K extends keyof ProjectManagementRequests>(command: K, request: ProjectManagementRequests[K]) => {
     const captured = parseProjectManagementRequest(command, request);
     const module = await import('@/ui/automation/shared/automationProjectManagement');
-    return module.automationProjectManagement(command, captured, actions);
+    return module.automationProjectManagement(command, captured, actions, submitProjectMethod);
   };
 
   const api: GimpshopAutomationApi = {
@@ -644,6 +650,10 @@ function createAutomationBridgeInstance({
       return executor.createAndRunRecipeJsonVariants(payload);
     },
     createBlankDocument: (payload) => executor.createBlankDocument(payload),
+    listProjectLooks: (request) => projectManagement('list-project-looks', request),
+    getProjectLookResults: (request) => projectManagement('get-project-look-results', request),
+    listProjectPhotoMeasurements: (request) => projectManagement('list-project-photo-measurements', request),
+    runProjectLook: (request) => projectManagement('run-project-look', request),
     listProjectDocuments: (request) => projectManagement('list-project-documents', request),
     addPhotosToProject: (request) => projectManagement('add-photos-to-project', request),
     renameDocuments: (request) => projectManagement('rename-documents', request),
@@ -926,6 +936,10 @@ function createAutomationBridgeInstance({
   // does not compile until it has a handler here, and a handler for a command
   // the manifest does not declare does not compile either.
   const bridgeHandlers: AutomationBridgeCommandHandlers = {
+    'list-project-looks': (command) => api.listProjectLooks(command.request),
+    'get-project-look-results': (command) => api.getProjectLookResults(command.request),
+    'list-project-photo-measurements': (command) => api.listProjectPhotoMeasurements(command.request),
+    'run-project-look': (command) => api.runProjectLook(command.request),
     'list-project-documents': (command) => api.listProjectDocuments(command.request),
     'add-photos-to-project': (command) => api.addPhotosToProject(command.request),
     'rename-documents': (command) => api.renameDocuments(command.request),
@@ -1058,6 +1072,10 @@ function createAutomationBridgeFacade(
     createAndRunRecipeJson: (payload) => api().createAndRunRecipeJson(payload),
     createAndRunRecipeJsonVariants: (payload) => api().createAndRunRecipeJsonVariants(payload),
     createBlankDocument: (payload) => api().createBlankDocument(payload),
+    listProjectLooks: (request) => api().listProjectLooks(request),
+    getProjectLookResults: (request) => api().getProjectLookResults(request),
+    listProjectPhotoMeasurements: (request) => api().listProjectPhotoMeasurements(request),
+    runProjectLook: (request) => api().runProjectLook(request),
     listProjectDocuments: (request) => api().listProjectDocuments(request),
     addPhotosToProject: (request) => api().addPhotosToProject(request),
     renameDocuments: (request) => api().renameDocuments(request),
@@ -1119,7 +1137,7 @@ export function AutomationBridge() {
   const actions = useCanvasActions();
   const editorCommandRegistry = useEditorCommandRegistry();
   const runtime = useAutomationRuntime();
-  const { submitProjectBatch } = useAutomationJobCoordinator();
+  const { submitProjectBatch, submitProjectMethod } = useAutomationJobCoordinator();
   const instanceRef = useRef<AutomationBridgeInstance | null>(null);
   const facadeRef = useRef<GimpshopAutomationApi | null>(null);
 
@@ -1138,11 +1156,12 @@ export function AutomationBridge() {
       editorCommandRegistry,
       runtime,
       submitProjectBatch,
+      submitProjectMethod,
     });
 
     instanceRef.current = instance;
     publishReadinessAttribute(instance.api.readiness.state);
-  }, [actions, editorCommandRegistry, runtime, submitProjectBatch]);
+  }, [actions, editorCommandRegistry, runtime, submitProjectBatch, submitProjectMethod]);
 
   // Install once. The global, the manifest element, the ready attribute, and
   // the DOM-event listener are created on mount and removed on unmount — never

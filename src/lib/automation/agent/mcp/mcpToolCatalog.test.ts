@@ -110,6 +110,9 @@ describe('mcpToolCatalogV1', () => {
       'list-versions',
       'get-project-brief',
       'get-project-batch-status',
+      'list-project-looks',
+      'get-project-look-results',
+      'list-project-photo-measurements',
       MCP_REQUEST_STATUS_TOOL_NAME,
     ]);
 

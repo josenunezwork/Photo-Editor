@@ -123,6 +123,14 @@ async function main(argv: string[]) {
     const receipt = await runProjectCliCommand(page, input, output);
     await writeFile(resolve(output, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
     process.stdout.write(JSON.stringify(receipt, null, 2) + '\n');
+    if (receipt.command === 'run-project-look' && isRecord(receipt.result)
+      && typeof receipt.result.projectId === 'string' && typeof receipt.result.jobId === 'string') {
+      // The standalone CLI owns its runner tab. Closing immediately can interrupt a lease before the first photo.
+      await page.waitForFunction(async request => {
+        const status = (await window.gimpshopAutomation!.getProjectBatchStatus(request)).job?.status;
+        return status !== 'queued' && status !== 'running';
+      }, { projectId: receipt.result.projectId, jobId: receipt.result.jobId }, { polling: 1000, timeout: 0 });
+    }
   } finally { await context.close(); }
 }
 

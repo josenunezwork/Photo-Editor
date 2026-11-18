@@ -317,7 +317,7 @@ export function AutomationPanel() {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
   const editorCommandRegistry = useEditorCommandRegistry();
   const actions = useCanvasActions();
-  const { submitProjectBatch } = useAutomationJobCoordinator();
+  const { submitProjectBatch, submitProjectMethod } = useAutomationJobCoordinator();
   const document = useEditorStore((state) => state.document);
   const [selectedRecipeId, setSelectedRecipeId] = useState(BUILT_IN_AUTOMATION_RECIPES[0]?.id ?? '');
   const [running, setRunning] = useState(false);
@@ -1250,7 +1250,7 @@ export function AutomationPanel() {
         const module = await import('@/ui/automation/shared/automationProjectManagement');
         const result = command.command === 'run-project-selection'
           ? await module.automationProjectSelection(command.request as import('@/lib/automation/recipe/projectManagement').ProjectManagementRequests['run-project-selection'], submitProjectBatch)
-          : await module.automationProjectManagement(command.command, command.request, actions);
+          : await module.automationProjectManagement(command.command, command.request, actions, submitProjectMethod);
         setAgentCommandResult(agentCommandResultText(result));
       } catch (error) { setAgentCommandErrors([errorMessage(error, PROJECT_MANAGEMENT_COPY.commandFailed)]); }
       return;

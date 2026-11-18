@@ -6,6 +6,10 @@ import { automationToolCallToAgentCommand } from './toolCalls';
 import { mcpToolCatalogV1 } from '@/lib/automation/agent/mcp/mcpToolCatalog';
 
 export const projectManagementExamples: Record<ProjectManagementCommand, unknown> = {
+  'list-project-looks': { projectId: 'p' },
+  'get-project-look-results': { projectId: 'p', methodId: 'm', version: 1, jobId: 'j' },
+  'list-project-photo-measurements': { projectId: 'p' },
+  'run-project-look': { projectId: 'p', methodId: 'm', documentIds: ['d'] },
   'get-project-batch-status': { projectId: 'p', jobId: 'job' },
   'list-project-documents': { projectId: 'p', thumbnails: true, limit: 20 },
   'query-project-documents': { projectId: 'p', query: { rating: 4, flag: 'pick' } },
@@ -34,7 +38,8 @@ describe('closed project management capabilities', () => {
     expect(() => parseProjectManagementRequest(command, { ...(example as object), projectId: ' ' })).toThrow(/length/);
     expect(() => parseProjectManagementRequest(command, { ...(example as object), permanent: true })).toThrow(/not allowed/);
     const capability = AUTOMATION_AGENT_CAPABILITIES.find(item => item.command === command);
-    expect(capability).toMatchObject({ sideEffect: 'project-library', cliRoute: expect.stringContaining('automation:project'), inputSchema: PROJECT_MANAGEMENT_SCHEMAS[command] });
+    const readOnly = ['list-project-looks', 'get-project-look-results', 'list-project-photo-measurements'].includes(command);
+    expect(capability).toMatchObject({ sideEffect: readOnly ? 'none' : 'project-library', cliRoute: expect.stringContaining('automation:project'), inputSchema: PROJECT_MANAGEMENT_SCHEMAS[command] });
     const tool = automationToolCallToAgentCommand({ name: 'gimpshop.' + command.replaceAll('-', '_'), arguments: example as Record<string, unknown> });
     expect(tool.errors).toEqual([]);
     expect(tool.result?.agentCommand).toEqual({ command, payload: example });
@@ -49,6 +54,12 @@ describe('closed project management capabilities', () => {
     expect(() => parseProjectManagementRequest('export-documents', { projectId: 'p', documentIds: ['d'], preset: { format: 'jpeg', longEdge: 9000 } })).toThrow();
     expect(parseAutomationCommand({ command: 'permanently-delete-project', payload: { projectId: 'p' } }).command).toBeNull();
   });
+  it('refuses publication, provider and file authority in look requests', () => {
+    for (const forbidden of [{ keep: true }, { provider: 'remote' }, { path: '/local/look.json' }, { version: 0 }, { documentIds: [] }]) {
+      expect(() => parseProjectManagementRequest('run-project-look', { projectId: 'p', methodId: 'm', ...forbidden })).toThrow();
+    }
+  });
+
   it('detaches request authority before asynchronous work', () => {
     const input = { projectId: 'p', documentIds: ['d'], rating: 5 };
     const captured = parseProjectManagementRequest('set-document-rating', input);
