@@ -12,7 +12,7 @@ import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
 import { runProjectMethodJob } from './projectMethodExecutor';
 import { createProjectMethodSubmission, methodJobJson } from './projectMethodPlan';
-import { projectMethodSource } from './projectMethodTypes';
+import { decodeProjectMethodScope, projectMethodSource } from './projectMethodTypes';
 import { staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 
@@ -59,6 +59,30 @@ it('resolves a scoped run from durable browser-only metadata without calling the
   expect(browser).toHaveBeenCalledOnce();
   expect(paired).not.toHaveBeenCalled();
   expect(s.project.documents).toEqual(before);
+  expect(s.commands()).toBe(0);
+});
+
+it('runs a persisted offline look without calling either external model connection', async () => {
+  const s = await methodJobTestSetup();
+  const target = s.submission.plan.projectMethod!.targets[1]!;
+  const scoped = await createProjectMethodSubmission({ id: 'offline', dedupeKey: 'offline', project: s.project,
+    version: s.version, proof: s.proof, targets: [{ documentRefId: target.documentRefId, source: projectMethodSource(target) }],
+    browserOnly: true, offlineOnly: true });
+  expect(decodeProjectMethodScope({ ...scoped.plan.projectMethod, browserOnly: undefined })).toBeNull();
+  await s.database.submit(scoped);
+  const claimed = await s.database.claim('offline', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing offline look');
+  expect(claimed.job.plan.projectMethod?.offlineOnly).toBe(true);
+  const paired = vi.fn(async () => undefined);
+  const browser = vi.fn(async () => undefined);
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource: s.publication.readSource, subjectEvidence: paired, browserSubjectEvidence: browser,
+  }, async () => s.project, { assertActive() {} });
+  expect((await s.database.listItems('offline')).items).toEqual([expect.objectContaining({
+    documentRefId: target.documentRefId, status: 'succeeded',
+  })]);
+  expect(browser).not.toHaveBeenCalled();
+  expect(paired).not.toHaveBeenCalled();
   expect(s.commands()).toBe(0);
 });
 

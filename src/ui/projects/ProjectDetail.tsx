@@ -208,6 +208,7 @@ const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await 
 
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
+const CatalogueCheckDialog = retryableSurface(() => import('@/ui/projects/catalogue-check-lazy/CatalogueCheckDialog'), PROJECT_DETAIL_COPY.catalogueCheck);
 
 
 // ── 2. Project Constants and Visibility ───────────────────────────────────────
@@ -346,6 +347,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
   const [methodsOpen, setMethodsOpenState] = useState<OpenProjectMethodsFlow | null>(() => openProjectMethodsFlow(project.id));
   const methodsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [catalogueProjectId, setCatalogueProjectId] = useState<string | null>(null);
+  const catalogueTriggerRef = useRef<HTMLButtonElement>(null);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
     rememberProjectMethodsFlow(project.id, value);
     setMethodsOpenState(value);
@@ -1712,13 +1715,28 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
       </Suspense> : null}
+      {catalogueProjectId === project.id ? <CatalogueCheckDialog project={project}
+        onClose={() => setCatalogueProjectId(null)}
+        onSelect={ids => {
+          tileCull.cancelFocus();
+          photoQuery.clear();
+          if (triageResult) clearProjectTriage();
+          selectProjectReviewPhotos(project.id, ids);
+          if (ids[0]) revealGridPhoto(ids[0], 'nearest', { afterCommit: true, minReset: photoQueryResetRef.current + 1 });
+          setCatalogueProjectId(null);
+        }}
+        onMakeConsistent={ids => {
+          rememberDialogOpener(catalogueTriggerRef.current);
+          setCatalogueProjectId(null);
+          setMethodsOpen({ reviewJobId: null, targetPhotoIds: ids });
+        }} /> : null}
       {methodsOpen ? <ProjectMethodsDialog key={methodReviewVisit} actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds}
         onLooksChanged={onLooksChanged}
-        onReviewJob={jobId => setMethodsOpen({ reviewJobId: jobId })}
+        onReviewJob={jobId => setMethodsOpen({ reviewJobId: jobId, targetPhotoIds: methodsOpen.targetPhotoIds })}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
         onOpenInEditor={actions && !openSessionBlocked ? (refId, opener) => {
           const ref = project.documents.find(photo => photo.id === refId);
@@ -1956,6 +1974,15 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
                 </button>
               </Tooltip>
             ) : null}
+            <button
+              aria-haspopup="dialog"
+              className="focus-ring inline-flex h-8 items-center rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary"
+              onClick={event => { rememberDialogOpener(event.currentTarget); setCatalogueProjectId(project.id); }}
+              ref={catalogueTriggerRef}
+              type="button"
+            >
+              {PROJECT_DETAIL_COPY.check}
+            </button>
             <div className="flex items-center gap-1.5" data-doc-sort="true">
               <span className="text-[10px] uppercase tracking-wide text-muted">Sort</span>
               <Select
