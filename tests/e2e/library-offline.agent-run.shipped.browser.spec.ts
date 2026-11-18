@@ -215,23 +215,24 @@ async function expectServiceWorkerControlled(page: Page): Promise<void> {
 }
 
 async function expectLibraryOptionalChunkCached(page: Page): Promise<void> {
+  const outDir = resolve(process.env.GIMPSHOP_BUILD_OUT_DIR ?? 'dist');
   const manifest = JSON.parse(
-    await readFile(
-      resolve(
-        process.env.GIMPSHOP_BUILD_OUT_DIR ?? 'dist',
-        'precache-manifest.json',
-      ),
-      'utf8',
-    ),
+    await readFile(resolve(outDir, 'precache-manifest.json'), 'utf8'),
   ) as string[];
   const optionalChunk = manifest.find((entry) =>
-    entry.includes('library-optional-actions'),
+    entry.includes('AutomationRoot-'),
   );
   expect(
     optionalChunk,
     'version and project-document implementation must stay install-precached',
   ).toBeDefined();
   if (!optionalChunk) return;
+  const mapSource = await readFile(
+    resolve(outDir, optionalChunk.replace(/^\.\//u, '') + '.map'),
+    'utf8',
+  );
+  expect(mapSource).toContain('libraryVersionActions.ts');
+  expect(mapSource).toContain('projectDocuments.ts');
 
   const cached = await page.evaluate(async (entry) => {
     const url = new URL(entry, `${window.location.origin}/`).toString();
@@ -281,6 +282,7 @@ async function exportDocumentPng(
   documentId: string,
   path: string,
 ): Promise<void> {
+  await openProjectPhotoDetails(page, detail.locator(`[data-project-doc-tile="${documentId}"]`));
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     detail.locator(`[data-project-doc-export="${documentId}"]`).click(),
@@ -523,8 +525,8 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   });
   expect(flipResult).toMatchObject({
     command: { id: 'editor.image.flip-horizontal' },
-    outcome: 'invoked',
   });
+  expect(['completed', 'unverified']).toContain(flipResult.outcome);
   await expect
     .poll(async () => (await library.getStatus()).history.undoCount)
     .toBe(beforeFlip.history.undoCount + 1);
@@ -631,22 +633,23 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await page.setViewportSize(viewport);
     await bootShippedHub(page);
     const library = api(page);
-    await library.openImageDataUrl({ dataUrl: `data:image/png;base64,${ASYMMETRIC_PNG_BASE64}`, name: 'offline-ask.png' });
+    await page.getByRole('button', { name: 'Open the layered sample document' }).click();
+    await expect(page.locator('#project-hub')).toBeHidden();
     await library.runEditorCommand({ id: 'editor.view.use-pro-workspace' });
     await expectServiceWorkerControlled(page);
     const before = await library.getStatus();
-    const uncached = await watchUncachedScriptRequests(page);
     const resourceErrors: string[] = [];
     page.on('console', (message) => {
       if (message.type() === 'error' && message.text().includes('Failed to load resource')) resourceErrors.push(message.text());
     });
     await page.context().setOffline(true);
+    const uncached = await watchUncachedScriptRequests(page);
     await page.locator('[data-agent-run-topbar-shortcut]').click();
     await expect(page.getByText(ASK_WORKSPACE_LOAD_COPY.title, { exact: true })).toBeVisible();
     const back = page.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.returnToEditor, exact: true });
     await expect(page.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.retry, exact: true })).toBeFocused();
     await back.click();
-    await expect(page.getByText(ASK_WORKSPACE_LOAD_COPY.title, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(ASK_WORKSPACE_LOAD_COPY.title, { exact: true })).toBeHidden();
     await expect(page.locator('#canvas-workspace')).toBeVisible();
     expect(await library.getStatus()).toEqual(before);
     expect(uncached).toEqual([]);
