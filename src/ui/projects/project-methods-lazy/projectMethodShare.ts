@@ -10,7 +10,7 @@ import { installedLocalMethodCatalog } from '@/lib/automation/generalImage/metho
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodDefinition, GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
-import { loadProjectsStrict, readProjectLookLabels } from '@/lib/library/libraryDb';
+import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryProject } from '@/lib/library/types';
 import { readSavedProjectMethods, type ProjectSampleTrial, type SavedProjectMethod, type SavedProjectMethodVersion } from './projectMethodFlow';
@@ -133,23 +133,53 @@ export interface OtherProjectSavedLook {
   readonly samplePreviewDataUrl: string | null;
 }
 
+function otherProjectLookFromMethod(
+  other: Pick<LibraryProject, 'id' | 'name'>,
+  method: SavedProjectMethod,
+): OtherProjectSavedLook | null {
+  const latest = method.versions.at(-1);
+  if (!latest || latest.stale) return null;
+  const updated = definitionWithParameters(latest.version.definition, method.name, latest.proof.parameters);
+  const settings = updated ? handBuiltSettingsOf({ ...latest.version, definition: updated }) : null;
+  if (!settings) return null;
+  const storedPreview = [...method.versions].reverse().find(v => v.samplePreviewDataUrl)?.samplePreviewDataUrl ?? null;
+  const samplePreviewDataUrl = storedPreview && isBoundedLocalLibraryThumbnail(storedPreview) ? storedPreview : null;
+  return {
+    projectId: other.id,
+    projectName: other.name,
+    methodId: method.methodId,
+    name: method.name,
+    version: latest.version,
+    proof: latest.proof,
+    stale: false,
+    settings: { ...settings, name: method.name },
+    settingsSummary: projectMethodSettingsSummary(settings),
+    samplePreviewDataUrl,
+  };
+}
+
 export async function hasOtherProjectMethods(currentProjectId: string, projects?: readonly LibraryProject[]): Promise<boolean> {
   try {
     const allProjects = projects ?? await loadProjectsStrict();
-    const otherIds = allProjects.filter(project => project.id !== currentProjectId).map(project => project.id);
-    if (!otherIds.length) return false;
-    if (typeof IDBKeyRange !== 'undefined') {
-      const labels = await readProjectLookLabels(otherIds);
-      for (const entries of labels.values()) {
-        if (entries.length > 0) return true;
+    const others = allProjects.filter(project => project.id !== currentProjectId);
+    if (!others.length) return false;
+    let found = false;
+    let nextIndex = 0;
+    const worker = async () => {
+      while (!found) {
+        const index = nextIndex++;
+        if (index >= others.length) return;
+        const other = others[index]!;
+        const saved = await readSavedProjectMethods(other.id);
+        if (found || !saved?.methods.length) continue;
+        if (saved.methods.some(method => otherProjectLookFromMethod(other, method) !== null)) {
+          found = true;
+          return;
+        }
       }
-      return false;
-    }
-    for (const otherId of otherIds) {
-      const saved = await readSavedProjectMethods(otherId);
-      if (saved?.methods.length) return true;
-    }
-    return false;
+    };
+    await Promise.all(Array.from({ length: Math.min(OTHER_PROJECT_READ_CONCURRENCY, others.length) }, () => worker()));
+    return found;
   } catch {
     return false;
   }
@@ -176,25 +206,8 @@ export async function readOtherProjectMethods(
       const saved = await readSavedProjectMethods(other.id);
       if (signal?.aborted || !saved?.methods.length) continue;
       for (const method of saved.methods) {
-        const latest = method.versions.at(-1);
-        if (!latest) continue;
-        const updated = definitionWithParameters(latest.version.definition, method.name, latest.proof.parameters);
-        const settings = updated ? handBuiltSettingsOf({ ...latest.version, definition: updated }) : null;
-        if (!settings) continue;
-        const storedPreview = [...method.versions].reverse().find(v => v.samplePreviewDataUrl)?.samplePreviewDataUrl ?? null;
-        const samplePreviewDataUrl = storedPreview && isBoundedLocalLibraryThumbnail(storedPreview) ? storedPreview : null;
-        perProject[index]!.push({
-          projectId: other.id,
-          projectName: other.name,
-          methodId: method.methodId,
-          name: method.name,
-          version: latest.version,
-          proof: latest.proof,
-          stale: latest.stale,
-          settings: { ...settings, name: method.name },
-          settingsSummary: projectMethodSettingsSummary(settings),
-          samplePreviewDataUrl,
-        });
+        const entry = otherProjectLookFromMethod(other, method);
+        if (entry) perProject[index]!.push(entry);
       }
     }
   };

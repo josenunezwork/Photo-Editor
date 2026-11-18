@@ -1,12 +1,12 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import * as localRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
-import { sampleTestProof } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { sampleTestProof, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { saveProject } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { localMethodPixels } from '@/test/localMethodFixture';
@@ -31,6 +31,7 @@ const tempRoots: string[] = [];
 
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
 });
 
 afterEach(async () => {
@@ -386,4 +387,66 @@ it('never falls back to original photo thumbnails or runLocalMethod, bounds sibl
   const abortedResult = await readOtherProjectMethods('dest-proj', siblingProjects, abortController.signal);
   expect(abortedResult).toEqual([]);
   expect(visited).toHaveLength(3);
+});
+
+it('ignores stale looks and looks whose settings cannot be read in hasOtherProjectMethods so it matches the picker', async () => {
+  const built = await handBuiltMethodVersion({
+    name: 'Catalogue 32',
+    request: 'Catalogue 32',
+    margin: 0.1,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 32, height: 32 },
+  });
+  const { proof } = await sampleTestProof(built);
+  const stale = await staleSampleTestLook(built, proof);
+  const projects: LibraryProject[] = [
+    { id: 'current', name: 'Current', createdAt: 1, updatedAt: 30, documents: [] },
+    { id: 'stale-only', name: 'Stale Shop', createdAt: 1, updatedAt: 20, documents: [] },
+    { id: 'bad-settings', name: 'Bad Settings Shop', createdAt: 1, updatedAt: 10, documents: [] },
+  ];
+
+  const readSpy = vi.spyOn(methodFlow, 'readSavedProjectMethods').mockImplementation(async projectId => {
+    if (projectId === 'stale-only') {
+      return {
+        methods: [{
+          methodId: stale.version.methodId,
+          name: 'Stale Look',
+          versions: [{ version: stale.version, proof: stale.proof, stale: true }],
+        }],
+      };
+    }
+    if (projectId === 'bad-settings') {
+      return {
+        methods: [{
+          methodId: built.methodId,
+          name: 'Unreadable Settings Look',
+          versions: [{
+            version: built,
+            proof: { ...proof, parameters: { margin: 999 } },
+            stale: false,
+          }],
+        }],
+      };
+    }
+    return { methods: [] };
+  });
+
+  expect(await readOtherProjectMethods('current', projects)).toEqual([]);
+  expect(await hasOtherProjectMethods('current', projects)).toBe(false);
+
+  readSpy.mockImplementation(async projectId => {
+    if (projectId === 'bad-settings') {
+      return {
+        methods: [{
+          methodId: built.methodId,
+          name: 'Usable Look',
+          versions: [{ version: built, proof, stale: false }],
+        }],
+      };
+    }
+    return { methods: [] };
+  });
+  expect(await readOtherProjectMethods('current', projects)).toHaveLength(1);
+  expect(await hasOtherProjectMethods('current', projects)).toBe(true);
 });
