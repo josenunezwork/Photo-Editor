@@ -1,6 +1,7 @@
+import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { AutomationJobsDatabase } from './database';
-import { PROJECT_METHOD_JOB_KIND } from './projectMethodTypes';
+import { PROJECT_METHOD_JOB_KIND, type ProjectMethodKeepJournal, type ProjectMethodTarget } from './projectMethodTypes';
 import { projectMethodItemHasStaleLook } from './projectMethodStaleResult';
 import { isTerminalAutomationJob, type AutomationJobItem, type AutomationJobRecord } from './types';
 
@@ -23,10 +24,34 @@ export function projectMethodJobs(jobs: readonly AutomationJobRecord[], project:
 }
 
 const ATTEMPTED = 1, PREPARED = 2, KEPT = 3;
-function itemCoverage(item: AutomationJobItem, ref: LibraryDocumentRef, active: boolean): number {
+
+/** A Keep receipt covers the photo only while its published snapshot remains the active head. */
+function itemMatchesKeptHead(keep: ProjectMethodKeepJournal | undefined, ref: LibraryDocumentRef): boolean {
+  if (!keep || keep.state !== 'kept' && keep.state !== 'undo-intent' && keep.state !== 'uncertain') return false;
+  if (!keep.publication) return keep.state === 'kept';
+  return matchesProjectPhotoHead(ref, {
+    tileDocumentId: keep.publication.headTileDocumentId,
+    revisionAtAdd: keep.publication.documentRevision,
+  });
+}
+
+function itemMatchesTargetHead(target: ProjectMethodTarget | undefined, ref: LibraryDocumentRef): boolean {
+  if (!target) return false;
+  return matchesProjectPhotoHead(ref, {
+    tileDocumentId: target.headTileDocumentId,
+    revisionAtAdd: target.revisionAtAdd,
+  });
+}
+
+function itemCoverage(
+  item: AutomationJobItem,
+  target: ProjectMethodTarget | undefined,
+  ref: LibraryDocumentRef,
+  active: boolean,
+): number {
   const keep = item.methodKeep;
-  if (keep?.state === 'kept' || (keep?.state === 'undo-intent' || keep?.state === 'uncertain')
-    && keep.publication && ref.source.kind === 'snapshot' && ref.source.tileDocumentId === keep.publication.headTileDocumentId) return KEPT;
+  if (itemMatchesKeptHead(keep, ref)) return KEPT;
+  if (!itemMatchesTargetHead(target, ref)) return 0;
   if (item.status === 'succeeded' && item.methodResult && !keep) return PREPARED;
   if (projectMethodItemHasStaleLook(item)) return 0;
   // An unfinished run already owns its queued targets. A stopped run can leave untouched items in the ledger.
@@ -56,7 +81,7 @@ async function readProjectMethodStates(project: LibraryProject, methodIds: reado
     for (const item of items) {
       const ref = refs.get(item.documentRefId);
       if (!ref) continue;
-      method.set(ref.id, Math.max(method.get(ref.id) ?? 0, itemCoverage(item, ref, active)));
+      method.set(ref.id, Math.max(method.get(ref.id) ?? 0, itemCoverage(item, targets[item.ordinal], ref, active)));
     }
   }
   return { photos, states };
@@ -107,12 +132,17 @@ export type ProjectPhotoLookState = 'kept' | 'ready' | 'needs-check' | 'none';
 const LOOK_STATE_RANK: Record<ProjectPhotoLookState, number> = { none: 0, 'needs-check': 1, ready: 2, kept: 3 };
 const RANK_TO_LOOK_STATE: readonly ProjectPhotoLookState[] = ['none', 'needs-check', 'ready', 'kept'];
 
-function itemLookStateRank(item: AutomationJobItem, ref: LibraryDocumentRef, active: boolean): number {
+function itemLookStateRank(
+  item: AutomationJobItem,
+  target: ProjectMethodTarget | undefined,
+  ref: LibraryDocumentRef,
+  active: boolean,
+): number {
   const keep = item.methodKeep;
-  if (keep?.state === 'kept' || (keep?.state === 'undo-intent' || keep?.state === 'uncertain')
-    && keep.publication && ref.source.kind === 'snapshot' && ref.source.tileDocumentId === keep.publication.headTileDocumentId) {
+  if (itemMatchesKeptHead(keep, ref)) {
     return LOOK_STATE_RANK.kept;
   }
+  if (!itemMatchesTargetHead(target, ref)) return LOOK_STATE_RANK.none;
   if (item.status === 'succeeded' && item.methodResult && !keep) return LOOK_STATE_RANK.ready;
   if (projectMethodItemHasStaleLook(item) || keep?.state === 'undone') return LOOK_STATE_RANK.none;
   if (!active && (item.status === 'skipped' || item.status === 'uncertain'
@@ -149,7 +179,7 @@ export async function readProjectPhotoLookStates(
     for (const item of items) {
       const ref = refs.get(item.documentRefId);
       if (!ref) continue;
-      const rank = itemLookStateRank(item, ref, active);
+      const rank = itemLookStateRank(item, targets[item.ordinal], ref, active);
       if (rank > (ranks.get(ref.id) ?? 0)) ranks.set(ref.id, rank);
     }
   }

@@ -2,6 +2,8 @@ import type { ProjectMethodCoverage } from '@/lib/automation/project/jobs/projec
 import { projectMethodItemHasStaleLook, STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectLookLabel } from '@/lib/library/libraryDb';
+import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import type { LibraryProject } from '@/lib/library/types';
 import type { projectCardDocumentSummary } from './browserModel';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import { projectMethodReviewIsLive, projectMethodReviewItemMissing, projectMethodReviewItemState, projectMethodReviewStopped } from './projectMethodReviewModel';
@@ -43,14 +45,31 @@ export function projectWaitingMethod(jobs: readonly AutomationJobRecord[]): Auto
   }, undefined);
 }
 
-export function projectMethodWaiting(job: AutomationJobRecord, items: readonly AutomationJobItem[], looks?: readonly ProjectLookLabel[]): ProjectWaiting | null {
+export function projectMethodWaiting(
+  job: AutomationJobRecord,
+  items: readonly AutomationJobItem[],
+  looks?: readonly ProjectLookLabel[],
+  project?: Pick<LibraryProject, 'documents'>,
+): ProjectWaiting | null {
   const targets = job.plan.projectMethod?.targets ?? [];
   const live = projectMethodReviewIsLive(job);
   const blockedByStaleLook = job.outcome?.kind === 'failed' && job.outcome.error === STALE_PROJECT_LOOK_MESSAGE;
   const byOrdinal = new Map(items.map(item => [item.ordinal, item]));
+  const refsById = project && !live ? new Map(project.documents.map(ref => [ref.id, ref])) : null;
   let done = 0, ready = 0, checks = 0;
   for (const [ordinal, target] of targets.entries()) {
     const item = byOrdinal.get(ordinal);
+    const ref = refsById?.get(target.documentRefId);
+    const headReplaced = !!ref && target.headTileDocumentId !== undefined
+      && !matchesProjectPhotoHead(ref, { tileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd })
+      && !(item?.methodKeep?.publication && matchesProjectPhotoHead(ref, {
+        tileDocumentId: item.methodKeep.publication.headTileDocumentId,
+        revisionAtAdd: item.methodKeep.publication.documentRevision,
+      }));
+    if (headReplaced) {
+      done++;
+      continue;
+    }
     if (!item || projectMethodReviewItemMissing(item, target.documentRefId, !live)) {
       if (!blockedByStaleLook) checks++;
       continue;

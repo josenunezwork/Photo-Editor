@@ -101,3 +101,57 @@ it('replaces the new-photos reminder with the stale look action without reading 
   expect(container.querySelector('[data-project-new-photos]')).toBeNull();
   expect(listItems).not.toHaveBeenCalled();
 });
+
+it('offers the saved look again when a previously kept photo gets a replaced head, even after an earlier dismissal', async () => {
+  const singleProject: LibraryProject = {
+    id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1,
+    documents: [{ id: 'sku-1', title: 'sku-1', width: 320, height: 320, thumbnail: null, addedAt: 1,
+      layerCount: 1, revisionAtAdd: 2, source: { kind: 'snapshot', tileDocumentId: 'kept-320' } }],
+  };
+  const job = {
+    id: 'run-1', status: 'succeeded', createdAt: 2, updatedAt: 2,
+    plan: {
+      kind: 'project-method-v1', recipeId: 'white', target: { kind: 'project', projectId: singleProject.id },
+      projectMethod: { projectCreatedAt: singleProject.createdAt, targets: [{ documentRefId: 'sku-1', headTileDocumentId: 'orig-320', revisionAtAdd: 1, versionCount: 0, sourceJson: '{}' }] },
+    },
+    batchSummary: { processed: 1, needsCheck: 0, nextOrdinal: 1 },
+  } as unknown as AutomationJobRecord;
+  listItems.mockResolvedValue({
+    items: [{
+      ordinal: 0, documentRefId: 'sku-1', startedAt: 2, status: 'succeeded', methodResult: {},
+      methodKeep: {
+        state: 'kept', operationId: 'op-1',
+        publication: { operationId: 'op-1', commandId: 'op-1', versionId: 'op-1', headTileDocumentId: 'kept-320', priorHeadTileDocumentId: 'orig-320', documentRevision: 2 },
+      },
+    } as unknown as AutomationJobItem],
+    corruptCount: 0,
+  });
+
+  function DynamicNotice({ current, onOpen }: { current: LibraryProject; onOpen: ReturnType<typeof vi.fn> }) {
+    const { waiting, dismissNewPhotos } = useProjectWaiting(current, { jobs: [job], looks }, true);
+    return waiting ? <ProjectWaitingNotice waiting={waiting} onOpen={destination => onOpen(projectWaitingMethodsFlow(destination))}
+      onDismissNewPhotos={dismissNewPhotos} /> : null;
+  }
+
+  const onOpen = vi.fn();
+  const { rerender, container } = render(<DynamicNotice current={singleProject} onOpen={onOpen} />);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(container.querySelector('[data-project-waiting]')).toBeNull();
+
+  // Upgrade sku-1 to a 1200 px version: the 320 px kept head moves into Versions, so sku-1 is new to the look.
+  const upgraded: LibraryProject = {
+    ...singleProject,
+    updatedAt: 3,
+    documents: [{
+      ...singleProject.documents[0]!,
+      width: 1200,
+      height: 1200,
+      revisionAtAdd: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'upgraded-1200' },
+    }],
+  };
+  rerender(<DynamicNotice current={upgraded} onOpen={onOpen} />);
+  const notice = await screen.findByRole('group', { name: COPY.newPhotos(1, looks[0].name) });
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(1) }));
+  expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['sku-1'] } });
+});
