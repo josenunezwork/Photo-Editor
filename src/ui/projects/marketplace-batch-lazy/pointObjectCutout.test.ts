@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isolatePointedObjectMask, isolatePointedProductMask } from './pointObjectCutout';
+import { isolatePointedProductMask } from '@/lib/marketplace/pointProductBackdrop';
+import { isolatePointedObjectMask } from './pointObjectCutout';
 
 describe('isolatePointedObjectMask on busy shelves', () => {
   it.each([false, true])('preserves fuzzy detail marks and recovers whole-product confirmations (%s)', async preferWholeSubject => {

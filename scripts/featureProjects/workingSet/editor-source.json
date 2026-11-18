@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "92e250fc0e989988ae9493596adea1b914517a35",
-  "editorRevision": "92e250fc0e989988ae9493596adea1b914517a35",
+  "qualifiedBase": "f767d96094fe2a0cbbae277d6ba64ba642186976",
+  "editorRevision": "f767d96094fe2a0cbbae277d6ba64ba642186976",
   "files": [
     {
       "path": "index.html",
@@ -5376,8 +5376,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodInvocation.ts",
-      "sha256": "6ff95b426dcf382b2db3184b1c2dcecf98b8eeb75b81e7ac2869d37b5370e16e",
-      "bytes": 3079
+      "sha256": "dbf0b63ee10948ce2827c31900b4bc9a934430e47f884680e02827a4d426fd62",
+      "bytes": 3224
     },
     {
       "path": "src/lib/automation/generalImage/methodLearning.ts",
@@ -7921,8 +7921,8 @@
     },
     {
       "path": "src/lib/marketplace/pointProductBackdrop.ts",
-      "sha256": "eb67d8c4cb09cc8b3a873e2590f4eff56a978e526a69fd3e4fc4829be0534a57",
-      "bytes": 3164
+      "sha256": "709e4236a6997746e3900cd81c0bcdca86bb2bc5f6fe2ac1ae936d17321a4a09",
+      "bytes": 4365
     },
     {
       "path": "src/lib/marketplace/productSeparation.ts",
@@ -11751,8 +11751,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/askSetWorkerOps.ts",
-      "sha256": "b29bc41d26f9ec4b382e304b68d0184c0efd812d26e226fa93f02cef35a4b00c",
-      "bytes": 25194
+      "sha256": "fd161bbe18ecc02f5511cb8afb3a1635348eccf86c99c9a836550cd8fe6cdc8a",
+      "bytes": 25113
     },
     {
       "path": "src/ui/canvas/agent/partner/askStarterAudition.ts",
@@ -15171,8 +15171,8 @@
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts",
-      "sha256": "21565aa755ca5a83204faaa81d93834062e1f122bf97a8fdedd0224e94fb6cf2",
-      "bytes": 19608
+      "sha256": "c7434a76379c6b0397f6becdb67a85a9b7e4b4793cb12cf0c75a26ab603c3f4d",
+      "bytes": 18572
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/projectSource.ts",
@@ -15251,8 +15251,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
-      "sha256": "73df5b300d7b59f00c20a209ef22d77e86eb7526fb0f0e365c0fd8c5d95e3f91",
-      "bytes": 16517
+      "sha256": "4be54a37259eee1b8e5da7f679311dc1a704d6225b5e1ebba8ba673a60d3c7c0",
+      "bytes": 16521
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodHandBuilt.ts",
@@ -15266,8 +15266,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodPoint.ts",
-      "sha256": "3e282f8d870228cb01ff468030819661fc89e06536a5f2e9842453d2fe2fb9f1",
-      "bytes": 4722
+      "sha256": "9797784e25466c77adceabc7b0bcc8e6b8bf85a6c22f54ff6962b382a4236bf9",
+      "bytes": 4694
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsCopy.ts",
@@ -15786,8 +15786,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "cf62dcecdf2fbd055bbb4aaf0a7b260114e35b65dcdb91bd8757bb8b57d24456",
-      "bytes": 126302
+      "sha256": "dce094f90d487a48806e46d3eac0c0dd7afd04696a2585438178101956b41f8a",
+      "bytes": 126505
     }
   ]
 }

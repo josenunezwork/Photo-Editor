@@ -40,7 +40,9 @@ test.setTimeout(30 * 60_000);
 test('samples → proof → saved method → run → review → Keep → Undo → rerun on new photos, all on this device', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
   const external: string[] = [];
-  await page.route(SALIENT_OBJECT_MODEL.url, route => route.fulfill({ status: 503, body: 'Model unavailable' }));
+  // The pinned model answers with bytes that fail its SHA-256 check, so IS-Net is exercised and refused without a
+  // network error in the console; the method falls back to its classical/SAM result exactly as without the model.
+  await page.route(SALIENT_OBJECT_MODEL.url, route => route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.from('not the pinned model') }));
   page.on('request', request => {
     const url = new URL(request.url());
     if (!url.protocol.startsWith('http') || url.hostname === '127.0.0.1') return;
