@@ -95,18 +95,24 @@ it('renders nothing for a request the device has no version of, and waits at the
   const plain = panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })), initialGoal: 'Make the tote forest green' });
   await waitFor(() => expect(live.controller.start).toHaveBeenCalledTimes(1));
   expect(plain.renderQuickVersion).not.toHaveBeenCalled();
+  expect(quickLayer()).toBeNull();
   cleanup();
   remember();
   const carded = liveController();
   const card = panel({ pairWorker: vi.fn(async () => ({ controller: carded.controller, status: worker })), express: false, confirmFromAsk: true, reviewBeforeSend: true });
-  const send = await screen.findByRole('button', { name: CARD.sendWithPhoto });
+  // The send card is visible before pairing enables its buttons.
+  const send = await waitFor(() => {
+    const button = screen.getByRole('button', { name: CARD.sendWithPhoto });
+    expect(button).toHaveProperty('disabled', false);
+    return button;
+  });
+  expect(carded.controller.start).not.toHaveBeenCalled();
   expect(card.renderQuickVersion).not.toHaveBeenCalled();
   expect(quickLayer()).toBeNull();
-  fireEvent.click(send);
-  await waitFor(() => expect(card.renderQuickVersion).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(quickLayer()).not.toBeNull());
-// Two panels each pair, capture and start; a busy machine can take longer than the default five seconds.
-}, 15_000);
+  await act(async () => { fireEvent.click(send); });
+  expect(card.renderQuickVersion).toHaveBeenCalledTimes(1);
+  expect(quickLayer()).not.toBeNull();
+});
 
 it('still shows it when the panel is mounted twice on open, as React does in development', async () => {
   remember();
