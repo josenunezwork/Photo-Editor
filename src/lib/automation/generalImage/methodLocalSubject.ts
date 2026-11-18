@@ -1,12 +1,15 @@
-import { chooseMarketplaceCutout, estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { chooseMarketplaceCutout, estimateStudioSweepField, studioGlassContour, studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { isBusySceneOrMultiObject, segmentBusySceneSubject } from '@/lib/marketplace/busySceneCutout';
 import { maskSanity } from '@/lib/marketplace/subject';
 import { labelComponents } from '@/lib/marketplace/morphology';
 import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
-import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { assessSubjectMatteConfidenceV1, assessSubjectMattePlacementV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { measureStudioRimAgreement, studioBaseHasResidual, STUDIO_GLASS_MIN_RIM_AGREEMENT } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
+
+export const STUDIO_GLASS_SUBJECT_ROUTE = 'plain-background-glass';
 
 export interface LocalSubjectEvidence {
   readonly alpha: Uint8Array | null;
@@ -47,8 +50,21 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
     alpha = Uint8Array.from({ length: width * height }, (_, i) => rgba[i * 4 + 3]!);
   } else {
     const plain = chooseMarketplaceCutout(working, null);
-    if (plain) { alpha = plain.alpha; method = plain.method; route = 'plain-background'; }
-    else {
+    if (plain) {
+      alpha = plain.alpha; method = plain.method; route = 'plain-background';
+      const studio = plain.sweep && plain.seedAlpha
+        ? { alpha: plain.alpha, unfeathered: plain.seedAlpha, sweep: plain.sweep }
+        : studioSweepCutout(working);
+      const glass = studio && studioGlassContour(working, studio);
+      if (studio && glass) {
+        if (glass.widenedBase || studioBaseHasResidual(width, height, rgba, glass.alpha, studio.sweep)
+          || measureStudioRimAgreement(width, height, rgba, glass.alpha, studio.sweep) < STUDIO_GLASS_MIN_RIM_AGREEMENT) {
+          return result({ alpha: null, confidence: 0, reason: 'not-separated', route, borderContact: 0 });
+        }
+        alpha = glass.alpha;
+        route = STUDIO_GLASS_SUBJECT_ROUTE;
+      }
+    } else {
       const contrast = contrastSubjectCutout(working);
       if (isBusySceneOrMultiObject(working, contrast)) {
         const busy = segmentBusySceneSubject(working);
@@ -61,7 +77,8 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   const sanity = maskSanity(alpha, { width, height });
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
   let reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed' : borderContact > 0.025 ? 'cropped-at-source-frame' : null;
-  if (!reason && !hasAlpha && assessSubjectMatteConfidenceV1({ width, height, rgba, subjectAlpha: alpha, method, hasFace: false }) === 'low') reason = 'not-separated';
+  const assess = route === STUDIO_GLASS_SUBJECT_ROUTE ? assessSubjectMattePlacementV1 : assessSubjectMatteConfidenceV1;
+  if (!reason && !hasAlpha && assess({ width, height, rgba, subjectAlpha: alpha, method, hasFace: false }) === 'low') reason = 'not-separated';
   return result({ alpha: reason ? null : hasAlpha ? Uint8Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]!)
     : upsampleAlpha8Bilinear(alpha, width, height, source.width, source.height),
   confidence: reason ? 0 : route === 'source-alpha' ? 1 : 0.95, reason, route, borderContact });

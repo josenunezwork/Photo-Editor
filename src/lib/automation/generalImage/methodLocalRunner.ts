@@ -7,11 +7,12 @@ import { extractGroundedContactShadowAlpha8 } from '@/lib/selection/subjectMatte
 import { measureProductToneSample, toneAdjustmentToShaderControls } from '@/lib/marketplace/toneMatch';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefinition } from './methodProtocol';
 import type { GeneralImageMethodNumberBinding, GeneralImageMethodRecipeCheck } from './methodRecipeTypes';
 import { localMethodCatalog } from './methodLocalCatalog';
-import { deriveLocalSubjectEvidence, estimateStudioSweepField, localMethodWorkingSource, type LocalSubjectEvidence } from './methodLocalSubject';
+import { deriveLocalSubjectEvidence, estimateStudioSweepField, localMethodWorkingSource, STUDIO_GLASS_SUBJECT_ROUTE, type LocalSubjectEvidence } from './methodLocalSubject';
 import { planLocalMethodLayout as planLayout } from './methodLocalFraming';
 import { renderLocalBackground } from './methodLocalPixels';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
@@ -177,7 +178,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       const mapped = applyOperationsPreviewRgba(ramp, 256, 1, operations);
       toneLuts = [0, 1, 2].map(c => Uint8Array.from({ length: 256 }, (_, i) => mapped[i * 4 + c]!)) as [Uint8Array, Uint8Array, Uint8Array];
     }
-    const rendered = await renderLocalBackground({ ...source, subjectAlpha: mask, fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false,
+    const refractiveTrimap = subject?.route === STUDIO_GLASS_SUBJECT_ROUTE;
+    const rendered = await renderLocalBackground({ ...source, subjectAlpha: mask, refractiveTrimap, fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false,
       frameSubject: true, margin, shadow }, hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
       targetSize: { width: target.width, height: target.height } });
     const bounds = alphaBoundingBox(rendered.alpha, rendered, 0.12);
@@ -206,7 +208,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     values.set('source-preservation', transform.placedBox.left >= 0 && transform.placedBox.top >= 0 && transform.placedBox.right <= target.width && transform.placedBox.bottom <= target.height && await sha256Bytes(source.rgba) === pixelDigest ? 0 : 1);
     const checks = artifact.checks.map(check => {
       const value = values.get(check.metric) ?? null;
-      const threshold = 'maximum' in check ? numeric(check.maximum) : 'tolerance' in check ? numeric(check.tolerance) : 0;
+      const declared = 'maximum' in check ? numeric(check.maximum) : 'tolerance' in check ? numeric(check.tolerance) : 0;
+      const threshold = refractiveTrimap && check.metric === 'background-residual' ? Math.min(declared, STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL) : declared;
       return { metric: check.metric, required: check.required, value, status: value === null ? 'unavailable' as const : value <= threshold ? 'pass' as const : 'fail' as const,
         reason: value === null ? 'measurement-unavailable' : value > threshold ? 'outside-method-threshold' : null };
     });
@@ -219,6 +222,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     receipt = { ...receipt, maskDigest, planDigest: await sha256Text(canonicalStableJson({ methodDigest: receipt.methodDigest, invocationDigest: receipt.invocationDigest, pixelDigest, maskDigest, transform, background, shadow, effects })) };
     if (performance.now() - start > artifact.limits.milliseconds) return refuse('execution-time-limit');
     const failures = checks.filter(c => c.required && c.status !== 'pass').map(c => `${c.metric}:${c.reason}`);
+    if (refractiveTrimap && (!count || localMax > STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL)
+      && !checks.some(c => c.metric === 'background-residual' && c.required)) failures.push('background-residual:glass-sweep');
     if (failures.length) return refuse(...failures);
     return { status: 'checks-passed', candidate, receipt };
   } catch (error) { return refuse(error instanceof Error ? error.message : 'local-execution-unavailable'); }
