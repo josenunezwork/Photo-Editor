@@ -293,6 +293,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   useThisLook: 'Use This Look',
   fromProject: (name: string) => `From “${name}”`,
   otherLookSampleAlt: (name: string, projectName: string) => `Sample result for ${name} in ${projectName}`,
+  otherLookPlaceholderAlt: (name: string, projectName: string) => `Placeholder for ${name} in ${projectName}`,
   changeImportedSettings: 'Change Settings…',
   importedLookBanner: (name: string, fromProject?: string) => fromProject ? `“${name}” · From “${fromProject}”` : `“${name}”`,
   saveLookFile: 'Save Look to a File…',

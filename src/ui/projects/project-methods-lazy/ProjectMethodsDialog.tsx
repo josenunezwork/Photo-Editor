@@ -219,6 +219,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }) | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const otherRead = useRef(0);
+  const otherReadController = useRef<AbortController | null>(null);
   const live = useRef(true);
   const savedRead = useRef(0);
   const initialLoad = useRef<Promise<void> | null>(null);
@@ -227,7 +228,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const sampleTrial = useRef<AbortController | null>(null);
   useEffect(() => {
     live.current = true;
-    return () => { live.current = false; sampleTrial.current?.abort(); };
+    return () => { live.current = false; sampleTrial.current?.abort(); otherReadController.current?.abort(); };
   }, [project.id]);
   useEffect(() => {
     if (__AGENTIC_PROVIDERS__) setEngineReceipt(current => current.projectId === project.id
@@ -403,15 +404,18 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setView('samples');
   };
   const openOtherProjects = () => {
+    otherReadController.current?.abort();
+    const controller = new AbortController();
+    otherReadController.current = controller;
     setMessage(null);
     setOtherLooks(null);
     setOtherLooksFailed(false);
     setView('other-projects');
     const read = ++otherRead.current;
-    void readOtherProjectMethods(project.id).then(items => {
-      if (live.current && read === otherRead.current) setOtherLooks(items);
+    void readOtherProjectMethods(project.id, undefined, controller.signal).then(items => {
+      if (!controller.signal.aborted && live.current && read === otherRead.current) setOtherLooks(items);
     }).catch(() => {
-      if (live.current && read === otherRead.current) setOtherLooksFailed(true);
+      if (!controller.signal.aborted && live.current && read === otherRead.current) setOtherLooksFailed(true);
     });
   };
   const chooseOtherProjectLook = async (look: OtherProjectSavedLook) => {
@@ -763,13 +767,13 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
   return <Dialog open title={COPY.title} description={scoped ? undefined : COPY.description} surfaceWidthClass="w-[min(1120px,calc(100vw-32px))]"
     footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : undefined} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
-    onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); onClose(); } }}>
+    onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); otherReadController.current?.abort(); onClose(); } }}>
     <div className={`grid min-w-0 grid-cols-1 gap-3 py-3 ${view === 'proof' || view === 'review' ? '' : 'max-h-[calc(100vh-180px)] overflow-y-auto pr-1'}`} data-project-methods-view={view}>
       {__AGENTIC_PROVIDERS__ && lastEngineRun && !staleLookId && !reproof && !runTarget?.stale && !runTarget?.browserOnly && view !== 'review' && !scoped ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
         showSettled={view === 'request'} onRecovered={setLastEngineRun} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
       <input accept=".json,application/json" className="sr-only" data-project-method-file-input="true"
         onChange={event => void handleLookFilePicked(event.currentTarget.files?.[0])} ref={fileInputRef} tabIndex={-1} type="file" />
-      {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} onClick={() => { sampleTrial.current?.abort(); setMessage(null); setReplacing(false); if (view === 'review') onReviewJob?.(null); if (view === 'samples' && importedLook) setImportedLook(null); if (back === 'list') { setReproof(null); setImportedLook(null); setRunTarget(null); } setView(back); }} type="button">{COPY.back}</button> : null}
+      {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} onClick={() => { sampleTrial.current?.abort(); otherReadController.current?.abort(); setMessage(null); setReplacing(false); if (view === 'review') onReviewJob?.(null); if (view === 'samples' && importedLook) setImportedLook(null); if (back === 'list') { setReproof(null); setImportedLook(null); setRunTarget(null); } setView(back); }} type="button">{COPY.back}</button> : null}
 
       {view === 'list' ? <section aria-labelledby="project-methods-saved" className={SECTION}>
         <div className="flex flex-wrap items-center justify-between gap-2">

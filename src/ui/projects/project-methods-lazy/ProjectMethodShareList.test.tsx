@@ -228,3 +228,38 @@ it('saves a look to a file and opens that file in a fresh project for sample tri
     canvasContext.mockRestore();
   }
 });
+
+it('shows a neutral placeholder tile with placeholder alt text instead of an original photo thumbnail when no sample preview exists', async () => {
+  const originalThumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const { mailboxes, lockers } = await seedCatalogues();
+  await saveProject({
+    ...mailboxes,
+    documents: mailboxes.documents.map(doc => ({ ...doc, thumbnail: originalThumb })),
+  });
+  const built = await handBuiltMethodVersion({
+    name: 'Unpreviewed Look',
+    request: 'Unpreviewed Look',
+    margin: 0.1,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 32, height: 32 },
+  });
+  const { context, proof } = await sampleTestProof(built);
+  expect(await saveProvenProjectMethod(mailboxes.id, context, proof)).toBe('saved');
+
+  render(
+    <TooltipProvider>
+      <ProjectMethodsDialog actions={null} onClose={vi.fn()} project={lockers} selectedIds={[]} />
+    </TooltipProvider>,
+  );
+
+  fireEvent.click(await screen.findByRole('button', { name: COPY.useOtherProjectLook }));
+  await screen.findByRole('heading', { name: COPY.otherProjectsTitle });
+  const card = await screen.findByText('Unpreviewed Look');
+  const row = card.closest('[data-project-method-other-look]') as HTMLElement;
+  expect(within(row).queryByRole('img', { name: COPY.otherLookSampleAlt('Unpreviewed Look', 'Mailboxes Catalogue') })).toBeNull();
+  const placeholder = within(row).getByRole('img', { name: COPY.otherLookPlaceholderAlt('Unpreviewed Look', 'Mailboxes Catalogue') });
+  expect(placeholder.getAttribute('data-project-method-other-placeholder')).toBe('true');
+  expect(placeholder.getAttribute('src')).not.toBe(originalThumb);
+  expect(decodeURIComponent(placeholder.getAttribute('src') ?? '')).toContain('Unpreviewed');
+});

@@ -4,12 +4,15 @@ import { join } from 'node:path';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import * as localRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { sampleTestProof } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { saveProject } from '@/lib/library/libraryDb';
+import type { LibraryProject } from '@/lib/library/types';
 import { localMethodPixels } from '@/test/localMethodFixture';
 import { executeMethodWork } from '@/../scripts/catalogue/methodWorker';
 import { runMethodFiles } from '@/../scripts/catalogue/methodRun';
+import * as methodFlow from './projectMethodFlow';
 import { readSavedProjectMethods, saveProvenProjectMethod, type ProjectSampleTrial } from './projectMethodFlow';
 import { handBuiltMethodVersion, newProjectMethodVersion } from './projectMethodHandBuilt';
 import {
@@ -311,4 +314,76 @@ it('lists looks saved in other projects with project name, settings summary, and
     name: 'Catalogue 32',
     sourceProjectName: 'Mailboxes Catalogue',
   });
+});
+
+it('never falls back to original photo thumbnails or runLocalMethod, bounds sibling reads to 3, and stops on abort', async () => {
+  const originalThumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const built = await handBuiltMethodVersion({
+    name: 'No Stored Preview',
+    request: 'No Stored Preview',
+    margin: 0.1,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 32, height: 32 },
+  });
+  const { context, proof } = await sampleTestProof(built);
+  await saveProject({
+    id: 'source-proj',
+    name: 'Source Shop',
+    createdAt: 1,
+    updatedAt: 10,
+    documents: context.samples.map((sample, index) => ({
+      id: sample.id,
+      title: `original-${index}.jpg`,
+      width: 80,
+      height: 80,
+      layerCount: 1,
+      thumbnail: originalThumb,
+      addedAt: 1,
+      source: { kind: 'snapshot', tileDocumentId: `tile-${index}` },
+    })),
+  });
+  await saveProject({ id: 'dest-proj', name: 'Dest Shop', createdAt: 2, updatedAt: 20, documents: [] });
+  expect(await saveProvenProjectMethod('source-proj', context, proof)).toBe('saved');
+
+  const runnerSpy = vi.spyOn(localRunner, 'runLocalMethod');
+  const withoutPreview = await readOtherProjectMethods('dest-proj');
+  expect(withoutPreview).toHaveLength(1);
+  expect(withoutPreview[0]!.samplePreviewDataUrl).toBeNull();
+  expect(runnerSpy).not.toHaveBeenCalled();
+
+  const siblingProjects: LibraryProject[] = Array.from({ length: 8 }, (_unused, i) => ({
+    id: `sib-${i}`,
+    name: `Sibling ${i}`,
+    createdAt: 1,
+    updatedAt: 100 - i,
+    documents: [],
+  }));
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const visited: string[] = [];
+  const abortController = new AbortController();
+  const readSpy = vi.spyOn(methodFlow, 'readSavedProjectMethods').mockImplementation(async projectId => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    visited.push(projectId);
+    await new Promise<void>(resolve => setTimeout(resolve, 10));
+    inFlight -= 1;
+    return { methods: [] };
+  });
+
+  await readOtherProjectMethods('dest-proj', siblingProjects);
+  expect(maxInFlight).toBe(3);
+  expect(visited).toHaveLength(8);
+
+  visited.length = 0;
+  readSpy.mockImplementation(async projectId => {
+    visited.push(projectId);
+    if (visited.length === 3) abortController.abort();
+    await new Promise<void>(resolve => setTimeout(resolve, 10));
+    return { methods: [] };
+  });
+  const abortedResult = await readOtherProjectMethods('dest-proj', siblingProjects, abortController.signal);
+  expect(abortedResult).toEqual([]);
+  expect(visited).toHaveLength(3);
 });
