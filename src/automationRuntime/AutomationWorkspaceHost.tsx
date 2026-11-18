@@ -185,16 +185,16 @@ function focusReviewReturnTarget(opener: HTMLElement | null): boolean {
   return true;
 }
 
-function focusProjectAutomationTrigger(): void {
+function focusProjectOptions(projectId: string): void {
   window.requestAnimationFrame(() => {
-    document.querySelector<HTMLButtonElement>('[data-project-automation-open]')?.focus();
+    document.querySelector<HTMLButtonElement>(`[data-project-detail="${CSS.escape(projectId)}"] [data-project-options-trigger]`)?.focus({ preventScroll: true });
   });
 }
 
 function focusProjectDestination(projectId: string): void {
   window.requestAnimationFrame(() => {
     window.requestAnimationFrame(() => {
-      document.querySelector<HTMLInputElement>(`[data-project-detail="${CSS.escape(projectId)}"] [data-project-detail-title]`)?.focus({ preventScroll: true });
+      document.querySelector<HTMLButtonElement>(`[data-project-detail="${CSS.escape(projectId)}"] [data-project-detail-back]`)?.focus({ preventScroll: true });
     });
   });
 }
@@ -208,7 +208,7 @@ export function AutomationWorkspaceHost() {
   const hubOpen = useEditorStore((state) => state.hubOpen);
   const projectId = useLibraryStore((state) => state.projectAutomationProjectId);
   const closeProjectAutomation = useLibraryStore((state) => state.closeProjectAutomation);
-  const { runAiTreatmentCanary, runner, submitProjectBatch } = useAutomationJobCoordinator();
+  const { runner, submitProjectBatch } = useAutomationJobCoordinator();
   const jobs = useAutomationJobsStore((state) => state.jobs);
   const hydrationState = useAutomationJobsStore((state) => state.hydrationState);
   const jobsError = useAutomationJobsStore((state) => state.error);
@@ -242,7 +242,7 @@ export function AutomationWorkspaceHost() {
     closeProjectAutomation();
     if (returnProjectId) {
       openProjectHub({ section: 'projects', projectId: returnProjectId });
-      focusProjectAutomationTrigger();
+      focusProjectOptions(returnProjectId);
     }
   }, [closeProjectAutomation, projectId]);
 
@@ -259,6 +259,7 @@ export function AutomationWorkspaceHost() {
     // Open the review only for someone still on that project: a person who opened Jobs is reading a job card
     // (report, artifacts, Review Target Results) and must not be moved away from it.
     if (jobsOpen || projectId !== job.plan.target.projectId) return;
+    jobsFocusReturnRef.current = { kind: 'project', projectId };
     closeProjectAutomation();
     replaceJobsExactTarget({ jobId: job.id, requestToken: crypto.randomUUID(), source: 'job-results' });
     setFocusJobsAttention(false);
@@ -288,7 +289,7 @@ export function AutomationWorkspaceHost() {
       window.requestAnimationFrame(() => {
         if (returnTarget?.kind === 'project') {
           openProjectHub({ section: 'projects', projectId: returnTarget.projectId });
-          focusProjectAutomationTrigger();
+          focusProjectOptions(returnTarget.projectId);
           return;
         }
         if (returnTarget?.kind === 'project-l') {
@@ -387,12 +388,8 @@ export function AutomationWorkspaceHost() {
         <Suspense fallback={null}>
           <ProjectAutomationWorkspace
             onClose={closeWorkspace}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              focusProjectAutomationTrigger();
-            }}
+            onCloseAutoFocus={(event) => event.preventDefault()}
             onOpenJobs={openWorkspaceJobs}
-            onRunCanary={runAiTreatmentCanary}
             onSubmit={submitAndReviewProjectBatch}
             projectId={projectId}
           />

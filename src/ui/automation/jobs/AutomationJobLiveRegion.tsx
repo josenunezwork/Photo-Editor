@@ -16,7 +16,7 @@ import {
  * text node is decided by `automationJobNarration`, which speaks milestones and
  * swallows ticks; this component holds no policy and no copy.
  *
- * Both the Jobs dialog's per-job card and the Current Batch Treatment panel
+ * Both the Jobs dialog's per-job card and the recipe runner’s current-run panel
  * render this, so the gate has one implementation rather than two that drift.
  * Neither surface loses information: the per-target count stays visible on the
  * card, and this region is `sr-only` precisely because it is a *summary* of

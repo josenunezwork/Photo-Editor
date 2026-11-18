@@ -26,6 +26,7 @@ interface ProjectOptionsMenuProps {
   onColor: (colorTag: ProjectColorTag | null) => void;
   onRename: () => void;
   onDelete: () => void;
+  onOpenChange?: (open: boolean) => void;
   /** Focus returns here after a dialog an action opened (the archive dialog reads it). */
   triggerRef: RefObject<HTMLButtonElement>;
 }
@@ -40,16 +41,17 @@ const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center ro
  * so its name (which states the reason) is still reachable by keyboard; choosing it does nothing.
  * Rename hands focus to the title field once the menu has closed.
  */
-export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDelete, triggerRef }: ProjectOptionsMenuProps) {
+export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDelete, onOpenChange, triggerRef }: ProjectOptionsMenuProps) {
   const renameRequestedRef = useRef(false);
   const detailIdPrefix = useId();
 
   return (
-    <DropdownMenu.Root modal={false}>
+    <DropdownMenu.Root modal={false} onOpenChange={onOpenChange}>
       <DropdownMenu.Trigger asChild>
         <button
           aria-label="Project options"
           className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          data-project-options-trigger="true"
           ref={triggerRef}
           type="button"
         >

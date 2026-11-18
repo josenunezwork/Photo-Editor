@@ -381,27 +381,26 @@ export function ProjectHub(props: ProjectHubProps) {
     searchInputRef.current?.blur();
 
     // Selecting a result for the detail that is already mounted does not change
-    // `project.id`, so ProjectDetail's mount/focus effect cannot re-run. Focus the
-    // labelled title after React commits either the existing or newly selected
-    // detail so every search activation announces the destination consistently.
+    // `project.id`, so ProjectDetail's mount/focus effect cannot re-run. Move
+    // focus into the destination after either kind of navigation.
     let remainingFrames = 2;
-    const focusResultTitle = () => {
+    const focusResultDetail = () => {
       const escapedProjectId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
         ? CSS.escape(result.projectId)
         : result.projectId.replace(/["\\]/g, '\\$&');
-      const title = document.querySelector<HTMLInputElement>(
-        `[data-project-detail="${escapedProjectId}"] [data-project-detail-title]`,
+      const back = document.querySelector<HTMLButtonElement>(
+        `[data-project-detail="${escapedProjectId}"] [data-project-detail-back]`,
       );
-      if (title) {
-        title.focus({ preventScroll: true });
+      if (back) {
+        back.focus({ preventScroll: true });
         return;
       }
       remainingFrames -= 1;
       if (remainingFrames) {
-        window.requestAnimationFrame(focusResultTitle);
+        window.requestAnimationFrame(focusResultDetail);
       }
     };
-    window.requestAnimationFrame(focusResultTitle);
+    window.requestAnimationFrame(focusResultDetail);
   };
 
   // Search-field keys are owned here (and sealed with stopPropagation) so they

@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
-import { Fragment, StrictMode, useEffect } from 'react';
+import { Fragment, StrictMode, Suspense, useEffect } from 'react';
 import { requestProjectVersionInspection } from './projectVersionInspectionRequest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { loadProjectContextV1, saveProjectContextRecordV1 } from '@/lib/library/creativeContinuityDb';
+import { saveProject } from '@/lib/library/libraryDb';
+import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import type { IngestSummary } from '@/lib/library/bulkIngest';
 import { browserStoragePersisted, estimateBrowserStorage, storageMeterMeta } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -20,6 +25,10 @@ vi.mock('./SyncControls', () => ({
   CloudBackupSection: () => null,
   PlaceholderDownloadButton: () => null,
   ProjectCardSyncBadge: () => null,
+}));
+
+vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodsDialog', async () => ({
+  ProjectMethodsDialog: () => <div role="dialog" aria-label={PROJECT_METHODS_LAUNCH} />,
 }));
 
 vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({
@@ -58,6 +67,9 @@ import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_CO
 import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING, projectIngestScanning } from './folderScanCopy';
 import { ProjectDetail } from './ProjectDetail';
 import { discardProjectNotesDraft } from './projectNotesDraftSession';
+import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
+import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
+import { refusedProjectControlName } from './refusedProjectControlCopy';
 
 /** Rename, colour, delete and the secondary actions live in the page's one Project options menu. */
 async function chooseProjectOption(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
@@ -117,7 +129,9 @@ function renderDetail(shown: LibraryProject, actions?: CanvasActions, strict = f
       {actions ? <InstallActions actions={actions} /> : null}
       <HostedAccessGate>
         <TooltipProvider>
-          <ProjectDetail onBack={() => undefined} onDialogOpenChange={() => undefined} project={shown} />
+          <Suspense>
+            <ProjectDetail onBack={() => undefined} onDialogOpenChange={() => undefined} project={shown} />
+          </Suspense>
         </TooltipProvider>
       </HostedAccessGate>
     </CanvasActionsProvider></Mode>,
@@ -557,14 +571,116 @@ describe('Project Detail fallback picker intent', () => {
   });
 });
 
+describe('Project Detail title row and Options', () => {
+  it.each([0, 1, 2, 3])('offers the right title-row actions for %i photos', async (count) => {
+    const refs = Array.from({ length: count }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
+    const { container } = renderDetail(project('project-1', refs));
+    const title = screen.getByRole('textbox', { name: 'Project title' });
+    const add = screen.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
+    const options = screen.getByRole('button', { name: 'Project options' });
+    const back = screen.getByRole('button', { name: 'Back to all projects' });
+    const resume = screen.queryByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue });
+    const methods = container.querySelector<HTMLButtonElement>('[data-project-methods-open]');
+    const row = Array.from(title.parentElement!.children);
+
+    expect(row).toEqual(count ? [back, title, add, resume, methods, options] : [back, title, add, options]);
+    expect(container.querySelector('[data-project-automation-open]')).toBeNull();
+    expect(row.filter(element => element.classList.contains('bg-action'))).toEqual([count ? methods : add]);
+    if (count > 0 && count < 3) {
+      expect(methods?.getAttribute('aria-label')).toBe(refusedProjectControlName(PROJECT_METHODS_LAUNCH, PROJECT_DETAIL_COPY.methodsNeedsPhotos));
+      expect(methods?.getAttribute('aria-disabled')).toBe('true');
+      expect(methods?.disabled).toBe(false);
+      fireEvent.keyDown(methods!, { key: 'Enter' });
+      fireEvent.click(methods!);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+    if (count === 3) {
+      const launch = screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH });
+      expect(launch.getAttribute('aria-disabled')).toBeNull();
+      fireEvent.click(launch);
+      expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeTruthy();
+    }
+  });
+
+  it('opens recipes from the menu with only the selected photos', async () => {
+    const user = userEvent.setup();
+    const shown = project('project-1', [versionedDocument(), { ...versionedDocument(), id: 'ref-2' }]);
+    renderDetail(shown);
+    await user.click(document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-2"]')!);
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    const run = await screen.findByRole('menuitem', { name: PROJECT_DETAIL_COPY.runRecipe });
+    expect(run.getAttribute('data-project-automation-open')).toBe('true');
+    await user.click(run);
+    expect(useLibraryStore.getState().projectAutomationProjectId).toBe(shown.id);
+    expect(projectPhotoSelection(shown.id)).toEqual(['ref-2']);
+  });
+
+  it.each([false, true])('refuses the recipe menu action on an empty or ingesting project (ingesting: %s)', async (ingesting) => {
+    const user = userEvent.setup();
+    const pending = deferredHandle();
+    getHandle.mockReturnValueOnce(pending.promise);
+    renderDetail(project('project-1', ingesting ? [versionedDocument()] : []));
+    if (ingesting) dropOnDetail('project-1');
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    const reason = ingesting ? PROJECT_DETAIL_COPY.recipeIngestBusy : PROJECT_DETAIL_COPY.recipeNeedsPhotos;
+    const run = screen.getByRole('menuitem', { name: refusedProjectControlName(PROJECT_DETAIL_COPY.runRecipe, reason) });
+    expect(run.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(run);
+    expect(useLibraryStore.getState().projectAutomationProjectId).toBeNull();
+    if (ingesting) {
+      await user.keyboard('{Escape}');
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+      await act(async () => pending.resolve(null));
+    }
+  });
+
+  it('shows saved assistant context only for the project that has records and opens it for inspection', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    const user = userEvent.setup();
+    const empty = project('empty-context', []);
+    const saved = project('saved-context', []);
+    try {
+      await saveProject(empty);
+      await saveProject(saved);
+      const choice = 'Keep the neutral background';
+      expect(await saveProjectContextRecordV1({
+        id: 'choice', projectId: saved.id, assignmentId: null, expectedProjectRevision: 1, expectedRevision: null,
+        payload: { version: 'project-context-payload-v1', kind: 'unresolved-choice', scope: 'project', text: choice, reference: null, status: 'unresolved' },
+      })).toMatchObject({ code: 'saved' });
+      const emptyView = renderDetail(empty);
+      const loadContext = vi.spyOn(await import('@/lib/library/creativeContinuityDb'), 'loadProjectContextV1');
+      await user.click(screen.getByRole('button', { name: 'Project options' }));
+      await waitFor(() => expect(loadContext).toHaveBeenCalledWith(empty.id));
+      expect(screen.queryByText(PROJECT_CONTEXT_RETURN_COPY.title)).toBeNull();
+      emptyView.unmount();
+
+      renderDetail(saved);
+      const pendingBefore = useProjectContextHandoffStore.getState().pending;
+      expect(screen.queryByText(PROJECT_CONTEXT_RETURN_COPY.title)).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Project options' }));
+      await user.click(await screen.findByRole('menuitem', { name: PROJECT_CONTEXT_RETURN_COPY.title }));
+      expect(await screen.findByText(new RegExp(choice, 'u'))).toBeTruthy();
+      expect(await loadProjectContextV1(saved.id)).toMatchObject({ code: 'ready', records: [{ payload: { text: choice } }] });
+      expect(useProjectContextHandoffStore.getState().pending).toBe(pendingBefore);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('Project Detail entry focus ownership', () => {
-  it('focuses the title after card navigation leaves focus unclaimed', () => {
+  it('keeps the title out of entry focus and lets Tab reach its editable field', async () => {
+    const user = userEvent.setup();
     const frames = controlledAnimationFrames();
     const view = renderDetail(project('project-1', []));
     try {
       const title = screen.getByRole('textbox', { name: 'Project title' });
       frames.flush();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back to all projects' }));
+      await user.tab();
       expect(document.activeElement).toBe(title);
+      await user.keyboard(' updated');
+      expect((title as HTMLInputElement).value).toContain('updated');
     } finally {
       view.unmount();
       frames.restore();
@@ -648,7 +764,7 @@ describe('Project Detail entry focus ownership', () => {
     }
   });
 
-  it('cancels a pending title focus when the detail unmounts', () => {
+  it('cancels pending entry focus when the detail unmounts', () => {
     const frames = controlledAnimationFrames();
     const view = renderDetail(project('project-1', []));
     try {

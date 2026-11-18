@@ -27,9 +27,26 @@ export function projectAutomationDiscardLocalWorkCopy(options: {
 }
 
 export const PROJECT_AUTOMATION_LOCAL_COPY = {
+  title: 'Run Recipe',
+  close: 'Close recipe runner',
   description: 'Choose a local recipe for these photos. Nothing is edited or queued until you review and run it.',
   opening: 'Choose a local recipe, review the selected photos, then run it on the device.',
-  providerPlanning: 'Plan With AI…',
-  providerDescription: 'Plan an edit with AI, or switch to a local recipe. Nothing is edited or queued from this screen.',
+  projectUnavailable: 'Project unavailable',
+  queue: 'Queue Recipe',
+  queueing: 'Queueing…',
+  queueingStatus: 'Wait for the recipe to be queued before closing.',
+  queued: 'Recipe Queued',
+  submitted: 'Your recipe has been added to Jobs.',
+  queuedDescription: 'See the status and results in Jobs.',
+  queuedStatus: 'The recipe keeps running after you close this window.',
+  queuedAnnouncement: 'Recipe queued.',
+  next: 'Open Jobs to manage this run or see its results.',
+  existing: 'Recipe Already Queued',
+  existingStatus: (status: string) => `This request matched an existing recipe run. Its status at submission was ${status}.`,
+  matchingStatus: (status: string) => `The matching recipe run is ${status}.`,
+  preparing: 'Preparing the recipe run.',
+  failed: 'Could not queue the recipe.',
+  needsAttention: 'Check the recipe before trying again.',
+  incomplete: 'Complete the required fields before queueing the recipe.',
   another: 'Choose Another Recipe',
 };
