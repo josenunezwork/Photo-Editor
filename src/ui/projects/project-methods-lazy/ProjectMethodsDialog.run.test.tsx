@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
@@ -47,6 +47,33 @@ async function catalogue() {
 function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId'>) {
   return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
 }
+
+it('refreshes saved looks from a scoped peer hint and keeps an unsaved rename available', async () => {
+  const { project, method } = await catalogue();
+  let receive: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal('BroadcastChannel', class {
+    set onmessage(handler: typeof receive) { receive = handler; }
+    close() {}
+  });
+  const { container } = mount({ project, selectedIds: [] });
+  await screen.findByText(method.name);
+  fireEvent.click(screen.getByRole('button', { name: COPY.rename }));
+  fireEvent.change(screen.getByRole('textbox', { name: COPY.renameTo }), { target: { value: 'My draft name' } });
+  ports.saved.mockResolvedValue({ methods: [{ ...method, name: 'Peer name' }] });
+  const hint = (projectId: string) => receive?.(new MessageEvent('message', { data: { kind: 'looks-changed', projectId } }));
+  await act(async () => { hint('another'); });
+  expect(ports.saved).toHaveBeenCalledTimes(1);
+  await act(async () => { hint(project.id); });
+  expect(screen.getByText('Peer name')).toBeTruthy();
+  expect((screen.getByRole('textbox', { name: COPY.renameTo }) as HTMLInputElement).value).toBe('My draft name');
+
+  ports.saved.mockResolvedValue({ methods: [] });
+  await act(async () => { hint(project.id); });
+  expect(screen.queryByText('Peer name')).toBeNull();
+  expect((screen.getByRole('textbox', { name: COPY.renameTo }) as HTMLInputElement).value).toBe('My draft name');
+  expect((screen.getByRole('button', { name: COPY.renameContinue }) as HTMLButtonElement).disabled).toBe(true);
+  expect(container.ownerDocument.querySelector('[data-project-methods-view="list"]')).not.toBeNull();
+});
 
 it('opens directly at Apply, uses exactly the notice photos even with an unrelated selection, and opens their review', async () => {
   const { ids, method, project } = await catalogue();

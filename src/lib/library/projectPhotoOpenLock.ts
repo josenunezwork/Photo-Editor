@@ -1,4 +1,4 @@
-import { anotherProjectTabDetected } from '@/lib/platform/projectTabPresence';
+import { anotherProjectTabDetected } from '@/lib/library/libraryNotifications';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 
 export type ProjectPhotoWriteRefusal = 'open-in-other-tab' | 'peer-tab' | 'editor-busy';

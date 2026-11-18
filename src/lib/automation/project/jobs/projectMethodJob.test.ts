@@ -7,6 +7,31 @@ import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { AutomationJobCoordinator } from './coordinator';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 describe('saved local method Jobs', () => {
+  it('yields a fresh Apply Look before claiming and recovers an expired owner lease on the same runner path', async () => {
+    let now = 1_000;
+    const s = await setup(() => now);
+    const peer = new AutomationJobCoordinator({ database: s.database, ownerId: 'peer', getProject: async () => s.project,
+      getRuntime: () => null, projectMethod: { readSource: s.publication.readSource }, now: () => now,
+      canClaim: job => now >= job.createdAt + 250 });
+    const claim = vi.spyOn(s.database, 'claim');
+    expect(await peer.runNext()).toMatchObject({ status: 'ineligible' });
+    expect(claim).not.toHaveBeenCalled();
+
+    // The visible owner takes the lease and then disappears without a heartbeat.
+    expect(await s.database.claim('method-job', 'visible-owner', 12_000)).toMatchObject({ status: 'claimed' });
+    now += 250;
+    expect(await peer.runNext()).toMatchObject({ status: 'idle' });
+    expect((await s.database.load('method-job')).job?.status).toBe('running');
+    now += 12_000;
+    expect(await peer.runNext()).toMatchObject({ status: 'idle' });
+    expect((await s.database.load('method-job')).job?.status).toBe('interrupted');
+
+    await s.database.submit({ ...s.submission, id: 'unowned', dedupeKey: 'unowned' });
+    expect(await peer.runNext()).toMatchObject({ status: 'ineligible' });
+    now += 250;
+    expect(await peer.runNext()).toMatchObject({ status: 'ran', jobId: 'unowned' });
+  });
+
   it('stages frozen candidates without heads, versions, History or provider authority, then keeps only named results once', async () => {
     const s = await setup(); const before = structuredClone(s.project);
     Object.assign(s.version.definition, { name: 'Edited catalog name' });

@@ -4,7 +4,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { applyAppearance, loadAppearance, watchSystemAppearance } from './lib/platform/appearance';
 import { installGlobalErrorHandlers } from './lib/platform/errorLog';
-import { startProjectTabPresence } from './lib/platform/projectTabPresence';
+import { startProjectTabPresence } from './lib/library/libraryNotifications';
 import { consumeEngineOfferFromLocation } from './lib/shell/engineOffer';
 import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceMode';
 import { hostedAccessConfig } from './lib/hosted/config';

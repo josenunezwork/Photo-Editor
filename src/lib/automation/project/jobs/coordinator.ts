@@ -63,6 +63,8 @@ export interface AutomationJobCoordinatorOptions {
   getRuntime: () => AutomationRuntime | null;
   materialization?: ProjectDocumentMaterializationDeps;
   projectMethod?: ProjectMethodExecutionPorts;
+  /** The browser host can yield a newly queued job to a foreground tab. */
+  canClaim?: (job: AutomationJobRecord) => boolean;
   /** Runtime seam for deterministic tests; production uses runAutomationProjectBatch. */
   runProjectBatch?: typeof runAutomationProjectBatch;
   /** Observational IDs only; delivery failure cannot change execution or durable outcomes. */
@@ -382,6 +384,7 @@ export class AutomationJobCoordinator {
       // Keep a queued job queued while the editor surface is temporarily absent.
       if (candidate.plan.kind !== PROJECT_METHOD_JOB_KIND && !this.options.getRuntime())
         return { status: 'blocked', jobId: candidate.id };
+      if (this.options.canClaim?.(candidate) === false) return { status: 'ineligible', jobId: candidate.id };
       const claim = await this.options.database.claim(
         candidate.id,
         this.options.ownerId,

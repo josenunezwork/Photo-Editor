@@ -4,11 +4,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
-import type { ProjectSampleTrial } from './projectMethodFlow';
+import { successorProjectMethod, type ProjectSampleTrial } from './projectMethodFlow';
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.worker';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
-import { HAND_BUILT_MAX_EDGE } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, handBuiltMethodVersion } from './projectMethodHandBuilt';
 
 const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), connection: { phase: 'absent' } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
@@ -49,6 +49,55 @@ afterEach(() => { cleanup(); sessionStorage.clear(); vi.resetAllMocks(); vi.unst
 const cards = () => [...document.querySelectorAll('[data-project-method-sample]')].map(node => node.getAttribute('data-project-method-sample'));
 const chosen = () => [...document.querySelectorAll('[data-project-method-sample-option][aria-pressed="true"]')].map(node => node.getAttribute('data-project-method-sample-option')!);
 const next = async () => { await waitFor(() => expect(release.length).toBeGreaterThan(0)); release.shift()!(); };
+
+it('requires fresh sample review before saving a successor after a peer saves the same version', async () => {
+  const settings = { ...HAND_BUILT_DEFAULTS, name: 'Original look', request: 'Original look' };
+  const original = await handBuiltMethodVersion(settings);
+  const peer = (await successorProjectMethod(original, [original],
+    await handBuiltMethodVersion({ ...settings, name: 'Peer look' })))!;
+  const proof = { trials: ids.slice(0, 3).map(id => ({ sample: { id } })) };
+  const entry = (version: typeof original) => ({ version, proof, stale: false });
+  const saved = { methodId: original.methodId, name: settings.name, versions: [entry(original)] };
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  mocks.readSaved.mockResolvedValueOnce({ methods: [saved] })
+    .mockResolvedValue({ methods: [{ ...saved, name: peer.definition.name, versions: [entry(original), entry(peer)] }] });
+  mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress) =>
+    refIds.forEach((refId, index) => onProgress(index + 1, { refId, witness: { id: refId }, trial: {
+      sample: { id: refId }, result: { status: 'checks-passed', receipt: { checks: [] }, candidate: {
+        transform: { scale: 1, translateX: 0, translateY: 0 }, source: { width: 1, height: 1, rgba: new Uint8Array(4) },
+        preview: { width: 1, height: 1, rgba: new Uint8Array(4) },
+      } },
+    }, reason: null })));
+  mocks.accept.mockResolvedValue(true);
+  mocks.prove.mockImplementation(async (version, parameters) => ({ context: { version, parameters }, proof }));
+  mocks.save.mockResolvedValueOnce('stale').mockResolvedValue('saved');
+  try {
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.rename }));
+    fireEvent.change(screen.getByRole('textbox', { name: COPY.renameTo }), { target: { value: 'Name from this tab' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.renameContinue }));
+    const proveAndSave = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: COPY.tryOnSamples }));
+      await waitFor(() => expect(cards()).toHaveLength(3));
+      fireEvent.click(screen.getByRole('button', { name: COPY.acceptRemaining }));
+      const save = screen.getByRole('button', { name: COPY.saveVersion }) as HTMLButtonElement;
+      await waitFor(() => expect(save.disabled).toBe(false));
+      fireEvent.click(save);
+    };
+    await proveAndSave();
+    await screen.findByText(COPY.saveRefused);
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+    expect(mocks.save.mock.calls[0]?.[1].version.version).toBe(2);
+    fireEvent.click(screen.getByRole('button', { name: COPY.back }));
+    await proveAndSave();
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+    expect(mocks.save.mock.calls[1]?.[1].version).toMatchObject({
+      version: 3, parentDigest: peer.contentDigest, definition: { name: 'Name from this tab' },
+    });
+  } finally {
+    canvas.mockRestore();
+  }
+});
 
 const found: ProjectSampleSubject = { subjectConfidence: 0.95, subjectRefusal: null };
 const refusal: ProjectSampleSubject = { subjectConfidence: 0, subjectRefusal: { reason: 'more-than-one-product', route: 'busy-scene' } };

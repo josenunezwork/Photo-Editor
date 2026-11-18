@@ -238,6 +238,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   rerun: 'Run…',
   rename: 'Rename…',
   renameHelp: 'A new name makes a new version. Check the same samples before saving it.',
+  renameUnavailable: 'This look was removed. You can copy the name you entered.',
   renameTo: 'New name',
   renameContinue: 'Try New Version',
   deleteVersion: 'Delete Version…',

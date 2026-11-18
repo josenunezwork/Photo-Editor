@@ -1,5 +1,5 @@
 import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/library/projectPhotoOpenLock';
-import { anotherProjectTabDetected } from '@/lib/platform/projectTabPresence';
+import { anotherProjectTabDetected } from '@/lib/library/libraryNotifications';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { projectMethodSource } from './projectMethodTypes';
