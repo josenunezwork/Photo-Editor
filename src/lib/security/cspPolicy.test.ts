@@ -54,7 +54,7 @@ describe('CSP build modes', () => {
     ]);
     const agentic = buildCspHeaderValue('agentic');
     expect(agentic).toContain(
-      "https://api.openai.com https://generativelanguage.googleapis.com",
+      'https://api.openai.com https://generativelanguage.googleapis.com',
     );
     // Everything outside connect-src is standalone's policy verbatim: no
     // Supabase, no Turnstile frame-src, no widened script-src, no https: blanket.
