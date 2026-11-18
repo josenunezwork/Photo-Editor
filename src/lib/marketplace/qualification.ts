@@ -272,9 +272,9 @@ function enclosedAreaFromExterior(mask: Uint8Array, width: number, height: numbe
   return n - tail;
 }
 
-export function measureMaxSourceEdgeContact(alpha: ArrayLike<number>, size: Size, threshold = 128): number {
+export function measureSourceEdgeContacts(alpha: ArrayLike<number>, size: Size, threshold = 128) {
   const { width: W, height: H } = size;
-  if (W < 1 || H < 1) return 0;
+  if (W < 1 || H < 1) return { top: 0, bottom: 0, left: 0, right: 0 };
   let top = 0, bottom = 0, left = 0, right = 0;
   for (let x = 0; x < W; x += 1) {
     if (alpha[x]! >= threshold) top += 1;
@@ -284,7 +284,12 @@ export function measureMaxSourceEdgeContact(alpha: ArrayLike<number>, size: Size
     if (alpha[y * W]! >= threshold) left += 1;
     if (alpha[y * W + W - 1]! >= threshold) right += 1;
   }
-  return Math.max(top / W, bottom / W, left / H, right / H);
+  return { top: top / W, bottom: bottom / W, left: left / H, right: right / H };
+}
+
+export function measureMaxSourceEdgeContact(alpha: ArrayLike<number>, size: Size, threshold = 128): number {
+  const { top, bottom, left, right } = measureSourceEdgeContacts(alpha, size, threshold);
+  return Math.max(top, bottom, left, right);
 }
 
 function isInsideRect(x: number, y: number, rect: Rect | null | undefined): boolean {

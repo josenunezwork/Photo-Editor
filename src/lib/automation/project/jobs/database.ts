@@ -1385,6 +1385,11 @@ export class AutomationJobsDatabase {
     return (await this.loadMethodStorage()).stageMethodCandidate(jobId, fence, candidate);
   }
 
+  async stageReviewedMethodCandidate(jobId: string, reviewFailure: string, input: ProjectMethodCandidateRecord): Promise<AutomationJobMutationResult> {
+    const candidate = structuredClone(input);
+    return (await this.loadMethodStorage()).stageMethodCandidate(jobId, { reviewFailure }, candidate);
+  }
+
   async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {
     return (await this.loadMethodStorage()).readMethodCandidate(jobId, ordinal);
   }

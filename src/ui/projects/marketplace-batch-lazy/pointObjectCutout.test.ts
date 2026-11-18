@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isolatePointedObjectMask } from './pointObjectCutout';
+import { isolatePointedObjectMask, isolatePointedProductMask } from './pointObjectCutout';
 
 describe('isolatePointedObjectMask on busy shelves', () => {
   it.each([false, true])('preserves fuzzy detail marks and recovers whole-product confirmations (%s)', async preferWholeSubject => {
@@ -101,4 +101,28 @@ describe('isolatePointedObjectMask on busy shelves', () => {
     // Wooden table outside the bowl stays unselected
     expect(mask![16 * width + 16]).toBeLessThan(0.05);
   });
+});
+
+function display(touching: boolean) {
+  const width = 400, height = 320;
+  const data = new Uint8Array(width * height * 4);
+  const products = touching ? [[135, 65], [249, 65], [350, 39]] : [[70, 46], [200, 48], [330, 45]];
+  const palette = [[210, 24, 26, 255], [30, 45, 195, 255], [30, 120, 95, 255]];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const product = products.findIndex(([cx, r]) => (x - cx!) ** 2 + (y - 150) ** 2 < r! ** 2);
+    data.set(palette[product] ?? [246, 246, 246, 255], (y * width + x) * 4);
+  }
+  return { width, height, data };
+}
+
+it('keeps the pointed product and excludes the others', () => {
+  const source = display(false);
+  const alpha = isolatePointedProductMask(source, { x: 200 / 399, y: 150 / 319 });
+  expect(alpha?.[150 * source.width + 200]).toBe(255);
+  expect(alpha?.[150 * source.width + 70]).toBe(0);
+  expect(alpha?.[150 * source.width + 330]).toBe(0);
+});
+
+it('refuses a point whose matte spans touching products', () => {
+  expect(isolatePointedProductMask(display(true), { x: 200 / 399, y: 150 / 319 })).toBeNull();
 });

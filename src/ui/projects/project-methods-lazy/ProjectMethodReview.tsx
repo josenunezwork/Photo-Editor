@@ -12,8 +12,14 @@ import { projectMethodKeepPorts } from './projectMethodKeepHost';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { readProjectMethodPointSource, stageProjectMethodPoint } from './projectMethodPoint';
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled', 'interrupted', 'paused']);
+const CENTRE = { x: 0.5, y: 0.5 };
+const ARROW_OFFSET: Readonly<Record<string, { x: number; y: number }>> = {
+  ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+};
+const clampPoint = (value: number) => Math.max(0, Math.min(1, value));
 
 /** One engine request for one photo may spend at most what the person allowed one engine task; null when not set. */
 function enginePerPhotoCapMicros(): number | null {
@@ -21,15 +27,21 @@ function enginePerPhotoCapMicros(): number | null {
   return setup ? setup.maxModelCostMicros + (setup.allowImageServices ? setup.maxImageCostMicros : 0) : null;
 }
 
-/**
- * Results stay detached until Keep. Selecting a photo here only marks it for Keep; a photo that needs a check is
- * reviewed locally, and opening it in Ask sends nothing by itself. Sending the exceptions to the engine is the same
- * handoff for exactly those photos: Ask's own sharing choice and limit decide whether anything leaves the device.
- */
-export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRunAgain }: {
+interface ProjectMethodReviewProps {
   readonly jobId: string; readonly project: LibraryProject; readonly actions: CanvasActions | null;
   readonly onOpenInAsk?: (documentRefIds: readonly string[]) => void; readonly onRunAgain?: () => void;
-}) {
+}
+
+/**
+ * Results stay detached until Keep. Selecting a photo only marks it for Keep; pointing to a product stages a local
+ * repair, and opening it in Ask sends nothing by itself. Sending the exceptions to the engine is the same
+ * handoff for exactly those photos: Ask's own sharing choice and limit decide whether anything leaves the device.
+ */
+export function ProjectMethodReview(props: ProjectMethodReviewProps) {
+  return <ReviewJob key={props.jobId} {...props} />;
+}
+
+function ReviewJob({ jobId, project, actions, onOpenInAsk, onRunAgain }: ProjectMethodReviewProps) {
   const perPhotoCapMicros = useSyncExternalStore(generalImageSessionSetup.subscribe, enginePerPhotoCapMicros);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
@@ -37,6 +49,13 @@ export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRu
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<ReadonlyMap<number, string>>(new Map());
+  const [picker, setPicker] = useState<{ ordinal: number; pixels: RgbaPixels; point: typeof CENTRE } | null>(null);
+  const [pointBusy, setPointBusy] = useState(false);
+  const pointRequest = useRef<AbortController | null>(null);
+  const pickerButton = useRef<HTMLButtonElement>(null);
+  const pickerOrdinal = picker?.ordinal;
+  useEffect(() => () => pointRequest.current?.abort(), []);
+  useEffect(() => { if (pickerOrdinal !== undefined) pickerButton.current?.focus(); }, [pickerOrdinal]);
   const loading = useRef(new Set<number>());
   const terminal = job ? TERMINAL.has(job.status) && !job.lease : false;
 
@@ -65,6 +84,40 @@ export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRu
   const passing = passingOrdinals(rows);
   const exceptions = projectMethodExceptions(rows);
   const escalation = planMethodEscalation(exceptions, perPhotoCapMicros);
+  const pickProduct = async (row: ProjectMethodResultRow, point?: typeof CENTRE) => {
+    if (pointRequest.current || busy || !row.canPoint || job?.status !== 'succeeded' || job.lease) return;
+    const request = new AbortController();
+    pointRequest.current = request;
+    setPointBusy(true);
+    const showMessage = (message: string) => setMessages(current => new Map(current).set(row.ordinal, message));
+    const target = { jobId, projectId: project.id, ordinal: row.ordinal, documentRefId: row.documentRefId };
+    try {
+      showMessage(COPY.pointPreparing);
+      if (!point) {
+        const pixels = await readProjectMethodPointSource(target, request.signal);
+        if (request.signal.aborted) return;
+        setPicker(pixels ? { ordinal: row.ordinal, pixels, point: CENTRE } : null);
+        showMessage(pixels ? COPY.pointHelp : COPY.pointUnavailable);
+      } else if (await stageProjectMethodPoint(target, point, request.signal)) {
+        if (request.signal.aborted) return;
+        setPicker(null);
+        showMessage('');
+        await refresh();
+      } else if (!request.signal.aborted) {
+        showMessage(COPY.pointRefused);
+      }
+    } catch {
+      if (!request.signal.aborted) showMessage(COPY.pointUnavailable);
+    } finally {
+      if (pointRequest.current === request) {
+        pointRequest.current = null;
+        if (!request.signal.aborted) {
+          setPointBusy(false);
+          if (point) pickerButton.current?.focus();
+        }
+      }
+    }
+  };
   const keep = async (ordinals: readonly number[]) => {
     if (!actions || busy || !ordinals.length) return;
     setBusy(true);
@@ -109,11 +162,35 @@ export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRu
         const ref = project.documents.find(item => item.id === row.documentRefId);
         const title = ref?.title ?? row.documentRefId;
         const preview = previews.get(row.ordinal);
+        const picking = picker?.ordinal === row.ordinal && row.canPoint ? picker : null;
         const label = row.state === 'changed' ? COPY.changed : row.state === 'needs-check' ? COPY.needsCheck : row.state === 'kept' ? COPY.kept
           : row.state === 'undone' ? COPY.undone : row.state === 'uncertain' ? COPY.uncertain : '';
         return <li className="grid gap-1.5 rounded border border-border bg-panel-raised p-2" data-project-method-result={row.documentRefId} data-project-method-result-state={row.state} key={row.ordinal}>
           <div className="grid h-[180px] place-items-center overflow-hidden rounded bg-input">
-            {preview && row.state !== 'needs-check' && row.state !== 'undone' ? <RgbaView className="max-h-full max-w-full" label={`${title} ${COPY.after}`} pixels={preview} />
+            {picking ? <button aria-label={COPY.productPicker(title)} aria-describedby={`product-point-${row.ordinal}`} aria-disabled={pointBusy}
+              className="focus-ring relative block cursor-crosshair overflow-hidden rounded"
+              style={{ width: '100%', maxWidth: 180 * picking.pixels.width / picking.pixels.height }}
+              ref={pickerButton} type="button"
+              onKeyDown={event => {
+                const offset = ARROW_OFFSET[event.key];
+                if (!offset || pointBusy) return;
+                event.preventDefault();
+                const step = event.shiftKey ? 0.1 : 0.02;
+                setPicker({ ...picking, point: { x: clampPoint(picking.point.x + step * offset.x), y: clampPoint(picking.point.y + step * offset.y) } });
+              }}
+              onClick={event => {
+                if (pointBusy) return;
+                const box = event.currentTarget.getBoundingClientRect();
+                const point = event.detail > 0 && box.width > 0 && box.height > 0
+                  ? { x: clampPoint((event.clientX - box.left) / box.width), y: clampPoint((event.clientY - box.top) / box.height) }
+                  : picking.point;
+                setPicker({ ...picking, point });
+                void pickProduct(row, point);
+              }}>
+              <RgbaView className="block h-auto w-full" label={title} pixels={picking.pixels} />
+              <span aria-hidden="true" className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_black]"
+                style={{ left: `${picking.point.x * 100}%`, top: `${picking.point.y * 100}%` }} />
+            </button> : preview && row.state !== 'needs-check' && row.state !== 'undone' ? <RgbaView className="max-h-full max-w-full" label={`${title} ${COPY.after}`} pixels={preview} />
               : <LibraryThumbnailImage alt={title} className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" />}
           </div>
           <div className="flex min-w-0 items-center gap-1.5">
@@ -123,8 +200,9 @@ export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRu
           </div>
           <p className={`text-[11px] ${row.state === 'needs-check' ? 'text-primary' : 'text-secondary'}`}>{label}{row.reason ? `: ${row.reason}` : ''}</p>
           {row.exception && row.exception.value !== null ? <p className="text-[11px] text-secondary">{COPY.measured(row.exception.check, row.exception.value)}</p> : null}
-          {messages.get(row.ordinal) && messages.get(row.ordinal) !== label ? <p className="text-[11px] text-secondary">{messages.get(row.ordinal)}</p> : null}
+          {messages.get(row.ordinal) && messages.get(row.ordinal) !== label ? <p className="text-[11px] text-secondary" id={`product-point-${row.ordinal}`} role={row.canPoint ? 'status' : undefined}>{messages.get(row.ordinal)}</p> : null}
           {row.state === 'kept' ? <button className={BUTTON} disabled={busy || !actions} onClick={() => void undo(row.ordinal)} type="button">{COPY.undo}</button> : null}
+          {row.canPoint && job?.status === 'succeeded' && terminal && !picking ? <button className={BUTTON} disabled={busy || pointBusy} onClick={() => void pickProduct(row)} type="button">{COPY.clickProduct}</button> : null}
           {row.state === 'needs-check' && onOpenInAsk ? <button className={BUTTON} onClick={() => onOpenInAsk([row.documentRefId])} title={COPY.openInAskHelp} type="button">{COPY.openInAsk}</button> : null}
         </li>;
       })}

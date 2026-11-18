@@ -293,6 +293,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             <p className="text-[11px] text-secondary">{COPY.handHelp}</p>
             <label className="grid gap-1 text-[12px] text-primary">{COPY.margin} · {COPY.marginValue(Math.round(settings.margin * 100))}
               <input max={20} min={5} onChange={event => setSettings({ ...settings, margin: Number(event.currentTarget.value) / 100 })} step={0.5} type="range" value={settings.margin * 100} /></label>
+            <label className="flex items-center gap-1.5 text-[12px] text-primary">
+              <input checked={settings.anchorClipped === true} onChange={event => setSettings({ ...settings, anchorClipped: event.currentTarget.checked })} type="checkbox" />
+              {COPY.anchorClipped}
+            </label>
             <fieldset className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.background}</legend>
               {([['#ffffff', COPY.white], ['#f2f2f2', COPY.lightGrey]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
                 <input checked={settings.background === value} name="project-method-background" onChange={() => setSettings({ ...settings, background: value })} type="radio" />{label}</label>)}

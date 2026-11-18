@@ -46,6 +46,8 @@ export interface FramedSubjectInput extends SubjectBackgroundFillOptions {
   readonly targetSize: Size;
   /** Fraction of the output frame filled by the longest product axis; defaults to `0.85`. */
   readonly targetFill?: number;
+  /** Saved methods render the same placement that their editable layers use. */
+  readonly transform?: LayoutTransform;
 }
 
 export interface FramedSubjectResult {
@@ -481,7 +483,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
   const sourceBbox = wholeProductBounds(subjectAlpha, sourceSize);
   if (!sourceBbox) throw new Error('empty-matte: the cutout found no product pixels');
 
-  const transform = planLayout(
+  const transform = input.transform ?? planLayout(
     sourceBbox,
     sourceSize,
     { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: targetFill }, exportCanvas: targetSize },

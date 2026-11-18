@@ -97,10 +97,12 @@ export async function resolveCatalogueSubject(method: unknown, source: Source, o
     }
   }
 
-  const classical = deriveClassicalSubject(source);
+  const anchorClipped = artifact.helpers.find(h => h.op === 'frame-subject')?.edgeClipped === 'anchor-flush';
+  const classical = deriveClassicalSubject(source, anchorClipped);
   const { evidence: found } = classical;
   if (!found.reason && found.alpha) return { evidence: { ...bound, alpha: found.alpha, confidence: found.confidence, route: found.route }, record: { route: found.route, classicalReason: null, attempts } };
   const classicalReason = found.reason ?? 'no-subject';
+  if (anchorClipped && classicalReason === 'more-than-one-product') return refuse(found.route, classicalReason, classicalReason);
   const noun = artifact.subjectPrompt;
   if (classical.hasAlpha || !noun || !support.segmenter) return refuse(found.route, classicalReason, classicalReason);
 
@@ -116,9 +118,34 @@ export async function resolveCatalogueSubject(method: unknown, source: Source, o
   const candidates = [...(masks.refined ? [{ route: 'sam31-box', kind: 'box' as const, ...masks.refined }] : []), { route: 'sam31-text', kind: 'text' as const, ...masks.detections[0]! }];
   for (const candidate of candidates) {
     const consolidated = consolidateSubjectMatte(candidate.mask, masks.width, masks.height);
-    const { measures, reason } = assessSubjectMatte(working, toWorking(consolidated.mask), { pieces: consolidated.pieces, classical: classical.workingAlpha, excluded, modelScore: { kind: candidate.kind, value: candidate.score } });
+    const coarse = toWorking(consolidated.mask);
+    const anchoring = anchorClipped && classicalReason === 'cropped-at-source-frame';
+    const admission = { pieces: consolidated.pieces, classical: classical.workingAlpha, excluded,
+      modelScore: { kind: candidate.kind, value: candidate.score }, anchorClipped: anchoring };
+    const { measures, reason } = assessSubjectMatte(working, coarse, admission);
     attempts.push({ route: candidate.route, reason, measures });
     if (reason) continue;
+    if (anchoring && classical.workingAlpha && measures.frameContact > 0.01) {
+      // Box masks can shave off a clasp or retreat from a cut edge. Restore source-supported parts only when both mattes describe the same product.
+      const contour = classical.workingAlpha;
+      let intersection = 0, union = 0;
+      for (let i = 0; i < coarse.length; i++) {
+        const a = coarse[i]! >= 128, b = contour[i]! >= 128;
+        if (a && b) intersection++;
+        if (a || b) union++;
+      }
+      if (intersection >= union * 0.95) {
+        const joined = Uint8Array.from(coarse, (value, i) => Math.max(value, contour[i]!));
+        const { pieces } = consolidateSubjectMatte(joined, working.width, working.height);
+        const checked = assessSubjectMatte(working, joined, { ...admission, pieces });
+        const route = `${candidate.route}+source-contour`;
+        attempts.push({ route, ...checked });
+        if (!checked.reason && checked.measures.excludedOverlap === 0) {
+          const alpha = upsampleAlpha8Bilinear(joined, working.width, working.height, source.width, source.height);
+          return { evidence: { ...bound, alpha, confidence: admittedMatteConfidence(checked.measures), route }, record: { route, classicalReason, attempts } };
+        }
+      }
+    }
     const alpha = upsampleAlpha8Bilinear(consolidated.mask, masks.width, masks.height, source.width, source.height);
     return { evidence: { ...bound, alpha, confidence: admittedMatteConfidence(measures), route: candidate.route }, record: { route: candidate.route, classicalReason, attempts } };
   }

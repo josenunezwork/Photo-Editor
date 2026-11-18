@@ -9,8 +9,9 @@ import {
 } from './database';
 import { methodCandidateByteLength, validateMethodCandidate } from './projectMethodCandidate';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
-import { PROJECT_METHOD_JOB_KIND, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal } from './projectMethodTypes';
+import { methodProductPointDigest, PROJECT_METHOD_JOB_KIND, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal } from './projectMethodTypes';
 import { decodeAutomationJobItem, decodeAutomationJobRecord, type AutomationJobFence, type AutomationJobItem, type AutomationJobRecord } from './types';
+import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
 
 interface ProjectMethodStoragePorts {
   transact<T>(stores: string | string[], mode: IDBTransactionMode, work: (context: { store: (name: string) => IDBObjectStore }) => Promise<T>): Promise<T>;
@@ -57,7 +58,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
     },
 
     /** Candidate bytes and their successful item receipt settle together, without a Library write. */
-    async stageMethodCandidate(jobId: string, fence: AutomationJobFence, candidate: ProjectMethodCandidateRecord): Promise<AutomationJobMutationResult> {
+    async stageMethodCandidate(jobId: string, authority: AutomationJobFence | { readonly reviewFailure: string }, candidate: ProjectMethodCandidateRecord): Promise<AutomationJobMutationResult> {
       const checked = await ports.load(jobId);
       if (!checked.job || checked.job.plan.kind !== PROJECT_METHOD_JOB_KIND || candidate.jobId !== jobId
         || !await validateMethodCandidate(checked.job.plan, candidate)) return { status: 'invalid-transition' };
@@ -70,19 +71,34 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
         const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
         const now = ports.now();
-        if (!record || !isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+        const reviewing = 'reviewFailure' in authority;
+        if (!record || (reviewing ? record.lease || record.status !== 'succeeded' : !isLeaseCurrent(record, authority, now))) return { status: 'fenced' };
         const summary = record.batchSummary;
         const item = decodeAutomationJobItem(await requestResult(items.get([jobId, candidate.ordinal])));
-        if (canonicalJson(record.plan) !== planJson || !summary || summary.activeOrdinal !== candidate.ordinal || !item || item.status !== 'running'
+        if (canonicalJson(record.plan) !== planJson || !summary || !item
           || item.exportCount || candidate.id !== `method:${jobId}:${candidate.ordinal}`) return { status: 'invalid-transition' };
+        if (reviewing) {
+          // The user can settle only the same ambiguous row they saw. A competing click or rerun cannot replace it.
+          if (item.status !== 'skipped' || !item.needsCheck || item.methodFailureJson !== authority.reviewFailure
+            || summary.activeOrdinal !== null || summary.completed !== summary.total || summary.skipped < 1 || !summary.needsCheck
+            || candidate.receipt.subject?.route !== 'product-click') return { status: 'invalid-transition' };
+          if (methodProductPointDigest(authority.reviewFailure) !== candidate.receipt.pixelDigest) return { status: 'invalid-transition' };
+        } else if (summary.activeOrdinal !== candidate.ordinal || item.status !== 'running') return { status: 'invalid-transition' };
         const ledgerRows = await requestResult(items.getAll()) as AutomationJobItem[];
         const storedBytes = ledgerRows.reduce((sum, row) => sum + (decodeAutomationJobItem(row)?.methodResult?.storageBytes ?? 0), 0);
         if (await requestResult(candidates.getKey(candidate.id)) || storedBytes + bytes > 4 * 1024 * 1024 * 1024) return { status: 'invalid-transition' };
         const methodResult = { candidateId: candidate.id, payloadDigest: candidate.payloadDigest, storageBytes: bytes, executionJson: canonicalJson(candidate.receipt) };
-        const nextItem = { ...item, status: 'succeeded' as const, endedAt: now, methodResult };
+        const { methodFailureJson: _failure, needsCheck: _needsCheck, ...previous } = item;
+        const nextItem = { ...previous, status: 'succeeded' as const, endedAt: now, skipReason: null, methodResult };
         if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
-        const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary,
-          completed: summary.completed + 1, processed: summary.processed + 1, nextOrdinal: candidate.ordinal + 1, activeOrdinal: null, activeTimeMs: null } });
+        const nextSummary = reviewing
+          ? { ...summary, processed: summary.processed + 1, skipped: summary.skipped - 1, needsCheck: summary.needsCheck! - 1 }
+          : { ...summary, completed: summary.completed + 1, processed: summary.processed + 1, nextOrdinal: candidate.ordinal + 1, activeOrdinal: null, activeTimeMs: null };
+        const artifacts = reviewing ? record.artifacts.map(artifact => artifact.kind === 'report' && artifact.id === `report:${jobId}`
+          ? { ...artifact, summary: automationJobPhotoCountsLabel(nextSummary, true),
+            metrics: { processed: nextSummary.processed, skipped: nextSummary.skipped, exported: nextSummary.exported } }
+          : artifact) : record.artifacts;
+        const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now), batchSummary: nextSummary, artifacts });
         await requestResult(candidates.add(candidate));
         await requestResult(items.put(nextItem));
         await requestResult(jobs.put(next));

@@ -2,7 +2,7 @@ import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonic
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
-import { parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
+import { frameSubjectOnBackground, parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { extractGroundedContactShadowAlpha8 } from '@/lib/selection/subjectMattePreparation';
 import { measureProductToneSample, toneAdjustmentToShaderControls } from '@/lib/marketplace/toneMatch';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
@@ -13,7 +13,7 @@ import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefini
 import type { GeneralImageMethodNumberBinding, GeneralImageMethodRecipeCheck } from './methodRecipeTypes';
 import { localMethodCatalog } from './methodLocalCatalog';
 import { deriveLocalSubjectEvidence, estimateStudioSweepField, localMethodWorkingSource, STUDIO_GLASS_SUBJECT_ROUTE, type LocalSubjectEvidence } from './methodLocalSubject';
-import { planLocalMethodLayout as planLayout } from './methodLocalFraming';
+import { localMethodClippedEdges, measureLocalMethodPlacement, METHOD_CLIPPED_CONTACT, planLocalMethodLayout } from './methodLocalFraming';
 import { renderLocalBackground } from './methodLocalPixels';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
 const canonicalStableJson = (value: unknown) => stableJson(value, { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 });
@@ -125,7 +125,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     let admitted: LocalSubjectEvidence | undefined;
     if (input.evidence) admitted = { alpha: input.evidence.alpha ?? null, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: input.evidence.route ?? 'admitted-matte', borderContact: 0 };
     const requiresSubject = artifact.helpers.some(h => h.op !== 'measure-source' && h.op !== 'reference-tone') || artifact.checks.some(c => c.scope === 'subject' || c.scope === 'background');
-    const subject = requiresSubject ? deriveLocalSubjectEvidence(source, admitted) : null;
+    const frame = artifact.helpers.find(h => h.op === 'frame-subject');
+    const subject = requiresSubject ? deriveLocalSubjectEvidence(source, admitted, frame?.edgeClipped === 'anchor-flush') : null;
     if (subject) { const { alpha: _alpha, ...summary } = subject; receipt = { ...receipt, subject: summary }; }
     if (requiresSubject && !subject?.alpha) return refuse(subject?.reason ?? 'subject-evidence-unavailable');
     for (const helper of artifact.helpers) {
@@ -133,12 +134,14 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       if (helper.op === 'cutout-subject' && (subject?.confidence ?? 0) < numeric(helper.minimumConfidence)) return refuse('matte-confidence-too-low');
     }
     const mask = subject?.alpha ?? new Uint8Array(n).fill(255);
-    const frame = artifact.helpers.find(h => h.op === 'frame-subject');
     const margin = frame ? numeric(frame.margin) : 0;
     const box = frame ? wholeProductBounds(mask, source) : { x: 0, y: 0, width: source.width, height: source.height };
     if (!box) return refuse('empty-subject');
     const target = artifact.targetProfile;
-    const transform = planLayout(box, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: 1 - 2 * margin }, exportCanvas: target });
+    const anchored = frame?.edgeClipped === 'anchor-flush' && (subject?.borderContact ?? 0) > METHOD_CLIPPED_CONTACT;
+    const clippedEdges = anchored ? localMethodClippedEdges(mask, source) : undefined;
+    const transform = planLocalMethodLayout(box, source, target, margin, clippedEdges);
+    if (!transform) return refuse('cropped-at-source-frame');
     if (transform.scale > 1.000001) return refuse('source-enlargement-required');
     const working = localMethodWorkingSource(source);
     const sweep = estimateStudioSweepField(working);
@@ -179,13 +182,16 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       toneLuts = [0, 1, 2].map(c => Uint8Array.from({ length: 256 }, (_, i) => mapped[i * 4 + c]!)) as [Uint8Array, Uint8Array, Uint8Array];
     }
     const refractiveTrimap = subject?.route === STUDIO_GLASS_SUBJECT_ROUTE;
-    const rendered = await renderLocalBackground({ ...source, subjectAlpha: mask, refractiveTrimap, fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false,
+    const rendered = anchored
+      ? frameSubjectOnBackground({ ...source, subjectAlpha: mask, refractiveTrimap, background, shadow, sweep, toneLuts, targetSize: target, transform })
+      : await renderLocalBackground({ ...source, subjectAlpha: mask, refractiveTrimap, fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false,
       frameSubject: true, margin, shadow }, hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
       targetSize: { width: target.width, height: target.height } });
     const bounds = alphaBoundingBox(rendered.alpha, rendered, 0.12);
     const values = new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
-    values.set('subject-position', bounds ? Math.max(Math.abs((bounds.x + bounds.width / 2) / target.width - 0.5), Math.abs((bounds.y + bounds.height / 2) / target.height - 0.5)) : null);
-    values.set('subject-fill', bounds ? Math.abs(Math.max(bounds.width / target.width, bounds.height / target.height) - (1 - 2 * margin)) : null);
+    const placement = bounds ? measureLocalMethodPlacement(bounds, target, margin, clippedEdges) : null;
+    values.set('subject-position', placement?.positionError ?? null);
+    values.set('subject-fill', placement?.fillError ?? null);
     values.set('output-size', rendered.width === target.width && rendered.height === target.height ? 0 : 1);
     let square = 0, count = 0, localMax = 0, newlyClipped = 0, subjectChannels = 0;
     const tileSquares = new Float64Array(64), tileCounts = new Uint32Array(64);

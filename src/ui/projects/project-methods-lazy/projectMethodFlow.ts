@@ -8,6 +8,7 @@ import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/me
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { methodProductPointDigest } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
@@ -178,6 +179,7 @@ export interface ProjectMethodResultRow {
   readonly documentRefId: string;
   readonly state: 'pending' | 'running' | 'changed' | 'needs-check' | 'kept' | 'undone' | 'uncertain';
   readonly reason: string | null;
+  readonly canPoint: boolean;
   /** For a photo that needs a check: the first failed check and what was measured. */
   readonly exception: MethodException | null;
 }
@@ -188,12 +190,14 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
     let failures: string[] = [], receipt: unknown = null;
     try {
       receipt = item.methodFailureJson ? JSON.parse(item.methodFailureJson) as unknown : null;
-      failures = (receipt as { failures?: string[] } | null)?.failures ?? [];
-    } catch { failures = []; receipt = null; }
+      const recorded = (receipt as { failures?: unknown } | null)?.failures;
+      if (Array.isArray(recorded)) failures = recorded.filter((reason): reason is string => typeof reason === 'string');
+    } catch { /* Missing failure details leave the original skip reason available. */ }
     const state: ProjectMethodResultRow['state'] = keep === 'kept' ? 'kept' : keep === 'undone' ? 'undone' : keep ? 'uncertain'
       : item.status === 'succeeded' ? 'changed' : item.status === 'skipped' ? 'needs-check' : item.status === 'running' ? 'running'
         : item.status === 'uncertain' ? 'uncertain' : 'pending';
     return { ordinal: item.ordinal, documentRefId: item.documentRefId, state,
+      canPoint: state === 'needs-check' && item.needsCheck === true && methodProductPointDigest(item.methodFailureJson) !== null,
       reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures) : item.skipReason) : null,
       exception: state === 'needs-check' ? methodExceptionFromReceipt(item.documentRefId, receipt, receipt ? [] : ['source-unavailable']) : null };
   });

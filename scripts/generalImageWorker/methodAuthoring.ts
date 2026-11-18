@@ -7,7 +7,7 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodRecipeTone, GeneralImageMethodRecipeArtifact, GeneralImageMethodRecipeCheck, GeneralImageMethodRecipeHelper } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
-import { GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA, METHOD_SUBJECT_PROMPT_SCHEMA } from '@/lib/automation/generalImage/methodRecipeSchema';
+import { METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA, METHOD_SUBJECT_PROMPT_SCHEMA } from '@/lib/automation/generalImage/methodRecipeSchema';
 import { readGeminiJpegGeometry } from './geminiJpegDecode';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { localMethodCatalog, LOCAL_METHOD_HELPER_DESCRIPTIONS } from '@/lib/automation/generalImage/methodLocalCatalog';
@@ -106,7 +106,7 @@ export const METHOD_AUTHORING_SCHEMA = object({
     object({ name, type: { const: 'boolean', type: 'string' }, default: { type: 'boolean' } }),
     object({ name, type: { const: 'text', type: 'string' }, maxLength: { type: 'integer', minimum: 1, maximum: 500 }, default: string(500) }),
   ] } },
-  referenceSlots: { type: 'array', maxItems: 0, items: object({ name, required: { type: 'boolean' } }) }, artifact: GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA,
+  referenceSlots: { type: 'array', maxItems: 0, items: object({ name, required: { type: 'boolean' } }) }, artifact: METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA,
 });
 const BROWSER_CHECK_MAXIMUMS: Readonly<Partial<Record<GeneralImageMethodRecipeCheck['metric'], number>>> = {
   'subject-position': 0.025, 'subject-fill': 0.04, 'background-evenness': 4, 'background-residual': 4, 'source-preservation': 0,
@@ -194,7 +194,8 @@ export function validateAuthoredMethod(raw: unknown, admission: MethodAuthoringA
   if (artifact.helpers.some(h => h.op === 'reference-tone')) requiredChecks.add('tone-clipping');
   if ((artifact.targetProfile.tone.mode === 'reference' ? !catalog.referenceProfile || artifact.referenceProfileDigest !== catalog.referenceProfile.digest || canonical(artifact.targetProfile.tone) !== canonical(catalog.referenceProfile.tone) : artifact.referenceProfileDigest !== null)
     || artifact.capabilityRevision !== catalog.revision
-    || artifact.helpers.some(h => !catalog.helpers.some(c => c.op === h.op && c.revision === h.revision && c.digest === h.digest))
+    || artifact.helpers.some(h => (h.op === 'frame-subject' && h.edgeClipped !== undefined)
+      || !catalog.helpers.some(c => c.op === h.op && c.revision === h.revision && c.digest === h.digest))
     || artifact.checks.some(h => !catalog.checks.some(c => c.metric === h.metric && c.revision === h.revision && c.digest === h.digest))
     || [...requiredChecks].some(metric => !artifact.checks.some(c => c.metric === metric && c.required))
     || artifact.checks.some(check => check.metric === 'source-preservation' && check.maximum !== 0)

@@ -74,20 +74,20 @@ function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodPa
   const fixedRecipe = recipe(v.recipe, limits.steps);
   if (!helpers?.length || !checks?.length || !fixedRecipe || helpers.length + fixedRecipe.steps.length > limits.steps) return null;
   for (const helper of helpers) {
-    const h = readExactDataRecord(helper, { required: ['op', 'revision', 'digest'], optional: ['measurement', 'policy', 'minimumConfidence', 'margin', 'mode', 'preserve', 'profileDigest', 'evidence', 'maximumEv'] });
+    const h = readExactDataRecord(helper, { required: ['op', 'revision', 'digest'], optional: ['measurement', 'policy', 'minimumConfidence', 'margin', 'edgeClipped', 'mode', 'preserve', 'profileDigest', 'evidence', 'maximumEv'] });
     if (!h || typeof h.op !== 'string' || !hash(h.digest) || !revision(h.revision)) return null;
     let fields: readonly string[];
     switch (h.op) {
       case 'measure-source': fields = ['measurement']; if (!oneOf(h.measurement, ['subject-bounds', 'background', 'tone'])) return null; break;
       case 'subject-evidence': fields = ['policy']; if (!oneOf(h.policy, ['plain-or-admitted-matte', 'admitted-matte'])) return null; break;
       case 'cutout-subject': fields = ['policy', 'minimumConfidence']; if (h.policy !== 'admitted-matte' || !numericBinding(h.minimumConfidence, parameters, 0, 1)) return null; break;
-      case 'frame-subject': fields = ['margin']; if (!numericBinding(h.margin, parameters, 0, 0.45)) return null; break;
+      case 'frame-subject': fields = ['margin']; if (!numericBinding(h.margin, parameters, 0, 0.45) || (Object.hasOwn(h, 'edgeClipped') && !oneOf(h.edgeClipped, ['needs-check', 'anchor-flush']))) return null; break;
       case 'background-fill': fields = ['mode']; if (h.mode !== 'plain-or-admitted-matte') return null; break;
       case 'shadow': fields = ['preserve']; if (!booleanBinding(h.preserve, parameters)) return null; break;
       case 'reference-tone': fields = ['profileDigest', 'evidence', 'maximumEv']; if (!hash(h.profileDigest) || h.profileDigest !== v.referenceProfileDigest || !reference || h.evidence !== reference.evidence || !numericBinding(h.maximumEv, parameters, 0, 2)) return null; break;
       default: return null;
     }
-    if (!readExactDataRecord(helper, { required: ['op', 'revision', 'digest', ...fields] })) return null;
+    if (!readExactDataRecord(helper, { required: ['op', 'revision', 'digest', ...fields], optional: h.op === 'frame-subject' ? ['edgeClipped'] : [] })) return null;
   }
   const metrics = new Set<string>();
   for (const check of checks) {

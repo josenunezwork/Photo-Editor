@@ -10,7 +10,7 @@ export type GeneralImageMethodRecipeHelper =
   | Helper<'measure-source', { measurement: 'subject-bounds' | 'background' | 'tone' }>
   | Helper<'subject-evidence', { policy: 'plain-or-admitted-matte' | 'admitted-matte' }>
   | Helper<'cutout-subject', { policy: 'admitted-matte'; minimumConfidence: GeneralImageMethodNumberBinding }>
-  | Helper<'frame-subject', { margin: GeneralImageMethodNumberBinding }>
+  | Helper<'frame-subject', { margin: GeneralImageMethodNumberBinding; edgeClipped?: 'needs-check' | 'anchor-flush' }>
   | Helper<'background-fill', { mode: 'plain-or-admitted-matte' }>
   | Helper<'shadow', { preserve: GeneralImageMethodBooleanBinding }>
   | Helper<'reference-tone', { profileDigest: string; evidence: 'same-product' | 'neutral-reference'; maximumEv: GeneralImageMethodNumberBinding }>;
