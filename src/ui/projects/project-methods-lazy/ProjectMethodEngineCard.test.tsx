@@ -305,7 +305,7 @@ it('offers reconnection from the recovered receipt and retains the possible char
   connection = { phase: 'found', worker: candidateFixtureStatus };
   render(<Receipt run={{ runId: crypto.randomUUID(), calls: 1, spend: null }} />);
   expect(screen.getByText(COPY.engineInterruptedCharge(1, 500_000))).toBeTruthy();
-  fireEvent.click(await screen.findByRole('button', { name: ENGINE_CONNECTION_STATES.found.label }));
+  expect(await screen.findAllByText(ENGINE.found)).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: ENGINE.connect }));
   await screen.findByText(ENGINE.found);
   expect(mocks.connect).toHaveBeenCalledOnce();

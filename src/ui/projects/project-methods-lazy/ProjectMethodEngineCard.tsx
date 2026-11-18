@@ -169,7 +169,7 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
   return <div className={showTerms ? 'grid content-start gap-2 rounded border border-border bg-panel-raised p-3' : 'grid gap-2 border-t border-border pt-3'}
     data-project-method-engine-choice={showTerms ? 'true' : 'idle'}>
     {showTerms || activity ? <p className="text-[12px] font-medium text-primary">{COPY.engineTitle}</p> : null}
-    {!client && !activity ? <ProjectEngineStatusLazy active={false} inline
+    {!client && !activity ? <ProjectEngineStatusLazy active={false}
       methodStatus={checkingAuthoring ? 'checking' : connection.phase === 'connected' ? 'unavailable' : undefined}
       onUseOnDevice={showFallback ? undefined : onUseOnDevice} /> : null}
     {pending ? <p className="text-[11px] text-primary" role="status">{COPY.engineRunPending}</p> : null}

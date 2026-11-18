@@ -10,7 +10,7 @@ export interface GeneralImageConnectionStatusProps {
   readonly active?: boolean;
   readonly setupRequest?: number;
   readonly compact?: boolean;
-  readonly variant?: 'header' | 'badge' | 'inline' | 'project';
+  readonly variant?: 'header' | 'inline' | 'project';
   readonly methodStatus?: 'checking' | 'unavailable';
   readonly onUseOnDevice?: () => void;
 }
@@ -26,15 +26,13 @@ export function GeneralImageConnectionStatus({
   const [copyOutcome, setCopyOutcome] = useState<'copied' | 'failed' | null>(null);
   const [checked, setChecked] = useState(false);
   const setupId = useId();
-  const disclosureId = useId();
   const statusRef = useRef<HTMLParagraphElement>(null);
   const header = variant === 'header';
-  const badge = header || variant === 'badge';
-  const monitoring = badge ? open : active || working;
+  const monitoring = header ? open : active || working;
 
   useEffect(() => {
-    if (!badge && monitoring) void generalImageConnection.discover();
-  }, [active, badge, monitoring, working]);
+    if (!header && monitoring) void generalImageConnection.discover();
+  }, [active, header, monitoring, working]);
   useEffect(() => {
     if (!monitoring || (state.phase !== 'connected' && state.phase !== 'interrupted')) return;
     const refresh = () => { if (!document.hidden) void generalImageConnection.discover(); };
@@ -108,24 +106,10 @@ export function GeneralImageConnectionStatus({
     </> : null}
   </div>;
 
-  if (!badge) return variant === 'project' ? details : <div className="px-3 py-1">{details}</div>;
-  const label = header && !checked && phase === 'checking' ? COPY.idle
-    : info.label;
-  if (phase === 'checking' && !open && !(header && !checked)) {
-    return <div data-engine-status-badge className="w-fit">{details}</div>;
-  }
-
+  if (!header) return variant === 'project' ? details : <div className="px-3 py-1">{details}</div>;
+  const label = !checked && phase === 'checking' ? COPY.idle : info.label;
   const badgeClass = 'focus-ring inline-flex h-8 w-fit shrink-0 items-center gap-1.5 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary';
   const labelContent = <>{dot}<span aria-live="polite">{label}</span></>;
-  if (!header) {
-    // Keep the disclosure inside the method dialog’s scroll area so its controls stay reachable.
-    return <div className="grid gap-2">
-      <button type="button" data-engine-status-badge className={badgeClass} aria-expanded={open}
-        aria-controls={open ? disclosureId : undefined} onClick={() => setOpen(value => !value)}>{labelContent}</button>
-      {open ? <div role="region" aria-label={COPY.idle} id={disclosureId}
-        className="w-full max-w-sm rounded-floating border border-border bg-panel-raised p-3">{details}</div> : null}
-    </div>;
-  }
 
   return <Popover.Root open={open} onOpenChange={next => {
     setOpen(next);

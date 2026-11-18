@@ -195,20 +195,13 @@ it('does not call a replay or an available image service disabled', () => {
   expect(screen.queryByText(COPY.imageServiceOff)).toBeNull();
 });
 
-it.each(STATES)('uses the same %s state in the project badge and disclosure', (state, connection, working, buttons) => {
+it.each(STATES)('uses one status line for %s in the project dialog', (state, connection, working, buttons) => {
   absent.phase = connection.phase;
   absent.worker = connection.worker;
-  render(<GeneralImageConnectionStatus variant="badge" working={working} />);
-  const { label, sentence } = ENGINE_CONNECTION_STATES[state];
-  if (state === 'checking') {
-    expect(screen.getByRole('status').textContent).toBe(sentence);
-    expect(screen.queryByRole('button')).toBeNull();
-    return;
-  }
-  fireEvent.click(screen.getByRole('button', { name: label }));
-  const details = within(screen.getByRole('region', { name: COPY.idle }));
-  expect(details.getByRole('status').textContent).toBe(sentence);
-  expect(details.queryAllByRole('button').filter(button => !button.closest('details:not([open])')).map(button => button.textContent)).toEqual(buttons);
+  render(<GeneralImageConnectionStatus variant="project" active={false} working={working} />);
+  expect(screen.getByRole('status').textContent).toBe(ENGINE_CONNECTION_STATES[state].sentence);
+  expect(screen.queryAllByRole('button').map(button => button.textContent)).toEqual(buttons);
+  expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_STATES[state].label })).toBeNull();
 });
 
 it('probes on header open and checks before it offers an explicit connection', async () => {

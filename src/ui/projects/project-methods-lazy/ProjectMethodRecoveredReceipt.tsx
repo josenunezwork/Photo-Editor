@@ -124,7 +124,7 @@ export function ProjectMethodRecoveredReceipt({ projectId, run, showSettled, onR
       {pending && !finishing && (!connected || lookupIssue) ? <p>{COPY.engineReceiptUnavailable}</p> : null}
       {pending && !spend && connected && !lookupIssue ? <p>{COPY.engineRecovering}</p> : null}
     </div>
-    {canConnect ? <ProjectEngineStatusLazy /> : null}
+    {canConnect ? <ProjectEngineStatusLazy active={false} /> : null}
     {connected && lookupIssue && pending ? <button className={`${BUTTON} w-fit`} onClick={() => { setLookupIssue(null); setAttempt(attempt + 1); }} type="button">{COPY.engineReceiptRetry}</button> : null}
     {!pending ? <button className={`${BUTTON} w-fit`} onClick={onDismiss} type="button">{COPY.engineDismissReceipt}</button> : null}
   </div>;

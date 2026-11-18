@@ -5,6 +5,6 @@ import type { GeneralImageConnectionStatusProps } from '@/ui/automation/agentRun
 const Status = __AGENTIC_PROVIDERS__ ? lazy(() => import('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus')
   .then(({ GeneralImageConnectionStatus }) => ({ default: GeneralImageConnectionStatus }))) : null;
 
-export function ProjectEngineStatusLazy({ header, inline, ...props }: Omit<GeneralImageConnectionStatusProps, 'variant'> & { readonly header?: boolean; readonly inline?: boolean }) {
-  return Status ? <Suspense fallback={null}><Status {...props} variant={header ? 'header' : inline ? 'project' : 'badge'} /></Suspense> : null;
+export function ProjectEngineStatusLazy({ header, ...props }: Omit<GeneralImageConnectionStatusProps, 'variant'> & { readonly header?: boolean; readonly inline?: boolean }) {
+  return Status ? <Suspense fallback={null}><Status {...props} variant={header ? 'header' : 'project'} /></Suspense> : null;
 }
