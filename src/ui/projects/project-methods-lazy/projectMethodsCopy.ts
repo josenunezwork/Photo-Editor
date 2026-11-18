@@ -397,6 +397,7 @@ export const PROJECT_METHOD_MARK_REASONS = Object.freeze({
   notVisible: 'The corner logo would not show against this background.',
   invalidReplacement: 'The replacement logo image could not be read.',
   staleEvidence: 'The photo changed while its corner logo was being checked.',
+  markCheckFailed: 'Logos could not be checked for this run.',
 });
 
 const REASONS: Readonly<Record<string, string>> = Object.freeze({
@@ -432,6 +433,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'invalid-replacement-mark': PROJECT_METHOD_MARK_REASONS.invalidReplacement,
   'stale-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
   'invalid-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
+  'mark-check-failed': PROJECT_METHOD_MARK_REASONS.markCheckFailed,
 });
 /** Plain words for a failed check; unknown reasons stay honest rather than guessed. */
 export function projectMethodReasonText(failures: readonly string[], subjectRoute?: string): string {

@@ -193,3 +193,37 @@ it('stops an in-flight SAM request and dispatches no further prompts when the jo
   expect(getObjectModel).not.toHaveBeenCalled();
   expect((await s.database.load('method-job')).job?.status).toBe('cancelled');
 });
+
+it('fails closed on every photo when mark learning throws and records the error in job details', async () => {
+  const s = await methodJobTestSetup();
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  const markEvidence = vi.fn(async () => {
+    throw new Error('thumbnail decoder crashed during mark learning');
+  });
+  const subjectEvidence = vi.fn(async () => undefined);
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource: s.publication.readSource,
+    markEvidence,
+    subjectEvidence,
+  }, async () => s.project, { assertActive() {} });
+
+  const { items } = await s.database.listItems('method-job');
+  expect(items.length).toBeGreaterThanOrEqual(2);
+  expect(items.every(item => item.status === 'skipped' && item.needsCheck === true)).toBe(true);
+  expect(items.every(item => item.skipReason === COPY.markCheckFailed)).toBe(true);
+  expect(items.every(item => item.methodResult === undefined)).toBe(true);
+  expect(items.every(item => item.methodFailureJson?.includes('mark-check-failed'))).toBe(true);
+  // Once mark learning fails on the first photo, no later photo is executed without logo protection.
+  expect(markEvidence).toHaveBeenCalledOnce();
+  expect(subjectEvidence).not.toHaveBeenCalled();
+
+  const loaded = (await s.database.load('method-job')).job;
+  const report = loaded?.artifacts.find(a => a.kind === 'report');
+  expect(report?.kind).toBe('report');
+  if (report?.kind === 'report') {
+    expect(report.summary).toContain(COPY.markCheckFailed);
+    expect(report.summary).toContain('thumbnail decoder crashed during mark learning');
+    expect(report.metrics?.skippedReasons?.[0]).toContain('thumbnail decoder crashed during mark learning');
+  }
+});
