@@ -49,3 +49,5 @@ export function ProjectDocumentSelectionInspector({ id, documents, selected, sho
     </ul>}
   </section>;
 }
+
+export default ProjectDocumentSelectionInspector;

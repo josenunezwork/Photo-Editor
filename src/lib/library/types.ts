@@ -107,7 +107,7 @@ export interface LibraryDocumentRef {
 }
 
 export interface LibraryPhotoReplacementLineage {
-  /** Epoch (>= 1) of the photo's active head; 0 is reserved for versions before the first replace. */
+  /** Epoch (>= 0) of the photo's active head; 0 is the pre-replace lineage before the first replace. */
   readonly activeEpoch: number;
   /** Highest replacement epoch minted on this photo (>= activeEpoch). */
   readonly maxEpoch: number;

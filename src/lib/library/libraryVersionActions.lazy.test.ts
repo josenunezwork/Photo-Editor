@@ -225,8 +225,9 @@ describe('Library version planner first-use boundary', () => {
     await expect(library.loadTileMaintenanceRecords()).resolves.toEqual([]);
   });
 
-  it('keeps replacedSource across mid-chain version restores after two replaces and clears it only for pre-first-replace versions', async () => {
-    const { buildPhotoReplacementOnUpgrade, postReplaceTileDocumentIds } = await import('./projectPhotoHead');
+  it('keeps replacedSource across mid-chain and pre-first-replace version restores so other replacement epochs stay excluded', async () => {
+    const { postReplaceTileDocumentIds } = await import('./projectPhotoHead');
+    const { buildPhotoReplacementOnUpgrade } = await import('./organization-lazy/projectImportUpgradeActions');
     const { planCapacitySafeProjectDocumentVersionV1, planRestoreProjectDocumentVersionV1 } = await import('./libraryVersionActions');
 
     let project: LibraryProject = {
@@ -283,10 +284,10 @@ describe('Library version planner first-use boundary', () => {
     expect(refAtV1.replacedSource).toBeDefined();
     expect(postReplaceTileDocumentIds(refAtV1)).toEqual(new Set(['tile-v1']));
 
-    // Restore pre-first-replace version (ver-rep-1 / tile-a-on-v0): clears replacedSource.
+    // Restore pre-first-replace version (ver-rep-1 / tile-a-on-v0): retains replacedSource at activeEpoch 0 so post-replace epochs stay excluded.
     const restoredV0 = planRestoreProjectDocumentVersionV1(restoredV1, 'sku', 'ver-rep-1', 'ver-out-v1', 40).project!;
     const refAtV0 = restoredV0.documents[0]!;
-    expect(refAtV0.replacedSource).toBeUndefined();
-    expect(postReplaceTileDocumentIds(refAtV0)).toBeNull();
+    expect(refAtV0.replacedSource?.lineage?.activeEpoch).toBe(0);
+    expect(postReplaceTileDocumentIds(refAtV0)).toEqual(new Set(['tile-a-on-v0', 'tile-v0']));
   });
 });

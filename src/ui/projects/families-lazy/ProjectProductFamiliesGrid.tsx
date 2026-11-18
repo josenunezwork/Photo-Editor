@@ -9,7 +9,7 @@ import {
   type MouseEvent,
 } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { AlertTriangle, ArrowRightLeft, X } from 'lucide-react';
+import { AlertTriangle, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { isRecord } from '@/lib/guards';
 import { isProductFamilyOverride } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProductFamilyOverride } from '@/lib/library/types';
@@ -18,8 +18,10 @@ import { useLibraryStore, type DocumentProductFamilyUpdate } from '@/state/libra
 import { documentFlag, documentRating } from '@/ui/projects/browserModel';
 import { flagBadge, ratingLabel } from '@/ui/projects/detailModel';
 import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
+import { ProjectPhotoContextMenu } from '@/ui/projects/ProjectPhotoContextMenu';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
+import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
 import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import { customFamilyForPair, groupProductFamilies, type ProductFamilyGroup } from './productFamilies';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
@@ -27,6 +29,8 @@ import type { ScannedProductShape } from './productFamilyShapes';
 import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan';
 
 const FAMILY_DRAG_MIME = 'application/x-gimpshop-family-photo';
+const MENU_ITEM_CLASS =
+  'focus-ring flex min-h-8 cursor-pointer select-none items-center rounded px-2 py-1.5 text-[12px] text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 export interface ProjectProductFamiliesGridProps {
   readonly projectId: string;
@@ -143,6 +147,7 @@ export function ProjectProductFamiliesGrid({
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const pendingFocusPhotoIdRef = useRef<string | null>(null);
+  const renameTargetRef = useRef<LibraryDocumentRef | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
   const activeReceipt = undoReceipt?.projectId === projectId ? undoReceipt : null;
@@ -225,7 +230,7 @@ export function ProjectProductFamiliesGrid({
       ? setDocumentProductFamily(projectId, updates[0]!.refId, updates[0]!.productFamily)
       : setDocumentsProductFamily(projectId, updates);
 
-  const applyOverrides = async (updates: readonly DocumentProductFamilyUpdate[]) => {
+  const applyOverrides = async (updates: readonly DocumentProductFamilyUpdate[], restoreFocus = false) => {
     if (working || savingRef.current || updates.length === 0) return;
     const storedDocs = useLibraryStore.getState().projects.find(candidate => candidate.id === projectId)?.documents;
     const docLookup = new Map((storedDocs ?? photos).map(doc => [doc.id, doc]));
@@ -235,7 +240,7 @@ export function ProjectProductFamiliesGrid({
         (docLookup.get(entry.refId) ?? photos.find(candidate => candidate.id === entry.refId))?.productFamily,
       ),
     }));
-    const hadFocusInside = Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
+    const hadFocusInside = restoreFocus || Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
     savingRef.current = true;
     setSaving(true);
     try {
@@ -314,17 +319,17 @@ export function ProjectProductFamiliesGrid({
     return () => window.removeEventListener('keydown', onWindowKeyDown);
   }, []);
 
-  const applyOverride = (refId: string, override: LibraryProductFamilyOverride | null) =>
-    applyOverrides([{ refId, productFamily: override }]);
+  const applyOverride = (refId: string, override: LibraryProductFamilyOverride | null, restoreFocus = false) =>
+    applyOverrides([{ refId, productFamily: override }], restoreFocus);
 
-  const pairLoosePhotos = async (draggedId: string, anchor: LibraryDocumentRef) => {
+  const pairLoosePhotos = async (draggedId: string, anchor: LibraryDocumentRef, restoreFocus = false) => {
     if (working || draggedId === anchor.id) return;
     const family = customFamilyForPair(anchor);
     const target: LibraryProductFamilyOverride = { kind: 'family', id: family.id, label: family.label };
     await applyOverrides([
       { refId: anchor.id, productFamily: target },
       { refId: draggedId, productFamily: target },
-    ]);
+    ], restoreFocus);
   };
 
   const onTileKeyDown = (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => {
@@ -383,8 +388,15 @@ export function ProjectProductFamiliesGrid({
     const looseCandidates = owningFamily === null
       ? projection.loose.filter(candidate => candidate.id !== photo.id).slice(0, 12)
       : [];
+    const hasMoveTargets = otherFamilies.length > 0 || looseCandidates.length > 0 || owningFamily !== null;
+    const hasGroupingItems = owningFamily !== null || hasMoveTargets || hasOverride;
 
     return (
+      <ProjectPhotoContextMenu
+        disabled={working}
+        key={photo.id}
+        onRename={() => onRenamePhoto(photo)}
+      >
       <div
         className={
           'group relative flex shrink-0 flex-col rounded border bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
@@ -395,7 +407,6 @@ export function ProjectProductFamiliesGrid({
         data-project-doc-rating={(rating ?? 0).toString()}
         data-project-doc-tile={photo.id}
         draggable={!working}
-        key={photo.id}
         onDragEnd={() => setDropTargetId(null)}
         onDragOver={owningFamily === null ? event => {
           if (!isFamilyDrag(event)) return;
@@ -480,13 +491,16 @@ export function ProjectProductFamiliesGrid({
         >
           {reserveProductSlot ? (
             <div className="min-w-0 flex-1">
-              <span
-                className="block truncate text-[11px] font-medium leading-4 text-primary"
+              <button
+                className="focus-ring block w-full truncate rounded text-left text-[11px] font-medium leading-4 text-primary"
                 data-project-doc-title={photo.id}
+                onDoubleClick={() => { if (!working) onRenamePhoto(photo); }}
+                onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); onRenamePhoto(photo); } }}
                 title={projectPhotoCardTooltip(photo)}
+                type="button"
               >
                 {photo.title}
-              </span>
+              </button>
               {productLabel ? (
                 <span
                   className="block truncate text-[10px] leading-3.5 text-secondary"
@@ -498,95 +512,134 @@ export function ProjectProductFamiliesGrid({
               ) : null}
             </div>
           ) : (
-            <span
-              className="min-w-0 flex-1 truncate text-[11px] font-medium text-primary"
-              data-project-doc-title={photo.id}
-              title={projectPhotoCardTooltip(photo)}
-            >
-              {photo.title}
-            </span>
-          )}
-          {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
-        </div>
-        <div className="flex min-w-0 items-center justify-between gap-1 border-t border-border px-1.5 py-1">
-          {owningFamily ? (
             <button
-              aria-label={COPY.notThisProductLabel(photo.title)}
-              className="focus-ring inline-flex min-h-6 min-w-0 items-center gap-1 truncate rounded border border-transparent px-1.5 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:opacity-40"
-              data-product-family-pull-out={photo.id}
-              disabled={working}
-              onClick={() => void applyOverride(photo.id, { kind: 'loose' })}
+              className="focus-ring min-w-0 flex-1 truncate rounded text-left text-[11px] font-medium text-primary"
+              data-project-doc-title={photo.id}
+              onDoubleClick={() => { if (!working) onRenamePhoto(photo); }}
+              onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); onRenamePhoto(photo); } }}
+              title={projectPhotoCardTooltip(photo)}
               type="button"
             >
-              <X aria-hidden="true" className="h-3 w-3 shrink-0" />
-              <span className="truncate">{COPY.notThisProduct}</span>
+              {photo.title}
             </button>
-          ) : <span />}
-          {otherFamilies.length > 0 || looseCandidates.length > 0 || owningFamily !== null || hasOverride ? (
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild>
-                <button
-                  aria-label={COPY.movePhotoLabel(photo.title)}
-                  className={
-                    'focus-ring inline-flex min-h-6 shrink-0 items-center justify-center gap-1 rounded border border-transparent text-[10px] text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:opacity-40 '
-                    + (owningFamily ? 'w-6' : 'px-1.5')
-                  }
-                  data-product-family-move={photo.id}
-                  disabled={working || saving}
-                  title={owningFamily ? COPY.moveTo : undefined}
-                  type="button"
+          )}
+          {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
+          <DropdownMenu.Root modal={false}>
+            <DropdownMenu.Trigger asChild>
+              <button
+                aria-label={PROJECT_GRID_COPY.details(photo.title)}
+                className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-40"
+                data-product-family-menu={photo.id}
+                disabled={working || saving}
+                type="button"
+              >
+                <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content
+                align="end"
+                className="z-50 min-w-[200px] max-w-[280px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl"
+                onCloseAutoFocus={event => {
+                  if (renameTargetRef.current?.id !== photo.id) return;
+                  renameTargetRef.current = null;
+                  event.preventDefault();
+                  onRenamePhoto(photo);
+                }}
+                sideOffset={4}
+              >
+                <DropdownMenu.Item
+                  className={MENU_ITEM_CLASS}
+                  disabled={isPlaceholder}
+                  onSelect={() => { if (!isPlaceholder) onOpenPhoto(photo); }}
                 >
-                  <ArrowRightLeft aria-hidden="true" className="h-3 w-3" />
-                  {owningFamily ? null : <span>{COPY.moveTo}</span>}
-                </button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content
-                  align="end"
-                  className="z-50 max-h-64 min-w-[200px] max-w-[280px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl"
-                  sideOffset={4}
+                  {PROJECT_OPEN_SESSION_COPY.savedSource}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className={MENU_ITEM_CLASS}
+                  onSelect={() => onQuickLookPhoto(photo)}
                 >
-                  {hasOverride ? (
-                    <DropdownMenu.Item
-                      className="focus-ring flex cursor-pointer select-none items-center rounded px-2 py-1.5 text-[12px] text-primary outline-none hover:bg-hover focus:bg-hover"
-                      data-product-family-auto-item={photo.id}
-                      onSelect={() => void applyOverride(photo.id, null)}
-                    >
-                      {COPY.groupAutomatically}
-                    </DropdownMenu.Item>
-                  ) : null}
-                  {owningFamily ? (
-                    <DropdownMenu.Item
-                      className="focus-ring flex cursor-pointer select-none items-center rounded px-2 py-1.5 text-[12px] text-primary outline-none hover:bg-hover focus:bg-hover"
-                      onSelect={() => void applyOverride(photo.id, { kind: 'loose' })}
-                    >
-                      {COPY.moveToLoose}
-                    </DropdownMenu.Item>
-                  ) : null}
-                  {otherFamilies.map(target => (
-                    <DropdownMenu.Item
-                      className="focus-ring flex cursor-pointer select-none items-center truncate rounded px-2 py-1.5 text-[12px] text-primary outline-none hover:bg-hover focus:bg-hover"
-                      key={target.id}
-                      onSelect={() => void applyOverride(photo.id, { kind: 'family', id: target.id, label: target.label })}
-                    >
-                      {COPY.moveToFamily(target.label)}
-                    </DropdownMenu.Item>
-                  ))}
-                  {looseCandidates.map(other => (
-                    <DropdownMenu.Item
-                      className="focus-ring flex cursor-pointer select-none items-center truncate rounded px-2 py-1.5 text-[12px] text-secondary outline-none hover:bg-hover hover:text-primary focus:bg-hover"
-                      key={other.id}
-                      onSelect={() => void pairLoosePhotos(photo.id, other)}
-                    >
-                      {COPY.newFamilyWith(other.title)}
-                    </DropdownMenu.Item>
-                  ))}
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
-          ) : null}
+                  {PROJECT_GRID_COPY.quickLook}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className={MENU_ITEM_CLASS}
+                  onSelect={() => { renameTargetRef.current = photo; }}
+                >
+                  {PROJECT_GRID_COPY.rename}
+                </DropdownMenu.Item>
+                {hasGroupingItems ? (
+                  <>
+                    <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                    {owningFamily ? (
+                      <DropdownMenu.Item
+                        className={MENU_ITEM_CLASS}
+                        data-product-family-pull-out={photo.id}
+                        onSelect={() => void applyOverride(photo.id, { kind: 'loose' }, true)}
+                      >
+                        {COPY.notThisProduct}
+                      </DropdownMenu.Item>
+                    ) : null}
+                    {hasMoveTargets ? (
+                      <DropdownMenu.Sub>
+                        <DropdownMenu.SubTrigger
+                          className={MENU_ITEM_CLASS}
+                          data-product-family-move={photo.id}
+                        >
+                          <span>{COPY.moveTo}</span>
+                          <ChevronRight aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-secondary" />
+                        </DropdownMenu.SubTrigger>
+                        <DropdownMenu.Portal>
+                          <DropdownMenu.SubContent
+                            className="z-50 max-h-64 min-w-[200px] max-w-[280px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl"
+                            sideOffset={4}
+                          >
+                            {owningFamily ? (
+                              <DropdownMenu.Item
+                                className={MENU_ITEM_CLASS}
+                                onSelect={() => void applyOverride(photo.id, { kind: 'loose' }, true)}
+                              >
+                                {COPY.moveToLoose}
+                              </DropdownMenu.Item>
+                            ) : null}
+                            {otherFamilies.map(target => (
+                              <DropdownMenu.Item
+                                className={`${MENU_ITEM_CLASS} truncate`}
+                                key={target.id}
+                                onSelect={() => void applyOverride(photo.id, { kind: 'family', id: target.id, label: target.label }, true)}
+                              >
+                                {COPY.moveToFamily(target.label)}
+                              </DropdownMenu.Item>
+                            ))}
+                            {looseCandidates.map(other => (
+                              <DropdownMenu.Item
+                                className={`${MENU_ITEM_CLASS} truncate`}
+                                key={other.id}
+                                onSelect={() => void pairLoosePhotos(photo.id, other, true)}
+                              >
+                                {COPY.newFamilyWith(other.title)}
+                              </DropdownMenu.Item>
+                            ))}
+                          </DropdownMenu.SubContent>
+                        </DropdownMenu.Portal>
+                      </DropdownMenu.Sub>
+                    ) : null}
+                    {hasOverride ? (
+                      <DropdownMenu.Item
+                        className={MENU_ITEM_CLASS}
+                        data-product-family-auto-item={photo.id}
+                        onSelect={() => void applyOverride(photo.id, null, true)}
+                      >
+                        {COPY.groupAutomatically}
+                      </DropdownMenu.Item>
+                    ) : null}
+                  </>
+                ) : null}
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
         </div>
       </div>
+      </ProjectPhotoContextMenu>
     );
   };
 

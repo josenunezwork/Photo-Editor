@@ -1892,7 +1892,7 @@ function assertAcyclicCallGraph(functions: readonly CapabilityFunctionDeclAst[])
         const cycleStart = path.indexOf(edge.callee);
         const cycle = [...path.slice(cycleStart >= 0 ? cycleStart : 0), edge.callee];
         throw new CapabilityCompileError(
-          `Recursive function call cycle is forbidden (${cycle.join(' -> ')}).`,
+          `Recursive function call cycle is forbidden (${cycle.join(' calls ')}).`,
           edge.line,
         );
       }

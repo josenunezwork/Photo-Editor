@@ -362,6 +362,9 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // Optional subset UI and planning stay behind their explicit Library launcher.
   'src/ui/projects/organization-lazy/',
   'src/lib/library/organization-lazy/',
+  'src/ui/projects/ProjectDocumentSelectionInspector.',
+  'src/ui/projects/projectDocumentSelectionInspectorModel.',
+  'src/ui/projects/ProjectDocumentSelectionResults.',
   // Only the optional refinement panel leaves the installed native selection graph.
   'src/ui/canvas/selection-refinement-lazy/',
   'src/ui/panels/history-recorder-lazy/',

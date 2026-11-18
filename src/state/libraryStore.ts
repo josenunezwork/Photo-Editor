@@ -74,14 +74,17 @@ import type {
   SnapshotFidelity,
 } from '@/lib/library/types';
 
+// ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
-//   1. Public Types and Sync Registration — Outcomes, CullRequest, sync backend/bootstrap registration, hydration errors.
-//   2. Store Interface and Pure Helpers   — LibraryState contract, sync authority projection, sorting/merging/refresh helpers.
-//   3. Store Implementation and Actions   — useLibraryStore state, hydration, project/document/version/brief/sync/hub actions.
+//   1. Public outcomes and cull route          — Discriminated outcomes for collection, cull, and remote-project views.
+//   2. Sync seam and hydration classification  — Process-wide Cloud-backup handle registration and IndexedDB error mapping.
+//   3. Store state and action contract         — Hydrated LibraryState interface and account-bound sync-authority projection.
+//   4. Cache ordering and cross-tab refresh    — Monotonic project sorting, mutation mirroring, and BroadcastChannel refresh.
+//   5. Store actions and sync projection       — Zustand store wiring durable libraryDb transactions to the in-memory cache.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// ── 1. Public Types and Sync Registration ─────────────────────────────────────────────────────────────────────────
+// ── 1. Public outcomes and cull route ────────────────────────────────────────
 
 export interface DocumentProductFamilyUpdate {
   readonly refId: string;
@@ -166,6 +169,8 @@ export type ProjectSourceRecoveryOutcome =
   | { status: 'uncertain'; tileDocumentId?: string }
   | { status: 'refused' }
   | { status: 'failed'; reason: string };
+
+// ── 2. Sync seam and hydration classification ────────────────────────────────
 
 /**
  * The wave-2 decoupling seam. The Projects-browser UI calls these methods; the
@@ -273,7 +278,7 @@ export function classifyLibraryHydrationFailure(error: unknown): LibraryHydratio
   return 'unknown';
 }
 
-// ── 2. Store Interface and Pure Helpers ───────────────────────────────────────────────────────────────────────────
+// ── 3. Store state and action contract ───────────────────────────────────────
 
 interface LibraryState {
   /** True once {@link hydrateLibrary} has populated the cache from IndexedDB. */
@@ -641,6 +646,8 @@ export function projectSyncAuthorityProjection(
   return state.syncAuthorityByProjectId[projectId] === true ? 'enabled' : 'local-only';
 }
 
+// ── 4. Cache ordering and cross-tab refresh ──────────────────────────────────
+
 /** Newest-updated-first ordering, matching the `loadProjects` sort. */
 function sortByUpdatedDesc(projects: LibraryProject[]): LibraryProject[] {
   return [...projects].sort((a, b) => b.updatedAt - a.updatedAt);
@@ -741,7 +748,7 @@ export function subscribeLibraryProjectRefresh(): () => void {
   };
 }
 
-// ── 3. Store Implementation and Actions ───────────────────────────────────────────────────────────────────────────
+// ── 5. Store actions and sync projection ─────────────────────────────────────
 
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrated: false,

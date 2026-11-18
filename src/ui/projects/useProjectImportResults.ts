@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { ProjectImportResultDialogProps } from '@/ui/projects/organization-lazy/ProjectImportResultDialog';
+import type { ProjectImportUpgradeStripProps } from '@/ui/projects/organization-lazy/projectImportUpgradeFlow';
 import { importResultText, projectImportResult, PROJECT_IMPORT_RESULT_LIMITS,
   type ProjectImportResult, type ProjectImportResultTicket, type ProjectImportRoute,
   type ProjectImportSettlement, type ProjectImportUpgradeState } from './projectImportResultModel';
@@ -19,7 +20,7 @@ export interface ProjectImportResultReview {
   phase: 'loading' | 'ready' | 'unavailable';
   Body: ComponentType<ProjectImportResultDialogProps> | null;
 }
-interface Visit {
+export interface ImportResultsVisit {
   token: object;
   active: boolean;
   serial: number;
@@ -28,6 +29,14 @@ interface Visit {
   focus: ProjectImportResultReview | null;
   matchControllers: Map<number, AbortController>;
   upgradeRunControllers: Map<number, AbortController>;
+}
+export interface ImportUpgradeController {
+  openUpgrade: (id: number, opener: HTMLButtonElement) => void;
+  dismissUpgrade: (id: number) => void;
+  startUpgrade: (id: number, selectedIds: ReadonlySet<string>, shown: ProjectImportResultReview) => void;
+  stopUpgrade: (id: number) => void;
+  completeUpgrade: (id: number, upgrade: ProjectImportUpgradeState, shown: ProjectImportResultReview) => void;
+  undoUpgrade: (id: number) => void;
 }
 export interface ProjectImportResults extends ProjectImportResultPublisher {
   reports: readonly ProjectImportResult[];
@@ -42,6 +51,7 @@ export interface ProjectImportResults extends ProjectImportResultPublisher {
   stopUpgrade?: (id: number) => void;
   completeUpgrade?: (id: number, upgrade: ProjectImportUpgradeState, shown: ProjectImportResultReview) => void;
   undoUpgrade?: (id: number) => void;
+  UpgradeStrip?: ComponentType<ProjectImportUpgradeStripProps> | null;
 }
 function projectsVisible(): boolean {
   return useEditorStore.getState().hubOpen && useLibraryStore.getState().hubSection === 'projects';
@@ -49,11 +59,13 @@ function projectsVisible(): boolean {
 
 /** A Hub departure invalidates tickets and loading continuations, without touching native requests. */
 export function useProjectImportResults(): ProjectImportResults {
-  const visit = useRef<Visit | null>(null);
+  const visit = useRef<ImportResultsVisit | null>(null);
+  const upgradeControllerRef = useRef<ImportUpgradeController | null>(null);
+  const upgradeStripRef = useRef<ComponentType<ProjectImportUpgradeStripProps> | null>(null);
   const [reports, setReports] = useState<readonly ProjectImportResult[]>([]);
   const [review, setReview] = useState<ProjectImportResultReview | null>(null);
   useLayoutEffect(() => {
-    const owner: Visit = {
+    const owner: ImportResultsVisit = {
       token: {},
       active: projectsVisible(),
       serial: 0,
@@ -98,7 +110,7 @@ export function useProjectImportResults(): ProjectImportResults {
     const owner = visit.current;
     return owner?.active && projectsVisible() ? owner : null;
   };
-  const updateReport = (owner: Visit, id: number, map: (entry: ProjectImportResult) => ProjectImportResult) => {
+  const updateReport = (owner: ImportResultsVisit, id: number, map: (entry: ProjectImportResult) => ProjectImportResult) => {
     if (current() !== owner || !owner.reports.some(entry => entry.id === id)) return;
     owner.reports = owner.reports.map(entry => (entry.id === id ? map(entry) : entry));
     setReports(owner.reports);
@@ -141,28 +153,25 @@ export function useProjectImportResults(): ProjectImportResults {
       if (settlement.kind === 'returned' && settlement.summary.added > 0 && (ticket.priorDocumentIds?.size ?? 0) > 0) {
         const controller = new AbortController();
         owner.matchControllers.set(result.id, controller);
-        void Promise.all([
-          import('@/lib/library/organization-lazy/projectImportUpgradeMatch'),
-          import('@/lib/library/organization-lazy/projectImportUpgradeCopy'),
-        ]).then(async ([matchMod, copyMod]) => {
+        void import('@/ui/projects/organization-lazy/projectImportUpgradeFlow').then(async flowMod => {
+          upgradeStripRef.current = flowMod.ProjectImportUpgradeStrip;
+          upgradeControllerRef.current ??= flowMod.createImportUpgradeController({
+            current,
+            updateReport,
+            setReview,
+            hubProjectId: () => useLibraryStore.getState().hubProjectId,
+          });
           if (current() !== owner || controller.signal.aborted || !owner.reports.some(entry => entry.id === result.id)) return;
           const liveProject = useLibraryStore.getState().projects.find(entry => entry.id === ticket.projectId);
           if (!liveProject || liveProject.createdAt !== ticket.projectCreatedAt) return;
-          const pairs = await matchMod.findImportUpgradeMatches({
+          const upgrade = await flowMod.detectImportUpgradeState({
             documents: liveProject.documents,
             priorDocumentIds: ticket.priorDocumentIds!,
             written: settlement.written,
             attemptedSourceNames: settlement.sources.map(source => source.file.name),
             signal: controller.signal,
           });
-          if (current() !== owner || controller.signal.aborted || pairs.length === 0) return;
-          const summary = matchMod.summarizeImportUpgradeMatches(pairs);
-          const upgrade: ProjectImportUpgradeState = {
-            phase: 'available',
-            pairs,
-            noticeText: copyMod.PROJECT_IMPORT_UPGRADE_COPY.matchNotice(pairs.length, summary),
-            actionLabel: copyMod.PROJECT_IMPORT_UPGRADE_COPY.replaceAction(pairs.length),
-          };
+          if (current() !== owner || !upgrade) return;
           updateReport(owner, result.id, entry => (entry.upgrade ? entry : { ...entry, upgrade }));
         }).catch(() => {}).finally(() => { owner.matchControllers.delete(result.id); });
       }
@@ -192,189 +201,11 @@ export function useProjectImportResults(): ProjectImportResults {
       owner.review = unavailable; setReview(unavailable);
     });
   };
-  const openUpgrade = (id: number, opener: HTMLButtonElement) => {
-    const owner = current();
-    const report = owner?.reports.find(entry => entry.id === id);
-    if (!owner || report?.upgrade?.phase !== 'available') return;
-    if (owner.review && (owner.review.id !== id || owner.review.mode === 'upgrade')) return;
-    const anchor = (owner.review?.opener.deref()?.isConnected ? owner.review.opener.deref()! : null) ?? opener;
-    if (!anchor.isConnected) return;
-    anchor.focus({ preventScroll: true });
-    const root = anchor.closest('[data-project-import-results]')?.parentElement;
-    const shown: ProjectImportResultReview = { id, mode: 'upgrade', projectId: useLibraryStore.getState().hubProjectId,
-      opener: new WeakRef(anchor), fallback: root ? new WeakRef(root) : null, phase: 'loading', Body: null };
-    owner.focus = null; owner.review = shown; setReview(shown);
-    void import('@/ui/projects/organization-lazy/ProjectImportUpgradeDialog').then(module => {
-      if (current() !== owner || owner.review !== shown) return;
-      const button = shown.opener.deref();
-      if (!button?.isConnected || button.ownerDocument.activeElement !== button
-        || button.closest('[hidden], [inert], [aria-hidden="true"]')
-        || button.ownerDocument.visibilityState !== 'visible' || !button.ownerDocument.hasFocus()) {
-        owner.review = null; setReview(null); return;
-      }
-      const ready: ProjectImportResultReview = { ...shown, phase: 'ready', Body: module.ProjectImportUpgradeDialog };
-      owner.review = ready; setReview(ready);
-    }).catch(() => {
-      if (current() !== owner || owner.review !== shown) return;
-      const unavailable: ProjectImportResultReview = { ...shown, phase: 'unavailable' };
-      owner.review = unavailable; setReview(unavailable);
-    });
-  };
-  const dismissUpgrade = (id: number) => {
-    const owner = current();
-    if (!owner) return;
-    owner.matchControllers.get(id)?.abort();
-    owner.matchControllers.delete(id);
-    if (owner.review?.id === id && owner.review.mode === 'upgrade') {
-      owner.focus = owner.review.phase === 'ready' ? owner.review : null;
-      owner.review = null; setReview(null);
-    }
-    updateReport(owner, id, entry => {
-      const { upgrade: _removed, ...rest } = entry;
-      return rest;
-    });
-  };
-  const stopUpgrade = (id: number) => {
-    const owner = current();
-    if (!owner) return;
-    const controller = owner.upgradeRunControllers.get(id);
-    if (!controller) return;
-    controller.abort();
-    updateReport(owner, id, entry =>
-      entry.upgrade?.phase === 'replacing' && !entry.upgrade.stopping
-        ? { ...entry, upgrade: { ...entry.upgrade, stopping: true } }
-        : entry);
-  };
-  const startUpgrade = (id: number, selectedIds: ReadonlySet<string>, shown: ProjectImportResultReview) => {
-    const owner = current();
-    const report = owner?.reports.find(entry => entry.id === id);
-    if (!owner || report?.upgrade?.phase !== 'available' || owner.upgradeRunControllers.has(id)) return;
-    const allPairs = report.upgrade.pairs;
-    const selectedPairs = allPairs.filter(pair => selectedIds.has(pair.existingId));
-    if (selectedPairs.length === 0) return;
-    const controller = new AbortController();
-    owner.upgradeRunControllers.set(id, controller);
-    updateReport(owner, id, entry => ({
-      ...entry,
-      upgrade: {
-        phase: 'replacing',
-        pairs: allPairs,
-        selectedIds: new Set(selectedIds),
-        done: 0,
-        total: selectedPairs.length,
-        stopping: false,
-      },
-    }));
-    void Promise.all([
-      import('@/lib/library/organization-lazy/projectImportUpgradeActions'),
-      import('@/lib/library/organization-lazy/projectImportUpgradeCopy'),
-      import('./projectEditorSession'),
-      import('@/state/documentTabsStore'),
-    ]).then(async ([actionsMod, copyMod, sessionMod, tabsMod]) => {
-      const isPhotoOpenInCurrentTab = (projectId: string, refId: string): boolean => {
-        const tabs = tabsMod.useDocumentTabsStore.getState();
-        return sessionMod.projectEditorSession(projectId, refId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document) !== null;
-      };
-      const runResult = await actionsMod.replaceProjectImportUpgrades({
-        projectId: report.projectId,
-        projectCreatedAt: report.projectCreatedAt,
-        pairs: selectedPairs,
-        signal: controller.signal,
-        onProgress: (done, total) => {
-          updateReport(owner, id, entry =>
-            entry.upgrade?.phase === 'replacing'
-              ? { ...entry, upgrade: { ...entry.upgrade, done, total } }
-              : entry);
-        },
-      }, { isPhotoOpenInCurrentTab });
-      if (current() !== owner) return;
-      const replacedState: ProjectImportUpgradeState = {
-        phase: 'replaced',
-        replacedCount: runResult.replacedCount,
-        skipped: runResult.skipped,
-        summaryText: copyMod.PROJECT_IMPORT_UPGRADE_COPY.replacedSummary(
-          runResult.replacedCount,
-          runResult.skipped,
-          runResult.stopped,
-        ),
-        undoReceipt: runResult.undoReceipt,
-        undoing: false,
-        undoError: null,
-      };
-      updateReport(owner, id, entry => ({ ...entry, upgrade: replacedState }));
-      if (owner.review === shown) {
-        owner.focus = shown;
-        owner.review = null;
-        setReview(null);
-      }
-    }).catch(() => {
-      if (current() !== owner) return;
-      if (owner.review === shown) {
-        owner.focus = shown;
-        owner.review = null;
-        setReview(null);
-      }
-    }).finally(() => {
-      owner.upgradeRunControllers.delete(id);
-    });
-  };
-  const completeUpgrade = (id: number, upgrade: ProjectImportUpgradeState, shown: ProjectImportResultReview) => {
-    const owner = current();
-    if (!owner) return;
-    updateReport(owner, id, entry => ({ ...entry, upgrade }));
-    if (owner.review === shown) {
-      owner.focus = shown;
-      owner.review = null; setReview(null);
-    }
-  };
-  const undoUpgrade = (id: number) => {
-    const owner = current();
-    const report = owner?.reports.find(entry => entry.id === id);
-    if (!owner || report?.upgrade?.phase !== 'replaced' || !report.upgrade.undoReceipt || report.upgrade.undoing) return;
-    const receipt = report.upgrade.undoReceipt;
-    updateReport(owner, id, entry => entry.upgrade?.phase === 'replaced'
-      ? { ...entry, upgrade: { ...entry.upgrade, undoing: true, undoError: null } }
-      : entry);
-    void Promise.all([
-      import('@/lib/library/organization-lazy/projectImportUpgradeActions'),
-      import('@/lib/library/organization-lazy/projectImportUpgradeCopy'),
-      import('./projectEditorSession'),
-      import('@/state/documentTabsStore'),
-    ]).then(async ([actionsMod, copyMod, sessionMod, tabsMod]) => {
-      const isPhotoOpenInCurrentTab = (projectId: string, refId: string): boolean => {
-        const tabs = tabsMod.useDocumentTabsStore.getState();
-        return sessionMod.projectEditorSession(projectId, refId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document) !== null;
-      };
-      const outcome = await actionsMod.undoProjectImportUpgrades(receipt, { isPhotoOpenInCurrentTab });
-      if (current() !== owner) return;
-      updateReport(owner, id, entry => {
-        if (entry.upgrade?.phase !== 'replaced') return entry;
-        if (outcome.status === 'undone') {
-          return {
-            ...entry,
-            upgrade: {
-              phase: 'undone',
-              summaryText: copyMod.PROJECT_IMPORT_UPGRADE_COPY.undoneSummary(
-                outcome.restoredCount,
-                outcome.skippedTitles,
-              ),
-            },
-          };
-        }
-        return { ...entry, upgrade: { ...entry.upgrade, undoing: false, undoError: outcome.reason } };
-      });
-    }).catch(() => {
-      if (current() !== owner) return;
-      updateReport(owner, id, entry => entry.upgrade?.phase === 'replaced'
-        ? { ...entry, upgrade: { ...entry.upgrade, undoing: false } }
-        : entry);
-    });
-  };
   const close = (shown: ProjectImportResultReview) => {
     const owner = current();
     if (!owner || owner.review !== shown) return;
     if (shown.mode === 'upgrade') {
-      stopUpgrade(shown.id);
+      upgradeControllerRef.current?.stopUpgrade(shown.id);
     }
     owner.focus = shown;
     owner.review = null; setReview(null);
@@ -421,5 +252,21 @@ export function useProjectImportResults(): ProjectImportResults {
     }
     restoreFocus(shown);
   });
-  return { reports, review, capture, publish, open, close, dismiss, restoreFocus, openUpgrade, dismissUpgrade, startUpgrade, stopUpgrade, completeUpgrade, undoUpgrade };
+  return {
+    reports,
+    review,
+    capture,
+    publish,
+    open,
+    close,
+    dismiss,
+    restoreFocus,
+    openUpgrade: (id, opener) => upgradeControllerRef.current?.openUpgrade(id, opener),
+    dismissUpgrade: id => upgradeControllerRef.current?.dismissUpgrade(id),
+    startUpgrade: (id, selectedIds, shown) => upgradeControllerRef.current?.startUpgrade(id, selectedIds, shown),
+    stopUpgrade: id => upgradeControllerRef.current?.stopUpgrade(id),
+    completeUpgrade: (id, upgrade, shown) => upgradeControllerRef.current?.completeUpgrade(id, upgrade, shown),
+    undoUpgrade: id => upgradeControllerRef.current?.undoUpgrade(id),
+    UpgradeStrip: upgradeStripRef.current,
+  };
 }

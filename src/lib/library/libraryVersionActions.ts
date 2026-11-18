@@ -10,11 +10,19 @@
 import type {
   LibraryDocumentRef,
   LibraryDocumentVersion,
+  LibraryPhotoReplacement,
   LibraryProject,
   SnapshotFidelity,
 } from './types';
 
-import { matchesProjectPhotoHead, restorePhotoReplacement, type ProjectPhotoHead } from './projectPhotoHead';
+import {
+  isValidPhotoReplacement,
+  matchesProjectPhotoHead,
+  MAX_REPLACEMENT_VERSION_IDS,
+  readPhotoReplacement,
+  versionEpochInReplacement,
+  type ProjectPhotoHead,
+} from './projectPhotoHead';
 
 interface ProjectPhotoWriteExpectation {
   readonly expectedHead?: ProjectPhotoHead;
@@ -335,6 +343,74 @@ export type RestoreProjectDocumentVersionConflictV1 =
 interface RestoreProjectDocumentVersionPlanV1 {
   readonly project: LibraryProject | null;
   readonly conflict: RestoreProjectDocumentVersionConflictV1 | null;
+}
+
+/**
+ * Updates `replacedSource` when a version-shelf entry becomes the active head,
+ * rewriting `activeEpoch` (including `0` when restoring a pre-replace version)
+ * so Keeps from other replacement epochs never count toward the restored head.
+ */
+function restorePhotoReplacement(
+  ref: Pick<LibraryDocumentRef, 'replacedSource'>,
+  restoredVersion: Pick<LibraryDocumentVersion, 'id' | 'tileDocumentId'>,
+  archivedHeadId: string,
+  versionsAfterRestore: readonly Pick<LibraryDocumentVersion, 'id'>[],
+): LibraryPhotoReplacement | undefined {
+  const replacement = readPhotoReplacement(ref);
+  if (!replacement) return undefined;
+  const restoredEpoch = versionEpochInReplacement(replacement, restoredVersion.id);
+  const outgoingEpoch = replacement.lineage?.activeEpoch ?? 1;
+  const maxEpoch = replacement.lineage?.maxEpoch ?? 1;
+  if (!replacement.lineage && outgoingEpoch === 1 && restoredEpoch === 1) {
+    const candidate: LibraryPhotoReplacement = {
+      tileDocumentId: restoredVersion.tileDocumentId,
+      archivedVersionId: replacement.archivedVersionId,
+      priorVersionIds: replacement.priorVersionIds,
+    };
+    return isValidPhotoReplacement(candidate) ? candidate : replacement;
+  }
+  const epochMap = new Map<string, number>();
+  const anchor0 = replacement.lineage
+    ? replacement.lineage.epochs.find(entry => entry[1] === 0)?.[0]
+    : replacement.archivedVersionId;
+  if (anchor0 && anchor0 !== archivedHeadId) epochMap.set(anchor0, 0);
+  for (const version of versionsAfterRestore) {
+    if (version.id === archivedHeadId) {
+      epochMap.set(archivedHeadId, outgoingEpoch);
+    } else {
+      epochMap.set(version.id, versionEpochInReplacement(replacement, version.id));
+    }
+  }
+  const nonActiveIds: string[] = [];
+  for (const version of versionsAfterRestore) {
+    if ((epochMap.get(version.id) ?? restoredEpoch) !== restoredEpoch) {
+      nonActiveIds.push(version.id);
+    }
+  }
+  const fallbackPriorId = anchor0 ?? replacement.archivedVersionId;
+  if (nonActiveIds.length === 0) {
+    nonActiveIds.push(fallbackPriorId);
+  }
+  const priorVersionIds = nonActiveIds.length <= MAX_REPLACEMENT_VERSION_IDS
+    ? nonActiveIds
+    : [
+        ...(anchor0 ? [anchor0] : []),
+        ...nonActiveIds.filter(id => id !== anchor0).slice(0, MAX_REPLACEMENT_VERSION_IDS - (anchor0 ? 1 : 0)),
+      ];
+  const archivedVersionId = priorVersionIds.includes(replacement.archivedVersionId)
+    ? replacement.archivedVersionId
+    : priorVersionIds[priorVersionIds.length - 1]!;
+  const candidate: LibraryPhotoReplacement = {
+    tileDocumentId: restoredVersion.tileDocumentId,
+    archivedVersionId,
+    priorVersionIds,
+    lineage: {
+      activeEpoch: restoredEpoch,
+      maxEpoch,
+      epochs: [...epochMap.entries()],
+    },
+  };
+  return isValidPhotoReplacement(candidate) ? candidate : replacement;
 }
 
 export function planRestoreProjectDocumentVersionV1(

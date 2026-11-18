@@ -2,7 +2,7 @@ import type { ProjectMethodNativePixels } from './projectMethodNativePixels';
 import { readExactDataRecord, readDenseDataArray } from '@/lib/automation/core/exactData';
 import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
-import type { ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
+import { MAX_REPLACEMENT_EPOCHS, type ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
 
 export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
 export const projectMethodPublicationId = (operationId: string): string => `publication-attempt:${operationId}`;
@@ -59,6 +59,7 @@ export interface ProjectMethodPublicationReceipt {
   readonly headTileDocumentId: string;
   readonly priorHeadTileDocumentId: string;
   readonly documentRevision: number;
+  readonly replacementEpoch?: number;
 }
 export interface ProjectMethodKeepJournal {
   readonly operationId: string;
@@ -113,9 +114,14 @@ export function decodeProjectMethodResult(value: unknown): ProjectMethodResultRe
   return v && id(v.candidateId) && hash(v.payloadDigest) && integer(v.storageBytes) && v.storageBytes <= 1024 * 1024 * 1024 && jsonText(v.executionJson, 32768) ? v as unknown as ProjectMethodResultReceipt : null;
 }
 function decodeProjectMethodPublication(value: unknown): ProjectMethodPublicationReceipt | null {
-  const p = readExactDataRecord(value, { required: ['operationId', 'commandId', 'versionId', 'headTileDocumentId', 'priorHeadTileDocumentId', 'documentRevision'] });
+  const p = readExactDataRecord(value, {
+    required: ['operationId', 'commandId', 'versionId', 'headTileDocumentId', 'priorHeadTileDocumentId', 'documentRevision'],
+    optional: ['replacementEpoch'],
+  });
   return p && id(p.operationId) && id(p.commandId) && id(p.versionId) && id(p.headTileDocumentId)
-    && id(p.priorHeadTileDocumentId) && integer(p.documentRevision) ? p as unknown as ProjectMethodPublicationReceipt : null;
+    && id(p.priorHeadTileDocumentId) && integer(p.documentRevision)
+    && (p.replacementEpoch === undefined || (integer(p.replacementEpoch) && p.replacementEpoch <= MAX_REPLACEMENT_EPOCHS))
+    ? p as unknown as ProjectMethodPublicationReceipt : null;
 }
 
 export function decodeProjectMethodKeep(value: unknown): ProjectMethodKeepJournal | null {

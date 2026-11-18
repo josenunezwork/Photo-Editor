@@ -47,6 +47,7 @@ export const PROJECT_PRODUCT_LIST_COPY = Object.freeze({
   nothingToUndo: 'Nothing to undo: those photos changed since.',
   saveConflict: 'This project changed while you were reviewing. Reopen Match to a Product List to check again.',
   saveFailed: 'Could not save the matched product details.',
+  undoFailed: 'Could not undo the product details change.',
   undo: 'Undo',
   dismiss: 'Dismiss',
 });
