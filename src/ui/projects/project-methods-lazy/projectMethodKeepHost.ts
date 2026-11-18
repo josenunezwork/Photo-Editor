@@ -1,3 +1,5 @@
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { advanceProjectDocumentLink, projectPhotoIsStale } from '@/ui/projects/projectDocumentLinkage';
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectMethodLibraryPorts, type ProjectMethodPhotoContext, type ProjectMethodRekeepEditorState } from '@/lib/automation/project/jobs/projectMethodLibrary';
@@ -127,6 +129,7 @@ export function projectMethodKeepPorts(current: CanvasActions) {
       const tabs = useDocumentTabsStore.getState();
       const open = projectEditorSession(projectId, documentRefId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
       if (open) {
+        if (projectPhotoIsStale(open.document, project, ref)) throw new Error(PROJECT_LINKED_COPY.stalePhoto);
         await actions().switchDocumentTab(open.tabId);
         if (useEditorStore.getState().document !== open.document) throw new Error('The photo changed before Keep finished.');
         return run({ ...context(() => useDocumentTabsStore.getState().activeTabId === open.tabId), revisionAtOpen: open.revisionAtOpen });
@@ -149,7 +152,9 @@ export function projectMethodKeepPorts(current: CanvasActions) {
       const session = open.tabId === tabs.activeTabId ? editor : tabs.tabs.find(tab => tab.id === open.tabId)?.session;
       return session ? { document: open.document, history: session.history } : null;
     },
-    onProjectChanged(project: LibraryProject) {
+    onProjectChanged(project: LibraryProject, document, refId) {
+      const ref = project.documents.find(item => item.id === refId);
+      if (document && ref) advanceProjectDocumentLink(document, project, ref);
       useLibraryStore.setState(state => ({ projects: state.projects.map(item => item.id === project.id && item.updatedAt <= project.updatedAt ? project : item) }));
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',

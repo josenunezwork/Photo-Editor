@@ -14,22 +14,7 @@ import type {
   SnapshotFidelity,
 } from './types';
 
-export interface ProjectPhotoHead {
-  readonly tileDocumentId: string | null;
-  readonly revisionAtAdd: number | null;
-}
-
-export function projectPhotoHead(ref: LibraryDocumentRef): ProjectPhotoHead | undefined {
-  if (ref.source.kind === 'placeholder') return undefined;
-  return { tileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
-    revisionAtAdd: ref.revisionAtAdd ?? null };
-}
-
-export function matchesProjectPhotoHead(ref: LibraryDocumentRef | undefined, expected: Partial<ProjectPhotoHead>): boolean {
-  const head = ref && projectPhotoHead(ref);
-  return !!head && (expected.tileDocumentId === undefined || head.tileDocumentId === expected.tileDocumentId)
-    && (expected.revisionAtAdd === undefined || head.revisionAtAdd === expected.revisionAtAdd);
-}
+import { matchesProjectPhotoHead, type ProjectPhotoHead } from './projectPhotoHead';
 
 interface ProjectPhotoWriteExpectation {
   readonly expectedHead?: ProjectPhotoHead;
@@ -38,7 +23,8 @@ interface ProjectPhotoWriteExpectation {
 }
 
 function mayWritePhoto(project: LibraryProject, ref: LibraryDocumentRef, expected?: ProjectPhotoWriteExpectation): boolean {
-  return (expected?.expectedProjectCreatedAt === undefined || expected.expectedProjectCreatedAt === project.createdAt)
+  return project.deletedAt === undefined
+    && (expected?.expectedProjectCreatedAt === undefined || expected.expectedProjectCreatedAt === project.createdAt)
     && (!expected?.expectedHead || matchesProjectPhotoHead(ref, expected.expectedHead));
 }
 
@@ -364,7 +350,8 @@ export function planRestoreProjectDocumentVersionV1(
   const ref = project.documents.find((document) => document.id === refId);
   if (expected) {
     if (assertMayRestore && !assertMayRestore()) return { project: null, conflict: 'open-in-editor' };
-    if (expected.expectedProjectCreatedAt !== undefined && project.createdAt !== expected.expectedProjectCreatedAt) {
+    if (project.deletedAt !== undefined
+      || expected.expectedProjectCreatedAt !== undefined && project.createdAt !== expected.expectedProjectCreatedAt) {
       return { project: null, conflict: 'project-incarnation-moved' };
     }
     if (expected.expectedProjectUpdatedAt !== undefined && project.updatedAt !== expected.expectedProjectUpdatedAt) {

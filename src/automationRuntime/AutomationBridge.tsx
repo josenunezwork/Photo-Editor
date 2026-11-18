@@ -2,7 +2,7 @@ import type { AutomationLocalMethodRequest } from '@/lib/automation/recipe/local
 import type { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAutomation';
 import { parseProjectManagementRequest, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
 import type { ProjectManagementResult } from '@/ui/automation/shared/automationProjectManagement';
-import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { TonePolicy } from '@/lib/automation/recipe/tonePolicySchema';
 import type { ToneReport } from '@/lib/automation/agent/creativePartner/tonePolicy';
 import { useEffect, useRef } from 'react';
@@ -525,13 +525,15 @@ function createAutomationBridgeInstance({
         const outcome = await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title, { executionGateAlreadyOwned: true });
         requireAutomationImagePublication(outcome.opened);
         const opened = useEditorStore.getState().document;
-        if (opened) rememberProjectDocumentLink(opened.id, { projectId, refId: ref.id });
+        if (opened) rememberProjectDocumentLink(opened.id, projectDocumentLink(projectId, ref, opened.revision, project.createdAt));
         return currentAutomationStatus();
       }
       const materialization = await materializeProjectDocuments([ref], { ensureReadPermission: async handle => !handle.queryPermission || (await handle.queryPermission({ mode: 'read' })) === 'granted' });
       if (materialization.files.length === 0) throw new Error(materialization.errors[0]?.message ?? 'Could not open "' + ref.title + '".');
       const outcome = await actions.openFileByMode(materialization.files[0], 'open', { executionGateAlreadyOwned: true });
       requireAutomationImagePublication(outcome.opened);
+      const opened = useEditorStore.getState().document;
+      if (opened) rememberProjectDocumentLink(opened.id, projectDocumentLink(projectId, ref, opened.revision, project.createdAt));
       return currentAutomationStatus();
     },
     publishReport: publishExecutorReport,

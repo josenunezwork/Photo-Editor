@@ -1,4 +1,4 @@
-import { matchesProjectPhotoHead } from '@/lib/library/libraryVersionActions';
+import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';

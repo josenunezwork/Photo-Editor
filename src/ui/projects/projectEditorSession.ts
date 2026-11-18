@@ -2,6 +2,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { Document } from '@/model/Document';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
+import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { getProjectDocumentLink } from './projectDocumentLinkage';
 
 /** An original opened later never hides a live edit; closed tabs cannot supply an appearance. */
@@ -33,7 +34,10 @@ export function projectEditorThumbnail(ref: LibraryDocumentRef, preview?: string
 }
 
 export function projectSessionHasUnsavedEdit(ref: LibraryDocumentRef, session: ReturnType<typeof projectEditorSession>): boolean {
-  return !!session && session.document.revision !== (ref.revisionAtAdd ?? session.revisionAtOpen ?? session.document.revision);
+  if (!session) return false;
+  const link = getProjectDocumentLink(session.document.id);
+  const savedRevision = link?.head && !matchesProjectPhotoHead(ref, link.head) ? session.revisionAtOpen : ref.revisionAtAdd;
+  return session.document.revision !== (savedRevision ?? session.revisionAtOpen ?? session.document.revision);
 }
 
 /**

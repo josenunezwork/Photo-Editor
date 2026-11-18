@@ -1,3 +1,4 @@
+import { matchesProjectPhotoHead, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { PROJECT_MANAGEMENT_COPY as COPY } from './automationProjectManagementCopy';
 import { loadProjectStrict, readProjectIncarnationV1, refsWithLibraryThumbnailDataUrls, restoreProjectDocumentVersion } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -9,7 +10,7 @@ import { parseProjectManagementRequest, type ProjectManagementCommand, type Proj
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { advanceProjectDocumentLink, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoDateError } from '@/ui/projects/projectPhotoQueryModel';
 import { sortDocuments } from '@/ui/projects/browserModel';
 import { ensureLibraryHydrated } from './automationProjectCommands';
@@ -183,6 +184,9 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
       if (!document || !actions || ref.source.kind !== 'snapshot' || link?.projectId !== project.id || link.refId !== ref.id) {
         throw new Error(COPY.versionOpenRequired);
       }
+      const expectedHead = link.head ?? projectPhotoHead(ref);
+      if (!expectedHead || !matchesProjectPhotoHead(ref, expectedHead)
+        || link.projectCreatedAt !== undefined && link.projectCreatedAt !== project.createdAt) throw new Error(COPY.sourceChanged);
       const revision = document.revision;
       const checkEditor = () => {
         const live = useEditorStore.getState();
@@ -204,9 +208,7 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
       }
       const result = await store.pushDocumentVersionModeV1(project.id, ref.id, { ...saved,
         width: document.width, height: document.height, layerCount: document.layers.length, revision }, crypto.randomUUID(), {
-        mode: 'archive-head', expectedHeadTileDocumentId: ref.source.tileDocumentId,
-        expectedHeadRevisionAtAdd: ref.revisionAtAdd ?? null, expectedVersionCount: ref.versions?.length ?? 0,
-        expectedProjectUpdatedAt: project.updatedAt,
+        mode: 'archive-head', expectedHead, expectedProjectCreatedAt: project.createdAt,
         assertMaySave: () => { try { checkEditor(); return true; } catch { return false; } },
       }).catch(async error => {
         const { discardFreshProjectDocumentSnapshotV1 } = await import('@/lib/library/projectDocuments');
@@ -218,6 +220,8 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
         await discardFreshProjectDocumentSnapshotV1(saved);
         throw new Error(COPY.versionRefused);
       }
+      const installed = result.project.documents.find(item => item.id === ref.id);
+      if (installed) advanceProjectDocumentLink(document, result.project, installed);
       return { ...base, documentIds: [ref.id], status: 'saved' };
     }
     case 'restore-version': {
@@ -227,7 +231,7 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
       const incarnation = await readProjectIncarnationV1(project.id, project.createdAt);
       if (!incarnation) throw new Error(COPY.restoreProjectChanged);
       const result = await restoreProjectDocumentVersion(project.id, ref.id, request.versionId, crypto.randomUUID(), Date.now(), {
-        expectedProjectIncarnation: incarnation, expectedProjectUpdatedAt: project.updatedAt,
+        expectedProjectIncarnation: incarnation,
         expectedHeadTileDocumentId: ref.source.tileDocumentId, expectedHeadRevisionAtAdd: ref.revisionAtAdd,
         expectedVersionTileDocumentId: version.tileDocumentId, expectedVersionRevisionAtSave: version.revisionAtSave,
         expectedVersionSavedAt: version.savedAt,

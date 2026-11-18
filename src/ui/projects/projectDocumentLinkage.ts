@@ -1,3 +1,6 @@
+import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { Document } from '@/model/Document';
 import { observeProjectAskPhotoMemory } from './projectAskPhotoHistory';
 
 /**
@@ -19,6 +22,8 @@ export interface ProjectDocumentLink {
   refId: string;
   revisionAtOpen?: number;
   tileDocumentIdAtOpen?: string;
+  head?: ProjectPhotoHead;
+  projectCreatedAt?: number;
 }
 
 const links = new Map<string, ProjectDocumentLink>();
@@ -29,10 +34,30 @@ let observingPhotoHistory = false;
  * `{ projectId, refId }` pair). Overwrites any prior entry for the same id.
  */
 export function rememberProjectDocumentLink(documentId: string, link: ProjectDocumentLink): void {
-  links.set(documentId, { ...link });
+  links.set(documentId, { ...link, ...(link.head ? { head: { ...link.head } } : {}) });
   if (!observingPhotoHistory) {
     observeProjectAskPhotoMemory(id => links.has(id));
     observingPhotoHistory = true;
+  }
+}
+
+export function projectDocumentLink(projectId: string, ref: LibraryDocumentRef, revision?: number, projectCreatedAt?: number): ProjectDocumentLink {
+  const head = projectPhotoHead(ref);
+  return { projectId, refId: ref.id, revisionAtOpen: revision,
+    tileDocumentIdAtOpen: head?.tileDocumentId ?? undefined, head, projectCreatedAt };
+}
+
+export function projectPhotoIsStale(document: Document | null, project: LibraryProject, ref: LibraryDocumentRef): boolean {
+  const link = document && getProjectDocumentLink(document.id);
+  return !!link?.head && link.projectId === project.id && link.refId === ref.id
+    && (link.projectCreatedAt !== undefined && project.createdAt !== link.projectCreatedAt
+      || !matchesProjectPhotoHead(ref, link.head));
+}
+
+export function advanceProjectDocumentLink(document: Document, project: LibraryProject, ref: LibraryDocumentRef): void {
+  const link = getProjectDocumentLink(document.id);
+  if (link?.projectId === project.id && link.refId === ref.id) {
+    rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
   }
 }
 
