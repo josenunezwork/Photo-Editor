@@ -51,7 +51,6 @@ function signature(overrides: Partial<OverlayLiveSignature> = {}): OverlayLiveSi
     cursor: null,
     cloneSource: null,
     cloneAlignedOffset: null,
-    canvasMarks: null,
     quickMaskSession: null,
     quickMaskRevision: -1,
     ...overrides,
@@ -104,7 +103,6 @@ describe('overlay idle repaint fence — behaviour', () => {
       { cursor: { x: 1, y: 2 } },
       { cloneSource: { x: 3, y: 4 } },
       { cloneAlignedOffset: { x: 5, y: 6 } },
-      { canvasMarks: { marks: [], activeMarkId: null } },
       { quickMaskSession: { revision: 1 }, quickMaskRevision: 1 },
       { quickMaskRevision: 7 },
     ];

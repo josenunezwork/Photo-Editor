@@ -54,7 +54,7 @@ import type { Compositor, LayerResourceResidencyWitnessV1, ReadbackPixels } from
 import { rendererFirstUse } from '@/engine/rendererFirstUse';
 import type { RetainedLayerThumbnail } from '@/engine/layerThumbnailRetention';
 // Type-only: a value import would pull the inspector's perceptual-analysis code into the boot chunk.
-import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
+import type { PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
 import type { AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
@@ -226,23 +226,6 @@ import { toolHasFamily } from '@/model/toolRegistry';
 import { strokeCoverageSource, strokeDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-/*
-  CR6 — the transient marks layer. Both modules are agent-agnostic by
-  construction: geometry, a painter and focusable pin buttons, with no import
-  of an agent module, the automation runtime, Agent Run UI, the annotation
-  slice or the store. What the marks MEAN arrives as data through
-  `presentTransientCanvasMarks`, so the eager Canvas never learns it.
-*/
-import {
-  createTransientCanvasMarksPresentationV1,
-  drawTransientCanvasMarksV1,
-  transientCanvasMarksAreCurrentV1,
-  transientCanvasMarksMatchLeaseV1,
-  type TransientCanvasMarksPresentationV1,
-  type TransientCanvasMarksRequestV1,
-  type TransientCanvasMarksResultV1,
-} from './overlay/transientCanvasMarkPainters';
-import { TransientCanvasMarksOverlay } from './overlay/TransientCanvasMarksOverlay';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
@@ -316,15 +299,6 @@ import {
   type TransientResourcePlaneRequestV1,
   type TransientResourcePlaneResultV1,
 } from '@/lib/shell/transientResourcePlane';
-// CR3 — the canvas-edge overlay host's geometry. Pure arithmetic over numbers:
-// it imports nothing from `src/lib/automation/agent/**`, `src/automationRuntime/**`,
-// or Agent Run UI, so the host stays an empty div and a rectangle.
-import {
-  deriveCanvasEdgeOverlayDocumentRectV1,
-  type CanvasEdgeOverlayGeometryV1,
-  type CanvasEdgeOverlayRegistrationRequestV1,
-  type CanvasEdgeOverlayRegistrationResultV1,
-} from './agent/agentCanvasEdgeOverlayGeometry';
 // CR3 — displayed-frame readback. Types only; the orchestration is reached by
 // `import()` on first use so it never enters the eager graph.
 import type {
@@ -1091,8 +1065,6 @@ export interface OverlayLiveSignature {
   readonly cloneSource: unknown;
   /** `cloneAlignedOffsetRef.current`. */
   readonly cloneAlignedOffset: unknown;
-  /** `transientCanvasMarksPaintRef.current`. */
-  readonly canvasMarks: unknown;
   /** `quickMaskStrokeRef.current` — the session object is mutated IN PLACE. */
   readonly quickMaskSession: unknown;
   /** `quickMaskStrokeRef.current.revision`, or -1 with no session: the in-place mutation's witness. */
@@ -1140,7 +1112,6 @@ export function overlayRepaintIsRedundant(
     && painted.cursor === live.cursor
     && painted.cloneSource === live.cloneSource
     && painted.cloneAlignedOffset === live.cloneAlignedOffset
-    && painted.canvasMarks === live.canvasMarks
     && painted.quickMaskSession === live.quickMaskSession
     && painted.quickMaskRevision === live.quickMaskRevision;
 }
@@ -1639,28 +1610,8 @@ export function CanvasView() {
     /** In install order; released in the exact inverse. */
     installed: readonly InstalledTransientResource[];
   } | null>(null);
-  /**
-   * CR3 — the single canvas-edge overlay occupant, and the record of which
-   * speculative frame the compositor has actually presented.
-   *
-   * Registering the host grants nothing: it cannot display a document, approve
-   * anything, or reach an executor. It is an empty, pointer-transparent
-   * rectangle and its measured geometry. The presented-frame
-   * record is separate and is the one thing a caller may treat as proof that
-   * the pixels it derived are the pixels on screen — which is why a new lease
-   * mints a new frozen `lease` object rather than reusing one.
-   */
-  const [transientCanvasMarks, setTransientCanvasMarks] = useState<TransientCanvasMarksPresentationV1 | null>(null);
-  /** What the rAF overlay loop is allowed to paint this frame; see below. */
-  const transientCanvasMarksPaintRef = useRef<TransientCanvasMarksPresentationV1 | null>(null);
-  const transientCanvasMarksLeaseRef = useRef(0);
-  const canvasEdgeOverlayHostRef = useRef<HTMLDivElement | null>(null);
-  const canvasEdgeOverlayOccupantRef = useRef<Readonly<{
-    owner: object;
-    lease: object;
-    onGeometry: (geometry: CanvasEdgeOverlayGeometryV1 | null) => void;
-    onLost?: () => void;
-  }> | null>(null);
+  // Every lease gets a new presented-frame record so callers can distinguish
+  // what the compositor displayed from an earlier draft.
   const presentedTransientFrameRef = useRef<DisplayedTransientFrameV1 | null>(null);
   const presentedTransientFrameSequenceRef = useRef(0);
   const presentedTransientFrameWaitersRef = useRef<readonly Readonly<{
@@ -2738,130 +2689,6 @@ export function CanvasView() {
     dirtyRef.current = true;
     return { code: 'installed', installedLayerIds: Object.freeze(installed.map((entry) => entry.layerId)) };
   }, [releaseTransientResourcePlane]);
-
-  /**
-   * CR6 — presents bounded marks over the committed photo, or clears them. The
-   * contract — non-exclusive, never a second speculative source, powerless — is
-   * stated on `presentTransientCanvasMarks` in `CanvasActionsContext.tsx`
-   * (`.codex/cr6-marks-on-the-photo.md` §3.11). The lease exists so a late
-   * cleanup cannot erase a newer presentation: a clear needs BOTH tokens.
-   */
-  const presentTransientCanvasMarks = useCallback((
-    request: TransientCanvasMarksRequestV1,
-  ): TransientCanvasMarksResultV1 => {
-    const current = useEditorStore.getState().document;
-    if (request.kind === 'clear') {
-      setTransientCanvasMarks((held) => transientCanvasMarksMatchLeaseV1(held, request.ownerToken, request.leaseToken) ? null : held);
-      return Object.freeze({ code: 'cleared' as const });
-    }
-    if (!current) return Object.freeze({ code: 'unavailable' as const });
-    transientCanvasMarksLeaseRef.current += 1;
-    const leaseToken = `canvas-marks-${String(transientCanvasMarksLeaseRef.current)}`;
-    const presentation = createTransientCanvasMarksPresentationV1(current, request, leaseToken);
-    if (!presentation) return Object.freeze({ code: 'stale' as const });
-    setTransientCanvasMarks(presentation);
-    return Object.freeze({ code: 'presented' as const, leaseToken });
-  }, []);
-
-  /**
-   * CR3 — claims the one canvas-edge overlay host and reports its measured
-   * geometry. The contract — `{ owner, lease }` keying, refusal rather than
-   * replacement (two overlays fighting over the image is a worse failure than
-   * one caller being told to wait), idempotent release, and a registration
-   * that grants nothing — is stated on `registerCanvasEdgeOverlay` in
-   * `CanvasActionsContext.tsx`.
-   */
-  const registerCanvasEdgeOverlay = useCallback((
-    request: CanvasEdgeOverlayRegistrationRequestV1,
-  ): CanvasEdgeOverlayRegistrationResultV1 => {
-    const host = canvasEdgeOverlayHostRef.current;
-    if (!host) return Object.freeze({ code: 'unavailable' as const });
-    if (typeof request?.owner !== 'object' || request.owner === null) {
-      return Object.freeze({ code: 'unavailable' as const });
-    }
-    if (typeof request.onGeometry !== 'function') return Object.freeze({ code: 'unavailable' as const });
-    if (canvasEdgeOverlayOccupantRef.current !== null) {
-      return Object.freeze({ code: 'occupied' as const });
-    }
-    const lease = Object.freeze({});
-    canvasEdgeOverlayOccupantRef.current = Object.freeze({
-      owner: request.owner,
-      lease,
-      onGeometry: request.onGeometry,
-      ...(typeof request.onLost === 'function' ? { onLost: request.onLost } : {}),
-    });
-    const state = useEditorStore.getState();
-    const documentRect = deriveCanvasEdgeOverlayDocumentRectV1(
-      state.viewport,
-      state.document,
-      state.canvasSize,
-    );
-    request.onGeometry(documentRect === null ? null : Object.freeze({
-      documentRect,
-      canvasSize: Object.freeze({ width: state.canvasSize.width, height: state.canvasSize.height }),
-      zoom: state.viewport.zoom,
-      bottomInsetPx: 0,
-    }));
-    return Object.freeze({
-      code: 'registered' as const,
-      lease,
-      host,
-      // Idempotent, and a no-op once a newer lease holds the host: a late
-      // cleanup must never evict the occupant that replaced it.
-      release: () => {
-        const occupant = canvasEdgeOverlayOccupantRef.current;
-        if (!occupant || occupant.lease !== lease) return;
-        canvasEdgeOverlayOccupantRef.current = null;
-      },
-    });
-  }, []);
-
-  /**
-   * CR3 — republishes the band's geometry whenever the viewport, canvas box, or
-   * document dimensions move. Never per animation frame, and never a DOM
-   * measurement of the image: it is the same pan/zoom arithmetic the overlay
-   * painters use, stated once in the pure module.
-   */
-  const canvasEdgeOverlayDocumentWidth = document?.width ?? null;
-  const canvasEdgeOverlayDocumentHeight = document?.height ?? null;
-  useEffect(() => {
-    // The occupant is held in a ref, so a registration that lands after this
-    // effect gets its first geometry from `registerCanvasEdgeOverlay` itself.
-    const occupant = canvasEdgeOverlayOccupantRef.current;
-    if (!occupant) return;
-    const documentRect = deriveCanvasEdgeOverlayDocumentRectV1(
-      viewport,
-      canvasEdgeOverlayDocumentWidth !== null && canvasEdgeOverlayDocumentHeight !== null
-        ? { width: canvasEdgeOverlayDocumentWidth, height: canvasEdgeOverlayDocumentHeight }
-        : null,
-      canvasSize,
-    );
-    occupant.onGeometry(documentRect === null ? null : Object.freeze({
-      documentRect,
-      canvasSize: Object.freeze({ width: canvasSize.width, height: canvasSize.height }),
-      zoom: viewport.zoom,
-      bottomInsetPx: 0,
-    }));
-  }, [canvasEdgeOverlayDocumentHeight, canvasEdgeOverlayDocumentWidth, canvasSize, viewport]);
-
-  /**
-   * CR3 — a lost host is a cancelled session, never a silent one. The canvas
-   * remount and the unmount both revoke the lease and tell the occupant, which
-   * is what stops a rail from being drawn over a canvas it is no longer bound
-   * to. The overlay host is a separate concern from the speculative slot: the
-   * element can survive a slot loss, and a host loss still cancels.
-   */
-  useEffect(() => () => {
-    const occupant = canvasEdgeOverlayOccupantRef.current;
-    if (!occupant) return;
-    canvasEdgeOverlayOccupantRef.current = null;
-    try {
-      occupant.onGeometry(null);
-      occupant.onLost?.();
-    } catch {
-      // A departing occupant cannot keep the host alive.
-    }
-  }, [canvasGeneration]);
 
   /**
    * CR3 — resolves once the compositor has actually presented the frame this
@@ -4351,7 +4178,6 @@ export function CanvasView() {
         cursor: brushCursorRef.current,
         cloneSource: cloneSourceRef.current,
         cloneAlignedOffset: cloneAlignedOffsetRef.current,
-        canvasMarks: transientCanvasMarksPaintRef.current,
         quickMaskSession,
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
       };
@@ -4397,18 +4223,6 @@ export function CanvasView() {
 
       if (quickMaskActive) {
         drawQuickMaskTint();
-      }
-
-      /*
-        CR6 — after the quick mask, before the selection ants and every tool
-        handle. The ref is set by the suppression effect below, which is the
-        only place that decides whether the marks describe what is on screen;
-        reading it here keeps the marks out of this effect's dependency list,
-        so a presentation never restarts the load-order-sensitive overlay loop.
-      */
-      const paintedMarks = transientCanvasMarksPaintRef.current;
-      if (paintedMarks) {
-        drawTransientCanvasMarksV1(context, paintedMarks.marks, paintedMarks.activeMarkId, viewport, canvasSize);
       }
 
       if (committedSelectionBoundary) {
@@ -4943,10 +4757,6 @@ export function CanvasView() {
     expectedDocument: EditorDocument,
     x: number,
     y: number,
-    // CR6b: an optional, display-only sidecar naming one witnessed automation
-    // step. It is carried, never interpreted, by this file: the pure module
-    // decides whether the step's exact identity still holds.
-    agentStepBinding: PixelProvenanceAgentStepBindingV1 | null = null,
   ) => {
     const compositor = compositorRef.current;
     if (!compositor) {
@@ -4961,7 +4771,7 @@ export function CanvasView() {
     // armed the one-shot tool and pressed the primary pointer button. In
     // particular, pointer movement cannot schedule GPU work or a readback.
     void import('@/lib/pixelOps/pixelProvenance').then(({ inspectPixelProvenance }) => {
-      const result = inspectPixelProvenance(compositor, expectedDocument, x, y, undefined, agentStepBinding);
+      const result = inspectPixelProvenance(compositor, expectedDocument, x, y);
       const current = useEditorStore.getState().document;
       if (current === expectedDocument && current.revision === expectedDocument.revision) {
         setPixelProvenanceResult(result);
@@ -9699,7 +9509,6 @@ export function CanvasView() {
       captureHistoryThumbnail,
       previewHistorySnapshot,
       inspectImage,
-      presentTransientCanvasMarks,
       capturePrivateCheckpointBaseline,
       diffPrivateCheckpoint,
       releasePrivateCheckpointBaseline,
@@ -9730,7 +9539,6 @@ export function CanvasView() {
       previewEffectSolo,
       previewTransientDocument,
       previewTransientResources,
-      registerCanvasEdgeOverlay,
       awaitDisplayedTransientFrame,
       inspectDisplayedTransientFrame,
       sampleMergedPixels,
@@ -9951,47 +9759,9 @@ export function CanvasView() {
   const comparisonGeometry = comparisonActive
     ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit)
     : null;
-  /*
-    CR6 §3.11 — the one place that decides whether the marks may be drawn.
-
-    They are hidden in exactly two narrower cases, and both are honesty rules
-    rather than exclusivity claims: another painter owns the same pixels and
-    would composite ambiguously (Quick Mask), or the canvas is currently
-    showing a document other than the one the marks were measured on (a
-    history scrub, a run-checkpoint comparison, an uncommitted revision) —
-    because a mark drawn over unmeasured pixels is a false statement. The
-    findings stay screen-reader reachable in their own workspace region while
-    the tint and the pin anchors are withheld.
-  */
-  const transientCanvasMarksVisible = transientCanvasMarks !== null
-    && !quickMaskActive
-    && historyScrubPreview === null
-    && !comparisonActive
-    && transientCanvasMarksAreCurrentV1(transientCanvasMarks, document);
-  useEffect(() => {
-    transientCanvasMarksPaintRef.current = transientCanvasMarksVisible ? transientCanvasMarks : null;
-  }, [transientCanvasMarks, transientCanvasMarksVisible]);
-  /*
-    How much of the canvas's bottom edge a pin has to clear, in canvas pixels.
-
-    Every other bottom canvas surface lifts itself with
-    `calc(... + var(--agent-canvas-reply-peek-inset))`; a pin cannot, because
-    its position is computed by the fan rather than by a CSS box. So this reads
-    that SAME published value off the element that declares it — one source, no
-    second opinion — and re-reads when that element's inline style changes,
-    which is the only thing that moves it.
-
-    The strip is not the whole band, though: the strip lifts the canvas's own
-    bottom controls by exactly the same inset, so the reachable photograph ends
-    above THEM. Measured in Chromium at 375 x 812 on 2026-09-05 with
-    CR8-evidence's reading on screen — section bottom 785, strip top 436.6,
-    zoom controls 353 to 423 (two wrapped rows) — a pin clamped to the strip
-    alone landed inside the controls and `elementFromPoint` returned them.
-
-    With no strip on screen this is `0` and nothing here runs: the controls sit
-    where they always have and desktop pin geometry is byte-identical.
-  */
-  const [transientCanvasMarksBottomInsetPx, setTransientCanvasMarksBottomInsetPx] = useState(0);
+  // Circle It positions its anchors in canvas coordinates. Measure the
+  // bottom controls when Ask lifts them so the anchors clear both surfaces.
+  const [bottomControlsInsetPx, setBottomControlsInsetPx] = useState(0);
   useEffect(() => {
     const node = containerRef.current;
     if (!node || typeof window === 'undefined') return;
@@ -10001,10 +9771,10 @@ export function CanvasView() {
         window.getComputedStyle(node).getPropertyValue(CANVAS_PEEK_INSET_VARIABLE),
       );
       const strip = Number.isFinite(published) && published > 0 ? published : 0;
-      if (strip <= 0) { setTransientCanvasMarksBottomInsetPx(0); return; }
+      if (strip <= 0) { setBottomControlsInsetPx(0); return; }
       const chrome = controls?.getBoundingClientRect();
       const box = node.getBoundingClientRect();
-      setTransientCanvasMarksBottomInsetPx(
+      setBottomControlsInsetPx(
         chrome && chrome.height > 0 ? Math.max(strip, box.bottom - chrome.top) : strip,
       );
     };
@@ -10020,30 +9790,6 @@ export function CanvasView() {
     return () => { resize.disconnect(); style?.disconnect(); };
   }, []);
   useCanvasFitInsets(containerRef);
-
-  /*
-    CR6b — the post-edit half of the marks seam.
-
-    A pre-edit finding's activation is the owner's alone. A post-edit hotspot
-    additionally opens the SHIPPED human-only Pixel Provenance reading at its
-    anchor, carrying the owner's sidecar so the step that made the change can
-    be named inside it — the only way an operator can ask "what contributed
-    here?" without leaving the photograph. Both halves are presentation: the
-    owner's callback moves an active id, and the reading is the same one the
-    Inspect tool starts, begun by the same human press.
-  */
-  const activateTransientCanvasMark = useCallback((markId: string) => {
-    const held = transientCanvasMarks;
-    if (!held) return;
-    held.onActivate(markId);
-    const binding = held.inspectProvenance;
-    if (!binding) return;
-    const current = useEditorStore.getState().document;
-    if (!current || !transientCanvasMarksAreCurrentV1(held, current)) return;
-    const mark = held.marks.find((candidate) => candidate.id === markId);
-    if (!mark) return;
-    inspectPixelProvenanceAt(current, mark.anchor.x, mark.anchor.y, binding);
-  }, [inspectPixelProvenanceAt, transientCanvasMarks]);
 
   const comparisonValueText = effectComparisonSliderValueText(compareEffectsSplit);
   const recentPreview = recentFiles.slice(0, 12);
@@ -10258,35 +10004,6 @@ export function CanvasView() {
         instructionsVisible={!hubOpen && activeTool === 'zoom'} />
       <StraightPaintPreview preview={straightPaintGesture.preview} viewport={viewport}
         instructionsVisible={!hubOpen && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')} />
-      {/*
-        CR3 — the canvas-edge overlay host. It is deliberately EMPTY and
-        agent-agnostic: an absolutely positioned, `pointer-events-none`
-        rectangle that a lazy Agent surface portals into. The root never accepts
-        input, so brush, selection, and every other tool keep the pointer;
-        only the portaled control's own ≥ 44 px lane sets `pointer-events-auto`.
-      */}
-      <div
-        className="pointer-events-none absolute inset-0 z-[6]"
-        data-canvas-edge-overlay-host="true"
-        ref={canvasEdgeOverlayHostRef}
-      />
-      {/*
-        CR6 — the transient marks layer: above the pointer-transparent overlay
-        canvas and the edge host, below durable annotations. The wrapper takes
-        no pointer events; only its ≥ 44 px pin buttons do.
-      */}
-      {transientCanvasMarksVisible && transientCanvasMarks ? (
-        <TransientCanvasMarksOverlay
-          activeMarkId={transientCanvasMarks.activeMarkId}
-          bottomInsetPx={transientCanvasMarksBottomInsetPx}
-          canvasSize={canvasSize}
-          marks={transientCanvasMarks.marks}
-          onActivate={activateTransientCanvasMark}
-          {...(transientCanvasMarks.onAudition ? { onAudition: transientCanvasMarks.onAudition } : {})}
-          regionLabel={transientCanvasMarks.regionLabel}
-          viewport={viewport}
-        />
-      ) : null}
       {document && showAnnotations ? (
         <Suspense fallback={null}><AnnotationOverlayLazy
           annotations={document.annotations}
@@ -10614,7 +10331,7 @@ export function CanvasView() {
       ) : null}
       {cropPreview && document ? (
         <Suspense fallback={null}><CropActionStrip
-          bottomControlsInsetPx={transientCanvasMarksBottomInsetPx}
+          bottomControlsInsetPx={bottomControlsInsetPx}
           canvasSize={canvasSize}
           canvasFocusRef={containerRef}
           documentSize={document}

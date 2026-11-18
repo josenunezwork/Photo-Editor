@@ -71,7 +71,6 @@ const notificationCenterSource = readFileSync(new URL('./overlay/NotificationCen
 const seatsSource = readFileSync(new URL('./overlay/canvasCornerSeats.ts', import.meta.url), 'utf8');
 const viewBarSource = readFileSync(new URL('./overlay/CanvasViewBar.tsx', import.meta.url), 'utf8');
 const circleItHostSource = readFileSync(new URL('./segmentation-lazy/CircleItCandidateHost.tsx', import.meta.url), 'utf8');
-const marksOverlaySource = readFileSync(new URL('./overlay/TransientCanvasMarksOverlay.tsx', import.meta.url), 'utf8');
 
 const importSpecifiers = [
   ...source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/gu),
@@ -93,30 +92,17 @@ describe('CanvasView transient-document preview wiring', () => {
     // CP19 adds only this erased overlay-controller type; runtime implementation stays lazy.
     expect(source).toContain("import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';");
 
-    // CanvasView already carried these nine agent-library modules before CR1
-    // (canvas capability, image inspection, colour range and colour
-    // difference, the pixel-rect contract, checkpoint diff and its image
-    // sibling, raster transform, handle resolution, and the exact resource
-    // command), some through both a static and a dynamic edge. The boundary is that it gains none: the seam is agent-agnostic and the
-    // proposal mapper stays in the on-demand graph. This is a pinned
-    // inventory; the added geometry request contract is checked as type-only below.
+    // Pin the existing inspection and review imports so the preview seam
+    // cannot pull a runtime or a proposal mapper into the eager canvas.
     expect(
       [...new Set(importSpecifiers.filter((specifier) => specifier.startsWith('@/lib/automation/agent/')))].sort(),
     ).toEqual([
       '@/lib/automation/agent/agentCheckpointDiff',
-      '@/lib/automation/agent/agentCheckpointDiffImage',
       '@/lib/automation/agent/agentColorDifference',
       '@/lib/automation/agent/agentImageInspection',
       '@/lib/automation/agent/agentObservationContractV2',
       '@/lib/automation/agent/creativePartner/regions/regionReviewController',
-      '@/lib/automation/agent/execution/agentCanvasCapability',
-      '@/lib/automation/agent/recipe/agentRecipeActions',
-      '@/lib/automation/agent/selection/agentColorRangeSelection',
     ]);
-    // Geometry names its request contract here; its implementation stays lazy.
-    expect(source.split('\n').filter(line => line.startsWith('import ') && line.includes('@/lib/automation/agent/recipe/agentRecipeActions')))
-      .toEqual(["import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';"]);
-    expect(source.split('@/lib/automation/agent/recipe/agentRecipeActions')).toHaveLength(2);
     expect(importSpecifiers).not.toContain('@/lib/automation/agent/review/agentProposalPreviewDocument');
 
     for (const specifier of importSpecifiers) {
@@ -263,25 +249,10 @@ describe('CanvasView transient-document preview wiring', () => {
     // rename here cannot silently leave the bell under the strip.
     expect(notificationCenterSource).toContain('NOTIFICATION_TRIGGER_INSET_CLASS');
     expect(seatsSource).toContain('bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))]');
-    /*
-      CR8-evidence — the marks overlay is the third consumer and the only one
-      that needs the value as a NUMBER: a pin is placed by the fan, not by a
-      CSS box, so `calc()` cannot lift it and a rename would silently leave the
-      phone's only finding targets under the strip with nothing to fail.
-
-      The band it clears is the strip PLUS the bottom controls the strip lifts,
-      found by the marker below — a `querySelector` that stops matching would
-      quietly degrade to the strip alone, which is exactly the state Chromium
-      measured on 2026-09-05 with both pins inside the wrapped zoom controls.
-    */
-    expect(source).toContain('bottomInsetPx={transientCanvasMarksBottomInsetPx}');
-    // The marker is written by the bar and read by CanvasView's measurement —
-    // two files since the move, so each half is pinned where it lives. Asserting
-    // the attribute on CanvasView would now pass on the `querySelector` string
-    // alone, which is the silent degradation this block exists to prevent.
+    // Circle It anchors must clear the controls as well as the Ask strip.
+    expect(source).toContain('bottomControlsInsetPx={bottomControlsInsetPx}');
     expect(viewBarSource).toContain(`data-canvas-bottom-controls="true"`);
     expect(source).toContain(`node.querySelector<HTMLElement>('[data-canvas-bottom-controls="true"]')`);
-    expect(marksOverlaySource).toContain('bottomInsetPx = 0');
   });
 });
 
@@ -296,8 +267,6 @@ describe('CanvasView transient-document preview wiring', () => {
  * table of things that do not exist yet, so the matrix lives in this guard
  * rather than in the eager module it describes.
  *
- * Overlay layers (CR6's marks) are deliberately NOT occupants: they draw over
- * whichever document is showing and are non-exclusive.
  */
 const SPECULATIVE_SOURCE_MATRIX = [
   { id: 'transient-document', owner: 'cr1', exclusive: true, present: true, marker: 'documentForTransientDocumentPreview' },
@@ -306,12 +275,8 @@ const SPECULATIVE_SOURCE_MATRIX = [
   { id: 'layer-blend', owner: 'shipped', exclusive: true, present: true, marker: 'documentForLayerBlendPreview' },
   { id: 'history-scrub', owner: 'shipped', exclusive: true, present: true, marker: 'previewHistorySnapshot' },
   { id: 'effect-comparison', owner: 'shipped', exclusive: true, present: true, marker: 'compareEffectsEnabled' },
-  // CR4 landed. Its occupant is not a derived *document* — it is a captured
-  // screen-space texture — so its marker is the render call, not a
-  // `documentFor…` helper that was never going to exist.
   { id: 'run-checkpoint-comparison', owner: 'retired', exclusive: true, present: false, marker: 'renderTransientComparisonCheckpoint' },
   { id: 'canvas-pointer-down-revocation', owner: 'cr8', exclusive: true, present: false, marker: 'clearTransientPreviewOnPointerDown' },
-  { id: 'marks-overlay', owner: 'cr6', exclusive: false, present: false, marker: 'MarksOverlayLayer' },
 ] as const;
 
 describe('the one speculative canvas source', () => {

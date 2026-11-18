@@ -28,15 +28,7 @@ import type {
   TransientResourcePlaneRequestV1,
   TransientResourcePlaneResultV1,
 } from '@/lib/shell/transientResourcePlane';
-import type {
-  CanvasEdgeOverlayRegistrationRequestV1,
-  CanvasEdgeOverlayRegistrationResultV1,
-} from './agent/agentCanvasEdgeOverlayGeometry';
 import type { AgentSelectionInspectionPairV1 } from './agent/agentSelectionInspectionPair';
-import type {
-  TransientCanvasMarksRequestV1,
-  TransientCanvasMarksResultV1,
-} from './overlay/transientCanvasMarkPainters';
 import type {
   DisplayedTransientFrameInspectionRequestV1,
   DisplayedTransientFrameV1,
@@ -489,33 +481,6 @@ export interface CanvasActions extends AutomationCanvasActions {
   previewTransientResources: (
     request: TransientResourcePlaneRequestV1 | TransientResourcePlaneReleaseRequestV1,
   ) => TransientResourcePlaneResultV1;
-  /**
-   * CR6 — presents up to three transient, powerless marks over the committed
-   * photo, or clears them.
-   *
-   * The marks are a NON-EXCLUSIVE overlay layer: they never claim the one
-   * speculative source `previewTransientDocument` owns, and they never block
-   * another occupant of it. They are agent-agnostic geometry plus two
-   * callbacks; a mark cannot become a Selection, a mask, a crop, an
-   * annotation, a command argument or a persisted record, and activating one
-   * only calls the caller back. The Canvas mints the lease so a late cleanup
-   * cannot erase a newer presentation, and drops the whole presentation the
-   * moment the committed frame it was measured on is gone.
-   */
-  presentTransientCanvasMarks: (request: TransientCanvasMarksRequestV1) => TransientCanvasMarksResultV1;
-  /**
-   * CR3 — claims the one agent-agnostic canvas-edge overlay host and receives
-   * its measured geometry. `{ owner, lease }`-keyed exactly as the speculative
-   * slot is: a second registration is refused rather than allowed to replace
-   * the first, and release is idempotent.
-   *
-   * Registration mints no authority. The host is an always-empty,
-   * `pointer-events-none` rectangle; it cannot display a document, approve
-   * anything, or reach an executor.
-   */
-  registerCanvasEdgeOverlay: (
-    request: CanvasEdgeOverlayRegistrationRequestV1,
-  ) => CanvasEdgeOverlayRegistrationResultV1;
   /**
    * CR3 — resolves once the compositor has actually **presented** the frame
    * this exact lease describes, or `null` when the lease ends first. A caller
