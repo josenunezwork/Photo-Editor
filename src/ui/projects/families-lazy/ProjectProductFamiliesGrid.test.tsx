@@ -321,3 +321,67 @@ it('pairs two ungrouped photos in one all-or-nothing batch write and surfaces fa
 
   expect((await screen.findByRole('alert')).textContent).toBe(COPY.failedCorrection);
 });
+
+it('shows a toast line with Undo after family overrides and restores exact prior overrides on click or Cmd+Z', async () => {
+  const doorSilver = makePhoto('d1', '01-custom-door-engraving-silver.jpg');
+  const doorBlack: LibraryDocumentRef = {
+    ...makePhoto('d2', '31-custom-door-engraving-black.jpg'),
+    productFamily: { kind: 'family', id: 'stem:door-engraving', label: 'Door Engraving' },
+  };
+  const loosePriorOverride: LibraryDocumentRef = {
+    ...makePhoto('u1', '67-band-room-installation.jpg', 1800, 1200),
+    productFamily: { kind: 'loose' },
+  };
+  const looseClean = makePhoto('u2', '70-club-house-corridor.jpg', 1800, 1200);
+  vi.mocked(cachedProductShape).mockReturnValue(null);
+  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map([
+    ['d1', makeShape(0.75, 0.5)],
+    ['d2', makeShape(0.75, 0.5)],
+    ['u1', null],
+    ['u2', null],
+  ]));
+
+  const user = userEvent.setup();
+  render(
+    <ProjectProductFamiliesGrid
+      methodsRefusal={null}
+      onActivatePhoto={vi.fn()}
+      onMakeFamilyConsistent={vi.fn()}
+      onOpenPhoto={vi.fn()}
+      onQuickLookPhoto={vi.fn()}
+      onRenamePhoto={vi.fn()}
+      onToggleCheckPhoto={vi.fn()}
+      photos={[doorSilver, doorBlack, loosePriorOverride, looseClean]}
+      projectId="proj"
+      selectedIds={new Set()}
+      selectionMode={false}
+      square={false}
+      tileSize={{ width: 168, height: 140 }}
+      working={false}
+    />,
+  );
+
+  // Pull out a photo with no prior override -> Undo restores `null` via the single-photo guarded write.
+  await user.click(screen.getByRole('button', { name: COPY.notThisProductLabel(doorSilver.title) }));
+  expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'd1', { kind: 'loose' });
+  expect(screen.getByText(COPY.savedCorrection)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: COPY.undo }));
+  expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'd1', null);
+  expect(screen.getByText(COPY.undoneCorrection)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.undo })).toBeNull();
+
+  // Pair a photo that had `{ kind: 'loose' }` with one that had no override -> Cmd+Z restores both in one batch write.
+  await user.click(screen.getByRole('button', { name: COPY.movePhotoLabel(loosePriorOverride.title) }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.newFamilyWith(looseClean.title) }));
+  expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: COPY.undo })).toBeTruthy();
+
+  fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+  await waitFor(() => {
+    expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(2);
+  });
+  expect(setDocumentsProductFamilyMock).toHaveBeenLastCalledWith('proj', [
+    { refId: 'u2', productFamily: null },
+    { refId: 'u1', productFamily: { kind: 'loose' } },
+  ]);
+});

@@ -11,6 +11,7 @@ import {
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { AlertTriangle, ArrowRightLeft, X } from 'lucide-react';
 import { isRecord } from '@/lib/guards';
+import { isProductFamilyOverride } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProductFamilyOverride } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore, type DocumentProductFamilyUpdate } from '@/state/libraryStore';
@@ -52,8 +53,29 @@ export interface ProjectProductFamiliesGridProps {
   readonly onRatePhoto?: (photo: LibraryDocumentRef, rating: number) => void;
   readonly onFlagPhoto?: (photo: LibraryDocumentRef, flag: 'pick' | 'reject') => void;
   readonly onUndo?: () => void;
+  readonly onFamilyUndoChange?: (undo: (() => void) | null) => void;
   readonly onOrderChange?: (photos: readonly LibraryDocumentRef[] | null) => void;
   readonly onMakeFamilyConsistent: (photos: readonly LibraryDocumentRef[], opener?: HTMLButtonElement | null) => void;
+}
+
+function cloneProductFamilyOverride(value: unknown): LibraryProductFamilyOverride | null {
+  if (!isProductFamilyOverride(value)) return null;
+  return value.kind === 'loose'
+    ? { kind: 'loose' }
+    : { kind: 'family', id: value.id, label: value.label };
+}
+
+function isEditableShortcutTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
+}
+
+function isBlockingOverlayOpen(): boolean {
+  return document.querySelector(
+    '[role="dialog"]:not([data-project-doc-details]):not([data-state="closed"]):not([hidden]), '
+    + '[role="alertdialog"]:not([data-state="closed"]):not([hidden]), '
+    + '[role="menu"]:not([data-state="closed"]):not([hidden])',
+  ) !== null;
 }
 
 function isFamilyDrag(event: DragEvent): boolean {
@@ -90,6 +112,7 @@ export function ProjectProductFamiliesGrid({
   onRatePhoto,
   onFlagPhoto,
   onUndo,
+  onFamilyUndoChange,
   onOrderChange,
   onMakeFamilyConsistent,
 }: ProjectProductFamiliesGridProps) {
@@ -109,8 +132,21 @@ export function ProjectProductFamiliesGrid({
   const [scanProgress, setScanProgress] = useState<{ done: number; total: number } | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<{ error: boolean; message: string } | null>(null);
+  const [undoReceipt, setUndoReceipt] = useState<{
+    readonly projectId: string;
+    readonly updates: readonly DocumentProductFamilyUpdate[];
+  } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const pendingFocusPhotoIdRef = useRef<string | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const activeReceipt = undoReceipt?.projectId === projectId ? undoReceipt : null;
+
+  useEffect(() => {
+    setStatusNotice(null);
+    setUndoReceipt(null);
+  }, [projectId]);
 
   useEffect(() => {
     setShapes(initialShapes);
@@ -164,21 +200,110 @@ export function ProjectProductFamiliesGrid({
     return () => onOrderChange?.(null);
   }, [onOrderChange, orderedPhotos]);
 
+  useLayoutEffect(() => {
+    const focusId = pendingFocusPhotoIdRef.current;
+    if (!focusId) return;
+    pendingFocusPhotoIdRef.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement && active.isConnected) return;
+    const target = [...(sectionRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]') ?? [])]
+      .find(node => node.dataset.projectPhotoTarget === focusId);
+    target?.focus({ preventScroll: true });
+  }, [photos, projection]);
+
+  const writeProductFamilyUpdates = (updates: readonly DocumentProductFamilyUpdate[]) =>
+    updates.length === 1
+      ? setDocumentProductFamily(projectId, updates[0]!.refId, updates[0]!.productFamily)
+      : setDocumentsProductFamily(projectId, updates);
+
   const applyOverrides = async (updates: readonly DocumentProductFamilyUpdate[]) => {
-    if (working || updates.length === 0) return;
+    if (working || savingRef.current || updates.length === 0) return;
+    const storedDocs = useLibraryStore.getState().projects.find(candidate => candidate.id === projectId)?.documents;
+    const docLookup = new Map((storedDocs ?? photos).map(doc => [doc.id, doc]));
+    const previousUpdates: DocumentProductFamilyUpdate[] = updates.map(entry => ({
+      refId: entry.refId,
+      productFamily: cloneProductFamilyOverride(
+        (docLookup.get(entry.refId) ?? photos.find(candidate => candidate.id === entry.refId))?.productFamily,
+      ),
+    }));
+    const hadFocusInside = Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
+    savingRef.current = true;
+    setSaving(true);
     try {
-      const result = updates.length === 1
-        ? await setDocumentProductFamily(projectId, updates[0]!.refId, updates[0]!.productFamily)
-        : await setDocumentsProductFamily(projectId, updates);
+      const result = await writeProductFamilyUpdates(updates);
       if (result.status === 'changed') {
+        if (hadFocusInside) pendingFocusPhotoIdRef.current = updates[updates.length - 1]!.refId;
+        setUndoReceipt({ projectId, updates: previousUpdates });
         setStatusNotice({ error: false, message: COPY.savedCorrection });
       } else {
         setStatusNotice({ error: true, message: COPY.failedCorrection });
       }
     } catch {
       setStatusNotice({ error: true, message: COPY.failedCorrection });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
+
+  const undoLastOverride = async () => {
+    if (working || savingRef.current || !activeReceipt) return;
+    const hadFocusInside = Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const result = await writeProductFamilyUpdates(activeReceipt.updates);
+      if (result.status === 'changed') {
+        if (hadFocusInside && activeReceipt.updates[0]) {
+          pendingFocusPhotoIdRef.current = activeReceipt.updates[0].refId;
+        }
+        setUndoReceipt(null);
+        setStatusNotice({ error: false, message: COPY.undoneCorrection });
+      } else {
+        setStatusNotice({ error: true, message: COPY.failedCorrection });
+      }
+    } catch {
+      setStatusNotice({ error: true, message: COPY.failedCorrection });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  const undoLastOverrideRef = useRef(undoLastOverride);
+  undoLastOverrideRef.current = undoLastOverride;
+
+  useLayoutEffect(() => {
+    if (!onFamilyUndoChange) return undefined;
+    onFamilyUndoChange(activeReceipt ? () => void undoLastOverrideRef.current() : null);
+    return () => onFamilyUndoChange(null);
+  }, [activeReceipt, onFamilyUndoChange]);
+
+  const triggerUndo = () => {
+    if (working || savingRef.current) return;
+    if (onFamilyUndoChange) {
+      onUndo?.();
+    } else if (activeReceipt) {
+      void undoLastOverride();
+    } else {
+      onUndo?.();
+    }
+  };
+  const triggerUndoRef = useRef(triggerUndo);
+  triggerUndoRef.current = triggerUndo;
+
+  useEffect(() => {
+    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
+      if (isEditableShortcutTarget(event.target) || isBlockingOverlayOpen()) return;
+      if (event.target instanceof Node && sectionRef.current?.contains(event.target)) return;
+      event.preventDefault();
+      triggerUndoRef.current();
+    };
+    window.addEventListener('keydown', onWindowKeyDown);
+    return () => window.removeEventListener('keydown', onWindowKeyDown);
+  }, []);
 
   const applyOverride = (refId: string, override: LibraryProductFamilyOverride | null) =>
     applyOverrides([{ refId, productFamily: override }]);
@@ -195,11 +320,6 @@ export function ProjectProductFamiliesGrid({
 
   const onTileKeyDown = (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => {
     if (working || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
-      if (!working && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey && onUndo) {
-        event.preventDefault();
-        event.stopPropagation();
-        onUndo();
-      }
       return;
     }
     const key = event.key;
@@ -441,6 +561,14 @@ export function ProjectProductFamiliesGrid({
         event.stopPropagation();
         setDropTargetId(null);
       }}
+      onKeyDown={event => {
+        if (working || saving || event.nativeEvent.isComposing || event.altKey || event.shiftKey) return;
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !isEditableShortcutTarget(event.target)) {
+          event.preventDefault();
+          event.stopPropagation();
+          triggerUndo();
+        }
+      }}
       ref={sectionRef}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-secondary">
@@ -455,12 +583,23 @@ export function ProjectProductFamiliesGrid({
       </div>
 
       {statusNotice ? (
-        <p
-          className={statusNotice.error ? 'text-[12px] text-secondary' : 'sr-only'}
-          role={statusNotice.error ? 'alert' : 'status'}
+        <div
+          className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel px-2.5 py-1.5 text-[12px] text-secondary"
+          data-product-family-notice="true"
         >
-          {statusNotice.message}
-        </p>
+          <p role={statusNotice.error ? 'alert' : 'status'}>{statusNotice.message}</p>
+          {!statusNotice.error && activeReceipt ? (
+            <button
+              className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+              data-product-family-undo="true"
+              disabled={working || saving}
+              onClick={() => void undoLastOverride()}
+              type="button"
+            >
+              {COPY.undo}
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       {projection.flaggedFamilies.length > 0 ? (
