@@ -36,14 +36,14 @@ alternative does not qualify the failing environment.
   (`NON_AGENT_ON_DEMAND_JS_ROOTS`), because an Ask fetch and an editor-menu fetch are paid
   by different people at different moments.
 
-The install-precache limit is **1510 kB** for offline artifacts. The current on-demand
+The install-precache limit is **1555 kB** for offline artifacts ([ADR 0153](../adr/0153-budgets-for-methods-and-library-scale.md)). The current
 JavaScript gzip limits are:
 
 | Artifact | Entry | Boot | Install precache | On-demand Agent family | Non-Agent on-demand |
 |---|---:|---:|---:|---:|---:|
-| `standalone` | **340 kB** | **700 kB** | **1510 kB** | **375 kB** | **560 kB** |
-| `hosted` | **340 kB** | **700 kB** | Not enforced | **375 kB** | **560 kB** |
-| `agentic` | **340 kB** | **700 kB** | **1510 kB** | **730 kB** | **565 kB** |
+| `standalone` | **320 kB** | **695 kB** | **1555 kB** | **470 kB** | **930 kB** |
+| `hosted` | **320 kB** | **695 kB** | Not enforced | **470 kB** | **930 kB** |
+| `agentic` | **320 kB** | **695 kB** | **1555 kB** | **730 kB** | **935 kB** |
 
 `optionalAggregateBudgetForMode` in `scripts/check-bundle-budget.ts` selects these limits from
 the built artifact's classified mode, not ambient build variables. The executable constants
@@ -251,7 +251,7 @@ quotes to know how to measure its own cost and which root its bytes belong in.
      intake `agent-brief-lazy/`, decision `agent-review-lazy/`, project scale
      `agent-project-lazy/`, learning `agent-learn-lazy/`, Canvas Reply's Look `agent-look-lazy/`.
      All six roots are ONE family summed against the ONE Agent fence for the artifact's mode
-     (**375 kB** in standalone/hosted; **730 kB** in agentic)
+     (**470 kB** in standalone/hosted; **730 kB** in agentic)
      (`AGENT_ON_DEMAND_JS_ROOTS`) — your root's growth can red-gate a lane that only touched
      `agent-lazy`, which is contention by design. The earlier 355 → 430 kB decision on
      2026-09-03 and subsequent reprices are recorded on the executable constants in

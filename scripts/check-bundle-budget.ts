@@ -193,14 +193,15 @@ export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 730 * KB;
 // Second amendment: 845 kB (measured 840.37 kB).
 // Third amendment: 855 kB (measured 846.26 kB) for Cull compare and zip/folder export, both first-use.
 // ADR 0153 fifth amendment: 865 kB (measured 855.87 kB) for the clear-glass cutout and method escalation.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 865 * KB;
+// ADR 0153 sixth amendment: 930 kB (measured 873.88 kB) for shared looks, proof sheets, Find Duplicates, Catalogue Check, first-use editor controls and catalogue family/matching features; each chunk still loads only on its own first use.
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 930 * KB;
 // The same rule independently prices agentic's measured 543,103 bytes at
 // 565,000, leaving 21,897 (4.03%); keeping 549 kB leaves only 5,897 bytes.
 // Mode selection, first-use routing, privacy and source-shape checks stay binding.
 // Agentic receives the same 80 kB increase, preserving its 5 kB mode allowance.
 // ADR 0148 raises it with the standalone aggregate to 810 kB, keeping that 5 kB allowance.
-// ADR 0153 raises it with the standalone aggregate to 820 kB, then 845 kB, keeping the 5 kB mode allowance.
-export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 870 * KB;
+// ADR 0153 raises it with the standalone aggregate to 820 kB, 845 kB, and 935 kB (sixth amendment), keeping the 5 kB mode allowance.
+export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 935 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.
