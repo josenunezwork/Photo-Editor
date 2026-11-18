@@ -129,6 +129,7 @@ export interface AskSetSessionView {
   readonly keepProgress: { readonly done: number; readonly total: number } | null;
   readonly firstPreviewMs: number | null;
   readonly allPreviewsMs: number | null;
+  readonly toneReviewLine?: string | null;
   readonly tiles: readonly AskSetTileView[];
   readonly inspection: AskSetInspectionView | null;
 }
@@ -157,6 +158,10 @@ interface InternalTileData {
   steerWords: string[];
   undoReceipt: AskSetUndoReceipt | null;
   defaultNote: string;
+}
+
+function hasRegionalTone(adjustment: ImageToneAdjustment | null | undefined): boolean {
+  return Boolean(adjustment && (!adjustment.identity || (adjustment.backdrop && !adjustment.backdrop.identity)));
 }
 
 interface PreservedKeptRecord {
@@ -273,7 +278,7 @@ function compileTileOperations(
     size,
     statistics: internal.statistics,
     sample: internal.statsSample,
-    toneAdjustment: internal.toneAdjustment,
+    toneAdjustment: internal.toneAdjustment?.regional ? null : internal.toneAdjustment,
     toneHandledInBackgroundFill: Boolean(intent.backgroundFill && internal.cutout),
     referenceProfile,
   });
@@ -298,7 +303,7 @@ function tilePreviewInput(internal: AskSetReplanTileData, intent: AskSetCompiled
     matteConfidence: internal.cutout?.matteConfidence ?? 'none',
     sourceBorderContact: internal.cutout?.sourceBorderContact ?? 0,
     backgroundFill: intent.backgroundFill,
-    toneAdjustment: intent.backgroundFill && internal.cutout ? internal.toneAdjustment : null,
+    toneAdjustment: internal.toneAdjustment?.regional || (intent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
     operations: internal.operations,
     previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
   } as const;
@@ -336,7 +341,12 @@ export async function replanSetToneAdjustments(input: {
           Math.abs(prevAdj.wbGains[2] - finalAdj.wbGains[2]),
         )
       : 0;
-    if (evDiff < 0.025 && wbDiff < 0.015) {
+    const unchanged = finalAdj.regional
+      ? evDiff === 0 && wbDiff === 0
+        && (prevAdj?.backdrop?.exposureEv ?? 0) === (finalAdj.backdrop?.exposureEv ?? 0)
+        && finalAdj.wbGains.every((_, i) => (prevAdj?.backdrop?.wbGains[i] ?? 1) === (finalAdj.backdrop?.wbGains[i] ?? 1))
+      : evDiff < 0.025 && wbDiff < 0.015;
+    if (unchanged) {
       internal.toneAdjustment = finalAdj;
       continue;
     }
@@ -376,12 +386,21 @@ function toneAgainstFrozenSet(
   planSetToneMatch: typeof import('@/lib/marketplace/toneMatch').planSetToneMatch,
   frozen: readonly ProductToneSample[],
   sample: ProductToneSample,
-  matchWhiteBalance: boolean,
+  intent: AskSetCompiledIntent,
 ): ImageToneAdjustment | null {
+  const bounds = { matchWhiteBalance: intent.toneMatch === 'full', scope: intent.toneScope };
+  if (intent.toneScope !== 'whole-set') {
+    const reference = frozen.find(item => item.id === sample.id);
+    const tagged = { ...sample, productGroup: reference?.productGroup, excludeFromTargets: true };
+    // Keep the original sample in the references while measuring the repaired foreground against them.
+    const replacementId = sample.id + ':repair';
+    const adjusted = planSetToneMatch([...frozen, { ...tagged, id: replacementId }], bounds).adjustments.get(replacementId);
+    return adjusted ? { ...adjusted, id: sample.id } : null;
+  }
   const others = frozen.filter(item => item.id !== sample.id);
   const anyClean = others.some(item => item.includeInSetMedian !== false && item.subjectLuminance !== null && item.sampledPixels >= 32);
   const reference = anyClean ? others : others.map(item => ({ ...item, includeInSetMedian: true }));
-  return planSetToneMatch([...reference, { ...sample, includeInSetMedian: false }], { matchWhiteBalance }).adjustments.get(sample.id) ?? null;
+  return planSetToneMatch([...reference, { ...sample, includeInSetMedian: false }], bounds).adjustments.get(sample.id) ?? null;
 }
 
 async function decodeFileWorkingPixels(
@@ -516,6 +535,7 @@ export function useAskSetController(options: {
   const [keepProgress, setKeepProgress] = useState<{ readonly done: number; readonly total: number } | null>(null);
   const [firstPreviewMs, setFirstPreviewMs] = useState<number | null>(null);
   const [allPreviewsMs, setAllPreviewsMs] = useState<number | null>(null);
+  const [toneReviewLine, setToneReviewLine] = useState<string | null>(null);
   const [tiles, setTiles] = useState<readonly AskSetTileView[]>([]);
   const [inspection, setInspection] = useState<AskSetInspectionView | null>(null);
   const inspectionRef = useRef<AskSetInspectionView | null>(null);
@@ -620,6 +640,7 @@ export function useAskSetController(options: {
     setStorageNotice(null);
     setFirstPreviewMs(null);
     setAllPreviewsMs(null);
+    setToneReviewLine(null);
     setInspection(null);
   }, [commitTiles, revokeAllUrls]);
 
@@ -723,7 +744,7 @@ export function useAskSetController(options: {
     async (
       entry: { readonly projectId: string | null; readonly projectRefId: string | null; readonly tabId: string | null },
       projectSnapshot: LibraryProject | null,
-    ): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array; readonly sourceStamp: string }> => {
+    ): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array; readonly sourceStamp: string; readonly tonePath?: string }> => {
       const resolved = await resolveLiveTileSource(entry, projectSnapshot);
       if (resolved.kind === 'document') {
         const actions = actionsRef.current;
@@ -743,6 +764,7 @@ export function useAskSetController(options: {
       return {
         ...(await decodeFileWorkingPixels(resolved.file, WORKING_DECODE_MAX_EDGE)),
         sourceStamp: resolved.stamp,
+        tonePath: resolved.file.webkitRelativePath?.split('/').slice(1).join('/') || resolved.file.name,
       };
     },
     [resolveLiveTileSource],
@@ -944,6 +966,7 @@ export function useAskSetController(options: {
       setPreparedCount(rawTargets.length - unkeptTargetCount);
       setFirstPreviewMs(null);
       setAllPreviewsMs(null);
+      setToneReviewLine(null);
       commitTiles(initialViews);
 
       if (rawTargets.length === 0 || unkeptTargetCount === 0 || engineOnly) {
@@ -986,6 +1009,7 @@ export function useAskSetController(options: {
       const toneMatchMod = compiled.toneMatch !== 'none'
         ? await import('@/lib/marketplace/toneMatch')
         : null;
+      const toneBounds = { matchWhiteBalance: compiled.toneMatch === 'full', scope: compiled.toneScope };
       if (abort.signal.aborted) return;
 
       // Resolve reference look profile when requested ("same warm look as this one", "match these to the first photo").
@@ -1110,7 +1134,10 @@ export function useAskSetController(options: {
           };
           internal.statistics = analyzed.statistics;
           internal.sharpnessScore = analyzed.sharpnessScore;
-          internal.toneSample = analyzed.toneSample;
+          internal.toneSample = {
+            ...analyzed.toneSample,
+            productGroup: toneMatchMod?.productToneGroup(working.tonePath ?? entry.name),
+          };
           if (cutoutSeed) {
             cutoutSeed = {
               ...cutoutSeed,
@@ -1155,12 +1182,10 @@ export function useAskSetController(options: {
             continue;
           }
 
-          collectedToneSamples.push(analyzed.toneSample);
+          if (toneMatchMod) collectedToneSamples.push(internal.toneSample);
           let provisionalTone: ImageToneAdjustment | null = null;
           if (toneMatchMod) {
-            const provisionalPlan = toneMatchMod.planSetToneMatch(collectedToneSamples, {
-              matchWhiteBalance: compiled.toneMatch === 'full',
-            });
+            const provisionalPlan = toneMatchMod.planSetToneMatch(collectedToneSamples, toneBounds);
             provisionalTone = provisionalPlan.adjustments.get(entry.id) ?? null;
             if (provisionalTone) provisionalAdjustments.set(entry.id, provisionalTone);
           }
@@ -1180,7 +1205,7 @@ export function useAskSetController(options: {
               matteConfidence: analyzed.matteConfidence,
               sourceBorderContact: analyzed.sourceBorderContact,
               backgroundFill: compiled.backgroundFill,
-              toneAdjustment: compiled.backgroundFill && cutoutSeed ? provisionalTone : null,
+              toneAdjustment: provisionalTone?.regional || (compiled.backgroundFill && cutoutSeed) ? provisionalTone : null,
               operations,
               previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
             },
@@ -1232,17 +1257,15 @@ export function useAskSetController(options: {
 
       if (abort.signal.aborted) return;
 
-      // Finalize set-wide sharpness outlier threshold and exact whole-set tone median.
+      // Settle provisional drafts once all reference measurements are available.
       const sharpScores = [...internalMapRef.current.values()]
         .map(item => item.sharpnessScore)
         .filter(Number.isFinite)
         .sort((a, b) => a - b);
       const medSharp = sharpScores.length > 0 ? sharpScores[Math.floor(sharpScores.length / 2)]! : 100;
 
-      if (toneMatchMod && collectedToneSamples.length >= 2) {
-        const finalPlan = toneMatchMod.planSetToneMatch(collectedToneSamples, {
-          matchWhiteBalance: compiled.toneMatch === 'full',
-        });
+      if (toneMatchMod) {
+        const finalPlan = toneMatchMod.planSetToneMatch(collectedToneSamples, toneBounds);
         await replanSetToneAdjustments({
           adjustments: finalPlan.adjustments,
           provisionalAdjustments,
@@ -1255,6 +1278,25 @@ export function useAskSetController(options: {
           makePngUrl,
           patchTile,
         });
+        if (abort.signal.aborted) return;
+        if (compiled.toneScope !== 'whole-set') {
+          setToneReviewLine(COPY.matchedProductGroups(finalPlan.groups.size));
+          commitTiles(current => current.map(tile => {
+            if (tile.status !== 'ready' || tile.skipped || tile.isReferenceSource || isTileFrozen(tile.id)) return tile;
+            const notes = finalPlan.adjustments.get(tile.id)?.notes;
+            const adjustment = finalPlan.adjustments.get(tile.id);
+            const baseNote = tile.note === COPY.noteToneMatched
+              ? adjustment && !adjustment.identity ? COPY.noteProductToneMatched
+                : adjustment?.backdrop && !adjustment.backdrop.identity ? COPY.noteBackdropToneMatched
+                  : notes?.length ? null : COPY.noteProductToneAlreadyMatches
+              : tile.note;
+            const note = [...(notes ?? []), baseNote].filter(Boolean).join(' · ');
+            const internal = internalMapRef.current.get(tile.id);
+            if (internal) internal.defaultNote = note;
+            const checked = tile.checked && Boolean(compiled.backgroundFill || internal?.operations.length || hasRegionalTone(adjustment));
+            return note === tile.note && checked === tile.checked ? tile : { ...tile, note, checked };
+          }));
+        }
       }
 
       if (abort.signal.aborted) return;
@@ -1393,6 +1435,8 @@ export function useAskSetController(options: {
           return false;
         }
       }
+      if (internal.toneAdjustment?.regional && !activeIntent.backgroundFill && !internal.operations.length
+        && !hasRegionalTone(internal.toneAdjustment)) return false;
 
       commitTiles(current =>
         current.map(item => (item.id === tileId ? { ...item, busyAction: 'keeping' } : item)),
@@ -1410,7 +1454,7 @@ export function useAskSetController(options: {
         label: activeIntent.summaryLabel,
         operations: internal.operations,
         backgroundFill: activeIntent.backgroundFill,
-        toneAdjustment: activeIntent.backgroundFill && internal.cutout ? internal.toneAdjustment : null,
+        toneAdjustment: internal.toneAdjustment?.regional || (activeIntent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
         cutout: internal.cutout,
       };
 
@@ -1913,7 +1957,7 @@ export function useAskSetController(options: {
         label: intent.summaryLabel,
         operations: internal.operations,
         backgroundFill: intent.backgroundFill,
-        toneAdjustment: intent.backgroundFill && internal.cutout ? internal.toneAdjustment : null,
+        toneAdjustment: internal.toneAdjustment?.regional || (intent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
         cutout: internal.cutout,
       };
 
@@ -2081,7 +2125,7 @@ export function useAskSetController(options: {
         let toneAdjustment = internal.toneAdjustment;
         if (activeIntent.toneMatch !== 'none') {
           const { planSetToneMatch } = await import('@/lib/marketplace/toneMatch');
-          toneAdjustment = toneAgainstFrozenSet(planSetToneMatch, frozenToneSamplesRef.current, analyzed.toneSample, activeIntent.toneMatch === 'full');
+          toneAdjustment = toneAgainstFrozenSet(planSetToneMatch, frozenToneSamplesRef.current, analyzed.toneSample, activeIntent);
         }
         const candidate: InternalTileData = {
           ...internal,
@@ -2089,7 +2133,7 @@ export function useAskSetController(options: {
           statsSample: { width: analyzed.statsWidth, height: analyzed.statsHeight, rgba: analyzed.statsRgba },
           statistics: analyzed.statistics,
           sharpnessScore: analyzed.sharpnessScore,
-          toneSample: analyzed.toneSample,
+          toneSample: { ...analyzed.toneSample, productGroup: internal.toneSample?.productGroup },
           toneAdjustment,
           cutout: { ...cut.seed, matteConfidence: analyzed.matteConfidence, sourceBorderContact: analyzed.sourceBorderContact },
           steerWords: [...internal.steerWords],
@@ -2108,10 +2152,12 @@ export function useAskSetController(options: {
         }
 
         internalMapRef.current.set(tileId, candidate);
-        frozenToneSamplesRef.current = [
-          ...frozenToneSamplesRef.current.filter(sample => sample.id !== tileId),
-          { ...analyzed.toneSample, includeInSetMedian: false },
-        ];
+        if (activeIntent.toneScope === 'whole-set') {
+          frozenToneSamplesRef.current = [
+            ...frozenToneSamplesRef.current.filter(sample => sample.id !== tileId),
+            { ...analyzed.toneSample, includeInSetMedian: false },
+          ];
+        }
         fixed = true;
         patch({
           busyAction: null,
@@ -2466,6 +2512,7 @@ export function useAskSetController(options: {
     keepProgress,
     firstPreviewMs,
     allPreviewsMs,
+    toneReviewLine,
     tiles,
     inspection,
   };

@@ -3,8 +3,13 @@ import { estimateStudioSweepField } from './plainBackgroundCutout';
 import {
   applyToneChannelLutsInPlace,
   buildToneChannelLuts,
+  blendToneRegion,
+  CLIPPED_BACKDROP,
   measureProductToneSample,
   planSetToneMatch,
+  productToneGroup,
+  toneRegionMasks,
+  TONE_KEPT_NO_PEERS,
   toneAdjustmentToShaderControls,
 } from './toneMatch';
 
@@ -46,7 +51,7 @@ describe('shared set tone matching', () => {
     const darkWarm = makeSyntheticScene({ id: 'dark-warm', bgRgb: [236, 228, 214], fgRgb: [122, 117, 108], highlightRgb: [252, 253, 254] });
 
     const samples = [refA, refB, darkWarm].map(measureProductToneSample);
-    const plan = planSetToneMatch(samples);
+    const plan = planSetToneMatch(samples, { scope: 'whole-set' });
     const adj = plan.adjustments.get('dark-warm')!;
     expect(adj.exposureEv).toBeGreaterThan(0.15);
     expect(adj.wbGains[2]).toBeGreaterThan(adj.wbGains[0]);
@@ -65,7 +70,7 @@ describe('shared set tone matching', () => {
     const mid = measureProductToneSample(makeSyntheticScene({ id: 'mid', bgRgb: [155, 145, 135], fgRgb: [160, 150, 140], withMask: false }));
     const dim = measureProductToneSample(makeSyntheticScene({ id: 'dim', bgRgb: [110, 100, 90], fgRgb: [115, 105, 95], withMask: false }));
 
-    const brightnessOnly = planSetToneMatch([bright, mid, dim], { matchWhiteBalance: false });
+    const brightnessOnly = planSetToneMatch([bright, mid, dim], { scope: 'whole-set', matchWhiteBalance: false });
     const dimAdj = brightnessOnly.adjustments.get('dim')!;
     expect(dimAdj.exposureEv).toBeGreaterThan(0.2);
     expect(dimAdj.wbGains).toEqual([1, 1, 1]);
@@ -74,5 +79,46 @@ describe('shared set tone matching', () => {
     expect(controls.exposureMilliEv).toBe(320);
     expect(controls.temperaturePermille).toBeGreaterThan(70);
     expect(Math.abs(controls.tintPermille)).toBeLessThan(20);
+  });
+
+  it('keeps unrelated dark and pale products while aligning the measured backdrops', () => {
+    const shoe = makeSyntheticScene({ id: 'shoe', bgRgb: [221, 211, 205], fgRgb: [34, 31, 29] });
+    const bottle = makeSyntheticScene({ id: 'bottle', bgRgb: [232, 231, 233], fgRgb: [185, 188, 194] });
+    const clipped = makeSyntheticScene({ id: 'clipped', bgRgb: [255, 255, 255], fgRgb: [120, 118, 116] });
+    const samples = [shoe, bottle, clipped].map(measureProductToneSample);
+    const plan = planSetToneMatch(samples);
+    expect(plan.groups.size).toBe(0);
+    expect(plan.backdropTarget?.referenceCount).toBe(2);
+    for (const item of [shoe, bottle]) {
+      const adjustment = plan.adjustments.get(item.id)!;
+      expect(adjustment).toMatchObject({ exposureEv: 0, wbGains: [1, 1, 1], notes: [TONE_KEPT_NO_PEERS] });
+      expect(adjustment.backdrop?.identity).toBe(false);
+      const masks = toneRegionMasks(item.width, item.height, item.sweep, adjustment, item.subjectAlpha);
+      const output = item.rgba.slice();
+      blendToneRegion(output, masks.backdrop!, buildToneChannelLuts(adjustment.backdrop!));
+      const subjectPixel = (80 * item.width + 80) * 4;
+      expect(output.slice(subjectPixel, subjectPixel + 4)).toEqual(item.rgba.slice(subjectPixel, subjectPixel + 4));
+      expect(output.slice(0, 3)).not.toEqual(item.rgba.slice(0, 3));
+    }
+    expect(plan.adjustments.get('clipped')).toMatchObject({ identity: true, notes: [TONE_KEPT_NO_PEERS, CLIPPED_BACKDROP] });
+    expect(plan.adjustments.get('clipped')?.backdrop).toBeUndefined();
+  });
+
+  it('pairs SKU views and uses only their own subject neutrals for the subject target', () => {
+    const samples = [
+      makeSyntheticScene({ id: 'ABC123_1.jpg', bgRgb: [255, 255, 255], fgRgb: [129, 126, 124] }),
+      makeSyntheticScene({ id: 'abc123_2.jpeg', bgRgb: [255, 255, 255], fgRgb: [151, 152, 155] }),
+      makeSyntheticScene({ id: 'bottle.jpg', bgRgb: [255, 255, 255], fgRgb: [192, 190, 185] }),
+    ].map(scene => ({ ...measureProductToneSample(scene), productGroup: productToneGroup(scene.id) }));
+    const plan = planSetToneMatch(samples);
+    expect(plan.groups.get('sku:abc123')?.referenceCount).toBe(2);
+    expect(plan.backdropTarget).toBeNull();
+    expect(plan.adjustments.get(samples[0]!.id)!.exposureEv).toBeGreaterThan(0);
+    expect(plan.adjustments.get(samples[1]!.id)!.exposureEv).toBeLessThan(0);
+    expect(plan.adjustments.get(samples[0]!.id)!.wbGains[2]).toBeGreaterThan(1);
+    expect(plan.adjustments.get(samples[2]!.id)?.identity).toBe(true);
+    expect(productToneGroup('shoes/side.jpg')).toBe(productToneGroup('shoes/detail.jpg'));
+    expect(productToneGroup('inputs/ABC123_1.jpg')).toBe('sku:abc123');
+    expect(productToneGroup('IMG_012.jpg')).toBeNull();
   });
 });

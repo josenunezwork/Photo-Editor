@@ -1,32 +1,71 @@
 import { encodeLinear, median, percentileSorted, SRGB8_TO_LINEAR } from './color';
 import { sampleStudioSweepAt, type StudioSweepField } from './plainBackgroundCutout';
 
+type Rgb = readonly [number, number, number];
+export type ToneScope = 'product-groups' | 'whole-set';
+export const TONE_KEPT_NO_PEERS = 'tone kept: no comparable photos';
+export const CLIPPED_BACKDROP = 'backdrop kept: clipped white carries no colour cast';
+
+/** A directory is a product label when supplied relative to the catalogue root. */
+export function productToneGroup(path: string): string | null {
+  const slash = path.lastIndexOf('/');
+  const sku = /^([^.]+?)_{1,2}\d{1,3}(?:\.[^.]+)?$/u.exec(path.slice(slash + 1))?.[1]?.toLowerCase();
+  if (sku && !/^(?:img|dscn?|pxl|photos?|images?|pictures?|shots?|captures?|scans?|screenshots?|untitled)$/u.test(sku)) {
+    return 'sku:' + sku;
+  }
+  return slash > 0 ? 'folder:' + path.slice(0, slash) : null;
+}
+
 export interface ProductToneSample {
   readonly id: string;
+  readonly productGroup?: string | null;
   /** Median linear-light Rec.709 luminance of confident opaque foreground pixels, or `null` when unavailable. */
   readonly subjectLuminance: number | null;
   /** Estimated scene illuminant ratios `[r, g, b]` normalized to mean `1`. */
   readonly neutralPoint: readonly [number, number, number];
   readonly neutralSource: 'backdrop' | 'subject-neutral' | 'identity';
+  readonly subjectNeutralPoint?: Rgb | null;
+  readonly subjectMeasured?: boolean;
+  readonly backdropRgb?: Rgb | null;
+  readonly clippedBackdrop?: boolean;
+  readonly excludeFromTargets?: boolean;
   readonly p99ChannelLinear: number;
   readonly sampledPixels: number;
   /** False when segmentation is uncertain so cluttered rejects never skew the set target. */
   readonly includeInSetMedian?: boolean;
 }
 
-export interface ImageToneAdjustment {
-  readonly id: string;
+export interface ToneCorrection {
   readonly exposureEv: number;
-  readonly wbGains: readonly [number, number, number];
+  readonly wbGains: Rgb;
   readonly identity: boolean;
 }
 
-export interface SetTonePlan {
+export interface ImageToneAdjustment extends ToneCorrection {
+  readonly id: string;
+  readonly regional?: true;
+  readonly backdrop?: ToneCorrection;
+  readonly notes?: readonly string[];
+}
+
+export interface ToneTarget {
   readonly targetLuminance: number | null;
-  readonly targetNeutralPoint: readonly [number, number, number];
+  readonly targetNeutralPoint: Rgb;
   readonly referenceCount: number;
+}
+
+export interface SetTonePlan extends ToneTarget {
+  readonly groups: ReadonlyMap<string, ToneTarget>;
+  readonly backdropTarget: ToneTarget | null;
   readonly adjustments: ReadonlyMap<string, ImageToneAdjustment>;
 }
+
+type ToneBounds = {
+  readonly maxExposureEv?: number;
+  readonly maxWbGainDelta?: number;
+  readonly matchWhiteBalance?: boolean;
+  readonly scope?: ToneScope;
+};
 
 export interface ToneShaderControls {
   readonly exposureMilliEv: number;
@@ -54,6 +93,16 @@ function normalizeMeanOne(rgb: readonly [number, number, number]): [number, numb
   if (!(mean > 1e-6)) return [1, 1, 1];
   return [rgb[0] / mean, rgb[1] / mean, rgb[2] / mean];
 }
+
+function luminance(rgb: Rgb): number {
+  return LUMA_R * rgb[0] + LUMA_G * rgb[1] + LUMA_B * rgb[2];
+}
+
+function medianRgb(rgb: readonly Rgb[]): Rgb {
+  return [median(rgb.map(v => v[0])), median(rgb.map(v => v[1])), median(rgb.map(v => v[2]))];
+}
+
+const IDENTITY: ToneCorrection = { exposureEv: 0, wbGains: [1, 1, 1], identity: true };
 
 /**
  * Measures foreground (or whole-frame when `subjectAlpha` is absent) median linear luminance and
@@ -116,6 +165,8 @@ export function measureProductToneSample(input: {
 
   let neutralPoint: [number, number, number] = [1, 1, 1];
   let neutralSource: ProductToneSample['neutralSource'] = 'identity';
+  let backdropRgb: Rgb | null = null;
+  let clippedBackdrop = false;
 
   if (sweep) {
     const swN = sweep.width * sweep.height;
@@ -130,19 +181,24 @@ export function measureProductToneSample(input: {
     if (bgR.length >= 32) {
       const mR = median(bgR), mG = median(bgG), mB = median(bgB);
       const minCh = Math.min(mR, mG, mB), maxCh = Math.max(mR, mG, mB);
+      clippedBackdrop = minCh >= 252;
       // Unclipped pale sweeps carry the studio illuminant directly; pure >=252 digital sweeps clip cast info.
-      if (minCh >= 155 && maxCh <= 250 && maxCh - minCh <= 30) {
+      if (!clippedBackdrop && minCh >= 155 && maxCh <= 250 && maxCh - minCh <= 30) {
         const linR = SRGB8_TO_LINEAR[clamp(Math.round(mR), 1, 254)]!;
         const linG = SRGB8_TO_LINEAR[clamp(Math.round(mG), 1, 254)]!;
         const linB = SRGB8_TO_LINEAR[clamp(Math.round(mB), 1, 254)]!;
-        neutralPoint = normalizeMeanOne([linR, linG, linB]);
+        backdropRgb = [linR, linG, linB];
+        neutralPoint = normalizeMeanOne(backdropRgb);
         neutralSource = 'backdrop';
       }
     }
   }
 
-  if (neutralSource === 'identity' && neutralRs.length >= 48) {
-    neutralPoint = normalizeMeanOne([median(neutralRs), median(neutralGs), median(neutralBs)]);
+  const subjectNeutralPoint = neutralRs.length >= 48
+    ? normalizeMeanOne([median(neutralRs), median(neutralGs), median(neutralBs)])
+    : null;
+  if (neutralSource === 'identity' && subjectNeutralPoint) {
+    neutralPoint = subjectNeutralPoint;
     neutralSource = 'subject-neutral';
   }
 
@@ -152,6 +208,10 @@ export function measureProductToneSample(input: {
     subjectLuminance: luminances.length >= 32 ? median(luminances) : null,
     neutralPoint,
     neutralSource,
+    subjectNeutralPoint,
+    subjectMeasured: includeInSetMedian && Boolean(subjectAlpha || sweep || channelMaxes.length * stride < n * 0.98),
+    backdropRgb,
+    clippedBackdrop,
     p99ChannelLinear: channelMaxes.length > 0 ? percentileSorted(channelMaxes, 0.99) : 0,
     sampledPixels: channelMaxes.length,
     includeInSetMedian,
@@ -162,13 +222,9 @@ export function measureProductToneSample(input: {
  * Plans bounded per-image exposure and white-balance corrections from the set median luminance
  * and neutral-point estimate.
  */
-export function planSetToneMatch(
+function planWholeSetToneMatch(
   samples: readonly ProductToneSample[],
-  bounds: {
-    readonly maxExposureEv?: number;
-    readonly maxWbGainDelta?: number;
-    readonly matchWhiteBalance?: boolean;
-  } = {},
+  bounds: ToneBounds,
 ): SetTonePlan {
   const maxExposureEv = bounds.maxExposureEv ?? 0.45;
   const maxWbGainDelta = bounds.maxWbGainDelta ?? 0.1;
@@ -183,7 +239,7 @@ export function planSetToneMatch(
     for (const sample of samples) {
       adjustments.set(sample.id, { id: sample.id, exposureEv: 0, wbGains: [1, 1, 1], identity: true });
     }
-    return { targetLuminance: null, targetNeutralPoint: [1, 1, 1], referenceCount: 0, adjustments };
+    return { targetLuminance: null, targetNeutralPoint: [1, 1, 1], referenceCount: 0, adjustments, groups: new Map(), backdropTarget: null };
   }
 
   const targetLuminance = clamp(
@@ -227,7 +283,91 @@ export function planSetToneMatch(
     adjustments.set(sample.id, { id: sample.id, exposureEv, wbGains, identity });
   }
 
-  return { targetLuminance, targetNeutralPoint, referenceCount: reference.length, adjustments };
+  return { targetLuminance, targetNeutralPoint, referenceCount: reference.length, adjustments, groups: new Map(), backdropTarget: null };
+}
+
+function planCorrection(
+  sourceY: number,
+  targetY: number,
+  sourceNeutral: Rgb | null,
+  targetNeutral: Rgb | null,
+  bounds: ToneBounds,
+): ToneCorrection {
+  const ev = bounds.maxExposureEv ?? 0.45;
+  const delta = bounds.maxWbGainDelta ?? 0.1;
+  let wbGains: Rgb = IDENTITY.wbGains;
+  let correctedY = sourceY;
+  if (sourceNeutral && targetNeutral && bounds.matchWhiteBalance !== false) {
+    const gains = sourceNeutral.map((v, i) => clamp(targetNeutral[i]! / Math.max(0.5, v), 1 - delta, 1 + delta)) as [number, number, number];
+    const gainY = luminance(gains);
+    wbGains = [quantize4(gains[0] / gainY), quantize4(gains[1] / gainY), quantize4(gains[2] / gainY)];
+    correctedY *= luminance([sourceNeutral[0] * wbGains[0], sourceNeutral[1] * wbGains[1], sourceNeutral[2] * wbGains[2]]) / luminance(sourceNeutral);
+  }
+  const exposureEv = quantize4(clamp(Math.log2(targetY / correctedY), -ev, ev));
+  return { exposureEv, wbGains, identity: exposureEv === 0 && wbGains.every(gain => gain === 1) };
+}
+
+export function planBackdropToneCorrection(source: Rgb, target: ToneTarget, bounds: ToneBounds = {}): ToneCorrection | undefined {
+  if (target.targetLuminance === null) return undefined;
+  return planCorrection(luminance(source), target.targetLuminance, normalizeMeanOne(source), target.targetNeutralPoint, bounds);
+}
+
+export function backdropToneTarget(references: readonly Rgb[]): ToneTarget | null {
+  if (references.length < 2) return null;
+  return {
+    targetLuminance: median(references.map(luminance)),
+    targetNeutralPoint: normalizeMeanOne(medianRgb(references.map(normalizeMeanOne))),
+    referenceCount: references.length,
+  };
+}
+
+/** Uses independent references for the backdrop and each group of comparable product views. */
+export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: ToneBounds = {}): SetTonePlan {
+  if (bounds.scope === 'whole-set') return planWholeSetToneMatch(samples, bounds);
+
+  const lightable = (sample: ProductToneSample) => sample.subjectMeasured !== false
+    && sample.subjectLuminance !== null && sample.sampledPixels >= 32;
+  const eligible = samples.filter(sample => !sample.excludeFromTargets);
+  const backdropRefs = eligible.flatMap(sample => sample.neutralSource === 'backdrop' && sample.backdropRgb ? [sample.backdropRgb] : []);
+  const subjectRefs = new Map<string, ProductToneSample[]>();
+  for (const sample of eligible) {
+    if (!sample.productGroup || sample.includeInSetMedian === false || !lightable(sample)) continue;
+    const group = subjectRefs.get(sample.productGroup) ?? [];
+    group.push(sample);
+    subjectRefs.set(sample.productGroup, group);
+  }
+
+  const groups = new Map<string, ToneTarget>();
+  const groupNeutrals = new Map<string, Rgb>();
+  for (const [id, group] of subjectRefs) {
+    if (group.length < 2) continue;
+    const neutrals = group.flatMap(sample => sample.subjectNeutralPoint ? [sample.subjectNeutralPoint] : []);
+    const neutral = bounds.matchWhiteBalance !== false && neutrals.length >= 2 ? normalizeMeanOne(medianRgb(neutrals)) : null;
+    if (neutral) groupNeutrals.set(id, neutral);
+    groups.set(id, {
+      targetLuminance: median(group.map(sample => sample.subjectLuminance!)),
+      targetNeutralPoint: neutral ?? IDENTITY.wbGains,
+      referenceCount: group.length,
+    });
+  }
+
+  const backdropTarget = backdropToneTarget(backdropRefs);
+  const adjustments = new Map<string, ImageToneAdjustment>();
+  for (const sample of samples) {
+    const group = sample.productGroup ? groups.get(sample.productGroup) : null;
+    const matchSubject = group?.targetLuminance != null && lightable(sample);
+    const subject = matchSubject
+      ? planCorrection(sample.subjectLuminance!, group.targetLuminance!, sample.subjectNeutralPoint ?? null, groupNeutrals.get(sample.productGroup!) ?? null, bounds)
+      : IDENTITY;
+    const backdrop = backdropTarget && sample.neutralSource === 'backdrop' && sample.backdropRgb
+      ? planBackdropToneCorrection(sample.backdropRgb, backdropTarget, bounds)
+      : undefined;
+    const notes: string[] = [];
+    if (!matchSubject) notes.push(TONE_KEPT_NO_PEERS);
+    if (sample.clippedBackdrop) notes.push(CLIPPED_BACKDROP);
+    adjustments.set(sample.id, { id: sample.id, ...subject, regional: true, backdrop, notes });
+  }
+  return { targetLuminance: null, targetNeutralPoint: IDENTITY.wbGains, referenceCount: 0, groups, backdropTarget, adjustments };
 }
 
 /**
@@ -304,5 +444,51 @@ export function applyToneChannelLutsInPlace(
     rgba[p] = lutR[rgba[p]!]!;
     rgba[p + 1] = lutG[rgba[p + 1]!]!;
     rgba[p + 2] = lutB[rgba[p + 2]!]!;
+  }
+}
+
+export function toneRegionMasks(
+  width: number,
+  height: number,
+  sweep: StudioSweepField | null,
+  adjustment: ImageToneAdjustment,
+  subjectAlpha?: Uint8Array | null,
+): { subject: Uint8Array | null; backdrop: Uint8Array | null } {
+  const subject = adjustment.identity || (!subjectAlpha && !sweep) ? null : new Uint8Array(width * height);
+  const backdrop = !sweep || !adjustment.backdrop || adjustment.backdrop.identity ? null : new Uint8Array(width * height);
+  if (!subject && !backdrop) return { subject, backdrop };
+  const matchedSize = sweep?.width === width && sweep.height === height;
+  for (let y = 0; y < height; y += 1) {
+    const sy = sweep && !matchedSize ? Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height)) : y;
+    for (let x = 0; x < width; x += 1) {
+      const i = y * width + x;
+      const sx = sweep && !matchedSize ? Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width)) : x;
+      const si = sweep ? sy * sweep.width + sx : 0;
+      const exterior = sweep && (sweep.cleanSweep[si] || (subjectAlpha && sweep.sweepShadow[si]));
+      const coverage = subjectAlpha?.[i] ?? (exterior ? 0 : 255);
+      if (subject) subject[i] = coverage;
+      if (backdrop && exterior) backdrop[i] = 255 - coverage;
+    }
+  }
+  return { subject, backdrop };
+}
+
+/** Mixes a regional correction with the source using the same linear-light weights as layer masks. */
+export function blendToneRegion(
+  rgba: Uint8Array,
+  mask: Uint8Array,
+  corrected: Uint8Array | readonly [Uint8Array, Uint8Array, Uint8Array],
+): void {
+  for (let i = 0; i < mask.length; i += 1) {
+    const coverage = mask[i]!;
+    if (!coverage) continue;
+    for (let c = 0; c < 3; c += 1) {
+      const p = i * 4 + c;
+      const before = rgba[p]!;
+      const after = corrected instanceof Uint8Array ? corrected[p]! : corrected[c]![before]!;
+      rgba[p] = coverage === 255 ? after : encodeLinear(
+        SRGB8_TO_LINEAR[before]! + coverage / 255 * (SRGB8_TO_LINEAR[after]! - SRGB8_TO_LINEAR[before]!),
+      );
+    }
   }
 }

@@ -23,7 +23,8 @@ it('reports product sets, fixes offline, preserves originals and produces identi
   const original = await readFile(join(input, 'product-a/1.png'));
   expect(await reportCatalogue(input, report, policy)).toMatchObject({ images: 3, sets: 2, errors: 0 });
   const reportPath = join(report, 'report.json');
-  const data = JSON.parse(await readFile(reportPath, 'utf8')) as { rows: { flags: unknown[] }[]; coverage: string[] };
+  const data = JSON.parse(await readFile(reportPath, 'utf8')) as { rows: { flags: unknown[] }[]; coverage: string[]; backdropTarget: { referenceCount: number } };
+  expect(data.backdropTarget.referenceCount).toBe(3);
   expect(data.rows.every(r => r.flags.length > 0)).toBe(true);
   expect(data.coverage.join(' ')).toContain('marketplace:batch');
   const first = join(root, 'first'), second = join(root, 'second');
@@ -43,7 +44,7 @@ it('fails closed before output on stale source hashes, escaping symlinks and nes
   const { root, input } = await fixture(), report = join(root, 'report');
   await reportCatalogue(input, report, policy);
   const invalid = JSON.parse(await readFile(join(report, 'report.json'), 'utf8'));
-  invalid.sets['product-a'].whiteBalance = [null, 0];
+  invalid.sets['folder:product-a'].whiteBalance = [null, 0];
   await writeFile(join(root, 'invalid.json'), JSON.stringify(invalid));
   await expect(fixCatalogue(join(root, 'invalid.json'), join(root, 'invalid-out'))).rejects.toThrow('Invalid white balance target');
   expect(await readdir(root)).not.toContain('invalid-out');
@@ -93,11 +94,13 @@ it('writes graded partial candidates for uncertain products and lifestyle sets, 
   for (const row of lifestyle) {
     expect(row.status).toBe('corrected-partly');
     expect(row.operations.mode).toBe('tone-and-size-only');
-    expect(row.confidence.exposure).toMatchObject({ applied: true, confidence: 'low' });
+    expect(row.confidence.exposure).toMatchObject({ applied: false, confidence: 'unavailable' });
+    expect(row.withheld).toContain('tone kept: no comparable photos');
     expect(row.confidence.background.applied).toBe(false);
   }
   const shadowRow = manifest.rows.find(row => row.path.endsWith('shadow.png'))!;
-  expect(shadowRow.status).toBe('corrected-fully');
+  expect(shadowRow.status).toBe('corrected-partly');
+  expect(shadowRow.confidence.whiteBalance.applied).toBe(false);
   expect(shadowRow.operations.mode).toBe('plain-background');
   expect(shadowRow.confidence.background).toMatchObject({ applied: true, confidence: 'medium' });
   expect(shadowRow.afterFlags?.some(flag => flag.metric === 'background-colour' || flag.metric === 'background-evenness')).toBe(false);

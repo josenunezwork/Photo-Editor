@@ -7,7 +7,7 @@ import { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1 } from '@/lib
 import { regionMaskIsAdmittedV1 } from '@/lib/selection/subjectMask';
 import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
 import type { AskSetBackgroundFillIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
-import type { ImageToneAdjustment, ProductToneSample } from '@/lib/marketplace/toneMatch';
+import type { ImageToneAdjustment, ProductToneSample, ToneCorrection } from '@/lib/marketplace/toneMatch';
 import {
   extractGroundedContactShadowAlpha8,
   tightenSubjectEdgeSpill,
@@ -556,7 +556,7 @@ export async function renderSetTilePreviewInWorker(
     }
 
     const sweep = estimateStudioSweepField({ width: pw, height: ph, data: currentRgba });
-    const toneLuts = input.toneAdjustment && !input.toneAdjustment.identity
+    const toneLuts = input.toneAdjustment && !input.toneAdjustment.regional && !input.toneAdjustment.identity
       ? buildToneChannelLuts(input.toneAdjustment)
       : null;
 
@@ -567,6 +567,10 @@ export async function renderSetTilePreviewInWorker(
       currentRgba = rendered.rgba;
       outputWidth = rendered.width;
       outputHeight = rendered.height;
+      if (input.toneAdjustment?.regional) {
+        const regions = await prepareAskFramedToneRegions(rendered.alpha, input.toneAdjustment, Boolean(bgFill.preserveBackground && !bgFill.transparent));
+        currentRgba = await renderAskToneRegions(currentRgba, outputWidth, outputHeight, regions);
+      }
     } catch (error) {
       if (error instanceof Error && error.message === SET_FRAMING_COPY.plainBackgroundRequired) {
         return encodeSetTilePreview(thumb.data, pw, ph, error.message);
@@ -575,11 +579,112 @@ export async function renderSetTilePreviewInWorker(
     }
   }
 
+  if (!bgFill && input.toneAdjustment?.regional) {
+    const toned = await renderAskRegionalTone(input.rgba, input.width, input.height, input.toneAdjustment, input.cutoutAlpha, input.cutoutWidth, input.cutoutHeight);
+    if (toned !== input.rgba) currentRgba = downsampleRgbaBox(toned, input.width, input.height, previewMaxEdge).data;
+  }
+
   if (input.operations.length > 0) {
     currentRgba = applyOperationsPreviewRgba(currentRgba, outputWidth, outputHeight, input.operations);
   }
 
   return encodeSetTilePreview(currentRgba, outputWidth, outputHeight);
+}
+
+type AskToneRegionName = 'subject' | 'backdrop';
+type AskToneRegion = {
+  readonly name: AskToneRegionName;
+  readonly operations: readonly CreativeAssignmentOperationValueV1[];
+  readonly coverage: Uint8Array;
+};
+
+async function askToneRegionOperations(correction: ToneCorrection | null | undefined): Promise<CreativeAssignmentOperationValueV1[]> {
+  if (!correction || correction.identity) return [];
+  const { toneAdjustmentToShaderControls } = await import('@/lib/marketplace/toneMatch');
+  const { exposureMilliEv, temperaturePermille, tintPermille } = toneAdjustmentToShaderControls(correction);
+  const operations: CreativeAssignmentOperationValueV1[] = [];
+  if (exposureMilliEv) operations.push({ kind: 'exposure', exposureMilliEv });
+  if (temperaturePermille || tintPermille) operations.push({ kind: 'temperature', temperaturePermille, tintPermille });
+  return operations;
+}
+
+export async function prepareAskFramedToneRegions(
+  alpha: Float32Array,
+  adjustment: ImageToneAdjustment,
+  retainBackdrop: boolean,
+): Promise<AskToneRegion[]> {
+  const [subject, backdrop] = await Promise.all([
+    askToneRegionOperations(adjustment),
+    askToneRegionOperations(retainBackdrop ? adjustment.backdrop : null),
+  ]);
+  const regions: AskToneRegion[] = [];
+  if (subject.length) regions.push({ name: 'subject', operations: subject, coverage: Uint8Array.from(alpha, value => Math.round(value * 255)) });
+  if (backdrop.length) regions.push({ name: 'backdrop', operations: backdrop, coverage: Uint8Array.from(alpha, value => Math.round((1 - value) * 255)) });
+  return regions;
+}
+
+export async function prepareAskToneRegions(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  adjustment: ImageToneAdjustment,
+  cutoutAlpha?: Uint8Array | null,
+  cutoutWidth?: number,
+  cutoutHeight?: number,
+): Promise<AskToneRegion[]> {
+  if (adjustment.identity && (!adjustment.backdrop || adjustment.backdrop.identity)) return [];
+  const [{ estimateStudioSweepField, studioSweepCutout }, { toneRegionMasks }] = await Promise.all([
+    import('@/lib/marketplace/plainBackgroundCutout'),
+    import('@/lib/marketplace/toneMatch'),
+  ]);
+  const sample = downsampleRgbaBox(rgba, width, height, 768);
+  const sweep = estimateStudioSweepField(sample);
+  let alpha = cutoutAlpha && cutoutWidth && cutoutHeight
+    ? upsampleAlpha8Bilinear(cutoutAlpha, cutoutWidth, cutoutHeight, sample.width, sample.height)
+    : studioSweepCutout(sample, sweep)?.alpha ?? null;
+  if (!alpha && !sweep && !adjustment.identity) {
+    const opacity = Uint8Array.from({ length: sample.width * sample.height }, (_, i) => sample.data[i * 4 + 3]!);
+    if (opacity.some(value => value < 220)) alpha = opacity;
+  }
+  const masks = toneRegionMasks(sample.width, sample.height, sweep, adjustment, alpha);
+  const regions: AskToneRegion[] = [];
+  for (const name of ['subject', 'backdrop'] as const) {
+    const mask = masks[name];
+    if (!mask?.some(value => value > 0)) continue;
+    const operations = await askToneRegionOperations(name === 'subject' ? adjustment : adjustment.backdrop);
+    if (operations.length) regions.push({
+      name, operations, coverage: upsampleAlpha8Bilinear(mask, sample.width, sample.height, width, height),
+    });
+  }
+  return regions;
+}
+
+export async function renderAskRegionalTone(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  adjustment: ImageToneAdjustment,
+  cutoutAlpha?: Uint8Array | null,
+  cutoutWidth?: number,
+  cutoutHeight?: number,
+): Promise<Uint8Array> {
+  const regions = await prepareAskToneRegions(rgba, width, height, adjustment, cutoutAlpha, cutoutWidth, cutoutHeight);
+  return renderAskToneRegions(rgba, width, height, regions);
+}
+
+export async function renderAskToneRegions(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  regions: readonly AskToneRegion[],
+): Promise<Uint8Array> {
+  if (regions.length === 0) return rgba;
+  const { blendToneRegion } = await import('@/lib/marketplace/toneMatch');
+  const output = rgba.slice();
+  for (const { coverage, operations } of regions) {
+    blendToneRegion(output, coverage, applyOperationsPreviewRgba(output, width, height, operations));
+  }
+  return output;
 }
 
 function encodeSetTilePreview(rgba: Uint8Array, width: number, height: number, framingIssue?: string): AskSetTileRenderOutput {

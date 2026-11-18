@@ -1,16 +1,23 @@
 import { resolve } from 'node:path';
 import { CatalogueUsageError } from './spec';
 import type { Selection } from './identity';
+import type { ToneScope } from './toneMatch';
 
-export interface Options extends Selection { listings: string; assets: string; spec: string; out: string; resume: boolean; dryRun: boolean }
+export interface Options extends Selection { listings: string; assets: string; spec: string; out: string; resume: boolean; dryRun: boolean; toneScope?: ToneScope }
 export const USAGE = `npm run catalogue:prepare -- --listings FILE --assets DIR --spec FILE --out DIR
   --local-only --on-error report-and-continue [--shard i/n] [--resume] [--only ID …] [--dry-run]
+  [--tone-scope=whole-set]
 Local candidate preparation; exceptions are reported with exit 0. Usage/environment errors exit 2.`;
 export function parseArgs(argv: string[]): Options {
   const values = new Map<string, string>(), flags = new Set<string>(), only: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]!;
     if (key === '--') continue;
+    if (key === '--tone-scope=whole-set') {
+      if (flags.has(key)) throw new CatalogueUsageError(key + ': repeated');
+      flags.add(key);
+      continue;
+    }
     if (['--local-only', '--resume', '--dry-run'].includes(key)) {
       if (flags.has(key)) throw new CatalogueUsageError(key + ': repeated');
       flags.add(key); continue;
@@ -30,5 +37,6 @@ export function parseArgs(argv: string[]): Options {
   const match = values.has('--shard') ? /^([1-9][0-9]*)\/([1-9][0-9]*)$/u.exec(values.get('--shard')!) : null;
   if (values.has('--shard') && (!match || Number(match[1]) > Number(match[2]) || Number(match[2]) > 10000)) throw new CatalogueUsageError('--shard: expected i/n with 1 <= i <= n <= 10000');
   return { listings: resolve(values.get('--listings')!), assets: resolve(values.get('--assets')!), spec: resolve(values.get('--spec')!), out: resolve(values.get('--out')!),
-    resume: flags.has('--resume'), dryRun: flags.has('--dry-run'), only: [...new Set(only)], shard: match ? { index: Number(match[1]), count: Number(match[2]) } : null };
+    resume: flags.has('--resume'), dryRun: flags.has('--dry-run'), toneScope: flags.has('--tone-scope=whole-set') ? 'whole-set' : 'product-groups',
+    only: [...new Set(only)], shard: match ? { index: Number(match[1]), count: Number(match[2]) } : null };
 }

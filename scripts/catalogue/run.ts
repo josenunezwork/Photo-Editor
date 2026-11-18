@@ -15,7 +15,7 @@ import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, typ
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type SizedOutput, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, lock, message, outputPath } from './storage';
-import { planSetToneMatch, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
+import { planSetToneMatch, productToneGroup, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 
 const REVISION = 'catalogue-prepare-v1';
 const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
@@ -65,6 +65,7 @@ async function sourceFor(
     fingerprintPayload.toneAdjustment = {
       exposureEv: toneAdjustment.exposureEv,
       wbGains: toneAdjustment.wbGains,
+      ...(toneAdjustment.regional ? { regional: true, backdrop: toneAdjustment.backdrop ?? null } : {}),
     };
   }
   const fingerprint = hash(canonical(fingerprintPayload));
@@ -494,19 +495,24 @@ export async function runCatalogue(options: Options, log: (line: string) => void
             fileName: basename(item.image.path),
             cacheKey: loaded.sourceSha256,
           });
-          samples.push({ ...analyzed.toneSample, id: item.id });
+          samples.push({ ...analyzed.toneSample, id: item.id, productGroup: productToneGroup(item.image.path) });
           tonePassMs.set(item.id, performance.now() - tAnalyze0);
         } catch {
           // Corrupt or unreadable sources fail cleanly in processRow with row-scoped exceptions.
         }
       }
-      const plan = planSetToneMatch(samples);
+      const plan = planSetToneMatch(samples, { scope: options.toneScope });
       for (const [id, adj] of plan.adjustments) toneAdjustments.set(id, adj);
       await atomic(root, 'tone-plan.json', {
         schema: 'catalogue-tone-plan-v1',
+        scope: options.toneScope ?? 'product-groups',
         targetLuminance: plan.targetLuminance,
         targetNeutralPoint: plan.targetNeutralPoint,
         referenceCount: plan.referenceCount,
+        backdropTarget: plan.backdropTarget,
+        backdropOutput: 'Source backdrop matching applies where retained. Replacement backgrounds use the presentation colour.',
+        groups: Object.fromEntries(plan.groups),
+        productGroups: Object.fromEntries(samples.map(sample => [sample.id, sample.productGroup])),
         adjustments: Object.fromEntries([...plan.adjustments.entries()]),
       });
     }

@@ -2,6 +2,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { MARKETPLACE_PROFILES, type MarketplaceReportImage, type MarketplaceReportOutput } from '@/lib/marketplace';
+import { downsampleAreaSourceRgba } from '@/lib/automation/generalImage/areaEdit';
+import { studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import { prepare } from '../graphicsIntake/prepare';
 import { decodeSource } from '../graphicsPack/decode';
 import { runPack } from '../graphicsPack/pipeline';
@@ -19,7 +22,7 @@ import {
 import { hash } from './identity';
 import type { PresentationSpec } from './spec';
 import { environmentError, json, message } from './storage';
-import { applyToneChannelLutsInPlace, buildToneChannelLuts, type ImageToneAdjustment } from './toneMatch';
+import { applyToneChannelLutsInPlace, blendToneRegion, buildToneChannelLuts, toneRegionMasks, type ImageToneAdjustment } from './toneMatch';
 
 export interface StageContext {
   source: string;
@@ -190,7 +193,7 @@ export const builtinStages: StageRegistry = {
           delegatedToEditorForeground: context.spec.stages.separation === 'editor',
         }), { flag: 'wx' });
 
-        if (!adj || adj.identity || context.spec.stages.separation === 'editor') {
+        if (!adj || (adj.identity && (!adj.backdrop || adj.backdrop.identity)) || context.spec.stages.separation === 'editor') {
           return source;
         }
 
@@ -205,7 +208,20 @@ export const builtinStages: StageRegistry = {
           if (!decoded.ok) throw new StageFailure('tone', decoded.reason, null);
           const { source: image } = decoded;
           const pixels = image.rgba.slice();
-          applyToneChannelLutsInPlace(pixels, buildToneChannelLuts(adj));
+          if (adj.regional) {
+            const scale = Math.min(1, 768 / Math.max(image.width, image.height));
+            const width = Math.max(1, Math.round(scale * image.width)), height = Math.max(1, Math.round(scale * image.height));
+            const photo = image.alphaInput ? null : studioSweepCutout({
+              width, height, data: downsampleAreaSourceRgba(pixels, image.width, image.height, width, height),
+            });
+            const alpha = image.alphaInput ? Uint8Array.from({ length: image.width * image.height }, (_, i) => pixels[4 * i + 3]!)
+              : photo ? upsampleAlpha8Bilinear(photo.alpha, width, height, image.width, image.height) : null;
+            const masks = toneRegionMasks(image.width, image.height, photo?.sweep ?? null, adj, alpha);
+            if (masks.subject) blendToneRegion(pixels, masks.subject, buildToneChannelLuts(adj));
+            if (masks.backdrop && adj.backdrop) blendToneRegion(pixels, masks.backdrop, buildToneChannelLuts(adj.backdrop));
+          } else {
+            applyToneChannelLutsInPlace(pixels, buildToneChannelLuts(adj));
+          }
           const tonedPath = join(context.directory, 'toned-source.png');
           await writeFile(tonedPath, encodeRgba8Png({ width: image.width, height: image.height, data: pixels }), { flag: 'wx' });
           return tonedPath;

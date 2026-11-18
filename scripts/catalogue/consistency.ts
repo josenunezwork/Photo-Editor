@@ -5,6 +5,7 @@ import { cutoutBorderStatistics, removeEnclosedBackground, preserveAttachedCutou
 import { resampleComposite } from '@/lib/marketplace/resample';
 import { maskSanity } from '@/lib/marketplace/subject';
 import type { DecodedSource } from '../marketplaceBatch/decode';
+import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropToneCorrection, type ToneScope, type ToneTarget } from './toneMatch';
 
 export interface ConsistencyPolicy { width: number; height: number; margin: number }
 export interface Measurement {
@@ -14,8 +15,9 @@ export interface Measurement {
   neutralReference: boolean; whiteBalance: number[] | null; exposure: number | null;
   separation: string; reasons: string[];
   exposureBasis?: 'subject' | 'frame';
+  clippedBackdrop?: boolean;
 }
-export interface SetTarget { exposure: number | null; whiteBalance: number[] | null; images: number; frameExposure?: number | null; frameImages?: number }
+export interface SetTarget { exposure: number | null; whiteBalance: number[] | null; images: number; frameExposure?: number | null; frameImages?: number; scope?: ToneScope }
 export interface Finding { metric: string; measured: number | number[] | null; target: number | number[] | null; tolerance: number; reason?: string }
 export interface CorrectionGrade {
   confidence: 'high' | 'medium' | 'low' | 'unavailable';
@@ -459,6 +461,7 @@ export function measure(source: DecodedSource, matte: CutoutCandidate = cutout(s
   const boundsAllowed = matte.usable || Boolean(matte.boundsUsable);
   const box = boundsAllowed ? (matte.sweep ? matte.sweep.subjectBox : alphaBoundingBox(matte.alpha, source, 128)) : null;
   const hasPlainNeutral = Boolean(matte.sweep) || (bg.plain && Math.min(...bg.rgb) >= 160 && Math.max(...bg.rgb) - Math.min(...bg.rgb) <= 30);
+  const clippedBackdrop = !source.alphaInput && hasPlainNeutral && Math.min(...bg.rgb) >= 252;
   const neutralReference = !source.alphaInput && hasPlainNeutral;
   const neutral = bg.rgb.map(v => linear[v]!);
   const grey = neutral.reduce((s, v) => s + v, 0) / 3;
@@ -483,13 +486,37 @@ export function measure(source: DecodedSource, matte: CutoutCandidate = cutout(s
     neutralReference, whiteBalance: neutralReference ? [Math.log2(neutral[0]! / neutral[1]!), Math.log2(neutral[2]! / neutral[1]!)] : null,
     exposure: luminance.length >= 16 ? Math.log2(median(luminance)) : null,
     exposureBasis: box ? 'subject' : 'frame',
+    clippedBackdrop,
     separation, reasons: matte.reasons };
 }
-export function setTarget(items: Measurement[]): SetTarget {
+/** Receives one product's views, or every image when the caller explicitly requests whole-set matching. */
+export function setTarget(items: Measurement[], scope: ToneScope = 'product-groups'): SetTarget {
   const exposures = items.flatMap(m => m.exposure === null || m.exposureBasis === 'frame' ? [] : [m.exposure]);
   const frame = items.flatMap(m => m.exposureBasis === 'frame' && m.exposure !== null ? [m.exposure] : []);
-  const wb = items.flatMap(m => m.whiteBalance ? [m.whiteBalance] : []);
-  return { exposure: exposures.length ? median(exposures) : null, whiteBalance: wb.length ? [median(wb.map(v => v[0]!)), median(wb.map(v => v[1]!))] : null, images: exposures.length, frameExposure: frame.length ? median(frame) : null, frameImages: frame.length };
+  const wb = items.flatMap(m => m.whiteBalance && (scope === 'whole-set' || !m.clippedBackdrop) ? [m.whiteBalance] : []);
+  const minPeers = scope === 'whole-set' ? 1 : 2;
+  return {
+    exposure: exposures.length >= minPeers ? median(exposures) : null,
+    whiteBalance: wb.length >= minPeers ? [median(wb.map(v => v[0]!)), median(wb.map(v => v[1]!))] : null,
+    images: exposures.length,
+    frameExposure: scope === 'whole-set' && frame.length ? median(frame) : null,
+    frameImages: frame.length,
+    scope,
+  };
+}
+
+function measurableBackdrop(measurement: Measurement): [number, number, number] | null {
+  if (!measurement.neutralReference || measurement.clippedBackdrop || measurement.background.samples < 32) return null;
+  const rgb = measurement.background.rgb;
+  if (Math.min(...rgb) < 155 || Math.max(...rgb) > 250 || Math.max(...rgb) - Math.min(...rgb) > 30) return null;
+  return [linear[rgb[0]!]!, linear[rgb[1]!]!, linear[rgb[2]!]!];
+}
+
+export function consistencyBackdropTarget(items: readonly Measurement[]): ToneTarget | null {
+  return backdropToneTarget(items.flatMap(measurement => {
+    const rgb = measurableBackdrop(measurement);
+    return rgb ? [rgb] : [];
+  }));
 }
 export function findings(m: Measurement, target: SetTarget, policy: ConsistencyPolicy): Finding[] {
   const flags: Finding[] = [];
@@ -502,16 +529,17 @@ export function findings(m: Measurement, target: SetTarget, policy: ConsistencyP
     add('subject-fill', m.subject.fill, 1 - 2 * policy.margin, 0.04, Math.abs(m.subject.fill - (1 - 2 * policy.margin)) > 0.04);
     add('subject-position', m.subject.centre, [0.5, 0.5], 0.025, m.subject.centre.some(v => Math.abs(v - 0.5) > 0.025));
   } else flags.push({ metric: 'subject-unmeasurable', measured: null, target: null, tolerance: 0, reason: m.reasons.join('; ') });
-  if (m.whiteBalance && target.whiteBalance) add('white-balance-against-set', m.whiteBalance, target.whiteBalance, 0.04, m.whiteBalance.some((v, i) => Math.abs(v - target.whiteBalance![i]!) > 0.04));
+  if (m.clippedBackdrop && target.scope === 'product-groups') flags.push({ metric: 'white-balance-unmeasurable', measured: null, target: null, tolerance: 0, reason: CLIPPED_BACKDROP });
+  else if (m.whiteBalance && target.whiteBalance) add('white-balance-against-set', m.whiteBalance, target.whiteBalance, 0.04, m.whiteBalance.some((v, i) => Math.abs(v - target.whiteBalance![i]!) > 0.04));
   else flags.push({ metric: 'white-balance-unmeasurable', measured: null, target: null, tolerance: 0, reason: 'No near-neutral pale background reference; product colour is not a grey card' });
   if (m.whiteBalance) add('neutral-cast', m.whiteBalance, [0, 0], 0.04, m.whiteBalance.some(v => Math.abs(v) > 0.04));
   const exposureTarget = m.exposureBasis === 'frame' ? target.frameExposure ?? null : target.exposure;
   if (m.exposure !== null && exposureTarget !== null) add('exposure-against-set', m.exposure, exposureTarget, 0.2, Math.abs(m.exposure - exposureTarget) > 0.2);
-  else flags.push({ metric: 'exposure-unmeasurable', measured: null, target: null, tolerance: 0 });
+  else flags.push({ metric: 'exposure-unmeasurable', measured: null, target: null, tolerance: 0, reason: target.scope === 'product-groups' ? TONE_KEPT_NO_PEERS : undefined });
   return flags;
 }
 
-export function correct(source: DecodedSource, target: SetTarget, policy: ConsistencyPolicy, matte: CutoutCandidate = cutout(source), measurement = measure(source, matte)) {
+export function correct(source: DecodedSource, target: SetTarget, policy: ConsistencyPolicy, matte: CutoutCandidate = cutout(source), measurement = measure(source, matte), backdropTarget?: ToneTarget | null) {
   validatePolicy(policy);
   const full = matte.usable && measurement.subject !== null;
   const sweep = !full && measurement.subject !== null && (matte.boundsUsable ?? true) ? matte.sweep ?? null : null;
@@ -520,7 +548,8 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
   const frame = measurement.exposureBasis === 'frame';
   const exposureTarget = frame ? target.frameExposure ?? null : target.exposure;
   const exposureImages = frame ? target.frameImages ?? 0 : target.images;
-  const balance = measurement.neutralReference && target.whiteBalance !== null;
+  const balance = measurement.neutralReference && target.whiteBalance !== null
+    && !(target.scope === 'product-groups' && measurement.clippedBackdrop);
   const bg = measurement.background.rgb.map(v => linear[v]!);
   const desired = balance ? [2 ** target.whiteBalance![0]!, 1, 2 ** target.whiteBalance![1]!] : [1, 1, 1];
   const normalizer = bg.reduce((sum, v) => sum + v, 0) / desired.reduce((sum, v) => sum + v, 0);
@@ -553,6 +582,9 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
   const alpha = full ? matte.alpha : Uint8Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]!);
   const foreground = (full ? matte.foreground : source.rgba).slice();
   const protectBackground = !backgroundApplied && measurement.neutralReference;
+  const backdrop = protectBackground ? measurableBackdrop(measurement) : null;
+  const backdropTone = backdrop && backdropTarget ? planBackdropToneCorrection(backdrop, backdropTarget) : undefined;
+  const backdropScale = 2 ** (backdropTone?.exposureEv ?? 0);
   let clippedChannels = 0;
 
   if (plainField) {
@@ -643,8 +675,12 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
         smoothWeight *= 1 - highlight * highlight * (3 - 2 * highlight);
       }
       const factor = 1 + (exposureFactor - 1) * smoothWeight;
+      const backdropWeight = backdropTone && measurement.subject ? (1 - weight) ** 2 * (1 - matte.alpha[i]! / 255) : 0;
       for (let c = 0; c < 3; c++) {
-        const value = linear[foreground[i * 4 + c]!]! * gains[c]! * factor;
+        const gain = backdropTone
+          ? gains[c]! * (1 - backdropWeight) + backdropTone.wbGains[c]! * backdropScale * backdropWeight
+          : gains[c]!;
+        const value = linear[foreground[i * 4 + c]!]! * gain * factor;
         if (value > 1) clippedChannels++;
         foreground[i * 4 + c] = Math.round(linearToSrgbChannel(Math.min(1, value)) * 255);
       }
@@ -664,8 +700,8 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
           ? { confidence: 'high', applied: true, reason: 'Centred subject at target margin on normalized white field' }
           : { confidence: 'low', applied: false, reason: 'Full frame retained on normalized white background: subject touches source border' })
         : { confidence: measurement.subject ? 'medium' : 'unavailable', applied: cropped, reason: cropped ? 'Subject bounds support a crop; original edges and background retained' : 'Full frame fitted without cropping; subject bounds or safe crop unavailable' },
-    whiteBalance: { confidence: balance ? 'medium' : 'unavailable', applied: balance, reason: balance ? 'Pale neutral reference matched to product-set median in linear light' : 'White balance unchanged: no neutral source or set reference' },
-    exposure: { confidence: exposureAvailable ? frame ? 'low' : backgroundApplied ? 'medium' : 'low' : 'unavailable', applied: exposureAvailable, reason: exposureAvailable ? (frame ? 'Full-frame luminance matched only to other full frames; bounded to 0.25 EV with neutral highlights protected' : 'Subject luminance matched to product-set median; bounded to 0.5 EV' + (protectBackground ? '; pixels near the measured neutral backdrop protected' : '')) : 'Exposure unchanged: fewer than two comparable measured images' },
+    whiteBalance: { confidence: balance ? 'medium' : 'unavailable', applied: balance, reason: balance ? 'Pale neutral reference matched to product-set median in linear light' : measurement.clippedBackdrop && target.scope === 'product-groups' ? CLIPPED_BACKDROP : 'White balance unchanged: no neutral source or set reference' },
+    exposure: { confidence: exposureAvailable ? frame ? 'low' : backgroundApplied ? 'medium' : 'low' : 'unavailable', applied: exposureAvailable, reason: exposureAvailable ? (frame ? 'Full-frame luminance matched only to other full frames; bounded to 0.25 EV with neutral highlights protected' : 'Subject luminance matched to product-set median; bounded to 0.5 EV' + (protectBackground ? '; pixels near the measured neutral backdrop protected' : '')) : TONE_KEPT_NO_PEERS },
     size: { confidence: 'high', applied: true, reason: backgroundApplied ? 'Exact target dimensions on white background' : 'Exact target dimensions; aspect preserved with measured plain-background padding, otherwise white padding' },
   };
   const withheld = Object.values(grades).filter(grade => !grade.applied).map(grade => grade.reason);
@@ -681,7 +717,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
     ? null
     : Uint8Array.from(resampleComposite({ foreground: { ...source, data: foreground }, alpha: Float32Array.from(sweep.analysisAlpha, v => v / 255), transform }).alpha, v => Math.round(v * 255));
   const padding = !backgroundApplied && measurement.background.uniformFraction >= 0.85
-    ? bg.map((value, c) => Math.round(linearToSrgbChannel(Math.min(1, value * gains[c]!)) * 255)) : [255, 255, 255];
+    ? bg.map((value, c) => Math.round(linearToSrgbChannel(Math.min(1, value * (backdropTone ? backdropTone.wbGains[c]! * backdropScale : gains[c]!))) * 255)) : [255, 255, 255];
   if (image && !backgroundApplied) {
     for (let i = 0; i < image.alpha.length; i++) if (image.alpha[i] === 0) {
       for (let c = 0; c < 3; c++) image.rgba[i * 4 + c] = padding[c]!;

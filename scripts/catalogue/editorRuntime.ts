@@ -28,8 +28,10 @@ import {
   type SubjectCutoutRefusalReason,
 } from '@/ui/projects/marketplace-batch-lazy/subjectCutout';
 import {
+  blendToneRegion,
   buildToneChannelLuts,
   measureProductToneSample,
+  toneRegionMasks,
   type ImageToneAdjustment,
   type ProductToneSample,
 } from './toneMatch';
@@ -578,6 +580,14 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
     compositor.resources.disposeAll();
 
     const tTone0 = performance.now();
+    const backdrop = request.toneAdjustment?.backdrop;
+    if (cached.cutoutMethod === 'none' && backdrop && !backdrop.identity && cached.sweep) {
+      const mask = toneRegionMasks(width, height, cached.sweep, request.toneAdjustment!).backdrop;
+      if (mask) {
+        fullRgba = fullRgba.slice();
+        blendToneRegion(fullRgba, mask, buildToneChannelLuts(backdrop));
+      }
+    }
     const toneLuts = request.toneAdjustment && !request.toneAdjustment.identity
       ? buildToneChannelLuts(request.toneAdjustment)
       : null;

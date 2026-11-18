@@ -352,8 +352,9 @@ it('refuses Keep until the set’s tone target is frozen, then keeps exactly the
   });
   const { apply, actions } = snapshotKeepActions();
   const { result } = renderHook(() => useAskSetController({ actions }));
-  const intent = compile('make these consistent');
+  const intent = compile('make them all match each other');
   expect(intent.toneMatch).not.toBe('none');
+  expect(intent.toneScope).toBe('whole-set');
   let drafting: Promise<void> = Promise.resolve();
   act(() => { drafting = result.current.startSetDraft(intent); });
   await waitFor(() => expect(result.current.view.tiles[1]?.status).toBe('ready'));
@@ -579,7 +580,7 @@ it('keeps the preparing lock active on mixed local and engine requests until the
   expect(mixed.toneMatch).toBe('brightness');
 
   let drafting: Promise<void> = Promise.resolve();
-  act(() => { drafting = result.current.startSetDraft(mixed); });
+  act(() => { drafting = result.current.startSetDraft({ ...mixed, toneScope: 'whole-set' }); });
   await waitFor(() => expect(result.current.view.tiles[1]?.status).toBe('ready'));
   expect(result.current.view.preparing).toBe(true);
 
@@ -741,7 +742,7 @@ it('preserves kept records across scope changes and completes a Keep → Undo �
   const renderSpy = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview');
   const { result } = renderHook(() => useAskSetController({ actions }));
 
-  await act(() => result.current.startSetDraft(compile('make these consistent')));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
   await act(() => result.current.keepTile('photo-1'));
   const keptTile1 = result.current.view.tiles[0]!;
   expect(keptTile1.status).toBe('kept');

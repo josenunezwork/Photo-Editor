@@ -131,6 +131,8 @@ it('runs headless editor separation, set-level tone: match and post-JPEG qualifi
   expect(sku6.approvedForRelease).toBe(true);
   expect(sku3.status).toBe('held');
   expect(sku3.approvedForRelease).toBe(false);
-  const tonePlan = JSON.parse(await readFile(join(out, 'tone-plan.json'), 'utf8')) as { schema: string };
-  expect(tonePlan.schema).toBe('catalogue-tone-plan-v1');
+  const tonePlan = JSON.parse(await readFile(join(out, 'tone-plan.json'), 'utf8')) as { schema: string; groups: Record<string, { referenceCount: number }>; adjustments: Record<string, { exposureEv: number }> };
+  expect(tonePlan).toMatchObject({ schema: 'catalogue-tone-plan-v1', scope: 'product-groups' });
+  expect(tonePlan.groups['sku:sku-005']?.referenceCount).toBe(2);
+  expect(tonePlan.adjustments[sku6.imageId]?.exposureEv).toBe(0);
 }, 45_000);

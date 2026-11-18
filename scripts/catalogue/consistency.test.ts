@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DecodedSource } from '../marketplaceBatch/decode';
-import { correct, cutout, findings, measure, setTarget, summarizeMeasurements, validatePolicy } from './consistency';
+import { consistencyBackdropTarget, correct, cutout, findings, measure, setTarget, summarizeMeasurements, validatePolicy } from './consistency';
 
 const policy = { width: 100, height: 80, margin: 0.1 };
 function photo(background = [250, 244, 240], colour = [100, 60, 40], x0 = 15): DecodedSource {
@@ -59,7 +59,7 @@ describe('catalogue source consistency and correction', () => {
     expect(partial.status).toBe('corrected-partly');
     expect(partial.grades.background.applied).toBe(false);
     expect(partial.grades.framing.confidence).toBe('medium');
-    expect(partial.grades.whiteBalance.applied).toBe(true);
+    expect(partial.grades.whiteBalance.applied).toBe(false);
     expect(partial.grades.exposure.applied).toBe(true);
     expect(partial.operations.background).toBe('source-preserved');
     const source = photo(); source.rgba.fill(255);
@@ -71,7 +71,7 @@ describe('catalogue source consistency and correction', () => {
   it('handles lifestyle photographs as tone and size only, with a separate frame exposure target', () => {
     const source = photo();
     for (let i = 0; i < source.width * source.height; i++) source.rgba.set(i % 2 ? [130, 100, 50, 255] : [40, 100, 150, 255], i * 4);
-    const m = measure(source), target = setTarget([m, m]);
+    const m = measure(source), target = setTarget([m, m], 'whole-set');
     expect(m.subject).toBeNull();
     expect(m.exposureBasis).toBe('frame');
     expect(target.images).toBe(0);
@@ -82,6 +82,17 @@ describe('catalogue source consistency and correction', () => {
     expect(result.grades.whiteBalance.applied).toBe(false);
     expect(result.image!.size).toEqual({ width: 100, height: 80 });
     expect(result.image!.rgba).toEqual(correct(source, { ...target, frameExposure: m.exposure! + 1 }, policy).image!.rgba);
+  });
+  it('keeps singleton subject tone and measures a shared backdrop independently', () => {
+    const a = photo([230, 218, 213], [34, 31, 30]), b = photo([240, 239, 238], [175, 180, 184]);
+    const ma = measure(a), mb = measure(b);
+    const backdrop = consistencyBackdropTarget([ma, mb]);
+    expect(backdrop?.referenceCount).toBe(2);
+    const solo = setTarget([ma]);
+    expect(solo).toMatchObject({ exposure: null, whiteBalance: null, images: 1 });
+    expect(findings(ma, solo, policy)).toContainEqual(expect.objectContaining({ reason: 'tone kept: no comparable photos' }));
+    expect(correct(a, solo, policy, cutout(a), ma, backdrop).operations?.exposureEv).toBe(0);
+    expect(setTarget([ma, mb]).exposure).not.toBeNull();
   });
   it('skips fully transparent inputs with an exact reason', () => {
     const source = photo(); source.rgba.fill(0);

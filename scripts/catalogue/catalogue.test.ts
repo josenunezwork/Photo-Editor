@@ -79,6 +79,9 @@ describe('listing continuity and selection', () => {
   it('requires explicit local-only and report-and-continue and parses selective retries', () => {
     const args = ['--listings', 'l.json', '--assets', 'assets', '--spec', 's.json', '--out', 'out', '--local-only', '--on-error', 'report-and-continue'];
     expect(parseArgs([...args, '--only', 'a', 'b', '--shard', '1/2', '--resume']).only).toEqual(['a', 'b']);
+    expect(parseArgs(args).toneScope).toBe('product-groups');
+    expect(parseArgs([...args, '--tone-scope=whole-set']).toneScope).toBe('whole-set');
+    expect(() => parseArgs([...args, '--tone-scope=unknown'])).toThrow('Unknown');
     expect(() => parseArgs(args.filter(arg => arg !== '--local-only'))).toThrow('--local-only');
     expect(() => parseArgs([...args, '--live'])).toThrow('Unknown');
     expect(() => parseArgs([...args, '--shard', '3/2'])).toThrow('i/n');
