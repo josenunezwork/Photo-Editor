@@ -108,22 +108,16 @@ async function openRequest() {
   fireEvent.click(await screen.findByRole('button', { name: COPY.continue }));
 }
 
-it('asks for settings and a name when method authoring is unavailable', async () => {
+it('leads with on-device settings and lets the person try without a name when the engine is unavailable', async () => {
   connection = { ...connection, phase: 'absent' };
   await openRequest();
   expect(screen.getByRole('heading', { name: COPY.requestTitle })).toBeTruthy();
   expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
-  const name = screen.getByRole('textbox', { name: COPY.nameLabel });
+  expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
   const trySamples = screen.getByRole('button', { name: COPY.tryOnSamples });
   expect(trySamples.compareDocumentPosition(screen.getByText(COPY.engineTitle)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByText(COPY.handSummary('white', 7.5, 'keep', false))).toBeTruthy();
-  expect(screen.getByText(COPY.handNameNeeded)).toBeTruthy();
-  expect(trySamples).toHaveProperty('disabled', true);
-  fireEvent.change(name, { target: { value: '   ' } });
-  expect(trySamples).toHaveProperty('disabled', true);
-  fireEvent.change(name, { target: { value: 'Catalogue' } });
   expect(trySamples).toHaveProperty('disabled', false);
-  expect(screen.queryByText(COPY.handNameNeeded)).toBeNull();
   fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '11.5' } });
   fireEvent.click(screen.getByRole('radio', { name: COPY.lightGrey }));
   fireEvent.click(screen.getByRole('radio', { name: COPY.removeShadow }));
@@ -147,7 +141,6 @@ it('keeps the description through a lost connection and sends it only after prev
   expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
   expect(screen.queryByText(COPY.engineCap)).toBeNull();
   const localTry = screen.getByRole('button', { name: COPY.tryOnSamples });
-  fireEvent.change(screen.getByRole('textbox', { name: COPY.nameLabel }), { target: { value: 'Catalogue' } });
   expect(localTry).toHaveProperty('disabled', false);
 
   act(() => {
@@ -197,7 +190,6 @@ it('keeps the paid receipt and gives a matching method its own message without r
   fireEvent.click(await screen.findByRole('button', { name: COPY.rename }));
   fireEvent.change(screen.getByRole('textbox', { name: COPY.renameTo }), { target: { value: 'Changed name' } });
   fireEvent.click(screen.getByRole('button', { name: COPY.renameContinue }));
-  fireEvent.change(screen.getByRole('textbox', { name: COPY.nameLabel }), { target: { value: current.definition.name } });
   await reviewAndConfirm();
   expect(await screen.findByText(COPY.engineMatchesCurrent)).toBeTruthy();
   expect(screen.getByText(COPY.engineSpend({ calls: 1, actualMicros: 1234, unsettledMicros: 0 }))).toBeTruthy();
@@ -209,6 +201,19 @@ async function reviewAndConfirm() {
   await screen.findAllByRole('img');
   fireEvent.click(screen.getByRole('button', { name: COPY.engineConfirm }));
 }
+
+it('starts engine samples without a name and suggests the opening words at Save', async () => {
+  const authored = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Engine suggestion', request });
+  mocks.author.mockResolvedValueOnce({ status: 'authored', method: authored.definition, model: 'test-model',
+    spend: { calls: 1, actualMicros: 1234, unsettledMicros: 0 } });
+  await openRequest();
+  const description = 'Bright white background with the shadow still visible';
+  fireEvent.change(await screen.findByRole('textbox', { name: COPY.requestLabel }), { target: { value: description } });
+  expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
+  await reviewAndConfirm();
+  expect(await screen.findByRole('textbox', { name: COPY.nameLabel })).toHaveProperty('value', 'Bright white background with the shadow still');
+  expect(mocks.author.mock.calls[0]?.[0]).toMatchObject({ request: description, recipient: 'openai', capMicros: 2_000_000, confirmed: true });
+});
 
 it('blocks Escape and the close button while writing and recovers the last receipt after reopening', async () => {
   let settle!: (result: unknown) => void;

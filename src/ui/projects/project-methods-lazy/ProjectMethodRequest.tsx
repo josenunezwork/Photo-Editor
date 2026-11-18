@@ -20,15 +20,14 @@ export function projectMethodSettingsSummary(settings: HandBuiltMethodSettings):
   return COPY.handSummary(settings.background === '#ffffff' ? 'white' : 'grey', marginPercent(settings.margin), settings.shadow, settings.anchorClipped === true);
 }
 
+export function projectMethodSettingsName(settings: HandBuiltMethodSettings): string {
+  return COPY.handName(settings.background === '#ffffff' ? COPY.white : COPY.lightGrey, marginPercent(settings.margin));
+}
+
 export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection();
   const canWrite = engine.client !== null;
   const blockedReasonId = useId();
-  const name = <label className="grid max-w-sm gap-1 text-[12px] text-primary">{COPY.nameLabel}
-    <input aria-describedby={!canWrite && blockedReason === COPY.handNameNeeded ? blockedReasonId : undefined}
-      className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary" maxLength={80} disabled={engineBusy}
-      onChange={event => onSettingsChange({ ...settings, name: event.currentTarget.value })} value={settings.name} />
-  </label>;
   const engineCard = <ProjectMethodEngineCard {...engineProps} engine={engine} key="engine" request={settings.request} />;
   const handForm = <div className="grid gap-3" data-project-method-hand-choice="true">
     <fieldset className="grid gap-3" disabled={engineBusy}>
@@ -55,7 +54,6 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
       </label>
     </fieldset>
     <p className="text-[12px] text-secondary" role="status">{projectMethodSettingsSummary(settings)}</p>
-    {!canWrite ? name : null}
     <div className="flex flex-wrap items-center gap-2">
       <button aria-describedby={blockedReason ? blockedReasonId : undefined} className={`${PRIMARY} w-fit`}
         disabled={engineBusy || blockedReason !== null} onClick={onTry} type="button">{COPY.tryOnSamples}</button>
@@ -70,7 +68,6 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           <textarea className="focus-ring min-h-16 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary" maxLength={500} disabled={engineBusy}
             onChange={event => onSettingsChange({ ...settings, request: event.currentTarget.value })} value={settings.request} />
         </label>
-        {name}
       </div>,
       engineCard,
       <details className="border-t border-border pt-3" key="secondary">

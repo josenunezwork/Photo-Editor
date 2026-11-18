@@ -5,14 +5,15 @@ import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import type { ProjectSampleTrial } from './projectMethodFlow';
-import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
 
-const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), connection: { phase: 'absent' } }));
+const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), connection: { phase: 'absent' } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => mocks.connection, subscribe: () => () => undefined, discover: vi.fn(), connect: vi.fn(),
 } }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: mocks.readSaved, tryProjectMethodOnSamples: mocks.tryOnSamples,
+  acceptProjectSample: mocks.accept, proveProjectMethod: mocks.prove, saveProvenProjectMethod: mocks.save,
 }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({}) }));
 
@@ -29,7 +30,7 @@ beforeEach(() => {
     const trials: ProjectSampleTrial[] = [];
     for (const refId of refIds) {
       await new Promise<void>(resolve => { release.push(resolve); });
-      trials.push({ refId, witness: null, trial: null, reason: 'The product could not be found.' });
+      trials.push({ refId, witness: null, trial: null, reason: projectMethodReasonText(['no-subject']) });
       onProgress(trials.length, trials.at(-1)!);
     }
     return trials;
@@ -83,7 +84,6 @@ it('shows each sample result as it arrives and, after a replacement, tries only 
   for (const id of chosen()) if (!ids.slice(0, 3).includes(id)) fireEvent.click(document.querySelector(`[data-project-method-sample-option="${id}"]`)!);
   expect(chosen()).toEqual(['a', 'b', 'c']);
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
-  fireEvent.change(screen.getByRole('textbox', { name: COPY.nameLabel }), { target: { value: 'Catalogue' } });
   fireEvent.click(await screen.findByRole('button', { name: COPY.tryOnSamples }));
 
   // The first result is on screen while the other two are still being tried.
@@ -92,7 +92,7 @@ it('shows each sample result as it arrives and, after a replacement, tries only 
   expect(screen.getByText(COPY.trying(1, 3))).toBeTruthy();
   await next(); await next();
   await waitFor(() => expect(cards()).toEqual(['a', 'b', 'c']));
-  await waitFor(() => expect(screen.queryByText(/Trying the method/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(COPY.trying(3, 3))).toBeNull());
 
   // Replacing one sample keeps the other two results; only the newcomer is read and tried.
   fireEvent.click(screen.getAllByRole('button', { name: COPY.replace })[1]!);
@@ -104,4 +104,67 @@ it('shows each sample result as it arrives and, after a replacement, tries only 
   expect(cards()).toEqual(['a', 'c']);
   await next();
   await waitFor(() => expect(cards()).toEqual(['a', 'c', 'd']));
+});
+
+it('accepts only passing undecided samples on click and names the saved look after review', async () => {
+  const failed = 'd';
+  mocks.accept.mockResolvedValue(true);
+  mocks.prove.mockImplementation(async (version, parameters, trials, name?: string) => ({
+    context: { version: name ? { ...version, definition: { ...version.definition, name } } : version, parameters, samples: trials.map((t: ProjectSampleTrial) => t.witness) },
+    proof: { trials: [] },
+  }));
+  mocks.save.mockResolvedValue('saved');
+  mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress) =>
+    refIds.map((refId, index) => {
+      const result = { refId, witness: { id: refId }, trial: { sample: { id: refId }, result: {
+        status: refId === failed ? 'needs-check' : 'checks-passed', receipt: { checks: [] },
+        ...(refId === failed ? {} : { candidate: { source: { width: 1, height: 1, rgba: new Uint8Array(4) },
+          preview: { width: 1, height: 1, rgba: new Uint8Array(4) } } }),
+      } }, reason: null };
+      onProgress(index + 1, result);
+      return result;
+    }));
+  const canvasContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  try {
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+    const proceed = await screen.findByRole('button', { name: COPY.continue });
+    for (const id of ids) if (!chosen().includes(id)) fireEvent.click(document.querySelector(`[data-project-method-sample-option="${id}"]`)!);
+    fireEvent.click(proceed);
+    expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+    const field = await screen.findByRole('textbox', { name: COPY.nameLabel });
+    expect(field).toHaveProperty('value', COPY.handName(COPY.white, 7.5));
+    await screen.findByText(COPY.acceptedCount(0, 4));
+    expect(mocks.accept).not.toHaveBeenCalled();
+
+    const card = (id: string) => within(document.querySelector(`[data-project-method-sample="${id}"]`) as HTMLElement);
+    fireEvent.click(card('a').getByRole('button', { name: COPY.reject }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.acceptRemaining }));
+    await screen.findByText(COPY.acceptedCount(2, 4));
+    expect(mocks.accept.mock.calls.map(([trial]) => trial.refId).sort()).toEqual(['b', 'c']);
+    expect(card('a').getByRole('button', { name: COPY.rejected }).getAttribute('aria-pressed')).toBe('true');
+    expect(card(failed).queryByRole('button', { name: COPY.accept })).toBeNull();
+    const save = screen.getByRole('button', { name: COPY.saveLook });
+    expect(save).toHaveProperty('disabled', true);
+
+    fireEvent.click(card(failed).getByRole('button', { name: COPY.replace }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.continue }));
+    await screen.findByText(COPY.acceptedCount(2, 3));
+    fireEvent.click(card('a').getByRole('button', { name: COPY.accept }));
+    const editedName = screen.getByRole('textbox', { name: COPY.nameLabel });
+    fireEvent.change(editedName, { target: { value: '   ' } });
+    await screen.findByText(COPY.acceptedCount(3, 3));
+    const namedSave = screen.getByRole('button', { name: COPY.saveLook });
+    expect(namedSave).toHaveProperty('disabled', true);
+    expect(mocks.save).not.toHaveBeenCalled();
+    fireEvent.change(editedName, { target: { value: 'June product photos' } });
+    await waitFor(() => expect(namedSave).toHaveProperty('disabled', false));
+    fireEvent.click(namedSave);
+    await screen.findByRole('heading', { name: COPY.runTitle });
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(project.id, expect.objectContaining({
+      version: expect.objectContaining({ definition: expect.objectContaining({ name: 'June product photos' }) }),
+    }), expect.any(Object));
+    expect(mocks.tryOnSamples.mock.calls[1]?.[3]).toEqual([]);
+  } finally { canvasContext.mockRestore(); }
 });

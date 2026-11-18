@@ -41,7 +41,7 @@ it('binds just a new name to the accepted photos and rejects unaccepted or chang
   expect(await nameMethodSampleProof(context, [unaccepted!, ...trials.slice(1)], 'Another look')).toBeNull();
   const result = trials[0]!.result;
   if (result.status !== 'checks-passed') throw new Error('Missing candidate');
-  Object.assign(result.candidate.transform, { scale: 100 });
+  Object.assign(result.candidate, { transform: { ...result.candidate.transform, scale: 100 } });
   expect(await nameMethodSampleProof(context, trials, 'Another look')).toBeNull();
 });
 
