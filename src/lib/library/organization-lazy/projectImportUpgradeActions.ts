@@ -17,6 +17,7 @@ import {
 import {
   buildPhotoReplacementOnUpgrade,
   matchesProjectPhotoHead,
+  MAX_REPLACEMENT_EPOCHS,
   MAX_REPLACEMENT_PRIOR_VERSIONS,
   readPhotoReplacement,
   type ProjectPhotoHead,
@@ -279,7 +280,9 @@ export async function replaceProjectImportUpgrades(
           return COPY.refusal.changed;
         }
         const existingVersions = existingRef.versions ?? [];
-        if (existingVersions.length > MAX_REPLACEMENT_PRIOR_VERSIONS) {
+        const existingReplacedSource = readPhotoReplacement(existingRef);
+        if (existingVersions.length > MAX_REPLACEMENT_PRIOR_VERSIONS
+          || (existingReplacedSource?.lineage?.maxEpoch ?? 0) >= MAX_REPLACEMENT_EPOCHS) {
           return COPY.refusal.tooManyPinnedVersions;
         }
         const unpinnedCount = existingVersions.filter(version => !version.pinned).length;
@@ -389,13 +392,14 @@ export async function replaceProjectImportUpgrades(
               || !matchesProjectPhotoHead(liveIncoming, pair.incomingHead)) {
               return null;
             }
-            if ((liveExisting.versions ?? []).length > MAX_REPLACEMENT_PRIOR_VERSIONS) {
+            const priorReplacedSource = readPhotoReplacement(liveExisting);
+            if ((liveExisting.versions ?? []).length > MAX_REPLACEMENT_PRIOR_VERSIONS
+              || (priorReplacedSource?.lineage?.maxEpoch ?? 0) >= MAX_REPLACEMENT_EPOCHS) {
               txRefusal = 'too-many-pinned-versions';
               return null;
             }
 
             capturedTitle = liveExisting.title;
-            const priorReplacedSource = readPhotoReplacement(liveExisting);
             capturedPriorIncoming = structuredClone({
               ...liveIncoming,
               thumbnail: priorIncomingThumb ?? liveIncoming.thumbnail,
