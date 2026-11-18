@@ -7,25 +7,20 @@
  */
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { installedLocalMethodCatalog } from '@/lib/automation/generalImage/methodLocalCompatibility';
-import { runLocalMethod } from '@/lib/automation/generalImage/methodLocalRunner';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodDefinition, GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
-import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { projectMethodJobs } from '@/lib/automation/project/jobs/projectMethodCoverage';
-import { loadProjectsStrict, readProjectLookLabels } from '@/lib/library/libraryDb';
+import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
-import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { localThumbnailDataUrl, readSavedProjectMethods, type ProjectSampleTrial, type SavedProjectMethod, type SavedProjectMethodVersion } from './projectMethodFlow';
+import type { LibraryProject } from '@/lib/library/types';
+import { readSavedProjectMethods, type ProjectSampleTrial, type SavedProjectMethod, type SavedProjectMethodVersion } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { projectMethodSettingsSummary } from './ProjectMethodRequest';
-import type { RgbaPixels } from './RgbaView';
 
 export { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 export const MAX_PROJECT_LOOK_FILE_BYTES = 200_000;
-
-const FALLBACK_SAMPLE_EDGE = 240;
+const OTHER_PROJECT_READ_CONCURRENCY = 3;
 
 const clip = (value: string, max: number) => value.replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -43,13 +38,16 @@ function definitionWithParameters(
   definition: GeneralImageMethodDefinition,
   name: string,
   parameters: Readonly<Record<string, GeneralImageMethodScalar>>,
+  options: { readonly keepDeclaredTextDefaults?: boolean } = {},
 ): Extract<GeneralImageMethodDefinition, { schema: 'general-image-method-v6' }> | null {
   const updated = parseStoredGeneralImageMethodDefinition({
     ...definition,
     name: clip(name, 80) || definition.name,
     parameters: definition.parameters.map(parameter => ({
       ...parameter,
-      default: Object.hasOwn(parameters, parameter.name) ? parameters[parameter.name]! : parameter.default,
+      default: !(options.keepDeclaredTextDefaults && parameter.type === 'text') && Object.hasOwn(parameters, parameter.name)
+        ? parameters[parameter.name]!
+        : parameter.default,
     })),
   });
   return updated?.schema === 'general-image-method-v6' ? updated : null;
@@ -135,136 +133,86 @@ export interface OtherProjectSavedLook {
   readonly samplePreviewDataUrl: string | null;
 }
 
+function otherProjectLookFromMethod(
+  other: Pick<LibraryProject, 'id' | 'name'>,
+  method: SavedProjectMethod,
+): OtherProjectSavedLook | null {
+  const latest = method.versions.at(-1);
+  if (!latest || latest.stale) return null;
+  const updated = definitionWithParameters(latest.version.definition, method.name, latest.proof.parameters);
+  const settings = updated ? handBuiltSettingsOf({ ...latest.version, definition: updated }) : null;
+  if (!settings) return null;
+  const storedPreview = [...method.versions].reverse().find(v => v.samplePreviewDataUrl)?.samplePreviewDataUrl ?? null;
+  const samplePreviewDataUrl = storedPreview && isBoundedLocalLibraryThumbnail(storedPreview) ? storedPreview : null;
+  return {
+    projectId: other.id,
+    projectName: other.name,
+    methodId: method.methodId,
+    name: method.name,
+    version: latest.version,
+    proof: latest.proof,
+    stale: false,
+    settings: { ...settings, name: method.name },
+    settingsSummary: projectMethodSettingsSummary(settings),
+    samplePreviewDataUrl,
+  };
+}
+
 export async function hasOtherProjectMethods(currentProjectId: string, projects?: readonly LibraryProject[]): Promise<boolean> {
   try {
     const allProjects = projects ?? await loadProjectsStrict();
-    const otherIds = allProjects.filter(project => project.id !== currentProjectId).map(project => project.id);
-    if (!otherIds.length) return false;
-    if (typeof IDBKeyRange !== 'undefined') {
-      const labels = await readProjectLookLabels(otherIds);
-      for (const entries of labels.values()) {
-        if (entries.length > 0) return true;
+    const others = allProjects.filter(project => project.id !== currentProjectId);
+    if (!others.length) return false;
+    let found = false;
+    let nextIndex = 0;
+    const worker = async () => {
+      while (!found) {
+        const index = nextIndex++;
+        if (index >= others.length) return;
+        const other = others[index]!;
+        const saved = await readSavedProjectMethods(other.id);
+        if (found || !saved?.methods.length) continue;
+        if (saved.methods.some(method => otherProjectLookFromMethod(other, method) !== null)) {
+          found = true;
+          return;
+        }
       }
-      return false;
-    }
-    for (const otherId of otherIds) {
-      const saved = await readSavedProjectMethods(otherId);
-      if (saved?.methods.length) return true;
-    }
-    return false;
+    };
+    await Promise.all(Array.from({ length: Math.min(OTHER_PROJECT_READ_CONCURRENCY, others.length) }, () => worker()));
+    return found;
   } catch {
     return false;
   }
-}
-
-async function decodeLocalThumbnailRgba(ref: Pick<LibraryDocumentRef, 'thumbnail'>): Promise<RgbaPixels | null> {
-  if (typeof Image === 'undefined' || typeof OffscreenCanvas === 'undefined') return null;
-  const dataUrl = await localThumbnailDataUrl(ref);
-  if (!dataUrl) return null;
-  try {
-    const image = new Image();
-    image.src = dataUrl;
-    await image.decode();
-    const scale = Math.min(1, FALLBACK_SAMPLE_EDGE / Math.max(image.naturalWidth, image.naturalHeight));
-    const width = Math.max(2, Math.round(image.naturalWidth * scale));
-    const height = Math.max(2, Math.round(image.naturalHeight * scale));
-    const canvas = new OffscreenCanvas(width, height);
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (!context) return null;
-    context.drawImage(image, 0, 0, width, height);
-    const data = context.getImageData(0, 0, width, height).data;
-    return { width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
-  } catch {
-    return null;
-  }
-}
-
-async function fallbackSampleResultPreview(
-  project: LibraryProject,
-  methodId: string,
-  entry: SavedProjectMethodVersion,
-): Promise<string | null> {
-  try {
-    const jobs = projectMethodJobs((await automationJobsDatabase.list()).jobs, project)
-      .filter(job => job.plan.recipeId === methodId)
-      .sort((a, b) => b.updatedAt - a.updatedAt);
-    for (const job of jobs) {
-      const { items } = await automationJobsDatabase.listItems(job.id);
-      const passed = items.find(item => item.status === 'succeeded' && item.methodResult);
-      if (!passed) continue;
-      const candidate = await automationJobsDatabase.readMethodCandidate(job.id, passed.ordinal);
-      const url = rgbaPreviewDataUrl(candidate?.candidate.preview);
-      if (url) return url;
-    }
-  } catch { /* Fall back to the sample thumbnail below if job candidates are unavailable. */ }
-
-  for (const trial of entry.proof.trials) {
-    const ref = project.documents.find(doc => doc.id === trial.sample.id);
-    if (!ref) continue;
-    if (!entry.stale) {
-      const thumbPixels = await decodeLocalThumbnailRgba(ref);
-      if (thumbPixels) {
-        const rendered = await runLocalMethod(
-          entry.version.definition,
-          {
-            identity: ref.id,
-            revision: 'thumbnail',
-            width: thumbPixels.width,
-            height: thumbPixels.height,
-            rgba: thumbPixels.rgba,
-            decoder: 'thumbnail',
-            orientation: 1,
-            profile: 'srgb',
-          },
-          entry.proof.parameters,
-        ).catch(() => null);
-        const candidate = rendered?.status === 'checks-passed' ? rendered.candidate : rendered?.draft;
-        const url = rgbaPreviewDataUrl(candidate?.preview);
-        if (url) return url;
-      }
-    }
-    const rawThumb = await localThumbnailDataUrl(ref);
-    if (rawThumb) return rawThumb;
-  }
-  return null;
 }
 
 export async function readOtherProjectMethods(
   currentProjectId: string,
   projects?: readonly LibraryProject[],
+  signal?: AbortSignal,
 ): Promise<readonly OtherProjectSavedLook[]> {
+  if (signal?.aborted) return [];
   const allProjects = projects ?? await loadProjectsStrict();
+  if (signal?.aborted) return [];
   const others = allProjects
     .filter(project => project.id !== currentProjectId)
     .sort((a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
-  const collected: OtherProjectSavedLook[] = [];
-  for (const other of others) {
-    const saved = await readSavedProjectMethods(other.id);
-    if (!saved?.methods.length) continue;
-    for (const method of saved.methods) {
-      const latest = method.versions.at(-1);
-      if (!latest) continue;
-      const updated = definitionWithParameters(latest.version.definition, method.name, latest.proof.parameters);
-      const settings = updated ? handBuiltSettingsOf({ ...latest.version, definition: updated }) : null;
-      if (!settings) continue;
-      const storedPreview = [...method.versions].reverse().find(v => v.samplePreviewDataUrl)?.samplePreviewDataUrl ?? null;
-      const samplePreviewDataUrl = (storedPreview && isBoundedLocalLibraryThumbnail(storedPreview) ? storedPreview : null)
-        ?? await fallbackSampleResultPreview(other, method.methodId, latest);
-      collected.push({
-        projectId: other.id,
-        projectName: other.name,
-        methodId: method.methodId,
-        name: method.name,
-        version: latest.version,
-        proof: latest.proof,
-        stale: latest.stale,
-        settings: { ...settings, name: method.name },
-        settingsSummary: projectMethodSettingsSummary(settings),
-        samplePreviewDataUrl,
-      });
+  const perProject: OtherProjectSavedLook[][] = Array.from({ length: others.length }, () => []);
+  let nextIndex = 0;
+  const worker = async () => {
+    while (!signal?.aborted) {
+      const index = nextIndex++;
+      if (index >= others.length) return;
+      const other = others[index]!;
+      const saved = await readSavedProjectMethods(other.id);
+      if (signal?.aborted || !saved?.methods.length) continue;
+      for (const method of saved.methods) {
+        const entry = otherProjectLookFromMethod(other, method);
+        if (entry) perProject[index]!.push(entry);
+      }
     }
-  }
-  return collected;
+  };
+  await Promise.all(Array.from({ length: Math.min(OTHER_PROJECT_READ_CONCURRENCY, others.length) }, () => worker()));
+  return signal?.aborted ? [] : perProject.flat();
 }
 
 export function projectLookFileName(name: string): string {
@@ -282,7 +230,7 @@ export async function serializeProjectLookFile(
   entry: Pick<SavedProjectMethodVersion, 'version' | 'proof'>,
 ): Promise<string> {
   const name = clip(method.name || entry.version.definition.name, 80) || 'Consistent set';
-  const updated = definitionWithParameters(entry.version.definition, name, entry.proof.parameters);
+  const updated = definitionWithParameters(entry.version.definition, name, entry.proof.parameters, { keepDeclaredTextDefaults: true });
   if (!updated) throw new Error('The look cannot be saved to a file.');
   const settings = handBuiltSettingsOf({ ...entry.version, definition: updated });
   if (!settings) throw new Error('The look cannot be saved to a file.');

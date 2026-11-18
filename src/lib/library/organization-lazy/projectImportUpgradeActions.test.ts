@@ -12,6 +12,8 @@ import { projectPhotoLockKey } from '@/lib/library/projectPhotoOpenLock';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import type { LibraryDocumentRef, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
+import { useLibraryStore } from '@/state/libraryStore';
+import { clearProjectProductDetails, saveProjectProductListMatches } from './productListMatch';
 import { PROJECT_IMPORT_UPGRADE_COPY as COPY } from './projectImportUpgradeCopy';
 import {
   replaceProjectImportUpgrades,
@@ -62,7 +64,8 @@ describe('projectImportUpgradeActions', () => {
       flag: 'pick',
       capture: { make: 'Nikon', model: 'Z8', capturedAt: 1700000000000 },
       colorLabel: 'blue',
-      product: { sku: '61362GY', name: 'Single Tier Locker' },
+      product: { sku: '61362GY', title: 'Single Tier Locker' },
+      productFamily: { kind: 'family', id: 'stem:locker', label: 'Lockers' },
     });
     const bystander = makeSnapshotPhoto('keep-me', 'OTHER-SKU', 800, 800, 'tile-other', THUMB_SMALL);
     const incoming1 = makeSnapshotPhoto('in-1', '61362GY', 1200, 1200, 'tile-1200-1', THUMB_LARGE, {
@@ -114,7 +117,8 @@ describe('projectImportUpgradeActions', () => {
     expect(upgraded.flag).toBe('pick');
     expect(upgraded.capture).toEqual({ make: 'Nikon', model: 'Z8', capturedAt: 1700000000000 });
     expect(upgraded.colorLabel).toBe('blue');
-    expect(upgraded.product).toEqual({ sku: '61362GY', name: 'Single Tier Locker' });
+    expect(upgraded.product).toEqual({ sku: '61362GY', title: 'Single Tier Locker' });
+    expect(upgraded.productFamily).toEqual({ kind: 'family', id: 'stem:locker', label: 'Lockers' });
     expect(await libraryThumbnailDataUrl(upgraded.thumbnail)).toBe(THUMB_LARGE);
 
     expect(upgraded.versions).toHaveLength(1);
@@ -145,7 +149,8 @@ describe('projectImportUpgradeActions', () => {
     expect(restoredEx.versions).toBeUndefined();
     expect(restoredEx.rating).toBe(5);
     expect(restoredEx.flag).toBe('pick');
-    expect(restoredEx.product).toEqual({ sku: '61362GY', name: 'Single Tier Locker' });
+    expect(restoredEx.product).toEqual({ sku: '61362GY', title: 'Single Tier Locker' });
+    expect(restoredEx.productFamily).toEqual({ kind: 'family', id: 'stem:locker', label: 'Lockers' });
     expect(await libraryThumbnailDataUrl(restoredEx.thumbnail)).toBe(THUMB_SMALL);
 
     expect(restoredIn.width).toBe(1200);
@@ -684,7 +689,7 @@ describe('projectImportUpgradeActions', () => {
               rating: 5,
               flag: 'pick' as const,
               colorLabel: 'green',
-              product: { sku: 'NEW-SKU-99', price: '$49' },
+              product: { sku: 'NEW-SKU-99', title: 'Locker Unit 99' },
             } as LibraryDocumentRef)
           : doc),
     });
@@ -713,7 +718,7 @@ describe('projectImportUpgradeActions', () => {
     expect(restored.rating).toBe(5);
     expect(restored.flag).toBe('pick');
     expect(restored.colorLabel).toBe('green');
-    expect(restored.product).toEqual({ sku: 'NEW-SKU-99', price: '$49' });
+    expect(restored.product).toEqual({ sku: 'NEW-SKU-99', title: 'Locker Unit 99' });
     expect(await loadTileMaintenanceRecords()).toEqual([]);
   });
 
@@ -875,5 +880,100 @@ describe('projectImportUpgradeActions', () => {
     expect(upgraded127.versions).toHaveLength(128);
     expect(upgraded127.replacedSource?.priorVersionIds).toHaveLength(128);
     expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('preserves product and productFamily on replace and leaves post-replace product list matches, Clear Product Details, and family overrides untouched on Undo Replace', async () => {
+    const existingMatched = makeSnapshotPhoto('ex-clear', '3705D-GY', 320, 320, 'tile-320-clear', THUMB_SMALL, {
+      product: { sku: '3705D-GY', handle: 'mailbox-3705d-gray', title: '4C Horizontal Mailbox - Gray', imagePosition: 1 },
+      productFamily: { kind: 'family', id: 'stem:mailbox', label: 'Mailboxes' },
+    });
+    const existingUnmatched = makeSnapshotPhoto('ex-match', '3706D-TN', 320, 320, 'tile-320-match', THUMB_SMALL);
+    const incomingClear = makeSnapshotPhoto('in-clear', '3705D-GY', 1000, 1000, 'tile-1000-clear', THUMB_LARGE, {
+      revisionAtAdd: 2,
+    });
+    const incomingMatch = makeSnapshotPhoto('in-match', '3706D-TN', 1000, 1000, 'tile-1000-match', THUMB_LARGE, {
+      revisionAtAdd: 2,
+    });
+
+    await saveProject({
+      id: 'proj-product-compose',
+      name: 'Mailboxes',
+      createdAt: 40,
+      updatedAt: 80,
+      documents: [existingMatched, existingUnmatched, incomingClear, incomingMatch],
+    });
+    const before = (await loadProjectStrict('proj-product-compose'))!;
+    useLibraryStore.setState({ projects: [before] });
+
+    const pairs = await findImportUpgradeMatches({
+      documents: before.documents,
+      priorDocumentIds: new Set(['ex-clear', 'ex-match']),
+    });
+    expect(pairs).toHaveLength(2);
+
+    const replaced = await replaceProjectImportUpgrades(
+      { projectId: 'proj-product-compose', projectCreatedAt: 40, pairs },
+      {
+        verifySnapshotExists: async () => true,
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+        now: () => 200,
+      },
+    );
+    expect(replaced.replacedCount).toBe(2);
+
+    const afterReplace = (await loadProjectStrict('proj-product-compose'))!;
+    expect(afterReplace.documents.find(doc => doc.id === 'ex-clear')!.product).toEqual({
+      sku: '3705D-GY',
+      handle: 'mailbox-3705d-gray',
+      title: '4C Horizontal Mailbox - Gray',
+      imagePosition: 1,
+    });
+    expect(afterReplace.documents.find(doc => doc.id === 'ex-clear')!.productFamily).toEqual({
+      kind: 'family',
+      id: 'stem:mailbox',
+      label: 'Mailboxes',
+    });
+
+    // Clear Product Details on ex-clear, Match to a Product List on ex-match, and update productFamily on both.
+    const cleared = await clearProjectProductDetails('proj-product-compose', ['ex-clear']);
+    expect(cleared.result.status).toBe('changed');
+    const matched = await saveProjectProductListMatches('proj-product-compose', 40, [
+      {
+        photoId: 'ex-match',
+        product: { sku: '3706D-TN', title: '4C Horizontal Mailbox - Tan', imagePosition: 2 },
+      },
+    ]);
+    expect(matched.result.status).toBe('changed');
+    const familyUpdated = await useLibraryStore.getState().setDocumentsProductFamily('proj-product-compose', [
+      { refId: 'ex-clear', productFamily: { kind: 'loose' } },
+      { refId: 'ex-match', productFamily: { kind: 'family', id: 'manual:tan', label: 'Tan Units' } },
+    ]);
+    expect(familyUpdated.status).toBe('changed');
+
+    // Undo Replace reverts heads and restores removed incoming tiles without touching product or productFamily.
+    const undone = await undoProjectImportUpgrades(replaced.undoReceipt!, {
+      isPhotoOpenInCurrentTab: () => false,
+      isCloudBacked: () => false,
+      now: () => 300,
+    });
+    expect(undone.status).toBe('undone');
+    if (undone.status === 'undone') {
+      expect(undone.restoredCount).toBe(2);
+    }
+
+    const afterUndo = (await loadProjectStrict('proj-product-compose'))!;
+    const clearDoc = afterUndo.documents.find(doc => doc.id === 'ex-clear')!;
+    const matchDoc = afterUndo.documents.find(doc => doc.id === 'ex-match')!;
+    expect(clearDoc.width).toBe(320);
+    expect(clearDoc.product).toBeUndefined();
+    expect('product' in clearDoc).toBe(false);
+    expect(clearDoc.productFamily).toEqual({ kind: 'loose' });
+    expect(clearDoc.replacedSource).toBeUndefined();
+
+    expect(matchDoc.width).toBe(320);
+    expect(matchDoc.product).toEqual({ sku: '3706D-TN', title: '4C Horizontal Mailbox - Tan', imagePosition: 2 });
+    expect(matchDoc.productFamily).toEqual({ kind: 'family', id: 'manual:tan', label: 'Tan Units' });
+    expect(matchDoc.replacedSource).toBeUndefined();
   });
 });

@@ -1337,6 +1337,48 @@ describe('libraryDb projects', () => {
     const cleared = await useLibraryStore.getState().setDocumentProductFamily('write-guarded', 'doc-1', null);
     expect(cleared.status).toBe('changed');
     expect('productFamily' in ((await loadProject('write-guarded'))!.documents[0]!)).toBe(false);
+
+    await appendProjectDocument(
+      'write-guarded',
+      {
+        ...base.documents[0]!,
+        id: 'doc-2',
+        source: { kind: 'snapshot', tileDocumentId: 'library/doc-2' },
+      },
+      6_000,
+    );
+
+    const pairFamily: LibraryProductFamilyOverride = {
+      kind: 'family',
+      id: 'manual:doc-1',
+      label: 'Paired Product',
+    };
+
+    // If any target photo is missing, the batch write is all-or-nothing and leaves the first untouched.
+    const missingSecond = await useLibraryStore.getState().setDocumentsProductFamily('write-guarded', [
+      { refId: 'doc-1', productFamily: pairFamily },
+      { refId: 'missing-doc', productFamily: pairFamily },
+    ]);
+    expect(missingSecond.status).toBe('no-op');
+    expect('productFamily' in ((await loadProject('write-guarded'))!.documents[0]!)).toBe(false);
+
+    // If a later entry is malformed, validation fails closed before touching the first photo.
+    await expect(
+      useLibraryStore.getState().setDocumentsProductFamily('write-guarded', [
+        { refId: 'doc-1', productFamily: pairFamily },
+        { refId: 'doc-2', productFamily: { kind: 'family', id: '', label: 'Bad' } as LibraryProductFamilyOverride },
+      ]),
+    ).rejects.toThrow('Cannot store a malformed product family override.');
+    expect('productFamily' in ((await loadProject('write-guarded'))!.documents[0]!)).toBe(false);
+
+    // When all targets exist and are valid, one write updates every listed photo together.
+    const paired = await useLibraryStore.getState().setDocumentsProductFamily('write-guarded', [
+      { refId: 'doc-1', productFamily: pairFamily },
+      { refId: 'doc-2', productFamily: pairFamily },
+    ]);
+    expect(paired.status).toBe('changed');
+    const afterPair = await loadProject('write-guarded');
+    expect(afterPair?.documents.map((doc) => doc.productFamily)).toEqual([pairFamily, pairFamily]);
   });
 
   it('drops a project whose sync meta is malformed', async () => {

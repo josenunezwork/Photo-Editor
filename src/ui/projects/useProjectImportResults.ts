@@ -268,7 +268,13 @@ export function useProjectImportResults(): ProjectImportResults {
     void Promise.all([
       import('@/lib/library/organization-lazy/projectImportUpgradeActions'),
       import('@/lib/library/organization-lazy/projectImportUpgradeCopy'),
-    ]).then(async ([actionsMod, copyMod]) => {
+      import('./projectEditorSession'),
+      import('@/state/documentTabsStore'),
+    ]).then(async ([actionsMod, copyMod, sessionMod, tabsMod]) => {
+      const isPhotoOpenInCurrentTab = (projectId: string, refId: string): boolean => {
+        const tabs = tabsMod.useDocumentTabsStore.getState();
+        return sessionMod.projectEditorSession(projectId, refId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document) !== null;
+      };
       const runResult = await actionsMod.replaceProjectImportUpgrades({
         projectId: report.projectId,
         projectCreatedAt: report.projectCreatedAt,
@@ -280,7 +286,7 @@ export function useProjectImportResults(): ProjectImportResults {
               ? { ...entry, upgrade: { ...entry.upgrade, done, total } }
               : entry);
         },
-      });
+      }, { isPhotoOpenInCurrentTab });
       if (current() !== owner) return;
       const replacedState: ProjectImportUpgradeState = {
         phase: 'replaced',
@@ -332,8 +338,14 @@ export function useProjectImportResults(): ProjectImportResults {
     void Promise.all([
       import('@/lib/library/organization-lazy/projectImportUpgradeActions'),
       import('@/lib/library/organization-lazy/projectImportUpgradeCopy'),
-    ]).then(async ([actionsMod, copyMod]) => {
-      const outcome = await actionsMod.undoProjectImportUpgrades(receipt);
+      import('./projectEditorSession'),
+      import('@/state/documentTabsStore'),
+    ]).then(async ([actionsMod, copyMod, sessionMod, tabsMod]) => {
+      const isPhotoOpenInCurrentTab = (projectId: string, refId: string): boolean => {
+        const tabs = tabsMod.useDocumentTabsStore.getState();
+        return sessionMod.projectEditorSession(projectId, refId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document) !== null;
+      };
+      const outcome = await actionsMod.undoProjectImportUpgrades(receipt, { isPhotoOpenInCurrentTab });
       if (current() !== owner) return;
       updateReport(owner, id, entry => {
         if (entry.upgrade?.phase !== 'replaced') return entry;

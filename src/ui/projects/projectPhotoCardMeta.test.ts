@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { LibraryDocumentVersion } from '@/lib/library/types';
-import { projectPhotoCardMetaLine, projectPhotoCardTooltip } from './projectPhotoCardMeta';
+import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from './projectPhotoCardMeta';
 
 const version = (id: string): LibraryDocumentVersion => ({
   id,
@@ -30,5 +30,19 @@ describe('projectPhotoCardMeta', () => {
     const item = { title: 'watch-0', width: 6016, height: 4016, originalHandle };
     expect(projectPhotoCardMetaLine(item)).toBe('24 MP · V2');
     expect(projectPhotoCardTooltip(item)).toBe('watch-0 · 6016 × 4016 px · 2 saved versions');
+  });
+
+  it('surfaces matched SKU or handle for the grid label and spells SKU and product title in the tooltip', () => {
+    expect(projectPhotoProductLabel({})).toBeNull();
+    expect(projectPhotoProductLabel({ product: { handle: 'vertical-mailbox-3-doors' } })).toBe('vertical-mailbox-3-doors');
+    expect(projectPhotoProductLabel({ product: { sku: '61362GY-A', handle: 'metal-locker' } })).toBe('61362GY-A');
+    expect(
+      projectPhotoCardTooltip({
+        title: '01-61362GY-A_f1',
+        width: 1000,
+        height: 1000,
+        product: { sku: '61362GY-A', title: 'Standard Metal Locker' },
+      }),
+    ).toBe('01-61362GY-A_f1 · 61362GY-A · Standard Metal Locker · 1000 × 1000 px');
   });
 });

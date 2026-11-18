@@ -93,6 +93,12 @@ export interface LibraryDocumentRef {
    */
   replacedSource?: LibraryPhotoReplacement;
   /**
+   * Local-only product identity matched from a shop product list CSV. Optional so
+   * existing records load unchanged and older builds ignore it; excluded from
+   * Cloud backup (`toSyncableProject`) and `.gimpshoproj` archives.
+   */
+  product?: LibraryDocumentProductMetadata;
+  /**
    * Local-only manual family assignment when a person moves a photo between
    * product families or marks it as loose in the grouped grid view. Excluded
    * from Cloud and portable allowlists so manual grouping never uploads.
@@ -118,6 +124,22 @@ export interface LibraryPhotoReplacement {
   readonly priorVersionIds: readonly string[];
   /** Present once a photo has been replaced more than once or restored across replacement epochs. */
   readonly lineage?: LibraryPhotoReplacementLineage;
+}
+
+/**
+ * Product identity fields retained locally when a photo is matched to a shop CSV.
+ * Only these four fields are kept; prices, descriptions, vendor columns, and
+ * external image URLs from the CSV are discarded on device.
+ */
+export interface LibraryDocumentProductMetadata {
+  /** Shop SKU, trimmed and length-capped. */
+  readonly sku?: string;
+  /** Shop URL handle or slug, trimmed and length-capped. */
+  readonly handle?: string;
+  /** Human-readable product title from the product list, trimmed and length-capped. */
+  readonly title?: string;
+  /** 1-based image order from the CSV (`Image Position`), when known. */
+  readonly imagePosition?: number;
 }
 
 /** Manual override for a photo's product-family row in the grouped grid view. */

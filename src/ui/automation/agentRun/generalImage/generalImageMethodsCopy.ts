@@ -30,7 +30,7 @@ export const GENERAL_IMAGE_METHODS_COPY = Object.freeze({
   load: 'Show Project Methods',
   loading: 'Loading…',
   empty: 'No saved methods in this project.',
-  storageError: 'Project methods are unavailable. Try again after checking the project.',
+  storageError: 'Project methods couldn’t be read. A look may have been saved by a newer version of the editor—reload this tab to try again.',
   selectionChanged: 'A selected project method is no longer available. Reload the project methods before starting.',
   select: (name: string) => `Use “${name}” for this request`,
   save: 'Save Method to Project',

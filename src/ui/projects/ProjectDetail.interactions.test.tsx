@@ -1289,6 +1289,81 @@ describe('photo manager grid', () => {
     });
     expect(document.querySelector('[data-project-doc-tile="l-small-1"]')).toBeNull();
   });
+
+  it('makes a family override the grid’s most recent undoable action ahead of an earlier rating or flag', async () => {
+    const { markedProject, unmarkedProject } = await import('@/lib/library/projectReviewMarks');
+    const docs: LibraryDocumentRef[] = [
+      { ...versionedDocument(), id: 'd-1', title: '01-custom-door-engraving-silver.jpg', width: 1000, height: 1000, thumbnail: null, addedAt: 102 },
+      { ...versionedDocument(), id: 'd-2', title: '31-custom-door-engraving-black.jpg', width: 1000, height: 1000, thumbnail: null, addedAt: 101 },
+    ];
+    const shown = project('project-1', docs);
+    const setDocumentsMark = vi.fn(async (_id: string, ids: readonly string[], mark: Parameters<typeof markedProject>[2]) => {
+      const marked = markedProject(useLibraryStore.getState().projects[0]!, ids, mark)!;
+      useLibraryStore.setState({ projects: [marked.project] });
+      return { result: { status: 'changed' as const, project: marked.project }, receipt: marked.receipt };
+    });
+    const undoDocumentsMark = vi.fn(async (receipt: Parameters<typeof unmarkedProject>[1]) => {
+      const restored = unmarkedProject(useLibraryStore.getState().projects[0]!, receipt)!;
+      useLibraryStore.setState({ projects: [restored] });
+      return { status: 'changed' as const, project: restored };
+    });
+    const setDocumentProductFamily = vi.fn(async (_id: string, refId: string, override: LibraryDocumentRef['productFamily'] | null) => {
+      const current = useLibraryStore.getState().projects[0]!;
+      const updated = {
+        ...current,
+        updatedAt: current.updatedAt + 1,
+        documents: current.documents.map(doc => {
+          if (doc.id !== refId) return doc;
+          const copy: LibraryDocumentRef = { ...doc };
+          if (override === null || override === undefined) delete copy.productFamily;
+          else copy.productFamily = override;
+          return copy;
+        }),
+      };
+      useLibraryStore.setState({ projects: [updated] });
+      return { status: 'changed' as const, project: updated };
+    });
+    useLibraryStore.setState({ projects: [shown], setDocumentsMark, undoDocumentsMark, setDocumentProductFamily });
+    writeProjectGridView(shown.id, { groupByProduct: true, selected: ['d-1'], selectionMode: true });
+
+    const user = userEvent.setup();
+    function LiveDetail() {
+      const current = useLibraryStore(state => state.projects[0]!);
+      return (
+        <CanvasActionsProvider>
+          <HostedAccessGate>
+            <TooltipProvider>
+              <ProjectDetail onBack={() => undefined} onDialogOpenChange={() => undefined} project={current} />
+            </TooltipProvider>
+          </HostedAccessGate>
+        </CanvasActionsProvider>
+      );
+    }
+    render(<LiveDetail />);
+
+    await screen.findByRole('region', { name: PRODUCT_FAMILY_COPY.regionLabel });
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
+    await waitFor(() => expect(setDocumentsMark).toHaveBeenCalledTimes(1));
+    expect(useLibraryStore.getState().projects[0]!.documents[0]!.flag).toBe('pick');
+
+    await user.click(screen.getByRole('button', { name: PRODUCT_FAMILY_COPY.notThisProductLabel(docs[1]!.title) }));
+    await waitFor(() => expect(setDocumentProductFamily).toHaveBeenCalledWith(shown.id, 'd-2', { kind: 'loose' }));
+    expect(useLibraryStore.getState().projects[0]!.documents[1]!.productFamily).toEqual({ kind: 'loose' });
+
+    // First Cmd+Z undoes the family override, leaving the earlier pick flag intact.
+    const tile = document.querySelector<HTMLButtonElement>('[data-project-photo-target="d-1"]')!;
+    fireEvent.keyDown(tile, { key: 'z', metaKey: true });
+    await waitFor(() => expect(setDocumentProductFamily).toHaveBeenLastCalledWith(shown.id, 'd-2', null));
+    expect(undoDocumentsMark).not.toHaveBeenCalled();
+    expect(useLibraryStore.getState().projects[0]!.documents[0]!.flag).toBe('pick');
+    expect(useLibraryStore.getState().projects[0]!.documents[1]!.productFamily).toBeUndefined();
+
+    // Second Cmd+Z now undoes the earlier pick flag.
+    const regroupedTile = document.querySelector<HTMLButtonElement>('[data-project-photo-target="d-1"]')!;
+    fireEvent.keyDown(regroupedTile, { key: 'z', metaKey: true });
+    await waitFor(() => expect(undoDocumentsMark).toHaveBeenCalledTimes(1));
+  });
 });
 
 it('opens the requested photo versions after a project Ask navigation, including Strict Mode mount replay', async () => {

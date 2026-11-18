@@ -13,7 +13,12 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import type { Size } from '@/lib/marketplace/types';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
-import { PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
+import {
+  PROJECT_METHODS_COPY,
+  PROJECT_METHOD_NEED_CHECK_GROUPS,
+  PROJECT_METHOD_SUBJECT_REASONS,
+  projectMethodReasonText,
+} from './projectMethodsCopy';
 
 export type ProjectMethodNeedCheckGroupKind = keyof typeof PROJECT_METHOD_NEED_CHECK_GROUPS;
 
@@ -37,6 +42,129 @@ const SETTINGS_RETRYABLE_GROUPS = new Set<ProjectMethodNeedCheckGroupKind>([
   'not-processed',
   'other-check',
 ]);
+
+const REDUNDANT_GROUP_CARD_REASONS: Readonly<Record<ProjectMethodNeedCheckGroupKind, ReadonlySet<string>>> = {
+  'would-enlarge': new Set([
+    projectMethodReasonText(['source-enlargement-required']),
+    PROJECT_METHODS_COPY.sampleWouldEnlarge,
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'cropped-at-edge': new Set([
+    PROJECT_METHOD_SUBJECT_REASONS.cropped,
+    projectMethodReasonText(['mask touches the edge']),
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'framing-check': new Set([
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'background-check': new Set([
+    projectMethodReasonText(['background-residual:outside-method-threshold']),
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'tone-check': new Set([
+    projectMethodReasonText(['tone-clipping:outside-method-threshold']),
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'output-size-check': new Set([
+    projectMethodReasonText(['output-size:outside-method-threshold']),
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'busy-background': new Set([
+    PROJECT_METHOD_SUBJECT_REASONS.busy,
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'multiple-products': new Set([
+    PROJECT_METHOD_SUBJECT_REASONS.multiple,
+    projectMethodReasonText(['multiple products']),
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'outline-uncertain': new Set([
+    projectMethodReasonText(['matte-confidence-too-low']),
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'no-product-found': new Set([
+    projectMethodReasonText(['no-subject']),
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'person-or-animal': new Set([
+    projectMethodReasonText(['person-or-animal']),
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'source-changed': new Set([
+    projectMethodReasonText(['stale-subject-evidence']),
+    projectMethodReasonText(['stale-sample']),
+    PROJECT_METHOD_COPY.staleSource,
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'not-processed': new Set([
+    PROJECT_METHODS_COPY.notProcessed,
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'source-unreadable': new Set([
+    PROJECT_METHODS_COPY.noResult,
+    projectMethodReasonText(['source-unavailable']),
+    projectMethodReasonText(['internal-method-error']),
+    PROJECT_METHOD_COPY.unavailableSource,
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  uncertain: new Set([
+    PROJECT_METHODS_COPY.uncertain,
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+  'peer-busy': new Set([
+    PROJECT_METHODS_COPY.peerBusy,
+  ]),
+  'other-check': new Set([
+    PROJECT_METHODS_COPY.checkFailed,
+    'Needs check',
+  ]),
+};
+
+function normalizeNeedCheckLine(value: string): string {
+  return value.trim().replace(/[.…]+$/u, '').toLowerCase();
+}
+
+/**
+ * Per-card note under the thumbnail, or `null` when it merely repeats the group's
+ * own heading/fix or the generic explanation shared by every photo in that group.
+ */
+export function needCheckCardDetail(
+  row: ProjectMethodResultRow,
+  group: Pick<ProjectMethodNeedCheckGroup, 'kind' | 'title' | 'fix'>,
+  terminal: boolean,
+): string | null {
+  const reason = row.peerBusy ? PROJECT_METHODS_COPY.peerBusy : row.missing ? PROJECT_METHODS_COPY.noResult
+    : row.state === 'uncertain' ? PROJECT_METHODS_COPY.uncertain
+      : row.state === 'needs-check' ? row.reason ?? PROJECT_METHODS_COPY.checkFailed
+        : terminal ? PROJECT_METHODS_COPY.notProcessed
+          : row.state === 'running' ? PROJECT_METHODS_COPY.processing : PROJECT_METHODS_COPY.waiting;
+
+  const normalized = normalizeNeedCheckLine(reason);
+  if (!normalized) return null;
+  if (
+    normalized === normalizeNeedCheckLine(group.title)
+    || normalized === normalizeNeedCheckLine(group.fix)
+    || REDUNDANT_GROUP_CARD_REASONS[group.kind].has(reason)
+  ) {
+    return null;
+  }
+  return reason;
+}
 
 const OUTLINE_UNCERTAIN_TOKENS = new Set([
   'not-separated',

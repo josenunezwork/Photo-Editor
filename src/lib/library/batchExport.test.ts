@@ -31,18 +31,28 @@ describe('batchExportBaseName', () => {
     expect(batchExportBaseName('archive.tar.gz')).toBe('archive.tar');
   });
 
-  it('replaces path and reserved characters with underscores', () => {
+  it('replaces path, control, and reserved characters with underscores while keeping hyphens and spaces', () => {
     expect(batchExportBaseName('a/b:c*?"<>|d')).toBe('a_b_c_d');
-  });
-
-  it('collapses whitespace runs into single underscores', () => {
-    expect(batchExportBaseName('my   cool photo')).toBe('my_cool_photo');
+    expect(batchExportBaseName('4C-horizontal-mailbox_front-loading.jpg')).toBe('4C-horizontal-mailbox_front-loading');
+    expect(batchExportBaseName('15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg'))
+      .toBe('15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-');
+    expect(batchExportBaseName('my cool photo.jpg')).toBe('my cool photo');
+    expect(batchExportBaseName('CON.jpg')).toBe('_CON');
   });
 
   it('falls back to "document" for empty or symbol-only titles', () => {
     expect(batchExportBaseName('')).toBe('document');
     expect(batchExportBaseName('   ')).toBe('document');
     expect(batchExportBaseName('///')).toBe('document');
+    expect(batchExportBaseName('...')).toBe('document');
+  });
+
+  it('trims leading and trailing dots and spaces and escapes dotted Windows device stems', () => {
+    expect(batchExportBaseName('  ..67-band-room-2..  ')).toBe('67-band-room-2');
+    expect(batchExportBaseName('  ..room2  ')).toBe('room2');
+    expect(batchExportBaseName('.hidden.jpg')).toBe('hidden');
+    expect(batchExportBaseName('PRN.v1.jpg')).toBe('_PRN.v1');
+    expect(batchExportBaseName('COM0.jpg')).toBe('_COM0');
   });
 });
 
@@ -79,6 +89,14 @@ describe('planUniqueExportNames', () => {
   it('keeps a multi-part extension whole', () => {
     expect(planUniqueExportNames([{ id: 'a', title: 'tokens' }], '.tokens.json')[0]?.fileName)
       .toBe('tokens.tokens.json');
+  });
+
+  it('de-collides canonically equivalent Unicode forms case-insensitively', () => {
+    const plan = planUniqueExportNames(
+      [{ id: 'a', title: 'cafe\u0301.jpg' }, { id: 'b', title: 'CAF\u00c9.jpg' }],
+      '.jpg',
+    );
+    expect(plan.map((entry) => entry.fileName)).toEqual(['cafe\u0301.jpg', 'CAF\u00c9 (2).jpg']);
   });
 });
 

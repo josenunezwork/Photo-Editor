@@ -26,7 +26,6 @@
  */
 
 import { idbRequestResult } from '@/lib/platform/indexedDb';
-import { isValidPhotoReplacement } from './projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject, StoredLibraryDocumentRef } from './types';
 
 export const DOCUMENT_THUMBNAILS_STORE = 'documentThumbnails';
@@ -207,26 +206,16 @@ function idCounts(documents: readonly LibraryDocumentRef[]): Map<string, number>
   return counts;
 }
 
-function hasMalformedReplacement(doc: LibraryDocumentRef): boolean {
-  return 'replacedSource' in doc && !isValidPhotoReplacement(doc.replacedSource);
-}
-
-/** The ref without its storage revision or any malformed optional replacement marker. */
+/** The ref without its storage revision; refs handed to callers never carry one. */
 export function withoutRev(doc: LibraryDocumentRef): LibraryDocumentRef {
-  const dropRev = 'thumbnailRev' in doc;
-  const dropReplaced = hasMalformedReplacement(doc);
-  if (!dropRev && !dropReplaced) return doc;
-  const { thumbnailRev: _rev, ...withoutThumbnailRev } = doc as StoredLibraryDocumentRef;
-  if (!dropReplaced) return withoutThumbnailRev;
-  const { replacedSource: _malformed, ...clean } = withoutThumbnailRev;
-  return clean;
+  if (!('thumbnailRev' in doc)) return doc;
+  const { thumbnailRev: _rev, ...rest } = doc as StoredLibraryDocumentRef;
+  return rest;
 }
 
 /** The project as callers may see it: no ref carries a storage revision. */
 export function withoutStorageRevisions(project: LibraryProject): LibraryProject {
-  return project.documents.some((doc) => 'thumbnailRev' in doc || hasMalformedReplacement(doc))
-    ? { ...project, documents: project.documents.map(withoutRev) }
-    : project;
+  return project.documents.some((doc) => 'thumbnailRev' in doc) ? { ...project, documents: project.documents.map(withoutRev) } : project;
 }
 
 /** Whether `refId` names exactly one photo in `project`; a shared id cannot address one photo. */
@@ -249,7 +238,7 @@ export function referenceProjectThumbnails(tx: IDBTransaction, rows: readonly Li
       const rev = doc.thumbnail === null ? revOf(doc) ?? null : null;
       const url = rev === null ? doc.thumbnail : libraryThumbnailReference(project.id, doc.id, rev);
       refs.set(doc.id, { url, rev });
-      if (url === doc.thumbnail && !('thumbnailRev' in doc) && !hasMalformedReplacement(doc)) return doc;
+      if (url === doc.thumbnail && !('thumbnailRev' in doc)) return doc;
       changed = true;
       return { ...withoutRev(doc), thumbnail: url };
     });

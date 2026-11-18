@@ -181,6 +181,46 @@ describe('ProjectBatchExportReviewDialog', () => {
     );
   });
 
+  it('offers Name files by SKU and optional exported-files CSV list', () => {
+    const onConfirm = vi.fn();
+    const skuDocs: LibraryDocumentRef[] = [
+      { ...docs[0]!, title: '67-band-room-1' },
+      { ...docs[1]!, product: { sku: '61362GY-A', title: 'Standard Metal Locker', imagePosition: 1 } },
+      { ...docs[1]!, id: 'doc-3', product: { sku: '61362GY-A', imagePosition: 2 } },
+    ];
+
+    render(
+      <TooltipPrimitive.Provider>
+        <ProjectBatchExportReviewDialog
+          documents={skuDocs}
+          hasEdits={false}
+          onCancel={vi.fn()}
+          onConfirm={onConfirm}
+          open={true}
+          projectName="Spring Lockers"
+        />
+      </TooltipPrimitive.Provider>,
+    );
+
+    expect(screen.getByText('67-band-room-1.jpg (+2 more files)')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText(COPY.namingLabel), { target: { value: 'sku' } });
+    expect(screen.getByText(COPY.skuNamingHelp)).toBeTruthy();
+    expect(screen.getByText('61362GY-A.jpg (+2 more files)')).toBeTruthy();
+
+    const csvCheckbox = document.querySelector<HTMLInputElement>('[data-batch-export-include-csv="true"]')!;
+    fireEvent.click(csvCheckbox);
+    fireEvent.click(screen.getByRole('button', { name: COPY.zip }));
+
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        namingPattern: 'sku',
+        includeExportListCsv: true,
+      }),
+      { kind: 'zip' },
+    );
+  });
+
   it('shows the look context line when opened from a kept look', () => {
     render(
       <TooltipPrimitive.Provider>

@@ -31,10 +31,7 @@ import type {
 } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { createId } from '@/model/Layer';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useEditorStore } from '@/state/editorStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
-import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { PROJECT_IMPORT_UPGRADE_COPY as COPY } from './projectImportUpgradeCopy';
 import type { ImportUpgradeMatchPair } from './projectImportUpgradeMatch';
 
@@ -113,9 +110,8 @@ export interface ImportUpgradeActionPorts {
   readonly pause?: () => Promise<void>;
 }
 
-function defaultIsPhotoOpenInCurrentTab(projectId: string, refId: string): boolean {
-  const tabs = useDocumentTabsStore.getState();
-  return projectEditorSession(projectId, refId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document) !== null;
+function defaultIsPhotoOpenInCurrentTab(_projectId: string, _refId: string): boolean {
+  return false;
 }
 
 function defaultIsCloudBacked(projectId: string, project: LibraryProject): boolean {

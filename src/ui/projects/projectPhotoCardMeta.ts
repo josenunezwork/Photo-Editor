@@ -8,6 +8,11 @@ export function earlierVersionCount(ref: PhotoVersionSources): number {
   return (ref.versions?.length ?? 0) + (ref.originalHandle ? 1 : 0);
 }
 
+/** Matched shop SKU, falling back to the product handle when a list row has no SKU. */
+export function projectPhotoProductLabel(ref: Pick<LibraryDocumentRef, 'product'>): string | null {
+  return ref.product?.sku ?? ref.product?.handle ?? null;
+}
+
 /**
  * Compact one-line camera metadata for a project grid card (`24 MP` or `640 × 480`,
  * plus `V<n>` when the photo has an earlier version) so cards stay photo-first without a tall
@@ -31,9 +36,12 @@ export function projectPhotoCardMetaLine(
 }
 
 export function projectPhotoCardTooltip(
-  ref: Pick<LibraryDocumentRef, 'title' | 'width' | 'height'> & PhotoVersionSources,
+  ref: Pick<LibraryDocumentRef, 'title' | 'width' | 'height' | 'product'> & PhotoVersionSources,
 ): string {
   const parts = [ref.title];
+  const productLabel = projectPhotoProductLabel(ref);
+  if (productLabel) parts.push(productLabel);
+  if (ref.product?.title && ref.product.title !== productLabel) parts.push(ref.product.title);
   if (Number.isFinite(ref.width) && ref.width > 0 && Number.isFinite(ref.height) && ref.height > 0) {
     parts.push(dimensionText(Math.round(ref.width), Math.round(ref.height)));
   }

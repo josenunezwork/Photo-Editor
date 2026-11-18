@@ -98,6 +98,50 @@ describe('project method proof and Save', () => {
     expect((await readProjectLookLabels(['project'])).get('project')).toMatchObject([{ methodId: version.methodId, name: 'Storefront whites' }]);
   });
 
+  it('reports future-schema rows via unavailableCount and rejects unknown row keys without mutating storage', async () => {
+    const { context, proof } = await provenOnSamples();
+    expect(await saveProvenProjectMethod('project', context, proof)).toBe('saved');
+    const storedRows = await rows();
+    const methodRow = storedRows.find((entry): entry is Record<string, unknown> =>
+      typeof entry === 'object' && entry !== null && 'version' in entry)!;
+
+    await runImageMethodTransaction('project', 'readwrite', (_incarnation, _values, store) => {
+      store.put({ ...methodRow, futureBuildField: 'from-newer-tab' });
+    });
+    const withUnknownKey = await rows();
+    expect(await readSavedProjectMethods('project')).toBeNull();
+    expect(await rows()).toEqual(withUnknownKey);
+
+    const v7Definition = {
+      ...context.version.definition,
+      schema: 'general-image-method-v7',
+    };
+    const v7Digest = await sha256Text(
+      canonicalStableJson(v7Definition, { maxDepth: 16, maxNodes: 5000, maxStringCodeUnits: 80000, maxUtf8Bytes: 200000 }),
+      { domain: 'general-image-method-v7' },
+    );
+    const v7Id = JSON.stringify(['image-method', 'project', 'future-look', v7Digest]);
+    await runImageMethodTransaction('project', 'readwrite', (_incarnation, _values, store) => {
+      store.delete(methodRow.id as string);
+      store.put({
+        id: v7Id,
+        projectId: 'project',
+        version: {
+          methodId: 'future-look',
+          version: 1,
+          contentDigest: v7Digest,
+          parentDigest: null,
+          definition: v7Definition,
+          provenance: { model: 'on-device', route: 'routine' },
+        },
+        evidence: { basis: 'human', requirementCount: 1 },
+      });
+    });
+    const withFutureSchema = await rows();
+    expect(await readSavedProjectMethods('project')).toEqual({ methods: [], unavailableCount: 1 });
+    expect(await rows()).toEqual(withFutureSchema);
+  });
+
   it('re-proves an engine-authored look on-device and appends a successor while retaining the previous proof and Keep coverage', async () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     const { context, proof, project, sources, version } = await provenOnSamples();
