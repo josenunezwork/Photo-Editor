@@ -10,7 +10,6 @@ import {
 import type {
   LibraryDocumentProductMetadata,
   LibraryDocumentRef,
-  LibraryProject,
 } from '@/lib/library/types';
 
 export const MAX_PRODUCT_CSV_BYTES = 32 * 1024 * 1024;
