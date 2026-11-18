@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -42,7 +42,7 @@ function useAskSetPhotos(): readonly LibraryDocumentRef[] {
 // Indicative previews drawn from the stored thumbnails; the draft itself is computed per photo after the click.
 const PREVIEW_IMAGE_CLASS: Record<Preview, string> = {
   consistent: 'object-cover',
-  white: 'object-contain bg-white p-[3px]',
+  white: 'object-contain p-[3px]',
   warmer: 'object-cover [filter:sepia(0.3)_saturate(1.25)_hue-rotate(-10deg)]',
   brighter: 'object-cover [filter:brightness(1.22)]',
   plain: 'object-cover',
@@ -55,6 +55,14 @@ function previewKind(starter: AskStarter): Preview {
   return 'plain';
 }
 
+function SetPreviewImage({ value, preview }: { value: LibraryDocumentRef['thumbnail']; preview: Preview }) {
+  const [loaded, setLoaded] = useState<LibraryDocumentRef['thumbnail']>(null);
+  return <LibraryThumbnailImage value={value} fallback={null} decoding="async"
+    wrapperClassName="block h-full min-w-0 flex-1"
+    className={`h-full w-full ${PREVIEW_IMAGE_CLASS[preview]}${preview === 'white' && loaded === value ? ' bg-white' : ''}`}
+    onLoad={preview === 'white' ? () => setLoaded(value) : undefined} />;
+}
+
 function SetTile({ label, preview, photos, onClick, project = false }: Readonly<{
   label: string; preview: Preview; photos: readonly LibraryDocumentRef[]; onClick: () => void; project?: boolean;
 }>) {
@@ -64,9 +72,8 @@ function SetTile({ label, preview, photos, onClick, project = false }: Readonly<
     data-ask-starter={project ? undefined : 'on-device'}
     className="focus-ring ask-focus-ring flex min-w-0 flex-col items-stretch overflow-hidden rounded border border-border bg-panel p-0 text-left transition-colors duration-150 hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted">
     {shown.length > 0 ? <span aria-hidden="true" data-ask-set-tile-preview="true"
-      className={`flex h-10 w-full shrink-0 gap-px overflow-hidden ${preview === 'white' ? 'bg-white' : 'bg-canvas'}`}>
-      {shown.map(photo => <LibraryThumbnailImage key={photo.id} value={photo.thumbnail} fallback={null} decoding="async"
-        wrapperClassName="block h-full min-w-0 flex-1" className={`h-full w-full ${PREVIEW_IMAGE_CLASS[preview]}`} />)}
+      className="flex h-10 w-full shrink-0 gap-px overflow-hidden bg-inset">
+      {shown.map(photo => <SetPreviewImage key={photo.id} value={photo.thumbnail} preview={preview} />)}
     </span> : null}
     <span className="flex min-h-7 items-center justify-center px-1 py-1 text-center text-[11px] leading-3.5 text-primary">{label}</span>
   </button>;
@@ -93,7 +100,7 @@ export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsiste
   const chips = ASK_SET_STARTERS.slice(ASK_SET_TILE_STARTER_COUNT);
   return <div data-ask-set-start="true" className="grid gap-2 pt-2">
     {strip.length > 0 ? <ul aria-label={COPY.photos} data-ask-set-strip="true" className="flex min-w-0 gap-1 overflow-hidden">
-      {strip.map(photo => <li key={photo.id} className="h-11 w-11 shrink-0 overflow-hidden rounded border border-border bg-canvas">
+      {strip.map(photo => <li key={photo.id} className="h-11 w-11 shrink-0 overflow-hidden rounded border border-border bg-inset">
         <LibraryThumbnailImage value={photo.thumbnail} fallback={null} alt={photo.title} decoding="async" className="h-full w-full object-cover" />
       </li>)}
       {hidden > 0 ? <li aria-label={COPY.morePhotosLabel(hidden)} className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded border border-border px-1 text-[11px] text-secondary">
