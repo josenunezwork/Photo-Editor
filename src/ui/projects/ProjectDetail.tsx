@@ -27,7 +27,6 @@ import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
 import {
   DIRECTORY_SCAN_MAX_DEPTH,
-  DIRECTORY_SCAN_MAX_FILES,
   ensureReadPermission,
   listOpenableFilesInDirectory,
   pickDirectory,
@@ -94,6 +93,7 @@ import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { projectDeleteConfirmationBody } from './projectDeleteCopy';
 import {
   DROP_SOURCE_READ_FAILED,
+  PROJECT_FOLDER_SCAN_MAX_FILES,
   PROJECT_INGEST_BUSY,
   PROJECT_INGEST_PREPARING,
   PROJECT_INGEST_PREPARING_STOP_TOOLTIP,
@@ -104,6 +104,7 @@ import {
   folderScanLimitNotice,
   folderScanWasTruncated,
   projectIngestAdding,
+  projectIngestScanning,
 } from './folderScanCopy';
 import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { useProjectArchiveWorkflow } from './useProjectArchiveWorkflow';
@@ -376,7 +377,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   // Only that owner may start or clear the later file-boundary ingest.
   const ingestOwnerRef = useRef<DetailIngestOwner | null>(null);
   const [localIngestPhase, setIngestPhase] = useState<'preparing' | 'adding' | 'stopping' | null>(null);
-  const [localIngestProgress, setIngestProgress] = useState<{ done: number; total: number } | null>(null);
+  const [localIngestProgress, setIngestProgress] = useState<CardIngestProgress | null>(null);
   const borrowedIngest = ingestOwnerRef.current?.projectId === project.id
     ? null
     : cardIngest?.current?.projectId === project.id ? cardIngest.current : null;
@@ -1174,6 +1175,12 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     ingestOwnerRef.current === owner && shownProjectIdRef.current === owner.projectId
   ), []);
 
+  const reportFolderScanProgress = useCallback((owner: DetailIngestOwner, found: number) => {
+    if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
+      setIngestProgress({ done: found, total: null });
+    }
+  }, [isCurrentIngest]);
+
   const releaseIngest = useCallback((owner: DetailIngestOwner) => {
     if (ingestOwnerRef.current !== owner) return;
     ingestOwnerRef.current = null;
@@ -1291,7 +1298,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
 
   // "Add folder…": Chromium-only (the button is disabled with an honest tooltip
   // elsewhere). Enumerates the picked directory with the ingest-name predicate,
-  // capped at depth 2 / 200 files, capturing each file's re-grantable handle.
+  // capturing each file's re-grantable handle within the project scan cap.
   const handleAddFolder = useCallback(async () => {
     if (!supportsDirectoryPicker()) return;
     const owner = beginIngest('folder');
@@ -1303,7 +1310,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
       const entries = await listOpenableFilesInDirectory(directory, isIngestableFileName, {
         maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
-        maxFiles: DIRECTORY_SCAN_MAX_FILES,
+        maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
+        signal: owner.controller.signal,
+        onProgress: (found) => reportFolderScanProgress(owner, found),
       });
       if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
       if (entries.length === 0) {
@@ -1314,9 +1323,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       }
       // The walk stops at the cap without enumerating what is past it, so the
       // ingest summary cannot report those files even as skipped. Say so here.
-      if (folderScanWasTruncated(entries.length)) {
+      if (folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES)) {
         owner.scanLimitReached = true;
-        projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest'), 'info'));
+        projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
       }
       await runIngest(owner, entries.map((entry) => ({ file: entry.file, handle: entry.handle })));
     } catch (error) {
@@ -1328,7 +1337,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     } finally {
       releaseIngest(owner);
     }
-  }, [actions, beginIngest, importResults, isCurrentIngest, releaseIngest, runIngest]);
+  }, [actions, beginIngest, importResults, isCurrentIngest, releaseIngest, reportFolderScanProgress, runIngest]);
 
   // Whole-pane drop: resolve a re-grantable handle per item synchronously (the
   // DataTransfer is neutered once the handler returns), then ingest handle sources
@@ -1354,7 +1363,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         actions?.showToast(PROJECT_INGEST_BUSY, 'info');
         return;
       }
-      void resolveDropSources(files, handlePromises).then(
+      void resolveDropSources(files, handlePromises, owner.controller.signal, (found) => reportFolderScanProgress(owner, found)).then(
         ({ sources, truncated }) => {
           if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
           if (sources.length === 0) {
@@ -1371,7 +1380,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           }
           if (truncated) {
             owner.scanLimitReached = true;
-            projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest'), 'info'));
+            projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
           }
           void runIngest(owner, sources);
         },
@@ -1385,7 +1394,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         },
       );
     },
-    [actions, beginIngest, cardIngest, importResults, isCurrentIngest, project.id, releaseIngest, runIngest],
+    [actions, beginIngest, cardIngest, importResults, isCurrentIngest, project.id, releaseIngest, reportFolderScanProgress, runIngest],
   );
 
   // Hidden-input fallback change handler: no handles, so every file takes the
@@ -1699,13 +1708,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             role="status"
           >
             <Upload aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-            {ingestPhase === 'preparing'
-              ? PROJECT_INGEST_PREPARING
-              : ingestPhase === 'stopping'
-                ? PROJECT_INGEST_STOPPING
-                : ingestProgress
-                  ? projectIngestAdding(ingestProgress.done, ingestProgress.total)
-                  : PROJECT_INGEST_PREPARING}
+            {ingestPhase === 'stopping'
+              ? PROJECT_INGEST_STOPPING
+              : !ingestProgress
+                ? PROJECT_INGEST_PREPARING
+                : ingestProgress.total === null
+                  ? projectIngestScanning(ingestProgress.done)
+                  : projectIngestAdding(ingestProgress.done, ingestProgress.total)}
           </p>
           <button
             className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-wait disabled:opacity-50`}
@@ -2578,7 +2587,7 @@ export interface ResolvedDropSources {
  * Turns dropped files + their (async) handle promises into ingest sources. On
  * Chromium at least one `getAsFileSystemHandle()` resolves: build handle sources
  * from files and enumerate any dropped directories (bounded by
- * `DIRECTORY_SCAN_MAX_DEPTH` / `DIRECTORY_SCAN_MAX_FILES`). On Safari/Firefox
+ * `DIRECTORY_SCAN_MAX_DEPTH` / `PROJECT_FOLDER_SCAN_MAX_FILES`). On Safari/Firefox
  * every handle is null, so fall back to plain-File snapshot sources. Stale file
  * handles are skipped rather than aborting the batch.
  */
@@ -2587,8 +2596,11 @@ export interface ResolvedDropSources {
 async function resolveDropSources(
   files: File[],
   handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+  signal: AbortSignal,
+  onProgress: (found: number) => void,
 ): Promise<ResolvedDropSources> {
   const handles = await Promise.all(handlePromises);
+  signal.throwIfAborted();
   const fileHandles = handles.filter(
     (handle): handle is FileSystemFileHandle => handle?.kind === 'file',
   );
@@ -2605,6 +2617,7 @@ async function resolveDropSources(
   let truncated = false;
 
   for (const handle of fileHandles) {
+    signal.throwIfAborted();
     try {
       sources.push({ file: await handle.getFile(), handle });
     } catch {
@@ -2614,12 +2627,16 @@ async function resolveDropSources(
 
   if (dirHandles.length > 0) {
     const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
+    let scanned = 0;
     for (const dir of dirHandles) {
       const entries = await listOpenableFilesInDirectory(dir, isIngestableFileName, {
         maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
-        maxFiles: DIRECTORY_SCAN_MAX_FILES,
+        maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
+        signal,
+        onProgress: (found) => onProgress(scanned + found),
       });
-      truncated = truncated || folderScanWasTruncated(entries.length);
+      scanned += entries.length;
+      truncated = truncated || folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES);
       for (const entry of entries) {
         sources.push({ file: entry.file, handle: entry.handle });
       }

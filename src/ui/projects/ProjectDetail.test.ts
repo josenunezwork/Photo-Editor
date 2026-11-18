@@ -137,14 +137,14 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // The walk never enumerates the files past the cap, so bulkIngest's summary
     // cannot count them even as skipped; this toast is the only place the user
     // can learn the folder was larger than the import.
-    const notices = PROJECT_DETAIL_SOURCE.match(/folderScanLimitNotice\('ingest'\)/g) ?? [];
+    const notices = PROJECT_DETAIL_SOURCE.match(/folderScanLimitNotice\('ingest', PROJECT_FOLDER_SCAN_MAX_FILES\)/g) ?? [];
     expect(notices).toHaveLength(2);
-    expect(PROJECT_DETAIL_SOURCE).toContain('folderScanWasTruncated(entries.length)');
+    expect(PROJECT_DETAIL_SOURCE.match(/folderScanWasTruncated\(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES\)/g)).toHaveLength(2);
     // Both scan sites read the shared caps rather than repeating the literals
     // the tooltips must agree with.
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/maxFiles:\s*200/u);
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/maxDepth:\s*2\b/u);
-    expect(PROJECT_DETAIL_SOURCE).toContain('maxFiles: DIRECTORY_SCAN_MAX_FILES');
+    expect(PROJECT_DETAIL_SOURCE.match(/maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES/g)).toHaveLength(2);
     expect(PROJECT_DETAIL_SOURCE).toContain('maxDepth: DIRECTORY_SCAN_MAX_DEPTH');
     // The tooltip is derived, so it cannot promise "every image" again.
     expect(PROJECT_DETAIL_SOURCE).toContain('canPickFolder ? addFolderTooltip()');

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DIRECTORY_SCAN_MAX_FILES } from '@/lib/platform/fsAccess';
 
 import {
+  PROJECT_FOLDER_SCAN_MAX_FILES,
   addFolderTooltip,
   folderScanLimitNotice,
   folderScanWasTruncated,
@@ -20,13 +21,16 @@ describe('folderScanWasTruncated', () => {
     expect(folderScanWasTruncated(9, 10)).toBe(false);
     expect(folderScanWasTruncated(10, 10)).toBe(true);
     expect(DIRECTORY_SCAN_MAX_FILES).toBe(200);
+    expect(PROJECT_FOLDER_SCAN_MAX_FILES).toBe(5_000);
+    expect(folderScanWasTruncated(1_200, PROJECT_FOLDER_SCAN_MAX_FILES)).toBe(false);
+    expect(folderScanWasTruncated(5_000, PROJECT_FOLDER_SCAN_MAX_FILES)).toBe(true);
   });
 });
 
 describe('folderScanLimitNotice', () => {
   it('does not claim an ingest completed before the scanned files are added', () => {
-    expect(folderScanLimitNotice('ingest')).toBe(
-      'The folder scan reached the limit of 200 images. Add more in another pass if needed.',
+    expect(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES)).toBe(
+      'The folder scan reached the limit of 5000 images.',
     );
     expect(folderScanLimitNotice('tabs')).toBe('Opened the first 200 images from that folder.');
   });
@@ -51,7 +55,7 @@ describe('folderScanLimitNotice', () => {
 
 describe('the folder tooltips state the bound', () => {
   it('replaces the "every image" promise with the cap', () => {
-    expect(addFolderTooltip()).toBe('Add up to 200 images from a folder');
+    expect(addFolderTooltip()).toBe('Add up to 5000 images from a folder');
     expect(importFolderTooltip()).toBe('Open up to 200 supported images from a folder as tabs');
   });
 

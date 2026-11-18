@@ -675,9 +675,7 @@ test('a hub-search jump inside the open project reveals a document the active fi
 });
 
 // -------------------------------------------------------------------------
-// Journey 8 (UX4 E3-4) — FOLDER BOUNDS: the two folder affordances walk the same
-// capped directory scan, and both tooltips now state that cap instead of
-// promising "every supported image in a folder".
+// Journey 8 — FOLDER BOUNDS: each tooltip states the cap for its own route.
 // -------------------------------------------------------------------------
 
 test('both folder affordances state the bound their directory walk enforces', async ({ page }) => {

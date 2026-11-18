@@ -13,6 +13,7 @@ import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { pickCoverDocument, pickCoverThumbnail } from './browserModel';
+import { projectIngestScanning } from './folderScanCopy';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
@@ -24,11 +25,10 @@ import { ProjectCardSyncBadge } from './SyncControls';
 // `./projectColor`.
 export { PROJECT_COLOR_HEX };
 
-/** Live ingest progress for a card mid-drop (`data-ingest-progress`). */
-export interface CardIngestProgress {
-  done: number;
-  total: number;
-}
+/** Live ingest progress for a card mid-drop. Scanning has no known total. */
+export type CardIngestProgress =
+  | { done: number; total: null }
+  | { done: number; total: number };
 
 export type CardIngestPhase = 'preparing' | 'adding' | 'stopping';
 
@@ -110,21 +110,22 @@ export function ProjectCard({
     });
   };
 
-  const progressPercent = ingestProgress
-    ? ingestProgress.total > 0
-      ? Math.round((ingestProgress.done / ingestProgress.total) * 100)
+  const addingProgress = ingestProgress?.total != null ? ingestProgress : null;
+  const progressPercent = addingProgress
+    ? addingProgress.total > 0
+      ? Math.round((addingProgress.done / addingProgress.total) * 100)
       : 0
     : 0;
-  const progressCopy = ingestProgress
-    ? projectCardProgressCopy(project.name, ingestProgress.done, ingestProgress.total)
+  const progressCopy = addingProgress
+    ? projectCardProgressCopy(project.name, addingProgress.done, addingProgress.total)
     : null;
-  const shownIngestPhase = ingestPhase ?? (ingestProgress ? 'adding' : null);
+  const shownIngestPhase = ingestPhase ?? (addingProgress ? 'adding' : ingestProgress ? 'preparing' : null);
 
   return (
     <div
       className="group relative overflow-visible rounded"
       data-project-card-drop={dropActive ? 'true' : undefined}
-      data-ingest-progress={ingestProgress ? `${ingestProgress.done}/${ingestProgress.total}` : undefined}
+      data-ingest-progress={addingProgress ? `${addingProgress.done}/${addingProgress.total}` : undefined}
       data-ingest-phase={shownIngestPhase ?? undefined}
       data-project-card-wrap={project.id}
       onDragEnter={onCardDragEnter}
@@ -241,14 +242,14 @@ export function ProjectCard({
           the progressbar owns its numeric attributes while Stop stays a sibling. */}
       {shownIngestPhase ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end gap-2 rounded-b bg-panel-raised p-2">
-          {ingestProgress ? (
+          {addingProgress ? (
             <div className="min-w-0 flex-1">
               <div
                 aria-busy="true"
                 aria-label={progressCopy?.label}
-                aria-valuemax={ingestProgress.total}
+                aria-valuemax={addingProgress.total}
                 aria-valuemin={0}
-                aria-valuenow={ingestProgress.done}
+                aria-valuenow={addingProgress.done}
                 aria-valuetext={progressCopy?.text}
                 role="progressbar"
               >
@@ -265,7 +266,9 @@ export function ProjectCard({
             </div>
           ) : (
             <p className="min-w-0 flex-1 text-[10px] text-secondary" role="status">
-              {shownIngestPhase === 'stopping' ? PROJECT_CARD_COPY.importStopping : PROJECT_CARD_COPY.importPreparing}
+              {shownIngestPhase === 'stopping'
+                ? PROJECT_CARD_COPY.importStopping
+                : ingestProgress ? projectIngestScanning(ingestProgress.done) : PROJECT_CARD_COPY.importPreparing}
             </p>
           )}
           {onStopIngest ? (

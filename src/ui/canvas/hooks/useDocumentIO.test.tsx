@@ -15,10 +15,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { createBlankDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
-import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TAB_SESSION_BYTES, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
+import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TAB_SESSION_BYTES, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { takeDropProjectRequest } from '@/ui/hub/hubDropProject';
+import { folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
 import { createHistoryState } from '@/state/history';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
 import { recentAssetId } from '@/lib/library/libraryDb';
@@ -1898,8 +1899,9 @@ describe('hub drop of several photos', () => {
     const openImage = vi.fn().mockResolvedValue(true);
     const openPhotoshop = vi.fn().mockResolvedValue(true);
     const showToast = vi.fn();
+    const documentTabsRef = { current: [] as DocumentTabSession[] };
     const { result } = renderHook(() => useDocumentIO({
-      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef,
       documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
       isOpenable, isOpenableName: (name) => /\.(png|jpe?g|psd)$/u.test(name), isPhotoshop: (file) => file.name.endsWith('.psd'), isProjectArchive: () => false,
       librarySnapshotIdentityMatches: () => true, openImage, openOpenRaster: vi.fn(), openPhotoshop, openProject: vi.fn(), pendingHandlesRef: { current: new Map() },
@@ -1907,7 +1909,7 @@ describe('hub drop of several photos', () => {
       remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast,
       snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
     }));
-    return { result, openImage, openPhotoshop, showToast };
+    return { result, openImage, openPhotoshop, showToast, documentTabsRef };
   }
   const photos = (count: number) => Array.from({ length: count }, (_, index) => new File(['jpg'], `photo-${index.toString()}.jpg`, { type: 'image/jpeg' }));
 
@@ -1915,6 +1917,33 @@ describe('hub drop of several photos', () => {
     resetTabAndEditorStores();
     takeDropProjectRequest();
     useLibraryStore.setState({ hubSection: 'start', hubProjectId: 'previous' });
+  });
+
+  it('scans only the first 200 images when opening a folder of 1,200 as tabs', async () => {
+    const { result, openImage, showToast, documentTabsRef } = renderDropHook();
+    openImage.mockImplementation(async (file: File) => {
+      documentTabsRef.current.push(createEmptyDocumentTab(file.name));
+      return true;
+    });
+    const files = photos(1_200);
+    const getFile = vi.fn(async (file: File) => file);
+    const directory = {
+      kind: 'directory',
+      async *values() {
+        for (const file of files) {
+          yield { kind: 'file', name: file.name, getFile: () => getFile(file) };
+        }
+      },
+    };
+    vi.stubGlobal('showDirectoryPicker', async () => directory);
+    try {
+      await result.current.openFolderPicker();
+      expect(getFile).toHaveBeenCalledTimes(200);
+      expect(openImage).toHaveBeenCalledTimes(MAX_DOCUMENT_TABS);
+      expect(showToast).toHaveBeenCalledWith(folderScanLimitNotice('tabs'), 'info');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('turns five photos dropped on the hub into one project request instead of five tabs', async () => {

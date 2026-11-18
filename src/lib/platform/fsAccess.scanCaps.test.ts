@@ -51,6 +51,52 @@ describe('the exported directory-scan caps', () => {
     expect(files).toHaveLength(DIRECTORY_SCAN_MAX_FILES);
   });
 
+  it('honors the larger ingest limit and reports incremental matches', async () => {
+    const entries = Array.from({ length: 5_010 }, (_, index) => fileHandle(`${index.toString()}.png`));
+    const progress: number[] = [];
+
+    const files = await listOpenableFilesInDirectory(dirHandle('root', entries), isOpenable, {
+      maxFiles: 5_000,
+      onProgress: (found) => progress.push(found),
+    });
+
+    expect(files).toHaveLength(5_000);
+    expect(files.at(-1)?.path).toBe('4999.png');
+    expect(progress[0]).toBe(0);
+    expect(progress.at(-1)).toBe(5_000);
+    expect(progress.some((found) => found > 0 && found < 5_000)).toBe(true);
+    expect(progress).toEqual([...new Set(progress)].sort((a, b) => a - b));
+  });
+
+  it('yields to Stop while walking entries even when none match', async () => {
+    const controller = new AbortController();
+    let visited = 0;
+    let closed = false;
+    const directory = {
+      async *values() {
+        try {
+          while (visited < 1_200) {
+            visited += 1;
+            yield fileHandle('notes.txt');
+          }
+        } finally {
+          closed = true;
+        }
+      },
+    } as unknown as FileSystemDirectoryHandle;
+    const stop = setTimeout(() => controller.abort(), 0);
+    try {
+      await expect(listOpenableFilesInDirectory(directory, isOpenable, {
+        signal: controller.signal,
+      })).rejects.toMatchObject({ name: 'AbortError' });
+    } finally {
+      clearTimeout(stop);
+    }
+    expect(visited).toBeGreaterThan(0);
+    expect(visited).toBeLessThan(1_200);
+    expect(closed).toBe(true);
+  });
+
   it('stop the default walk one level past the exported depth', async () => {
     const deepest = dirHandle('level-3', [fileHandle('deep.png')]);
     const middle = dirHandle('level-2', [fileHandle('mid.png'), deepest]);

@@ -8,7 +8,6 @@ import { Cloud, FolderInput, FolderKanban, FolderPlus } from 'lucide-react';
 
 import {
   DIRECTORY_SCAN_MAX_DEPTH,
-  DIRECTORY_SCAN_MAX_FILES,
   getHandleFromDataTransferItem,
   listOpenableFilesInDirectory,
 } from '@/lib/platform/fsAccess';
@@ -40,7 +39,7 @@ import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
 import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
-import { DROP_SOURCE_READ_FAILED, importFolderTooltip, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
+import { DROP_SOURCE_READ_FAILED, PROJECT_FOLDER_SCAN_MAX_FILES, importFolderTooltip, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { libraryLoadErrorCanRetry, PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
@@ -374,8 +373,8 @@ export function ProjectsSection() {
    * project via the lazily-imported `bulkIngest` module — the drag-drop-onto-
    * projects surface the IMP7 rejection blocked and the cpu-decode survey now
    * unlocks (bulkIngest decodes on the CPU only, never touching the GL compositor).
-   * Chromium drops resolve re-grantable handles (directories expand up to depth
-   * 2 / 200 files); Safari/Firefox fall back to the plain `File` objects, which
+   * Chromium drops resolve re-grantable handles within the project scan cap;
+   * Safari/Firefox fall back to the plain `File` objects, which
    * bulkIngest persists via its snapshot path. One aggregate toast, grid stays put.
    */
   const runIngest = async (
@@ -385,6 +384,7 @@ export function ProjectsSection() {
   ): Promise<void> => {
     const sources: IngestSource[] = [];
     const handledNames = new Set<string>();
+    let scanned = 0;
     let resolvingSources = true;
     try {
       if (handlePromises.length > 0) {
@@ -405,7 +405,14 @@ export function ProjectsSection() {
           } else if (handle.kind === 'directory') {
             const entries = await listOpenableFilesInDirectory(handle, isIngestableFileName, {
               maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
-              maxFiles: DIRECTORY_SCAN_MAX_FILES,
+              maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
+              signal: request.controller.signal,
+              onProgress: (found) => {
+                const done = scanned + found;
+                setIngestState((current) => ingestOwnersRef.current.get(request.projectId) === request
+                  ? { ...current, [request.projectId]: { phase: 'preparing', progress: { done, total: null } } }
+                  : current);
+              },
             }).catch(() => null);
             if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
             if (entries === null) {
@@ -416,10 +423,11 @@ export function ProjectsSection() {
             }
             // The walk stops at the cap without enumerating what is past it, so
             // the ingest summary cannot report those files even as skipped.
-            if (folderScanWasTruncated(entries.length)) {
+            if (folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES)) {
               request.scanLimitReached = true;
-              projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest'), 'info'));
+              projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
             }
+            scanned += entries.length;
             for (const entry of entries) {
               sources.push({ file: entry.file, handle: entry.handle });
               handledNames.add(entry.file.name);

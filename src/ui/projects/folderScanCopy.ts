@@ -1,3 +1,4 @@
+import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { DIRECTORY_SCAN_MAX_FILES } from '@/lib/platform/fsAccess';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -6,6 +7,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
  * happened to the files past the cap.
  */
 export type FolderScanKind = 'ingest' | 'tabs';
+
+export const PROJECT_FOLDER_SCAN_MAX_FILES = MAX_LIBRARY_PROJECT_DOCUMENTS;
 
 export const DROP_SOURCE_READ_FAILED = 'Could not read the dropped files or folder. Try dropping them again.';
 export const PROJECT_INGEST_PREPARING = 'Preparing import…';
@@ -17,6 +20,10 @@ export const PROJECT_INGEST_STOP_TOOLTIP = 'Stop after any file already being ad
 
 export function projectIngestAdding(done: number, total: number): string {
   return `Adding ${done.toString()} of ${total.toString()}…`;
+}
+
+export function projectIngestScanning(found: number): string {
+  return `Scanning folder… ${countNoun(found, 'image')} found`;
 }
 
 /**
@@ -46,12 +53,12 @@ export function folderScanLimitNotice(
 ): string {
   const count = countNoun(cap, 'image');
   return kind === 'ingest'
-    ? `The folder scan reached the limit of ${count}. Add more in another pass if needed.`
+    ? `The folder scan reached the limit of ${count}.`
     : `Opened the first ${count} from that folder.`;
 }
 
 /** The "Add folder…" tooltip, which states the bound the walk enforces. */
-export function addFolderTooltip(cap: number = DIRECTORY_SCAN_MAX_FILES): string {
+export function addFolderTooltip(cap: number = PROJECT_FOLDER_SCAN_MAX_FILES): string {
   return `Add up to ${countNoun(cap, 'image')} from a folder`;
 }
 

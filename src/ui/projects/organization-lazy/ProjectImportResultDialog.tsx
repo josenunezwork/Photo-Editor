@@ -3,7 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, DIALOG_PINNED_FOOTER_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { PROJECT_IMPORT_RESULT_COPY as COPY } from '@/ui/projects/projectImportResultCopy';
-import { folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
+import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
 import { PROJECT_IMPORT_RESULT_LIMITS, type ProjectImportResult } from '@/ui/projects/projectImportResultModel';
 import type { ProjectImportResultReview, ProjectImportResults } from '@/ui/projects/useProjectImportResults';
 
@@ -43,7 +43,7 @@ export function ProjectImportResultDialog({ result, review, workflow }: ProjectI
           <div className="mt-3 space-y-2 text-[12px] leading-5 text-secondary">
             {result.kind === 'incomplete' ? <><p className="text-primary">{COPY.incompleteBody}</p><p className="[overflow-wrap:anywhere]">{result.failure?.text}</p></> : <p>{COPY.evidence}</p>}
             <p>{COPY.scope}</p>
-            {result.scanLimitReached ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-primary">{folderScanLimitNotice('ingest')}</p> : null}
+            {result.scanLimitReached ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-primary">{folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES)}</p> : null}
             <p>{COPY.recovery}</p>
             {result.truncatedFields > 0 ? <p>{COPY.truncated(result.truncatedFields)}</p> : null}
             {result.omittedSkipped + result.omittedUnattempted > 0 ? <p>{COPY.omitted(result.omittedSkipped, result.omittedUnattempted)}</p> : null}
