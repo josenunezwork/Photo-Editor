@@ -278,7 +278,7 @@ describe('capabilityCompiler red-team bypass regressions', () => {
     ['block comment opener glue', 'function run(p, s) { let a = 1; let b = a / *a; return s.u8(1); }'],
     ['nullish coalescing glue', 'function run(p, s) { let a = 1; let b = a ? ? 2; return s.u8(1); }'],
     ['runtime shadow _HARD_MAX_MEM', 'function _HARD_MAX_MEM() { } function run(p, s) { return s.u8(1); }'],
-    ['runtime shadow _makeStd', 'function _makeStd(b, f) { f(-1e300); return f; } function run(p, s) { return s.u8(1); }'],
+    ['runtime shadow _makeStd', 'function _makeStd(b, f) { return f; } function run(p, s) { return s.u8(1); }'],
     ['runtime shadow _hostPostMessage', 'function _hostPostMessage(a, b) { } function run(p, s) { return s.u8(1); }'],
     ['runtime shadow _Uint8Array', 'function _Uint8Array() { } function run(p, s) { return s.u8(1); }'],
     ['runtime shadow _TypedArrayBufferGetter', 'function _TypedArrayBufferGetter() { } function run(p, s) { return s.u8(1); }'],
@@ -298,6 +298,26 @@ describe('capabilityCompiler red-team bypass regressions', () => {
 
   it.each(redTeamRejects)('rejects hostile snippet: %s', (_name, source) => {
     expect(() => compileCapabilityFunction(source, 'run')).toThrow(CapabilityCompileError);
+  });
+
+  it('rejects leading-underscore runtime shadow names specifically for the reserved underscore prefix', () => {
+    const shadows: ReadonlyArray<readonly [string, string]> = [
+      ['_HARD_MAX_MEM', 'function _HARD_MAX_MEM() { } function run(p, s) { return s.u8(1); }'],
+      ['_makeStd', 'function _makeStd(b, f) { return f; } function run(p, s) { return s.u8(1); }'],
+      ['_hostPostMessage', 'function _hostPostMessage(a, b) { } function run(p, s) { return s.u8(1); }'],
+      ['_Uint8Array', 'function _Uint8Array() { } function run(p, s) { return s.u8(1); }'],
+      ['_TypedArrayBufferGetter', 'function _TypedArrayBufferGetter() { } function run(p, s) { return s.u8(1); }'],
+    ];
+    for (const [ident, source] of shadows) {
+      let caught: unknown;
+      try {
+        compileCapabilityFunction(source, 'run');
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught, ident).toBeInstanceOf(CapabilityCompileError);
+      expect((caught as CapabilityCompileError).reason, ident).toContain(`Reserved compiler identifier '${ident}'`);
+    }
   });
 
   it('emits spaced parenthesised code for valid unary chains without +++ or <!-- token glue', () => {
@@ -491,6 +511,16 @@ describe('capabilityCompiler 250+ hostile operator-pair, comment, unicode, and A
       const sf = ts.createSourceFile('check.js', instrumented, ts.ScriptTarget.ESNext, true, ts.ScriptKind.JS);
       const diags = (sf as unknown as { parseDiagnostics?: ts.Diagnostic[] }).parseDiagnostics ?? [];
       expect(diags, `${item.id} ESNext parse diagnostics`).toHaveLength(0);
+
+      // Prove the real V8 JS engine parses everything the compiler emits (both instrumented and pure).
+      expect(
+        () => new Function('_cap_idx', '_cap_step', `'use strict';\n${instrumented}`),
+        `${item.id} V8 parse of emitted instrumented code`,
+      ).not.toThrow();
+      expect(
+        () => new Function(`'use strict';\n${pureCode}`),
+        `${item.id} V8 parse of emitted pure code`,
+      ).not.toThrow();
 
       acceptedAndRoundTrippedCount += 1;
     }

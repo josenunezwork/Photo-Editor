@@ -231,11 +231,18 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
   });
 
   it('blocks _HARD_MAX_MEM and _makeStd scope shadowing against real compiler and in raw bypass', async () => {
-    for (const src of [
-      `function _HARD_MAX_MEM() { } function run(p, s) { const a = s.u8(1073741824); return s.u8(p.width * p.height); }`,
-      `function _makeStd(b, f) { f(-1e300); return f; } function run(p, s) { return s.u8(1); }`,
-    ]) {
-      expect(() => compileCapabilityFunction(src, 'run')).toThrow(CapabilityCompileError);
+    for (const [ident, src] of [
+      ['_HARD_MAX_MEM', `function _HARD_MAX_MEM() { } function run(p, s) { const a = s.u8(1073741824); return s.u8(p.width * p.height); }`],
+      ['_makeStd', `function _makeStd(b, f) { return f; } function run(p, s) { return s.u8(1); }`],
+    ] as const) {
+      let caught: unknown;
+      try {
+        compileCapabilityFunction(src, 'run');
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught, ident).toBeInstanceOf(CapabilityCompileError);
+      expect((caught as CapabilityCompileError).reason, ident).toContain(`Reserved compiler identifier '${ident}'`);
     }
 
     // Even with compiler bypassed, _HARD_MAX_MEM is not in lexical scope so 1 GiB allocation still hits memory limit
@@ -476,6 +483,83 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
     expect(cwdProbe.sequentialIdReplyRejected).toBe(true);
     expect(cwdProbe.strayIdleStdoutKilledChild).toBe(true);
     expect(cwdProbe.oversizedReplyBufferRejected).toBe(true);
+  });
+
+  it('isolates leftover async microtask work in a reused child so runaway microtasks fail Run 1 and Run 2 recovers cleanly', async () => {
+    const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE, {
+      limits: {
+        maxCodeBytes: 8_192,
+        maxMemoryBytes: 16 * 1024 * 1024,
+        maxFuel: 500_000,
+        maxMilliseconds: 600,
+      },
+    });
+    const runawayMicrotaskCode = `
+      function run(photo, std) {
+        if (photo.rgba[0] === 88) {
+          const spin = async () => { for (;;) { await 0; } };
+          spin();
+        }
+        const m = std.u8(photo.width * photo.height);
+        if (photo.rgba[0] === 42) m[0] = 255;
+        return m;
+      }
+    `;
+
+    for (const disableKillList of [false, true]) {
+      const session = openNodeCapabilitySandboxForSecurityTest(baseDef, {
+        rawUninstrumentedBypassForAttackTest: runawayMicrotaskCode,
+        disableInnerKillListForBoundaryTest: disableKillList,
+        freshWorkerPerRun: false,
+      });
+      try {
+        // Run 1 starts an infinite async microtask loop; isolated microtask drain catches it on Run 1 itself
+        // (and kills the child) instead of letting Run 1 succeed and hanging Run 2.
+        await expect(
+          session.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(88) }),
+        ).rejects.toThrow(/capability-deadline-exceeded|capability-sandbox-blocked/i);
+
+        // Run 2 on the same session respawns a clean child and succeeds with exact output.
+        const clean = await session.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(42) });
+        expect(clean.nonZeroPixels).toBe(1);
+        expect(clean.mask[0]).toBe(255);
+      } finally {
+        await session.close();
+      }
+    }
+
+    // Finite leftover async microtask on Run 1 must not leak state into Run 2 on the same reused child.
+    const finiteMicrotaskLeakCode = `
+      function run(photo, std) {
+        if (photo.rgba[0] === 77) {
+          (async () => {
+            await 0;
+            try { Object.prototype.asyncLeak = 123; } catch {}
+          })();
+          return std.u8(photo.width * photo.height);
+        }
+        if (({}).asyncLeak !== undefined) {
+          throw new Error('ESCAPED:async-leak');
+        }
+        const m = std.u8(photo.width * photo.height);
+        m[0] = 255;
+        return m;
+      }
+    `;
+    const reuseSession = openNodeCapabilitySandboxForSecurityTest(baseDef, {
+      rawUninstrumentedBypassForAttackTest: finiteMicrotaskLeakCode,
+      disableInnerKillListForBoundaryTest: true,
+      freshWorkerPerRun: false,
+    });
+    try {
+      const r1 = await reuseSession.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(77) });
+      expect(r1.nonZeroPixels).toBe(0);
+      const r2 = await reuseSession.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(10) });
+      expect(r2.nonZeroPixels).toBe(1);
+      expect(r2.mask[0]).toBe(255);
+    } finally {
+      await reuseSession.close();
+    }
   });
 
   it('charges O(length) fuel on TypedArray.fill and TypedArray.set so O(n) buffer loops exhaust fuel immediately', async () => {
