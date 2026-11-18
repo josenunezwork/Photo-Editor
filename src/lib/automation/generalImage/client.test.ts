@@ -1,3 +1,5 @@
+import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
+import { decodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from './binaryTransport';
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from './currentRegionInputTypes';
 import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA } from './diagnosticRasterTypes';
 import { GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA } from './diagnosticCandidateTypes';
@@ -8,7 +10,7 @@ import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTy
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, createGeneralImageWorkerClient, parseGeneralImagePairing } from './client';
+import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, createGeneralImageWorkerClient, createProjectMethodAuthoringClient, parseGeneralImagePairing } from './client';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 import { candidateFixtureOutcomes, candidateFixtureResult, candidateFixtureService } from '@/test/generalImageCandidateFixture';
 import { encodeGeneralImagePixels } from './pixels';
@@ -251,4 +253,48 @@ it('reports a transport failure immediately, excluding cancellation and HTTP ref
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'unavailable' }), { status: 503 })));
   await expect(createGeneralImageWorkerClient(uri, failed).status(new AbortController().signal)).rejects.toThrow();
   expect(failed).not.toHaveBeenCalled();
+});
+
+describe('project method authoring transport', () => {
+  const preview = (index: number) => ({ id: `sample-${index}`, role: 'sample' as const, width: 2, height: 2, dataUrl: `data:image/jpeg;base64,${['AAAA', 'AAAB', 'AAAC'][index - 1]}` });
+  const input: ProjectMethodAuthoringRequest = { version: PROJECT_METHOD_AUTHORING.version, runId: '00000001-0000-4000-8000-000000000000',
+    request: 'Centre the products', recipient: 'openai', capMicros: 2_000_000, confirmed: true, samples: [1, 2, 3].map(preview) };
+  const receipt = { status: 'proposal-rejected', spend: { calls: 4, actualMicros: 31001, unsettledMicros: 0 } };
+
+  it('preserves the exact confirmed copies through negotiated packet transport and reads terminal spend', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('Worker', class {});
+    const fetcher = vi.fn(async (url: RequestInfo | URL, options?: RequestInit) => {
+      expect(url).toBe(`http://127.0.0.1:48732/v1/${PROJECT_METHOD_AUTHORING.path}`);
+      expect(options).toMatchObject({ redirect: 'error', credentials: 'omit', headers: { Authorization: `Bearer ${token}` } });
+      if (options?.method === 'GET') return Response.json({ version: PROJECT_METHOD_AUTHORING.version, ready: true }, { headers: { [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION } });
+      expect(options?.headers).toMatchObject({ 'Content-Type': IMAGE_PACKET_TYPE });
+      expect(options?.body).toBeInstanceOf(Blob);
+      const bytes = new Uint8Array(await (options!.body as Blob).arrayBuffer());
+      expect(await decodeImagePacket(bytes, new ImagePacketCache())).toEqual(input);
+      return new Response([{ call: 1 }, { call: 2 }, { call: 3 }, { call: 4 }, { result: receipt }].map(value => JSON.stringify(value) + '\n').join(''),
+        { headers: { 'Content-Type': 'application/x-ndjson' } });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const client = createProjectMethodAuthoringClient(uri);
+    const signal = new AbortController().signal;
+    const progress = vi.fn();
+    expect(await client.ready(signal)).toBe(true);
+    expect(await client.author(input, signal, progress)).toEqual(receipt);
+    expect(progress.mock.calls).toEqual([[1], [2], [3], [4]]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses absent confirmation and does not retry authoring POSTs on a busy response', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const fetcher = vi.fn(async () => Response.json({ code: 'busy' }, { status: 429 }));
+    vi.stubGlobal('fetch', fetcher);
+    const client = createProjectMethodAuthoringClient(uri);
+    const signal = new AbortController().signal;
+    await expect(client.author({ ...input, confirmed: false } as unknown as ProjectMethodAuthoringRequest, signal, vi.fn())).rejects.toThrow(/sharing choice/);
+    expect(fetcher).not.toHaveBeenCalled();
+    await expect(client.author(input, signal, vi.fn())).rejects.toThrow(/busy/);
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
 });
