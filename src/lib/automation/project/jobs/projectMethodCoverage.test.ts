@@ -3,7 +3,11 @@ import { expect, it, vi } from 'vitest';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { sampleTestProof } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
-import { planProjectDocumentVersionV1, planRestoreProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
+import {
+  findVersionToEvictOnSave,
+  planProjectDocumentVersionV1,
+  planRestoreProjectDocumentVersionV1,
+} from '@/lib/library/libraryVersionActions';
 import {
   replaceProjectImportUpgrades,
   undoProjectImportUpgrades,
@@ -689,4 +693,109 @@ it('does not count a post-replace Keep on an unedited original restored from Ver
   expect(project.documents[0]!.replacedSource?.lineage?.activeEpoch).toBe(1);
   expect((await readProjectMethodCoverage(project, [lookA.methodId], database)).get(lookA.methodId))
     .toEqual({ kept: 1, prepared: 0, total: 1, newPhotoIds: [] });
+});
+
+it('keeps a post-replace Keep covered from its recorded epoch after later saves evict its published version from the shelf', async () => {
+  const { project, database, coordinator, version: baseLook, publication, sources } = await methodJobTestSetup();
+  await coordinator.runNext();
+  project.documents = [project.documents[0]!];
+  const photoId = project.documents[0]!.id;
+  project.documents[0]!.title = 'SKU-EVICTED-KEEP';
+  const lookA = { ...baseLook, methodId: 'studio-epoch-recorded' };
+  const { proof: proofA } = await sampleTestProof(lookA);
+
+  let clock = 10;
+  const upgradePorts = memoryUpgradePorts(project, () => ++clock);
+  const priorDocumentIds = new Set([photoId]);
+  project.documents.push({
+    ...project.documents[0]!,
+    id: 'incoming-v1',
+    title: 'SKU-EVICTED-KEEP',
+    width: 1200,
+    height: 1200,
+    revisionAtAdd: 1,
+    versions: undefined,
+    replacedSource: undefined,
+    source: { kind: 'snapshot', tileDocumentId: 'tile-v1-base', fidelity: 'editable' },
+  });
+  const pairs = await findImportUpgradeMatches({ documents: project.documents, priorDocumentIds });
+  const replaced = await replaceProjectImportUpgrades(
+    { projectId: project.id, projectCreatedAt: project.createdAt, pairs },
+    upgradePorts,
+  );
+  expect(replaced.replacedCount).toBe(1);
+
+  const witness0 = (await methodSampleWitness(photoId, sources[0]!))!;
+  await database.submit(await createProjectMethodSubmission({
+    id: 'job-a-epoch-1',
+    dedupeKey: 'run-a-epoch-1',
+    project,
+    version: lookA,
+    proof: proofA,
+    targets: [{ documentRefId: photoId, source: witness0 }],
+  }));
+  await coordinator.runNext();
+  expect(await keepProjectMethodResults('job-a-epoch-1', [0], { database, ...publication })).toEqual(['kept']);
+
+  const keptItem = (await database.listItems('job-a-epoch-1')).items[0]!;
+  const publishedTileId = keptItem.methodKeep!.publication!.headTileDocumentId;
+  expect(project.documents[0]!.source).toMatchObject({ kind: 'snapshot', tileDocumentId: publishedTileId });
+
+  // Save repeatedly against a 2-version cap, confirming eviction so the version holding `publishedTileId` leaves the shelf.
+  const maxVersions = 2;
+  for (let saveIndex = 1; saveIndex <= 4; saveIndex += 1) {
+    const evicting = findVersionToEvictOnSave(project.documents[0]!, maxVersions);
+    const saved = planProjectDocumentVersionV1(
+      project,
+      photoId,
+      {
+        tileDocumentId: `manual-save-${saveIndex}`,
+        estimatedBytes: 1024,
+        fidelity: 'editable',
+        width: 1200,
+        height: 1200,
+        layerCount: 1,
+        revision: 10 + saveIndex,
+      },
+      `save-ver-${saveIndex}`,
+      ++clock,
+      maxVersions,
+      evicting ? { allowEvictVersionId: evicting.id } : undefined,
+    )!;
+    project.documents = saved.documents;
+    project.updatedAt = saved.updatedAt;
+  }
+
+  const refAfterEviction = project.documents[0]!;
+  expect(refAfterEviction.source).toMatchObject({ kind: 'snapshot', tileDocumentId: 'manual-save-4' });
+  expect(refAfterEviction.versions?.map(v => v.tileDocumentId)).not.toContain(publishedTileId);
+  expect(refAfterEviction.replacedSource?.tileDocumentId).not.toBe(publishedTileId);
+
+  // Even with the published version gone from the shelf, Look A was kept in epoch 1 and stays kept.
+  expect((await readProjectMethodCoverage(project, [lookA.methodId], database)).get(lookA.methodId))
+    .toEqual({ kept: 1, prepared: 0, total: 1, newPhotoIds: [] });
+  expect(await readProjectMethodKeptPhotoIds(project, lookA.methodId, database)).toEqual([photoId]);
+  expect(await readProjectPhotoLookStates(project, database)).toEqual(new Map([[photoId, 'kept']]));
+
+  // A second replace advances to epoch 2 and uncovers the epoch-1 Keep.
+  const priorBeforeSecond = new Set([photoId]);
+  project.documents.push({
+    ...project.documents[0]!,
+    id: 'incoming-v2',
+    title: 'SKU-EVICTED-KEEP',
+    width: 1600,
+    height: 1600,
+    revisionAtAdd: 1,
+    versions: undefined,
+    replacedSource: undefined,
+    source: { kind: 'snapshot', tileDocumentId: 'tile-v2-base', fidelity: 'editable' },
+  });
+  const secondPairs = await findImportUpgradeMatches({ documents: project.documents, priorDocumentIds: priorBeforeSecond });
+  const secondReplace = await replaceProjectImportUpgrades(
+    { projectId: project.id, projectCreatedAt: project.createdAt, pairs: secondPairs },
+    upgradePorts,
+  );
+  expect(secondReplace.replacedCount).toBe(1);
+  expect((await readProjectMethodCoverage(project, [lookA.methodId], database)).get(lookA.methodId))
+    .toEqual({ kept: 0, prepared: 0, total: 1, newPhotoIds: [photoId] });
 });
