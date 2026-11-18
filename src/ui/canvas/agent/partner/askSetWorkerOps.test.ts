@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   analyzeSetTileInWorker,
   applyOperationsPreviewRgba,
+  applySetPreviewOperationsRgba,
   computeSubjectLaplacianSharpness,
   renderSetTilePreviewInWorker,
 } from './askSetWorkerOps';
@@ -470,4 +471,25 @@ it('never lets a click vouch for a cutout on a busy shelf, whether it kept a ban
   const boxed = await grade(box);
   expect(boxed.matteConfidence).toBe('low');
   expect(boxed.matteReason).toBe('busy-scene');
+});
+
+it('applies unsharp preview sharpening for sharpen set operations without changing flat areas', () => {
+  const width = 16, height = 16;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const p = (y * width + x) * 4;
+      const v = x < 8 ? 80 : 160;
+      rgba[p] = v; rgba[p + 1] = v; rgba[p + 2] = v; rgba[p + 3] = 255;
+    }
+  }
+  const sharpened = applySetPreviewOperationsRgba(rgba, width, height, [
+    { kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 900, thresholdPermille: 0 },
+  ]);
+  const flatIdx = (8 * width + 2) * 4;
+  const edgeDarkIdx = (8 * width + 7) * 4;
+  const edgeBrightIdx = (8 * width + 8) * 4;
+  expect(sharpened[flatIdx]).toBe(80);
+  expect(sharpened[edgeDarkIdx]!).toBeLessThan(80);
+  expect(sharpened[edgeBrightIdx]!).toBeGreaterThan(160);
 });

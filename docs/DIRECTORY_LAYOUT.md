@@ -70,6 +70,8 @@ src/
     hosted/          # optional hosted-access and Cloud-backup UI
     hub/             # eager Project Hub shell, photo entry, and library navigation
     projects/        # project detail, culling, sync, and archive UI
+      catalogue-check-lazy/ # storefront preview and on-device catalogue findings
+      duplicates-lazy/ # on-device duplicate matching and removal review
       project-methods-lazy/ # sample checks, saved looks and retries, result review, and Keep
   lib/               # shared domain helpers, file IO, math primitives, and persistence
     automation/      # UI-neutral automation contracts and execution boundaries

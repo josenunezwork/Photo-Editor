@@ -104,6 +104,10 @@ describe('automation bridge contract', () => {
       'renameProject(request)',
       'runProjectSelection(request)',
       'getProjectBatchStatus(request)',
+      'listProjectLooks(request)',
+      'getProjectLookResults(request)',
+      'listProjectPhotoMeasurements(request)',
+      'runProjectLook(request)',
     ]);
   });
 
@@ -162,6 +166,10 @@ describe('automation bridge contract', () => {
       'rename-project',
       'run-project-selection',
       'get-project-batch-status',
+      'list-project-looks',
+      'get-project-look-results',
+      'list-project-photo-measurements',
+      'run-project-look',
     ]);
   });
 

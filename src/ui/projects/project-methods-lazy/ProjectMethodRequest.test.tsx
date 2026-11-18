@@ -14,10 +14,13 @@ const project: LibraryProject = {
   brief: { objective: '', keep: ['Keep the background white', 'Preserve label colours'], avoid: [], successChecks: [], updatedAt: 1 },
 };
 
-function Request({ brief = project.brief, onTry = vi.fn() }: { brief?: LibraryProject['brief']; onTry?: () => void }) {
+function Request({ brief = project.brief, onTry = vi.fn(), measuringMargin = false }: {
+  brief?: LibraryProject['brief']; onTry?: () => void; measuringMargin?: boolean;
+}) {
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ ...HAND_BUILT_DEFAULTS, name: '', request: '' });
   return <ProjectMethodRequest project={{ ...project, brief }} samples={[]} readSource={vi.fn()}
     lastRun={null} onBusy={vi.fn()} onRunChange={vi.fn()} onAuthored={vi.fn()}
+    measuringMargin={measuringMargin}
     settings={settings} engineBusy={false} blockedReason={null} onSettingsChange={setSettings}
     onTry={onTry} onUseOnDevice={vi.fn()} localOnly />;
 }
@@ -39,4 +42,16 @@ it('does not show the background note for an unrelated instruction', () => {
   const view = render(<Request brief={{ ...project.brief!, keep: ['Preserve label colours'] }} />);
   fireEvent.click(view.getByRole('radio', { name: COPY.lightGrey }));
   expect(view.queryByText(COPY.whiteBackgroundBrief)).toBeNull();
+});
+
+it('shows sample measurement progress beside Margin without blocking Try on Samples', () => {
+  const onTry = vi.fn();
+  const view = render(<Request measuringMargin onTry={onTry} />);
+  const slider = view.getByRole('slider', { name: COPY.margin });
+  const note = view.getByText(COPY.measuringChosenPhotos);
+  expect(slider.getAttribute('aria-describedby')).toBe(note.id);
+  const tryButton = view.getByRole('button', { name: COPY.tryOnSamples });
+  expect(tryButton).toHaveProperty('disabled', false);
+  fireEvent.click(tryButton);
+  expect(onTry).toHaveBeenCalledOnce();
 });

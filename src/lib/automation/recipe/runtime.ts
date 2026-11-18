@@ -456,9 +456,7 @@ async function runAutomationPhotoAction(
 }
 
 /**
- * Legacy UI automation adapter only observes a Canvas-owned mutation. Agent
- * recipe DTOs never reach this adapter: agentLocalToolExecution translates
- * them to the exact document/resource executors before this runtime is used.
+ * Observe a Canvas-owned mutation so the recipe receives its native document witness.
  */
 function observeCanvasOwnedMutation(
   runtime: AutomationRuntime,

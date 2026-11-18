@@ -8,12 +8,13 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImag
 const ASYNC_PIXEL_YIELD_BYTES = 262_144;
 const ASYNC_SLICE_BUDGET_MS = 6;
 
-function yieldPixelSlice(): Promise<void> {
+export function yieldPixelSlice(): Promise<void> {
   if (typeof MessageChannel !== 'undefined') {
     return new Promise<void>(resolve => {
       const channel = new MessageChannel();
       channel.port1.onmessage = () => {
-        channel.port1.onmessage = null;
+        channel.port1.close();
+        channel.port2.close();
         resolve();
       };
       channel.port2.postMessage(null);

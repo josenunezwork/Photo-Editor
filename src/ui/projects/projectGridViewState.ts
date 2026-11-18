@@ -39,6 +39,9 @@ export function readProjectGridView(projectId: string): ProjectGridViewState {
       if (!['any', 'pick', 'reject', 'unflagged'].includes(state.query.flag)) state.query.flag = 'any';
       if (!['any', 'unrated', 1, 2, 3, 4, 5].includes(state.query.rating)) state.query.rating = 'any';
       if (!['any', 'known', 'unknown'].includes(state.query.capture)) state.query.capture = 'any';
+      if (!['any', 'under-500', 'under-1000', '1000-or-larger'].includes(state.query.size)) state.query.size = 'any';
+      if (!['any', 'square', 'wide', 'tall'].includes(state.query.shape)) state.query.shape = 'any';
+      if (!['any', 'kept', 'ready', 'needs-check', 'none'].includes(state.query.lookState)) state.query.lookState = 'any';
       if (!['any', 'snapshot', 'handle', 'remote-pending', 'remote-handle'].includes(state.query.source)) state.query.source = 'any';
       if (!['any', 'editable', 'flattened', 'unspecified'].includes(state.query.structure)) state.query.structure = 'any';
       if (!['any', 'recorded', 'none'].includes(state.query.versions)) state.query.versions = 'any';

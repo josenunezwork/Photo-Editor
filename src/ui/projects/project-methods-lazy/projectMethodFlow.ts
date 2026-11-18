@@ -1,7 +1,7 @@
 import type { ProjectMethodKeepReconciliation, ProjectMethodUndoReconciliation } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
-import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod } from '@/lib/automation/generalImage/methodLibrary';
+import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageRecipeSaveOptions } from '@/lib/automation/generalImage/methodLibrary';
 import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
@@ -9,18 +9,23 @@ import { editMethodVersion, methodVersionView } from '@/lib/automation/generalIm
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { deriveLocalSubjectEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
-import { createProjectMethodSubmission, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { createProjectMethodSubmission, requireCurrentProjectLook, type ProjectMethodEnqueueRequest } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { MAX_PROJECT_METHOD_TARGETS } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/ui/projects/projectMethodReviewModel';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
+import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { assessProjectSampleSubject, projectMethodSubjectFraming, UNASSESSED_PROJECT_SAMPLE, type ProjectMethodSubjectFraming, type ProjectSampleSubject } from './projectMethodSampleSubject';
+import { storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
-import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
+import { libraryThumbnailDataUrl, readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
 
 export type ProjectMethodSourceReader = (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
 
@@ -28,6 +33,19 @@ export type ProjectMethodSourceReader = (project: LibraryProject, documentRefId:
 export async function localThumbnailDataUrl(ref: Pick<LibraryDocumentRef, 'thumbnail'>): Promise<string | null> {
   const value = await libraryThumbnailDataUrl(ref.thumbnail).catch(() => null);
   return isBoundedLocalLibraryThumbnail(value) ? value : null;
+}
+
+/** Batch-resolves stored thumbnail references in one IndexedDB read per slice so large catalogues open immediately. */
+export async function localThumbnailDataUrls(refs: readonly Pick<LibraryDocumentRef, 'thumbnail'>[]): Promise<(string | null)[]> {
+  const stored = await readLibraryThumbnailRecords(refs.map(ref => ref.thumbnail)).catch(() => new Map());
+  return Promise.all(refs.map(async ref => {
+    const value = ref.thumbnail;
+    if (!value) return null;
+    if (isBoundedLocalLibraryThumbnail(value)) return value;
+    const record = stored.get(value);
+    const url = record ? storedThumbnailDataUrl(record) : await libraryThumbnailDataUrl(value).catch(() => null);
+    return isBoundedLocalLibraryThumbnail(url) ? url : null;
+  }));
 }
 
 // ── Samples ─────────────────────────────────────────────────────────────────
@@ -52,7 +70,11 @@ export function projectSampleFeatures(pixels: ThumbnailPixels | null, anchorClip
   }));
   const alpha = transparent / (width * height);
   const plainBackground = Math.max(0, Math.min(1, 1 - spread / 48));
-  const subject = assessProjectSampleSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, false, anchorClipped);
+  // Opaque thumbnails already supply border and tone features; full cutout segmentation runs only on the chosen
+  // originals in the worker so opening a large catalogue never blocks on unchosen photos.
+  const subject = transparent > 0
+    ? assessProjectSampleSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, false, anchorClipped)
+    : UNASSESSED_PROJECT_SAMPLE;
   return { group: alpha > 0.01 ? 'Transparent background' : plainBackground >= 0.7 ? 'Plain background' : 'Busy background',
     alpha, plainBackground, tone: luminance / (width * height), materialRisk: null,
     ...(projectSampleFound(subject) ? subject : UNASSESSED_PROJECT_SAMPLE) };
@@ -129,14 +151,20 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
 }
 export const acceptProjectSample = (trial: ProjectSampleTrial) => trial.trial ? acceptMethodSampleTrial(trial.trial) : Promise.resolve(false);
 
+const issuedSamplePreviews = new WeakMap<MethodSampleProof, string>();
+
 /** The proof binds the exact context in force when every sample was accepted. */
 export async function proveProjectMethod(version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'], trials: readonly ProjectSampleTrial[], name?: string) {
   if (trials.some(t => !t.trial || !t.witness)) return null;
   const context: MethodProofContext = { version, parameters, samples: trials.map(t => t.witness!) };
   const checked = trials.map(t => t.trial!);
-  if (name !== undefined) return nameMethodSampleProof(context, checked, name);
-  const proof = await createMethodSampleProof(context, checked);
-  return proof ? { context, proof } : null;
+  const proved = name !== undefined ? await nameMethodSampleProof(context, checked, name) : await createMethodSampleProof(context, checked).then(proof => proof ? { context, proof } : null);
+  if (proved) {
+    const passed = checked.find(trial => trial.result.status === 'checks-passed');
+    const preview = passed && passed.result.status === 'checks-passed' ? rgbaPreviewDataUrl(passed.result.candidate.preview) : null;
+    if (preview) issuedSamplePreviews.set(proved.proof, preview);
+  }
+  return proved;
 }
 
 export type ProjectMethodSaveOutcome = 'saved' | 'stale' | 'quota' | 'failed';
@@ -144,7 +172,7 @@ export type ProjectMethodSaveOutcome = 'saved' | 'stale' | 'quota' | 'failed';
  * Save checks the proof against the context the person sees now. A change after the samples were accepted makes the proof
  * stale and nothing is written.
  */
-export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null): Promise<ProjectMethodSaveOutcome> {
+export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null, options?: GeneralImageRecipeSaveOptions): Promise<ProjectMethodSaveOutcome> {
   const existing = await readProjectMethods(projectId);
   if (existing.status !== 'ready' && existing.status !== 'empty') return 'failed';
   const view = await methodVersionView(current, proof, existing.status === 'ready' ? existing.methods : []);
@@ -152,13 +180,19 @@ export async function saveProvenProjectMethod(projectId: string, current: Method
   if (!view.canSave) return view.saved ? 'saved' : 'quota';
   const list = existing.status === 'ready' ? existing : await listProjectMethods(projectId);
   if (list.status !== 'ready') return 'failed';
-  const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true);
+  const trimmedSource = options?.sourceProjectName?.trim().slice(0, 256);
+  const previewUrl = options?.samplePreviewDataUrl ?? issuedSamplePreviews.get(proof);
+  const saveOptions = trimmedSource || previewUrl ? {
+    ...(trimmedSource ? { sourceProjectName: trimmedSource } : {}),
+    ...(previewUrl ? { samplePreviewDataUrl: previewUrl } : {}),
+  } : undefined;
+  const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true, saveOptions);
   return saved.status === 'saved' || saved.status === 'existing' ? 'saved'
     : saved.status === 'quota' ? 'quota' : saved.status === 'invalid' || saved.status === 'stale' ? 'stale' : 'failed';
 }
 
 // ── Saved methods ───────────────────────────────────────────────────────────
-export { readSavedProjectMethods, type SavedProjectMethod } from './projectMethodSavedLooks';
+export { readSavedProjectMethods, type SavedProjectMethod, type SavedProjectMethodVersion } from './projectMethodSavedLooks';
 /** A rename or change makes a successor version; the old version and its proof stay untouched. */
 export async function successorProjectMethod(base: GeneralImageMethodVersion, history: readonly GeneralImageMethodVersion[], next: GeneralImageMethodVersion) {
   const edited = await editMethodVersion(base, history, { definition: next.definition });
@@ -171,9 +205,9 @@ export async function deleteProjectMethodVersion(projectId: string, version: Gen
 }
 
 // ── Run ─────────────────────────────────────────────────────────────────────
-type ProjectMethodRunStart = { readonly state: 'reading'; readonly done: number; readonly total: number }
-  | { readonly state: 'submitted'; readonly jobId: string; readonly unreadable: readonly string[] }
+type ProjectMethodRunOutcome = { readonly state: 'submitted'; readonly jobId: string; readonly unreadable: readonly string[] }
   | { readonly state: 'failed' };
+type ProjectMethodRunStart = { readonly state: 'reading'; readonly done: number; readonly total: number } | ProjectMethodRunOutcome;
 const runStarts = new Map<string, ProjectMethodRunStart>();
 const runStartListeners = new Set<() => void>();
 export const projectMethodRunStart = (projectId: string) => runStarts.get(projectId) ?? null;
@@ -191,12 +225,15 @@ export function consumeProjectMethodRunStart(projectId: string, run: ProjectMeth
 
 /** Reading source photos begins with Run Method and continues if the dialog is closed. */
 export async function startProjectMethodRun(projectId: string, total: number,
-  submit: (progress: (done: number) => void) => Promise<{ readonly jobId: string; readonly unreadable: readonly string[] }>): Promise<void> {
-  if (runStarts.get(projectId)?.state === 'reading') return;
+  submit: (progress: (done: number) => void) => Promise<{ readonly jobId: string; readonly unreadable: readonly string[] }>): Promise<ProjectMethodRunOutcome | null> {
+  if (runStarts.get(projectId)?.state === 'reading') return null;
   const progress = (done: number) => setRunStart(projectId, { state: 'reading', done, total });
   progress(0);
-  try { setRunStart(projectId, { state: 'submitted', ...await submit(progress) }); }
-  catch { setRunStart(projectId, { state: 'failed' }); }
+  let outcome: ProjectMethodRunOutcome;
+  try { outcome = { state: 'submitted', ...await submit(progress) }; }
+  catch { outcome = { state: 'failed' }; }
+  setRunStart(projectId, outcome);
+  return outcome;
 }
 
 /**
@@ -205,20 +242,24 @@ export async function startProjectMethodRun(projectId: string, total: number,
  */
 export async function projectMethodRunSubmission(project: LibraryProject, version: GeneralImageMethodVersion, proof: MethodSampleProof,
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void,
-  browserOnly?: true): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
+  subjectPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly'>, signal?: AbortSignal): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
   await requireCurrentProjectLook(version);
+  if (refIds.length > MAX_PROJECT_METHOD_TARGETS) throw new Error(PROJECT_METHOD_COPY.invalidSelection);
   const targets: { documentRefId: string; source: MethodSampleWitness }[] = [];
   const unreadable: string[] = [];
   for (const refId of refIds) {
+    signal?.throwIfAborted();
     try {
       const witness = await methodSampleWitness(refId, await readSource(project, refId));
       if (witness) targets.push({ documentRefId: refId, source: witness }); else unreadable.push(refId);
     } catch { unreadable.push(refId); }
     onProgress?.(targets.length + unreadable.length);
+    await yieldPixelSlice();
   }
-  if (!targets.length) throw new Error('no-readable-targets');
+  signal?.throwIfAborted();
+  if (!targets.length) throw new Error(PROJECT_METHOD_COPY.noReadablePhotos);
   const submission = await createProjectMethodSubmission({ dedupeKey: `project-method:${project.id}:${version.methodId}:${version.version}:${crypto.randomUUID()}`,
-    project, version, proof, targets, browserOnly });
+    project, version, proof, targets, ...subjectPolicy });
   return { submission, unreadable };
 }
 
@@ -239,6 +280,10 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
   readonly reconcileKeep?: (ordinal: number) => Promise<ProjectMethodKeepReconciliation>;
 } = {}): Promise<ProjectMethodResultRow[]> {
   const { items } = await database.listItems(jobId);
+  return projectMethodRowsFromItems(items, options);
+}
+
+export async function projectMethodRowsFromItems(items: readonly AutomationJobItem[], options: Parameters<typeof projectMethodResultRows>[2] = {}): Promise<ProjectMethodResultRow[]> {
   const { finishedTargets, reconcileUndo, reconcileKeep } = options;
   const byOrdinal = new Map(items.map(item => [item.ordinal, item]));
   const review = finishedTargets?.length ? finishedTargets.map((target, ordinal) => ({

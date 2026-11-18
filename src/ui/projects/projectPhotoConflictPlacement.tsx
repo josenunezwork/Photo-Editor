@@ -1,19 +1,22 @@
 import { createContext, lazy, Suspense, useSyncExternalStore } from 'react';
+import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { getProjectDocumentLink, projectPhotoIsStale, useProjectDocumentLinkStore } from './projectDocumentLinkState';
-import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+import { LazySurfaceBoundary } from '@/ui/layout/LazySurfaceBoundary';
+import type { ProjectPhotoConflictNoticeProps } from './ProjectPhotoConflictNotice';
+import { getProjectDocumentLink, projectPhotoConflictOrigin, projectPhotoIsStale, useProjectDocumentLinkStore } from './projectDocumentLinkState';
+import { projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { getProjectVersionWorkLease, subscribeProjectVersionWorkLease } from './projectVersionWorkLease';
 
 export const RELOAD_BUTTON_ID = 'project-photo-conflict-reload';
 export const ProjectPhotoConflictCanvasContext = createContext(false);
-let canvasReloadButton: HTMLButtonElement | null = null;
+let canvasConflictTarget: HTMLElement | null = null;
 const targetListeners = new Set<() => void>();
 
-export function setCanvasConflictReloadButton(button: HTMLButtonElement | null): void {
-  canvasReloadButton = button;
+export function setCanvasConflictTarget(target: HTMLElement | null): void {
+  canvasConflictTarget = target;
   for (const listener of targetListeners) listener();
 }
 
@@ -22,21 +25,40 @@ function subscribeCanvasConflictTarget(listener: () => void): () => void {
   return () => { targetListeners.delete(listener); };
 }
 
-const readCanvasConflictTarget = () => canvasReloadButton;
+const readCanvasConflictTarget = () => canvasConflictTarget;
 
-export function useCanvasConflictTarget(): HTMLButtonElement | null {
+export function useCanvasConflictTarget(): HTMLElement | null {
   return useSyncExternalStore(subscribeCanvasConflictTarget, readCanvasConflictTarget);
 }
 
 const EditorConflictRecovery = lazy(async () => ({
   default: (await import('./ProjectPhotoConflictNotice')).EditorConflictRecovery,
 }));
+const ConflictRecovery = lazy(async () => ({
+  default: (await import('./ProjectPhotoConflictNotice')).ProjectPhotoConflictNotice,
+}));
 const BUTTON = 'focus-ring min-h-8 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary hover:bg-hover disabled:opacity-50';
+
+function ConflictNoticeFallback({ project, photo, document, editor }: Pick<ProjectPhotoConflictNoticeProps, 'project' | 'photo' | 'document' | 'editor'>) {
+  return <p role="alert" data-project-photo-conflict="true"
+    className={editor ? 'shrink-0 border-b border-danger bg-danger-surface px-3 py-2 text-[12px] text-primary' : 'text-[12px]'}
+    ref={editor ? setCanvasConflictTarget : undefined} tabIndex={editor ? -1 : undefined}>
+    {projectPhotoConflictMessage(projectPhotoConflictOrigin(project, photo, document))} {COPY.conflictRecoveryUnavailable}
+  </p>;
+}
+
+export function ProjectPhotoConflictNotice(props: ProjectPhotoConflictNoticeProps) {
+  if (!props.document || !props.tabId || !projectPhotoHead(props.photo)) return null;
+  const fallback = <ConflictNoticeFallback {...props} />;
+  return <LazySurfaceBoundary name={COPY.reviewSaveConflict} loadFailure={fallback}>
+    <Suspense fallback={fallback}><ConflictRecovery {...props} /></Suspense>
+  </LazySurfaceBoundary>;
+}
 
 export function ProjectPhotoConflictLink({ className = BUTTON }: { className?: string }) {
   const busy = useSyncExternalStore(subscribeProjectVersionWorkLease, getProjectVersionWorkLease) !== null;
   return <button type="button" className={className} disabled={busy}
-    onClick={() => canvasReloadButton?.focus()}>{COPY.reviewSaveConflict}</button>;
+    onClick={() => canvasConflictTarget?.focus()}>{COPY.reviewSaveConflict}</button>;
 }
 
 /** Only a stale linked photo needs the save and reload workflow. */
@@ -47,7 +69,10 @@ export function ProjectEditorPhotoConflictNotice({ actions }: { actions: CanvasA
   const project = useLibraryStore(state => state.projects.find(item => item.id === link?.projectId && item.deletedAt === undefined));
   const photo = project?.documents.find(item => item.id === link?.refId);
   if (!actions || !document || !tabId || !project || !photo || !projectPhotoIsStale(document, project, photo)) return null;
-  return <Suspense fallback={null}>
-    <EditorConflictRecovery key={tabId + ':' + document.id} actions={actions} document={document} photo={photo} project={project} tabId={tabId} />
-  </Suspense>;
+  const fallback = <ConflictNoticeFallback document={document} editor photo={photo} project={project} />;
+  return <LazySurfaceBoundary key={tabId + ':' + document.id} name={COPY.reviewSaveConflict} loadFailure={fallback}>
+    <Suspense fallback={fallback}>
+      <EditorConflictRecovery actions={actions} document={document} photo={photo} project={project} tabId={tabId} />
+    </Suspense>
+  </LazySurfaceBoundary>;
 }

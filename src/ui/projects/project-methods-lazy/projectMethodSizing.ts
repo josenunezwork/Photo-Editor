@@ -3,19 +3,121 @@ import type { Size } from '@/lib/marketplace/types';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, handBuiltSizeIssue } from './projectMethodHandBuilt';
 import type { ProjectMethodSubjectFraming } from './projectMethodSampleSubject';
 
+export const PROJECT_METHOD_SIZE_TOLERANCE = 1.4;
+const PRODUCT_MIN_ASPECT = 0.65;
+const PRODUCT_MAX_ASPECT = 1.3;
+const GROUP_ASPECT_TOLERANCE = 1.15;
+
+export interface ProjectMethodSizeGroup {
+  readonly displaySize: Size;
+  readonly size: Size;
+  readonly photoIds: readonly string[];
+}
+
+export interface ProjectMethodSizeSplit {
+  readonly groups: readonly ProjectMethodSizeGroup[];
+  readonly otherIds: readonly string[];
+}
+
 export function sameProjectMethodSize(a: Size, b: Size): boolean {
   return a.width === b.width && a.height === b.height;
+}
+
+export function withinProjectMethodSizeGroup(a: Size, b: Size): boolean {
+  if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) return false;
+  const widthRatio = Math.max(a.width / b.width, b.width / a.width);
+  const heightRatio = Math.max(a.height / b.height, b.height / a.height);
+  const aspectA = a.width / a.height;
+  const aspectB = b.width / b.height;
+  return widthRatio <= PROJECT_METHOD_SIZE_TOLERANCE
+    && heightRatio <= PROJECT_METHOD_SIZE_TOLERANCE
+    && Math.max(aspectA / aspectB, aspectB / aspectA) <= GROUP_ASPECT_TOLERANCE;
+}
+
+export function projectMethodSizeSplit<T extends Size & { readonly id: string }>(photos: readonly T[]): ProjectMethodSizeSplit {
+  const productCandidates = photos.filter(photo => Number.isSafeInteger(photo.width) && Number.isSafeInteger(photo.height)
+    && photo.width > 0 && photo.height > 0
+    && photo.width / photo.height >= PRODUCT_MIN_ASPECT && photo.width / photo.height <= PRODUCT_MAX_ASPECT);
+  const exactCounts = new Map<string, { size: Size; count: number }>();
+  for (const { width, height } of productCandidates) {
+    const key = `${width}:${height}`;
+    const entry = exactCounts.get(key);
+    if (entry) entry.count++;
+    else exactCounts.set(key, { size: { width, height }, count: 1 });
+  }
+  const anchors = [...exactCounts.values()].sort((a, b) => b.count - a.count
+    || b.size.width * b.size.height - a.size.width * a.size.height || b.size.width - a.size.width);
+  const assigned = new Set<string>();
+  const minCount = Math.max(3, Math.ceil(photos.length * 0.05));
+  const groups: ProjectMethodSizeGroup[] = [];
+  for (const { size: anchor } of anchors) {
+    const members = productCandidates.filter(photo => !assigned.has(photo.id) && withinProjectMethodSizeGroup(photo, anchor));
+    if (!members.length) continue;
+    for (const member of members) assigned.add(member.id);
+    if (members.length >= minCount) {
+      groups.push({
+        displaySize: anchor,
+        size: projectMethodPhotoSize(members) ?? anchor,
+        photoIds: members.map(member => member.id),
+      });
+    }
+  }
+  groups.sort((a, b) => b.displaySize.width * b.displaySize.height - a.displaySize.width * a.displaySize.height
+    || b.photoIds.length - a.photoIds.length || b.displaySize.width - a.displaySize.width);
+  const grouped = new Set(groups.flatMap(group => group.photoIds));
+  return { groups, otherIds: photos.filter(photo => !grouped.has(photo.id)).map(photo => photo.id) };
+}
+
+export function matchingProjectMethodSizeGroup(
+  targetSize: Size | undefined,
+  trialIds: readonly string[],
+  groups: readonly ProjectMethodSizeGroup[],
+): ProjectMethodSizeGroup | undefined {
+  if (trialIds.length) {
+    const bySamples = groups.find(group => {
+      const members = new Set(group.photoIds);
+      const count = trialIds.filter(id => members.has(id)).length;
+      return count > 0 && count * 2 >= trialIds.length;
+    });
+    if (bySamples) return bySamples;
+  }
+  if (!targetSize) return undefined;
+  return groups.find(group => withinProjectMethodSizeGroup(targetSize, group.displaySize)
+    || withinProjectMethodSizeGroup(targetSize, group.size));
 }
 
 export function smallerProjectMethodPhotos<T extends Size>(photos: readonly T[], size: Size): T[] {
   return photos.filter(photo => photo.width > 0 && photo.height > 0 && (photo.width < size.width || photo.height < size.height));
 }
 
+export function isMuchSmallerProjectMethodResult(original: Size, target: Size): boolean {
+  if (original.width <= 0 || original.height <= 0 || target.width <= 0 || target.height <= 0) return false;
+  return original.width > target.width * PROJECT_METHOD_SIZE_TOLERANCE
+    || original.height > target.height * PROJECT_METHOD_SIZE_TOLERANCE;
+}
+
+export function muchSmallerProjectMethodPhotos<T extends Size>(photos: readonly T[], size: Size): T[] {
+  return photos.filter(photo => isMuchSmallerProjectMethodResult(photo, size));
+}
+
+export function representativeProjectMethodSize(photos: readonly Size[]): Size | undefined {
+  const valid = photos.filter(photo => Number.isSafeInteger(photo.width) && Number.isSafeInteger(photo.height) && photo.width > 0 && photo.height > 0);
+  const sizes = new Map<string, { size: Size; count: number }>();
+  for (const { width, height } of valid) {
+    const key = `${width}:${height}`;
+    const entry = sizes.get(key);
+    if (entry) entry.count++;
+    else sizes.set(key, { size: { width, height }, count: 1 });
+  }
+  return [...sizes.values()].sort((a, b) => b.count - a.count
+    || b.size.width * b.size.height - a.size.width * a.size.height || b.size.width - a.size.width)[0]?.size;
+}
+
 export function projectMethodPhotoSize(photos: readonly Size[]): Size | undefined {
   const valid = photos.filter(photo => Number.isSafeInteger(photo.width) && Number.isSafeInteger(photo.height) && photo.width > 0 && photo.height > 0);
   const sizes = new Map<string, { size: Size; count: number }>();
   for (const { width, height } of valid) {
-    const key = `${width}x${height}`;
+    const key = `${width}:${height}`;
     const entry = sizes.get(key);
     if (entry) entry.count++;
     else sizes.set(key, { size: { width, height }, count: 1 });
@@ -54,7 +156,7 @@ function fittingSize(chosen: Size, framings: readonly ProjectMethodSubjectFramin
   return !handBuiltSizeIssue(size) && framings.every(framing => projectMethodFits(framing, size, margin)) ? size : undefined;
 }
 
-export function projectMethodDefaults(photos: readonly Size[], framings: readonly ProjectMethodSubjectFraming[]) {
+export function projectMethodDefaults(photos: readonly Size[], framings: readonly ProjectMethodSubjectFraming[], sampleCount = photos.length) {
   let size = projectMethodPhotoSize(photos);
   while (size && handBuiltSizeIssue(size)) size = reducedSize(size, 0.5);
   let fittedMargin = size && framings.length ? fittingMargin(framings, size, HAND_BUILT_MIN_MARGIN, 200) : undefined;
@@ -65,7 +167,7 @@ export function projectMethodDefaults(photos: readonly Size[], framings: readonl
       fittedMargin = fittingMargin(framings, size, HAND_BUILT_MIN_MARGIN, 200);
     }
   }
-  return { size, margin: fittedMargin ?? HAND_BUILT_DEFAULTS.margin, measured: fittedMargin !== undefined && framings.length === photos.length };
+  return { size, margin: fittedMargin ?? HAND_BUILT_DEFAULTS.margin, measured: fittedMargin !== undefined && sampleCount > 0 && framings.length === sampleCount };
 }
 
 export type ProjectMethodSizingFix = { readonly size: Size; readonly margin?: never }

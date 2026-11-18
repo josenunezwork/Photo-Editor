@@ -1,4 +1,5 @@
 import { isRecord } from '@/lib/guards';
+import type { GeneralImageMethodRecipeTone } from '@/lib/automation/generalImage/methodRecipeTypes';
 
 export interface ProjectRequest { projectId: string }
 export interface ProjectDocumentsRequest extends ProjectRequest { documentIds: string[] }
@@ -14,7 +15,48 @@ export interface ProjectListRequest extends ProjectRequest {
   sort?: 'added' | 'capture' | 'rating' | 'title';
 }
 export interface ProjectBriefInput { objective: string; keep: string[]; avoid: string[]; successChecks: string[] }
-export interface ProjectManagementRequests {
+interface ProjectLookRequest extends ProjectRequest { methodId: string; version?: number }
+export interface ProjectLookRequests {
+  'list-project-looks': ProjectRequest;
+  'get-project-look-results': ProjectLookRequest & { jobId?: string };
+  'list-project-photo-measurements': ProjectRequest;
+  'run-project-look': ProjectLookRequest & { documentIds?: string[] };
+}
+export type ProjectLookCommand = { [K in keyof ProjectLookRequests]: { command: K; request: ProjectLookRequests[K] } }[keyof ProjectLookRequests];
+
+export interface ProjectLookCoverage { kept: number; ready: number; needsCheck: number; noLookYet: number; preparing: number }
+export interface ProjectLookPhoto {
+  documentId: string;
+  state: 'no-look-yet' | 'preparing' | 'needs-check' | 'ready' | 'kept';
+  reason: string | null;
+  jobId?: string;
+  version?: number;
+}
+interface ProjectLookVersionSummary {
+  version: number;
+  name: string;
+  compatible: boolean;
+  settings: {
+    width: number;
+    height: number;
+    background: string;
+    shadow: 'keep' | 'remove';
+    tone: GeneralImageMethodRecipeTone;
+    margin: number | null;
+    anchorClipped: boolean;
+    subjectPrompt: string | null;
+    parameters: Record<string, number | boolean | string>;
+  };
+}
+export interface ProjectLookCommandResults {
+  'list-project-looks': { projectId: string; looks: { methodId: string; name: string; versions: ProjectLookVersionSummary[]; coverage: ProjectLookCoverage }[] };
+  'get-project-look-results': { projectId: string; methodId: string; coverage: ProjectLookCoverage; photos: ProjectLookPhoto[] };
+  'list-project-photo-measurements': { projectId: string; photos: { documentId: string; width: number; height: number;
+    shape: 'square' | 'portrait' | 'landscape' | null; plainBackground: true | null }[] };
+  'run-project-look': { projectId: string; methodId: string; version: number; jobId: string; unreadableDocumentIds: readonly string[] };
+}
+
+export interface ProjectManagementRequests extends ProjectLookRequests {
   'get-project-batch-status': ProjectRequest & { jobId: string };
   'list-project-documents': ProjectListRequest;
   'query-project-documents': ProjectListRequest;
@@ -51,6 +93,10 @@ const object = (properties: Record<string, Schema>, required: string[]): Schema 
 const project = { projectId: id };
 const document = { ...project, documentId: id };
 const documents = { ...project, documentIds: ids };
+const version: Schema = { type: 'integer', minimum: 1 };
+const look = { ...project, methodId: id, version };
+const lookRequired = ['projectId', 'methodId'];
+const listOf = (items: Schema): Schema => ({ type: 'array', items });
 const query = object({
   title: { type: 'string', maxLength: 512 }, flag: { enum: ['any', 'pick', 'reject', 'unflagged'] },
   rating: { enum: ['any', 'unrated', 1, 2, 3, 4, 5] }, camera: { type: 'string', minLength: 1, maxLength: 512 },
@@ -86,6 +132,10 @@ export const PROJECT_MANAGEMENT_SCHEMAS = {
   'rename-project': object({ ...project, name: { type: 'string', minLength: 1, maxLength: 256 } }, ['projectId', 'name']),
   'run-project-selection': object({ ...documents, recipe: { type: 'string', minLength: 1, maxLength: 1000000 },
     variables: { type: 'object', properties: {}, additionalProperties: { type: 'string', maxLength: 10000 } }, idempotencyKey: { type: 'string', minLength: 8, maxLength: 96 } }, ['projectId', 'documentIds', 'recipe']),
+  'list-project-looks': object(project, ['projectId']),
+  'get-project-look-results': object({ ...look, jobId: id }, lookRequired),
+  'list-project-photo-measurements': object(project, ['projectId']),
+  'run-project-look': object({ ...look, documentIds: ids }, lookRequired),
 } as const satisfies Record<ProjectManagementCommand, Schema>;
 
 export const PROJECT_MANAGEMENT_METHODS = {
@@ -97,9 +147,17 @@ export const PROJECT_MANAGEMENT_METHODS = {
   'export-documents': 'exportDocuments', 'archive-project': 'archiveProject', 'unarchive-project': 'unarchiveProject',
   'delete-project': 'deleteProject', 'restore-project': 'restoreProject', 'get-project-brief': 'getProjectBrief',
   'set-project-brief': 'setProjectBrief', 'rename-project': 'renameProject', 'run-project-selection': 'runProjectSelection',
+  'list-project-looks': 'listProjectLooks',
+  'get-project-look-results': 'getProjectLookResults',
+  'list-project-photo-measurements': 'listProjectPhotoMeasurements',
+  'run-project-look': 'runProjectLook',
 } as const satisfies Record<ProjectManagementCommand, string>;
 
 export const PROJECT_MANAGEMENT_DESCRIPTIONS: Record<ProjectManagementCommand, string> = {
+  'list-project-looks': 'Read saved look versions, settings, compatibility and coverage for a local project.',
+  'get-project-look-results': 'Read each photo’s saved look state and review reason. Optionally inspect one version or job.',
+  'list-project-photo-measurements': 'Read stored photo dimensions, shape and known plain-background findings. Leaves unknown measurements blank.',
+  'run-project-look': 'Prepare a saved look on this device for the project or selected photos. Returns a job ID. Keep requires a person in Review Results.',
   'get-project-batch-status': 'Read the durable state and per-document outcomes of a local project batch without replaying it.',
   'list-project-documents': 'Read a page of local photo metadata, edited state, version counts and optional small thumbnails.',
   'query-project-documents': 'Resolve the same title, rating threshold, flag, capture, camera and source filters as the project UI. Returns an explicit page of IDs, never hidden selection authority.',
@@ -196,7 +254,29 @@ const photoResult = object({ id, displayName: { type: 'string' }, width: { type:
 const listResult = object({ ...resultBase, documents: { type: 'array', items: photoResult }, total: { type: 'integer' }, nextOffset: { type: ['integer', 'null'] } }, ['projectId', 'documents', 'total', 'nextOffset']);
 const statusResult = object({ ...resultBase, status: { type: 'string' }, documentIds: { type: 'array', items: id }, undoToken: id, name: { type: 'string' } }, ['projectId', 'status']);
 const briefResult = object({ ...resultBase, brief: { ...brief, type: ['object', 'null'], properties: { ...brief.properties, updatedAt: { type: 'number' } }, required: ['objective', 'keep', 'avoid', 'successChecks', 'updatedAt'] } }, ['projectId', 'brief']);
+const count: Schema = { type: 'integer', minimum: 0 };
+const dimensions = { width: count, height: count };
+const coverageKeys = ['kept', 'ready', 'needsCheck', 'noLookYet', 'preparing'];
+const coverage = object(Object.fromEntries(coverageKeys.map(key => [key, count])), coverageKeys);
+const tone = object({ mode: { enum: ['preserve', 'reference'] }, evidence: { enum: ['same-product', 'neutral-reference'] },
+  linearRgb: { ...listOf({ type: 'number' }), minItems: 3, maxItems: 3 }, luminance: { type: 'number' } }, ['mode']);
+const settings = object({ ...dimensions, background: { type: 'string' }, shadow: { enum: ['keep', 'remove'] }, tone,
+  margin: { type: ['number', 'null'] }, anchorClipped: { type: 'boolean' }, subjectPrompt: { type: ['string', 'null'] },
+  parameters: { type: 'object', additionalProperties: { type: ['number', 'string', 'boolean'] } },
+}, ['width', 'height', 'background', 'shadow', 'tone', 'margin', 'anchorClipped', 'subjectPrompt', 'parameters']);
+const lookVersion = object({ version, name: { type: 'string' }, compatible: { type: 'boolean' }, settings }, ['version', 'name', 'compatible', 'settings']);
+const lookPhoto = object({ documentId: id, state: { enum: ['kept', 'ready', 'needs-check', 'no-look-yet', 'preparing'] },
+  reason: { type: ['string', 'null'] }, jobId: id, version }, ['documentId', 'state', 'reason']);
+const measuredPhoto = object({ documentId: id, ...dimensions, shape: { enum: ['square', 'portrait', 'landscape', null] },
+  plainBackground: { enum: [true, null] } }, ['documentId', 'width', 'height', 'shape', 'plainBackground']);
+
 export const PROJECT_MANAGEMENT_OUTPUT_SCHEMAS: Record<ProjectManagementCommand, Schema> = {
+  'list-project-looks': object({ ...resultBase, looks: listOf(object({ methodId: id, name: { type: 'string' },
+    versions: listOf(lookVersion), coverage }, ['methodId', 'name', 'versions', 'coverage'])) }, ['projectId', 'looks']),
+  'get-project-look-results': object({ ...resultBase, methodId: id, coverage, photos: listOf(lookPhoto) }, ['projectId', 'methodId', 'coverage', 'photos']),
+  'list-project-photo-measurements': object({ ...resultBase, photos: listOf(measuredPhoto) }, ['projectId', 'photos']),
+  'run-project-look': object({ ...resultBase, methodId: id, version, jobId: id, unreadableDocumentIds: listOf(id) },
+    ['projectId', 'methodId', 'version', 'jobId', 'unreadableDocumentIds']),
   'get-project-batch-status': object({ ...resultBase, job: object({ id, status: { type: 'string' }, items: { type: 'array', items: object({ documentId: id, status: { type: 'string' } }, ['documentId', 'status']) } }, ['id', 'status', 'items']) }, ['projectId', 'job']),
   'list-project-documents': listResult, 'query-project-documents': listResult,
   'add-photos-to-project': object({ ...resultBase, added: { type: 'array', items: id }, skipped: { type: 'array', items: object({ name: { type: 'string' }, reason: { type: 'string' } }, ['name', 'reason']) } }, ['projectId', 'added', 'skipped']),

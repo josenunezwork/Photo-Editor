@@ -1,3 +1,4 @@
+import type { AutomationJobCoordinatorContextValue } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { matchesProjectPhotoHead, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { PROJECT_MANAGEMENT_COPY as COPY } from './automationProjectManagementCopy';
 import { loadProjectStrict, readProjectIncarnationV1, refsWithLibraryThumbnailDataUrls, restoreProjectDocumentVersion } from '@/lib/library/libraryDb';
@@ -6,7 +7,7 @@ import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '
 import { automationProjectExportNames } from './automationProjectExportNames';
 import { automationSourceImageFileFromDataUrl } from '@/lib/automation/recipe/sourceImage';
 import { materializeProjectDocuments, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
-import { parseProjectManagementRequest, type ProjectManagementCommand, type ProjectManagementPanelCommand, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
+import { parseProjectManagementRequest, type ProjectLookCommand, type ProjectLookCommandResults, type ProjectManagementCommand, type ProjectManagementPanelCommand, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -75,19 +76,32 @@ async function assertSource(project: LibraryProject, ref: LibraryDocumentRef): P
   }
 }
 
+export type ProjectCommandResult<K extends ProjectManagementCommand> = K extends keyof ProjectLookCommandResults
+  ? ProjectLookCommandResults[K] : ProjectManagementResult;
+
 /** Every transport validates and detaches before awaiting storage or entering the shared execution gate. */
 export async function automationProjectManagement<K extends ProjectManagementCommand>(
   command: K, input: ProjectManagementRequests[K], actions: CanvasActions | null,
-): Promise<ProjectManagementResult> {
+  submitProjectMethod?: AutomationJobCoordinatorContextValue['submitProjectMethod'],
+): Promise<ProjectCommandResult<K>>;
+export async function automationProjectManagement(
+  command: ProjectManagementCommand, input: ProjectManagementRequests[ProjectManagementCommand], actions: CanvasActions | null,
+  submitProjectMethod?: AutomationJobCoordinatorContextValue['submitProjectMethod'],
+): Promise<ProjectCommandResult<ProjectManagementCommand>> {
   const request = parseProjectManagementRequest(command, input);
   const parsed = { command, request } as ProjectManagementPanelCommand;
+  if (parsed.command === 'list-project-looks' || parsed.command === 'get-project-look-results'
+    || parsed.command === 'list-project-photo-measurements' || parsed.command === 'run-project-look') {
+    const { automationProjectLooks } = await import('@/ui/projects/project-methods-lazy/automationProjectLooks');
+    return automationProjectLooks(parsed, submitProjectMethod);
+  }
   if (command === 'get-project-batch-status' || command === 'list-project-documents' || command === 'query-project-documents' || command === 'list-versions' || command === 'get-project-brief') {
     return execute(parsed, actions);
   }
   return withAutomationRuntimeSession(() => execute(parsed, actions));
 }
 
-async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasActions | null): Promise<ProjectManagementResult> {
+async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLookCommand>, actions: CanvasActions | null): Promise<ProjectManagementResult> {
   const { command, request } = parsed;
   const project = await requireProject(request.projectId, command === 'restore-project');
   const store = useLibraryStore.getState();

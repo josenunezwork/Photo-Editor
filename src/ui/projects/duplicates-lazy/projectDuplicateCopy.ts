@@ -22,8 +22,6 @@ export const PROJECT_DUPLICATE_COPY = {
   group: (index: number) => `Matching photos ${index}`,
   dimensions: dimensionText,
   fileSize: formatBytes,
-  storedSize: (bytes: number) => `About ${formatBytes(bytes)} on this device`,
-  unknownSize: 'File size unavailable',
   noPreview: 'Preview unavailable',
   changed: 'A photo or its keeper changed. Open Find Duplicates again to review it.',
   rating: 'a different rating',

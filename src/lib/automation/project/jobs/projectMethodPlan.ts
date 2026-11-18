@@ -18,6 +18,7 @@ export interface ProjectMethodEnqueueRequest {
   readonly proof: MethodSampleProof;
   readonly targets: readonly { readonly documentRefId: string; readonly source: MethodSampleWitness }[];
   readonly browserOnly?: true;
+  readonly offlineOnly?: true;
 }
 export function projectMethodTargetCurrent(project: LibraryProject | null, scope: ProjectMethodScope, target: ProjectMethodTarget): boolean {
   const matches = project?.documents.filter(row => row.id === target.documentRefId) ?? [];
@@ -60,7 +61,8 @@ export async function createProjectMethodSubmission(request: ProjectMethodEnqueu
     attachments: targets.map(target => ({ kind: 'project-document', id: `method:${target.documentRefId}`, projectId: project.id,
       documentRefId: target.documentRefId, name: project.documents.find(row => row.id === target.documentRefId)!.title })),
     steps: [{ id: 'run-batch', label: COPY.prepareLabel, sideEffect: 'none' }, { id: 'record-report', label: COPY.recordLabel, sideEffect: 'none' }],
-    projectMethod: { versionJson, proofJson, projectCreatedAt: project.createdAt, targets, ...(request.browserOnly ? { browserOnly: true } : {}) } });
+    projectMethod: { versionJson, proofJson, projectCreatedAt: project.createdAt, targets,
+      ...(request.browserOnly ? { browserOnly: true } : {}), ...(request.offlineOnly ? { offlineOnly: true } : {}) } });
   if (!plan) throw new Error(COPY.invalidSelection);
   await readProjectMethodPlan(plan);
   return { ...(request.id ? { id: request.id } : {}), dedupeKey: request.dedupeKey, plan };

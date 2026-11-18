@@ -3,10 +3,19 @@ import { installedLocalMethodCatalog, localMethodCapabilitiesMatch } from '@/lib
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 
+export interface SavedProjectMethodVersion {
+  readonly version: GeneralImageMethodVersion;
+  readonly proof: MethodSampleProof;
+  readonly stale: boolean;
+  readonly sourceProjectName?: string;
+  readonly samplePreviewDataUrl?: string;
+}
+
 export interface SavedProjectMethod {
   readonly methodId: string;
   readonly name: string;
-  readonly versions: readonly { readonly version: GeneralImageMethodVersion; readonly proof: MethodSampleProof; readonly stale: boolean }[];
+  readonly sourceProjectName?: string;
+  readonly versions: readonly SavedProjectMethodVersion[];
 }
 
 export async function readSavedProjectMethods(projectId: string): Promise<{ readonly methods: readonly SavedProjectMethod[] } | null> {
@@ -14,19 +23,32 @@ export async function readSavedProjectMethods(projectId: string): Promise<{ read
   if (list.status === 'empty') return { methods: [] };
   if (list.status !== 'ready') return null;
   const catalog = await installedLocalMethodCatalog();
-  const groups = new Map<string, SavedProjectMethod['versions'][number][]>();
+  const groups = new Map<string, SavedProjectMethodVersion[]>();
   for (const version of list.methods) {
     if (version.definition.schema !== 'general-image-method-v6') continue;
     const proof = list.evidence.find(e => e.methodId === version.methodId && e.contentDigest === version.contentDigest)?.summary.sampleProof;
     if (!proof) continue;
-    const entry = { version, proof, stale: !localMethodCapabilitiesMatch(version.definition.artifact, catalog) };
+    const meta = list.recipeMeta?.find(item => item.methodId === version.methodId && item.contentDigest === version.contentDigest);
+    const entry: SavedProjectMethodVersion = {
+      version,
+      proof,
+      stale: !localMethodCapabilitiesMatch(version.definition.artifact, catalog),
+      ...(meta?.sourceProjectName ? { sourceProjectName: meta.sourceProjectName } : {}),
+      ...(meta?.samplePreviewDataUrl ? { samplePreviewDataUrl: meta.samplePreviewDataUrl } : {}),
+    };
     const group = groups.get(version.methodId);
     if (group) group.push(entry);
     else groups.set(version.methodId, [entry]);
   }
   const methods = [...groups.entries()].map(([methodId, versions]) => {
     versions.sort((a, b) => a.version.version - b.version.version);
-    return { methodId, name: versions.at(-1)!.version.definition.name, versions };
+    const sourceProjectName = [...versions].reverse().find(entry => entry.sourceProjectName)?.sourceProjectName;
+    return {
+      methodId,
+      name: versions.at(-1)!.version.definition.name,
+      ...(sourceProjectName ? { sourceProjectName } : {}),
+      versions,
+    };
   }).sort((a, b) => a.name.localeCompare(b.name));
   return { methods };
 }

@@ -375,6 +375,9 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/ui/projects/snapshot-open-lazy/',
   'src/ui/dialogs/export-size-set-lazy/',
   'src/ui/automation/jobs/job-history-lazy/',
+  'src/ui/panels/AutomationPanel.tsx',
+  'src/ui/dialogs/ClearHistoryDialog.tsx',
+  'src/ui/projects/ProjectPhotoConflictNotice.tsx',
   'src/ui/dialogs/saved-selection-reuse-lazy/',
   'src/ui/panels/layer-grouping-lazy/',
   'src/ui/panels/layer-naming-lazy/',
@@ -402,6 +405,7 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/ui/projects/project-methods-lazy/',
   'src/ui/projects/duplicates-lazy/',
   'src/ui/projects/families-lazy/',
+  'src/ui/projects/catalogue-check-lazy/',
   'src/lib/library/batchExportSettings.',
   // Install-precached, but parsed only when actual Library maintenance is due.
   'src/lib/library/libraryMaintenance.',
@@ -652,6 +656,9 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'photoshop-',
   'photoshop-vendor-',
   'gpu-paint-',
+  'automation-panel-',
+  'clear-history-',
+  'project-photo-conflict-',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -715,6 +722,9 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   // Strokes fall back to CPU coverage until it has arrived, so painting works
   // offline before the first fetch; it is not an install cost.
   'gpu-paint-lazy/',
+  'automation-panel-lazy/',
+  'clear-history-lazy/',
+  'project-photo-conflict-lazy/',
   'text-format-lazy/',
   'color-comparison-lazy/',
   'library-organization-lazy/',
@@ -754,6 +764,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'saved-selection-management-lazy/',
   'batch-export-review-lazy/',
   'project-methods-lazy/',
+  'catalogue-check-lazy/',
   // The 22 whole-layer CPU filters (Image > Filters), reserved 2026-09-03 with
   // the non-Agent reprice below. The one root here whose bytes already shipped:
   // CS3a-1's first-use `await import()` moved parse time, and with no on-demand
@@ -844,6 +855,9 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'photoshop-lazy',
   'photoshop-vendor-lazy',
   'gpu-paint-lazy',
+  'automation-panel-lazy',
+  'clear-history-lazy',
+  'project-photo-conflict-lazy',
   'text-format-lazy',
   'color-comparison-lazy',
   'library-organization-lazy',
@@ -883,6 +897,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'saved-selection-management-lazy',
   'batch-export-review-lazy',
   'project-methods-lazy',
+  'catalogue-check-lazy',
   // The 22 whole-layer CPU filters. Unlike every root above, this one arrives
   // carrying weight rather than reserving space for it: ~12 kB gzip moves OUT
   // of install-precache and INTO this aggregate on the day it is pinned, which

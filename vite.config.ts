@@ -64,6 +64,7 @@ import {
   savedSelectionManagementOnDemandChunkRoot,
   batchExportReviewOnDemandChunkRoot,
   projectMethodsOnDemandChunkRoot,
+  catalogueCheckOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   projectAutomationOnDemandChunkRoot,
   projectMethodOnDemandChunkRoot,
@@ -258,6 +259,9 @@ function hostedArtifactPostBuild() {
         photoshop: emittedFiles(resolve(dist, 'photoshop-lazy')),
         photoshopVendor: emittedFiles(resolve(dist, 'photoshop-vendor-lazy')),
         gpuPaint: emittedFiles(resolve(dist, 'gpu-paint-lazy')),
+        automationPanel: emittedFiles(resolve(dist, 'automation-panel-lazy')),
+        clearHistory: emittedFiles(resolve(dist, 'clear-history-lazy')),
+        projectPhotoConflict: emittedFiles(resolve(dist, 'project-photo-conflict-lazy')),
         textFormat: emittedFiles(resolve(dist, 'text-format-lazy')),
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
@@ -297,6 +301,7 @@ function hostedArtifactPostBuild() {
         savedSelectionManagement: emittedFiles(resolve(dist, 'saved-selection-management-lazy')),
         batchExportReview: emittedFiles(resolve(dist, 'batch-export-review-lazy')),
         projectMethods: emittedFiles(resolve(dist, 'project-methods-lazy')),
+        catalogueCheck: emittedFiles(resolve(dist, 'catalogue-check-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
         // with more at stake than the reservations above: this directory is
         // non-empty from the day it is created, so an un-enumerated root would
@@ -526,7 +531,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
 
   // Only the closed Agent execution modules consume completed-command witnesses.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentCommitWitness.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentRasterTransformExecution.ts' },
   // These shared leaves are reached only after their owning workspace opens.
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/provider/localPlanningFailure.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/memory/procedureSkillRetrieval.ts' },
@@ -704,6 +708,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Vite's `?worker` wrapper for the factory's import: its module id carries the query, so only a
   // prefix pin reaches it. Unpinned it becomes a source-less install-precached chunk of its own.
   { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },
+  // The Pro panel and the review interfaces load at their own triggers. Shared write guards stay installed.
+  { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/recipeRunFeedback.ts' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/AutomationPanel.tsx' },
+  { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/automationPanelCopy.ts' },
+  { chunk: 'clear-history', match: 'exact', path: 'src/ui/dialogs/ClearHistoryDialog.tsx' },
+  { chunk: 'project-photo-conflict', match: 'exact', path: 'src/ui/projects/ProjectPhotoConflictNotice.tsx' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
   { chunk: 'project-duplicates', match: 'prefix', path: 'src/ui/projects/duplicates-lazy/' },
@@ -776,6 +786,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-image-task', match: 'exact', path: 'src/lib/segmentation/localSamRaster.ts' },
   // Make These Consistent: sample proof, saved versions, run review and per-photo Keep load when the person opens it.
   { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/project-methods-lazy/' },
+  // Only the open look dialog reaches these. Unpinned, Rollup shares them with Ask command helpers in an install-precached
+  // chunk that then statically imports the first-use project-method root.
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodUndoAll.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/useProjectMethodCoverage.ts' },
+  { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/catalogue-check-lazy/' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
   { chunk: 'lut-picker', match: 'exact', path: 'src/ui/panels/properties/lutImport.ts' },
@@ -1001,11 +1016,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts' },
   // Ask's colour words; the batch fill does not read them.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/selection/subjectBackgroundColours.ts' },
-  // Geometry execution enters CanvasView only through its reviewed dynamic
-  // import. Its static Agent-family dependencies otherwise form an assets/
-  // chunk that cannot resolve after an offline install, so bind this exact
-  // adapter to the already-loaded Agent Run family rather than minting a root.
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentDocumentGeometryExecution.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/photoToneCopy.ts' },
   // ResourceManager reaches the codec only through its fixed dynamic import;
@@ -1149,7 +1159,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // is that consumer, reached by `await import()` like its two neighbours, so
   // the pin and the reachability arrive together.
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionInspectionPair' },
-  { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentCheckpointDiff' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentCheckpointDiff.ts' },
   // cr-bytes B3: the run limits and the tool-name table were emitted as their
   // own install-precached `assets/agentRunLimits-*` chunk. Every static
   // importer is already under `agent-lazy/` or `agent-learn-lazy/` (the
@@ -1368,6 +1378,8 @@ export function emittedChunkFileName(chunkName: string): string {
   if (savedSelectionManagementRoot) return `${savedSelectionManagementRoot}/[name]-[hash].js`;
   const batchExportReviewRoot = batchExportReviewOnDemandChunkRoot(chunkName);
   if (batchExportReviewRoot) return `${batchExportReviewRoot}/[name]-[hash].js`;
+  const catalogueCheckRoot = catalogueCheckOnDemandChunkRoot(chunkName);
+  if (catalogueCheckRoot) return `${catalogueCheckRoot}/[name]-[hash].js`;
   const projectMethodsRoot = projectMethodsOnDemandChunkRoot(chunkName);
   if (projectMethodsRoot) return `${projectMethodsRoot}/[name]-[hash].js`;
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
