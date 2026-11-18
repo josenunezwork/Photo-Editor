@@ -3,26 +3,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
 import { expect, test } from '@playwright/test';
-// The geometry path is split across exactly TWO emitted chunks, and the split
-// is the product behaviour this spec guards — not an accident to be tolerated.
-//
-//   * The optional Agent surface and the reviewed adapter CanvasView reaches
-//     only through its dynamic import belong to the on-demand `agent-run`
-//     family under `agent-lazy/`, which vite.config.ts deliberately EXCLUDES
-//     from the install precache manifest (ADR 0024). Nothing there may be
-//     downloaded before a human opens Ask.
-//   * The two neutral engine leaves ResourceManager reaches through its own
-//     fixed dynamic import are pinned to `document-geometry-resources`, which
-//     falls through to `assets/` and is therefore install-precached.
-//     `cbc6939d` ("fix: keep manual geometry available offline") made that
-//     move precisely so an offline geometry edit never has to resolve an
-//     optional Agent-family chunk the install deliberately skipped: before it,
-//     the codec sat in `agent-run` and a cold offline client could not load it.
-//
-// Co-location WITHIN each group still matters (one network round trip, one
-// parse, one cache entry per concern); co-location ACROSS the groups would be
-// the regression, because it would put the offline codec back behind the
-// on-demand fence. Both halves are asserted below.
+// Manual geometry uses the precached engine codec. Ask's shell is fetched on
+// demand, and the retired local-tool adapter is absent from the build.
 interface GeometryChunkPolicy {
   readonly emitted: RegExp;
   readonly label: string;
@@ -36,7 +18,6 @@ const AGENT_RUN_CHUNK_POLICY: GeometryChunkPolicy = {
   precached: false,
   sources: [
     'src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx',
-    'src/ui/canvas/agent/agentDocumentGeometryExecution.ts',
   ],
 };
 
@@ -79,11 +60,13 @@ async function geometryChunks(outDir: string): Promise<GeometryChunks> {
   const sourceOwners = new Map<string, string[]>();
   const expectedSources = GEOMETRY_CHUNK_POLICIES.flatMap((policy) => policy.sources);
 
+  const retiredGeometryAdapter = 'src/ui/canvas/agent/agentDocumentGeometryExecution.ts';
   for (const mapPath of maps) {
     const parsed = JSON.parse(await readFile(mapPath, 'utf8')) as ParsedSourceMap;
     const sources = Array.isArray(parsed.sources)
       ? parsed.sources.filter((source): source is string => typeof source === 'string').map(normalizedPath)
       : [];
+    expect(sources.some((source) => source.endsWith(retiredGeometryAdapter)), mapPath).toBe(false);
     for (const expectedSource of expectedSources) {
       if (sources.some((source) => source.endsWith(expectedSource))) {
         sourceOwners.set(expectedSource, [...(sourceOwners.get(expectedSource) ?? []), mapPath]);

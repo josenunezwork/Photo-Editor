@@ -14,11 +14,13 @@ describe('Agent document geometry Canvas gateway', () => {
     expect(declaration).not.toMatch(/Snapshot|Compositor|LayerResourceBridge|layerId|pixels|mask/);
   });
 
-  it('binds current compositor and bridge identities and requires the action in the local route', () => {
-    const gateway = canvas.slice(canvas.indexOf('const executeAgentDocumentGeometry ='), canvas.indexOf('// This intentionally stays synchronous', canvas.indexOf('const executeAgentDocumentGeometry =')));
-    expect(gateway).toContain('currentRuntime: () => compositorRef.current');
-    expect(gateway).toContain('sourceDocumentEditIsActive()');
-    expect(gateway).toContain("import('./agent/agentDocumentGeometryExecution')");
+  it('keeps the retired local tool gateway out of the mounted canvas', () => {
+    for (const retired of ['executeAgentDocumentGeometry', 'executeAgentRasterTransform', 'assessAgentCanvasCapability', 'computeAgentColorRangeSelection']) {
+      expect(canvas).not.toContain(retired);
+    }
+  });
+
+  it('binds current compositor and bridge identities in the local executor', () => {
     expect(canvasExecution).toContain('currentBridge: () => useEditorStore.getState().resourceBridge');
     expect(canvasExecution).toContain('const parsed = parseAgentResizeCanvasV1(request)');
     expect(canvasExecution).toContain('const invocation = Object.freeze({');

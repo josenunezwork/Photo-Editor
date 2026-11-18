@@ -259,6 +259,10 @@ export interface AutomationCanvasActions extends Partial<AutomationPhotoActionPo
   ) => Promise<T>;
   snapshotComposite: (request?: CompositeSnapshotRequest) => Promise<CompositeSnapshot | null>;
   inspectImage: (request: AgentImageInspectionRequest) => Promise<AgentImageInspectionV1 | null>;
+}
+
+/** Canvas operations supplied by a caller of the standalone local tool executor. */
+export interface AgentLocalToolCanvasActions extends AutomationCanvasActions {
   /** Computes a color-range selection locally; it never returns raw pixels or sampling metadata. */
   computeAgentColorRangeSelection: (request: AgentColorRangeSelectionV1, options: Readonly<{ expectedDocument: Document; expectedRevision: number }>) => Promise<Selection | null>;
   executeAgentRasterTransform: (

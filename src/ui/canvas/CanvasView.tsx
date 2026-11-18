@@ -58,7 +58,6 @@ import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult } from '@
 import type { ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
 import type { AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
-import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
 import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
@@ -213,7 +212,6 @@ import {
 } from '@/lib/shell/guides';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHudSummary, selectionStatusCopyText } from '@/lib/selection/selectionHud';
 import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
-import { estimateAgentCanvasCapability } from '@/lib/automation/agent/execution/agentCanvasCapability';
 import {
   appendActiveNotification,
   conditionNotificationPolicy,
@@ -358,7 +356,6 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
-import type { AgentColorRangeSelectionV1 } from '@/lib/automation/agent/selection/agentColorRangeSelection';
 // Type-only: erased at build time, so this names the module without importing it.
 import type { AgentSelectionInspectionPairV1 } from './agent/agentSelectionInspectionPair';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
@@ -6312,42 +6309,6 @@ export function CanvasView() {
     setHistoryScrubPreview(preview);
   }, [clearActiveTransientDocumentPreview, clearLayerBlendSession]);
 
-  /**
-   * Color Range is deliberately computed on the Canvas side: a provider picks
-   * only a human-established source token, while this callback reads, uses,
-   * and drops the private composite before returning a Selection.
-   */
-  const computeAgentColorRangeSelection = useCallback(async (request: AgentColorRangeSelectionV1, options: Readonly<{ expectedDocument: EditorDocument; expectedRevision: number }>): Promise<Selection | null> => {
-    const compositor = compositorRef.current;
-    const before = useEditorStore.getState();
-    const document = before.document;
-    if (!compositor || !document || document !== options.expectedDocument || document.revision !== options.expectedRevision) return null;
-    const humanColor = request.reference === 'foreground'
-      ? before.foregroundColor
-      : request.reference === 'background'
-        ? before.backgroundColor
-        : before.lastPickedColor?.hex ?? null;
-    if (!humanColor) return null;
-    try {
-      const source = await readPixelOnlyDocumentOutput(
-        'agent-observation-preview',
-        document,
-        (target) => selectionSourceCacheRef.current.readCompositeAsync(compositor, target),
-      );
-      if (!source) return null;
-      const { computeAgentColorRangeSelectionV1 } = await import('@/lib/automation/agent/selection/agentColorRangeSelection');
-      const selection = computeAgentColorRangeSelectionV1(source.pixels, request, humanColor);
-      attachSelectionBlockSummary(
-        selection,
-        buildSelectionBlockSummary(selection.width, selection.height, selection.data, selection.bounds),
-      );
-      // The readback is valid only for the precise document/revision it began
-      // with. A tab switch or ABA replacement refuses rather than applying it.
-      const current = useEditorStore.getState().document;
-      return current === document && current.revision === options.expectedRevision ? selection : null;
-    } catch { return null; }
-  }, []);
-
   // Agent-run-only sampling bounds (max-edge, readback cap, selection mask):
   // one memoized dynamic import keeps the module out of the precached entry;
   // an import failure reads as an absent capture seam and every inspection
@@ -6668,68 +6629,6 @@ export function CanvasView() {
   ) => {
     privateCheckpointBaselinesRef.current.delete(handle);
   }, []);
-
-  // This is the sole Canvas gateway for the first agent-owned raster resource
-  // command. It translates the provider-safe DTO into a local plan without
-  // ever returning renderer identities, layer ids, or captured pixel data.
-  const executeAgentRasterTransform = useCallback(
-    async (...args: Parameters<NonNullable<AgentCanvasGatewayCommands['executeAgentRasterTransform']>>) => {
-      const { executeCanvasAgentRasterTransform } = await import('./agent/agentRasterTransformExecution');
-      return executeCanvasAgentRasterTransform(...args, { compositorRef, sourceDocumentEditIsActive });
-    },
-    [sourceDocumentEditIsActive],
-  );
-
-  const executeAgentDocumentGeometry = useCallback(
-    async (
-      request: AgentDocumentGeometryV1,
-      options: Readonly<{
-        expectedDocument: EditorDocument;
-        expectedRevision: number;
-        signal?: AbortSignal;
-        assertActive?: () => boolean;
-        onCheckedDocumentSuccessor?: (successor: EditorDocument) => void;
-      }>,
-    ) => (await import('./agent/agentDocumentGeometryExecution')).executeCanvasAgentDocumentGeometry(request, options, {
-      currentRuntime: () => compositorRef.current,
-      editSessionIsIdle: () => !sourceDocumentEditIsActive(),
-      renderPrecision,
-    }),
-    [renderPrecision, sourceDocumentEditIsActive],
-  );
-
-  // This intentionally stays synchronous: Agent recipe executors call it only
-  // after acquiring their mutation lock and immediately before allocating a
-  // text resource or publishing a resized document.  Bind it to the exact
-  // object, not merely an id/revision, so a same-id ABA replacement fails.
-  const assessAgentCanvasCapability = useCallback(
-    (request: Readonly<
-      | { readonly kind: 'resize'; readonly width: number; readonly height: number }
-      | { readonly kind: 'text'; readonly width: number; readonly height: number }
-    >, expectedDocument: EditorDocument): 'ok' | 'capability-unavailable' | 'unsafe' => {
-      try {
-        const compositor = compositorRef.current;
-        const state = useEditorStore.getState();
-        if (!compositor || !state.resourceBridge || state.document !== expectedDocument || !renderPrecision) {
-          return 'capability-unavailable';
-        }
-        if (compositor.isContextLost()) return 'capability-unavailable';
-        const estimate = estimateAgentCanvasCapability({
-          document: expectedDocument,
-          action: request.kind === 'resize'
-            ? { kind: 'resize-canvas', width: request.width, height: request.height }
-            : { kind: 'add-text-layer', width: request.width, height: request.height },
-          precision: renderPrecision,
-          maxTextureSize: compositor.caps.maxTextureSize,
-          contextLost: false,
-        });
-        return estimate.allowed ? 'ok' : 'unsafe';
-      } catch {
-        return 'capability-unavailable';
-      }
-    },
-    [renderPrecision],
-  );
 
   // Best-effort side-table capture for the Home recents cards. Runs alongside the
   // localStorage MRU write (rememberRecentFile): snapshots a small composite
@@ -9983,15 +9882,11 @@ export function CanvasView() {
       snapshotComposite,
       captureHistoryThumbnail,
       previewHistorySnapshot,
-      computeAgentColorRangeSelection,
       inspectImage,
       presentTransientCanvasMarks,
       capturePrivateCheckpointBaseline,
       diffPrivateCheckpoint,
       releasePrivateCheckpointBaseline,
-      executeAgentRasterTransform,
-      executeAgentDocumentGeometry,
-      assessAgentCanvasCapability,
       quickExportPng,
       copyCompositeToClipboard,
       cutPixelsToClipboard,

@@ -67,14 +67,8 @@ import type {
 } from '@/automationRuntime/creativeStudioArtifactController';
 import type { StudioDigest } from '@/lib/automation/studio/contracts';
 import type { CreativeStudioCanvasPublicationResultV1 } from './creativeStudio/creativeStudioCanvasPublication';
-import type { AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
-import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
-import type { AgentDocumentGeometryExecutionResult } from '@/lib/automation/agent/execution/agentExactDocumentGeometryCommand';
-import type { AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
-import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/execution/agentExactResourceCommand';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
-import type { AgentColorRangeSelectionV1 } from '@/lib/automation/agent/selection/agentColorRangeSelection';
 import type {
   AgentCheckpointDiffRequest,
   AgentImageInspectionRequest,
@@ -398,7 +392,6 @@ export interface CanvasActions extends AutomationCanvasActions {
   previewHistorySnapshot: (preview: HistoryScrubPreview | null) => void;
   /** Bounded local statistics from one scoped GPU readback; no image bytes leave this seam. */
   inspectImage: (request: AgentImageInspectionRequest) => Promise<AgentImageInspectionV1 | null>;
-  computeAgentColorRangeSelection: (request: AgentColorRangeSelectionV1, options: Readonly<{ expectedDocument: Document; expectedRevision: number }>) => Promise<Selection | null>;
   /**
    * Each durable Jobs target gets an opaque handle to its own numeric
    * baseline. A concurrent capture cannot invalidate another target’s handle.
@@ -425,43 +418,6 @@ export interface CanvasActions extends AutomationCanvasActions {
   ) => Promise<AgentCheckpointDiffResultV1 | null>;
   /** Drops a handle without diffing. Idempotent, and safe on an unknown token. */
   releasePrivateCheckpointBaseline: (handle: PrivateCheckpointBaselineHandleV1) => void;
-  /**
-   * Applies a closed, reviewed raster flip through Canvas-owned checked GPU
-   * resources. Provider values remain limited to an opaque layer handle and
-   * operation; this result is intentionally only an inert execution receipt.
-   */
-  executeAgentRasterTransform: (
-    request: AgentRasterTransformV1,
-    options: Readonly<{
-      expectedDocument: Document;
-      binding: AgentLayerBindingV1;
-      signal?: AbortSignal;
-      assertActive?: () => boolean;
-      onCheckedDocumentSuccessor?: (successor: Document) => void;
-    }>,
-  ) => Promise<ExactAgentResourceCommandResult>;
-  executeAgentDocumentGeometry: (
-    request: AgentDocumentGeometryV1,
-    options: Readonly<{
-      expectedDocument: Document;
-      expectedRevision: number;
-      signal?: AbortSignal;
-      assertActive?: () => boolean;
-      onCheckedDocumentSuccessor?: (successor: Document) => void;
-    }>,
-  ) => Promise<AgentDocumentGeometryExecutionResult>;
-  /**
-   * Synchronously admits an Agent resize/text action against this exact live
-   * document and its current WebGL working-set limits. The result is only an
-   * executor control code: it never exposes GPU details to a provider.
-   */
-  assessAgentCanvasCapability: (
-    request: Readonly<
-      | { readonly kind: 'resize'; readonly width: number; readonly height: number }
-      | { readonly kind: 'text'; readonly width: number; readonly height: number }
-    >,
-    expectedDocument: Document,
-  ) => 'ok' | 'capability-unavailable' | 'unsafe';
   quickExportPng: () => Promise<void>;
   copyCompositeToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
   cutPixelsToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
