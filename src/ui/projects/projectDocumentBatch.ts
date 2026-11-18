@@ -1,3 +1,4 @@
+import type { ProjectExportDeliveryKind } from '@/lib/library/batchExport';
 import type { ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
@@ -12,7 +13,7 @@ export type ProjectDocumentBatchOperation =
   | { kind: 'flag'; value: 'pick' | 'reject' | null }
   | { kind: 'remove' }
   | { kind: 'export' };
-export type ProjectDocumentOutcomeStatus = 'changed' | 'no-op' | 'absent' | 'missing' | 'unconfirmed' | 'not-attempted' | 'download-requested';
+export type ProjectDocumentOutcomeStatus = 'changed' | 'no-op' | 'absent' | 'missing' | 'unconfirmed' | 'not-attempted' | 'download-requested' | 'written' | 'skipped';
 export interface ProjectDocumentOutcome {
   target: ProjectDocumentTarget;
   status: ProjectDocumentOutcomeStatus;
@@ -22,6 +23,7 @@ export interface ProjectDocumentBatchResult {
   projectId: string;
   operation: ProjectDocumentBatchOperation;
   outcomes: ProjectDocumentOutcome[];
+  exportDelivery?: ProjectExportDeliveryKind;
 }
 
 export function captureProjectDocumentTargets(documents: readonly LibraryDocumentRef[]): ProjectDocumentTarget[] {

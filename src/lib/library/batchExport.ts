@@ -13,7 +13,7 @@
  */
 
 import type { LibraryDocumentRef } from './types';
-import { batchExportFirstFailureDetail } from './batchExportCopy';
+import { batchExportFirstFailureDetail, PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from './batchExportCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 const PNG_EXTENSION = '.png';
@@ -170,7 +170,7 @@ export function projectExportTone(summary: BatchExportSummary): 'success' | 'err
 }
 
 /** Injected side effects so the orchestrator stays free of IndexedDB / DOM. */
-export interface ProjectExportDeps {
+interface ProjectExportPreparation {
   /** A converted batch uses one explicit output suffix, independent of its source containers. */
   extension?: string;
   /** Optional custom filename planner (e.g. sequence/prefix patterns with format extension). */
@@ -182,9 +182,20 @@ export interface ProjectExportDeps {
    * `getFile()`.
    */
   resolveFile: (ref: LibraryDocumentRef) => Promise<File | null>;
-  /** Trigger a browser download of one resolved file under its planned name. */
-  download: (file: File, fileName: string) => void;
 }
+
+export type ProjectExportDeliveryKind = 'folder' | 'zip';
+
+export interface ProjectExportWriter {
+  write: (file: File, fileName: string, current: () => boolean) => Promise<boolean>;
+  finish?: (current: () => boolean) => Promise<boolean>;
+  dispose?: () => Promise<void>;
+}
+
+export type ProjectExportDeps = ProjectExportPreparation & (
+  | { download: (file: File, fileName: string) => void; delivery?: never }
+  | { delivery: { kind: ProjectExportDeliveryKind; open: () => Promise<ProjectExportWriter> }; download?: never }
+);
 
 /**
  * Export every document in order, collecting per-document failures instead of
@@ -212,6 +223,11 @@ export interface ControlledProjectExportResult {
   processed: number;
   termination: 'completed' | 'stopped';
   unrequested: number;
+  delivery?: {
+    kind: ProjectExportDeliveryKind;
+    written: readonly string[];
+    skipped: readonly BatchExportFailure[];
+  };
 }
 
 export interface ProjectExportControl {
@@ -249,47 +265,94 @@ async function executeProjectExport(
     current: entry ? { id: entry.id, title: entry.title } : null,
   });
 
-  for (const entry of plan) {
-    if (!current()) { stopped = true; break; }
-    publish(entry);
-    if (!current()) { stopped = true; break; }
-    const ref = byId.get(entry.id);
-    if (!ref) continue;
+  const skipped: BatchExportFailure[] = [];
+  const written: BatchExportPlanEntry[] = [];
+  let writer: ProjectExportWriter | undefined;
+  const reason = (error: unknown) => error instanceof Error ? error.message : DELIVERY_COPY.failed;
+  const skip = (entry: BatchExportPlanEntry, reason: string) => {
+    skipped.push({ id: entry.id, title: entry.title, reason });
+  };
 
-    let handoffStarted = false;
-    try {
-      if (control && !control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
+  try {
+    if (deps.delivery && current()) writer = await deps.delivery.open();
+    for (const entry of plan) {
       if (!current()) { stopped = true; break; }
-      if (control && !control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
-      const file = await deps.resolveFile(ref);
+      publish(entry);
       if (!current()) { stopped = true; break; }
-      if (control && !control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
-      if (!current()) { stopped = true; break; }
-
-      if (!file) {
-        failed.push({ id: ref.id, title: ref.title, reason: 'The document’s pixels could not be read.' });
-      } else {
-        const fileName = !deps.extension && !deps.planFileNames && (ref.source.kind === 'handle' || ref.originalHandle)
-          ? entry.fileName.slice(0, -PNG_EXTENSION.length) + linkedFileExportExtension(file.name)
-          : entry.fileName;
-        if (!current()) { stopped = true; break; }
+      const ref = byId.get(entry.id);
+      if (!ref) continue;
+      const sourceCurrent = () => {
+        if (!current()) return false;
         if (control && !control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
-        handoffStarted = true;
-        deps.download(file, fileName);
-        succeeded += 1;
+        return true;
+      };
+
+      let handoffStarted = false;
+      try {
+        if (!sourceCurrent()) { stopped = true; break; }
+        const file = await deps.resolveFile(ref);
+        if (!sourceCurrent()) { stopped = true; break; }
+        if (!file) {
+          if (writer) skip(entry, DELIVERY_COPY.unreadable);
+          else failed.push({ id: ref.id, title: ref.title, reason: DELIVERY_COPY.unreadable });
+        } else {
+          const fileName = !deps.extension && !deps.planFileNames && (ref.source.kind === 'handle' || ref.originalHandle)
+            ? entry.fileName.slice(0, -PNG_EXTENSION.length) + linkedFileExportExtension(file.name)
+            : entry.fileName;
+          if (!sourceCurrent()) { stopped = true; break; }
+          handoffStarted = true;
+          if (writer) {
+            if (!await writer.write(file, fileName, sourceCurrent)) { stopped = true; break; }
+            written.push(entry);
+          } else {
+            deps.download?.(file, fileName);
+          }
+          if (!writer?.finish) succeeded += 1;
+        }
+      } catch (error) {
+        // A preparation rejected after revocation has no handoff outcome to report.
+        if (!handoffStarted && !current()) { stopped = true; break; }
+        failed.push({ id: ref.id, title: ref.title, reason: reason(error) });
       }
-    } catch (error) {
-      // A preparation rejected after revocation has no handoff outcome to report.
-      if (!handoffStarted && !current()) { stopped = true; break; }
-      failed.push({ id: ref.id, title: ref.title, reason: error instanceof Error ? error.message : 'Export failed.' });
+      processed += 1;
+      publish(null);
     }
-    processed += 1;
-    publish(null);
+
+    if (writer?.finish && written.length) {
+      const canPublish = () => {
+        if (!current()) return false;
+        if (control && written.some(entry => !control.sourceCurrent(byId.get(entry.id)!))) {
+          throw new Error(control.sourceChangedReason);
+        }
+        return true;
+      };
+      try {
+        if (await writer.finish(canPublish)) succeeded = written.length;
+        else {
+          stopped = true;
+          for (const entry of written) skip(entry, DELIVERY_COPY.zipStopped);
+          written.length = 0;
+        }
+      } catch (error) {
+        for (const entry of written) failed.push({ id: entry.id, title: entry.title, reason: reason(error) });
+        written.length = 0;
+      }
+    }
+  } catch (error) {
+    if (!deps.delivery) throw error;
+    for (const entry of plan.slice(processed)) failed.push({ id: entry.id, title: entry.title, reason: reason(error) });
+    processed = plan.length;
+  } finally {
+    await writer?.dispose?.();
   }
 
+  if (deps.delivery && stopped) {
+    for (const entry of plan.slice(processed)) skip(entry, DELIVERY_COPY.stopped);
+  }
   return {
     summary: { total: documents.length, succeeded, failed }, processed,
     termination: stopped ? 'stopped' : 'completed',
     unrequested: documents.length - succeeded - failed.length,
+    ...(deps.delivery ? { delivery: { kind: deps.delivery.kind, written: written.map(entry => entry.id), skipped } } : {}),
   };
 }

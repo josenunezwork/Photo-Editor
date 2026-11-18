@@ -1,7 +1,8 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import {
   batchExportFormatSupportsQuality,
+  INDIVIDUAL_BATCH_EXPORT_LIMIT,
   batchExportUsesPrefix,
   clampBatchExportLongEdgePx,
   clampBatchExportQuality,
@@ -12,6 +13,7 @@ import {
   planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
   writeRememberedBatchExportSettings,
+  type BatchExportDestination,
   type BatchExportFormat,
   type BatchExportLongEdgePreset,
   type BatchExportNamingPattern,
@@ -38,7 +40,7 @@ export interface ProjectBatchExportReviewDialogProps {
   readonly documents: readonly LibraryDocumentRef[];
   readonly hasEdits: boolean;
   readonly initialSettings?: BatchExportSettings;
-  readonly onConfirm: (settings: BatchExportSettings) => void;
+  readonly onConfirm: (settings: BatchExportSettings, destination?: BatchExportDestination) => void;
   readonly onCancel: () => void;
 }
 
@@ -55,6 +57,18 @@ export function ProjectBatchExportReviewDialog({
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
     initialSettings ?? readRememberedBatchExportSettings(),
   );
+
+  const folderPending = useRef(false);
+  const mounted = useRef(false);
+  const [picking, setPicking] = useState(false);
+  const [folderError, setFolderError] = useState(false);
+  const individual = documents.length <= INDIVIDUAL_BATCH_EXPORT_LIMIT;
+  const canPickFolder = typeof window.showDirectoryPicker === 'function';
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     if (open) {
@@ -75,9 +89,26 @@ export function ProjectBatchExportReviewDialog({
   const supportsQuality = batchExportFormatSupportsQuality(draft.format);
   const usesPrefix = batchExportUsesPrefix(draft.namingPattern);
 
-  const submit = () => {
+  const submit = (destination?: BatchExportDestination) => {
     const saved = writeRememberedBatchExportSettings(effectiveSettings);
-    onConfirm(saved);
+    if (destination) onConfirm(saved, destination);
+    else onConfirm(saved);
+  };
+
+  const pickFolder = async () => {
+    if (folderPending.current || !window.showDirectoryPicker) return;
+    folderPending.current = true;
+    setPicking(true);
+    setFolderError(false);
+    try {
+      const directory = await window.showDirectoryPicker({ mode: 'readwrite' });
+      if (mounted.current) submit({ kind: 'folder', directory });
+    } catch (error) {
+      if (mounted.current && !(error instanceof DOMException && error.name === 'AbortError')) setFolderError(true);
+    } finally {
+      folderPending.current = false;
+      if (mounted.current) setPicking(false);
+    }
   };
 
   return (
@@ -85,28 +116,36 @@ export function ProjectBatchExportReviewDialog({
       description={COPY.description(documents.length)}
       footer={
         <>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onCancel} type="button">
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={picking} onClick={onCancel} type="button">
             {COPY.cancel}
           </button>
+          {!individual && canPickFolder ? (
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={picking} onClick={() => void pickFolder()} type="button">
+              {COPY.saveToFolder}
+            </button>
+          ) : null}
           <button
             className={PRIMARY_BUTTON_CLASS}
             data-batch-export-confirm="true"
-            disabled={documents.length === 0}
-            onClick={submit}
+            disabled={picking || documents.length === 0}
+            onClick={() => submit(individual ? undefined : { kind: 'zip' })}
             type="button"
           >
-            {COPY.confirm(documents.length)}
+            {individual ? COPY.confirm(documents.length) : COPY.zip}
           </button>
         </>
       }
+      dismissable={!picking}
       onOpenChange={(shown) => {
-        if (!shown) onCancel();
+        if (!shown && !folderPending.current) onCancel();
       }}
+      showCloseButton={!picking}
       open={open}
       surfaceWidthClass="w-[min(480px,calc(100vw-2rem))]"
       title={COPY.title}
     >
       <div className="mt-3 grid gap-3 text-[12px] text-primary">
+        {folderError ? <p role="alert" className="text-secondary">{COPY.folderError}</p> : null}
         {hasEdits ? (
           <div className="grid gap-1">
             <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-source`}>

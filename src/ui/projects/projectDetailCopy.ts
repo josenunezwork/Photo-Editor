@@ -98,6 +98,13 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   unconfirmed: 'Outcome unconfirmed; inspect the project before retrying',
   'not-attempted': 'Not attempted',
   'download-requested': 'Browser download requested',
+  written: 'Written',
+  skipped: 'Skipped',
+  exportFailed: 'Failed',
+  deliverySummary: (written: number, skipped: number, failed: number) =>
+    `${written} written · ${skipped} skipped · ${failed} failed`,
+  zipNotice: 'Check Downloads to confirm the ZIP saved.',
+
   mutationFailed: 'Could not confirm this document’s change.',
   sourceChanged: 'This document’s source changed. Review its current source before confirming removal again.',
   stopped: 'The remaining photos were not processed.',
