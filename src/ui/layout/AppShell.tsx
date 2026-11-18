@@ -1149,9 +1149,7 @@ export function AppShell() {
    * document that just opened and keeps the Tab walk where the user was.
    *
    * Gated on focus already being lost, so this can only ever fill a hole and
-   * never steal from a surface that placed focus deliberately
-   * (AgentProjectBriefEditor and AgentReviewInboxPanel both close the hub from
-   * inside their own surfaces).
+   * never steal from a surface that placed focus deliberately.
    */
   useEffect(() => {
     const hubClosed = previousHubOpenRef.current && !hubOpen;

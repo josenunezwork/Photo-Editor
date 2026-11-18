@@ -92,7 +92,7 @@ describe('Project Hub Continue ownership', () => {
   });
 
   it('names the open action Open File, once, on the hub sections that show the header actions', () => {
-    for (const hubSection of ['projects', 'recents', 'review'] as const) {
+    for (const hubSection of ['projects', 'recents'] as const) {
       useLibraryStore.setState({ hubSection, hubProjectId: hubSection === 'projects' ? 'selected-project' : null });
       const rendered = renderHub(async () => false);
       const open = rendered.getAllByRole('button', { name: /open/i }).filter((button) => /file|image|pick/i.test(button.textContent ?? ''));

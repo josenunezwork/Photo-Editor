@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -75,6 +75,18 @@ describe('Project Hub Ask entry explanation', () => {
     expect(container.querySelector(`#${describedBy}`)?.textContent).toBe(ASK_ENTRY_COPY.legacyBusy);
   });
 
+  it('keeps the Hub when a project Ask click arrives before a route change renders', () => {
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'catalogue' });
+    render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    const entry = screen.getByRole('button', { name: ASK_ENTRY_COPY.open });
+    act(() => {
+      useLibraryStore.setState({ hubProjectId: null });
+      fireEvent.click(entry);
+    });
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(useAgentWorkspaceStore.getState().open).toBe(false);
+  });
+
   it('describes and opens the project destination when a project grid is showing', async () => {
     useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'catalogue' });
     render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
@@ -89,12 +101,13 @@ describe('Project Hub Ask entry explanation', () => {
 });
 
 describe('Project Hub nav rail', () => {
-  it('draws each of the four sections with its own glyph', () => {
+  it('draws only Projects, Recents and Start with its own glyph', () => {
     const { container } = render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
     const glyphs = [...container.querySelectorAll('[data-hub-nav] svg')].map((svg) => svg.innerHTML);
 
-    expect(glyphs).toHaveLength(4);
-    expect(new Set(glyphs).size).toBe(4);
+    expect(glyphs).toHaveLength(3);
+    expect(new Set(glyphs).size).toBe(3);
+    expect(screen.queryByRole('button', { name: 'Review', exact: true })).toBeNull();
   });
 });
 
@@ -105,7 +118,9 @@ describe('Project Hub search', () => {
     const input = { ...props(), recentPreview: [entry, secondEntry] };
     render(<TooltipProvider><ProjectHub {...input} /></TooltipProvider>);
     const search = screen.getByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel });
+    expect(search.getAttribute('type')).toBe('text');
     fireEvent.change(search, { target: { value: 'beach' } });
+    expect(screen.getAllByRole('button', { name: PROJECT_HUB_SEARCH_COPY.clearLabel })).toHaveLength(1);
     expect(screen.getByRole('group', { name: PROJECT_HUB_SEARCH_COPY.recentsGroup })).toBeTruthy();
     expect(screen.getByText(PROJECT_HUB_SEARCH_COPY.recentContext('image'))).toBeTruthy();
     expect(screen.getByText(PROJECT_HUB_SEARCH_COPY.recentContext('project'))).toBeTruthy();
