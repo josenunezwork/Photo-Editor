@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
-import { LOCAL_MODEL_CACHE, LocalObjectModelCorruptError, loadSalientObjectModelBytes } from './objectSegmentationRuntime';
+import { LOCAL_MODEL_CACHE, LocalObjectModelCorruptError, ObjectSegmentationRuntime, loadSalientObjectModelBytes } from './objectSegmentationRuntime';
 
 function fakeCaches(entry?: Uint8Array<ArrayBuffer>) {
   const stored = new Map<string, Response>(entry ? [[SALIENT_OBJECT_MODEL.url, new Response(entry)]] : []);
@@ -34,5 +34,39 @@ describe('the browser model download', () => {
     const fetch = vi.fn(async () => new Response(new Uint8Array(8)));
     await expect(loadSalientObjectModelBytes({ caches: null, fetch: fetch as unknown as typeof globalThis.fetch })).rejects.toBeInstanceOf(LocalObjectModelCorruptError);
     expect(fetch).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the browser object model runtime', () => {
+  /** A stand-in LiteRT whose WebGPU answer is wrong but plausible, as measured on an adapter with small texture limits. */
+  function fakeLiteRt(gpuValue: number) {
+    const compiled: string[] = [];
+    const answer = (value: number) => ({ run: vi.fn(async () => [{ data: async () => new Float32Array(1024 * 1024).fill(value), delete: () => undefined }]), delete: vi.fn() });
+    const cpuValue = 1 / (1 + Math.exp(-1));
+    const module = {
+      loadLiteRt: vi.fn(async () => undefined),
+      isWebGPUSupported: () => true,
+      loadAndCompile: vi.fn(async (_bytes: Uint8Array, options: { accelerator: string }) => { compiled.push(options.accelerator); return answer(options.accelerator === 'webgpu' ? gpuValue : cpuValue); }),
+      Tensor: class { delete() {} },
+    };
+    return { module, compiled };
+  }
+  const photo = { width: 2, height: 2, rgba: new Uint8Array(16).fill(200) };
+
+  it('checks the first WebGPU answer against the CPU path and keeps the CPU path when they disagree', async () => {
+    const { module, compiled } = fakeLiteRt(0.6);
+    const runtime = new ObjectSegmentationRuntime({ loadModule: async () => module as never, wasmUrl: 'litert-wasm/', loadModelBytes: async () => new Uint8Array(4) });
+    expect((await runtime.segment(photo)).alpha[0]).toBe(255);
+    expect((await runtime.segment(photo)).alpha[0]).toBe(255);
+    expect(compiled).toEqual(['webgpu', 'wasm']);
+  });
+
+  it('keeps WebGPU after it agrees with the CPU path', async () => {
+    const { module, compiled } = fakeLiteRt(1 / (1 + Math.exp(-1)));
+    const runtime = new ObjectSegmentationRuntime({ loadModule: async () => module as never, wasmUrl: 'litert-wasm/', loadModelBytes: async () => new Uint8Array(4) });
+    await runtime.segment(photo); await runtime.segment(photo);
+    expect(compiled).toEqual(['webgpu', 'wasm']);
+    const gpuModel = await module.loadAndCompile.mock.results[0]!.value;
+    expect(gpuModel.run).toHaveBeenCalledTimes(2);
   });
 });

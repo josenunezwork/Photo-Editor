@@ -18,6 +18,8 @@ export interface ObjectSegmentationRuntimeOptions {
   readonly wasmUrl?: string;
   readonly fetch?: typeof fetch;
   readonly caches?: Pick<CacheStorage, 'open'> | null;
+  /** Replaces the verified download, for tests of the runtime itself. */
+  readonly loadModelBytes?: (signal?: AbortSignal) => Promise<Uint8Array>;
 }
 
 async function intact(bytes: Uint8Array): Promise<boolean> {
@@ -56,43 +58,61 @@ export async function loadSalientObjectModelBytes(options: { readonly fetch?: ty
  * prefers WebGPU and falls back to WASM, and runs one inference at a time.
  */
 export class ObjectSegmentationRuntime {
-  private compiled: Promise<{ module: LiteRtModule; model: CompiledModel }> | null = null;
+  private compiled: Promise<{ module: LiteRtModule; model: CompiledModel; backend: 'webgpu' | 'wasm'; bytes: Uint8Array; checked: boolean }> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private disposed = false;
   constructor(private readonly options: ObjectSegmentationRuntimeOptions = {}) {}
 
-  private ready(signal?: AbortSignal): Promise<{ module: LiteRtModule; model: CompiledModel }> {
+  private ready(signal?: AbortSignal): Promise<{ module: LiteRtModule; model: CompiledModel; backend: 'webgpu' | 'wasm'; bytes: Uint8Array; checked: boolean }> {
     if (this.disposed) return Promise.reject(new Error('Local object segmentation runtime is disposed.'));
     this.compiled ??= (async () => {
       const module = await (this.options.loadModule ?? (async () => (await import('@litertjs/core')) as unknown as LiteRtModule))();
       await loadWasmOnce(module, this.options.wasmUrl ?? browserUrl('litert-wasm/'));
-      const bytes = await loadSalientObjectModelBytes({ ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}), ...(signal ? { signal } : {}) });
-      let model: CompiledModel | null = null;
-      if (module.isWebGPUSupported()) { try { model = await module.loadAndCompile(bytes, { accelerator: 'webgpu' }) as unknown as CompiledModel; } catch { model = null; } }
+      const bytes = this.options.loadModelBytes ? await this.options.loadModelBytes(signal) : await loadSalientObjectModelBytes({ ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}), ...(signal ? { signal } : {}) });
+      let model: CompiledModel | null = null, backend: 'webgpu' | 'wasm' = 'wasm';
+      if (module.isWebGPUSupported()) { try { model = await module.loadAndCompile(bytes, { accelerator: 'webgpu' }) as unknown as CompiledModel; backend = 'webgpu'; } catch { model = null; } }
       model ??= await module.loadAndCompile(bytes, { accelerator: 'wasm' }) as unknown as CompiledModel;
       if (this.disposed) { model.delete(); throw new Error('Local object segmentation runtime is disposed.'); }
-      return { module, model };
+      return { module, model, backend, bytes, checked: backend === 'wasm' };
     })();
     void this.compiled.catch(() => { this.compiled = null; });
     return this.compiled;
   }
 
+  private async infer(module: LiteRtModule, model: CompiledModel, input: Float32Array): Promise<SalientObjectProbability> {
+    const size = SALIENT_OBJECT_MODEL.size;
+    const tensor = new module.Tensor(input, [1, 3, size, size]);
+    let outputs: Tensor[] | null = null;
+    try {
+      outputs = await model.run(tensor);
+      if (outputs.length !== 1) throw new Error('The local object segmentation model returned an unexpected output count.');
+      // `data()` reads a WebGPU-resident output back to host memory.
+      const values = await outputs[0]!.data();
+      if (!(values instanceof Float32Array)) throw new Error('The local object segmentation model returned an unexpected output.');
+      return salientObjectProbability(values);
+    } finally { outputs?.forEach(output => output.delete()); tensor.delete(); }
+  }
+
   segment(source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, signal?: AbortSignal): Promise<SalientObjectProbability> {
     const work = async () => {
       signal?.throwIfAborted();
-      const { module, model } = await this.ready(signal);
+      const state = await this.ready(signal);
       signal?.throwIfAborted();
-      const size = SALIENT_OBJECT_MODEL.size;
-      const tensor = new module.Tensor(preprocessForSalientObject(source.rgba, source.width, source.height), [1, 3, size, size]);
-      let outputs: Tensor[] | null = null;
-      try {
-        outputs = await model.run(tensor);
-        if (outputs.length !== 1) throw new Error('The local object segmentation model returned an unexpected output count.');
-        // `data()` reads a WebGPU-resident output back to host memory.
-        const values = await outputs[0]!.data();
-        if (!(values instanceof Float32Array)) throw new Error('The local object segmentation model returned an unexpected output.');
-        return salientObjectProbability(values);
-      } finally { outputs?.forEach(output => output.delete()); tensor.delete(); }
+      const input = preprocessForSalientObject(source.rgba, source.width, source.height);
+      if (state.checked) return this.infer(state.module, state.model, input);
+      // The first WebGPU answer is checked once against the CPU path. On a real GPU they agree (measured on Apple
+      // Metal: identical to six digits, 0.5 s against 4.7 s); an adapter whose limits the model exceeds still
+      // compiles it and then answers wrongly but plausibly (measured in headless Chromium), so on any disagreement
+      // the CPU path is used from then on.
+      const gpu = await this.infer(state.module, state.model, input).catch(() => null);
+      const cpuModel = await state.module.loadAndCompile(state.bytes, { accelerator: 'wasm' }) as unknown as CompiledModel;
+      let cpu: SalientObjectProbability;
+      try { cpu = await this.infer(state.module, cpuModel, input); } catch (error) { cpuModel.delete(); throw error; }
+      let agree = !!gpu;
+      if (gpu) for (let i = 0; i < cpu.alpha.length && agree; i++) agree = Math.abs(cpu.alpha[i]! - gpu.alpha[i]!) <= 2;
+      if (agree) { cpuModel.delete(); this.compiled = Promise.resolve({ ...state, checked: true }); }
+      else { state.model.delete(); this.compiled = Promise.resolve({ ...state, model: cpuModel, backend: 'wasm', checked: true }); }
+      return cpu;
     };
     const next = this.queue.then(work, work);
     this.queue = next.catch(() => undefined);
