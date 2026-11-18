@@ -121,6 +121,12 @@ export async function runMethodSampleTrial(version: GeneralImageMethodVersion, s
   issuedTrials.set(trial, trialSnapshot(trial));
   return trial;
 }
+function samplePlanJson(result: Extract<LocalMethodResult, { status: 'checks-passed' }>, methodDigest: string | null) {
+  const { candidate: c, receipt: r } = result;
+  return json({ methodDigest, invocationDigest: r.invocationDigest, pixelDigest: r.pixelDigest,
+    maskDigest: r.maskDigest, transform: c.transform, background: c.background, shadow: c.shadow, effects: c.effects });
+}
+
 /** Called by the person's acceptance action after inspecting this exact candidate. It publishes nothing. */
 export async function acceptMethodSampleTrial(trial: MethodSampleTrial): Promise<boolean> {
   try {
@@ -128,9 +134,8 @@ export async function acceptMethodSampleTrial(trial: MethodSampleTrial): Promise
     const result = trial.result;
     const candidate = result.candidate;
     const maskDigest = await sha256Bytes(candidate.mask);
-    const planDigest = await sha256Text(json({ methodDigest: result.receipt.methodDigest, invocationDigest: result.receipt.invocationDigest,
-      pixelDigest: trial.sample.pixelDigest, maskDigest, transform: candidate.transform, background: candidate.background, shadow: candidate.shadow, effects: candidate.effects }));
-    if (maskDigest !== result.receipt.maskDigest || planDigest !== result.receipt.planDigest) return false;
+    if (maskDigest !== result.receipt.maskDigest || result.receipt.pixelDigest !== trial.sample.pixelDigest
+      || await sha256Text(samplePlanJson(result, result.receipt.methodDigest)) !== result.receipt.planDigest) return false;
     if (await sha256Bytes(result.candidate.preview.rgba) !== result.receipt.outputPixelDigest
       || await sha256Bytes(result.candidate.source.rgba) !== trial.sample.pixelDigest
       || issuedTrials.get(trial) !== trialSnapshot(trial)) return false;
@@ -190,6 +195,16 @@ export async function verifyMethodSampleProof(version: GeneralImageMethodVersion
   } catch { return false; }
 }
 export async function createMethodSampleProof(context: MethodProofContext, trials: readonly MethodSampleTrial[]): Promise<MethodSampleProof | null> {
+  return (await issueMethodSampleProof(context, trials))?.proof ?? null;
+}
+
+/** A name changes the stored digest, but only the name can change when carrying accepted sample results forward. */
+export async function nameMethodSampleProof(context: MethodProofContext, trials: readonly MethodSampleTrial[], name: string) {
+  if (!name.trim()) return null;
+  return issueMethodSampleProof(context, trials, name.trim());
+}
+
+async function issueMethodSampleProof(context: MethodProofContext, trials: readonly MethodSampleTrial[], name?: string) {
   try {
     const contextBytes = json(context);
     const snapshot = JSON.parse(contextBytes) as MethodProofContext;
@@ -198,18 +213,33 @@ export async function createMethodSampleProof(context: MethodProofContext, trial
     if (!version || !parameters || !validSamples(context.samples) || trials.length !== context.samples.length) return null;
     const catalogDigest = await sha256Text(json(await localMethodCatalog()));
     const invocationDigest = await sha256Text(json(parameters));
+    const named = name !== undefined && name !== version.definition.name ? { ...version,
+      definition: { ...version.definition, name } } : version;
+    const contentDigest = named === version ? version.contentDigest : await digestGeneralImageMethodDefinition(named.definition);
+    const finalContext: MethodProofContext = { ...snapshot, version: { ...named, contentDigest } };
     const accepted: AcceptedSample[] = [];
     for (const [index, trial] of trials.entries()) {
       const r = trial.result.receipt;
       if (acceptedTrials.get(trial) !== trialSnapshot(trial) || trial.result.status !== 'checks-passed' || json(trial.sample) !== json(context.samples[index])
         || r.methodDigest !== version.contentDigest || r.invocationDigest !== invocationDigest || r.catalogDigest !== catalogDigest
         || r.pixelDigest !== trial.sample.pixelDigest || !hash(r.outputPixelDigest) || !hash(r.planDigest)) return null;
-      accepted.push({ sample: trial.sample, candidateDigest: r.outputPixelDigest, planDigest: r.planDigest, checks: r.checks.map(methodMeasurementView) });
+      // The accepted receipt authenticates the original plan before it is bound to the new name.
+      let planDigest = r.planDigest;
+      if (named !== version) {
+        const [original, renamed] = await Promise.all([
+          sha256Text(samplePlanJson(trial.result, version.contentDigest)),
+          sha256Text(samplePlanJson(trial.result, contentDigest)),
+        ]);
+        if (original !== r.planDigest || acceptedTrials.get(trial) !== trialSnapshot(trial)) return null;
+        planDigest = renamed;
+      }
+      accepted.push({ sample: trial.sample, candidateDigest: r.outputPixelDigest, planDigest, checks: r.checks.map(methodMeasurementView) });
     }
     const proof = parseStoredMethodSampleProof({ schema: 'general-image-method-sample-proof-v1', methodId: version.methodId, version: version.version,
-      methodContentDigest: version.contentDigest, parentDigest: version.parentDigest, parameters, invocationDigest, catalogDigest, trials: accepted });
-    if (!proof || !await verifyMethodSampleProof(version, proof, snapshot) || json(context) !== contextBytes) return null;
-    freezeData(proof); issuedProofs.set(proof, json(proof)); return proof;
+      methodContentDigest: contentDigest, parentDigest: version.parentDigest, parameters, invocationDigest, catalogDigest, trials: accepted });
+    if (!proof || !await verifyMethodSampleProof(finalContext.version, proof, finalContext) || json(context) !== contextBytes) return null;
+    freezeData(proof); issuedProofs.set(proof, json(proof));
+    return { context: finalContext, proof };
   } catch { return null; }
 }
 export function isIssuedMethodSampleProof(value: unknown): value is MethodSampleProof {
