@@ -242,6 +242,7 @@ function SetTileCard({
   tile,
   disabled,
   keepLocked,
+  showToneReview,
   onToggleChecked,
   onKeep,
   onToggleSkip,
@@ -253,6 +254,7 @@ function SetTileCard({
   readonly disabled: boolean;
   /** True while the set is still preparing: its tone target can still redraw this draft. */
   readonly keepLocked: boolean;
+  readonly showToneReview: boolean;
   readonly onToggleChecked: (checked: boolean) => void;
   readonly onKeep: () => void;
   readonly onToggleSkip: () => void;
@@ -387,7 +389,7 @@ function SetTileCard({
 
       <p
         data-ask-set-note={tile.ordinal}
-        className={`${tile.smallerVersionAvailable ? 'whitespace-normal' : 'truncate'} text-[11px] leading-4 text-secondary`}
+        className={`${tile.smallerVersionAvailable || showToneReview ? 'whitespace-normal' : 'truncate'} text-[11px] leading-4 text-secondary`}
         title={tile.note}
       >
         {tile.note}
@@ -523,6 +525,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">
             {askSetProgress(view)}
           </p>
+          {view.toneReviewLine && <p className="text-[11px] leading-4 text-secondary">{view.toneReviewLine}</p>}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -639,6 +642,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 tile={tile}
                 disabled={view.keepingAll}
                 keepLocked={view.preparing}
+                showToneReview={Boolean(view.toneReviewLine)}
                 onToggleChecked={checked => onToggleChecked(tile.id, checked)}
                 onKeep={() => onKeepTile(tile.id)}
                 onToggleSkip={() => onToggleSkipTile(tile.id)}

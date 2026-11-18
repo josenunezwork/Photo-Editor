@@ -16,8 +16,9 @@ import {
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { applyOperationsPreviewRgba, renderSetTilePreviewInWorker } from './askSetWorkerOps';
+import { applyOperationsPreviewRgba, prepareAskToneRegions, renderAskRegionalTone, renderSetTilePreviewInWorker } from './askSetWorkerOps';
 import { renderLocalBackground } from '@/lib/automation/generalImage/methodLocalPixels';
+import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 
 export interface AskSetWorkingCutoutSeed {
   readonly workingWidth: number;
@@ -139,7 +140,7 @@ async function computeFullSizeBackgroundFillRgba(
 
   const [
     { estimateStudioSweepField },
-    { buildToneChannelLuts },
+    { buildToneChannelLuts, toneMatchedBackground },
   ] = await Promise.all([
     import('@/lib/marketplace/plainBackgroundCutout'),
     import('@/lib/marketplace/toneMatch'),
@@ -154,7 +155,7 @@ async function computeFullSizeBackgroundFillRgba(
 
   return renderLocalBackground({ width, height, rgba: fullRgba, subjectAlpha: fullAlpha,
     fill: bgFill, hasFace: cutout.hasFace, sourceBorderContact: cutout.sourceBorderContact,
-    matteConfidence: cutout.matteConfidence, sweep, toneLuts,
+    matteConfidence: cutout.matteConfidence, sweep, toneLuts, retainedBackgroundTone: toneMatchedBackground(toneAdjustment),
     backgroundSample: { width: workingSample.width, height: workingSample.height, rgba: workingSample.data } });
 }
 
@@ -183,6 +184,50 @@ export async function applyAskSetFullSizeToActiveDocument(
   }
   const label = request.label.trim() || 'Set edit';
   if (!request.backgroundFill || !request.cutout) {
+    const adjustment = request.toneAdjustment;
+    if (adjustment?.regional && (!adjustment.identity || (adjustment.backdrop && !adjustment.backdrop.identity))) {
+      const sampled = renderer.captureCompositeSample(before, 768);
+      const regions = await prepareAskToneRegions(sampled.data, sampled.width, sampled.height, adjustment,
+        request.cutout?.workingAlpha, request.cutout?.workingWidth, request.cutout?.workingHeight);
+      if (useEditorStore.getState().document !== before) return null;
+      if (regions.length) {
+        const maskedLayers = regions.map(region => ({
+          layer: { ...buildAdjustmentLayerForDocument(before, ASK_SET_REVIEW_COPY.toneLayerName[region.name], region.operations)!, hasMask: true },
+          mask: region.coverage,
+        }));
+        const extra = buildAdjustmentLayerForDocument(before, label, request.operations);
+        const layers = [...maskedLayers.map(item => item.layer), ...(extra ? [extra] : [])];
+        const after = { ...before, activeLayerId: layers.at(-1)!.id, layers: [...before.layers, ...layers] };
+        const dispose = () => {
+          for (const { layer } of maskedLayers) renderer.resources.dispose(layer.id);
+          renderer.invalidate();
+        };
+        const install = () => {
+          try {
+            for (const { layer, mask } of maskedLayers) {
+              const full = upsampleAlpha8Bilinear(mask, sampled.width, sampled.height, before.width, before.height);
+              renderer.resources.ensureLayerTexture(layer.id, before.width, before.height);
+              renderer.uploadMaskDataTopDown(layer.id, before.width, before.height, Float32Array.from(full, coverage => coverage / 255));
+            }
+            renderer.invalidate();
+          } catch (error) {
+            dispose();
+            throw error;
+          }
+        };
+        install();
+        let committed = false;
+        try {
+          committed = Boolean(useEditorStore.getState().commitCompletedDocumentResourceCommand(
+            label, before, after, install, dispose, [], maskedLayers.reduce((bytes, item) => bytes + item.mask.byteLength, 0),
+          ));
+        } finally {
+          if (!committed) dispose();
+        }
+        return committed ? useEditorStore.getState().document : null;
+      }
+      if (!request.operations.length) return null;
+    }
     const adjustmentLayer = buildAdjustmentLayerForDocument(before, label, request.operations);
     if (!adjustmentLayer) return before;
     const after: Document = {
@@ -305,6 +350,10 @@ export async function renderAskSetInspectionPair(
   const filled = request.backgroundFill && request.cutout && !unframed
     ? await computeFullSizeBackgroundFillRgba(renderer, document, request.backgroundFill, request.cutout, request.toneAdjustment ?? null)
     : { width: beforeWidth, height: beforeHeight, rgba: beforeRgba.slice() };
+  if (!request.backgroundFill && request.toneAdjustment?.regional) {
+    filled.rgba = await renderAskRegionalTone(filled.rgba, beforeWidth, beforeHeight, request.toneAdjustment,
+      request.cutout?.workingAlpha, request.cutout?.workingWidth, request.cutout?.workingHeight);
+  }
   const { width, height } = filled;
   const afterRgba = !unframed && request.operations.length > 0
     ? applyOperationsPreviewRgba(filled.rgba, width, height, request.operations)

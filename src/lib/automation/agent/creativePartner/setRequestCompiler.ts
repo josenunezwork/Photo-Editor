@@ -5,6 +5,7 @@ import { photoComplaintCorrectionWords } from './namedProblems';
 import { SET_FRAMING_COPY } from './setFramingCopy';
 import { readBackgroundReplacementRequestV1 } from './regions/backgroundReplacement';
 import { repairAskSpellingV1 } from './spellingRepair';
+import type { ToneScope } from '@/lib/marketplace/toneMatch';
 
 export type AskSetRequestedScope = 'auto' | 'tabs' | 'project' | 'selection';
 export type AskSetSubjectFilter = 'all' | 'product' | 'portrait';
@@ -36,6 +37,7 @@ export interface AskSetCompiledIntent {
   readonly subjectFilter: AskSetSubjectFilter;
   readonly backgroundFill: AskSetBackgroundFillIntent | null;
   readonly toneMatch: AskSetToneMatchMode;
+  readonly toneScope?: ToneScope;
   readonly referenceLook: AskSetReferenceIntent | null;
   readonly directAdjustmentWords: string | null;
   readonly engineStepWords: string | null;
@@ -364,6 +366,7 @@ export function readAskSetRequest(
 
   let backgroundFill: AskSetBackgroundFillIntent | null = null;
   let toneMatch: AskSetToneMatchMode = 'none';
+  let toneScope: ToneScope | undefined;
   let framingRequested = false;
   let squareFrame = false;
   let frameMargin: number | null = null;
@@ -387,6 +390,11 @@ export function readAskSetRequest(
       framingRequested = true;
       squareFrame ||= frame.square;
       frameMargin = frame.margin ?? frameMargin;
+      continue;
+    }
+    if (/^make (?:them all|all of them|all (?:the )?(?:photos|images|products)) match each other$/iu.test(part)) {
+      toneMatch = 'full';
+      toneScope = 'whole-set';
       continue;
     }
     const tone = parseSetToneWords(words);
@@ -460,6 +468,7 @@ export function readAskSetRequest(
     subjectFilter,
     backgroundFill,
     toneMatch,
+    ...(toneScope ? { toneScope } : {}),
     referenceLook,
     directAdjustmentWords,
     engineStepWords,
