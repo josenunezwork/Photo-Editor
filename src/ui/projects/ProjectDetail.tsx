@@ -1654,23 +1654,6 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       }}
       onDrop={handleIngestDrop}
     >
-      {waitingNotice ? <ProjectWaitingNotice waiting={waitingNotice}
-        onDismissNewPhotos={() => {
-          dismissNewPhotos();
-          methodsTriggerRef.current?.focus({ preventScroll: true });
-        }}
-        onOpen={(destination, opener) => {
-          const query = projectWaitingCullQuery(destination);
-          if (query) {
-            tileCull.cancelFocus();
-            photoQuery.change(query);
-            photoQuery.setExpanded(true);
-            return;
-          }
-          if (destination.kind === 'new-photos' && (ingestOwnerRef.current || cardIngest?.hasRequest(project.id))) return;
-          rememberDialogOpener(opener);
-          setMethodsOpen(projectWaitingMethodsFlow(destination));
-        }} /> : null}
       {methodsOpen ? <ProjectMethodsDialog key={methodReviewVisit} actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
@@ -1835,6 +1818,24 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         />
         {__AGENTIC_PROVIDERS__ ? <ProjectEngineStatusLazy header /> : null}
       </div>
+
+      {waitingNotice ? <ProjectWaitingNotice waiting={waitingNotice}
+        onDismissNewPhotos={() => {
+          dismissNewPhotos();
+          methodsTriggerRef.current?.focus({ preventScroll: true });
+        }}
+        onOpen={(destination, opener) => {
+          const query = projectWaitingCullQuery(destination);
+          if (query) {
+            tileCull.cancelFocus();
+            photoQuery.change(query);
+            photoQuery.setExpanded(true);
+            return;
+          }
+          if (destination.kind === 'new-photos' && (ingestOwnerRef.current || cardIngest?.hasRequest(project.id))) return;
+          rememberDialogOpener(opener);
+          setMethodsOpen(projectWaitingMethodsFlow(destination));
+        }} /> : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
         <ProjectRenameOutcome id="project-detail-rename-outcome" workflow={rename} />
