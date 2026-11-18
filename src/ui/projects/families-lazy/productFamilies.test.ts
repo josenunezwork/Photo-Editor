@@ -281,5 +281,14 @@ describe('colour-invariant product shapes and framing checks', () => {
     expect(overridden.families[0]?.photos.map(photo => photo.id)).toEqual(['p1', 'extra']);
     expect(overridden.loose.map(photo => photo.id)).toEqual(['p2']);
     expect(overridden.flaggedFamilies.map(family => family.id)).toEqual([pairTarget.id]);
+
+    // A family of one is never a family: even a manually tagged singleton belongs in Not grouped.
+    const singletonAfterFilter = groupProductFamilies([
+      makePhoto('extra', '99-special-finish.jpg', {
+        productFamily: { kind: 'family', id: pairTarget.id, label: pairTarget.label },
+      }),
+    ]);
+    expect(singletonAfterFilter.families).toEqual([]);
+    expect(singletonAfterFilter.loose.map(photo => photo.id)).toEqual(['extra']);
   });
 });

@@ -435,8 +435,8 @@ export function groupProductFamilies(
     for (const item of clique) assigned.add(item.photo.id);
   });
 
-  // Apply explicit `{ kind: 'family', id, label }` overrides last so manual moves always win,
-  // even when a user keeps a custom family alive after pulling other items out.
+  // Apply explicit `{ kind: 'family', id, label }` overrides last so manual moves attach
+  // to an existing family or form a pair with another photo sharing that family id.
   for (const item of items) {
     const target = forcedFamily.get(item.photo.id);
     if (!target) continue;
@@ -451,10 +451,8 @@ export function groupProductFamilies(
 
   const families: ProductFamilyGroup[] = [];
   for (const family of familyMap.values()) {
-    if (family.members.length === 0) continue;
-    // An unforced singleton is loose; a manually named family survives so a user's move is visible.
-    const hasManualMember = family.members.some(member => forcedFamily.has(member.photo.id));
-    if (family.members.length < 2 && !hasManualMember) {
+    // A family of one is not a family; singletons always belong in Not grouped.
+    if (family.members.length < 2) {
       for (const member of family.members) assigned.delete(member.photo.id);
       continue;
     }
