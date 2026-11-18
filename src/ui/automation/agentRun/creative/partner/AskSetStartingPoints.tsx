@@ -42,7 +42,7 @@ function useAskSetPhotos(): readonly LibraryDocumentRef[] {
 const PREVIEW_IMAGE_CLASS: Record<Preview, string> = {
   consistent: 'object-cover',
   white: 'object-contain bg-white p-[3px]',
-  warmer: 'object-cover [filter:sepia(0.22)_saturate(1.2)_hue-rotate(-8deg)]',
+  warmer: 'object-cover [filter:sepia(0.3)_saturate(1.25)_hue-rotate(-10deg)]',
   brighter: 'object-cover [filter:brightness(1.22)]',
   plain: 'object-cover',
 };
@@ -63,10 +63,9 @@ function SetTile({ label, preview, photos, onClick, project = false }: Readonly<
     data-ask-starter={project ? undefined : 'on-device'}
     className="focus-ring ask-focus-ring flex min-w-0 flex-col items-stretch overflow-hidden rounded border border-border bg-panel p-0 text-left transition-colors duration-150 hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted">
     {shown.length > 0 ? <span aria-hidden="true" data-ask-set-tile-preview="true"
-      className={`grid h-10 w-full gap-px ${preview === 'white' ? 'bg-white' : 'bg-canvas'}`}
-      style={{ gridTemplateColumns: `repeat(${shown.length.toString()}, minmax(0, 1fr))` }}>
+      className={`flex h-10 w-full shrink-0 gap-px overflow-hidden ${preview === 'white' ? 'bg-white' : 'bg-canvas'}`}>
       {shown.map(photo => <img key={photo.id} src={photo.thumbnail ?? undefined} alt="" decoding="async"
-        className={`h-full w-full ${PREVIEW_IMAGE_CLASS[preview]}`} />)}
+        className={`h-full min-w-0 flex-1 ${PREVIEW_IMAGE_CLASS[preview]}`} />)}
     </span> : null}
     <span className="flex min-h-7 items-center justify-center px-1 py-1 text-center text-[11px] leading-3.5 text-primary">{label}</span>
   </button>;
@@ -89,7 +88,7 @@ export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsiste
   const hidden = photos.length - strip.length;
   const tiles = ASK_SET_STARTERS.slice(0, ASK_SET_TILE_STARTER_COUNT);
   const chips = ASK_SET_STARTERS.slice(ASK_SET_TILE_STARTER_COUNT);
-  return <div data-ask-set-start="true" className="grid gap-2">
+  return <div data-ask-set-start="true" className="grid gap-2 pt-2">
     {strip.length > 0 ? <ul aria-label={COPY.photos} data-ask-set-strip="true" className="flex min-w-0 gap-1 overflow-hidden">
       {strip.map(photo => <li key={photo.id} className="h-11 w-11 shrink-0 overflow-hidden rounded border border-border bg-canvas">
         <img src={photo.thumbnail ?? undefined} alt={photo.title} decoding="async" className="h-full w-full object-cover" />
