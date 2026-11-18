@@ -15,6 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- A saved look can choose a square, a 4:5 portrait, or a custom output size and an exact background color. The result size appears in the summary and the suggested look name.
+- After undoing a kept look, you can keep that result again from its own card while the photo is unchanged. **Keep All Ready** leaves undone results alone.
 - Saved looks show which photos have already been processed and can be applied to photos added later.
 - When a saved look was made with an earlier editor, the project explains why it needs to be tried again. **Try Again on Samples** opens sample selection with the saved settings, and you can save a new version after reviewing the results.
 - Project look review shows the result size and compares each prepared photo with its original. Keep one photo or all the ready ones, and undo an individual Keep to restore the original. If browser storage is short, the review shows how many fit and lets you check again after freeing space.
@@ -29,6 +31,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- Project instructions are labeled **Instructions for Ask**, with plain field labels.
+- Projects, waiting counts, look reviews, and Activity update across browser tabs. A visible tab gets first chance to start a new **Apply Look** job.
+- The editor downloads less JavaScript when opening and working with photos. The Activity detail opens on the settled History entry.
 - **Make These Consistent** asks how every photo should look and puts the on-device settings first when the image engine is unavailable.
 - The sample picker opens as soon as thumbnails are available. It checks uncertain thumbnails against the originals in the background and explains why a photo needs a check.
 - **Check the Samples** fits three cards across on desktop, shows whole photos without cropping, and keeps Save in reach. Checks start collapsed, and you name the look when you save it.
@@ -65,6 +70,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - JPEG and WebP opening skip loading the optional PNG decoder.
 - The opening screen puts Open File, paste, and a blank canvas together, explains Ask, and offers two local illustrated samples. Recent projects have a roomier thumbnail grid with edit times and actions on hover; project management and storage controls remain available.
 - **Ask moods protect bright skies, studio sweeps and dark interiors.** Cinematic, Moody and Noir adapt their contrast and exposure to the photo’s highlight and shadow headroom so skies, sunlit faces and off-white paper stay unbleached and dim shadows keep detail unless stark contrast or darkness is explicitly asked for.
+
+### Fixed
+- Saving an edited photo checks the version you opened. If another tab saved it first, the editor shows **Reload Latest** and **Save as New Version** above the canvas. Changes to other photos no longer block the save.
+- Look Keep, Undo, and Restore Version protect a photo open in another tab. Two open reviews can follow the same Undo, and an interrupted Keep that saved nothing returns the result to its previous state.
 
 ### Added
 
