@@ -54,6 +54,7 @@ import type {
   LibraryDocumentRef,
   LibraryDocumentSource,
   LibraryDocumentVersion,
+  LibraryProductFamilyOverride,
   LibraryProject,
   LibraryProjectBriefV1,
   LibraryProjectDecisionV1,
@@ -182,6 +183,8 @@ export const MAX_DOCUMENT_VERSIONS = 20;
  * tweak can never retroactively invalidate records already on disk.
  */
 const MAX_CAPTURE_STRING_CHARS = 128;
+/** Load-guard cap on a manual product-family id or display label. */
+const MAX_PRODUCT_FAMILY_CHARS = 240;
 
 let libraryMutationQueue: Promise<void> = Promise.resolve();
 
@@ -2374,6 +2377,23 @@ function isLibraryDocumentSource(value: unknown): value is LibraryDocumentSource
   return false;
 }
 
+function isOptionalProductFamily(value: unknown): value is LibraryProductFamilyOverride | undefined {
+  if (value === undefined) return true;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const mark = value as Partial<LibraryProductFamilyOverride> & { id?: unknown; label?: unknown };
+  if (mark.kind === 'loose') {
+    return hasExactEnumerableDataProperties(mark, ['kind']);
+  }
+  if (mark.kind === 'family') {
+    return hasExactEnumerableDataProperties(mark, ['kind', 'id', 'label'])
+      && isNonEmptyString(mark.id)
+      && mark.id.length <= MAX_PRODUCT_FAMILY_CHARS
+      && isNonEmptyString(mark.label)
+      && mark.label.length <= MAX_PRODUCT_FAMILY_CHARS;
+  }
+  return false;
+}
+
 function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
   if (!value || typeof value !== 'object') {
     return false;
@@ -2403,7 +2423,8 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
     // Optional IMP9 version history: an array of well-shaped entries when present.
     && isOptionalVersions(ref.versions)
     // Optional IMP17 EXIF capture metadata: absent on every pre-IMP17 record.
-    && isOptionalCaptureMetadata(ref.capture);
+    && isOptionalCaptureMetadata(ref.capture)
+    && isOptionalProductFamily(ref.productFamily);
 }
 
 /** Optional cloud-backup bookkeeping: absent, or a well-shaped meta object. */

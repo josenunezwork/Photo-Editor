@@ -1125,6 +1125,42 @@ describe('libraryDb projects', () => {
     }
   });
 
+  it('round-trips optional local product-family overrides and rejects malformed shapes on load', async () => {
+    const project = makeProject({
+      id: 'families',
+      documents: [
+        {
+          ...(makeProject().documents[0] as LibraryProject['documents'][number]),
+          id: 'assigned',
+          productFamily: { kind: 'family', id: 'stem:door-engraving', label: 'Door Engraving' },
+        },
+        {
+          ...(makeProject().documents[0] as LibraryProject['documents'][number]),
+          id: 'pulled-out',
+          productFamily: { kind: 'loose' },
+        },
+      ],
+    });
+    await saveProject(project);
+    expect(await resolved(await loadProject('families'))).toEqual(project);
+
+    const invalid: Record<string, unknown> = {
+      'bad-family-string': 'door-engraving',
+      'bad-family-kind': { kind: 'unknown' },
+      'bad-family-empty-id': { kind: 'family', id: '', label: 'Door' },
+      'bad-family-empty-label': { kind: 'family', id: 'door', label: '' },
+      'bad-family-extra-key': { kind: 'loose', id: 'extra' },
+      'bad-family-long': { kind: 'family', id: 'x'.repeat(241), label: 'Door' },
+    };
+    for (const [id, productFamily] of Object.entries(invalid)) {
+      await putRaw('projects', {
+        ...makeProject({ id }),
+        documents: [{ ...makeProject().documents[0], productFamily }],
+      });
+      expect(await loadProject(id)).toBeNull();
+    }
+  });
+
   it('drops a project whose sync meta is malformed', async () => {
     await putRaw('projects', {
       ...makeProject({ id: 'bad-sync' }),
