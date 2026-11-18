@@ -30,8 +30,9 @@ export async function methodJobTestSetup(now?: () => number, handleSource = fals
   const publication = {
     readSource,
     getProject: async () => project,
-    publish: vi.fn(async (request: import('./projectMethodKeep').ProjectMethodPublicationRequest) => {
+    publish: vi.fn(async (request: import('./projectMethodKeep').ProjectMethodPublicationRequest, start: () => Promise<boolean>) => {
       const ref = project.documents.find(row => row.id === request.target.documentRefId)!;
+      if (!await start()) throw new Error('Intent refused');
       if (!request.assertCurrent(project)) throw new Error('stale');
       const before = structuredClone(ref); beforeRefs.set(request.operationId, before);
       ref.versions = [...(ref.versions ?? []), { id: request.operationId, tileDocumentId: request.target.headTileDocumentId!,

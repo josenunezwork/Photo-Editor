@@ -1,7 +1,7 @@
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { projectMethodSource } from './projectMethodTypes';
+import { projectMethodPublicationId, projectMethodSource } from './projectMethodTypes';
 import type { Compositor } from '@/engine/Compositor';
 import { disposeHistoryCommands, type Command, type HistoryState } from '@/state/history';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -35,6 +35,7 @@ export interface ProjectMethodPhotoContext {
   readonly renderer: ProjectMethodResourcePort & Pick<Compositor, 'readCompositePixelsSrgb'>;
   /** A transient photo already has its own strict lock, released by the host. */
   readonly isolationToken?: DocumentIsolationToken;
+  readonly revisionAtOpen?: number;
   readonly assertActive: () => boolean;
   readonly captureSnapshot: (document: Document) => Promise<AuthoritativeSavedProjectDocumentSnapshot>;
   /** The grid shows the kept result; Undo restores the prior thumbnail with the prior row. */
@@ -73,6 +74,7 @@ function sameVisiblePixels(actual: Uint8Array, stored: Uint8Array): boolean {
 /** No implicit capture or head advancement: this adapter is handed only to explicit Keep. */
 export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) {
   const liveCommands = new Map<string, { readonly command: Command; readonly before: Document }>();
+  const undoneCommands = new WeakMap<Command, { readonly operationId: string; readonly before: Document }>();
   const undoRefusal = (request: ProjectMethodUndoRequest, open: ReturnType<ProjectMethodLibraryHost['openPhotoHistory']>,
     isolation?: DocumentIsolationToken): ProjectMethodUndoRefusal | null => {
     if (host.cloudBackupEnabled(request.projectId)) return 'unavailable';
@@ -88,7 +90,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
   };
   return {
     database: host.database, readSource: host.readSource, getProject: host.getProject,
-    async publish(request: ProjectMethodPublicationRequest) {
+    async publish(request: ProjectMethodPublicationRequest, start: () => Promise<boolean>) {
       if (host.cloudBackupEnabled(request.projectId)) throw new ProjectMethodNotPublishedError(COPY.cloudBackup);
       if (useEditorStore.getState().automationDocumentIsolationActive) throw new ProjectMethodNotPublishedError(COPY.keepRefused, false, true);
       let applying = false;
@@ -98,21 +100,27 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
       return await host.withPhoto(request.projectId, request.target.documentRefId, async context => {
         const project = await host.getProject(request.projectId);
         const ref = uniqueRef(project, request.target.documentRefId);
+        const changedSource = () => new ProjectMethodNotPublishedError(COPY.changedDuringKeep, false, false, false, !!request.undoneOperationId);
         if (!project || !ref || !request.assertCurrent(project) || !context.assertActive()
-          || useEditorStore.getState().document !== context.document) throw new Error(COPY.changedDuringKeep);
+          || useEditorStore.getState().document !== context.document) throw changedSource();
         const source = projectMethodSource(request.target);
         const pixels = context.renderer.readCompositePixelsSrgb(context.document);
-        if (pixels.width !== source.width || pixels.height !== source.height) throw new Error(COPY.changedDuringKeep);
+        if (pixels.width !== source.width || pixels.height !== source.height) throw changedSource();
         const storedPixels = request.candidate.candidate.source.rgba;
         const sourceMatches = await sha256Bytes(pixels.data) === source.pixelDigest
           || (sameVisiblePixels(pixels.data, storedPixels) && await sha256Bytes(storedPixels) === source.pixelDigest);
+        const sourceRevision = request.target.revisionAtAdd ?? (request.undoneOperationId ? context.revisionAtOpen : undefined);
         if (!sourceMatches
-          || request.target.revisionAtAdd !== null && context.document.revision !== request.target.revisionAtAdd
-          || !context.assertActive() || useEditorStore.getState().document !== context.document) throw new Error(COPY.changedDuringKeep);
+          || sourceRevision !== undefined && context.document.revision !== sourceRevision
+          || !context.assertActive() || useEditorStore.getState().document !== context.document) throw changedSource();
         if ((ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) throw new Error(COPY.versionSlotsFull);
         // A new command would retire the person's Redo steps before Keep is known to succeed.
         const editor = useEditorStore.getState();
-        if (editor.history.redoStack.length) throw new Error(COPY.redoPending);
+        const redo = editor.history.redoStack.at(-1);
+        const undone = redo && undoneCommands.get(redo);
+        const reuse = undone && undone.operationId === request.undoneOperationId && undone.before === context.document
+          && !redo.spill?.needsHydration() ? redo : null;
+        if (!reuse && redo) throw new Error(COPY.redoPending);
         if (editor.opacityDraft || editor.effectDraft || hasPendingRasterCommit()) throw new Error(COPY.changedDuringKeep);
         let isolation: DocumentIsolationToken;
         try {
@@ -120,6 +128,8 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         } catch { throw new ProjectMethodNotPublishedError(COPY.keepRefused, false, true); }
         let expectedDocument = context.document;
         try {
+          if (!await start()) throw new Error(COPY.publicationStorage);
+          if (!context.assertActive() || useEditorStore.getState().document !== context.document) throw changedSource();
           const capture = async (document: Document) => {
             const snapshot = await context.captureSnapshot(document);
             staged.push(snapshot);
@@ -129,8 +139,14 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           if (originalSnapshot && originalSnapshot.fidelity !== 'editable' || !context.assertActive() || useEditorStore.getState().document !== context.document) throw new Error(COPY.captureRefused);
           const priorHeadTileDocumentId = ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : originalSnapshot!.tileDocumentId;
           applying = true;
-          const applied = applyProjectMethodCandidate(request.candidate.candidate, context.document, context.renderer, { isolationToken: isolation }, request.candidate.nativePixels);
-          if (!applied) throw new Error(COPY.keepRefused);
+          // Only this result's project Undo can authorize reusing its exact History command.
+          if (reuse) editor.redo({ token: isolation, command: reuse });
+          const applied = reuse ? { after: useEditorStore.getState().document!, command: reuse }
+            : applyProjectMethodCandidate(request.candidate.candidate, context.document, context.renderer, { isolationToken: isolation }, request.candidate.nativePixels);
+          if (!applied || applied.after === context.document || useEditorStore.getState().history.undoStack.at(-1) !== applied.command) {
+            if (useEditorStore.getState().document === context.document) applying = false;
+            throw new Error(COPY.keepRefused);
+          }
           expectedDocument = applied.after;
           let markerWritten = false;
           const isCurrent = () => {
@@ -151,7 +167,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             if (methodJobJson(await methodSampleWitness(source.id, currentSource)) !== methodJobJson(source)
               || !isCurrent()) throw new Error(COPY.changedDuringKeep);
             const { originalHandle: _originalHandle, ...priorRef } = { ...ref, thumbnail: priorThumbnail };
-            const data: ProjectMethodPublicationData = { id: `publication:${request.candidate.jobId}:${request.candidate.ordinal}`,
+            const data: ProjectMethodPublicationData = { id: projectMethodPublicationId(request.operationId),
               jobId: request.candidate.jobId, ordinal: request.candidate.ordinal, projectId: request.projectId, operationId: request.operationId, commandId: request.operationId,
               priorRef: ref.source.kind === 'snapshot' ? structuredClone(priorRef) : { ...structuredClone(priorRef), source: { kind: 'snapshot', tileDocumentId: priorHeadTileDocumentId, fidelity: 'editable' } }, priorSourceKind: ref.source.kind === 'handle' ? 'handle' : 'snapshot', nextTileDocumentId: saved.tileDocumentId, nextRevision: applied.after.revision };
             if (!await host.database.writeMethodPublicationData(data)) throw new Error(COPY.publicationStorage);
@@ -183,6 +199,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             }, 'version-eviction', now, undefined, undefined, committed => { publicationAttempted = committed; });
             if (changed.status !== 'changed') { publicationAttempted = false; throw new Error(COPY.changedDuringKeep); }
             liveCommands.set(request.operationId, { command: applied.command, before: context.document });
+            undoneCommands.delete(applied.command);
             host.onProjectChanged(changed.project);
             return { operationId: request.operationId, commandId: request.operationId, versionId: request.operationId,
               headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: applied.after.revision };
@@ -195,7 +212,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               expectedDocument = context.document;
               // Undo leaves the refused Keep redoable; the cursor returns to exactly where the person left it.
               const history = useEditorStore.getState().history;
-              if (history.redoStack.at(-1) === applied.command) {
+              if (!reuse && history.redoStack.at(-1) === applied.command) {
                 useEditorStore.setState({ history: { ...history, redoStack: history.redoStack.slice(0, -1) } });
                 disposeHistoryCommands([applied.command]);
               }
@@ -303,6 +320,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         } finally {
           release();
         }
+        if (undone && live) undoneCommands.set(live.command, { operationId: request.receipt.operationId, before: live.before });
         liveCommands.delete(request.receipt.operationId);
         return true;
       };

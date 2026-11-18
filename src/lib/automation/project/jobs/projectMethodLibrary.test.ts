@@ -1,6 +1,6 @@
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { libraryThumbnailDataUrl, loadProject, saveProject, mutateProject } from '@/lib/library/libraryDb';
+import { libraryThumbnailDataUrl, loadProject, saveProject, mutateProject, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import { loadProjectDocumentSnapshotResource, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
@@ -79,6 +79,76 @@ it('publishes one editable version/command and restores the exact project ref an
   expect((await loadProject(s.project.id))!.documents[0]).toEqual(before);
   expect(useEditorStore.getState().document).toBe(s.before);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});
+
+it('keeps the same candidate again and restores the original bytes, versions and thumbnail after both Undos', async () => {
+  const s = await setup(false, true);
+  const original = (await loadProject(s.project.id))!.documents[0]!;
+  const thumbnail = await libraryThumbnailDataUrl(original.thumbnail);
+  const resource = () => loadProjectDocumentSnapshotResource('head-0', PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
+  const bytes = (await resource())!.data;
+  const candidate = await s.database.readMethodCandidate('method-job', 0);
+  const operations = new Set<string>();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+    const kept = (await loadProject(s.project.id))!.documents[0]!;
+    expect(kept.versions).toHaveLength((original.versions?.length ?? 0) + 1);
+    expect(await libraryThumbnailDataUrl(kept.thumbnail)).not.toEqual(thumbnail);
+    operations.add(kept.versions!.at(-1)!.id);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+    const restored = (await loadProject(s.project.id))!.documents[0]!;
+    expect({ ...restored, thumbnail: await libraryThumbnailDataUrl(restored.thumbnail) }).toEqual({ ...original, thumbnail });
+    expect((await resource())!.data).toEqual(bytes);
+    expect(useEditorStore.getState().document).toBe(s.before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  }
+  expect(operations.size).toBe(2);
+  expect(await s.database.readMethodCandidate('method-job', 0)).toEqual(candidate);
+});
+
+it.each(['head', 'revision', 'digest', 'live edit'] as const)('refuses a changed %s before writing a second Keep intent', async change => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  if (change === 'digest') s.publication.readSource.mockResolvedValue({ ...s.sources[0]!, originalByteDigest: 'a'.repeat(64) });
+  else if (change === 'live edit') {
+    useEditorStore.getState().commitDocumentChange('Person edit', s.before, { ...s.before, name: 'Edited' });
+  } else {
+    await mutateProjectTileReferences(s.project.id, project => ({ ...project, documents: project.documents.map((ref, i) => i ? ref
+      : change === 'head' ? { ...ref, source: { kind: 'snapshot', tileDocumentId: 'another-look', fidelity: 'editable' } }
+        : { ...ref, revisionAtAdd: 99 }) }), 'version-eviction');
+  }
+  const before = await loadProject(s.project.id);
+  const history = useEditorStore.getState().history;
+  const write = vi.spyOn(s.database, 'writeMethodKeepJournal');
+  try {
+    expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['stale-source']);
+    expect(write).not.toHaveBeenCalled();
+    expect(s.captureSnapshot).toHaveBeenCalledTimes(1);
+    expect(await loadProject(s.project.id)).toEqual(before);
+    expect(useEditorStore.getState().history).toBe(history);
+  } finally { write.mockRestore(); }
+});
+
+it('restores the undone journal, Library row and live Redo when a second Keep write aborts', async () => {
+  const s = await setup(false, true);
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  const items = await s.database.listItems('method-job');
+  const original = await loadProject(s.project.id);
+  const redo = useEditorStore.getState().history.redoStack.slice();
+  const abort = abortProjectWrite(undefined, s.project.id);
+  try {
+    expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['not-kept']);
+  } finally { abort.mockRestore(); }
+  expect(await s.database.listItems('method-job')).toEqual(items);
+  expect(await loadProject(s.project.id)).toEqual(original);
+  expect(useEditorStore.getState().document).toBe(s.before);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  expect(useEditorStore.getState().history.redoStack).toEqual(redo);
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
 });
 
 it('keeps within mocked large-photo capacity and undoes to the exact stored original after a failed write and retry', async () => {
@@ -441,8 +511,10 @@ it('refuses a file whose pixels change during capture before Library publication
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 });
 
-it('reconciles a committed head after a lost acknowledgement without repeating Keep', async () => {
+it('reconciles committed repeat Keep and Undo after lost acknowledgements without replay', async () => {
   const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
   const write = s.database.writeMethodKeepJournal.bind(s.database);
   let rejected = false;
   const spy = vi.spyOn(s.database, 'writeMethodKeepJournal').mockImplementation(async (...args) => {
@@ -455,7 +527,31 @@ it('reconciles a committed head after a lost acknowledgement without repeating K
   expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   expect((await loadProject(s.project.id))!.documents[0]!.versions).toHaveLength(1);
   spy.mockRestore();
+  const undoAck = vi.spyOn(s.database, 'writeMethodKeepJournal').mockImplementation((...args) =>
+    args[3].state === 'undone' ? Promise.resolve({ status: 'invalid-transition' }) : write(...args));
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('uncertain');
+  undoAck.mockRestore();
+  const [item] = (await s.database.listItems('method-job')).items;
+  expect(await reconcileProjectMethodUndo('method-job', item!, s.ports)).toBe('undone');
+  expect(useEditorStore.getState().document).toBe(s.before);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});
+
+it.each(['intent', 'uncertain'] as const)('does not replay a second Keep left at %s with the original head', async state => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
   expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  const [previous] = (await s.database.listItems('method-job')).items;
+  const intent = { operationId: crypto.randomUUID(), state: 'intent' } as const;
+  expect((await s.database.writeMethodKeepJournal('method-job', 0, previous!.methodKeep!, intent)).status).toBe('updated');
+  if (state === 'uncertain') {
+    expect((await s.database.writeMethodKeepJournal('method-job', 0, intent, { ...intent, state })).status).toBe('updated');
+  }
+  expect(await reconcileProjectMethodKeep('method-job', 0, s.ports)).toBe('uncertain');
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
+  expect(s.captureSnapshot).toHaveBeenCalledTimes(1);
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
+  expect(useEditorStore.getState().document).toBe(s.before);
 });
 
 it('refuses a source or Keep when a legacy ref ID is shared by two photos, and never replaces both rows', async () => {

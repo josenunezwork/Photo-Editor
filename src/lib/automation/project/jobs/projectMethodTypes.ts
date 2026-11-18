@@ -4,6 +4,7 @@ import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSa
 import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 
 export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
+export const projectMethodPublicationId = (operationId: string): string => `publication-attempt:${operationId}`;
 
 export function methodProductPointDigest(receipt: string | undefined): string | null {
   if (!receipt) return null;
@@ -17,7 +18,8 @@ export function methodProductPointDigest(receipt: string | undefined): string | 
 export class ProjectMethodNotPublishedError extends Error {
   override readonly name = 'ProjectMethodNotPublishedError';
   /** True when a publication receipt was written and the Library transaction then committed no change. */
-  constructor(message: string, readonly markerWritten = false, readonly editorBusy = false, readonly storageFull = false) { super(message); }
+  constructor(message: string, readonly markerWritten = false, readonly editorBusy = false, readonly storageFull = false,
+    readonly staleSource = false) { super(message); }
 }
 
 export interface ProjectMethodTarget {

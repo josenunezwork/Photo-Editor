@@ -9,6 +9,7 @@ import {
 } from './database';
 import { methodCandidateByteLength, validateMethodCandidate } from './projectMethodCandidate';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
+import { projectMethodPublicationId } from './projectMethodTypes';
 import { methodProductPointDigest, PROJECT_METHOD_JOB_KIND, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal } from './projectMethodTypes';
 import { decodeAutomationJobItem, decodeAutomationJobRecord, type AutomationJobFence, type AutomationJobItem, type AutomationJobRecord } from './types';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
@@ -33,7 +34,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       if (data.priorRef.originalHandle || !['handle', 'snapshot'].includes(data.priorSourceKind)) return false;
       const digest = await sha256Text(canonicalJson(data));
       if (!data.operationId || !data.commandId || !data.nextTileDocumentId || !Number.isSafeInteger(data.nextRevision) || data.nextRevision < 0
-        || data.id !== `publication:${data.jobId}:${data.ordinal}`) return false;
+        || data.id !== projectMethodPublicationId(data.operationId)) return false;
       return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
         const job = decodeAutomationJobRecord(await requestResult(store(AUTOMATION_JOBS_STORE).get(data.jobId)));
         const item = decodeAutomationJobItem(await requestResult(store(AUTOMATION_JOB_ITEMS_STORE).get([data.jobId, data.ordinal])));
@@ -124,7 +125,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
      * A receipt is retired with the intent only when the caller proved the Library transaction committed no change;
      * an ambiguous commit keeps both as the no-replay fence.
      */
-    async releaseMethodKeepIntent(jobId: string, ordinal: number, expectedJson: string, operationId: string, confirmedNoOp: boolean): Promise<AutomationJobMutationResult> {
+    async releaseMethodKeepIntent(jobId: string, ordinal: number, expectedJson: string, operationId: string, confirmedNoOp: boolean,
+      previous: ProjectMethodKeepJournal | null): Promise<AutomationJobMutationResult> {
       return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE), items = store(AUTOMATION_JOB_ITEMS_STORE), publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
         const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
@@ -133,10 +135,10 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           || item.methodKeep.operationId !== operationId || canonicalJson(item.methodKeep) !== expectedJson) return { status: 'invalid-transition' };
         const marker = await requestResult(publications.index('byOperationId').get(operationId)) as ProjectMethodPublicationData | undefined;
         if (marker && (!confirmedNoOp || marker.jobId !== jobId || marker.ordinal !== ordinal || marker.operationId !== operationId)) return { status: 'invalid-transition' };
-        if (marker) await requestResult(publications.delete(`publication:${jobId}:${ordinal}`));
+        if (marker) await requestResult(publications.delete(marker.id));
         const { methodKeep: _withdrawn, ...rest } = item;
         const next = validateRecord({ ...record, updatedAt: bumpedTime(record, ports.now()) });
-        await requestResult(items.put(rest));
+        await requestResult(items.put(previous ? { ...rest, methodKeep: previous } : rest));
         await requestResult(jobs.put(next));
         return { status: 'updated', job: next };
       });
@@ -144,21 +146,28 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
 
     /** Compare-and-set journals fence duplicate clicks and uncertain cross-database publication. */
     async writeMethodKeepJournal(jobId: string, ordinal: number, expectedJson: string, captured: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
-      return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
+      return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
         const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
         const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
         if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)
           || !item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== expectedJson) return { status: 'invalid-transition' };
-        if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(item.methodResult.candidateId))) return { status: 'invalid-transition' };
+        if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).getKey(item.methodResult.candidateId))) return { status: 'invalid-transition' };
         const from = item.methodKeep;
-        const allowed = !from ? captured.state === 'intent' : from.operationId === captured.operationId && (
+        const startsKeep = captured.state === 'intent' && (!from || from.state === 'undone' && from.operationId !== captured.operationId);
+        const continuesAttempt = from && from.operationId === captured.operationId && (
           from.state === 'intent' && ['kept', 'uncertain'].includes(captured.state)
           || from.state === 'uncertain' && !from.publication && captured.state === 'kept'
           || from.state === 'kept' && captured.state === 'undo-intent'
           || from.state === 'undo-intent' && ['kept', 'undone', 'uncertain'].includes(captured.state));
-        if (!allowed || from?.publication && canonicalJson(from.publication) !== canonicalJson(captured.publication)) return { status: 'invalid-transition' };
+        if (!startsKeep && (!continuesAttempt || from?.publication && canonicalJson(from.publication) !== canonicalJson(captured.publication))) return { status: 'invalid-transition' };
+        // A settled Undo needs only its journal. Retire this attempt's marker in the same transaction.
+        if (captured.state === 'undone') {
+          const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
+          const marker = await requestResult(publications.get(projectMethodPublicationId(captured.operationId))) as ProjectMethodPublicationData | undefined;
+          if (marker?.jobId === jobId && marker.ordinal === ordinal) await requestResult(publications.delete(marker.id));
+        }
         const next = validateRecord({ ...record, updatedAt: bumpedTime(record, ports.now()) });
         await requestResult(items.put({ ...item, methodKeep: captured }));
         await requestResult(jobs.put(next));
