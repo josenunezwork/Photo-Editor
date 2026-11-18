@@ -1,17 +1,41 @@
 import { localMethodCatalog, localMethodIdentity } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from '@/lib/library/projectDocuments';
+import type { Size } from '@/lib/marketplace/types';
 
 export interface HandBuiltMethodSettings {
   readonly name: string;
   readonly request: string;
   readonly margin: number;
-  readonly background: '#ffffff' | '#f2f2f2';
+  readonly background: string;
   readonly shadow: 'keep' | 'remove';
   readonly anchorClipped?: boolean;
+  readonly size?: Size;
 }
-export const HAND_BUILT_DEFAULTS = Object.freeze({ margin: 0.075, background: '#ffffff' as const, shadow: 'keep' as const, size: 1200 });
+export const HAND_BUILT_SIZES = {
+  'square-1200': { width: 1200, height: 1200 },
+  'square-1600': { width: 1600, height: 1600 },
+  'square-2000': { width: 2000, height: 2000 },
+  'portrait-1600-2000': { width: 1600, height: 2000 },
+} as const;
+export const HAND_BUILT_DEFAULTS = Object.freeze({ margin: 0.075, background: '#ffffff', shadow: 'keep' as const, size: HAND_BUILT_SIZES['square-1200'] });
+export const HAND_BUILT_MAX_EDGE = 16384; // The method recipe protocol caps each edge independently.
 const clip = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
+
+export function validHandBuiltEdge(edge: number): boolean {
+  return Number.isSafeInteger(edge) && edge >= 1 && edge <= HAND_BUILT_MAX_EDGE;
+}
+
+export function handBuiltSizeIssue({ width, height }: Size): 'edge' | 'area' | null {
+  if (!validHandBuiltEdge(width) || !validHandBuiltEdge(height)) return 'edge';
+  // The RGBA background and composite alone need eight bytes per output pixel.
+  return width * height * 8 >= MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES ? 'area' : null;
+}
+
+export function validHandBuiltBackground(background: string): boolean {
+  return /^#[a-f0-9]{6}$/i.test(background);
+}
 
 export function newProjectMethodId(): string {
   return `method-${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
@@ -19,9 +43,11 @@ export function newProjectMethodId(): string {
 
 /**
  * A method built from the installed on-device steps, with no model involved. The person's words are its purpose;
- * margin is a bounded parameter, and background and shadow are fixed into the version they prove.
+ * margin is a bounded parameter. The target size, background and shadow are fixed into the version they prove.
  */
 export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings): Promise<GeneralImageMethodVersion> {
+  const size = settings.size ?? HAND_BUILT_DEFAULTS.size;
+  if (handBuiltSizeIssue(size) || !validHandBuiltBackground(settings.background)) throw new Error('The on-device look settings are invalid.');
   const catalog = await localMethodCatalog();
   const name = clip(settings.name, 80) || clip(settings.request, 80) || 'Consistent set';
   const definition = parseStoredGeneralImageMethodDefinition({
@@ -32,7 +58,7 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
       : 'Several products, busy scenes, products cut off at the photo edge, or outlines that cannot be separated', guidance: '',
     parameters: [{ name: 'margin', type: 'number', min: 0.05, max: 0.2, default: Math.min(0.2, Math.max(0.05, settings.margin)) }], referenceSlots: [],
     artifact: { kind: 'recipe', execution: 'device-local', capabilityRevision: catalog.revision, referenceProfileDigest: null,
-      targetProfile: { width: HAND_BUILT_DEFAULTS.size, height: HAND_BUILT_DEFAULTS.size, background: settings.background, tone: { mode: 'preserve' }, shadow: settings.shadow },
+      targetProfile: { ...size, background: settings.background.toLowerCase(), tone: { mode: 'preserve' }, shadow: settings.shadow },
       limits: catalog.limits,
       helpers: [{ ...await localMethodIdentity('subject-evidence'), policy: 'plain-or-admitted-matte' },
         { ...await localMethodIdentity('frame-subject'), margin: { parameter: 'margin' }, ...(settings.anchorClipped ? { edgeClipped: 'anchor-flush' } : {}) },
@@ -66,10 +92,10 @@ export function handBuiltSettingsOf(version: GeneralImageMethodVersion, fallback
   const frame = d.artifact.helpers.find(h => h.op === 'frame-subject');
   const binding = frame?.margin;
   const margin = typeof binding === 'number' ? binding : d.parameters.find(p => p.name === (binding?.parameter ?? 'margin'))?.default;
-  const { background, shadow } = d.artifact.targetProfile;
+  const { width, height, background, shadow } = d.artifact.targetProfile;
   const anchorClipped = frame ? frame.edgeClipped === 'anchor-flush' : fallback.anchorClipped;
   return { name: d.name, request: d.purpose, margin: typeof margin === 'number' && margin >= 0.05 && margin <= 0.2 ? margin : fallback.margin,
     ...(anchorClipped ? { anchorClipped: true } : {}),
-    background: background === '#f2f2f2' || background === '#ffffff' ? background : fallback.background,
+    size: { width, height }, background: validHandBuiltBackground(background) ? background.toLowerCase() : fallback.background,
     shadow: shadow === 'remove' || shadow === 'keep' ? shadow : fallback.shadow };
 }

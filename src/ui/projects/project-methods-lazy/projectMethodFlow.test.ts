@@ -280,12 +280,13 @@ describe('hand-built methods and copy', () => {
   it('builds a valid device-local method and reads its settings back', async () => {
     const version = await handBuiltMethodVersion({ name: 'Studio white', request: 'White, centred', margin: 0.1, background: '#f2f2f2', shadow: 'remove' });
     expect(version.definition.schema).toBe('general-image-method-v6');
-    expect(handBuiltSettingsOf(version)).toEqual({ name: 'Studio white', request: 'White, centred', margin: 0.1, background: '#f2f2f2', shadow: 'remove' });
+    expect(handBuiltSettingsOf(version)).toEqual({ name: 'Studio white', request: 'White, centred', margin: 0.1, background: '#f2f2f2', shadow: 'remove',
+      size: { width: 1200, height: 1200 } });
   });
   it('freezes and reads back an explicit flush-edge preference', async () => {
     const settings = { name: 'Cut edge', request: 'White studio', margin: 0.1, background: '#ffffff', shadow: 'remove', anchorClipped: true } as const;
     const version = await handBuiltMethodVersion(settings);
-    expect(handBuiltSettingsOf(version)).toEqual(settings);
+    expect(handBuiltSettingsOf(version)).toEqual({ ...settings, size: { width: 1200, height: 1200 } });
     expect(version.definition.artifact).toMatchObject({ helpers: expect.arrayContaining([expect.objectContaining({ op: 'frame-subject', edgeClipped: 'anchor-flush' })]) });
   });
   it('distinguishes a found product, a blank preview, and an unreadable preview', () => {

@@ -1,6 +1,7 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
-import type { HandBuiltMethodSettings } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_SIZES, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
+  type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
 
@@ -18,19 +19,41 @@ function marginPercent(margin: number) {
   return Math.round(margin * 1000) / 10;
 }
 
+function backgroundName(background: string): string {
+  if (background.toLowerCase() === '#ffffff') return COPY.white;
+  if (background.toLowerCase() === '#f2f2f2') return COPY.lightGrey;
+  return background.toUpperCase();
+}
+
 export function projectMethodSettingsSummary(settings: HandBuiltMethodSettings): string {
-  return COPY.handSummary(settings.background === '#ffffff' ? 'white' : 'grey', marginPercent(settings.margin), settings.shadow, settings.anchorClipped === true);
+  const { width, height } = settings.size ?? HAND_BUILT_DEFAULTS.size;
+  return COPY.handSummary(backgroundName(settings.background), marginPercent(settings.margin), settings.shadow, settings.anchorClipped === true, width, height);
 }
 
 export function projectMethodSettingsName(settings: HandBuiltMethodSettings): string {
-  return COPY.handName(settings.background === '#ffffff' ? COPY.white : COPY.lightGrey, marginPercent(settings.margin));
+  const { width, height } = settings.size ?? HAND_BUILT_DEFAULTS.size;
+  return COPY.handName(backgroundName(settings.background), marginPercent(settings.margin), width, height);
 }
+
+const INPUT = 'focus-ring rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary';
+const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
 export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection();
   const canWrite = engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
   const anchorHelpId = useId();
+  const sizeHelpId = useId();
+  const sizeErrorId = useId();
+  const backgroundErrorId = useId();
+  const [editingCustomSize, setEditingCustomSize] = useState(false);
+  const size = settings.size ?? HAND_BUILT_DEFAULTS.size;
+  const preset = SIZE_PRESETS.find(([, value]) => value.width === size.width && value.height === size.height);
+  const selectedSize = editingCustomSize ? 'custom' : preset?.[0] ?? 'custom';
+  const sizeIssue = handBuiltSizeIssue(size);
+  const backgroundValid = validHandBuiltBackground(settings.background);
+  const sizeError = sizeIssue === 'edge' ? COPY.sizeInvalid : sizeIssue === 'area' ? COPY.sizeArea : null;
+  const tryDescription = blockedReason ? blockedReasonId : sizeError ? sizeErrorId : backgroundValid ? undefined : backgroundErrorId;
   const onDeviceDetails = useRef<HTMLDetailsElement>(null);
   const marginSlider = useRef<HTMLInputElement>(null);
   const useOnDevice = () => {
@@ -41,6 +64,33 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const engineCard = __AGENTIC_PROVIDERS__ ? <ProjectMethodEngineCard {...engineProps} engine={engine} key="engine" onUseOnDevice={useOnDevice} request={settings.request} /> : null;
   const handForm = <div className="grid gap-3" data-project-method-hand-choice="true">
     <fieldset className="grid gap-3" disabled={engineBusy}>
+      <div className="grid gap-2 text-[12px] text-primary">
+        <label className="grid w-fit gap-1">{COPY.resultSizeLabel}
+          <select className={INPUT} onChange={event => {
+            const selection = SIZE_PRESETS.find(([id]) => id === event.currentTarget.value);
+            setEditingCustomSize(!selection);
+            if (selection) onSettingsChange({ ...settings, size: selection[1] });
+          }} value={selectedSize}>
+            {SIZE_PRESETS.map(([id, { width, height }]) => <option key={id} value={id}>
+              {width === height ? COPY.squareSize(width) : COPY.portraitSize(width, height)}
+            </option>)}
+            <option value="custom">{COPY.customSize}</option>
+          </select>
+        </label>
+        {selectedSize === 'custom' ? <>
+          <div className="flex flex-wrap gap-3">
+            {([['width', COPY.sizeWidth], ['height', COPY.sizeHeight]] as const).map(([axis, label]) => <label className="grid gap-1" key={axis}>{label}
+              <input aria-describedby={sizeError ? `${sizeHelpId} ${sizeErrorId}` : sizeHelpId}
+                aria-invalid={!validHandBuiltEdge(size[axis]) || sizeIssue === 'area'}
+                className={`${INPUT} w-24 tabular-nums`} max={HAND_BUILT_MAX_EDGE} min={1} step={1} type="number"
+                onChange={event => onSettingsChange({ ...settings, size: { ...size, [axis]: event.currentTarget.valueAsNumber } })}
+                value={Number.isNaN(size[axis]) ? '' : size[axis]} />
+            </label>)}
+          </div>
+          <p className="text-[11px] text-secondary" id={sizeHelpId}>{COPY.sizeRange(HAND_BUILT_MAX_EDGE)}</p>
+          {sizeError ? <p className="text-secondary" id={sizeErrorId} role="status">{sizeError}</p> : null}
+        </> : null}
+      </div>
       <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
         <label className="grid w-56 gap-1 text-[12px] text-primary">
           <span>{COPY.margin} <span aria-hidden="true" className="ml-1 tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span></span>
@@ -49,8 +99,16 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         </label>
         <fieldset className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.background}</legend>
           {([['#ffffff', COPY.white], ['#f2f2f2', COPY.lightGrey]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
-            <input checked={settings.background === value} name="project-method-background" onChange={() => onSettingsChange({ ...settings, background: value })} type="radio" />{label}
+            <input checked={settings.background.toLowerCase() === value} name="project-method-background" onChange={() => onSettingsChange({ ...settings, background: value })} type="radio" />{label}
           </label>)}
+          <div className="flex items-center gap-1.5">
+            <input aria-label={COPY.pickBackground} className="focus-ring h-7 w-8 cursor-pointer rounded border border-border bg-input"
+              onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })} type="color"
+              value={backgroundValid ? settings.background.toLowerCase() : HAND_BUILT_DEFAULTS.background} />
+            <input aria-describedby={backgroundValid ? undefined : backgroundErrorId} aria-invalid={!backgroundValid} aria-label={COPY.backgroundHex}
+              className={`${INPUT} w-24 font-mono`} maxLength={7} onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })}
+              spellCheck={false} type="text" value={settings.background} />
+          </div>
         </fieldset>
         <fieldset className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.shadow}</legend>
           {([['keep', COPY.keepShadow], ['remove', COPY.removeShadow]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
@@ -68,10 +126,13 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           {__AGENTIC_PROVIDERS__ ? ` ${COPY.anchorClippedEngineHelp}` : ''}</p>
       </div>
     </fieldset>
-    <p className="text-[12px] text-secondary" role="status">{projectMethodSettingsSummary(settings)}</p>
+    <div className="text-[12px] text-secondary" role="status">
+      {!backgroundValid ? <p id={backgroundErrorId}>{COPY.backgroundInvalid}</p> : null}
+      {!sizeIssue && backgroundValid ? <p>{projectMethodSettingsSummary(settings)}</p> : null}
+    </div>
     <div className="flex flex-wrap items-center gap-2">
-      <button aria-describedby={blockedReason ? blockedReasonId : undefined} className={`${PRIMARY} w-fit`}
-        disabled={engineBusy || blockedReason !== null} onClick={onTry} type="button">{COPY.tryOnSamples}</button>
+      <button aria-describedby={tryDescription} className={`${PRIMARY} w-fit`}
+        disabled={engineBusy || tryDescription !== undefined} onClick={onTry} type="button">{COPY.tryOnSamples}</button>
       {blockedReason ? <p className="text-[12px] text-secondary" id={blockedReasonId}>{blockedReason}</p> : null}
     </div>
   </div>;
