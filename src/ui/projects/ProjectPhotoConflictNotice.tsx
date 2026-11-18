@@ -9,7 +9,8 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectDocumentLink, projectPhotoIsStale, rememberProjectDocumentLink } from './projectDocumentLinkage';
-import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
+import { isProjectPhotoConflictMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { RELOAD_BUTTON_ID } from './projectPhotoConflictPlacement';
 import { refreshProjectPhotoCache, saveProjectEdit } from './saveProjectEdit';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
@@ -81,7 +82,7 @@ export function ProjectPhotoConflictNotice({ actions, project, photo, document, 
   if (!document || !tabId || !head || (!forced && !projectPhotoIsStale(document, project, photo))) return null;
   return <div className={editor ? 'flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-danger bg-danger-surface px-3 py-2 text-[12px] text-primary' : 'space-y-1 text-[12px]'}
     data-project-photo-conflict="true">
-    <p role="alert">{COPY.stalePhoto}</p>
+    <p role="alert">{projectPhotoConflictMessage(projectPhotoConflictOrigin(project, photo, document))}</p>
     {failure ? <p role="status">{COPY.reloadFailed}</p> : null}
     <div className="flex flex-wrap gap-1.5">
       <button type="button" id={editor ? RELOAD_BUTTON_ID : undefined} className={BUTTON} disabled={busy || reloading} onClick={() => {
@@ -120,7 +121,7 @@ export function EditorConflictRecovery({ actions, document, photo, project, tabI
       actions.showToast?.(COPY.saved, 'success');
     } catch (error) {
       const message = error instanceof Error ? error.message : COPY.failed;
-      if (message !== COPY.stalePhoto) setFailure(message);
+      if (!isProjectPhotoConflictMessage(message)) setFailure(message);
     } finally { releaseProjectVersionWorkLease(lease); }
   };
   return <>

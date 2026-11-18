@@ -1,4 +1,5 @@
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
+import type { LibraryProject } from './types';
 
 type LibraryChange =
   | { kind: 'project-changed' | 'looks-changed'; projectId: string }
@@ -10,6 +11,12 @@ const listeners = new Set<Listener>();
 let channel: BroadcastChannel | null = null;
 let answeringPresence = false;
 const pendingPresence = new Set<() => void>();
+const localProjectListeners = new Set<(project: LibraryProject, previous: LibraryProject) => void>();
+
+export function subscribeLocalProjectWrites(listener: (project: LibraryProject, previous: LibraryProject) => void): () => void {
+  localProjectListeners.add(listener);
+  return () => { localProjectListeners.delete(listener); };
+}
 
 function openChannel(): BroadcastChannel | null {
   if (channel) return channel;
@@ -116,8 +123,14 @@ export function publishLibraryChange(change: LibraryChange): void {
   } catch { /* A missed hint cannot invalidate a committed write. */ }
 }
 
-export function publishLibraryChangeOnCommit(tx: IDBTransaction, change: LibraryChange): void {
+export function publishLibraryChangeOnCommit(tx: IDBTransaction, change: LibraryChange,
+  project?: LibraryProject, previous?: LibraryProject): void {
   try {
-    tx.addEventListener('complete', () => publishLibraryChange(change), { once: true });
+    tx.addEventListener('complete', () => {
+      if (project && previous) for (const listener of localProjectListeners) {
+        try { listener(project, previous); } catch { /* The peer hint can still be sent. */ }
+      }
+      publishLibraryChange(change);
+    }, { once: true });
   } catch { /* Optional peer hints cannot abort a stored write. */ }
 }

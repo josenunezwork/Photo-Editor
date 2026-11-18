@@ -5,6 +5,8 @@ export interface ProjectPhotoHead {
   readonly revisionAtAdd: number | null;
 }
 
+export type ProjectPhotoConflictOrigin = 'local' | 'peer';
+
 export function projectPhotoHead(ref: LibraryDocumentRef): ProjectPhotoHead | undefined {
   if (ref.source.kind === 'placeholder') return undefined;
   return { tileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,

@@ -8,7 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { getProjectDocumentLink, projectPhotoIsStale } from '@/ui/projects/projectDocumentLinkage';
-import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { isProjectPhotoConflictMessage, PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
@@ -33,7 +33,7 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
   }, [document, active]);
   if (!active || !document || !project || !ref || ref.source.kind === 'placeholder' || !actions) return null;
 
-  const stale = notice === PROJECT_LINKED_COPY.stalePhoto || projectPhotoIsStale(document, project, ref);
+  const stale = isProjectPhotoConflictMessage(notice) || projectPhotoIsStale(document, project, ref);
   const save = async (expectedHead?: ProjectPhotoHead) => {
     if (running.current) return;
     running.current = true; setBusy(true); setNotice(null);
@@ -48,13 +48,13 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
     } catch (error) {
       if (owner.current !== ticket) return;
       const message = error instanceof Error ? error.message : '';
-      setNotice(message === PROJECT_LINKED_COPY.stalePhoto || message === PROJECT_LINKED_COPY.full || message === PROJECT_LINKED_COPY.changed ? message : PROJECT_LINKED_COPY.failed);
+      setNotice(isProjectPhotoConflictMessage(message) || message === PROJECT_LINKED_COPY.full || message === PROJECT_LINKED_COPY.changed ? message : PROJECT_LINKED_COPY.failed);
     } finally { running.current = false; setBusy(false); }
   };
   return <section data-ask-project-save="true" className="grid shrink-0 gap-1 border-b border-border px-3 py-2 text-[11px] text-secondary">
     <p>{COPY.meaning(project.name)}</p>
     {stale && noticeOnCanvas ? <ProjectPhotoConflictLink className={`${ASK_CONTROL_CLASS} w-fit`} /> : stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
       busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={busy} onClick={() => { void save(); }}>{busy ? COPY.saving : COPY.save}</button>}
-    {notice && notice !== PROJECT_LINKED_COPY.stalePhoto ? <p role="status">{notice}</p> : null}
+    {notice && !isProjectPhotoConflictMessage(notice) ? <p role="status">{notice}</p> : null}
   </section>;
 }

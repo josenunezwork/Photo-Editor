@@ -4,6 +4,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { advanceProjectDocumentLink, getProjectDocumentLink } from './projectDocumentLinkage';
+import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
 import { readAskPhotoEditMemory, rememberAskPhotoBakedSnapshot } from '@/lib/library/askPhotoEditMemory';
@@ -12,7 +13,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { readProjectCollectionSaveReceipt, recordProjectCollectionSave } from './projectCollectionSaveState';
 import { projectAskPhotoBakeScopes } from './projectAskPhotoMemory';
-import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+import { projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 /** A Keep-bound capture installs one head, preserving all old versions and the original handle. */
 export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef, document: Document, actions: CanvasActions,
@@ -35,7 +36,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
     if (!matchesProjectPhotoHead(target, expectedHead) || target.source.kind !== 'snapshot'
       || target.source.tileDocumentId !== previous.tileDocumentId) {
       refreshProjectPhotoCache(fresh);
-      throw new Error(COPY.stalePhoto);
+      throw new Error(projectPhotoConflictMessage(projectPhotoConflictOrigin(fresh, target, document)));
     }
     actions.showToast?.(COPY.alreadySaved, 'info');
     return ref;
@@ -86,8 +87,12 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
     if (!committed) await discardFreshProjectDocumentSnapshotV1(saved);
   }
   if (result.status !== 'changed') {
-    if (stale && result.status === 'no-op') refreshProjectPhotoCache(result.project);
-    throw new Error(stale ? COPY.stalePhoto : COPY.changed);
+    if (stale && result.status === 'no-op') {
+      refreshProjectPhotoCache(result.project);
+      const target = result.project.documents.find(item => item.id === ref.id)!;
+      throw new Error(projectPhotoConflictMessage(projectPhotoConflictOrigin(result.project, target, document)));
+    }
+    throw new Error(COPY.changed);
   }
   rememberAskPhotoBakedSnapshot(memoryKey, bakedVisits, saved.tileDocumentId);
   const installed = result.project.documents.find(item => item.id === ref.id)!;

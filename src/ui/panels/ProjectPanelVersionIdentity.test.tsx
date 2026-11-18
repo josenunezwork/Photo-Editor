@@ -390,7 +390,7 @@ describe('ProjectPanel save-version document identity', () => {
       .toBe(nextThumb));
   });
 
-  it('reclaims its own staged snapshot after another tab wins the head', async () => {
+  it('reclaims its own staged snapshot and reports the same-tab conflict after another write wins the head', async () => {
     const { IDBFactory, IDBKeyRange } = await import('fake-indexeddb');
     const { loadProject, saveProject } = await import('@/lib/library/libraryDb');
     const { loadProjectDocumentSnapshotHeader, saveProjectDocumentSnapshotAtIdV1 } = await import('@/lib/library/projectDocuments');
@@ -399,11 +399,11 @@ describe('ProjectPanel save-version document identity', () => {
     const open = createBlankDocument(2, 2, 'Hero retouch');
     useEditorStore.setState({ document: open });
     rememberProjectDocumentLink(open.id, projectDocumentLink(CAMPAIGN.id, HEAD_REF, open.revision, CAMPAIGN.createdAt));
-    const winner: LibraryDocumentRef = { ...HEAD_REF, source: { kind: 'snapshot', tileDocumentId: 'tab-b-head' } };
+    const winner: LibraryDocumentRef = { ...HEAD_REF, source: { kind: 'snapshot', tileDocumentId: 'local-head' } };
     const capture = vi.fn(async () => {
       const pixels = { width: 2, height: 2, data: new Uint8Array(16).fill(255) };
       const staged = await saveProjectDocumentSnapshotAtIdV1({ document: open, composite: pixels,
-        readLayerPixels: () => pixels, fidelity: 'editable' }, 'tab-a-staged');
+        readLayerPixels: () => pixels, fidelity: 'editable' }, 'staged-edit');
       await saveProject({ ...CAMPAIGN, updatedAt: CAMPAIGN.updatedAt + 1, documents: [winner] });
       return staged;
     });
@@ -418,15 +418,15 @@ describe('ProjectPanel save-version document identity', () => {
       render(<><main aria-label="Canvas"><ProjectEditorPhotoConflictNotice actions={actions} /></main><ProjectPanel /></>);
       await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
       const canvas = within(screen.getByRole('main', { name: 'Canvas' }));
-      expect((await canvas.findByRole('alert')).textContent).toBe(PROJECT_LINKED_COPY.stalePhoto);
-      expect(screen.getAllByText(PROJECT_LINKED_COPY.stalePhoto)).toHaveLength(1);
+      expect((await canvas.findByRole('alert')).textContent).toBe(PROJECT_LINKED_COPY.stalePhotoLocal);
+      expect(screen.getAllByText(PROJECT_LINKED_COPY.stalePhotoLocal)).toHaveLength(1);
       const conflictLink = screen.getByRole<HTMLButtonElement>('button', { name: PROJECT_LINKED_COPY.reviewSaveConflict });
       await waitFor(() => expect(conflictLink.disabled).toBe(false));
       await user.click(conflictLink);
       expect(document.activeElement).toBe(canvas.getByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest }));
       expect(canvas.getByRole('button', { name: PROJECT_LINKED_COPY.saveAsNewVersion })).toBeTruthy();
       expect((await loadProject(CAMPAIGN.id))?.documents[0].source).toEqual(winner.source);
-      expect(await loadProjectDocumentSnapshotHeader('tab-a-staged')).toBeNull();
+      expect(await loadProjectDocumentSnapshotHeader('staged-edit')).toBeNull();
     } finally {
       clearProjectDocumentLinks();
       useDocumentTabsStore.setState(tabs, true);

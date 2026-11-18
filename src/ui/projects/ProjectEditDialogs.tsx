@@ -10,7 +10,7 @@ import { ProjectPhotoConflictNotice } from './ProjectPhotoConflictNotice';
 import { projectPhotoIsStale } from './projectDocumentLinkage';
 import { projectEditorSession } from './projectEditorSession';
 import { saveProjectEdit } from './saveProjectEdit';
-import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+import { isProjectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 const BUTTON = 'focus-ring rounded border border-border bg-input px-3 py-2 text-[12px] hover:bg-hover disabled:opacity-50';
 export type ProjectExportChoice = 'edited' | 'originals' | null;
@@ -25,7 +25,7 @@ export function ProjectEditSaveDialog({ project, refId, actions, onClose }: { pr
   const freshProject = useLibraryStore(state => state.projects.find(item => item.id === project.id)) ?? project;
   const photo = freshProject.documents.find(item => item.id === refId);
   const currentSession = projectEditorSession(project.id, refId, tabs, activeTabId, liveDocument);
-  const stale = message === COPY.stalePhoto || !!photo && projectPhotoIsStale(currentSession?.document ?? null, freshProject, photo);
+  const stale = isProjectPhotoConflictMessage(message) || !!photo && projectPhotoIsStale(currentSession?.document ?? null, freshProject, photo);
   const save = async (expectedHead?: ProjectPhotoHead) => {
     if (busy) return;
     setBusy(true); setMessage(COPY.saving);
@@ -50,7 +50,7 @@ export function ProjectEditSaveDialog({ project, refId, actions, onClose }: { pr
     {stale && photo ? <div className="mt-3"><ProjectPhotoConflictNotice actions={actions} project={freshProject}
       photo={photo} document={currentSession?.document ?? null} tabId={currentSession?.tabId ?? null} busy={busy}
       forced={stale} onSaveAsNew={head => { void save(head); }} onReloaded={onClose} /></div> : null}
-    {message && message !== COPY.stalePhoto ? <p role="status" className="mt-3 text-[12px]">{message}</p> : null}
+    {message && !isProjectPhotoConflictMessage(message) ? <p role="status" className="mt-3 text-[12px]">{message}</p> : null}
     <div className="mt-4 flex gap-2"><button type="button" className={BUTTON} disabled={stale || busy || (message === COPY.saved || message === COPY.alreadySaved)} onClick={() => { void save(); }}>{COPY.save}</button>
       <button type="button" className={BUTTON} disabled={busy} onClick={onClose}>{COPY.close}</button></div>
   </Dialog>;

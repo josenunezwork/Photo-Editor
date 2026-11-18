@@ -1,4 +1,5 @@
-import { matchesProjectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { subscribeLocalProjectWrites } from '@/lib/library/libraryNotifications';
+import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoConflictOrigin, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
 
@@ -26,6 +27,29 @@ export interface ProjectDocumentLink {
 }
 
 export const projectDocumentLinks = new Map<string, ProjectDocumentLink>();
+const localHeads = new WeakMap<ProjectDocumentLink, { head: ProjectPhotoHead; updatedAt: number }>();
+
+subscribeLocalProjectWrites((project, previous) => {
+  for (const link of projectDocumentLinks.values()) {
+    if (link.projectId !== project.id || link.projectCreatedAt !== project.createdAt) continue;
+    const ref = project.documents.find(item => item.id === link.refId);
+    const before = previous.documents.find(item => item.id === link.refId);
+    const head = ref && projectPhotoHead(ref);
+    const known = localHeads.get(link);
+    if (head && before && (!matchesProjectPhotoHead(before, head)
+      || known?.updatedAt === previous.updatedAt && matchesProjectPhotoHead(before, known.head))) {
+      localHeads.set(link, { head, updatedAt: project.updatedAt });
+    }
+  }
+});
+
+export function projectPhotoConflictOrigin(project: LibraryProject, ref: LibraryDocumentRef, document: Document | null): ProjectPhotoConflictOrigin {
+  const link = document && getProjectDocumentLink(document.id);
+  if (!link || link.projectId !== project.id || link.refId !== ref.id || project.createdAt !== link.projectCreatedAt) return 'peer';
+  const local = localHeads.get(link);
+  return local
+    && local.updatedAt === project.updatedAt && matchesProjectPhotoHead(ref, local.head) ? 'local' : 'peer';
+}
 
 /**
  * Returns the project/ref the live document `documentId` was opened from, or

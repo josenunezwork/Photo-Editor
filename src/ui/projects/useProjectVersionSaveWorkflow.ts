@@ -18,7 +18,8 @@ import { projectVersionDescription } from './projectDetailCopy';
 import { editableSnapshotDecision } from './projectSnapshotModel';
 import { advanceProjectDocumentLink, getProjectDocumentLink } from './projectDocumentLinkage';
 import { requestProjectVersionInspection } from './projectVersionInspectionRequest';
-import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
+import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
+import { isProjectPhotoConflictMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { PROJECT_VERSION_SAVE_COPY as COPY } from './projectVersionSaveCopy';
 
 export interface ProjectVersionSaveView {
@@ -193,8 +194,9 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
         : result?.status === 'refused' && result.reason === 'head-moved' ? await loadProjectStrict(attempt.view.projectId) : null;
       if (fresh) {
         refreshProjectPhotoCache(fresh);
-        if (!matchesProjectPhotoHead(fresh.documents.find(ref => ref.id === attempt.view.refId), attempt.expectedHead)) {
-          throw new Error(PROJECT_LINKED_COPY.stalePhoto);
+        const ref = fresh.documents.find(item => item.id === attempt.view.refId);
+        if (!matchesProjectPhotoHead(ref, attempt.expectedHead)) {
+          throw new Error(ref ? projectPhotoConflictMessage(projectPhotoConflictOrigin(fresh, ref, document)) : PROJECT_LINKED_COPY.stalePhoto);
         }
       }
       publish(attempt, { ...attempt.view, phase: 'not-attached', message: COPY.notAttached });
@@ -208,9 +210,11 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     evictionOptions?: VersionSaveEvictionOptionsV1,
   ) => {
     if (!attempt.current()) return;
-    const linkedRef = useLibraryStore.getState().projects
-      .find(candidate => candidate.id === attempt.view.projectId)?.documents.find(ref => ref.id === attempt.view.refId);
-    if (linkedRef && !matchesProjectPhotoHead(linkedRef, attempt.expectedHead)) throw new Error(PROJECT_LINKED_COPY.stalePhoto);
+    const project = useLibraryStore.getState().projects.find(candidate => candidate.id === attempt.view.projectId);
+    const linkedRef = project?.documents.find(ref => ref.id === attempt.view.refId);
+    if (project && linkedRef && !matchesProjectPhotoHead(linkedRef, attempt.expectedHead)) {
+      throw new Error(projectPhotoConflictMessage(projectPhotoConflictOrigin(project, linkedRef, attempt.document.deref() ?? null)));
+    }
     if (!evictionOptions) {
       const liveRef = useLibraryStore.getState().projects
         .find(candidate => candidate.id === attempt.view.projectId)
@@ -258,8 +262,8 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
         publish(attempt, { ...attempt.view, phase: 'blocked', message: `${COPY.blocked} ${decision.message.slice(0, 1024)}` });
       } else await checkEvictionBeforeCapture(attempt, 'editable');
     } catch (error) {
-      if (error instanceof Error && error.message === PROJECT_LINKED_COPY.stalePhoto) {
-        publish(attempt, { ...attempt.view, phase: 'stale-head', message: PROJECT_LINKED_COPY.stalePhoto });
+      if (error instanceof Error && isProjectPhotoConflictMessage(error.message)) {
+        publish(attempt, { ...attempt.view, phase: 'stale-head', message: error.message });
         return;
       }
       publish(attempt, { ...attempt.view, phase: attempt.dispatched ? 'unconfirmed' : 'blocked',

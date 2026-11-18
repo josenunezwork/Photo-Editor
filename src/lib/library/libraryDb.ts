@@ -586,7 +586,7 @@ function notifyProjectWrite(tx: IDBTransaction, project: LibraryProject, previou
   const moved = sources && project.documents.find(ref => sources.has(ref.id) && sources.get(ref.id) !== ref.source);
   publishLibraryChangeOnCommit(tx, moved
     ? { kind: 'photo-head-changed', projectId: project.id, photoId: moved.id }
-    : { kind: 'project-changed', projectId: project.id });
+    : { kind: 'project-changed', projectId: project.id }, project, previous);
 }
 
 /**

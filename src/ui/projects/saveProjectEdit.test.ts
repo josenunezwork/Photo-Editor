@@ -14,7 +14,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { retainProjectBatchResult } from './retainProjectBatchResult';
 import { saveProjectEdit } from './saveProjectEdit';
 import { addCurrentDocument } from './addCurrentDocument';
-import { rememberProjectDocumentLink, projectDocumentLink, clearProjectDocumentLinks } from './projectDocumentLinkage';
+import { rememberProjectDocumentLink, projectDocumentLink, clearProjectDocumentLinks, projectPhotoIsStale } from './projectDocumentLinkage';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
 
@@ -91,6 +91,10 @@ describe('save a project photo edit', () => {
     ref.source = { kind: 'snapshot', tileDocumentId: 'old-head', fidelity: 'editable' };
     ref.versions = [{ id: 'earlier', tileDocumentId: 'earlier-tile', savedAt: 1, estimatedBytes: 16, revisionAtSave: 0 }];
     await saveProject(project);
+    const link = projectDocumentLink(project.id, ref, document.revision, project.createdAt);
+    rememberProjectDocumentLink(document.id, link);
+    const other = makeSingleLayerDocument();
+    rememberProjectDocumentLink(other.id, link);
     const assertActive = vi.fn();
     const receipt = await retainProjectBatchResult(actions, project.id, ref, {
       documentId: document.id, leaseId: 'batch', tabId: 'batch-tab', sourceDocumentId: null, sourceTabId: 'source-tab',
@@ -100,6 +104,8 @@ describe('save a project photo edit', () => {
     expect(receipt).toEqual({ tileDocumentId: 'saved-edit', projectUpdatedAt: stored.updatedAt });
     expect(stored.documents[0].versions?.map(version => version.tileDocumentId)).toEqual(['earlier-tile', 'old-head']);
     expect(actions.captureLibrarySnapshot).toHaveBeenCalledWith('editable', expect.objectContaining({ expectedDocument: document }));
+    expect(projectPhotoIsStale(document, stored, stored.documents[0])).toBe(false);
+    expect(projectPhotoIsStale(other, stored, stored.documents[0])).toBe(true);
     expect(await loadTileMaintenanceRecords()).not.toContainEqual(expect.objectContaining({ state: 'delete-pending' }));
   });
   it('Add Current saves a linked photo into its item instead of appending a duplicate', async () => {
@@ -135,10 +141,10 @@ describe('save a project photo edit', () => {
     };
     const winner = await capture('tab-b');
     ref = { ...ref, source: { kind: 'snapshot', tileDocumentId: 'base' }, revisionAtAdd: 1 };
-    rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
     const moved: LibraryDocumentRef = { ...ref, source: { kind: 'snapshot', tileDocumentId: winner.tileDocumentId } };
     const fresh = { ...project, updatedAt: 2, documents: [moved] };
     await saveProject(fresh);
+    rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
     useLibraryStore.setState({ projects: [fresh] });
     actions.captureLibrarySnapshot = vi.fn(async () => capture('refused-tab-a'));
     await expect(saveProjectEdit(project.id, moved, document, actions)).rejects.toThrow(COPY.stalePhoto);
@@ -151,6 +157,19 @@ describe('save a project photo edit', () => {
     const saved = await saveProjectEdit(project.id, moved, document, actions, 'editable', { expectedHead: projectPhotoHead(moved) });
     expect(saved.versions?.map(version => version.tileDocumentId)).toEqual([winner.tileDocumentId]);
     expect(await loadProjectDocumentSnapshotHeader('accepted-tab-a')).not.toBeNull();
+  });
+
+  it('reports a same-tab restore without advancing an editor that still shows the old head', async () => {
+    ref.source = { kind: 'snapshot', tileDocumentId: 'base' };
+    ref.versions = [{ id: 'earlier', tileDocumentId: 'earlier-tile', savedAt: 1, estimatedBytes: 16, revisionAtSave: 0 }];
+    await saveProject(project);
+    rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
+
+    expect((await useLibraryStore.getState().restoreDocumentVersion(project.id, ref.id, 'earlier')).status).toBe('changed');
+    const [restored] = useLibraryStore.getState().projects;
+    expect(projectPhotoIsStale(document, restored, restored.documents[0])).toBe(true);
+    await expect(saveProjectEdit(project.id, restored.documents[0], document, actions)).rejects.toThrow(COPY.stalePhotoLocal);
+    expect((await loadProject(project.id))?.documents[0].source).toEqual(restored.documents[0].source);
   });
 
   it('keeps every existing version when capacity is full', async () => {
