@@ -12,7 +12,7 @@ import { parseAutomationCommand } from '@/lib/automation/recipe/commands';
 import { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAutomation';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
-import { learnBrandMarks, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { learnBrandMarks, parseBrandMarkSet, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
@@ -462,6 +462,33 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
   // Without mark learning, the detached corner badge triggers more-than-one-product rather than sneaking into the matte.
   expect(offReceipt).toMatchObject({ count: 3, written: 0, needsCheck: 3 });
   expect(offReceipt.rows.every(r => r.failures.includes('more-than-one-product'))).toBe(true);
+
+  // Untrusted --brand-marks FILE validation: reject all-alpha templates on parse, discard untrusted witnesses,
+  // and verify unexplained ink per photo so a screw inside the logo box is never erased.
+  const learnedValid = learnBrandMarks(rasters);
+  const parsedValid = parseBrandMarkSet(serializeBrandMarkSet(learnedValid));
+  expect(parsedValid.templates[0]!.witnesses).toBe(0);
+  expect(parsedValid.templates[0]!.members).toBe(0);
+
+  const allAlphaPatch = learnedValid.templates[0]!.patchRgba.slice();
+  for (let i = 3; i < allAlphaPatch.length; i += 4) allAlphaPatch[i] = 255;
+  const tamperedMarksPath = join(root, 'tampered-marks.json');
+  await writeFile(tamperedMarksPath, serializeBrandMarkSet({
+    photos: 99,
+    templates: [{ ...learnedValid.templates[0]!, witnesses: 99, members: 99, patchRgba: allAlphaPatch }],
+  }));
+  expect(() => parseBrandMarkSet(serializeBrandMarkSet({
+    photos: 99,
+    templates: [{ ...learnedValid.templates[0]!, witnesses: 99, members: 99, patchRgba: allAlphaPatch }],
+  }))).toThrow(/Invalid brand-mark template patch/);
+  await expect(runMethodFiles({
+    method: roundTripped,
+    input,
+    out: join(root, 'out-tampered'),
+    jobs: 1,
+    execute: executeMethodWork,
+    brandMarks: tamperedMarksPath,
+  })).rejects.toThrow(/Invalid brand-mark template patch/);
 });
 
 it('tells the person in plain words when the CLI is given an earlier-version method file and does not run it', async () => {

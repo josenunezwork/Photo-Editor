@@ -454,6 +454,64 @@ export interface VerifiedBrandMarkTemplate {
 }
 
 /**
+ * Validates that a `96 × 32` brand-mark template patch has bounded ink coverage (never an all-covered block),
+ * real graphic contrast against its background cells, and alpha consistent with `patchInk` and RGB contrast.
+ * Shared by both untrusted file parsing (`parseBrandMarkSet`) and per-photo runtime verification.
+ */
+export function validateBrandMarkTemplatePatch(
+  patchRgba: Uint8Array,
+  patchInk: Uint8Array,
+): { readonly ok: true; readonly patchBg: readonly [number, number, number] } | { readonly ok: false } {
+  const total = PW * PH;
+  if (!(patchRgba instanceof Uint8Array) || patchRgba.length !== total * 4
+    || !(patchInk instanceof Uint8Array) || patchInk.length !== total) {
+    return { ok: false };
+  }
+  const bgCh: number[][] = [[], [], []];
+  let activeInkCells = 0;
+  let alphaCells = 0;
+  let lumSum = 0;
+  let lumSqSum = 0;
+  for (let i = 0; i < total; i++) {
+    const v = patchInk[i]!;
+    if (v !== 0 && v !== 1) return { ok: false };
+    if (v === 1) activeInkCells++;
+    else for (let c = 0; c < 3; c++) bgCh[c]!.push(patchRgba[i * 4 + c]!);
+    if (patchRgba[i * 4 + 3]! > 0) alphaCells++;
+    const lum = luminance(patchRgba, i * 4);
+    lumSum += lum;
+    lumSqSum += lum * lum;
+  }
+  const minInk = Math.ceil(total * 0.02);
+  const maxInk = Math.floor(total * 0.90);
+  const maxAlpha = Math.floor(total * 0.92);
+  if (activeInkCells < minInk || activeInkCells > maxInk || bgCh[0]!.length < total - maxInk || alphaCells > maxAlpha) {
+    return { ok: false };
+  }
+  const meanLum = lumSum / total;
+  const stdLum = Math.sqrt(Math.max(0, lumSqSum / total - meanLum * meanLum));
+  if (stdLum < 8) return { ok: false };
+
+  const patchBg: [number, number, number] = [median(bgCh[0]!), median(bgCh[1]!), median(bgCh[2]!)];
+  let contrastingInkCells = 0;
+  let inkAlphaCells = 0;
+  for (let i = 0; i < total; i++) {
+    const diff = channelDistance(patchRgba, i * 4, patchBg);
+    const alpha = patchRgba[i * 4 + 3]!;
+    if (patchInk[i] === 1) {
+      if (diff > 12) contrastingInkCells++;
+      if (alpha > 0) inkAlphaCells++;
+    } else if (alpha > 0) {
+      // Non-ink cells may carry only faint antialias fringe where RGB actually departs from patchBg.
+      if (diff <= 8 || alpha > 64) return { ok: false };
+    }
+  }
+  if (contrastingInkCells < Math.max(16, Math.ceil(activeInkCells * 0.50))) return { ok: false };
+  if (inkAlphaCells < Math.ceil(contrastingInkCells * 0.50)) return { ok: false };
+  return { ok: true, patchBg };
+}
+
+/**
  * Re-verifies a candidate mark against its `96 × 32` template patch directly on `image.rgba` and derives the exact
  * pixels explained by the template (plus a 2-px antialias fringe). `BRAND_MARK_RULES.matchCorrelation` (0.82) is the
  * empirical floor: across 122 catalogue photos at five resolutions/tiers the weakest true mark scores 0.826 while
@@ -486,21 +544,8 @@ export function verifyBrandMarkTemplateOnSource(
   const insetY = bottom(corner) ? height - (box.y + box.height) : box.y;
   if (insetX > width * 0.12 || insetY > height * 0.12) return { matched: false };
 
-  const bgCh: number[][] = [[], [], []];
-  let activeInkCells = 0;
-  for (let i = 0; i < PW * PH; i++) {
-    const v = templatePatchInk[i]!;
-    if (v !== 0 && v !== 1) return { matched: false };
-    if (v === 1) activeInkCells++;
-    else for (let c = 0; c < 3; c++) bgCh[c]!.push(templatePatchRgba[i * 4 + c]!);
-  }
-  if (activeInkCells < 8 || bgCh[0]!.length < 8) return { matched: false };
-  const patchBg = [median(bgCh[0]!), median(bgCh[1]!), median(bgCh[2]!)];
-  let contrastingInkCells = 0;
-  for (let i = 0; i < PW * PH; i++) {
-    if (templatePatchInk[i] && channelDistance(templatePatchRgba, i * 4, patchBg) > 12) contrastingInkCells++;
-  }
-  if (contrastingInkCells < 8) return { matched: false };
+  const patchCheck = validateBrandMarkTemplatePatch(templatePatchRgba, templatePatchInk);
+  if (!patchCheck.ok) return { matched: false };
 
   const agreement = shiftedAgreement(templatePatchRgba, canonicalPatch(image, box));
   if (agreement.correlation < R.matchCorrelation || agreement.difference > R.matchDifference) {
@@ -571,14 +616,9 @@ export function verifyBrandMarkTemplateOnSource(
   const isRealProduct = (x: number, y: number) =>
     x >= rx0 && x <= rx1 && y >= ry0 && y <= ry1 && realIds.has(nearbyParts.labels[(y - ry0) * rw + (x - rx0)]!);
 
-  // Explain ink strictly from the learned template's strokes (grown by 1 patch cell for resampling quantization)
-  // plus a 2-px antialias fringe in source space. Separate parts inside `box` outside the template stay 0.
-  const patchSupport = dilate(
-    Uint8Array.from({ length: PW * PH }, (_, i) => (templatePatchInk[i]! > 0 || templatePatchRgba[i * 4 + 3]! > 0 ? 1 : 0)),
-    PW,
-    PH,
-    1,
-  );
+  // Explain ink strictly from the verified template's ink mask (grown by 1 patch cell for resampling quantization)
+  // plus a 2-px antialias fringe in source space. Never widen support using untrusted patch alpha bytes.
+  const patchSupport = dilate(templatePatchInk, PW, PH, 1);
   const seed = new Uint8Array(ww * wh);
   for (let y = wy0; y <= wy1; y++) {
     const cy = Math.floor((y - box.y + 0.5) * PH / box.height);

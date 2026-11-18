@@ -441,4 +441,43 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     expect(islands!.islandCount).toBeGreaterThanOrEqual(5);
     expect(islands!.inkPixels).toBeGreaterThanOrEqual(6);
   });
+
+  it('rejects a hand-made all-alpha or all-covered template and erases nothing when a screw sits in the logo box', () => {
+    function paintGapped(image: BrandMarkRaster, x0: number, y0: number, w: number, h: number) {
+      paintRect(image, x0, y0, w, Math.round(h * 0.48), [28, 64, 124]);
+      paintRect(image, x0 + Math.round(w * 0.30), y0 + h - 5, Math.round(w * 0.40), 5, [70, 78, 92]);
+    }
+    const studio = [0, 1, 2].map(i => {
+      const img = canvas(320, 320);
+      paintRect(img, 70 + i * 16, 36 + i * 10, 130, 210, [105 + i * 28, 118, 132]);
+      paintGapped(img, 232, 286, 84, 30);
+      return img;
+    });
+    const learned = learnBrandMarks(studio);
+    const tmpl = learned.templates[0]!;
+
+    // Hand-made tampered template: valid RGB & ink strokes, but alpha=255 on every cell + inflated witnesses=99.
+    const allAlphaRgba = tmpl.patchRgba.slice();
+    for (let i = 3; i < allAlphaRgba.length; i += 4) allAlphaRgba[i] = 255;
+    const tamperedSet = {
+      photos: 99,
+      templates: [{ ...tmpl, witnesses: 99, members: 99, patchRgba: allAlphaRgba }],
+    };
+
+    const withScrew = canvas(320, 320);
+    paintRect(withScrew, 84, 40, 136, 210, [95, 110, 126]);
+    paintGapped(withScrew, 232, 286, 84, 30);
+    paintRect(withScrew, 234, 309, 8, 6, [52, 56, 62]); // detached screw inside templateBox whitespace
+
+    // Must not match or clear a single pixel.
+    expect(findBrandMark(withScrew, tamperedSet)).toBeNull();
+
+    // All-covered patchInk (100% ink) is also rejected.
+    const allInk = new Uint8Array(tmpl.patchInk.length).fill(1);
+    const allCoveredSet = {
+      photos: 99,
+      templates: [{ ...tmpl, witnesses: 99, members: 99, patchInk: allInk }],
+    };
+    expect(findBrandMark(withScrew, allCoveredSet)).toBeNull();
+  });
 });

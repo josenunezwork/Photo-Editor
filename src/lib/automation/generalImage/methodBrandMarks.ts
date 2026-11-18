@@ -10,6 +10,7 @@ import {
   findBrandMark,
   findRenderedDetachedIslands,
   learnBrandMarks,
+  validateBrandMarkTemplatePatch,
   type BrandMarkBox,
   type BrandMarkCorner,
   type BrandMarkFinding,
@@ -221,7 +222,7 @@ export function parseBrandMarkSet(jsonText: string): BrandMarkSet {
   const root = readExactDataRecord(parsed, { required: ['schema', 'photos', 'templates'] });
   const rawTemplates = root && readDenseDataArray(root.templates, 16);
   if (!root || root.schema !== 'brand-mark-set-v1'
-    || typeof root.photos !== 'number' || !Number.isSafeInteger(root.photos) || root.photos < 0
+    || typeof root.photos !== 'number' || !Number.isSafeInteger(root.photos) || root.photos < 0 || root.photos > 100_000
     || !rawTemplates) {
     throw new Error('Invalid brand-mark set file.');
   }
@@ -235,11 +236,12 @@ export function parseBrandMarkSet(jsonText: string): BrandMarkSet {
     const anchors = t && readDenseDataArray(t.scaleAnchors, 32);
     if (!t || !sampleRec || typeof t.id !== 'string' || t.id.length < 1 || t.id.length > 80
       || !CORNERS.includes(t.corner as BrandMarkCorner)
-      || typeof t.witnesses !== 'number' || !Number.isSafeInteger(t.witnesses) || t.witnesses < BRAND_MARK_RULES.minimumWitnesses
-      || typeof t.members !== 'number' || !Number.isSafeInteger(t.members) || t.members < t.witnesses
+      || typeof t.witnesses !== 'number' || !Number.isSafeInteger(t.witnesses) || t.witnesses < 0 || t.witnesses > 100_000
+      || typeof t.members !== 'number' || !Number.isSafeInteger(t.members) || t.members < t.witnesses || t.members > 100_000
       || typeof t.patchRgbaBase64 !== 'string' || typeof t.patchInkBase64 !== 'string'
-      || typeof sampleRec.width !== 'number' || !Number.isSafeInteger(sampleRec.width) || sampleRec.width < 1 || sampleRec.width > 1024
-      || typeof sampleRec.height !== 'number' || !Number.isSafeInteger(sampleRec.height) || sampleRec.height < 1 || sampleRec.height > 1024
+      || typeof sampleRec.width !== 'number' || !Number.isSafeInteger(sampleRec.width) || sampleRec.width < 16 || sampleRec.width > 1024
+      || typeof sampleRec.height !== 'number' || !Number.isSafeInteger(sampleRec.height) || sampleRec.height < 8 || sampleRec.height > 512
+      || sampleRec.width * sampleRec.height > 262_144
       || typeof sampleRec.rgbaBase64 !== 'string'
       || !anchors?.length) {
       throw new Error('Invalid brand-mark template entry.');
@@ -248,6 +250,9 @@ export function parseBrandMarkSet(jsonText: string): BrandMarkSet {
     const patchInk = decodeGeneralImageBytes(t.patchInkBase64, patchPixels);
     const sampleRgba = decodeGeneralImageBytes(sampleRec.rgbaBase64, sampleRec.width * sampleRec.height * 4);
     if (!patchRgba || !patchInk || !sampleRgba) throw new Error('Invalid brand-mark template raster.');
+    if (!validateBrandMarkTemplatePatch(patchRgba, patchInk).ok) {
+      throw new Error('Invalid brand-mark template patch.');
+    }
     const scaleAnchors: BrandMarkScaleAnchor[] = [];
     for (const rawAnchor of anchors) {
       const a = readExactDataRecord(rawAnchor, {
@@ -255,9 +260,14 @@ export function parseBrandMarkSet(jsonText: string): BrandMarkSet {
       });
       if (!a || typeof a.widthFraction !== 'number' || typeof a.heightFraction !== 'number'
         || typeof a.insetXFraction !== 'number' || typeof a.insetYFraction !== 'number'
-        || typeof a.count !== 'number' || !Number.isSafeInteger(a.count) || a.count < 1
-        || a.widthFraction <= 0 || a.heightFraction <= 0
-        || a.insetXFraction < 0 || a.insetYFraction < 0
+        || typeof a.count !== 'number' || !Number.isSafeInteger(a.count) || a.count < 1 || a.count > 100_000
+        || !Number.isFinite(a.widthFraction) || !Number.isFinite(a.heightFraction)
+        || !Number.isFinite(a.insetXFraction) || !Number.isFinite(a.insetYFraction)
+        || a.widthFraction < BRAND_MARK_RULES.minimumWidth * 0.5 || a.widthFraction > 0.40
+        || a.heightFraction < BRAND_MARK_RULES.minimumHeight * 0.5 || a.heightFraction > 0.20
+        || a.widthFraction * a.heightFraction > 0.10
+        || a.insetXFraction < 0 || a.insetXFraction > 0.12
+        || a.insetYFraction < 0 || a.insetYFraction > 0.12
         || a.insetXFraction + a.widthFraction > 1.01 || a.insetYFraction + a.heightFraction > 1.01) {
         throw new Error('Invalid brand-mark scale anchor.');
       }
@@ -272,8 +282,9 @@ export function parseBrandMarkSet(jsonText: string): BrandMarkSet {
     templates.push({
       id: t.id,
       corner: t.corner as BrandMarkCorner,
-      witnesses: t.witnesses,
-      members: t.members,
+      // Never trust witness counts from an external file: supplied templates are verified per photo at run time.
+      witnesses: 0,
+      members: 0,
       patchRgba,
       patchInk,
       scaleAnchors,
