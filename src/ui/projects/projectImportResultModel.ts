@@ -29,6 +29,14 @@ export type ProjectImportUpgradeState =
       readonly actionLabel: string;
     }
   | {
+      readonly phase: 'replacing';
+      readonly pairs: readonly import('@/lib/library/organization-lazy/projectImportUpgradeMatch').ImportUpgradeMatchPair[];
+      readonly selectedIds: ReadonlySet<string>;
+      readonly done: number;
+      readonly total: number;
+      readonly stopping: boolean;
+    }
+  | {
       readonly phase: 'replaced';
       readonly replacedCount: number;
       readonly skipped: readonly import('@/lib/library/organization-lazy/projectImportUpgradeActions').ImportUpgradeSkippedPair[];

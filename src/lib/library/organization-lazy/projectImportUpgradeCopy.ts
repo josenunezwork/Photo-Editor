@@ -49,6 +49,7 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
   keepSeparate: 'Keep Separate',
   undoAction: 'Undo Replace',
   undoingAction: 'Undoing…',
+  undoLifetime: 'Undo is available until you leave this page',
   dialogTitle: 'Replace Matching Photos',
   dialogDescription:
     'Each selected photo gets the new file as its current version. Ratings, flags and details stay on the photo, and the current photo stays in Versions.',
@@ -60,6 +61,8 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
   confirmReplace: (count: number): string => `Replace ${countNoun(count, 'Photo')}`,
   replacingProgress: (done: number, total: number): string =>
     `Replacing ${done.toLocaleString()} of ${total.toLocaleString()}…`,
+  stoppingProgress: (done: number, total: number): string =>
+    `Stopping after the current photo (${done.toLocaleString()} of ${total.toLocaleString()})…`,
   stopReplace: 'Stop',
   pairCheckboxLabel: (
     title: string,
@@ -94,7 +97,7 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
       if (stopped) return 'Stopped before any photos were replaced. Both copies were kept.';
       return `Could not replace ${countNoun(skipped.length, 'photo')} — kept separate${reasonText}.`;
     }
-    const base = `${stopped ? 'Stopped · ' : ''}Replaced ${countNoun(replaced, 'photo')} with the new ${replaced === 1 ? 'file' : 'files'}. Earlier versions stay in Versions.`;
+    const base = `${stopped ? 'Stopped · ' : ''}Replaced ${countNoun(replaced, 'photo')} with the new ${replaced === 1 ? 'file' : 'files'}. Every replaced photo keeps its earlier file in Versions.`;
     if (skipped.length === 0) return base;
     return `${base} Kept ${countNoun(skipped.length, 'photo')} separate${reasonText}.`;
   },

@@ -3,6 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
+import { loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
 import { PROJECT_IMPORT_UPGRADE_COPY as UPGRADE_COPY } from '@/lib/library/organization-lazy/projectImportUpgradeCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -70,6 +71,9 @@ function Harness({ onReady }: { onReady: (workflow: ProjectImportResults) => voi
 describe('ProjectImportUpgradeDialog and notice flow', () => {
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.mocked(loadProjectDocumentSnapshotHeader).mockImplementation(async () => ({
+      document: { id: 'doc', width: 1200, height: 1200 },
+    }) as unknown as Awaited<ReturnType<typeof loadProjectDocumentSnapshotHeader>>);
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
     useEditorStore.setState({ hubOpen: true });
@@ -161,6 +165,8 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     expect(upgradedProject.documents[8]).toMatchObject({ id: 'in-7', width: 1200, height: 1200 });
 
     const undoBtn = await screen.findByRole('button', { name: RESULT_COPY.undoReplace });
+    expect(screen.getByText('Undo is available until you leave this page')).toBeTruthy();
+    expect(screen.getByText(/Every replaced photo keeps its earlier file in Versions\./u)).toBeTruthy();
     fireEvent.click(undoBtn);
 
     await waitFor(async () => {
@@ -211,5 +217,81 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     expect(within(dialog).getByText(UPGRADE_COPY.pairWarning('smaller'))).toBeTruthy();
     expect(within(dialog).getByText(UPGRADE_COPY.pairWarning('different-shape'))).toBeTruthy();
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.confirmReplace(0) }).disabled).toBe(true);
+  });
+
+  it('stops cleanly after the current photo when the confirm dialog is closed mid-run and still shows the result with Undo', async () => {
+    const existing = [
+      makeDoc('ex-a', 'SKU-A10', 320, 320, THUMB_A),
+      makeDoc('ex-b', 'SKU-B20', 320, 320, THUMB_A),
+      makeDoc('ex-c', 'SKU-C30', 320, 320, THUMB_A),
+    ];
+    await saveProject({ id: 'p1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: existing });
+    const initial = (await loadProjectStrict('p1'))!;
+    useLibraryStore.setState({ projects: [initial] });
+
+    let latestWorkflow!: ProjectImportResults;
+    render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+    const ticket = latestWorkflow.capture('p1', 'detail-drop');
+
+    const incoming = [
+      makeDoc('in-a', 'SKU-A10', 1200, 1200, THUMB_B),
+      makeDoc('in-b', 'SKU-B20', 1200, 1200, THUMB_B),
+      makeDoc('in-c', 'SKU-C30', 1200, 1200, THUMB_B),
+    ];
+    await saveProject({ ...initial, updatedAt: 2, documents: [...initial.documents, ...incoming] });
+    useLibraryStore.setState({ projects: [(await loadProjectStrict('p1'))!] });
+
+    let releaseFirstPhoto!: () => void;
+    const firstPhotoGate = new Promise<void>(resolve => { releaseFirstPhoto = resolve; });
+    let notifyFirstPhotoStarted!: () => void;
+    const firstPhotoStarted = new Promise<void>(resolve => { notifyFirstPhotoStarted = resolve; });
+
+    vi.mocked(loadProjectDocumentSnapshotHeader).mockImplementation(async (tileId: string) => {
+      if (tileId === 'tile-ex-a') {
+        notifyFirstPhotoStarted();
+        await firstPhotoGate;
+      }
+      return { document: { id: tileId, width: 1200, height: 1200 } } as unknown as Awaited<ReturnType<typeof loadProjectDocumentSnapshotHeader>>;
+    });
+
+    latestWorkflow.publish(ticket, {
+      kind: 'returned',
+      summary: { added: 3, skipped: [], total: 3, stopped: false },
+      sources: incoming.map(doc => ({ file: new File([new Uint8Array([1])], `${doc.title}.jpg`, { type: 'image/jpeg' }) })),
+      scanLimitReached: false,
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+    });
+
+    const openBtn = await screen.findByRole('button', { name: 'Replace 3 with the New Files…' });
+    fireEvent.click(openBtn);
+    const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+    fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(3) }));
+
+    await firstPhotoStarted;
+    // Close the confirm dialog mid-run via Escape while photo 1 is still finishing.
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: UPGRADE_COPY.dialogTitle })).toBeNull();
+    });
+
+    // Let photo 1 finish; photos 2 and 3 must not run, and the stopped result + Undo must appear.
+    releaseFirstPhoto();
+    const undoBtn = await screen.findByRole('button', { name: RESULT_COPY.undoReplace });
+    expect(screen.getByText('Undo is available until you leave this page')).toBeTruthy();
+    expect(screen.getByText(
+      'Stopped · Replaced 1 photo with the new file. Every replaced photo keeps its earlier file in Versions.',
+    )).toBeTruthy();
+
+    const afterStopped = (await loadProjectStrict('p1'))!;
+    expect(afterStopped.documents.map(doc => doc.id)).toEqual(['ex-a', 'ex-b', 'ex-c', 'in-b', 'in-c']);
+    expect(afterStopped.documents[0]!.width).toBe(1200);
+    expect(afterStopped.documents[1]!.width).toBe(320);
+
+    fireEvent.click(undoBtn);
+    await waitFor(async () => {
+      const afterUndo = (await loadProjectStrict('p1'))!;
+      expect(afterUndo.documents.map(doc => doc.id)).toEqual(['ex-a', 'ex-b', 'ex-c', 'in-a', 'in-b', 'in-c']);
+      expect(afterUndo.documents[0]!.width).toBe(320);
+    });
   });
 });

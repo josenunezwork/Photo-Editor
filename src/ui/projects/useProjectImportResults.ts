@@ -27,6 +27,7 @@ interface Visit {
   review: ProjectImportResultReview | null;
   focus: ProjectImportResultReview | null;
   matchControllers: Map<number, AbortController>;
+  upgradeRunControllers: Map<number, AbortController>;
 }
 export interface ProjectImportResults extends ProjectImportResultPublisher {
   reports: readonly ProjectImportResult[];
@@ -37,6 +38,8 @@ export interface ProjectImportResults extends ProjectImportResultPublisher {
   restoreFocus: (shown: ProjectImportResultReview) => void;
   openUpgrade?: (id: number, opener: HTMLButtonElement) => void;
   dismissUpgrade?: (id: number) => void;
+  startUpgrade?: (id: number, selectedIds: ReadonlySet<string>, shown: ProjectImportResultReview) => void;
+  stopUpgrade?: (id: number) => void;
   completeUpgrade?: (id: number, upgrade: ProjectImportUpgradeState, shown: ProjectImportResultReview) => void;
   undoUpgrade?: (id: number) => void;
 }
@@ -50,16 +53,27 @@ export function useProjectImportResults(): ProjectImportResults {
   const [reports, setReports] = useState<readonly ProjectImportResult[]>([]);
   const [review, setReview] = useState<ProjectImportResultReview | null>(null);
   useLayoutEffect(() => {
-    const owner: Visit = { token: {}, active: projectsVisible(), serial: 0, reports: [], review: null, focus: null, matchControllers: new Map() };
+    const owner: Visit = {
+      token: {},
+      active: projectsVisible(),
+      serial: 0,
+      reports: [],
+      review: null,
+      focus: null,
+      matchControllers: new Map(),
+      upgradeRunControllers: new Map(),
+    };
     visit.current = owner;
     setReports([]); setReview(null);
-    const abortMatches = () => {
+    const abortBackground = () => {
       for (const controller of owner.matchControllers.values()) controller.abort();
       owner.matchControllers.clear();
+      for (const controller of owner.upgradeRunControllers.values()) controller.abort();
+      owner.upgradeRunControllers.clear();
     };
     const retire = () => {
       if (!owner.active) return;
-      abortMatches();
+      abortBackground();
       owner.active = false; owner.reports = []; owner.review = null; owner.focus = null;
       if (visit.current === owner) { setReports([]); setReview(null); }
     };
@@ -68,12 +82,15 @@ export function useProjectImportResults(): ProjectImportResults {
       if (!owner.active) return;
       if (next.hubSection !== 'projects') { retire(); return; }
       if (next.hubProjectId !== previous.hubProjectId) {
+        if (owner.review?.mode === 'upgrade') {
+          owner.upgradeRunControllers.get(owner.review.id)?.abort();
+        }
         owner.review = null; owner.focus = null;
         if (visit.current === owner) setReview(null);
       }
     });
     return () => {
-      offEditor(); offLibrary(); abortMatches(); owner.active = false; owner.reports = []; owner.review = null; owner.focus = null;
+      offEditor(); offLibrary(); abortBackground(); owner.active = false; owner.reports = []; owner.review = null; owner.focus = null;
       if (visit.current === owner) visit.current = null;
     };
   }, []);
@@ -104,6 +121,9 @@ export function useProjectImportResults(): ProjectImportResults {
       const retainedIds = new Set([...owner.reports, result].slice(-PROJECT_IMPORT_RESULT_LIMITS.reports).map(entry => entry.id));
       for (const [id, controller] of owner.matchControllers) {
         if (!retainedIds.has(id)) { controller.abort(); owner.matchControllers.delete(id); }
+      }
+      for (const [id, controller] of owner.upgradeRunControllers) {
+        if (!retainedIds.has(id)) { controller.abort(); owner.upgradeRunControllers.delete(id); }
       }
       owner.reports = [...owner.reports, result].slice(-PROJECT_IMPORT_RESULT_LIMITS.reports);
       if (owner.review && !owner.reports.some(entry => entry.id === owner.review?.id)) {
@@ -214,6 +234,84 @@ export function useProjectImportResults(): ProjectImportResults {
       return rest;
     });
   };
+  const stopUpgrade = (id: number) => {
+    const owner = current();
+    if (!owner) return;
+    const controller = owner.upgradeRunControllers.get(id);
+    if (!controller) return;
+    controller.abort();
+    updateReport(owner, id, entry =>
+      entry.upgrade?.phase === 'replacing' && !entry.upgrade.stopping
+        ? { ...entry, upgrade: { ...entry.upgrade, stopping: true } }
+        : entry);
+  };
+  const startUpgrade = (id: number, selectedIds: ReadonlySet<string>, shown: ProjectImportResultReview) => {
+    const owner = current();
+    const report = owner?.reports.find(entry => entry.id === id);
+    if (!owner || report?.upgrade?.phase !== 'available' || owner.upgradeRunControllers.has(id)) return;
+    const allPairs = report.upgrade.pairs;
+    const selectedPairs = allPairs.filter(pair => selectedIds.has(pair.existingId));
+    if (selectedPairs.length === 0) return;
+    const controller = new AbortController();
+    owner.upgradeRunControllers.set(id, controller);
+    updateReport(owner, id, entry => ({
+      ...entry,
+      upgrade: {
+        phase: 'replacing',
+        pairs: allPairs,
+        selectedIds: new Set(selectedIds),
+        done: 0,
+        total: selectedPairs.length,
+        stopping: false,
+      },
+    }));
+    void Promise.all([
+      import('@/lib/library/organization-lazy/projectImportUpgradeActions'),
+      import('@/lib/library/organization-lazy/projectImportUpgradeCopy'),
+    ]).then(async ([actionsMod, copyMod]) => {
+      const runResult = await actionsMod.replaceProjectImportUpgrades({
+        projectId: report.projectId,
+        projectCreatedAt: report.projectCreatedAt,
+        pairs: selectedPairs,
+        signal: controller.signal,
+        onProgress: (done, total) => {
+          updateReport(owner, id, entry =>
+            entry.upgrade?.phase === 'replacing'
+              ? { ...entry, upgrade: { ...entry.upgrade, done, total } }
+              : entry);
+        },
+      });
+      if (current() !== owner) return;
+      const replacedState: ProjectImportUpgradeState = {
+        phase: 'replaced',
+        replacedCount: runResult.replacedCount,
+        skipped: runResult.skipped,
+        summaryText: copyMod.PROJECT_IMPORT_UPGRADE_COPY.replacedSummary(
+          runResult.replacedCount,
+          runResult.skipped,
+          runResult.stopped,
+        ),
+        undoReceipt: runResult.undoReceipt,
+        undoing: false,
+        undoError: null,
+      };
+      updateReport(owner, id, entry => ({ ...entry, upgrade: replacedState }));
+      if (owner.review === shown) {
+        owner.focus = shown;
+        owner.review = null;
+        setReview(null);
+      }
+    }).catch(() => {
+      if (current() !== owner) return;
+      if (owner.review === shown) {
+        owner.focus = shown;
+        owner.review = null;
+        setReview(null);
+      }
+    }).finally(() => {
+      owner.upgradeRunControllers.delete(id);
+    });
+  };
   const completeUpgrade = (id: number, upgrade: ProjectImportUpgradeState, shown: ProjectImportResultReview) => {
     const owner = current();
     if (!owner) return;
@@ -263,6 +361,9 @@ export function useProjectImportResults(): ProjectImportResults {
   const close = (shown: ProjectImportResultReview) => {
     const owner = current();
     if (!owner || owner.review !== shown) return;
+    if (shown.mode === 'upgrade') {
+      stopUpgrade(shown.id);
+    }
     owner.focus = shown;
     owner.review = null; setReview(null);
     if (shown.phase !== 'ready') restoreFocus(shown);
@@ -272,6 +373,8 @@ export function useProjectImportResults(): ProjectImportResults {
     if (!owner) return;
     owner.matchControllers.get(id)?.abort();
     owner.matchControllers.delete(id);
+    owner.upgradeRunControllers.get(id)?.abort();
+    owner.upgradeRunControllers.delete(id);
     owner.reports = owner.reports.filter(entry => entry.id !== id);
     if (owner.review?.id === id) {
       owner.focus = owner.review.phase === 'ready' ? owner.review : null;
@@ -306,5 +409,5 @@ export function useProjectImportResults(): ProjectImportResults {
     }
     restoreFocus(shown);
   });
-  return { reports, review, capture, publish, open, close, dismiss, restoreFocus, openUpgrade, dismissUpgrade, completeUpgrade, undoUpgrade };
+  return { reports, review, capture, publish, open, close, dismiss, restoreFocus, openUpgrade, dismissUpgrade, startUpgrade, stopUpgrade, completeUpgrade, undoUpgrade };
 }

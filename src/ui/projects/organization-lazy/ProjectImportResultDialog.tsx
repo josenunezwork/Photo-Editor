@@ -12,7 +12,7 @@ export interface ProjectImportResultDialogProps {
   result: ProjectImportResult;
   reports?: readonly ProjectImportResult[];
   review: ProjectImportResultReview;
-  workflow: Pick<ProjectImportResults, 'close' | 'dismiss' | 'restoreFocus' | 'openUpgrade' | 'dismissUpgrade' | 'completeUpgrade' | 'undoUpgrade'>;
+  workflow: Pick<ProjectImportResults, 'close' | 'dismiss' | 'restoreFocus' | 'openUpgrade' | 'dismissUpgrade' | 'startUpgrade' | 'stopUpgrade' | 'completeUpgrade' | 'undoUpgrade'>;
 }
 /** The private Radix focus return is visit-gated; it cannot restore into a departed Hub. */
 export function ProjectImportResultDialog({ result: initialResult, reports = [initialResult], review, workflow }: ProjectImportResultDialogProps) {
@@ -57,11 +57,18 @@ export function ProjectImportResultDialog({ result: initialResult, reports = [in
                 onClick={event => workflow.openUpgrade?.(result.id, event.currentTarget)}>{result.upgrade.actionLabel}</button>
               <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS}
                 onClick={() => workflow.dismissUpgrade?.(result.id)}>{UPGRADE_COPY.keepSeparate}</button>
-            </div> : result.upgrade.phase === 'replaced' ? <div className="space-y-2">
+            </div> : result.upgrade.phase === 'replacing' ? <p className="text-secondary" role="status">
+              {result.upgrade.stopping
+                ? UPGRADE_COPY.stoppingProgress(result.upgrade.done, result.upgrade.total)
+                : UPGRADE_COPY.replacingProgress(result.upgrade.done, result.upgrade.total)}
+            </p> : result.upgrade.phase === 'replaced' ? <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="min-w-0 flex-1 text-primary">{result.upgrade.summaryText}{result.upgrade.undoError ? ` · ${result.upgrade.undoError}` : ''}</p>
-                {result.upgrade.undoReceipt ? <button type="button" disabled={result.upgrade.undoing} className={DIALOG_CANCEL_BUTTON_CLASS}
-                  onClick={() => workflow.undoUpgrade?.(result.id)}>{result.upgrade.undoing ? UPGRADE_COPY.undoingAction : UPGRADE_COPY.undoAction}</button> : null}
+                {result.upgrade.undoReceipt ? <>
+                  <span className="text-[11px] text-secondary">{UPGRADE_COPY.undoLifetime}</span>
+                  <button type="button" disabled={result.upgrade.undoing} className={DIALOG_CANCEL_BUTTON_CLASS}
+                    onClick={() => workflow.undoUpgrade?.(result.id)}>{result.upgrade.undoing ? UPGRADE_COPY.undoingAction : UPGRADE_COPY.undoAction}</button>
+                </> : null}
               </div>
               {result.upgrade.skipped.length > 0 ? <div className="space-y-1 border-t border-border pt-2 text-[11px] text-secondary">
                 <p className="font-medium text-primary">{UPGRADE_COPY.skippedHeading}</p>

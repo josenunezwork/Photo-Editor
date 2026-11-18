@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { replaceProjectImportUpgrades } from '@/lib/library/organization-lazy/projectImportUpgradeActions';
 import { PROJECT_IMPORT_UPGRADE_COPY as COPY } from '@/lib/library/organization-lazy/projectImportUpgradeCopy';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -23,9 +22,14 @@ import type { ProjectImportResultDialogProps } from './ProjectImportResultDialog
  */
 export function ProjectImportUpgradeDialog({ result, review, workflow }: ProjectImportResultDialogProps) {
   const pairs = useMemo(
-    () => (result.upgrade?.phase === 'available' ? result.upgrade.pairs : []),
+    () => (
+      result.upgrade?.phase === 'available' || result.upgrade?.phase === 'replacing'
+        ? result.upgrade.pairs
+        : []
+    ),
     [result.upgrade],
   );
+  const replacing = result.upgrade?.phase === 'replacing' ? result.upgrade : null;
   const project = useLibraryStore(state =>
     state.projects.find(entry => entry.id === result.projectId && entry.createdAt === result.projectCreatedAt));
   const refsById = useMemo(
@@ -33,25 +37,17 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
     [project?.documents],
   );
 
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
-    () => new Set(pairs.filter(pair => pair.defaultSelected).map(pair => pair.existingId)),
-  );
-  const [replacing, setReplacing] = useState<{ done: number; total: number } | null>(null);
-  const controllerRef = useRef<AbortController | null>(null);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => (
+    result.upgrade?.phase === 'replacing'
+      ? result.upgrade.selectedIds
+      : new Set(pairs.filter(pair => pair.defaultSelected).map(pair => pair.existingId))
+  ));
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
-  const mountedRef = useRef(true);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      controllerRef.current?.abort();
-    };
-  }, []);
-
+  const activeSelectedIds = replacing ? replacing.selectedIds : selectedIds;
   const selectedPairs = useMemo(
-    () => pairs.filter(pair => selectedIds.has(pair.existingId)),
-    [pairs, selectedIds],
+    () => pairs.filter(pair => activeSelectedIds.has(pair.existingId)),
+    [activeSelectedIds, pairs],
   );
   const safePairIds = useMemo(
     () => pairs.filter(pair => pair.defaultSelected).map(pair => pair.existingId),
@@ -68,43 +64,13 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
     });
   };
 
-  const handleConfirm = async () => {
+  const handleConfirm = () => {
     if (replacing || selectedPairs.length === 0) return;
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    setReplacing({ done: 0, total: selectedPairs.length });
-    try {
-      const runResult = await replaceProjectImportUpgrades({
-        projectId: result.projectId,
-        projectCreatedAt: result.projectCreatedAt,
-        pairs: selectedPairs,
-        signal: controller.signal,
-        onProgress: (done, total) => {
-          if (mountedRef.current) setReplacing({ done, total });
-        },
-      });
-      if (!mountedRef.current) return;
-      workflow.completeUpgrade?.(
-        result.id,
-        {
-          phase: 'replaced',
-          replacedCount: runResult.replacedCount,
-          skipped: runResult.skipped,
-          summaryText: COPY.replacedSummary(runResult.replacedCount, runResult.skipped, runResult.stopped),
-          undoReceipt: runResult.undoReceipt,
-          undoing: false,
-          undoError: null,
-        },
-        review,
-      );
-    } finally {
-      controllerRef.current = null;
-      if (mountedRef.current) setReplacing(null);
-    }
+    workflow.startUpgrade?.(result.id, activeSelectedIds, review);
   };
 
   return (
-    <DialogPrimitive.Root open onOpenChange={open => { if (!open && !replacing) workflow.close(review); }}>
+    <DialogPrimitive.Root open onOpenChange={open => { if (!open) workflow.close(review); }}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
         <DialogPrimitive.Content
@@ -114,7 +80,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
           onOpenAutoFocus={event => { event.preventDefault(); cancelButtonRef.current?.focus(); }}
           onCloseAutoFocus={event => { event.preventDefault(); workflow.restoreFocus(review); }}
           onEscapeKeyDown={event => {
-            if (replacing || event.isComposing || event.keyCode === 229) event.preventDefault();
+            if (event.isComposing || event.keyCode === 229) event.preventDefault();
           }}
         >
           <div className={DIALOG_HEADER_CLASS}>
@@ -150,7 +116,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
 
             <ul className="mt-3 space-y-2.5" data-import-upgrade-list>
               {pairs.map(pair => {
-                const checked = selectedIds.has(pair.existingId);
+                const checked = activeSelectedIds.has(pair.existingId);
                 const existingRef = refsById.get(pair.existingId);
                 const incomingRef = refsById.get(pair.incomingId);
                 const versionCount = (existingRef?.versions?.length ?? 0) + (existingRef?.originalHandle ? 1 : 0);
@@ -257,12 +223,15 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
             {replacing ? (
               <>
                 <span role="status" aria-live="polite" className="mr-auto text-[12px] tabular-nums text-secondary">
-                  {COPY.replacingProgress(replacing.done, replacing.total)}
+                  {replacing.stopping
+                    ? COPY.stoppingProgress(replacing.done, replacing.total)
+                    : COPY.replacingProgress(replacing.done, replacing.total)}
                 </span>
                 <button
                   type="button"
+                  disabled={replacing.stopping}
                   className={DIALOG_CANCEL_BUTTON_CLASS}
-                  onClick={() => controllerRef.current?.abort()}
+                  onClick={() => workflow.stopUpgrade?.(result.id)}
                 >
                   {COPY.stopReplace}
                 </button>
@@ -282,7 +251,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                   data-project-import-upgrade-confirm
                   disabled={selectedPairs.length === 0}
                   className={DIALOG_SUBMIT_BUTTON_CLASS}
-                  onClick={() => void handleConfirm()}
+                  onClick={handleConfirm}
                 >
                   {COPY.confirmReplace(selectedPairs.length)}
                 </button>

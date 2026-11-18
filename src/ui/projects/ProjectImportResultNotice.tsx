@@ -17,7 +17,7 @@ export function ProjectImportResultNotice({ workflow, extraAction }: { workflow:
           <button type="button" data-project-import-review className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] text-primary hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
             aria-disabled={shown !== null} onClick={event => workflow.open(result.id, event.currentTarget)}>{COPY.review}</button>
           <button type="button" className="focus-ring inline-flex h-7 items-center rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-            disabled={shown?.phase === 'ready'} onClick={event => {
+            disabled={shown?.phase === 'ready' || upgrade?.phase === 'replacing'} onClick={event => {
               const button = event.currentTarget;
               const notice = button.closest('[data-project-import-results]');
               if (button.ownerDocument.activeElement === button && notice) {
@@ -38,14 +38,21 @@ export function ProjectImportResultNotice({ workflow, extraAction }: { workflow:
               className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
               disabled={shown?.phase === 'ready'}
               onClick={() => workflow.dismissUpgrade?.(result.id)}>{COPY.keepSeparate}</button>
+          </> : upgrade.phase === 'replacing' ? <>
+            <span className="min-w-0 flex-1 text-secondary" role="status">
+              {COPY.replacingStatus(upgrade.done, upgrade.total, upgrade.stopping)}
+            </span>
           </> : upgrade.phase === 'replaced' ? <>
             <span className="min-w-0 flex-1 text-primary" role="status">
               {upgrade.summaryText}{upgrade.undoError ? ` · ${upgrade.undoError}` : ''}
             </span>
-            {upgrade.undoReceipt ? <button type="button" data-project-import-upgrade-undo
-              className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-              disabled={upgrade.undoing || shown?.phase === 'ready'}
-              onClick={() => workflow.undoUpgrade?.(result.id)}>{upgrade.undoing ? COPY.undoingReplace : COPY.undoReplace}</button> : null}
+            {upgrade.undoReceipt ? <>
+              <span className="text-secondary">{COPY.undoLifetime}</span>
+              <button type="button" data-project-import-upgrade-undo
+                className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                disabled={upgrade.undoing || shown?.phase === 'ready'}
+                onClick={() => workflow.undoUpgrade?.(result.id)}>{upgrade.undoing ? COPY.undoingReplace : COPY.undoReplace}</button>
+            </> : null}
           </> : <span className="min-w-0 flex-1 text-secondary" role="status">{upgrade.summaryText}</span>}
         </div> : null}
       </div>
