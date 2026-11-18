@@ -116,7 +116,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       onOpenChange={open => { if (!open) onClose(); }} open={removal !== null} role="alertdialog" showCloseButton={!busy}
       title={removalTitle}>
       {removal ? <details className="mt-2">
-        <summary className="focus-ring cursor-pointer rounded text-[12px] text-secondary hover:text-primary">{PROJECT_BATCH_EXPORT_COPY.details}</summary>
+        <summary className="focus-ring cursor-pointer rounded text-[12px] text-secondary hover:text-primary">{COPY.removeDetails}</summary>
         <TargetPages items={removal.targets} render={target => <><span className="font-medium text-primary">“{target.title}”</span> · {COPY[target.sourceKind]}</>} />
       </details> : null}
       <p aria-live="polite" className="mt-2 text-[11px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : null}</p>

@@ -381,7 +381,9 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   await expect(removal).toHaveAccessibleDescription(PROJECT_DOCUMENT_SELECTION_COPY.removeBody(3, 'Cull Overlay'));
   const targets = removal.getByRole('list', { name: PROJECT_DOCUMENT_SELECTION_COPY.targets, includeHidden: true });
   await expect(targets).toBeHidden();
-  await removal.locator('summary').click();
+  const details = removal.locator('summary');
+  await expect(details).toHaveText(PROJECT_DOCUMENT_SELECTION_COPY.removeDetails);
+  await details.click();
   await expect(targets.getByRole('listitem')).toHaveCount(3);
   await removal.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.cancel }).click();
   await expect(removal).toBeHidden();

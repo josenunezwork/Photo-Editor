@@ -103,6 +103,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   remove: 'Remove Selected…',
   removeTitle: 'Remove Photos',
   removeOneTitle: 'Remove Photo',
+  removeDetails: 'Details',
   removeBody: (count: number, projectName: string) =>
     `Remove ${countNoun(count, 'photo')} from “${projectName}”? ${removePhotoWarning}`,
   removeOneBody: (photoTitle: string, projectName: string) =>
