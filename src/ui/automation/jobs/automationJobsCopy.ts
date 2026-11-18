@@ -7,6 +7,14 @@ export const ACTIVITY_COPY = {
   close: 'Close activity',
   description: 'Progress and results saved on this device.',
   openProject: 'Open Project',
+  applyingLook: (look: string, project: string) => `Applying ${look} to ${project}`,
+  lookInProject: (look: string, project: string) => `${look} in ${project}`,
+  more: 'More',
+  savedOnDevice: 'Activity is saved on this device.',
+  learnMore: 'Learn more',
+  runningCount: (count: number) => `${count} running`,
+  queuedCount: (count: number) => `${count} queued`,
+  attentionCount: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} attention`,
   privacy: 'Activity stores recipe settings, progress, and report and export details on this device. Original and exported photo files and provider credentials stay outside this history. Keep secrets out of recipe names, notes, and variables.',
   pauseLook: 'Pause After This Photo',
   pausingLook: 'Pausing After This Photo…',
@@ -30,8 +38,8 @@ export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Activity';
 export const AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY =
   'Acknowledged activity may be cleaned up automatically. Pin this entry to keep it in your history.';
 
-export const AUTOMATION_JOBS_RUNNER_AVAILABLE_FOOTER_COPY =
-  'Pin an entry to keep it in your history.';
+export const AUTOMATION_JOBS_PIN_HELP_COPY =
+  'Pin this entry to keep it in your history.';
 
 export const AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY =
   'Resume cannot be confirmed for this saved batch. Review the project to start a new batch.';

@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useEffect } from 'react';
+import { ACTIVITY_COPY } from './automationJobsCopy';
 import { AutomationJobsDialog } from './AutomationJobsDialog';
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -51,6 +52,7 @@ it('opens the exact terminal series review lazily and supplies its ledger port',
   render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
   expect(screen.queryByTestId('injected-series-review')).toBeNull();
   expect(automationJobsDatabase.listItems).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText(ACTIVITY_COPY.more));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: AUTOMATION_JOB_SERIES_COPY.review })); });
   await waitFor(() => expect(screen.getByTestId('injected-series-review').textContent).toBe('series-job'));
   await waitFor(() => expect(automationJobsDatabase.listItems).toHaveBeenCalledWith('series-job'));
@@ -61,6 +63,7 @@ it('opens the exact terminal series review lazily and supplies its ledger port',
 it('does not expose terminal decisions while the series is queued', () => {
   useAutomationJobsStore.setState({ jobs: [job('queued')] });
   render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+  fireEvent.click(screen.getByText(ACTIVITY_COPY.more));
   expect(screen.queryByRole('button', { name: AUTOMATION_JOB_SERIES_COPY.review })).toBeNull();
   expect(automationJobsDatabase.listItems).not.toHaveBeenCalled();
 });
@@ -70,11 +73,13 @@ it('opens interrupted creative series review while retaining ordinary interrupte
   for (const status of ['interrupted', 'paused'] as const) {
     const ordinary = job(status); useAutomationJobsStore.setState({ jobs: [ordinary] });
     const view = render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+    fireEvent.click(screen.getByText(ACTIVITY_COPY.more));
     expect(screen.queryByRole('button', { name: AUTOMATION_JOB_SERIES_COPY.review })).toBeNull(); view.unmount();
   }
   const stopped = job('interrupted'); stopped.plan = { ...stopped.plan, kind: 'creative-series-adaptation-v1', creativeSeries: { intentJson: '{}', manifestJson: '{}', acceptanceJson: '{}', manifestDigest: 'a'.repeat(64) } };
   useAutomationJobsStore.setState({ jobs: [stopped] });
   render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+  fireEvent.click(screen.getByText(ACTIVITY_COPY.more));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: AUTOMATION_JOB_SERIES_COPY.review })); });
   await waitFor(() => expect(screen.getByTestId('injected-series-review').textContent).toBe('series-job'));
   expect(automationJobsDatabase.listItems).toHaveBeenCalledWith('series-job');

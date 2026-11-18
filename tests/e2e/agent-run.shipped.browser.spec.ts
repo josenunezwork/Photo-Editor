@@ -1389,6 +1389,7 @@ test('reports an opaque stamp as needing a check without exporting it, then expo
   ]);
 
   // Target Results reads the durable per-target ledger, including execution order and export receipts.
+  await row.locator('[data-automation-job-more] > summary').click();
   await row.getByRole('button', { name: JOB_OUTCOME_COPY.reviewSkipped, exact: true }).click();
   await expect(jobs).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(1);
