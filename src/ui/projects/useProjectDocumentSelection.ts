@@ -2,10 +2,12 @@ import { rememberProjectPhotoSelection, subscribeProjectReviewPhotos } from '@/l
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
 import type { ControlledProjectExportResult } from '@/lib/library/batchExport';
 import type { ProjectExportReservation } from './useProjectBatchExportWorkflow';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
+import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { captureProjectDocumentTargets, projectDocumentFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
   type ProjectDocumentBatchResult, type ProjectDocumentOutcome, type ProjectDocumentTarget } from './projectDocumentBatch';
 
@@ -58,11 +60,14 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const [result, setResult] = useState<ProjectDocumentBatchResult | null>(null);
   const [progress, setProgress] = useState<{ projectId: string; done: number; total: number } | null>(null);
   const [removal, setRemoval] = useState<{ projectId: string; targets: ProjectDocumentTarget[] } | null>(null);
+  // The last selection-wide rating or flag, undone as one step from the results or with Undo in the grid.
+  const [markUndo, setMarkUndo] = useState<ReviewMarkReceipt | null>(null);
+  const [markNotice, setMarkNotice] = useState<{ projectId: string; message: string } | null>(null);
 
   useLayoutEffect(() => {
     mounted.current = true;
     setSelection(restoredSelection(projectId));
-    setResult(null); setProgress(null); setRemoval(null);
+    setResult(null); setProgress(null); setRemoval(null); setMarkUndo(null); setMarkNotice(null);
     setInspection({ projectId, open: false, visit: visitRef.current });
     let present = isProjectDetail(projectId);
     const retire = () => {
@@ -130,7 +135,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     if (targets.length === 0) return false;
     const request = reserveWork();
     if (!request) return false;
-    setResult(null); setProgress({ projectId, done: 0, total: targets.length });
+    setResult(null); setMarkNotice(null); setProgress({ projectId, done: 0, total: targets.length });
     try {
       let completed: ProjectDocumentBatchResult;
       if (operation.kind === 'export') {
@@ -154,15 +159,20 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
             return { target, status: 'skipped', reason: skipped.get(target.id) };
           }),
         };
+      } else if (operation.kind === 'rating' || operation.kind === 'flag') {
+        if (!request.current()) return false;
+        const mark = operation.kind === 'rating' ? { field: 'rating' as const, value: operation.value } : { field: 'flag' as const, value: operation.value };
+        const { result: written, receipt } = await useLibraryStore.getState().setDocumentsMark(projectId, targets.map(target => target.id), mark);
+        const changed = new Set(receipt?.changes.map(change => change.id));
+        const present = written.status === 'missing' ? new Set<string>() : new Set(written.project.documents.map(ref => ref.id));
+        completed = { projectId, operation, outcomes: targets.map<ProjectDocumentOutcome>(target => ({ target,
+          status: written.status === 'missing' ? 'missing' : !present.has(target.id) ? 'absent' : changed.has(target.id) ? 'changed' : 'no-op' })) };
+        if (receipt && request.current()) setMarkUndo(receipt);
       } else {
         completed = await runProjectDocumentBatch(projectId, targets, operation, {
           current: request.current,
           project: () => useLibraryStore.getState().projects.find(project => project.id === projectId),
-          mutate: id => {
-            const store = useLibraryStore.getState();
-            return operation.kind === 'rating' ? store.setDocumentRating(projectId, id, operation.value)
-              : operation.kind === 'flag' ? store.setDocumentFlag(projectId, id, operation.value) : store.removeDocumentFromProject(projectId, id);
-          },
+          mutate: id => useLibraryStore.getState().removeDocumentFromProject(projectId, id),
           progress: done => { if (request.current()) setProgress({ projectId, done, total: targets.length }); },
         });
       }
@@ -185,6 +195,25 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       request.finish();
     }
     return false;
+  };
+  const undoMarks = async (): Promise<boolean> => {
+    const receipt = markUndo;
+    if (!receipt || receipt.projectId !== projectId) return false;
+    const request = reserveWork();
+    if (!request) return false;
+    try {
+      const restored = await useLibraryStore.getState().undoDocumentsMark(receipt);
+      if (!request.current()) return false;
+      setMarkUndo(current => current === receipt ? null : current);
+      setResult(current => current?.projectId === projectId && (current.operation.kind === 'rating' || current.operation.kind === 'flag') ? null : current);
+      setMarkNotice({ projectId, message: restored.status === 'changed' ? COPY.marksUndone : COPY.marksNothingToUndo });
+      return true;
+    } catch (error) {
+      if (request.current()) setMarkNotice({ projectId, message: projectDocumentFailureMessage(error) });
+      return false;
+    } finally {
+      request.finish();
+    }
   };
   const capture = (ordered: readonly LibraryDocumentRef[]) => ordered.filter(ref => ids.has(ref.id));
   const run = (operation: ProjectDocumentBatchOperation, refs: readonly LibraryDocumentRef[], exportRun?: ProjectSelectionExport) => {
@@ -291,7 +320,10 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       && useLibraryStore.getState().projects.some(project => project.id === projectId),
     confirmRemoval: () => removal?.projectId === projectId ? execute({ kind: 'remove' }, removal.targets) : Promise.resolve(false),
     closeRemoval: () => { if (!owner.current) setRemoval(null); },
-    dismiss: () => { if (!owner.current) setResult(null); },
+    dismiss: () => { if (!owner.current) { setResult(null); setMarkNotice(null); } },
+    markReceipt: markUndo?.projectId === projectId ? markUndo : null,
+    undoMarks,
+    markNotice: markNotice?.projectId === projectId ? markNotice.message : null,
     removal: removal?.projectId === projectId ? removal : null,
     result: result?.projectId === projectId ? result : null,
     progress: progress?.projectId === projectId ? progress : null,
