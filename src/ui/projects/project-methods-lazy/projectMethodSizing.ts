@@ -15,7 +15,7 @@ export function projectMethodPhotoSize(photos: readonly Size[]): Size | undefine
   const valid = photos.filter(photo => Number.isSafeInteger(photo.width) && Number.isSafeInteger(photo.height) && photo.width > 0 && photo.height > 0);
   const sizes = new Map<string, { size: Size; count: number }>();
   for (const { width, height } of valid) {
-    const key = `${width}x${height}`;
+    const key = `${width}:${height}`;
     const entry = sizes.get(key);
     if (entry) entry.count++;
     else sizes.set(key, { size: { width, height }, count: 1 });
