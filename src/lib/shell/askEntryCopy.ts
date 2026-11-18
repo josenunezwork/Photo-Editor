@@ -5,6 +5,7 @@ export const ASK_ENTRY_COPY = Object.freeze({
   menu: 'Ask…',
   description: 'Describe a change, then review the draft on your photo',
   hubDestination: 'Opens the editor with Ask beside your photo',
+  hubProjectDestination: 'Opens Ask beside this project',
   offer: 'Continue in Ask…',
   draftOnly: 'Draft only',
   draftKeyboardHint: 'Enter to draft in Ask',

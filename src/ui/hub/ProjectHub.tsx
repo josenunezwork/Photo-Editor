@@ -645,6 +645,9 @@ export function ProjectHub(props: ProjectHubProps) {
     HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ??
     HUB_SECTION_METAS[0];
   const askEntryClass = clsx('focus-ring inline-flex min-h-7 shrink-0 items-center rounded bg-ask-muted px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
+  const askDestination = hubSection === 'projects' && hubProjectId !== null
+    ? ASK_ENTRY_COPY.hubProjectDestination
+    : ASK_ENTRY_COPY.hubDestination;
   const openHubAsk = () => {
     const library = useLibraryStore.getState();
     if (library.hubSection === 'projects' && library.hubProjectId !== null) {
@@ -700,7 +703,7 @@ export function ProjectHub(props: ProjectHubProps) {
             content={(
               <span className="block max-w-[230px]">
                 <span className="block font-medium">{ASK_ENTRY_COPY.description}</span>
-                <span className="mt-1 block leading-4 text-secondary">{ASK_ENTRY_COPY.hubDestination}</span>
+                <span className="mt-1 block leading-4 text-secondary">{askDestination}</span>
               </span>
             )}
             side="bottom"
