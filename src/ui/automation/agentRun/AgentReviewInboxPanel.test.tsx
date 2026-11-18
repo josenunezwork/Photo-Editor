@@ -104,15 +104,14 @@ afterEach(() => {
 });
 
 describe('AgentReviewInboxPanel', () => {
-  it('renders the honest lower-bound empty state', async () => {
+  it('tells people where to find jobs that need attention', async () => {
     render(<AgentReviewInboxPanel />);
 
     expect(
       await screen.findByText(AGENT_REVIEW_INBOX_EMPTY_COPY.title),
     ).toBeTruthy();
-    expect(
-      screen.getByText(AGENT_REVIEW_INBOX_EMPTY_COPY.body),
-    ).toBeTruthy();
+    expect(screen.getByText(AGENT_REVIEW_INBOX_EMPTY_COPY.body).textContent).toMatch(/Jobs.*need your attention/u);
+    expect(screen.queryByText(/Agent Run decisions/u)).toBeNull();
     expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
 

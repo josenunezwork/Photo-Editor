@@ -8,20 +8,9 @@
 
 import { countNoun } from '@/lib/shell/copyFormat';
 
-/**
- * The empty card, in the product's own words.
- *
- * The sentence it replaced described what the section does NOT do, in two record
- * families a first-hour user has never produced ("Deferred Agent Run decisions
- * and repair offers are not included yet."). The title now states the state and
- * the body names what WILL appear here first, keeping the honest lower-bound
- * caveat as its second clause rather than its whole content.
- */
 export const AGENT_REVIEW_INBOX_EMPTY_COPY = Object.freeze({
   title: 'Nothing is waiting on you',
-  body:
-    'Agent Run decisions and Jobs that need attention appear here. '
-    + 'Deferred decisions and repair offers are not included yet.',
+  body: 'Jobs that need your attention will appear here.',
 });
 
 /**

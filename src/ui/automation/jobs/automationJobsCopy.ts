@@ -1,7 +1,7 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 export const AUTOMATION_JOBS_EMPTY_COPY =
-  'Open a project → Automate Project → run and review a canary → approve and queue.';
+  `Open a project and choose Make These Consistent or ${arrowText('Options', 'Run Recipe…')}. Runs you start appear here.`;
 
 export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Jobs';
 

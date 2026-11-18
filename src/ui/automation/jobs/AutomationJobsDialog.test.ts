@@ -578,9 +578,9 @@ describe('Jobs degraded-health presentation', () => {
         automationJobsHealth({ ...clear, runnerUnavailable: true }),
       ),
     ).toBeNull();
-    expect(AUTOMATION_JOBS_EMPTY_COPY).toBe(
-      'Open a project → Automate Project → run and review a canary → approve and queue.',
-    );
+    expect(AUTOMATION_JOBS_EMPTY_COPY).toContain('Options → Run Recipe…');
+    expect(AUTOMATION_JOBS_EMPTY_COPY).toContain('Make These Consistent');
+    expect(AUTOMATION_JOBS_EMPTY_COPY).not.toMatch(/canary|Automate Project/i);
   });
 
   it('makes refresh feedback depend on both settlement and the current store health', () => {
