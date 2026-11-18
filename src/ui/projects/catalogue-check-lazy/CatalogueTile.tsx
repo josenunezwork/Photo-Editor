@@ -18,7 +18,7 @@ export function CatalogueTile({ photo }: { readonly photo: LibraryDocumentRef })
 }
 
 async function readPreview(result: CatalogueLookResult, photo: LibraryDocumentRef, after: boolean, worker: ReturnType<typeof createCatalogueWorker>, signal: AbortSignal): Promise<Preview> {
-  const { keptOperation, fileRevision, jobId, ordinal } = result;
+  const { keptOperation, fileRevision, jobId, ordinal, candidateId, digest } = result;
   if (keptOperation && after && photo.source.kind === 'snapshot') {
     const preview = await worker.run({ kind: 'snapshot-preview', tileId: photo.source.tileDocumentId }, signal);
     return preview instanceof Blob ? preview : null;
@@ -27,9 +27,16 @@ async function readPreview(result: CatalogueLookResult, photo: LibraryDocumentRe
     const publication = await automationJobsDatabase.readMethodPublicationData(keptOperation).catch(() => null);
     if (publication?.priorRef.thumbnail) return { thumbnail: publication.priorRef.thumbnail };
   }
-  const linked = fileRevision ? await catalogueLinkedFile(photo) : null;
-  const preview = await worker.run({ kind: 'preview', jobId, ordinal, ...(keptOperation ? { before: true } : {}),
-    ...(fileRevision ? { fileRevision } : {}), ...(linked ? { linked } : {}) }, signal);
+  const preview = await worker.run(async () => {
+    const linked = fileRevision ? await catalogueLinkedFile(photo) : null;
+    if (signal.aborted || (fileRevision && (!linked || fileRevision !== `file:${linked.lastModified}:${linked.size}`))) return null;
+    // Read through the guarded Jobs database one preview at a time to bound full-size buffer residency.
+    const record = await automationJobsDatabase.readMethodCandidate(jobId, ordinal);
+    if (signal.aborted || !record || record.id !== candidateId || record.payloadDigest !== digest) return null;
+    const { width, height, rgba } = keptOperation ? record.candidate.source : record.candidate.preview;
+    return { kind: 'preview', pixels: { width, height, data: rgba },
+      ...(linked ? { linked: { file: linked, originalDigest: record.candidate.source.originalByteDigest } } : {}) };
+  }, signal);
   return preview instanceof Blob ? preview : null;
 }
 

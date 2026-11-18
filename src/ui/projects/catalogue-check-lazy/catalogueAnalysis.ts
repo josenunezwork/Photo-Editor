@@ -1,7 +1,7 @@
 import { photoMeasurementFileKey, photoMeasurementSourceKey } from '@/lib/library/photoMeasurementCache';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { catalogueFindings, type CatalogueMeasurement } from './catalogueFindings';
-import type { CatalogueRequest, CatalogueResponse } from './catalogueCheck.worker';
+import type { CatalogueRequest, CatalogueResponse } from './catalogueWorkerRequests';
 
 const measurements = new Map<string, CatalogueMeasurement>();
 const MAX_MEASUREMENTS = 4000;
@@ -15,11 +15,13 @@ export function createCatalogueWorker() {
   let closed = false;
   let finish: (() => void) | undefined;
 
-  function run(request: CatalogueRequest, signal: AbortSignal): Promise<CatalogueResponse> {
-    const pending = queue.then(() => {
+  function run(input: CatalogueRequest | (() => Promise<CatalogueRequest | null>), signal: AbortSignal): Promise<CatalogueResponse> {
+    const pending = queue.then(async () => {
       if (signal.aborted || closed) return null;
+      const request = typeof input === 'function' ? await input() : input;
+      if (!request || signal.aborted || closed) return null;
       return new Promise<CatalogueResponse>(resolve => {
-        const active = worker ??= new Worker(new URL('./catalogueCheck.worker.ts', import.meta.url), { type: 'module' });
+        const active = worker ??= new Worker(new URL('@/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts', import.meta.url), { type: 'module' });
         const settle = (result: CatalogueResponse, stop: boolean) => {
           clearTimeout(timeout);
           signal.removeEventListener('abort', abort);
@@ -34,7 +36,8 @@ export function createCatalogueWorker() {
         signal.addEventListener('abort', abort, { once: true });
         active.onmessage = ({ data }: MessageEvent<CatalogueResponse>) => settle(data, false);
         active.onerror = active.onmessageerror = abort;
-        try { active.postMessage(request); } catch { abort(); }
+        const buffer = request.kind === 'preview' ? request.pixels.data.buffer : null;
+        try { active.postMessage(request, buffer instanceof ArrayBuffer ? [buffer] : []); } catch { abort(); }
       });
     }).catch(() => null);
     queue = pending;

@@ -1,15 +1,18 @@
 import { downsamplePixelBuffer, loadProjectDocumentFittedComposite } from '@/lib/library/projectDocuments';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import { sha256Blob } from '@/lib/automation/core/digest';
 import { measureCataloguePhoto } from './catalogueMeasurement';
 import type { CatalogueMeasurement } from './catalogueFindings';
 
 const ANALYSIS_EDGE = 320;
 
+type PreviewPixels = { readonly width: number; readonly height: number; readonly data: Uint8Array };
+
 export type CatalogueRequest =
   | { readonly kind: 'snapshot'; readonly tileId: string }
   | { readonly kind: 'file'; readonly file: File }
   | { readonly kind: 'snapshot-preview'; readonly tileId: string }
-  | { readonly kind: 'preview'; readonly jobId: string; readonly ordinal: number; readonly linked?: File; readonly fileRevision?: string; readonly before?: true };
+  | { readonly kind: 'preview'; readonly pixels: PreviewPixels; readonly linked?: { readonly file: File; readonly originalDigest: string } };
 export type CatalogueResponse = CatalogueMeasurement | Blob | null;
 
 async function measure(request: Extract<CatalogueRequest, { kind: 'snapshot' | 'file' }>): Promise<CatalogueMeasurement | null> {
@@ -33,20 +36,7 @@ async function measure(request: Extract<CatalogueRequest, { kind: 'snapshot' | '
   } finally { bitmap.close(); }
 }
 
-async function preview(request: Extract<CatalogueRequest, { kind: 'preview' }>): Promise<Blob | null> {
-  const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
-  const result = await automationJobsDatabase.readMethodCandidate(request.jobId, request.ordinal);
-  if (!result) return null;
-  if (request.fileRevision && (!request.linked || request.fileRevision !== `file:${request.linked.lastModified}:${request.linked.size}`)) return null;
-  if (request.linked) {
-    const { sha256Bytes } = await import('@/lib/automation/core/digest');
-    if (await sha256Bytes(new Uint8Array(await request.linked.arrayBuffer())) !== result.candidate.source.originalByteDigest) return null;
-  }
-  const { width, height, rgba } = request.before ? result.candidate.source : result.candidate.preview;
-  return previewBlob(downsamplePixelBuffer({ width, height, data: rgba }, ANALYSIS_EDGE));
-}
-
-async function previewBlob({ width, height, data }: { width: number; height: number; data: Uint8Array }): Promise<Blob | null> {
+async function previewBlob({ width, height, data }: PreviewPixels): Promise<Blob | null> {
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d');
   if (!context) return null;
@@ -54,16 +44,15 @@ async function previewBlob({ width, height, data }: { width: number; height: num
   return canvas.convertToBlob({ type: 'image/webp', quality: 0.9 });
 }
 
-async function perform(request: CatalogueRequest): Promise<CatalogueResponse> {
-  if (request.kind === 'preview') return preview(request);
+export async function runCatalogueRequest(request: CatalogueRequest): Promise<CatalogueResponse> {
+  if (request.kind === 'preview') {
+    const { linked, pixels } = request;
+    if (linked && await sha256Blob(linked.file) !== linked.originalDigest) return null;
+    return previewBlob(downsamplePixelBuffer(pixels, ANALYSIS_EDGE));
+  }
   if (request.kind === 'snapshot-preview') {
     const fitted = await loadProjectDocumentFittedComposite(request.tileId, ANALYSIS_EDGE);
     return fitted ? previewBlob(fitted.pixels) : null;
   }
   return measure(request);
 }
-
-self.onmessage = ({ data }: MessageEvent<CatalogueRequest>) => {
-  void perform(data)
-    .then(value => self.postMessage(value), () => self.postMessage(null));
-};
