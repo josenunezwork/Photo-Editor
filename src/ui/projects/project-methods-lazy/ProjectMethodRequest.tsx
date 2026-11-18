@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_SIZES, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
@@ -47,12 +48,15 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const sizeHelpId = useId();
   const sizeErrorId = useId();
   const backgroundErrorId = useId();
+  const backgroundBriefId = useId();
   const [editingCustomSize, setEditingCustomSize] = useState(false);
   const size = settings.size ?? HAND_BUILT_DEFAULTS.size;
   const preset = SIZE_PRESETS.find(([, value]) => value.width === size.width && value.height === size.height);
   const selectedSize = editingCustomSize ? 'custom' : preset?.[0] ?? 'custom';
   const sizeIssue = handBuiltSizeIssue(size);
   const backgroundValid = validHandBuiltBackground(settings.background);
+  const backgroundConflictsWithBrief = backgroundValid && settings.background.toLowerCase() !== HAND_BUILT_DEFAULTS.background
+    && mapProjectBriefRules(engineProps.project.brief).protectWhiteBackground;
   const sizeError = sizeIssue === 'edge' ? COPY.sizeInvalid : sizeIssue === 'area' ? COPY.sizeArea : null;
   const tryDescription = blockedReason ? blockedReasonId : sizeError ? sizeErrorId : backgroundValid ? undefined : backgroundErrorId;
   const onDeviceDetails = useRef<HTMLDetailsElement>(null);
@@ -98,7 +102,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           <input max={20} min={5} onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
             ref={marginSlider} step="any" type="range" value={settings.margin * 100} />
         </label>
-        <fieldset className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.background}</legend>
+        <fieldset aria-describedby={backgroundConflictsWithBrief ? backgroundBriefId : undefined} className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.background}</legend>
           {([['#ffffff', COPY.white], ['#f2f2f2', COPY.lightGrey]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
             <input checked={settings.background.toLowerCase() === value} name="project-method-background" onChange={() => onSettingsChange({ ...settings, background: value })} type="radio" />{label}
           </label>)}
@@ -110,6 +114,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
               className={`${INPUT} w-24 font-mono`} maxLength={7} onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })}
               spellCheck={false} type="text" value={settings.background} />
           </div>
+          {backgroundConflictsWithBrief ? <p className="basis-full text-[11px] text-secondary" id={backgroundBriefId}>{COPY.whiteBackgroundBrief}</p> : null}
         </fieldset>
         <fieldset className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.shadow}</legend>
           {([['keep', COPY.keepShadow], ['remove', COPY.removeShadow]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
