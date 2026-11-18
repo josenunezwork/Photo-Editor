@@ -1,7 +1,7 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from './methodProtocol';
-import { acceptMethodSampleTrial, createMethodSampleProof, methodSampleWitness, runMethodSampleTrial, type MethodProofContext } from './methodSampleProof';
+import { acceptMethodSampleTrial, createMethodSampleProof, methodSampleWitness, runMethodSampleTrial, type MethodProofContext, type MethodSampleProof } from './methodSampleProof';
 import type { LocalMethodSource } from './methodLocalRunner';
 import type { GeneralImageMethodVersion } from './methodTypes';
 
@@ -42,4 +42,14 @@ export async function sampleTestProof(version: GeneralImageMethodVersion, count 
   const proof = await createMethodSampleProof(context, trials.filter(t => t !== null));
   if (!proof) throw new Error('Missing proof');
   return { context, trials: trials.filter(t => t !== null), proof, sources };
+}
+
+export async function staleSampleTestLook(version: GeneralImageMethodVersion, proof: MethodSampleProof) {
+  const definition = structuredClone(version.definition);
+  if (definition.schema !== 'general-image-method-v6') throw new Error('Expected a local fixture');
+  const helper = definition.artifact.helpers[0]!;
+  Object.assign(helper, { digest: 'a'.repeat(64) });
+  const contentDigest = await digestGeneralImageMethodDefinition(definition);
+  return { version: { ...version, definition, contentDigest },
+    proof: { ...proof, methodContentDigest: contentDigest, catalogDigest: 'b'.repeat(64) } };
 }

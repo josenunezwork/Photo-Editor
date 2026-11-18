@@ -11,8 +11,33 @@ import { AutomationJobCoordinator } from './coordinator';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
 import { runProjectMethodJob } from './projectMethodExecutor';
-import { createProjectMethodSubmission } from './projectMethodPlan';
+import { createProjectMethodSubmission, methodJobJson } from './projectMethodPlan';
 import { projectMethodSource } from './projectMethodTypes';
+import { staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
+
+it('refuses new stale jobs and stops a persisted stale job before source intake or either subject model', async () => {
+  const s = await methodJobTestSetup();
+  const stale = await staleSampleTestLook(s.version, s.proof);
+  const scope = s.submission.plan.projectMethod!;
+  const targets = scope.targets.map(target => ({ documentRefId: target.documentRefId, source: projectMethodSource(target) }));
+  await expect(createProjectMethodSubmission({ ...stale, dedupeKey: 'stale', project: s.project, targets })).rejects.toThrow(COPY.staleLook);
+  const old = { ...s.submission, id: 'old-method-job', dedupeKey: 'old',
+    plan: { ...s.submission.plan, projectMethod: { ...scope, versionJson: methodJobJson(stale.version), proofJson: methodJobJson(stale.proof) } } };
+  await s.database.requestControl('method-job', 'cancel', 'tab');
+  await s.database.submit(old);
+  const getProject = vi.fn(async () => s.project);
+  const subjectEvidence = vi.fn(), browserSubjectEvidence = vi.fn();
+  const coordinator = new AutomationJobCoordinator({ database: s.database, ownerId: 'tab', getRuntime: () => null, getProject,
+    projectMethod: { readSource: s.publication.readSource, subjectEvidence, browserSubjectEvidence } });
+  await coordinator.runNext();
+  expect((await s.database.load(old.id)).job).toMatchObject({ status: 'failed', outcome: { error: COPY.staleLook } });
+  expect((await s.database.listItems(old.id)).items.every(item => item.startedAt === null)).toBe(true);
+  expect(getProject).not.toHaveBeenCalled();
+  expect(s.publication.readSource).not.toHaveBeenCalled();
+  expect(subjectEvidence).not.toHaveBeenCalled();
+  expect(browserSubjectEvidence).not.toHaveBeenCalled();
+});
 
 it('resolves a scoped run from durable browser-only metadata without calling the paired engine port', async () => {
   const s = await methodJobTestSetup();
