@@ -1,0 +1,525 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  libraryThumbnailDataUrl,
+  loadProjectStrict,
+  loadTileMaintenanceRecords,
+  MAX_DOCUMENT_VERSIONS,
+  restoreProjectDocumentVersion,
+  saveProject,
+} from '@/lib/library/libraryDb';
+import { projectPhotoLockKey } from '@/lib/library/projectPhotoOpenLock';
+import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
+import type { LibraryDocumentRef, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
+import { PROJECT_IMPORT_UPGRADE_COPY as COPY } from './projectImportUpgradeCopy';
+import {
+  replaceProjectImportUpgrades,
+  undoProjectImportUpgrades,
+} from './projectImportUpgradeActions';
+import { findImportUpgradeMatches } from './projectImportUpgradeMatch';
+
+const THUMB_SMALL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+const THUMB_LARGE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPgPAAEDAQAIicLsAAAASUVORK5CYII=';
+
+function makeSnapshotPhoto(
+  id: string,
+  title: string,
+  width: number,
+  height: number,
+  tileDocumentId: string,
+  thumbnail: string | null = THUMB_SMALL,
+  extras: Partial<LibraryDocumentRef> & Record<string, unknown> = {},
+): LibraryDocumentRef {
+  return {
+    id,
+    title,
+    width,
+    height,
+    layerCount: 1,
+    thumbnail,
+    source: { kind: 'snapshot', tileDocumentId, fidelity: 'editable' },
+    addedAt: 100,
+    revisionAtAdd: 1,
+    storageBytes: width * height * 4,
+    ...extras,
+  };
+}
+
+describe('projectImportUpgradeActions', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('upgrades matching photos in place, keeps earlier heads restorable in Versions, preserves metadata, drops zero tiles, and undoes to the exact pre-replace state', async () => {
+    const existing1 = makeSnapshotPhoto('ex-1', '61362GY', 320, 320, 'tile-320-1', THUMB_SMALL, {
+      rating: 5,
+      flag: 'pick',
+      capture: { make: 'Nikon', model: 'Z8', capturedAt: 1700000000000 },
+      colorLabel: 'blue',
+      product: { sku: '61362GY', name: 'Single Tier Locker' },
+    });
+    const bystander = makeSnapshotPhoto('keep-me', 'OTHER-SKU', 800, 800, 'tile-other', THUMB_SMALL);
+    const incoming1 = makeSnapshotPhoto('in-1', '61362GY', 1200, 1200, 'tile-1200-1', THUMB_LARGE, {
+      revisionAtAdd: 3,
+    });
+
+    const initial: LibraryProject = {
+      id: 'proj-1',
+      name: 'Shop Catalogue',
+      createdAt: 50,
+      updatedAt: 100,
+      documents: [existing1, bystander, incoming1],
+    };
+    await saveProject(initial);
+    const beforeReplace = (await loadProjectStrict('proj-1'))!;
+
+    const pairs = await findImportUpgradeMatches({
+      documents: beforeReplace.documents,
+      priorDocumentIds: new Set(['ex-1', 'keep-me']),
+      written: [{ id: 'in-1', fileName: '61362GY.jpg' }],
+    });
+    expect(pairs).toHaveLength(1);
+
+    const committedProjects: LibraryProject[] = [];
+    const runResult = await replaceProjectImportUpgrades(
+      { projectId: 'proj-1', projectCreatedAt: 50, pairs },
+      {
+        verifySnapshotExists: async () => true,
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+        onProjectCommitted: project => { committedProjects.push(project); },
+        now: () => 500,
+      },
+    );
+
+    expect(runResult.replacedCount).toBe(1);
+    expect(runResult.skipped).toEqual([]);
+    expect(runResult.undoReceipt).not.toBeNull();
+    expect(committedProjects).toHaveLength(1);
+
+    const afterReplace = (await loadProjectStrict('proj-1'))!;
+    expect(afterReplace.documents.map(doc => doc.id)).toEqual(['ex-1', 'keep-me']);
+
+    const upgraded = afterReplace.documents[0]! as LibraryDocumentRef & Record<string, unknown>;
+    expect(upgraded.width).toBe(1200);
+    expect(upgraded.height).toBe(1200);
+    expect(upgraded.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-1200-1', fidelity: 'editable' });
+    expect(upgraded.rating).toBe(5);
+    expect(upgraded.flag).toBe('pick');
+    expect(upgraded.capture).toEqual({ make: 'Nikon', model: 'Z8', capturedAt: 1700000000000 });
+    expect(upgraded.colorLabel).toBe('blue');
+    expect(upgraded.product).toEqual({ sku: '61362GY', name: 'Single Tier Locker' });
+    expect(await libraryThumbnailDataUrl(upgraded.thumbnail)).toBe(THUMB_LARGE);
+
+    expect(upgraded.versions).toHaveLength(1);
+    expect(upgraded.versions![0]).toMatchObject({
+      tileDocumentId: 'tile-320-1',
+      width: 320,
+      height: 320,
+      revisionAtSave: 1,
+    });
+    // Neither the incoming 1200 px snapshot nor the archived 320 px snapshot was scheduled for deletion.
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+
+    // Undo restores the exact prior head, versions, thumbnail bytes, and removed tile position.
+    const undoResult = await undoProjectImportUpgrades(runResult.undoReceipt!, {
+      isPhotoOpenInCurrentTab: () => false,
+      isCloudBacked: () => false,
+      now: () => 600,
+    });
+    expect(undoResult.status).toBe('undone');
+
+    const afterUndo = (await loadProjectStrict('proj-1'))!;
+    expect(afterUndo.documents.map(doc => doc.id)).toEqual(['ex-1', 'keep-me', 'in-1']);
+    const restoredEx = afterUndo.documents[0]! as LibraryDocumentRef & Record<string, unknown>;
+    const restoredIn = afterUndo.documents[2]!;
+    expect(restoredEx.width).toBe(320);
+    expect(restoredEx.height).toBe(320);
+    expect(restoredEx.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-320-1', fidelity: 'editable' });
+    expect(restoredEx.versions).toBeUndefined();
+    expect(restoredEx.rating).toBe(5);
+    expect(restoredEx.flag).toBe('pick');
+    expect(restoredEx.product).toEqual({ sku: '61362GY', name: 'Single Tier Locker' });
+    expect(await libraryThumbnailDataUrl(restoredEx.thumbnail)).toBe(THUMB_SMALL);
+
+    expect(restoredIn.width).toBe(1200);
+    expect(restoredIn.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-1200-1', fidelity: 'editable' });
+    expect(await libraryThumbnailDataUrl(restoredIn.thumbnail)).toBe(THUMB_LARGE);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+
+    // Also verify the archived 320 px head is restorable through the standard Library version restore path.
+    const secondRun = await replaceProjectImportUpgrades(
+      { projectId: 'proj-1', projectCreatedAt: 50, pairs },
+      {
+        verifySnapshotExists: async () => true,
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+        now: () => 700,
+      },
+    );
+    expect(secondRun.replacedCount).toBe(1);
+    const reUpgraded = (await loadProjectStrict('proj-1'))!.documents[0]!;
+    const archivedVersion = reUpgraded.versions![0]!;
+    const restoredViaShelf = await restoreProjectDocumentVersion(
+      'proj-1',
+      'ex-1',
+      archivedVersion.id,
+      'archived-1200',
+      800,
+      {
+        expectedProjectCreatedAt: 50,
+        expectedHeadTileDocumentId: 'tile-1200-1',
+        expectedHeadRevisionAtAdd: 3,
+        expectedVersionTileDocumentId: 'tile-320-1',
+        expectedVersionRevisionAtSave: 1,
+        expectedVersionSavedAt: 700,
+      },
+    );
+    expect(restoredViaShelf.status).toBe('changed');
+    const afterShelfRestore = (await loadProjectStrict('proj-1'))!.documents[0]!;
+    expect(afterShelfRestore.width).toBe(320);
+    expect(afterShelfRestore.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-320-1', fidelity: 'editable' });
+  });
+
+  it('never deletes the only copy of bytes when the incoming snapshot cannot be verified', async () => {
+    const existing = makeSnapshotPhoto('ex-1', '61362GY', 320, 320, 'tile-320', THUMB_SMALL);
+    const incoming = makeSnapshotPhoto('in-1', '61362GY', 1200, 1200, 'tile-1200-missing', THUMB_LARGE);
+    await saveProject({
+      id: 'proj-missing',
+      name: 'Missing Tile Check',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [existing, incoming],
+    });
+    const before = (await loadProjectStrict('proj-missing'))!;
+    const pairs = await findImportUpgradeMatches({
+      documents: before.documents,
+      priorDocumentIds: new Set(['ex-1']),
+    });
+
+    const result = await replaceProjectImportUpgrades(
+      { projectId: 'proj-missing', projectCreatedAt: 10, pairs },
+      {
+        verifySnapshotExists: async tileId => tileId !== 'tile-1200-missing',
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+      },
+    );
+
+    expect(result.replacedCount).toBe(0);
+    expect(result.skipped).toEqual([{
+      existingId: 'ex-1',
+      incomingId: 'in-1',
+      title: '61362GY',
+      reason: COPY.refusal.missingBytes,
+    }]);
+    const after = (await loadProjectStrict('proj-missing'))!;
+    expect(after.documents).toEqual(before.documents);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('leaves both photos untouched when a write is refused for a full version shelf or storage pressure', async () => {
+    const fullVersions: LibraryDocumentVersion[] = Array.from({ length: MAX_DOCUMENT_VERSIONS }, (_, i) => ({
+      id: `v-${i}`,
+      tileDocumentId: `tile-v-${i}`,
+      savedAt: 10 + i,
+      estimatedBytes: 100,
+      revisionAtSave: i,
+    }));
+    const shelfFullExisting = makeSnapshotPhoto('ex-full', 'SKU-FULL', 320, 320, 'tile-full-head', THUMB_SMALL, {
+      versions: fullVersions,
+    });
+    const shelfFullIncoming = makeSnapshotPhoto('in-full', 'SKU-FULL', 1200, 1200, 'tile-full-new', THUMB_LARGE);
+
+    const quotaExisting: LibraryDocumentRef = {
+      id: 'ex-quota',
+      title: 'SKU-QUOTA',
+      width: 320,
+      height: 320,
+      layerCount: 1,
+      thumbnail: THUMB_SMALL,
+      source: {
+        kind: 'handle',
+        handle: { kind: 'file', name: 'SKU-QUOTA.jpg' } as unknown as FileSystemFileHandle,
+      },
+      addedAt: 100,
+    };
+    const quotaIncoming = makeSnapshotPhoto('in-quota', 'SKU-QUOTA', 1200, 1200, 'tile-quota-new', THUMB_LARGE);
+
+    await saveProject({
+      id: 'proj-refused',
+      name: 'Refused Writes',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [shelfFullExisting, quotaExisting, shelfFullIncoming, quotaIncoming],
+    });
+    const before = (await loadProjectStrict('proj-refused'))!;
+    const pairs = await findImportUpgradeMatches({
+      documents: before.documents,
+      priorDocumentIds: new Set(['ex-full', 'ex-quota']),
+    });
+    expect(pairs).toHaveLength(2);
+
+    const discarded: string[] = [];
+    const result = await replaceProjectImportUpgrades(
+      { projectId: 'proj-refused', projectCreatedAt: 10, pairs },
+      {
+        verifySnapshotExists: async () => true,
+        ensureHandleReadable: async () => true,
+        readHandleFile: async () => new File([new Uint8Array([1, 2, 3])], 'SKU-QUOTA.jpg', { type: 'image/jpeg' }),
+        saveFileSnapshot: async () => {
+          throw new DOMException('Quota exceeded.', 'QuotaExceededError');
+        },
+        discardFreshSnapshot: async receipt => { discarded.push(receipt.tileDocumentId); },
+        formatStorageFailure: async () => 'This browser has no room left to save more photos.',
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+      },
+    );
+
+    expect(result.replacedCount).toBe(0);
+    expect(result.undoReceipt).toBeNull();
+    expect(result.skipped).toEqual([
+      {
+        existingId: 'ex-full',
+        incomingId: 'in-full',
+        title: 'SKU-FULL',
+        reason: COPY.refusal.versionsFull,
+      },
+      {
+        existingId: 'ex-quota',
+        incomingId: 'in-quota',
+        title: 'SKU-QUOTA',
+        reason: 'This browser has no room left to save more photos.',
+      },
+    ]);
+
+    const after = (await loadProjectStrict('proj-refused'))!;
+    expect(after.documents.map(doc => [doc.id, doc.width, doc.source.kind])).toEqual(
+      before.documents.map(doc => [doc.id, doc.width, doc.source.kind]),
+    );
+    expect(after.documents[0]!.versions).toHaveLength(MAX_DOCUMENT_VERSIONS);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('skips a photo open in another tab without overwriting it while upgrading unlocked pairs', async () => {
+    const existingOpen = makeSnapshotPhoto('ex-open', 'LOCKED-SKU', 320, 320, 'tile-open-320', THUMB_SMALL, { rating: 4 });
+    const existingFree = makeSnapshotPhoto('ex-free', 'FREE-SKU', 320, 320, 'tile-free-320', THUMB_SMALL, { rating: 3 });
+    const incomingOpen = makeSnapshotPhoto('in-open', 'LOCKED-SKU', 1200, 1200, 'tile-open-1200', THUMB_LARGE);
+    const incomingFree = makeSnapshotPhoto('in-free', 'FREE-SKU', 1200, 1200, 'tile-free-1200', THUMB_LARGE);
+
+    await saveProject({
+      id: 'proj-locks',
+      name: 'Lock Check',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [existingOpen, existingFree, incomingOpen, incomingFree],
+    });
+    const before = (await loadProjectStrict('proj-locks'))!;
+    const pairs = await findImportUpgradeMatches({
+      documents: before.documents,
+      priorDocumentIds: new Set(['ex-open', 'ex-free']),
+    });
+
+    const foreignOpenLockName = `${scopedResourceName(PROCESS_RESOURCE_NAMES.projectPhotoOpen)}:${projectPhotoLockKey('proj-locks', 'ex-open')}`;
+    const heldByThisTab = new Set<string>();
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (
+          name: string,
+          optionsOrCallback: unknown,
+          maybeCallback?: (lock: { name: string }) => Promise<unknown>,
+        ) => {
+          const callback = (typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback)!;
+          heldByThisTab.add(name);
+          try {
+            return await callback({ name });
+          } finally {
+            heldByThisTab.delete(name);
+          }
+        },
+        query: async () => ({
+          held: [
+            ...[...heldByThisTab].map(name => ({ name, mode: 'exclusive' as const, clientId: 'this-tab' })),
+            { name: foreignOpenLockName, mode: 'shared' as const, clientId: 'other-tab-client' },
+          ],
+          pending: [],
+        }),
+      },
+    });
+
+    const result = await replaceProjectImportUpgrades(
+      { projectId: 'proj-locks', projectCreatedAt: 10, pairs },
+      {
+        verifySnapshotExists: async () => true,
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+      },
+    );
+
+    expect(result.replacedCount).toBe(1);
+    expect(result.skipped).toEqual([{
+      existingId: 'ex-open',
+      incomingId: 'in-open',
+      title: 'LOCKED-SKU',
+      reason: PROJECT_PHOTO_TAB_COPY['open-in-other-tab'],
+    }]);
+
+    const after = (await loadProjectStrict('proj-locks'))!;
+    expect(after.documents.map(doc => doc.id)).toEqual(['ex-open', 'ex-free', 'in-open']);
+    expect(after.documents.find(doc => doc.id === 'ex-open')).toMatchObject({
+      width: 320,
+      rating: 4,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-open-320' },
+    });
+    expect(after.documents.find(doc => doc.id === 'ex-free')).toMatchObject({
+      width: 1200,
+      rating: 3,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-free-1200' },
+    });
+  });
+
+  it('reads and preserves minimal legacy v1 photo records without optional fields unchanged', async () => {
+    const legacyV1Unmatched: LibraryDocumentRef = {
+      id: 'v1-keep',
+      title: 'LEGACY-UNMATCHED',
+      width: 640,
+      height: 480,
+      layerCount: 1,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-v1-keep' },
+      addedAt: 1,
+    };
+    const legacyV1Matched: LibraryDocumentRef = {
+      id: 'v1-upgrade',
+      title: 'LEGACY-SKU',
+      width: 320,
+      height: 240,
+      layerCount: 1,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-v1-320' },
+      addedAt: 2,
+    };
+    const incoming = makeSnapshotPhoto('in-legacy', 'LEGACY-SKU', 1280, 960, 'tile-v1-1280', null);
+
+    await saveProject({
+      id: 'proj-v1',
+      name: 'Legacy Project',
+      createdAt: 1,
+      updatedAt: 2,
+      documents: [legacyV1Unmatched, legacyV1Matched, incoming],
+    });
+    const loadedBefore = (await loadProjectStrict('proj-v1'))!;
+    expect(loadedBefore.documents[0]).toEqual(legacyV1Unmatched);
+
+    const pairs = await findImportUpgradeMatches({
+      documents: loadedBefore.documents,
+      priorDocumentIds: new Set(['v1-keep', 'v1-upgrade']),
+    });
+    const result = await replaceProjectImportUpgrades(
+      { projectId: 'proj-v1', projectCreatedAt: 1, pairs },
+      {
+        verifySnapshotExists: async () => true,
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+        now: () => 50,
+      },
+    );
+    expect(result.replacedCount).toBe(1);
+
+    const afterReplace = (await loadProjectStrict('proj-v1'))!;
+    expect(afterReplace.documents[0]).toEqual(legacyV1Unmatched);
+
+    const undoResult = await undoProjectImportUpgrades(result.undoReceipt!, {
+      isPhotoOpenInCurrentTab: () => false,
+      isCloudBacked: () => false,
+      now: () => 60,
+    });
+    expect(undoResult.status).toBe('undone');
+    const afterUndo = (await loadProjectStrict('proj-v1'))!;
+    expect(afterUndo.documents[0]).toEqual(legacyV1Unmatched);
+    expect(afterUndo.documents[1]).toEqual(legacyV1Matched);
+  });
+
+  it('archives a linked handle photo into Versions on upgrade and restores the original handle source on Undo', async () => {
+    const existingHandle: LibraryDocumentRef = {
+      id: 'ex-handle',
+      title: 'HANDLE-SKU',
+      width: 320,
+      height: 320,
+      layerCount: 1,
+      thumbnail: THUMB_SMALL,
+      source: { kind: 'handle', handle: { kind: 'file', name: 'HANDLE-SKU.jpg' } as unknown as FileSystemFileHandle },
+      addedAt: 10,
+      rating: 3,
+    };
+    const incomingHandle: LibraryDocumentRef = {
+      id: 'in-handle',
+      title: 'HANDLE-SKU',
+      width: 1000,
+      height: 1000,
+      layerCount: 1,
+      thumbnail: THUMB_LARGE,
+      source: { kind: 'handle', handle: { kind: 'file', name: 'HANDLE-SKU.jpg' } as unknown as FileSystemFileHandle },
+      addedAt: 20,
+    };
+    await saveProject({
+      id: 'proj-handle',
+      name: 'Linked Handles',
+      createdAt: 5,
+      updatedAt: 20,
+      documents: [existingHandle, incomingHandle],
+    });
+    const loaded = (await loadProjectStrict('proj-handle'))!;
+    const pairs = await findImportUpgradeMatches({
+      documents: loaded.documents,
+      priorDocumentIds: new Set(['ex-handle']),
+    });
+
+    let call = 0;
+    const runResult = await replaceProjectImportUpgrades(
+      { projectId: 'proj-handle', projectCreatedAt: 5, pairs },
+      {
+        ensureHandleReadable: async () => true,
+        readHandleFile: async handle => new File([new Uint8Array([1])], handle.name, { type: 'image/jpeg' }),
+        saveFileSnapshot: async () => {
+          call += 1;
+          return call === 1
+            ? { receipt: { tileDocumentId: 'staged-320', estimatedBytes: 400, fidelity: 'editable' }, width: 320, height: 320, layerCount: 1, revision: 1, thumbnail: THUMB_SMALL }
+            : { receipt: { tileDocumentId: 'staged-1000', estimatedBytes: 4000, fidelity: 'editable' }, width: 1000, height: 1000, layerCount: 1, revision: 1, thumbnail: THUMB_LARGE };
+        },
+        verifySnapshotExists: async () => true,
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+        now: () => 100,
+      },
+    );
+    expect(runResult.replacedCount).toBe(1);
+
+    const upgraded = (await loadProjectStrict('proj-handle'))!.documents[0]!;
+    expect(upgraded.source).toEqual({ kind: 'snapshot', tileDocumentId: 'staged-1000', fidelity: 'editable' });
+    expect(upgraded.originalHandle).toEqual({ kind: 'file', name: 'HANDLE-SKU.jpg' });
+    expect(upgraded.versions).toHaveLength(1);
+    expect(upgraded.versions![0]!.tileDocumentId).toBe('staged-320');
+    expect(upgraded.rating).toBe(3);
+
+    const undone = await undoProjectImportUpgrades(runResult.undoReceipt!, {
+      isPhotoOpenInCurrentTab: () => false,
+      isCloudBacked: () => false,
+      now: () => 200,
+    });
+    expect(undone.status).toBe('undone');
+    const afterUndo = (await loadProjectStrict('proj-handle'))!;
+    expect(afterUndo.documents).toHaveLength(2);
+    expect(afterUndo.documents[0]!.source).toEqual({ kind: 'handle', handle: { kind: 'file', name: 'HANDLE-SKU.jpg' } });
+    expect(afterUndo.documents[0]!.originalHandle).toBeUndefined();
+    expect(afterUndo.documents[0]!.versions).toBeUndefined();
+    expect(afterUndo.documents[1]!.id).toBe('in-handle');
+  });
+});
