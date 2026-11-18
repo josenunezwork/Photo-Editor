@@ -93,7 +93,11 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
         }
       } else {
         if (!current.props.onSelectOption) return;
-        if (!current.fenced) current.props.onSelectOption(action === 'next' ? 1 : -1);
+        if (!current.fenced) {
+          // The photo controls can unmount while the new preview renders. Keep the next key in review.
+          if (surface === canvas?.element) section.focus({ preventScroll: true });
+          current.props.onSelectOption(action === 'next' ? 1 : -1);
+        }
       }
       event.preventDefault();
       event.stopPropagation();
@@ -119,7 +123,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     if (event.key === 'Enter' && composing) event.preventDefault();
   };
 
-  return <section ref={sectionRef} aria-label={ACTION_COPY.taskActions} data-general-image-action-bar="true" className="grid shrink-0 gap-1 border-t border-border bg-panel px-2 py-0.5">
+  return <section ref={sectionRef} tabIndex={-1} aria-label={ACTION_COPY.taskActions} data-general-image-action-bar="true" className="grid shrink-0 gap-1 border-t border-border bg-panel px-2 py-0.5">
     {view?.pendingDirection ? <div className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-1 border-l-2 border-action-border py-0 pl-2 pr-1 text-[11px] leading-4 text-primary">
       <span className="max-h-11 min-w-0 overflow-auto break-words"><span className="font-medium">{ACTION_COPY.directionQueued}</span> {view.pendingDirection.text}</span>
       <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 min-w-11 px-2 py-1`} disabled={fenced} onClick={props.onWithdrawDirection}>{COPY.withdraw}</button>

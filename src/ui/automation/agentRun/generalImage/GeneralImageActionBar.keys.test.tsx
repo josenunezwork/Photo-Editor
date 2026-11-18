@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import type { GeneralImageCanvasReview } from './GeneralImageCanvasResult';
@@ -105,6 +106,20 @@ describe('engine result review keys', () => {
     fireEvent.keyDown(panelControl, { key: 'h' });
     fireEvent.blur(window);
     expect(nextHold.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('keeps review focus when the photo controls unmount to render the next option', () => {
+    const onSelectOption = vi.fn();
+    const { layer, canvasReviewRef } = mount(props(), { onSelectOption });
+    const option = layer.querySelector<HTMLButtonElement>('#o1')!;
+    option.focus();
+    fireEvent.keyDown(option, { key: ']' });
+    layer.remove();
+    canvasReviewRef.current = null;
+    const actions = screen.getByRole('region', { name: ACTION_COPY.taskActions });
+    expect(document.activeElement).toBe(actions);
+    fireEvent.keyDown(actions, { key: '[' });
+    expect(onSelectOption.mock.calls).toEqual([[1], [-1]]);
   });
 
   it('uses the current result and cannot Keep while Before is on the photo', () => {
