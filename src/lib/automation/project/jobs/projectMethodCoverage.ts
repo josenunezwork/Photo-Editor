@@ -1,6 +1,7 @@
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { AutomationJobsDatabase } from './database';
 import { PROJECT_METHOD_JOB_KIND } from './projectMethodTypes';
+import { projectMethodItemHasStaleLook } from './projectMethodStaleResult';
 import { isTerminalAutomationJob, type AutomationJobItem, type AutomationJobRecord } from './types';
 
 export interface ProjectMethodCoverage {
@@ -27,6 +28,7 @@ function itemCoverage(item: AutomationJobItem, ref: LibraryDocumentRef, active: 
   if (keep?.state === 'kept' || (keep?.state === 'undo-intent' || keep?.state === 'uncertain')
     && keep.publication && ref.source.kind === 'snapshot' && ref.source.tileDocumentId === keep.publication.headTileDocumentId) return KEPT;
   if (item.status === 'succeeded' && item.methodResult && !keep) return PREPARED;
+  if (projectMethodItemHasStaleLook(item)) return 0;
   // An unfinished run already owns its queued targets. A stopped run can leave untouched items in the ledger.
   return active || item.startedAt !== null || keep || item.methodResult ? ATTEMPTED : 0;
 }

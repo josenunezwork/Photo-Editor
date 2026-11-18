@@ -351,12 +351,16 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         expect(manualChunkForPinnedSource(`/project/src/lib/automation/project/jobs/${file}.ts`, mode))
           .toBe('project-method');
       }
-      for (const file of ['methodAutomation', 'methodInvocation', 'methodLocalCatalog', 'methodLocalRunner']) {
+      for (const file of ['methodAutomation', 'methodInvocation', 'methodLocalRunner']) {
         expect(manualChunkForPinnedSource(`/project/src/lib/automation/generalImage/${file}.ts`, mode))
           .toBe('project-method');
       }
       expect(manualChunkForPinnedSource('/project/src/lib/segmentation/localObjectSubject.ts', mode))
         .toBe('project-method');
+      for (const file of ['methodLocalCatalog', 'methodLocalCompatibility']) {
+        expect(manualChunkForPinnedSource(`/project/src/lib/automation/generalImage/${file}.ts`, mode))
+          .toBe('project-method-catalog');
+      }
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodOutputs.ts', mode))
         .toBe('project-method');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodProtocol.ts', mode))
@@ -977,7 +981,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodLearning.ts': ['project-methods', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLibrary.ts': ['project-methods', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLibrarySidecar.ts': ['project-methods', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodLocalCatalog.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLocalCatalog.ts': ['project-method-catalog', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLocalCompatibility.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalFraming.ts': ['agent-set-pixels', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalOperations.ts': ['agent-set-pixels', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalPixels.ts': ['agent-set-pixels', 'agent-image-task'],

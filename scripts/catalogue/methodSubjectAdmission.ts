@@ -13,9 +13,12 @@ export function methodSubjectAdmission(support?: CatalogueSubjectSupport) {
 
 export type MethodSubjectAdmission = ReturnType<typeof methodSubjectAdmission>;
 
+export const REQUALIFY_METHOD = 'Try the look on samples again in the current editor, then run with the updated method file in a new --out directory and omit --resume.';
+
 export class MethodSubjectAdmissionError extends Error {
-  constructor(readonly changes: readonly string[]) {
-    super(`Cannot continue the method run. ${changes.join('. ')}. Start a fresh run with a new --out directory and omit --resume.`);
+  constructor(readonly changes: readonly string[], implementationChanged = false) {
+    const next = implementationChanged ? REQUALIFY_METHOD : 'Start a fresh run with a new --out directory and omit --resume.';
+    super(`Cannot continue the method run. ${changes.join('. ')}. ${next}`);
   }
 }
 
@@ -47,5 +50,6 @@ export function assertMethodSubjectAdmission(saved: Record<string, unknown>, cur
   ];
   const changes = fields.filter(([, before, after]) => before !== after)
     .map(([label, before]) => `${label} ${before === undefined ? 'binding is missing' : 'changed'}`);
-  if (changes.length) throw new MethodSubjectAdmissionError(changes);
+  if (changes.length) throw new MethodSubjectAdmissionError(changes, saved.localMethodImplementationDigest !== undefined
+    && saved.localMethodImplementationDigest !== current.localMethodImplementationDigest);
 }

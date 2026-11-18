@@ -13,6 +13,7 @@ interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' 
   readonly onTry: () => void;
   readonly onUseOnDevice: () => void;
   readonly onReturnToResults?: () => void;
+  readonly localOnly?: boolean;
 }
 
 function marginPercent(margin: number) {
@@ -38,9 +39,9 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 const INPUT = 'focus-ring rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, ...engineProps }: Props) {
-  const engine = useProjectMethodAuthoringConnection();
-  const canWrite = engine.client !== null && engine.canReserve;
+export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, ...engineProps }: Props) {
+  const engine = useProjectMethodAuthoringConnection(!localOnly);
+  const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
   const anchorHelpId = useId();
   const sizeHelpId = useId();
@@ -61,7 +62,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     marginSlider.current?.focus();
     onUseOnDevice();
   };
-  const engineCard = __AGENTIC_PROVIDERS__ ? <ProjectMethodEngineCard {...engineProps} engine={engine} key="engine" onUseOnDevice={useOnDevice} request={settings.request} /> : null;
+  const engineCard = __AGENTIC_PROVIDERS__ && !localOnly ? <ProjectMethodEngineCard {...engineProps} engine={engine} key="engine" onUseOnDevice={useOnDevice} request={settings.request} /> : null;
   const handForm = <div className="grid gap-3" data-project-method-hand-choice="true">
     <fieldset className="grid gap-3" disabled={engineBusy}>
       <div className="grid gap-2 text-[12px] text-primary">
@@ -123,7 +124,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           {COPY.anchorClipped}
         </label>
         <p className="text-[11px] text-secondary" id={anchorHelpId}>{COPY.anchorClippedHelp}
-          {__AGENTIC_PROVIDERS__ ? ` ${COPY.anchorClippedEngineHelp}` : ''}</p>
+          {__AGENTIC_PROVIDERS__ && !localOnly ? ` ${COPY.anchorClippedEngineHelp}` : ''}</p>
       </div>
     </fieldset>
     <div className="text-[12px] text-secondary" role="status">

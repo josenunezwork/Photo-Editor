@@ -195,6 +195,25 @@ it.each(['changed', 'needs-check'])('omits the empty section when every row is %
   expect(screen.queryByRole('region', { name: COPY.readySection(0) })).toBeNull();
 });
 
+it.each(['older receipts', 'resumed job'])('shows one retry action for a stale run from %s', async kind => {
+  const job = completedJob('job');
+  if (kind === 'resumed job') {
+    useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'failed', lease: null,
+      outcome: { kind: 'failed', completedAt: 2, error: COPY.staleLook } }] });
+  }
+  items.value = [item(0, 'succeeded'), ...[1, 2].map(ordinal => kind === 'older receipts'
+    ? item(ordinal, 'skipped', { needsCheck: true, methodFailureJson: JSON.stringify({ failures: ['local-capability-mismatch'] }) })
+    : item(ordinal, 'pending'))];
+  const onRetryStaleLook = vi.fn();
+  renderReview({ onRetryStaleLook });
+  await screen.findByRole('region', { name: COPY.readySection(1) });
+  expect(screen.getAllByText(COPY.staleLook)).toHaveLength(1);
+  expect(screen.queryByText('Photo b')).toBeNull();
+  expect(screen.queryByText('Photo c')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.retryStaleLook }));
+  expect(onRetryStaleLook).toHaveBeenCalledOnce();
+});
+
 it('keeps and undoes only the clicked card, and updates the pinned counts', async () => {
   await capacityJob();
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
