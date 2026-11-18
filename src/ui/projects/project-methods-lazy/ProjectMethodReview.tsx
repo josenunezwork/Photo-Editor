@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { keepProjectMethodResults, undoProjectMethodResult, type ProjectMethodKeepOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { keepProjectMethodResults, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -61,13 +62,23 @@ function ReviewJob({ jobId, project, actions, onOpenInAsk, onRunAgain, onOpenInE
   useEffect(() => () => pointRequest.current?.abort(), []);
   useEffect(() => { if (pickerOrdinal !== undefined) pickerButton.current?.focus(); }, [pickerOrdinal]);
   const loading = useRef(new Set<number>());
+  const refreshVersion = useRef(0);
   const terminal = job ? TERMINAL.has(job.status) && !job.lease : false;
 
-  const refresh = useCallback(async () => {
-    try { setRows(await projectMethodResultRows(automationJobsDatabase, jobId)); } catch { /* The job record remains the durable source. */ }
+  const refresh = useCallback(async (recoverUndo = false) => {
+    const version = ++refreshVersion.current;
+    const latest = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
+    const finished = latest && TERMINAL.has(latest.status) && !latest.lease;
+    try {
+      const next = await projectMethodResultRows(automationJobsDatabase, jobId, {
+        finishedTargets: finished ? latest.plan.projectMethod?.targets : undefined,
+        reconcileUndo: finished && recoverUndo ? item => reconcileProjectMethodUndo(jobId, item, { database: automationJobsDatabase, getProject: loadProjectStrict }) : undefined,
+      });
+      if (version === refreshVersion.current) setRows(next);
+    } catch { /* The job record remains the durable source. */ }
   }, [jobId]);
   useEffect(() => {
-    void refresh();
+    void refresh(terminal);
     if (terminal) return;
     const timer = window.setInterval(() => { void useAutomationJobsStore.getState().refresh().catch(() => undefined); void refresh(); }, 700);
     return () => window.clearInterval(timer);
@@ -146,9 +157,9 @@ function ReviewJob({ jobId, project, actions, onOpenInAsk, onRunAgain, onOpenInE
       setMessages(current => new Map(current).set(ordinal, COPY.undoOutcome[outcome]));
     } finally { await refresh(); setActivity(null); }
   };
-  const done = rows.filter(row => row.state !== 'pending' && row.state !== 'running').length;
+  const done = rows.filter(row => !row.missing && row.state !== 'pending' && row.state !== 'running').length;
   const total = job?.plan.projectMethod?.targets.length || rows.length;
-  const ready = terminal && rows.length === total;
+  const ready = terminal;
   const progress = Math.max(done, job?.batchSummary?.nextOrdinal ?? 0);
   return <section aria-labelledby="project-method-review-title" className="grid gap-3" data-project-method-review={terminal ? 'ready' : 'running'}>
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -157,7 +168,7 @@ function ReviewJob({ jobId, project, actions, onOpenInAsk, onRunAgain, onOpenInE
         ? COPY.reviewSummary(done, changed, needsCheck, rows.filter(row => row.state === 'kept').length, rows.filter(row => row.state === 'undone').length)
         : total ? COPY.preparing(progress, total) : COPY.starting}</p>
     </div>
-    {ready && done < total ? <p className="text-[12px] text-secondary">{COPY.runStopped(done, total)}</p> : null}
+    {ready && job?.status !== 'succeeded' && done < total ? <p className="text-[12px] text-secondary">{COPY.runStopped(done, total)}</p> : null}
     {ready && !actions && (passing.length || rows.some(row => row.state === 'kept')) ? <p className="text-[12px] text-secondary">{COPY.keepUnavailable}</p> : null}
     <div className="flex flex-wrap gap-2">
       {ready && actions && selected.size > 0 ? <button className={PRIMARY} disabled={busy} onClick={() => void keep([...selected].sort((a, b) => a - b))} type="button">{COPY.keepSelected(selected.size)}</button> : null}
@@ -187,7 +198,7 @@ function ReviewJob({ jobId, project, actions, onOpenInAsk, onRunAgain, onOpenInE
         const message = messages.get(row.ordinal);
         const needsEditor = message === COPY.undoOutcome.edited || message === COPY.undoOutcome['editor-check'] || message === COPY.undoOutcome['close-editor'];
         const picking = picker?.ordinal === row.ordinal && row.canPoint ? picker : null;
-        const label = row.state === 'changed' ? COPY.changed : row.state === 'needs-check' ? COPY.needsCheck : row.state === 'kept' ? COPY.kept
+        const label = row.missing ? COPY.noResult : row.state === 'changed' ? COPY.changed : row.state === 'needs-check' ? COPY.needsCheck : row.state === 'kept' ? COPY.kept
           : row.state === 'undone' ? COPY.undone : row.state === 'uncertain' ? COPY.uncertain
             : terminal ? COPY.notProcessed : row.state === 'running' ? COPY.processing : COPY.waiting;
         return <li className="grid gap-1.5 rounded border border-border bg-panel-raised p-2" data-project-method-result={row.documentRefId} data-project-method-result-state={row.state} key={row.ordinal}>
@@ -229,7 +240,7 @@ function ReviewJob({ jobId, project, actions, onOpenInAsk, onRunAgain, onOpenInE
           {canCompare ? <button className={BUTTON} onClick={() => setShowBefore(current => {
             const next = new Set(current); if (before) next.delete(row.ordinal); else next.add(row.ordinal); return next;
           })} type="button">{before ? COPY.compareAfter : COPY.compareBefore}</button> : null}
-          {row.state === 'kept' && actions && message !== COPY.undoOutcome.edited && message !== COPY.undoOutcome['editor-check'] ? <button className={BUTTON} disabled={busy} onClick={() => void undo(row.ordinal)} type="button">{COPY.undo}</button> : null}
+          {row.state === 'kept' && actions ? <button className={BUTTON} disabled={busy} onClick={() => void undo(row.ordinal)} type="button">{COPY.undo}</button> : null}
           {(row.state === 'needs-check' || needsEditor) && onOpenInEditor && ref && ref.source.kind !== 'placeholder' && !busy
             ? <button className={BUTTON} onClick={event => onOpenInEditor(row.documentRefId, event.currentTarget)} type="button">{COPY.openInEditor}</button> : null}
           {row.canPoint && job?.status === 'succeeded' && terminal && !picking ? <button className={BUTTON} disabled={busy || pointBusy} onClick={() => void pickProduct(row)} type="button">{COPY.clickProduct}</button> : null}

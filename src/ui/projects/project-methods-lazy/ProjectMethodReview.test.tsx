@@ -10,6 +10,7 @@ import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept')));
 const undo = vi.hoisted(() => vi.fn());
+const reconcileUndo = vi.hoisted(() => vi.fn());
 const candidate = vi.hoisted(() => vi.fn());
 const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn() }));
 const pointSource = vi.hoisted(() => vi.fn());
@@ -18,7 +19,7 @@ vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabas
   listItems: async () => ({ items: items.value, corruptCount: 0 }),
   readMethodCandidate: candidate,
 } }));
-vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: undo }));
+vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: undo, reconcileProjectMethodUndo: reconcileUndo }));
 vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports }));
 vi.mock('./projectMethodPoint', () => ({ readProjectMethodPointSource: pointSource, stageProjectMethodPoint: stagePoint }));
 const engine = vi.hoisted(() => ({ setup: null as null | { maxModelCostMicros: number; allowImageServices: boolean; maxImageCostMicros: number } }));
@@ -39,7 +40,7 @@ beforeEach(() => {
   items.value = [item(0, 'succeeded'), item(1, 'skipped', { needsCheck: true, skipReason: 'x', methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) }), item(2, 'succeeded')];
   useAutomationJobsStore.setState({ jobs: [completedJob('job')] });
 });
-afterEach(() => { engine.setup = null; cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); keep.mockClear(); undo.mockReset(); candidate.mockReset(); pointSource.mockReset(); stagePoint.mockReset(); useAutomationJobsStore.setState({ jobs: [] }); });
+afterEach(() => { engine.setup = null; cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); keep.mockClear(); undo.mockReset(); reconcileUndo.mockReset(); candidate.mockReset(); pointSource.mockReset(); stagePoint.mockReset(); useAutomationJobsStore.setState({ jobs: [] }); });
 
 it('opening a photo that needs a check sends nothing and keeps nothing; Keep All Passing names only passing results', async () => {
   const fetchSpy = vi.fn();
@@ -219,9 +220,58 @@ it('reports a later edit and opens that exact kept photo in the editor', async (
   const card = within(button.closest('li')!);
   fireEvent.click(button);
   await card.findByText(COPY.undoOutcome.edited);
-  expect(card.queryByRole('button', { name: COPY.undo })).toBeNull();
+  expect(card.getByRole('button', { name: COPY.undo })).toHaveProperty('disabled', false);
   fireEvent.click(card.getByRole('button', { name: COPY.openInEditor }));
   expect(open).toHaveBeenCalledWith('a', expect.any(HTMLButtonElement));
+});
+
+it.each(['editor-busy', 'editor-check'] as const)('shows the %s recovery instruction with a retry on the same card', async outcome => {
+  items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'kept' } });
+  undo.mockResolvedValueOnce(outcome).mockImplementationOnce(async () => {
+    items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'undone' } });
+    return 'undone';
+  });
+  const open = vi.fn();
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" onOpenInEditor={open} project={project} />);
+  const button = await screen.findByRole('button', { name: COPY.undo });
+  const card = within(button.closest('li')!);
+  fireEvent.click(button);
+  await card.findByText(COPY.undoOutcome[outcome]);
+  if (outcome === 'editor-check') expect(card.getByRole('button', { name: COPY.openInEditor })).toBeTruthy();
+  fireEvent.click(card.getByRole('button', { name: COPY.undo }));
+  await card.findByText(COPY.undone);
+  expect(undo).toHaveBeenCalledTimes(2);
+});
+
+it('reconciles a stale Undo record when the review opens', async () => {
+  items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'undo-intent' } });
+  reconcileUndo.mockResolvedValue('kept');
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" project={project} />);
+  expect(await screen.findByRole('button', { name: COPY.undo })).toBeTruthy();
+  expect(reconcileUndo).toHaveBeenCalledWith('job', items.value[0], expect.anything());
+  expect(undo).not.toHaveBeenCalled();
+});
+
+it('shows a finished run with a missing result and the actions for that photo', async () => {
+  const targets = project.documents.map(ref => ({ documentRefId: ref.id }));
+  useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), plan: { projectMethod: { targets } } } as unknown as AutomationJobRecord] });
+  items.value = [item(0, 'succeeded', { methodResult: {} }), item(1, 'succeeded', { documentRefId: 'wrong-photo' })];
+  const open = vi.fn();
+  const settings = vi.fn();
+  const ask = vi.fn();
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" onOpenInEditor={open} onChangeSettings={settings} onOpenInAsk={ask} project={project} />);
+  const missing = await screen.findAllByText(COPY.noResult);
+  expect(missing).toHaveLength(2);
+  expect(screen.getByText(COPY.reviewSummary(1, 1, 2, 0, 0))).toBeTruthy();
+  expect(screen.queryByText(COPY.runStopped(1, 3))).toBeNull();
+  const card = within(missing[1]!.closest('li')!);
+  expect(card.queryByRole('checkbox')).toBeNull();
+  fireEvent.click(card.getByRole('button', { name: COPY.openInEditor }));
+  expect(open).toHaveBeenCalledWith('c', expect.any(HTMLButtonElement));
+  fireEvent.click(card.getByRole('button', { name: COPY.openInAsk }));
+  expect(ask).toHaveBeenCalledWith(['c']);
+  fireEvent.click(screen.getByRole('button', { name: COPY.changeSettings }));
+  expect(settings).toHaveBeenCalledTimes(1);
 });
 
 it('counts completed photos as running results arrive and reports an interrupted run honestly', async () => {

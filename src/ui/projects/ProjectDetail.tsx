@@ -1558,6 +1558,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           const ref = project.documents.find(photo => photo.id === refId);
           if (!ref || ref.source.kind === 'placeholder') return;
           const sessions = openSession.sessions.get(refId) ?? [];
+          if (methodsOpen.reviewJobId) rememberClosedProjectMethodRun(project.id, methodsOpen.reviewJobId);
           setMethodsOpen(null);
           if (sessions.length) openSession.begin(sessions, opener);
           else void handleOpenDocument(ref);
