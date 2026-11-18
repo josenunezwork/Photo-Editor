@@ -1,7 +1,19 @@
 import { downloadBlob } from '@/lib/export/encode';
-import { batchExportBaseName, type ProjectExportWriter } from '@/lib/library/batchExport';
+import { batchExportBaseName, type ProjectExportDeps, type ProjectExportWriter } from '@/lib/library/batchExport';
+import {
+  BATCH_EXPORT_LIST_FILE_NAME,
+  planConfiguredBatchExportNames,
+  serializeBatchExportListCsv,
+  type BatchExportDestination,
+  type BatchExportListRow,
+  type BatchExportSettings,
+} from '@/lib/library/batchExportSettings';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { ProjectBatchExportOutcome, ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
+import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
 import { createStoredZip } from './storedZip';
 
 const ZIP_STAGING_DIRECTORY = 'batch-export-zips';
@@ -246,4 +258,91 @@ export async function createZipDelivery(
       if (!requested) await remove();
     },
   };
+}
+
+export async function runConfiguredBatchExport(input: {
+  readonly project: LibraryProject;
+  readonly scope: string;
+  readonly refs: readonly LibraryDocumentRef[];
+  readonly settings: BatchExportSettings;
+  readonly destination: BatchExportDestination;
+  readonly actions: CanvasActions;
+  readonly resolveDocumentFile: (ref: LibraryDocumentRef) => Promise<File | null>;
+  readonly runBatch: (
+    project: Pick<LibraryProject, 'id' | 'name' | 'createdAt'>,
+    scope: string,
+    documents: readonly LibraryDocumentRef[],
+    deps: ProjectExportDeps,
+    reservation: ProjectExportReservation,
+    onProgress?: (done: number) => void,
+  ) => Promise<ProjectBatchExportOutcome | null>;
+  readonly request: ProjectExportReservation;
+  readonly progress?: (done: number) => void;
+}): Promise<ProjectBatchExportOutcome | null> {
+  const { project, scope, refs, settings, destination, actions, resolveDocumentFile, runBatch, request, progress } = input;
+  const plan = planConfiguredBatchExportNames(refs, project.name, settings);
+  const plannedById = new Map(plan.map(entry => [entry.id, entry.fileName]));
+  const resolvedByFile = new WeakMap<File, { sku: string; width: number; height: number }>();
+  const resolvedByPlannedName = new Map<string, { sku: string; width: number; height: number }>();
+  const writtenRows: BatchExportListRow[] = [];
+  const recordWritten = (plannedName: string, actualName: string, file?: File) => {
+    const meta = (file ? resolvedByFile.get(file) : undefined) ?? resolvedByPlannedName.get(plannedName);
+    if (meta) writtenRows.push({ fileName: actualName, ...meta });
+  };
+  const buildManifest = settings.includeExportListCsv
+    ? () => writtenRows.length > 0
+      ? new File([serializeBatchExportListCsv(writtenRows)], BATCH_EXPORT_LIST_FILE_NAME, { type: 'text/csv;charset=utf-8' })
+      : null
+    : undefined;
+  const downloadsDeliverer = destination.kind === 'downloads'
+    ? createDownloadsDeliverer(downloadBlob, {
+      plannedNames: plan.map(entry => entry.fileName),
+      ...(settings.includeExportListCsv ? { onFileWritten: recordWritten, buildManifest } : {}),
+    })
+    : null;
+  const delivery = destination.kind === 'downloads'
+    ? { download: downloadsDeliverer!.download }
+    : {
+      delivery: {
+        kind: destination.kind,
+        open: async () => {
+          const deliveryOptions = settings.includeExportListCsv
+            ? { onFileWritten: recordWritten, buildManifest }
+            : undefined;
+          return destination.kind === 'folder'
+            ? createFolderDelivery(destination.directory, deliveryOptions)
+            : createZipDelivery(project.name, deliveryOptions);
+        },
+      },
+    };
+  const outcome = await runBatch(
+    project,
+    scope,
+    refs,
+    {
+      planFileNames: () => plan,
+      resolveFile: async ref => {
+        const plannedName = plannedById.get(ref.id) ?? ref.title;
+        const detailed = await exportConfiguredProjectPhotoDetailed(
+          project.id, ref, plannedName, settings, actions, resolveDocumentFile,
+        );
+        if (!detailed) return null;
+        const meta = {
+          sku: ref.product?.sku ?? ref.product?.handle ?? '',
+          width: detailed.width,
+          height: detailed.height,
+        };
+        resolvedByFile.set(detailed.file, meta);
+        resolvedByPlannedName.set(plannedName, meta);
+        return detailed.file;
+      },
+      ...delivery,
+    },
+    request,
+    progress,
+  );
+  if (downloadsDeliverer && outcome?.termination === 'completed') {
+    downloadsDeliverer.finish();
+  }
+  return outcome;
 }

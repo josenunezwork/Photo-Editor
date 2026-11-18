@@ -1,0 +1,328 @@
+import type { ProjectImportUpgradeUndoReceipt } from '@/lib/library/organization-lazy/projectImportUpgradeActions';
+import { replaceProjectImportUpgrades, undoProjectImportUpgrades } from '@/lib/library/organization-lazy/projectImportUpgradeActions';
+import { PROJECT_IMPORT_UPGRADE_COPY } from '@/lib/library/organization-lazy/projectImportUpgradeCopy';
+import {
+  findImportUpgradeMatches,
+  summarizeImportUpgradeMatches,
+  type FindImportUpgradeMatchesInput,
+  type ImportUpgradeMatchPair,
+} from '@/lib/library/organization-lazy/projectImportUpgradeMatch';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import { projectEditorSession } from '@/ui/projects/projectEditorSession';
+import type { ProjectImportResult, ProjectImportUpgradeState } from '@/ui/projects/projectImportResultModel';
+import type {
+  ImportResultsVisit,
+  ImportUpgradeController,
+  ProjectImportResultReview,
+  ProjectImportResults,
+} from '@/ui/projects/useProjectImportResults';
+
+function isPhotoOpenInCurrentTab(projectId: string, refId: string): boolean {
+  const tabs = useDocumentTabsStore.getState();
+  return projectEditorSession(projectId, refId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document) !== null;
+}
+
+export async function detectImportUpgradeState(
+  input: FindImportUpgradeMatchesInput & { readonly signal: AbortSignal },
+): Promise<ProjectImportUpgradeState | null> {
+  const pairs = await findImportUpgradeMatches({
+    documents: input.documents,
+    priorDocumentIds: input.priorDocumentIds,
+    written: input.written,
+    attemptedSourceNames: input.attemptedSourceNames,
+    signal: input.signal,
+  });
+  if (input.signal.aborted || pairs.length === 0) return null;
+  const summary = summarizeImportUpgradeMatches(pairs);
+  return {
+    phase: 'available',
+    pairs,
+    noticeText: PROJECT_IMPORT_UPGRADE_COPY.matchNotice(pairs.length, summary),
+    actionLabel: PROJECT_IMPORT_UPGRADE_COPY.replaceAction(pairs.length),
+  };
+}
+
+export async function executeImportUpgradeSelection(input: {
+  readonly projectId: string;
+  readonly projectCreatedAt: number;
+  readonly selectedPairs: readonly ImportUpgradeMatchPair[];
+  readonly signal: AbortSignal;
+  readonly onProgress: (done: number, total: number) => void;
+}): Promise<ProjectImportUpgradeState> {
+  const runResult = await replaceProjectImportUpgrades(
+    {
+      projectId: input.projectId,
+      projectCreatedAt: input.projectCreatedAt,
+      pairs: input.selectedPairs,
+      signal: input.signal,
+      onProgress: input.onProgress,
+    },
+    { isPhotoOpenInCurrentTab },
+  );
+  return {
+    phase: 'replaced',
+    replacedCount: runResult.replacedCount,
+    skipped: runResult.skipped,
+    summaryText: PROJECT_IMPORT_UPGRADE_COPY.replacedSummary(
+      runResult.replacedCount,
+      runResult.skipped,
+      runResult.stopped,
+    ),
+    undoReceipt: runResult.undoReceipt,
+    undoing: false,
+    undoError: null,
+  };
+}
+
+export async function executeImportUpgradeUndo(
+  receipt: ProjectImportUpgradeUndoReceipt,
+): Promise<
+  | { readonly status: 'undone'; readonly state: ProjectImportUpgradeState }
+  | { readonly status: 'refused'; readonly reason: string }
+> {
+  const outcome = await undoProjectImportUpgrades(receipt, { isPhotoOpenInCurrentTab });
+  if (outcome.status === 'undone') {
+    return {
+      status: 'undone',
+      state: {
+        phase: 'undone',
+        summaryText: PROJECT_IMPORT_UPGRADE_COPY.undoneSummary(
+          outcome.restoredCount,
+          outcome.skippedTitles,
+        ),
+      },
+    };
+  }
+  return { status: 'refused', reason: outcome.reason };
+}
+
+export function createImportUpgradeController(host: {
+  readonly current: () => ImportResultsVisit | null;
+  readonly updateReport: (
+    owner: ImportResultsVisit,
+    id: number,
+    map: (entry: ProjectImportResult) => ProjectImportResult,
+  ) => void;
+  readonly setReview: (shown: ProjectImportResultReview | null) => void;
+  readonly hubProjectId: () => string | null;
+}): ImportUpgradeController {
+  const openUpgrade = (id: number, opener: HTMLButtonElement) => {
+    const owner = host.current();
+    const report = owner?.reports.find(entry => entry.id === id);
+    if (!owner || report?.upgrade?.phase !== 'available') return;
+    if (owner.review && (owner.review.id !== id || owner.review.mode === 'upgrade')) return;
+    const anchor = (owner.review?.opener.deref()?.isConnected ? owner.review.opener.deref()! : null) ?? opener;
+    if (!anchor.isConnected) return;
+    anchor.focus({ preventScroll: true });
+    const root = anchor.closest('[data-project-import-results]')?.parentElement;
+    const shown: ProjectImportResultReview = {
+      id,
+      mode: 'upgrade',
+      projectId: host.hubProjectId(),
+      opener: new WeakRef(anchor),
+      fallback: root ? new WeakRef(root) : null,
+      phase: 'loading',
+      Body: null,
+    };
+    owner.focus = null;
+    owner.review = shown;
+    host.setReview(shown);
+    void import('@/ui/projects/organization-lazy/ProjectImportUpgradeDialog').then(module => {
+      if (host.current() !== owner || owner.review !== shown) return;
+      const button = shown.opener.deref();
+      if (!button?.isConnected || button.ownerDocument.activeElement !== button
+        || button.closest('[hidden], [inert], [aria-hidden="true"]')
+        || button.ownerDocument.visibilityState !== 'visible' || !button.ownerDocument.hasFocus()) {
+        owner.review = null;
+        host.setReview(null);
+        return;
+      }
+      const ready: ProjectImportResultReview = { ...shown, phase: 'ready', Body: module.ProjectImportUpgradeDialog };
+      owner.review = ready;
+      host.setReview(ready);
+    }).catch(() => {
+      if (host.current() !== owner || owner.review !== shown) return;
+      const unavailable: ProjectImportResultReview = { ...shown, phase: 'unavailable' };
+      owner.review = unavailable;
+      host.setReview(unavailable);
+    });
+  };
+  const dismissUpgrade = (id: number) => {
+    const owner = host.current();
+    if (!owner) return;
+    owner.matchControllers.get(id)?.abort();
+    owner.matchControllers.delete(id);
+    if (owner.review?.id === id && owner.review.mode === 'upgrade') {
+      owner.focus = owner.review.phase === 'ready' ? owner.review : null;
+      owner.review = null;
+      host.setReview(null);
+    }
+    host.updateReport(owner, id, entry => {
+      const { upgrade: _removed, ...rest } = entry;
+      return rest;
+    });
+  };
+  const stopUpgrade = (id: number) => {
+    const owner = host.current();
+    if (!owner) return;
+    const controller = owner.upgradeRunControllers.get(id);
+    if (!controller) return;
+    controller.abort();
+    host.updateReport(owner, id, entry =>
+      entry.upgrade?.phase === 'replacing' && !entry.upgrade.stopping
+        ? { ...entry, upgrade: { ...entry.upgrade, stopping: true } }
+        : entry);
+  };
+  const startUpgrade = (id: number, selectedIds: ReadonlySet<string>, shown: ProjectImportResultReview) => {
+    const owner = host.current();
+    const report = owner?.reports.find(entry => entry.id === id);
+    if (!owner || report?.upgrade?.phase !== 'available' || owner.upgradeRunControllers.has(id)) return;
+    const allPairs = report.upgrade.pairs;
+    const selectedPairs = allPairs.filter(pair => selectedIds.has(pair.existingId));
+    if (selectedPairs.length === 0) return;
+    const controller = new AbortController();
+    owner.upgradeRunControllers.set(id, controller);
+    host.updateReport(owner, id, entry => ({
+      ...entry,
+      upgrade: {
+        phase: 'replacing',
+        pairs: allPairs,
+        selectedIds: new Set(selectedIds),
+        done: 0,
+        total: selectedPairs.length,
+        stopping: false,
+      },
+    }));
+    void executeImportUpgradeSelection({
+      projectId: report.projectId,
+      projectCreatedAt: report.projectCreatedAt,
+      selectedPairs,
+      signal: controller.signal,
+      onProgress: (done, total) => {
+        host.updateReport(owner, id, entry =>
+          entry.upgrade?.phase === 'replacing'
+            ? { ...entry, upgrade: { ...entry.upgrade, done, total } }
+            : entry);
+      },
+    }).then(replacedState => {
+      if (host.current() !== owner) return;
+      host.updateReport(owner, id, entry => ({ ...entry, upgrade: replacedState }));
+      if (owner.review === shown) {
+        owner.focus = shown;
+        owner.review = null;
+        host.setReview(null);
+      }
+    }).catch(() => {
+      if (host.current() !== owner) return;
+      if (owner.review === shown) {
+        owner.focus = shown;
+        owner.review = null;
+        host.setReview(null);
+      }
+    }).finally(() => {
+      owner.upgradeRunControllers.delete(id);
+    });
+  };
+  const completeUpgrade = (id: number, upgrade: ProjectImportUpgradeState, shown: ProjectImportResultReview) => {
+    const owner = host.current();
+    if (!owner) return;
+    host.updateReport(owner, id, entry => ({ ...entry, upgrade }));
+    if (owner.review === shown) {
+      owner.focus = shown;
+      owner.review = null;
+      host.setReview(null);
+    }
+  };
+  const undoUpgrade = (id: number) => {
+    const owner = host.current();
+    const report = owner?.reports.find(entry => entry.id === id);
+    if (!owner || report?.upgrade?.phase !== 'replaced' || !report.upgrade.undoReceipt || report.upgrade.undoing) return;
+    const receipt = report.upgrade.undoReceipt;
+    host.updateReport(owner, id, entry => entry.upgrade?.phase === 'replaced'
+      ? { ...entry, upgrade: { ...entry.upgrade, undoing: true, undoError: null } }
+      : entry);
+    void executeImportUpgradeUndo(receipt).then(outcome => {
+      if (host.current() !== owner) return;
+      host.updateReport(owner, id, entry => {
+        if (entry.upgrade?.phase !== 'replaced') return entry;
+        return outcome.status === 'undone'
+          ? { ...entry, upgrade: outcome.state }
+          : { ...entry, upgrade: { ...entry.upgrade, undoing: false, undoError: outcome.reason } };
+      });
+    }).catch(() => {
+      if (host.current() !== owner) return;
+      host.updateReport(owner, id, entry => entry.upgrade?.phase === 'replaced'
+        ? { ...entry, upgrade: { ...entry.upgrade, undoing: false } }
+        : entry);
+    });
+  };
+  return { openUpgrade, dismissUpgrade, stopUpgrade, startUpgrade, completeUpgrade, undoUpgrade };
+}
+
+export interface ProjectImportUpgradeStripProps {
+  readonly result: ProjectImportResult;
+  readonly shown: ProjectImportResultReview | null;
+  readonly workflow: ProjectImportResults;
+}
+
+export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectImportUpgradeStripProps) {
+  const { upgrade } = result;
+  if (!upgrade) return null;
+  return (
+    <div data-project-import-upgrade={upgrade.phase} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-border pt-1.5">
+      {upgrade.phase === 'available' ? (
+        <>
+          <span className="min-w-0 flex-1 text-primary">{upgrade.noticeText}</span>
+          <button
+            aria-disabled={shown !== null}
+            className="focus-ring inline-flex h-7 items-center rounded-full border border-action-border bg-action px-2.5 text-[11px] font-medium text-white hover:bg-action-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+            data-project-import-upgrade-open
+            onClick={event => workflow.openUpgrade?.(result.id, event.currentTarget)}
+            type="button"
+          >
+            {upgrade.actionLabel}
+          </button>
+          <button
+            className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            data-project-import-upgrade-keep-separate
+            disabled={shown?.phase === 'ready'}
+            onClick={() => workflow.dismissUpgrade?.(result.id)}
+            type="button"
+          >
+            {PROJECT_IMPORT_UPGRADE_COPY.keepSeparate}
+          </button>
+        </>
+      ) : upgrade.phase === 'replacing' ? (
+        <span className="min-w-0 flex-1 text-secondary" role="status">
+          {upgrade.stopping
+            ? PROJECT_IMPORT_UPGRADE_COPY.stoppingProgress(upgrade.done, upgrade.total)
+            : PROJECT_IMPORT_UPGRADE_COPY.replacingProgress(upgrade.done, upgrade.total)}
+        </span>
+      ) : upgrade.phase === 'replaced' ? (
+        <>
+          <span className="min-w-0 flex-1 text-primary" role="status">
+            {upgrade.summaryText}
+            {upgrade.undoError ? ` · ${upgrade.undoError}` : ''}
+          </span>
+          {upgrade.undoReceipt ? (
+            <>
+              <span className="text-secondary">{PROJECT_IMPORT_UPGRADE_COPY.undoLifetime}</span>
+              <button
+                className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                data-project-import-upgrade-undo
+                disabled={upgrade.undoing || shown?.phase === 'ready'}
+                onClick={() => workflow.undoUpgrade?.(result.id)}
+                type="button"
+              >
+                {upgrade.undoing ? PROJECT_IMPORT_UPGRADE_COPY.undoingAction : PROJECT_IMPORT_UPGRADE_COPY.undoAction}
+              </button>
+            </>
+          ) : null}
+        </>
+      ) : (
+        <span className="min-w-0 flex-1 text-secondary" role="status">{upgrade.summaryText}</span>
+      )}
+    </div>
+  );
+}

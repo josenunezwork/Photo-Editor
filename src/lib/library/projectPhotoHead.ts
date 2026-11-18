@@ -1,7 +1,6 @@
 import { isRecord } from '@/lib/guards';
 import type {
   LibraryDocumentRef,
-  LibraryDocumentVersion,
   LibraryPhotoReplacement,
   LibraryPhotoReplacementLineage,
 } from './types';
@@ -14,7 +13,7 @@ export interface ProjectPhotoHead {
 export type ProjectPhotoConflictOrigin = 'local' | 'peer';
 
 const MAX_REPLACEMENT_ID_LENGTH = 256;
-const MAX_REPLACEMENT_VERSION_IDS = 128;
+export const MAX_REPLACEMENT_VERSION_IDS = 128;
 /** Maximum existing shelf versions before replacing (archiving the current head adds 1 entry). */
 export const MAX_REPLACEMENT_PRIOR_VERSIONS = MAX_REPLACEMENT_VERSION_IDS - 1;
 export const MAX_REPLACEMENT_EPOCHS = 128;
@@ -121,128 +120,12 @@ export function photoReplacementEpoch(
   return replacement.lineage?.activeEpoch ?? 1;
 }
 
-function versionEpochInReplacement(replacement: LibraryPhotoReplacement, versionId: string): number {
+export function versionEpochInReplacement(replacement: LibraryPhotoReplacement, versionId: string): number {
   if (replacement.lineage) {
     const entry = replacement.lineage.epochs.find(pair => pair[0] === versionId);
     return entry ? entry[1] : replacement.lineage.activeEpoch;
   }
   return replacement.priorVersionIds.includes(versionId) ? 0 : 1;
-}
-
-/**
- * Builds the `replacedSource` marker for an import replacement, preserving
- * per-epoch version lineage when a photo is replaced more than once.
- */
-export function buildPhotoReplacementOnUpgrade(
-  priorReplacement: LibraryPhotoReplacement | undefined,
-  nextTileDocumentId: string,
-  archivedVersionId: string,
-  versionsAfterArchive: readonly Pick<LibraryDocumentVersion, 'id'>[],
-): LibraryPhotoReplacement | null {
-  const priorVersionIds = versionsAfterArchive.map(version => version.id);
-  if (!priorReplacement) {
-    const candidate: LibraryPhotoReplacement = {
-      tileDocumentId: nextTileDocumentId,
-      archivedVersionId,
-      priorVersionIds,
-    };
-    return isValidPhotoReplacement(candidate) ? candidate : null;
-  }
-  const priorActiveEpoch = priorReplacement.lineage?.activeEpoch ?? 1;
-  const priorMaxEpoch = priorReplacement.lineage?.maxEpoch ?? 1;
-  if (priorMaxEpoch >= MAX_REPLACEMENT_EPOCHS) return null;
-  const nextEpoch = priorMaxEpoch + 1;
-  const epochMap = new Map<string, number>();
-  const anchor0 = priorReplacement.lineage
-    ? priorReplacement.lineage.epochs.find(entry => entry[1] === 0)?.[0]
-    : priorReplacement.archivedVersionId;
-  if (anchor0) epochMap.set(anchor0, 0);
-  for (const version of versionsAfterArchive) {
-    if (version.id === archivedVersionId) {
-      epochMap.set(version.id, priorActiveEpoch);
-    } else {
-      epochMap.set(version.id, versionEpochInReplacement(priorReplacement, version.id));
-    }
-  }
-  const candidate: LibraryPhotoReplacement = {
-    tileDocumentId: nextTileDocumentId,
-    archivedVersionId,
-    priorVersionIds,
-    lineage: {
-      activeEpoch: nextEpoch,
-      maxEpoch: nextEpoch,
-      epochs: [...epochMap.entries()],
-    },
-  };
-  return isValidPhotoReplacement(candidate) ? candidate : null;
-}
-
-/**
- * Updates `replacedSource` when a version-shelf entry becomes the active head,
- * rewriting `activeEpoch` (including `0` when restoring a pre-replace version)
- * so Keeps from other replacement epochs never count toward the restored head.
- */
-export function restorePhotoReplacement(
-  ref: Pick<LibraryDocumentRef, 'replacedSource'>,
-  restoredVersion: Pick<LibraryDocumentVersion, 'id' | 'tileDocumentId'>,
-  archivedHeadId: string,
-  versionsAfterRestore: readonly Pick<LibraryDocumentVersion, 'id'>[],
-): LibraryPhotoReplacement | undefined {
-  const replacement = readPhotoReplacement(ref);
-  if (!replacement) return undefined;
-  const restoredEpoch = versionEpochInReplacement(replacement, restoredVersion.id);
-  const outgoingEpoch = replacement.lineage?.activeEpoch ?? 1;
-  const maxEpoch = replacement.lineage?.maxEpoch ?? 1;
-  if (!replacement.lineage && outgoingEpoch === 1 && restoredEpoch === 1) {
-    const candidate: LibraryPhotoReplacement = {
-      tileDocumentId: restoredVersion.tileDocumentId,
-      archivedVersionId: replacement.archivedVersionId,
-      priorVersionIds: replacement.priorVersionIds,
-    };
-    return isValidPhotoReplacement(candidate) ? candidate : replacement;
-  }
-  const epochMap = new Map<string, number>();
-  const anchor0 = replacement.lineage
-    ? replacement.lineage.epochs.find(entry => entry[1] === 0)?.[0]
-    : replacement.archivedVersionId;
-  if (anchor0 && anchor0 !== archivedHeadId) epochMap.set(anchor0, 0);
-  for (const version of versionsAfterRestore) {
-    if (version.id === archivedHeadId) {
-      epochMap.set(archivedHeadId, outgoingEpoch);
-    } else {
-      epochMap.set(version.id, versionEpochInReplacement(replacement, version.id));
-    }
-  }
-  const nonActiveIds: string[] = [];
-  for (const version of versionsAfterRestore) {
-    if ((epochMap.get(version.id) ?? restoredEpoch) !== restoredEpoch) {
-      nonActiveIds.push(version.id);
-    }
-  }
-  const fallbackPriorId = anchor0 ?? replacement.archivedVersionId;
-  if (nonActiveIds.length === 0) {
-    nonActiveIds.push(fallbackPriorId);
-  }
-  const priorVersionIds = nonActiveIds.length <= MAX_REPLACEMENT_VERSION_IDS
-    ? nonActiveIds
-    : [
-        ...(anchor0 ? [anchor0] : []),
-        ...nonActiveIds.filter(id => id !== anchor0).slice(0, MAX_REPLACEMENT_VERSION_IDS - (anchor0 ? 1 : 0)),
-      ];
-  const archivedVersionId = priorVersionIds.includes(replacement.archivedVersionId)
-    ? replacement.archivedVersionId
-    : priorVersionIds[priorVersionIds.length - 1]!;
-  const candidate: LibraryPhotoReplacement = {
-    tileDocumentId: restoredVersion.tileDocumentId,
-    archivedVersionId,
-    priorVersionIds,
-    lineage: {
-      activeEpoch: restoredEpoch,
-      maxEpoch,
-      epochs: [...epochMap.entries()],
-    },
-  };
-  return isValidPhotoReplacement(candidate) ? candidate : replacement;
 }
 
 /**

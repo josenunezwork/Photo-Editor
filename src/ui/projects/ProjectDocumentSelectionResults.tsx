@@ -135,3 +135,5 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
     </Dialog>
   </>;
 }
+
+export default ProjectDocumentSelectionResults;

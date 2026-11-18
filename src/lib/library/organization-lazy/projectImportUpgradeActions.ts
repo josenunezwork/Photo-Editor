@@ -15,11 +15,12 @@ import {
   type AuthoritativeSavedProjectDocumentSnapshot,
 } from '@/lib/library/projectDocuments';
 import {
-  buildPhotoReplacementOnUpgrade,
+  isValidPhotoReplacement,
   matchesProjectPhotoHead,
   MAX_REPLACEMENT_EPOCHS,
   MAX_REPLACEMENT_PRIOR_VERSIONS,
   readPhotoReplacement,
+  versionEpochInReplacement,
   type ProjectPhotoHead,
 } from '@/lib/library/projectPhotoHead';
 import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/library/projectPhotoOpenLock';
@@ -35,6 +36,54 @@ import { createId } from '@/model/Layer';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_IMPORT_UPGRADE_COPY as COPY } from './projectImportUpgradeCopy';
 import type { ImportUpgradeMatchPair } from './projectImportUpgradeMatch';
+
+/**
+ * Builds the `replacedSource` marker for an import replacement, preserving
+ * per-epoch version lineage when a photo is replaced more than once.
+ */
+export function buildPhotoReplacementOnUpgrade(
+  priorReplacement: LibraryPhotoReplacement | undefined,
+  nextTileDocumentId: string,
+  archivedVersionId: string,
+  versionsAfterArchive: readonly Pick<LibraryDocumentVersion, 'id'>[],
+): LibraryPhotoReplacement | null {
+  const priorVersionIds = versionsAfterArchive.map(version => version.id);
+  if (!priorReplacement) {
+    const candidate: LibraryPhotoReplacement = {
+      tileDocumentId: nextTileDocumentId,
+      archivedVersionId,
+      priorVersionIds,
+    };
+    return isValidPhotoReplacement(candidate) ? candidate : null;
+  }
+  const priorActiveEpoch = priorReplacement.lineage?.activeEpoch ?? 1;
+  const priorMaxEpoch = priorReplacement.lineage?.maxEpoch ?? 1;
+  if (priorMaxEpoch >= MAX_REPLACEMENT_EPOCHS) return null;
+  const nextEpoch = priorMaxEpoch + 1;
+  const epochMap = new Map<string, number>();
+  const anchor0 = priorReplacement.lineage
+    ? priorReplacement.lineage.epochs.find(entry => entry[1] === 0)?.[0]
+    : priorReplacement.archivedVersionId;
+  if (anchor0) epochMap.set(anchor0, 0);
+  for (const version of versionsAfterArchive) {
+    if (version.id === archivedVersionId) {
+      epochMap.set(version.id, priorActiveEpoch);
+    } else {
+      epochMap.set(version.id, versionEpochInReplacement(priorReplacement, version.id));
+    }
+  }
+  const candidate: LibraryPhotoReplacement = {
+    tileDocumentId: nextTileDocumentId,
+    archivedVersionId,
+    priorVersionIds,
+    lineage: {
+      activeEpoch: nextEpoch,
+      maxEpoch: nextEpoch,
+      epochs: [...epochMap.entries()],
+    },
+  };
+  return isValidPhotoReplacement(candidate) ? candidate : null;
+}
 
 export interface ImportUpgradeSkippedPair {
   readonly existingId: string;

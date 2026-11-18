@@ -5,6 +5,7 @@ import {
   matchPhotosToProductList,
   parseProductListCsv,
   saveProjectProductListMatches,
+  undoProjectProductListMatches,
   type MatchedPhotoItem,
   type ProductListAssignment,
   type ProductListMatchReport,
@@ -641,5 +642,87 @@ export function ProjectProductListDialog({
         ) : null}
       </div>
     </Dialog>
+  );
+}
+
+const SAVED_NOTICE_BUTTON_CLASS =
+  'focus-ring min-h-7 rounded border border-border bg-input px-2.5 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+
+export interface ProjectProductListSavedNoticeProps {
+  readonly receipt: ProductListSaveReceipt;
+  readonly count: number;
+  readonly busy: boolean;
+  readonly reserveWork: () => { current: () => boolean; finish: () => void } | null;
+  readonly onDismiss: () => void;
+}
+
+export function ProjectProductListSavedNotice({
+  receipt,
+  count,
+  busy,
+  reserveWork,
+  onDismiss,
+}: ProjectProductListSavedNoticeProps) {
+  const [activeReceipt, setActiveReceipt] = useState<ProductListSaveReceipt | null>(receipt);
+  const [message, setMessage] = useState<string>(() => COPY.savedNotice(count));
+  const [undoBusy, setUndoBusy] = useState(false);
+
+  useEffect(() => {
+    setActiveReceipt(receipt);
+    setMessage(COPY.savedNotice(count));
+    setUndoBusy(false);
+  }, [receipt, count]);
+
+  const undo = async () => {
+    if (!activeReceipt || undoBusy || busy) return;
+    const reservation = reserveWork();
+    if (!reservation) return;
+    setUndoBusy(true);
+    try {
+      const result = await undoProjectProductListMatches(activeReceipt);
+      if (result.status !== 'missing') {
+        try {
+          useLibraryStore.getState().applySyncProjectPostimage(result.project);
+        } catch {
+          // Hydrated cache catches up on next store read.
+        }
+      }
+      if (!reservation.current()) return;
+      setActiveReceipt(null);
+      setMessage(result.status === 'changed' ? COPY.undoneNotice : COPY.nothingToUndo);
+    } catch {
+      if (reservation.current()) setMessage(COPY.undoFailed);
+    } finally {
+      reservation.finish();
+      setUndoBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-1.5 text-[12px] text-primary"
+      data-product-list-notice="true"
+      role="status"
+    >
+      <span className="min-w-0 flex-1">{message}</span>
+      {activeReceipt ? (
+        <button
+          className={SAVED_NOTICE_BUTTON_CLASS}
+          disabled={undoBusy || busy}
+          onClick={() => void undo()}
+          type="button"
+        >
+          {COPY.undo}
+        </button>
+      ) : null}
+      <button
+        className={SAVED_NOTICE_BUTTON_CLASS}
+        disabled={undoBusy}
+        onClick={onDismiss}
+        type="button"
+      >
+        {COPY.dismiss}
+      </button>
+    </div>
   );
 }

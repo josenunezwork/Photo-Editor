@@ -226,7 +226,8 @@ describe('Library version planner first-use boundary', () => {
   });
 
   it('keeps replacedSource across mid-chain and pre-first-replace version restores so other replacement epochs stay excluded', async () => {
-    const { buildPhotoReplacementOnUpgrade, postReplaceTileDocumentIds } = await import('./projectPhotoHead');
+    const { postReplaceTileDocumentIds } = await import('./projectPhotoHead');
+    const { buildPhotoReplacementOnUpgrade } = await import('./organization-lazy/projectImportUpgradeActions');
     const { planCapacitySafeProjectDocumentVersionV1, planRestoreProjectDocumentVersionV1 } = await import('./libraryVersionActions');
 
     let project: LibraryProject = {

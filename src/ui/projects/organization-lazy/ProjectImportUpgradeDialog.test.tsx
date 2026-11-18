@@ -10,7 +10,6 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
-import { PROJECT_IMPORT_RESULT_COPY as RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { useProjectImportResults, type ProjectImportResults } from '@/ui/projects/useProjectImportResults';
 
 const THUMB_A = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
@@ -129,7 +128,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
 
     await screen.findByText('8 of these match photos already here (larger: 320 px → 1200 px)');
     const openBtn = screen.getByRole('button', { name: 'Replace 8 with the New Files…' });
-    expect(screen.getByRole('button', { name: RESULT_COPY.keepSeparate })).toBeTruthy();
+    expect(screen.getByRole('button', { name: UPGRADE_COPY.keepSeparate })).toBeTruthy();
 
     fireEvent.click(openBtn);
     const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
@@ -164,7 +163,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     expect(upgradedProject.documents[7]).toMatchObject({ id: 'ex-7', width: 320, height: 320 });
     expect(upgradedProject.documents[8]).toMatchObject({ id: 'in-7', width: 1200, height: 1200 });
 
-    const undoBtn = await screen.findByRole('button', { name: RESULT_COPY.undoReplace });
+    const undoBtn = await screen.findByRole('button', { name: UPGRADE_COPY.undoAction });
     expect(screen.getByText('Undo is available until you leave this page')).toBeTruthy();
     expect(screen.getByText(/Every replaced photo keeps its earlier file in Versions\./u)).toBeTruthy();
     fireEvent.click(undoBtn);
@@ -280,7 +279,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
 
     // Let photo 1 finish; photos 2 and 3 must not run, and the stopped result + Undo must appear.
     releaseFirstPhoto();
-    const undoBtn = await screen.findByRole('button', { name: RESULT_COPY.undoReplace });
+    const undoBtn = await screen.findByRole('button', { name: UPGRADE_COPY.undoAction });
     expect(screen.getByText('Undo is available until you leave this page')).toBeTruthy();
     expect(screen.getByText(
       'Stopped · Replaced 1 photo with the new file. Every replaced photo keeps its earlier file in Versions.',
