@@ -18,6 +18,7 @@
 import { CAPABILITY_HARD_CEILINGS, utf8ByteLength } from './capabilityProtocol';
 
 export const MAX_CAPABILITY_AST_DEPTH = 64;
+export const MAX_CAPABILITY_ELSE_IF_CHAIN = 256;
 const MAX_CAPABILITY_EMIT_DEPTH = MAX_CAPABILITY_AST_DEPTH + 8;
 
 export const FORBIDDEN_IDENTIFIERS: ReadonlySet<string> = new Set([
@@ -233,11 +234,16 @@ export interface CapabilityVarDeclStmtAst {
   readonly line: number;
 }
 
-export interface CapabilityIfStmtAst {
-  readonly kind: 'IfStmt';
+export interface CapabilityIfBranchAst {
   readonly test: CapabilityExprAst;
   readonly consequent: CapabilityBlockStmtAst;
-  readonly alternate: CapabilityBlockStmtAst | CapabilityIfStmtAst | null;
+  readonly line: number;
+}
+
+export interface CapabilityIfStmtAst {
+  readonly kind: 'IfStmt';
+  readonly branches: readonly CapabilityIfBranchAst[];
+  readonly elseBlock: CapabilityBlockStmtAst | null;
   readonly line: number;
 }
 
@@ -1388,34 +1394,53 @@ function parseCapabilityProgramWithBindingsInner(
   }
 
   function parseIfStatement(): CapabilityIfStmtAst {
-    const ifTok = consume();
-    enterDepth(ifTok.line);
+    const firstIfTok = consume();
+    // Count the entire `if / else if / else` chain as one nesting level while capping chain length.
+    enterDepth(firstIfTok.line);
     try {
-      expectPunct('(', "'if' must be followed by '('.");
-      const test = parseExpression();
-      assertNotBareMethodOrFunction(test);
-      expectPunct(')', "Expected ')' after 'if' condition.");
-      const consequent = parseBlock(false, "'if' bodies must use explicit braces { ... }.");
+      const branches: CapabilityIfBranchAst[] = [];
+      let branchLine = firstIfTok.line;
+      let elseBlock: CapabilityBlockStmtAst | null = null;
 
-      let alternate: CapabilityBlockStmtAst | CapabilityIfStmtAst | null = null;
-      if (peek()?.kind === 'ident' && peek()?.value === 'else') {
+      while (true) {
+        expectPunct('(', "'if' must be followed by '('.");
+        const test = parseExpression();
+        assertNotBareMethodOrFunction(test);
+        expectPunct(')', "Expected ')' after 'if' condition.");
+        const consequent = parseBlock(false, "'if' bodies must use explicit braces { ... }.");
+        branches.push({
+          test: test.node,
+          consequent,
+          line: branchLine,
+        });
+
+        if (!(peek()?.kind === 'ident' && peek()?.value === 'else')) {
+          break;
+        }
         const elseTok = consume();
         if (peek()?.kind === 'ident' && peek()?.value === 'if') {
-          alternate = parseIfStatement();
-        } else {
-          if (peek()?.kind !== 'punct' || peek()?.value !== '{') {
-            throw new CapabilityCompileError("'else' body must use explicit braces { ... }.", elseTok.line);
+          const nextIfTok = consume();
+          if (branches.length >= MAX_CAPABILITY_ELSE_IF_CHAIN) {
+            throw new CapabilityCompileError(
+              `Maximum else-if chain length (${MAX_CAPABILITY_ELSE_IF_CHAIN}) exceeded.`,
+              nextIfTok.line,
+            );
           }
-          alternate = parseBlock(false, "'else' body must use explicit braces { ... }.");
+          branchLine = nextIfTok.line;
+          continue;
         }
+        if (peek()?.kind !== 'punct' || peek()?.value !== '{') {
+          throw new CapabilityCompileError("'else' body must use explicit braces { ... }.", elseTok.line);
+        }
+        elseBlock = parseBlock(false, "'else' body must use explicit braces { ... }.");
+        break;
       }
 
       return {
         kind: 'IfStmt',
-        test: test.node,
-        consequent,
-        alternate,
-        line: ifTok.line,
+        branches,
+        elseBlock,
+        line: firstIfTok.line,
       };
     } finally {
       leaveDepth();
@@ -1654,9 +1679,11 @@ function parseCapabilityProgramWithBindingsInner(
                 : 'any';
               inferred = inferred === null ? kind : (inferred === kind ? kind : 'any');
             } else if (st.kind === 'IfStmt') {
-              visitStmts(st.consequent.statements);
-              if (st.alternate) {
-                visitStmts(st.alternate.kind === 'IfStmt' ? [st.alternate] : st.alternate.statements);
+              for (const br of st.branches) {
+                visitStmts(br.consequent.statements);
+              }
+              if (st.elseBlock) {
+                visitStmts(st.elseBlock.statements);
               }
             } else if (st.kind === 'ForStmt' || st.kind === 'WhileStmt') {
               visitStmts(st.body.statements);
@@ -1772,17 +1799,16 @@ function assertAcyclicCallGraph(functions: readonly CapabilityFunctionDeclAst[])
           }
           break;
         case 'IfStmt':
-          exprStack.push(st.test);
-          for (let s = 0; s < st.consequent.statements.length; s += 1) {
-            stmtStack.push(st.consequent.statements[s]!);
+          for (let b = 0; b < st.branches.length; b += 1) {
+            const br = st.branches[b]!;
+            exprStack.push(br.test);
+            for (let s = 0; s < br.consequent.statements.length; s += 1) {
+              stmtStack.push(br.consequent.statements[s]!);
+            }
           }
-          if (st.alternate) {
-            if (st.alternate.kind === 'IfStmt') {
-              stmtStack.push(st.alternate);
-            } else {
-              for (let s = 0; s < st.alternate.statements.length; s += 1) {
-                stmtStack.push(st.alternate.statements[s]!);
-              }
+          if (st.elseBlock) {
+            for (let s = 0; s < st.elseBlock.statements.length; s += 1) {
+              stmtStack.push(st.elseBlock.statements[s]!);
             }
           }
           break;
@@ -1961,11 +1987,20 @@ function emitBlock(block: CapabilityBlockStmtAst, opts: EmitOptions, depth: numb
 
 function emitIf(stmt: CapabilityIfStmtAst, opts: EmitOptions, depth: number): string {
   assertEmitDepth(depth, stmt.line);
-  let out = `if (${emitExpr(stmt.test, opts, depth + 1)}) ${emitBlock(stmt.consequent, opts, depth + 1)}`;
-  if (stmt.alternate) {
-    out += stmt.alternate.kind === 'IfStmt'
-      ? ` else ${emitIf(stmt.alternate, opts, depth + 1)}`
-      : ` else ${emitBlock(stmt.alternate, opts, depth + 1)}`;
+  if (stmt.branches.length === 0 || stmt.branches.length > MAX_CAPABILITY_ELSE_IF_CHAIN) {
+    throw new CapabilityCompileError(
+      `Maximum else-if chain length (${MAX_CAPABILITY_ELSE_IF_CHAIN}) exceeded during emission.`,
+      stmt.line,
+    );
+  }
+  const first = stmt.branches[0]!;
+  let out = `if (${emitExpr(first.test, opts, depth + 1)}) ${emitBlock(first.consequent, opts, depth + 1)}`;
+  for (let i = 1; i < stmt.branches.length; i += 1) {
+    const br = stmt.branches[i]!;
+    out += ` else if (${emitExpr(br.test, opts, depth + 1)}) ${emitBlock(br.consequent, opts, depth + 1)}`;
+  }
+  if (stmt.elseBlock) {
+    out += ` else ${emitBlock(stmt.elseBlock, opts, depth + 1)}`;
   }
   return out;
 }
@@ -2085,13 +2120,11 @@ export function normalizeCapabilityAstForComparison(ast: CapabilityProgramAst): 
 
   const normIf = (s: CapabilityIfStmtAst): unknown => ({
     kind: s.kind,
-    test: normExpr(s.test),
-    consequent: normBlock(s.consequent),
-    alternate: s.alternate === null
-      ? null
-      : s.alternate.kind === 'IfStmt'
-        ? normIf(s.alternate)
-        : normBlock(s.alternate),
+    branches: s.branches.map((br) => ({
+      test: normExpr(br.test),
+      consequent: normBlock(br.consequent),
+    })),
+    elseBlock: s.elseBlock === null ? null : normBlock(s.elseBlock),
   });
 
   function normStmt(s: CapabilityStmtAst): unknown {

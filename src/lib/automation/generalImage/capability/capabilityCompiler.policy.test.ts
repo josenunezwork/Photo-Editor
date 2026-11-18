@@ -441,6 +441,53 @@ describe('capabilityCompiler operator-chain and emitter depth limits (16 KB shap
     expect(() => new Function('_cap_idx', '_cap_step', `'use strict';\n${compiled}`)).not.toThrow();
   });
 
+  it('parses and emits else-if chains iteratively as one nesting level up to 256 branches and rejects 257', () => {
+    const buildElseIfChain = (branches: number): string => {
+      const parts = ['if (x === 0) { r = 1000; }'];
+      for (let i = 1; i < branches; i += 1) {
+        parts.push(`else if (x === ${i}) { r = ${1000 + i}; }`);
+      }
+      parts.push('else { r = 9999; }');
+      return `function run(p, s) { const x = p.width; let r = 0; ${parts.join(' ')} const m = s.u8(1); m[0] = r & 255; return m; }`;
+    };
+
+    // 100-branch and 256-branch chains succeed, round-trip, and run accurately in V8
+    for (const count of [100, 256]) {
+      const src = buildElseIfChain(count);
+      const ast1 = parseCapabilityProgram(src, 'run');
+      const pure = emitPureCapabilityProgram(ast1);
+      const ast2 = parseCapabilityProgram(pure, 'run', { allowEntryAlias: ast1.entryEmittedName });
+      expect(normalizeCapabilityAstForComparison(ast2), `else-if ${count} round-trip`).toEqual(
+        normalizeCapabilityAstForComparison(ast1),
+      );
+      const compiled = compileCapabilityFunction(src, 'run');
+      const fnFactory = new Function(
+        '_cap_idx',
+        '_cap_step',
+        `'use strict';\n${compiled}\nreturn ${ast1.entryEmittedName};`,
+      ) as (idx: (k: number) => number, step: () => void) => (p: { width: number }, s: { u8: (n: number) => Uint8Array }) => Uint8Array;
+      const fn = fnFactory((k) => k >>> 0, () => {});
+      const stdStub = { u8: (n: number) => new Uint8Array(n) };
+      expect(fn({ width: count - 1 }, stdStub)[0]).toBe((1000 + count - 1) & 255);
+      expect(fn({ width: count + 5 }, stdStub)[0]).toBe(9999 & 255);
+    }
+
+    // 100-branch chain nested inside 20 outer ifs counts as one level for the chain (total depth << 64)
+    const inner100 = ['if (x === 0) { r = 1; }', ...Array.from({ length: 99 }, (_, i) => `else if (x === ${i + 1}) { r = ${i + 2}; }`)].join(' ');
+    const nestedSrc = `function run(p, s) { const x = p.width; let r = 0; ${'if (x >= 0) { '.repeat(15)}${inner100}${' }'.repeat(15)} return s.u8(r > 0 ? 1 : 1); }`;
+    expect(() => compileCapabilityFunction(nestedSrc, 'run')).not.toThrow();
+
+    // 257-branch chain exceeds the 256 cap and is rejected with CapabilityCompileError
+    let caught257: unknown;
+    try {
+      compileCapabilityFunction(buildElseIfChain(257), 'run');
+    } catch (err) {
+      caught257 = err;
+    }
+    expect(caught257).toBeInstanceOf(CapabilityCompileError);
+    expect((caught257 as CapabilityCompileError).reason).toMatch(/256/);
+  });
+
   it('bounds AST depth inside emitPureCapabilityProgram even for synthetically deep ASTs', () => {
     const base = parseCapabilityProgram('function run(p, s) { let a = 1; return s.u8(a); }', 'run');
     const ident = { kind: 'IdentExpr' as const, originalName: 'a', emittedName: 'u_3', line: 1 };
