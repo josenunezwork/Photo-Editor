@@ -5,6 +5,7 @@ import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/project
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { readProjectLookLabels, type ProjectLookLabel } from '@/lib/library/libraryDb';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
+import { readPhotoReplacement } from '@/lib/library/projectPhotoHead';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
@@ -60,22 +61,26 @@ const NO_JOBS: readonly AutomationJobRecord[] = [];
 
 export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, looks }: ProjectWaitingInputs = {}, allowNewPhotos = true) {
   const method = projectWaitingMethod(jobs);
-  const [review, setReview] = useState<{ method: AutomationJobRecord; ledger: AutomationJobItemsResult; waiting: ProjectWaiting | null }>();
+  const [review, setReview] = useState<{ method: AutomationJobRecord; ledger: AutomationJobItemsResult }>();
   const [newPhotos, setNewPhotos] = useState<{ project: LibraryProject; looks: readonly ProjectLookLabel[]; waiting: ProjectWaiting }>();
   const [dismissed, setDismissed] = useState<{ projectId: string; signature: string }>();
   useEffect(() => {
     if (!method) return;
     let current = true;
     void automationJobsDatabase.listItems(method.id).then(ledger => {
-      if (current) setReview({ method, ledger, waiting: projectMethodWaiting(method, ledger.items, looks) });
+      if (current) setReview({ method, ledger });
     }).catch(() => {
       if (current) setReview(undefined);
     });
     return () => { current = false; };
-  }, [looks, method]);
+  }, [method]);
 
+  const reviewWaiting = useMemo(
+    () => (method && review?.method.id === method.id ? projectMethodWaiting(method, review.ledger.items, looks, project) : null),
+    [looks, method, project, review],
+  );
   const staleWaiting = looks && projectStaleLookWaiting(looks);
-  const canOfferNewPhotos = allowNewPhotos && !staleWaiting && (!method || review?.method === method && !review.waiting);
+  const canOfferNewPhotos = allowNewPhotos && !staleWaiting && (!method || review?.method === method && !reviewWaiting);
   useEffect(() => {
     if (!canOfferNewPhotos || !looks?.length) return;
     let current = true;
@@ -88,14 +93,19 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
       const { look, photoIds } = projectNewLookPhotos(looks, coverage);
       if (!current) return;
       if (!photoIds.length) { setNewPhotos(undefined); return; }
-      const signature = await sha256Text(JSON.stringify([project.createdAt, [...photoIds].sort()]));
+      const heads = new Map(project.documents.map(ref => [ref.id, [
+        ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
+        ref.revisionAtAdd ?? null,
+        ref.versions?.length ?? 0,
+        readPhotoReplacement(ref)?.tileDocumentId ?? null,
+      ]]));
+      const signature = await sha256Text(JSON.stringify([project.createdAt, [...photoIds].sort().map(id => [id, heads.get(id) ?? null])]));
       if (current) setNewPhotos({ project, looks, waiting: { label: COPY.newPhotos(photoIds.length, look?.name),
         destination: { kind: 'new-photos', methodId: look?.methodId, photoIds, signature } } });
     })().catch(() => { if (current) setNewPhotos(undefined); });
     return () => { current = false; };
   }, [canOfferNewPhotos, jobs, looks, method, project, review]);
 
-  const reviewWaiting = method && review?.method.id === method.id ? review.waiting : null;
   const newWaiting = canOfferNewPhotos && newPhotos?.project === project && newPhotos.looks === looks ? newPhotos.waiting : null;
   const signature = newWaiting?.destination.kind === 'new-photos' ? newWaiting.destination.signature : null;
   const hidden = signature && signature === (dismissed?.projectId === project.id

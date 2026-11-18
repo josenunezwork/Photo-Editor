@@ -1455,6 +1455,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       owner.phase = 'adding';
       setIngestPhase('adding');
       setIngestProgress({ done: 0, total: sources.length });
+      const written: { id: string; fileName?: string }[] = [];
       const summary = await ingestFilesToProject(
         sources,
         owner.projectId,
@@ -1463,11 +1464,17 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           onProgress: (done, total) => {
             if (isCurrentIngest(owner)) setIngestProgress({ done, total });
           },
+          onWritten: (entries) => {
+            for (const entry of entries) written.push({ id: entry.ref.id, ...(entry.fileName ? { fileName: entry.fileName } : {}) });
+          },
           signal: owner.controller.signal,
         },
       );
       if (isCurrentIngest(owner)) {
-        importResults?.publish(owner.resultTicket, { kind: 'returned', summary, sources, scanLimitReached: owner.scanLimitReached });
+        importResults?.publish(owner.resultTicket, {
+          kind: 'returned', summary, sources, scanLimitReached: owner.scanLimitReached,
+          ...(written.length > 0 ? { written } : {}),
+        });
         projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info'));
       }
     } catch (error) {

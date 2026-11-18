@@ -71,3 +71,86 @@ it('offers retry after a stale run once its available results and actual checks 
   expect(projectMethodWaiting(job, results, looks)).toEqual(projectStaleLookWaiting(looks));
   expect(projectMethodWaiting(application('interrupted'), results, looks)?.label).toBe(COPY.stopped(3, 5));
 });
+
+it('stops counting ready or needs-check items as waiting once their photo head or version count changes', () => {
+  const job: AutomationJobRecord = {
+    id: 'run-a',
+    status: 'succeeded',
+    createdAt: 2,
+    plan: {
+      projectMethod: {
+        targets: [
+          { documentRefId: '0', headTileDocumentId: 'tile-0', revisionAtAdd: 1, versionCount: 0, sourceJson: '{}' },
+          { documentRefId: '1', headTileDocumentId: 'tile-1', revisionAtAdd: 1, versionCount: 0, sourceJson: '{}' },
+          { documentRefId: '2', headTileDocumentId: 'tile-2', revisionAtAdd: 1, versionCount: 0, sourceJson: '{}' },
+        ],
+      },
+    },
+  } as unknown as AutomationJobRecord;
+  const items = rows('changed', 'changed', 'skipped');
+  const initialProject = {
+    documents: [0, 1, 2].map(index => ({
+      id: String(index),
+      title: `Photo ${index}`,
+      width: 100,
+      height: 100,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      revisionAtAdd: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${index}` },
+      versions: [],
+    })),
+  };
+
+  expect(projectMethodWaiting(job, items, undefined, initialProject)).toEqual({
+    label: COPY.ready(2),
+    destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
+  });
+
+  // Photo 1 gets another look kept or a crop saved, so only photo 0 remains ready.
+  const oneReadyEdited = {
+    documents: initialProject.documents.map(doc =>
+      doc.id === '1'
+        ? {
+            ...doc,
+            revisionAtAdd: 2,
+            source: { kind: 'snapshot' as const, tileDocumentId: 'tile-1-cropped' },
+            versions: [{ id: 'v-crop', tileDocumentId: 'tile-1', savedAt: 3, estimatedBytes: 50, revisionAtSave: 1 }],
+          }
+        : doc),
+  };
+  expect(projectMethodWaiting(job, items, undefined, oneReadyEdited)).toEqual({
+    label: COPY.ready(1),
+    destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
+  });
+
+  // Photo 0 is also edited, leaving only photo 2 (needs-check) unedited -> falls through to checks(1).
+  const bothReadyEdited = {
+    documents: oneReadyEdited.documents.map(doc =>
+      doc.id === '0'
+        ? {
+            ...doc,
+            revisionAtAdd: 4,
+            source: { kind: 'snapshot' as const, tileDocumentId: 'tile-0-look-b' },
+            versions: [{ id: 'v-look-b', tileDocumentId: 'tile-0', savedAt: 4, estimatedBytes: 50, revisionAtSave: 1 }],
+          }
+        : doc),
+  };
+  expect(projectMethodWaiting(job, items, undefined, bothReadyEdited)).toEqual({
+    label: COPY.checks(1),
+    destination: { kind: 'review', jobId: 'run-a', section: 'checks' },
+  });
+
+  // Once photo 2 is also edited (or restored with an archived version on the shelf), nothing in this run is waiting.
+  const allEditedOrRestored = {
+    documents: bothReadyEdited.documents.map(doc =>
+      doc.id === '2'
+        ? {
+            ...doc,
+            versions: [{ id: 'v-outgoing', tileDocumentId: 'tile-2-replaced', savedAt: 5, estimatedBytes: 50, revisionAtSave: 1 }],
+          }
+        : doc),
+  };
+  expect(projectMethodWaiting(job, items, undefined, allEditedOrRestored)).toBeNull();
+});

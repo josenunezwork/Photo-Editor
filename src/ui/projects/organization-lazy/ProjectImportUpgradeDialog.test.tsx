@@ -1,0 +1,301 @@
+// @vitest-environment jsdom
+import { IDBFactory } from 'fake-indexeddb';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
+import { loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
+import { PROJECT_IMPORT_UPGRADE_COPY as UPGRADE_COPY } from '@/lib/library/organization-lazy/projectImportUpgradeCopy';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { dimensionText } from '@/lib/shell/copyFormat';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
+import { PROJECT_IMPORT_RESULT_COPY as RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
+import { useProjectImportResults, type ProjectImportResults } from '@/ui/projects/useProjectImportResults';
+
+const THUMB_A = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+const THUMB_B = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPgPAAEDAQAIicLsAAAASUVORK5CYII=';
+
+vi.mock('@/lib/library/projectDocuments', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/library/projectDocuments')>();
+  return {
+    ...actual,
+    loadProjectDocumentSnapshotHeader: vi.fn(async () => ({ document: { id: 'doc', width: 1200, height: 1200 } })),
+  };
+});
+
+function makeDoc(
+  id: string,
+  title: string,
+  width: number,
+  height: number,
+  thumbnail = THUMB_A,
+  extras: Partial<LibraryDocumentRef> = {},
+): LibraryDocumentRef {
+  return {
+    id,
+    title,
+    width,
+    height,
+    layerCount: 1,
+    thumbnail,
+    source: { kind: 'snapshot', tileDocumentId: `tile-${id}`, fidelity: 'editable' },
+    addedAt: 10,
+    revisionAtAdd: 1,
+    storageBytes: width * height * 4,
+    ...extras,
+  };
+}
+
+function Harness({ onReady }: { onReady: (workflow: ProjectImportResults) => void }) {
+  const workflow = useProjectImportResults();
+  onReady(workflow);
+  const Body = workflow.review?.Body ?? null;
+  const activeReport = workflow.reports.find(report => report.id === workflow.review?.id);
+  return (
+    <div>
+      <ProjectImportResultNotice workflow={workflow} />
+      {Body && workflow.review && activeReport ? (
+        <Body
+          key={`${activeReport.id}-${workflow.review.mode ?? 'result'}`}
+          result={activeReport}
+          reports={workflow.reports}
+          review={workflow.review}
+          workflow={workflow}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+describe('ProjectImportUpgradeDialog and notice flow', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.mocked(loadProjectDocumentSnapshotHeader).mockImplementation(async () => ({
+      document: { id: 'doc', width: 1200, height: 1200 },
+    }) as unknown as Awaited<ReturnType<typeof loadProjectDocumentSnapshotHeader>>);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    useEditorStore.setState({ hubOpen: true });
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'p1', projects: [] });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('surfaces the 8-match upgrade line, unticks smaller or reshaped files with warnings, replaces ticked pairs, and undoes cleanly', async () => {
+    const existing = Array.from({ length: 8 }, (_, index) =>
+      makeDoc(`ex-${index}`, `SKU-${61360 + index}GY`, 320, 320, THUMB_A, index === 0 ? { rating: 4, flag: 'pick' } : {}));
+    // Add two extra warning pairs when testing confirm dialog: one smaller, one different shape.
+    const initialProject: LibraryProject = {
+      id: 'p1',
+      name: 'Catalogue',
+      createdAt: 100,
+      updatedAt: 100,
+      documents: existing,
+    };
+    await saveProject(initialProject);
+    const storedInitial = (await loadProjectStrict('p1'))!;
+    useLibraryStore.setState({ projects: [storedInitial] });
+
+    let latestWorkflow!: ProjectImportResults;
+    render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+
+    const ticket = latestWorkflow.capture('p1', 'detail-drop');
+    expect(ticket).not.toBeNull();
+
+    const incoming = Array.from({ length: 8 }, (_, index) =>
+      makeDoc(`in-${index}`, `SKU-${61360 + index}GY`, 1200, 1200, THUMB_B));
+    const afterImport: LibraryProject = {
+      ...storedInitial,
+      updatedAt: 200,
+      documents: [...storedInitial.documents, ...incoming],
+    };
+    await saveProject(afterImport);
+    const storedAfterImport = (await loadProjectStrict('p1'))!;
+    useLibraryStore.setState({ projects: [storedAfterImport] });
+
+    const sources = incoming.map(doc => ({ file: new File([new Uint8Array([1])], `${doc.title}.jpg`, { type: 'image/jpeg' }) }));
+    latestWorkflow.publish(ticket, {
+      kind: 'returned',
+      summary: { added: 8, skipped: [], total: 8, stopped: false },
+      sources,
+      scanLimitReached: false,
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+    });
+
+    await screen.findByText('8 of these match photos already here (larger: 320 px → 1200 px)');
+    const openBtn = screen.getByRole('button', { name: 'Replace 8 with the New Files…' });
+    expect(screen.getByRole('button', { name: RESULT_COPY.keepSeparate })).toBeTruthy();
+
+    fireEvent.click(openBtn);
+    const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+    expect(within(dialog).getByText(UPGRADE_COPY.dialogDescription)).toBeTruthy();
+    expect(within(dialog).getAllByText(dimensionText(320, 320))).toHaveLength(8);
+    expect(within(dialog).getAllByText(dimensionText(1200, 1200))).toHaveLength(8);
+
+    // Untick the last pair so only 7 are replaced and 1 stays separate.
+    const checkboxes = within(dialog).getAllByRole<HTMLInputElement>('checkbox');
+    expect(checkboxes).toHaveLength(8);
+    expect(checkboxes.every(box => box.checked)).toBe(true);
+    fireEvent.click(checkboxes[7]!);
+
+    const confirmBtn = within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(7) });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: UPGRADE_COPY.dialogTitle })).toBeNull();
+    });
+
+    const upgradedProject = (await loadProjectStrict('p1'))!;
+    // 8 originals + 1 unticked incoming duplicate remain = 9 tiles.
+    expect(upgradedProject.documents).toHaveLength(9);
+    expect(upgradedProject.documents[0]).toMatchObject({
+      id: 'ex-0',
+      width: 1200,
+      height: 1200,
+      rating: 4,
+      flag: 'pick',
+    });
+    expect(upgradedProject.documents[0]!.versions).toHaveLength(1);
+    expect(upgradedProject.documents[7]).toMatchObject({ id: 'ex-7', width: 320, height: 320 });
+    expect(upgradedProject.documents[8]).toMatchObject({ id: 'in-7', width: 1200, height: 1200 });
+
+    const undoBtn = await screen.findByRole('button', { name: RESULT_COPY.undoReplace });
+    expect(screen.getByText('Undo is available until you leave this page')).toBeTruthy();
+    expect(screen.getByText(/Every replaced photo keeps its earlier file in Versions\./u)).toBeTruthy();
+    fireEvent.click(undoBtn);
+
+    await waitFor(async () => {
+      const restored = (await loadProjectStrict('p1'))!;
+      expect(restored.documents).toHaveLength(16);
+      expect(restored.documents[0]).toMatchObject({ id: 'ex-0', width: 320, height: 320, rating: 4, flag: 'pick' });
+      expect(restored.documents[0]!.versions).toBeUndefined();
+    });
+    expect(await screen.findByText(UPGRADE_COPY.undoneSummary(7))).toBeTruthy();
+  });
+
+  it('unticks smaller, reshaped, and copy-marker incoming files by default and shows plain-word notes', async () => {
+    const existing = [
+      makeDoc('ex-small', 'MAIL-101', 1000, 1000, THUMB_A),
+      makeDoc('ex-shape', 'MAIL-102', 320, 320, THUMB_A),
+      makeDoc('ex-copy', 'MAIL-103', 320, 320, THUMB_A),
+      makeDoc('ex-exact', 'MAIL-104', 320, 320, THUMB_A),
+    ];
+    await saveProject({ id: 'p1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: existing });
+    const initial = (await loadProjectStrict('p1'))!;
+    useLibraryStore.setState({ projects: [initial] });
+
+    let latestWorkflow!: ProjectImportResults;
+    render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+    const ticket = latestWorkflow.capture('p1', 'files');
+
+    const incoming = [
+      makeDoc('in-small', 'MAIL-101', 320, 320, THUMB_B),
+      makeDoc('in-shape', 'MAIL-102', 1200, 800, THUMB_B),
+      makeDoc('in-copy', 'MAIL-103 (1)', 1200, 1200, THUMB_B),
+      makeDoc('in-exact', 'MAIL-104', 1200, 1200, THUMB_B),
+    ];
+    await saveProject({ ...initial, updatedAt: 2, documents: [...initial.documents, ...incoming] });
+    useLibraryStore.setState({ projects: [(await loadProjectStrict('p1'))!] });
+
+    latestWorkflow.publish(ticket, {
+      kind: 'returned',
+      summary: { added: 4, skipped: [], total: 4, stopped: false },
+      sources: incoming.map(doc => ({ file: new File([new Uint8Array([1])], `${doc.title}.jpg`, { type: 'image/jpeg' }) })),
+      scanLimitReached: false,
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+    });
+
+    const openBtn = await screen.findByRole('button', { name: 'Replace 4 with the New Files…' });
+    fireEvent.click(openBtn);
+
+    const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+    const checkboxes = within(dialog).getAllByRole<HTMLInputElement>('checkbox');
+    expect(checkboxes).toHaveLength(4);
+    expect(checkboxes.map(box => box.checked)).toEqual([false, false, false, true]);
+    expect(within(dialog).getByText(UPGRADE_COPY.pairWarning('smaller'))).toBeTruthy();
+    expect(within(dialog).getByText(UPGRADE_COPY.pairWarning('different-shape'))).toBeTruthy();
+    expect(within(dialog).getByText('Named as a copy: check it is the same photo')).toBeTruthy();
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.confirmReplace(1) }).disabled).toBe(false);
+  });
+
+  it('stops cleanly after the current photo when the confirm dialog is closed mid-run and still shows the result with Undo', async () => {
+    const existing = [
+      makeDoc('ex-a', 'SKU-A10', 320, 320, THUMB_A),
+      makeDoc('ex-b', 'SKU-B20', 320, 320, THUMB_A),
+      makeDoc('ex-c', 'SKU-C30', 320, 320, THUMB_A),
+    ];
+    await saveProject({ id: 'p1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: existing });
+    const initial = (await loadProjectStrict('p1'))!;
+    useLibraryStore.setState({ projects: [initial] });
+
+    let latestWorkflow!: ProjectImportResults;
+    render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+    const ticket = latestWorkflow.capture('p1', 'detail-drop');
+
+    const incoming = [
+      makeDoc('in-a', 'SKU-A10', 1200, 1200, THUMB_B),
+      makeDoc('in-b', 'SKU-B20', 1200, 1200, THUMB_B),
+      makeDoc('in-c', 'SKU-C30', 1200, 1200, THUMB_B),
+    ];
+    await saveProject({ ...initial, updatedAt: 2, documents: [...initial.documents, ...incoming] });
+    useLibraryStore.setState({ projects: [(await loadProjectStrict('p1'))!] });
+
+    let releaseFirstPhoto!: () => void;
+    const firstPhotoGate = new Promise<void>(resolve => { releaseFirstPhoto = resolve; });
+    let notifyFirstPhotoStarted!: () => void;
+    const firstPhotoStarted = new Promise<void>(resolve => { notifyFirstPhotoStarted = resolve; });
+
+    vi.mocked(loadProjectDocumentSnapshotHeader).mockImplementation(async (tileId: string) => {
+      if (tileId === 'tile-ex-a') {
+        notifyFirstPhotoStarted();
+        await firstPhotoGate;
+      }
+      return { document: { id: tileId, width: 1200, height: 1200 } } as unknown as Awaited<ReturnType<typeof loadProjectDocumentSnapshotHeader>>;
+    });
+
+    latestWorkflow.publish(ticket, {
+      kind: 'returned',
+      summary: { added: 3, skipped: [], total: 3, stopped: false },
+      sources: incoming.map(doc => ({ file: new File([new Uint8Array([1])], `${doc.title}.jpg`, { type: 'image/jpeg' }) })),
+      scanLimitReached: false,
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+    });
+
+    const openBtn = await screen.findByRole('button', { name: 'Replace 3 with the New Files…' });
+    fireEvent.click(openBtn);
+    const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+    fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(3) }));
+
+    await firstPhotoStarted;
+    // Close the confirm dialog mid-run via Escape while photo 1 is still finishing.
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: UPGRADE_COPY.dialogTitle })).toBeNull();
+    });
+
+    // Let photo 1 finish; photos 2 and 3 must not run, and the stopped result + Undo must appear.
+    releaseFirstPhoto();
+    const undoBtn = await screen.findByRole('button', { name: RESULT_COPY.undoReplace });
+    expect(screen.getByText('Undo is available until you leave this page')).toBeTruthy();
+    expect(screen.getByText(
+      'Stopped · Replaced 1 photo with the new file. Every replaced photo keeps its earlier file in Versions.',
+    )).toBeTruthy();
+
+    const afterStopped = (await loadProjectStrict('p1'))!;
+    expect(afterStopped.documents.map(doc => doc.id)).toEqual(['ex-a', 'ex-b', 'ex-c', 'in-b', 'in-c']);
+    expect(afterStopped.documents[0]!.width).toBe(1200);
+    expect(afterStopped.documents[1]!.width).toBe(320);
+
+    fireEvent.click(undoBtn);
+    await waitFor(async () => {
+      const afterUndo = (await loadProjectStrict('p1'))!;
+      expect(afterUndo.documents.map(doc => doc.id)).toEqual(['ex-a', 'ex-b', 'ex-c', 'in-a', 'in-b', 'in-c']);
+      expect(afterUndo.documents[0]!.width).toBe(320);
+    });
+  });
+});

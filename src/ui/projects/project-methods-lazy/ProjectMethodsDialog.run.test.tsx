@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
+import { useEffect, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { readProjectMethodCoverage, type ProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
-import type { AutomationJobRecord, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
+import type { AutomationJobItem, AutomationJobRecord, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import { subscribeProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -608,4 +610,145 @@ it('selects just a need-check group’s photos in the project and closes without
   } finally {
     unsubscribe();
   }
+});
+
+it('feeds replacement and target-head coverage into Apply… and the N new photos radio', async () => {
+  const { ids, project: baseProject, sources, version, proof } = await catalogue();
+  const seededProject: LibraryProject = {
+    ...baseProject,
+    documents: baseProject.documents.map(doc => ({ ...doc, revisionAtAdd: 1, versions: [] })),
+  };
+  const witnesses = await Promise.all(ids.slice(0, 4).map(async (id, index) => ({
+    documentRefId: id,
+    source: (await methodSampleWitness(id, sources[index]!))!,
+  })));
+  const submission = await createProjectMethodSubmission({
+    id: 'coverage-job',
+    dedupeKey: 'coverage-job',
+    project: seededProject,
+    version,
+    proof,
+    targets: witnesses,
+  });
+  const jobRecord = {
+    id: 'coverage-job',
+    status: 'succeeded',
+    createdAt: 10,
+    updatedAt: 20,
+    plan: submission.plan,
+  } as unknown as AutomationJobRecord;
+  const items: AutomationJobItem[] = [
+    // Photo 0: finished Keep, then manually edited later -> stays kept.
+    {
+      ordinal: 0,
+      documentRefId: ids[0]!,
+      status: 'succeeded',
+      startedAt: 11,
+      methodResult: {} as AutomationJobItem['methodResult'],
+      methodKeep: {
+        state: 'kept',
+        publication: { headTileDocumentId: 'kept-0', documentRevision: 2 },
+      } as AutomationJobItem['methodKeep'],
+    } as AutomationJobItem,
+    // Photo 1: finished Keep, then superseded by an import replace -> uncovered.
+    {
+      ordinal: 1,
+      documentRefId: ids[1]!,
+      status: 'succeeded',
+      startedAt: 11,
+      methodResult: {} as AutomationJobItem['methodResult'],
+      methodKeep: {
+        state: 'kept',
+        publication: { headTileDocumentId: 'kept-1', documentRevision: 2 },
+      } as AutomationJobItem['methodKeep'],
+    } as AutomationJobItem,
+    // Photo 2: unkept result on exact target head, revision, and version count -> prepared.
+    {
+      ordinal: 2,
+      documentRefId: ids[2]!,
+      status: 'succeeded',
+      startedAt: 11,
+      methodResult: {} as AutomationJobItem['methodResult'],
+    } as AutomationJobItem,
+    // Photo 3: unkept result whose version count moved since the run -> uncovered.
+    {
+      ordinal: 3,
+      documentRefId: ids[3]!,
+      status: 'succeeded',
+      startedAt: 11,
+      methodResult: {} as AutomationJobItem['methodResult'],
+    } as AutomationJobItem,
+  ];
+
+  const evolvedProject: LibraryProject = {
+    ...baseProject,
+    documents: baseProject.documents.map((doc, index) => {
+      if (index === 0) {
+        return {
+          ...doc,
+          revisionAtAdd: 3,
+          source: { kind: 'snapshot', tileDocumentId: 'manual-edit-0' },
+          versions: [{ id: 'ver-0', tileDocumentId: 'kept-0', savedAt: 15, estimatedBytes: 64, revisionAtSave: 2 }],
+        };
+      }
+      if (index === 1) {
+        return {
+          ...doc,
+          revisionAtAdd: 4,
+          source: { kind: 'snapshot', tileDocumentId: 'replaced-1' },
+          versions: [{ id: 'ver-rep-1', tileDocumentId: 'kept-1', savedAt: 16, estimatedBytes: 64, revisionAtSave: 2 }],
+          replacedSource: {
+            tileDocumentId: 'replaced-1',
+            archivedVersionId: 'ver-rep-1',
+            priorVersionIds: ['ver-rep-1'],
+          },
+        };
+      }
+      if (index === 2) {
+        return { ...doc, revisionAtAdd: 1, versions: [] };
+      }
+      if (index === 3) {
+        return {
+          ...doc,
+          revisionAtAdd: 1,
+          versions: [{ id: 'ver-extra-3', tileDocumentId: 'older-3', savedAt: 17, estimatedBytes: 64, revisionAtSave: 1 }],
+        };
+      }
+      return doc;
+    }),
+  };
+
+  ports.coverage.mockImplementation((proj: LibraryProject, methods: readonly { methodId: string }[] | null, enabled: boolean) => {
+    const [result, setResult] = useState<ReadonlyMap<string, ProjectMethodCoverage> | null>(null);
+    useEffect(() => {
+      if (!enabled || !methods?.length) return;
+      let active = true;
+      void readProjectMethodCoverage(proj, methods.map(entry => entry.methodId), {
+        list: async () => ({ jobs: [jobRecord], corruptCount: 0 }),
+        listItems: async () => ({ items, corruptCount: 0 }),
+      }).then(next => {
+        if (active) setResult(next);
+      });
+      return () => { active = false; };
+    }, [enabled, methods, proj]);
+    return enabled ? result : null;
+  });
+
+  mount({ project: evolvedProject, selectedIds: [ids[0]!, ids[2]!] });
+  await screen.findByText(COPY.coverage(1, 5, 1, 3));
+  expect(screen.getByRole('button', { name: COPY.applyNew(3) })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
+  const newRadio = await screen.findByRole<HTMLInputElement>('radio', { name: COPY.runNew(3) });
+  expect(newRadio.checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(2) }).checked).toBe(false);
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }).checked).toBe(false);
+
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
+  const submitted = ports.submit.mock.calls[0]![0] as AutomationJobSubmission;
+  expect(submitted.plan.projectMethod).toMatchObject({
+    browserOnly: true,
+    targets: [ids[1]!, ids[3]!, ids[4]!].map(documentRefId => ({ documentRefId })),
+  });
 });
