@@ -12,12 +12,14 @@ export function engineSetupCommand(folder: string | null, script: 'engine' | 'en
   return `cd '${quotedFolder}' && npm run ${script}${page ? ` -- --origin '${page.origin.replace(/'/g, "'\\''")}'${port === '48732' ? '' : ` --port ${port}`}` : ''}`;
 }
 
+const connected = 'The image engine is ready.';
+
 export const ENGINE_CONNECTION_COPY = Object.freeze({
   idle: 'Image Engine',
   capacity: 'The engine has too many open connections. Restart it in Terminal.',
   replay: 'The engine replays recorded results without generating images.',
-  connected: 'The image engine is ready.',
-  working: 'Engine working…',
+  connected,
+  working: 'Image engine working…',
   absent: 'The image engine isn’t reachable on this computer.',
   originRefused: 'Restart the engine with the command below to allow this page address.',
   interrupted: 'The connection to the image engine was interrupted.',
@@ -44,12 +46,10 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   connect: 'Connect Engine',
   found: 'The image engine was found on this computer.',
   checking: 'Checking…',
-  methodChecking: 'Checking whether the engine can write methods…',
-  methodBlocked: 'Engine needs OpenAI',
-  methodUnavailable: 'Method writing needs an engine with OpenAI configured.',
-  methodReady: 'Engine ready · OpenAI',
+  methodChecking: 'Checking whether the image engine can set up your look…',
+  methodUnavailable: 'Setting up your look with the image engine requires OpenAI.',
   useOnDevice: 'Use On-Device Steps',
-  estimate: (minutes: number | null, cost: number | null) => `${minutes === null ? 'Image engine connected' : `Image engine · about ${minutes <= 1 ? 'a minute' : `${minutes} minutes`}`}${cost === null ? '' : ` · about ${generalImageMoney(cost)}`}`,
+  estimate: (minutes: number | null, cost: number | null) => minutes === null && cost === null ? connected : `${minutes === null ? 'Image engine connected' : `Image engine · about ${minutes <= 1 ? 'a minute' : `${minutes} minutes`}`}${cost === null ? '' : ` · about ${generalImageMoney(cost)}`}`,
   exceeds: 'This request’s estimated cost exceeds your spending limit. Change the limit in Engine Options before sending.',
 });
 
@@ -74,12 +74,12 @@ export function engineConnectionState(connection: EngineConnection, working: boo
 
 export const ENGINE_CONNECTION_STATES: Readonly<Record<EngineConnectionState, Readonly<{ label: string; sentence: string; next: EngineNextStep; live: boolean }>>> = Object.freeze({
   checking: { label: ENGINE_CONNECTION_COPY.checking, sentence: ENGINE_CONNECTION_COPY.checking, next: null, live: false },
-  absent: { label: 'Engine off', sentence: ENGINE_CONNECTION_COPY.absent, next: 'setup', live: false },
-  'origin-refused': { label: 'Engine blocked', sentence: ENGINE_CONNECTION_COPY.originRefused, next: 'setup', live: false },
-  found: { label: 'Engine found', sentence: ENGINE_CONNECTION_COPY.found, next: 'connect', live: false },
-  'model-missing': { label: 'Engine needs sign-in', sentence: ENGINE_CONNECTION_COPY.modelMissing, next: 'setup', live: false },
-  'runtime-unavailable': { label: 'Engine needs setup', sentence: ENGINE_CONNECTION_COPY.runtimeUnavailable, next: 'setup', live: false },
-  connected: { label: 'Engine ready', sentence: ENGINE_CONNECTION_COPY.connected, next: null, live: true },
+  absent: { label: 'Image engine off', sentence: ENGINE_CONNECTION_COPY.absent, next: 'setup', live: false },
+  'origin-refused': { label: 'Image engine blocked', sentence: ENGINE_CONNECTION_COPY.originRefused, next: 'setup', live: false },
+  found: { label: 'Image engine found', sentence: ENGINE_CONNECTION_COPY.found, next: 'connect', live: false },
+  'model-missing': { label: 'Image engine needs sign-in', sentence: ENGINE_CONNECTION_COPY.modelMissing, next: 'setup', live: false },
+  'runtime-unavailable': { label: 'Image engine needs setup', sentence: ENGINE_CONNECTION_COPY.runtimeUnavailable, next: 'setup', live: false },
+  connected: { label: 'Image engine ready', sentence: ENGINE_CONNECTION_COPY.connected, next: null, live: true },
   working: { label: ENGINE_CONNECTION_COPY.working, sentence: ENGINE_CONNECTION_COPY.working, next: null, live: true },
   interrupted: { label: 'Engine interrupted', sentence: ENGINE_CONNECTION_COPY.interrupted, next: 'check', live: false },
   capacity: { label: 'Engine full', sentence: ENGINE_CONNECTION_COPY.capacity, next: 'check', live: false },

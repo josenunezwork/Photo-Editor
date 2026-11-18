@@ -6,5 +6,5 @@ const Status = __AGENTIC_PROVIDERS__ ? lazy(() => import('@/ui/automation/agentR
   .then(({ GeneralImageConnectionStatus }) => ({ default: GeneralImageConnectionStatus }))) : null;
 
 export function ProjectEngineStatusLazy({ header, inline, ...props }: Omit<GeneralImageConnectionStatusProps, 'variant'> & { readonly header?: boolean; readonly inline?: boolean }) {
-  return Status ? <Suspense fallback={null}><Status {...props} variant={header ? 'header' : inline ? 'inline' : 'badge'} /></Suspense> : null;
+  return Status ? <Suspense fallback={null}><Status {...props} variant={header ? 'header' : inline ? 'project' : 'badge'} /></Suspense> : null;
 }

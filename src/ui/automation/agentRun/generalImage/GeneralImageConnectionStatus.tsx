@@ -10,8 +10,8 @@ export interface GeneralImageConnectionStatusProps {
   readonly active?: boolean;
   readonly setupRequest?: number;
   readonly compact?: boolean;
-  readonly variant?: 'header' | 'badge' | 'inline';
-  readonly methodStatus?: 'checking' | 'unavailable' | 'ready';
+  readonly variant?: 'header' | 'badge' | 'inline' | 'project';
+  readonly methodStatus?: 'checking' | 'unavailable';
   readonly onUseOnDevice?: () => void;
 }
 
@@ -29,7 +29,7 @@ export function GeneralImageConnectionStatus({
   const disclosureId = useId();
   const statusRef = useRef<HTMLParagraphElement>(null);
   const header = variant === 'header';
-  const badge = variant !== 'inline';
+  const badge = header || variant === 'badge';
   const monitoring = badge ? open : active || working;
 
   useEffect(() => {
@@ -46,12 +46,11 @@ export function GeneralImageConnectionStatus({
 
   const phase = checking || methodStatus === 'checking' ? 'checking' : engineConnectionState(state, working || state.working === true);
   const unavailable = (phase === 'connected' || phase === 'runtime-unavailable') && methodStatus === 'unavailable';
-  const ready = !checking && state.phase === 'connected' && methodStatus === 'ready';
   const info = ENGINE_CONNECTION_STATES[phase];
-  const sentence = ready ? COPY.methodReady : unavailable ? COPY.methodUnavailable
+  const sentence = unavailable ? COPY.methodUnavailable
     : methodStatus === 'checking' && state.phase === 'connected' && !checking ? COPY.methodChecking : info.sentence;
   const imageServiceOff = phase === 'connected' && methodStatus === undefined && engineImageServiceOff(state);
-  const showSetup = !unavailable && !ready && (info.next === 'setup' || imageServiceOff);
+  const showSetup = !unavailable && (info.next === 'setup' || imageServiceOff);
   const setupVisible = showSetup && (setupOpen || phase === 'origin-refused');
 
   const check = async (connect = false) => {
@@ -70,7 +69,7 @@ export function GeneralImageConnectionStatus({
   };
 
   const checkConnection = <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check()}>{COPY.checkAgain}</button>;
-  const dot = <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${(info.live && !unavailable) || ready ? 'bg-ask' : 'bg-muted'}`} />;
+  const dot = <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${info.live && !unavailable ? 'bg-ask' : 'bg-muted'}`} />;
   const details = <div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
     <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5"
       aria-description={compact && imageServiceOff ? COPY.imageServiceOff : undefined}>
@@ -96,7 +95,7 @@ export function GeneralImageConnectionStatus({
         </CopyCommand>
         {copyOutcome === 'copied' ? <p role="status">{COPY.copied}</p> : null}
         {copyOutcome === 'failed' ? <p role="status">{COPY.copyFailed}</p> : null}
-        {methodStatus === undefined && variant !== 'inline' || active ? <details className="min-w-0">
+        {variant !== 'project' ? <details className="min-w-0">
           <summary className="focus-ring w-fit cursor-pointer text-primary">{COPY.troubleshooting}</summary>
           <div className="mt-2 grid gap-2">
             <p>{COPY.imageServiceSetup}</p>
@@ -109,10 +108,10 @@ export function GeneralImageConnectionStatus({
     </> : null}
   </div>;
 
-  if (!badge) return <div className="px-3 py-1">{details}</div>;
+  if (!badge) return variant === 'project' ? details : <div className="px-3 py-1">{details}</div>;
   const label = header && !checked && phase === 'checking' ? COPY.idle
-    : unavailable ? COPY.methodBlocked : info.label;
-  if (ready || (phase === 'checking' && !open && !(header && !checked))) {
+    : info.label;
+  if (phase === 'checking' && !open && !(header && !checked)) {
     return <div data-engine-status-badge className="w-fit">{details}</div>;
   }
 
