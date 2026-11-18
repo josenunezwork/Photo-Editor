@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { pairedProjectMethodSam, projectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodSamConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
-import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { resolveMethodSubject } from '@/lib/automation/generalImage/methodLocalSam';
 import { catalogueSubjectPhoto, matchingShoes, shelfProducts } from '@/test/localMethodSamFixture';

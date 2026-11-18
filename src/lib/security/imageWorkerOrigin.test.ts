@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generalImageWorkerOrigin } from './workerOrigin';
+import { generalImageWorkerOrigin } from './imageWorkerOrigin';
 
 describe('local image engine recipient', () => {
   it('keeps the default and supports an explicitly configured isolated loopback port', () => {

@@ -1977,7 +1977,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const withTransientImageDocument = useCallback(<T,>(
     file: File,
     callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
-    options: { isolateDocument?: boolean; allowTextureLimitResize?: boolean } = {},
+    options: { isolateDocument?: boolean; allowTextureLimitResize?: boolean; preserveHubOnOpen?: boolean } = {},
   ): Promise<T> => withTransientDocumentLease<T>(
     async (transitionToken) => {
       const documentBefore = useEditorStore.getState().document;
@@ -1985,7 +1985,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       await openImageInDocumentTab(
         file,
         'open',
-        { recordRecent: false, executionGateAlreadyOwned: true, allowTextureLimitResize: options.allowTextureLimitResize === true },
+        {
+          recordRecent: false,
+          executionGateAlreadyOwned: true,
+          allowTextureLimitResize: options.allowTextureLimitResize === true,
+          preserveHubOnOpen: options.preserveHubOnOpen,
+        },
         true,
         transitionToken,
       );

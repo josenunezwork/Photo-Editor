@@ -6,6 +6,7 @@ import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { writeProjectGridView } from '@/ui/projects/projectGridViewState';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
@@ -127,10 +128,12 @@ const AutomationJobsDialog = lazy(async () => ({
   default: (await import('@/ui/automation/jobs/AutomationJobsDialog')).AutomationJobsDialog,
 }));
 
+type ProjectOptionsReturn = { readonly projectId: string; readonly jobId?: string };
+
 type JobsFocusReturn =
   | { readonly kind: 'launcher' }
   | { readonly kind: 'workspace'; readonly element: HTMLElement }
-  | { readonly kind: 'project'; readonly projectId: string }
+  | ({ readonly kind: 'project' } & ProjectOptionsReturn)
   | { readonly kind: 'project-l'; readonly token: string };
 
 export type AutomationJobsOpenRequest =
@@ -173,10 +176,9 @@ export function automationJobsExactTargetMatches(
   return current?.jobId === target.jobId && current.requestToken === target.requestToken;
 }
 
-function focusProjectOptions(projectId: string): void {
-  window.requestAnimationFrame(() => {
-    document.querySelector<HTMLButtonElement>(`[data-project-detail="${CSS.escape(projectId)}"] [data-project-options-trigger]`)?.focus({ preventScroll: true });
-  });
+function projectRouteIsOpen(projectId: string): boolean {
+  const { hubSection, hubProjectId } = useLibraryStore.getState();
+  return useEditorStore.getState().hubOpen && hubSection === 'projects' && hubProjectId === projectId;
 }
 
 function focusProjectDestination(projectId: string): void {
@@ -219,6 +221,10 @@ export function AutomationWorkspaceHost() {
   const [focusJobsAttention, setFocusJobsAttention] = useState(false);
   const [jobsExactTarget, setJobsExactTarget] = useState<AutomationJobsExactTarget | null>(null);
   const [aiTreatmentVisible, setAiTreatmentVisible] = useState(false);
+  const [projectOptionsReturn, setProjectOptionsReturn] = useState<ProjectOptionsReturn | null>(null);
+  const projectOptionsReady = useDocumentTabsStore(state => projectOptionsReturn !== null && !state.busy);
+  const projectOptionsJobActive = jobs.some(job => job.id === projectOptionsReturn?.jobId
+    && (job.status === 'queued' || job.status === 'running'));
   const jobsLauncherRef = useRef<HTMLButtonElement | null>(null);
   const jobsFocusReturnRef = useRef<JobsFocusReturn | null>(null);
   const jobsExactTargetRef = useRef<AutomationJobsExactTarget | null>(null);
@@ -228,14 +234,45 @@ export function AutomationWorkspaceHost() {
     setJobsExactTarget(target);
   }, []);
 
-  const closeWorkspace = useCallback(() => {
-    const returnProjectId = projectId;
-    closeProjectAutomation();
-    if (returnProjectId) {
-      openProjectHub({ section: 'projects', projectId: returnProjectId });
-      focusProjectOptions(returnProjectId);
+  const returnToProjectOptions = useCallback((target: ProjectOptionsReturn) => {
+    if (!projectRouteIsOpen(target.projectId)) openProjectHub({ section: 'projects', projectId: target.projectId });
+    setProjectOptionsReturn(target);
+  }, []);
+  useEffect(() => {
+    if (!projectOptionsReturn) return;
+    if (projectId || jobsOpen || !projectRouteIsOpen(projectOptionsReturn.projectId)) {
+      setProjectOptionsReturn(null);
+      return;
     }
-  }, [closeProjectAutomation, projectId]);
+    const selector = `[data-project-detail="${CSS.escape(projectOptionsReturn.projectId)}"] [data-project-options-trigger]`;
+    const retireIfFocusMoves = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement && !event.target.matches(selector)) setProjectOptionsReturn(null);
+    };
+    document.addEventListener('focusin', retireIfFocusMoves);
+    // Each target can make the Hub inert and drop focus again. Keep the return
+    // request through the batch unless the person has moved focus elsewhere.
+    const frame = projectOptionsReady ? window.requestAnimationFrame(() => {
+      if (!projectRouteIsOpen(projectOptionsReturn.projectId)) {
+        setProjectOptionsReturn(null);
+        return;
+      }
+      if (useDocumentTabsStore.getState().busy) return;
+      const trigger = document.querySelector<HTMLButtonElement>(selector);
+      const active = document.activeElement;
+      if (trigger && !trigger.closest('[inert], [aria-hidden="true"]')
+        && (active === document.body || active === document.documentElement)) trigger.focus({ preventScroll: true });
+      if (!projectOptionsJobActive) setProjectOptionsReturn(null);
+    }) : null;
+    return () => {
+      document.removeEventListener('focusin', retireIfFocusMoves);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
+  }, [jobsOpen, projectId, projectOptionsJobActive, projectOptionsReady, projectOptionsReturn]);
+
+  const closeWorkspace = useCallback(() => {
+    closeProjectAutomation();
+    if (projectId) returnToProjectOptions({ projectId, ...(submittedJobId ? { jobId: submittedJobId } : {}) });
+  }, [closeProjectAutomation, projectId, returnToProjectOptions, submittedJobId]);
 
   const submitAndReviewProjectBatch = useCallback(async (submission: Parameters<typeof submitProjectBatch>[0]) => {
     const receipt = await submitProjectBatch(submission);
@@ -268,11 +305,11 @@ export function AutomationWorkspaceHost() {
   const openWorkspaceJobs = useCallback(() => {
     replaceJobsExactTarget(null);
     setRecipeHistoryProjectId(null);
-    jobsFocusReturnRef.current = projectId ? { kind: 'project', projectId } : null;
+    jobsFocusReturnRef.current = projectId ? { kind: 'project', projectId, ...(submittedJobId ? { jobId: submittedJobId } : {}) } : null;
     closeProjectAutomation();
     setFocusJobsAttention(automationJobsFocusAttentionForSource('workspace', health.issues.length > 0, launcherSummary.attentionCount));
     setJobsOpen(true);
-  }, [closeProjectAutomation, projectId, health.issues.length, launcherSummary.attentionCount, replaceJobsExactTarget]);
+  }, [closeProjectAutomation, projectId, health.issues.length, launcherSummary.attentionCount, replaceJobsExactTarget, submittedJobId]);
   const onJobsOpenChange = useCallback((nextOpen: boolean) => {
     setJobsOpen(nextOpen);
     if (!nextOpen) {
@@ -282,8 +319,7 @@ export function AutomationWorkspaceHost() {
       jobsFocusReturnRef.current = null;
       window.requestAnimationFrame(() => {
         if (returnTarget?.kind === 'project') {
-          openProjectHub({ section: 'projects', projectId: returnTarget.projectId });
-          focusProjectOptions(returnTarget.projectId);
+          returnToProjectOptions(returnTarget);
           return;
         }
         if (returnTarget?.kind === 'project-l') {
@@ -302,7 +338,7 @@ export function AutomationWorkspaceHost() {
         (jobsLauncherRef.current ?? back ?? activeRail)?.focus({ preventScroll: true });
       });
     }
-  }, [replaceJobsExactTarget]);
+  }, [replaceJobsExactTarget, returnToProjectOptions]);
   const onJobsExactTargetResolved = useCallback((target: AutomationJobsExactTarget) => {
     const current = jobsExactTargetRef.current;
     if (!automationJobsExactTargetMatches(current, target)) return;

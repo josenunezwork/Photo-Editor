@@ -931,7 +931,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // refused could use it. Its model file is fetched on that first use and never ships in the build.
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/segmentation/localObjectSubject.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/segmentation/salientObjectModel.ts' },
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/PixelProvenanceInspector.tsx' },
   // AX29: GoalComposer reaches this provider-free planning and reversible
@@ -1100,6 +1099,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCatalog.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalRunner.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSubject.ts' },
+  // The object fallback reads saved-method matte checks. Warming selection must not load that graph.
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/segmentation/localObjectSubject.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleProof.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleSelection.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodVersionModel.ts' },

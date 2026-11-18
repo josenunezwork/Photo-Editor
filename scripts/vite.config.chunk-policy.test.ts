@@ -355,6 +355,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         expect(manualChunkForPinnedSource(`/project/src/lib/automation/generalImage/${file}.ts`, mode))
           .toBe('project-method');
       }
+      expect(manualChunkForPinnedSource('/project/src/lib/segmentation/localObjectSubject.ts', mode))
+        .toBe('project-method');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodOutputs.ts', mode))
         .toBe('project-method');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodProtocol.ts', mode))

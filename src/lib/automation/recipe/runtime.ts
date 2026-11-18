@@ -126,7 +126,7 @@ export interface AutomationActionsAdapter extends AutomationPhotoActionAdapter {
   resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;
   showToast?: AutomationCanvasActions['showToast'];
   withRevertedDocumentState?: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
-  withTransientImageDocument?: <T>(file: File, callback: (lease: AutomationTransientDocumentLease) => Promise<T>, options?: { isolateDocument?: boolean; allowTextureLimitResize?: boolean }) => Promise<T>;
+  withTransientImageDocument?: AutomationCanvasActions['withTransientImageDocument'];
   /**
    * CR9 § 3A — the exact editable transient lease. Optional so every existing
    * runtime fixture stays assignable; a host that cannot serve it makes every
@@ -895,9 +895,10 @@ async function runAutomationBatchUnlocked(
   observer?: AutomationBatchObserver,
   stepObserver?: AutomationBatchStepObserver,
   capturedLookPresets?: ReadonlyMap<string, LookPresetSnapshotV1>,
-  failClosedOnWitnessedMutationNoop = false,
-  transientLeaseObserver?: AutomationTransientLeaseObserverV1,
-  retainResult?: (lease: AutomationTransientDocumentLease) => Promise<void>,
+  projectTarget?: {
+    transientLeaseObserver?: AutomationTransientLeaseObserverV1;
+    retainResult?: (lease: AutomationTransientDocumentLease) => Promise<void>;
+  },
 ): Promise<AutomationBatchRunResult> {
   if (!runtime.actions) {
     throw new Error('Canvas actions are not ready.');
@@ -908,6 +909,8 @@ async function runAutomationBatchUnlocked(
   }
 
   const withTransientImageDocument = runtime.actions.withTransientImageDocument;
+  // Project recipes borrow the canvas without taking down the project page.
+  const openOptions = projectTarget ? { isolateDocument: true, preserveHubOnOpen: true } : { isolateDocument: true };
 
   if (files.length === 0) {
     throw new Error('Choose batch source images before running a batch.');
@@ -928,12 +931,12 @@ async function runAutomationBatchUnlocked(
       // CR8 — the advisory before-state is read inside this lease, before any
       // recipe step runs, and the after-state before the lease closes. Both
       // hooks are total by contract; neither may fail the target.
-      await transientLeaseObserver?.onOpened?.(lease);
+      await projectTarget?.transientLeaseObserver?.onOpened?.(lease);
       recipeGuard?.assertActive();
       const recipeResult = await runAutomationRecipeUnlocked(recipe, runtime, variables, recipeGuard, async (step) => {
         await stepObserver?.({ file, index, step });
-      }, capturedLookPresets, failClosedOnWitnessedMutationNoop, mutationAuthority);
-      await transientLeaseObserver?.onBeforeClose?.(lease);
+      }, capturedLookPresets, projectTarget !== undefined, mutationAuthority);
+      await projectTarget?.transientLeaseObserver?.onBeforeClose?.(lease);
       recipeGuard?.assertActive();
       // A needs-check result is discarded with its lease, even if an earlier
       // step changed it. Versions retain only completed, witnessed edits.
@@ -942,9 +945,9 @@ async function runAutomationBatchUnlocked(
         && typeof step.outcome.documentRevisionBefore === 'number'
         && typeof step.outcome.documentRevisionAfter === 'number'
         && step.outcome.documentRevisionBefore !== step.outcome.documentRevisionAfter);
-      if (!recipeResult.needsCheck && changed) await retainResult?.(lease);
+      if (!recipeResult.needsCheck && changed) await projectTarget?.retainResult?.(lease);
       return recipeResult;
-    }, { isolateDocument: true }).catch((error: unknown): AutomationRunResult => {
+    }, openOptions).catch((error: unknown): AutomationRunResult => {
       if (!(error instanceof TextureLimitError)) throw error;
       guard?.assertActive();
       return { needsCheck: error.message, documentName: file.name, exportFiles: [], notes: [error.message],
@@ -1198,7 +1201,7 @@ async function runAutomationProjectBatchUnlocked(
     const entry = materialization.entries[completed.index];
     if (!entry) throw new Error('Project batch source attribution was lost.');
     await stepObserver?.({ ...completed, documentId: entry.documentId, title: entry.title });
-  }, capturedLookPresets, true, options?.transientLeaseObserver, options?.retainResult);
+  }, capturedLookPresets, options ?? {});
 
   return { materialization, result };
 }

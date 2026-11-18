@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_DISCOVERY_MAX_BYTES, parseGeneralImageDiscovery, parseGeneralImagePairing } from './discovery';
-import { GENERAL_IMAGE_WORKER_ORIGIN } from './workerOrigin';
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 
 const discovery = { version: 'engine-connect-v1', challenge: 'b'.repeat(64) };
 

@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_WORKER_ORIGIN } from './workerOrigin';
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 
 export function parseGeneralImagePairing(value: string): Readonly<{ origin: string; token: string }> | null {
   try {

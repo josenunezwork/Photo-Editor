@@ -309,7 +309,7 @@ export async function executeAdaptiveProjectBatchTarget(
     return runAutomationRecipeWhileExclusive(prepared.plan.recipe, deps.runtime, prepared.plan.variables, guard, prepared.plan.lookPresetSnapshots, async (step) => {
       await deps.stepObserver?.({ file: materialized.files[0]!, index: 0, step, documentId: document.id, title: document.title });
     }, lease.mutationAuthority);
-  }, { isolateDocument: true });
+  }, { isolateDocument: true, preserveHubOnOpen: true });
   return { materialization: { ...materialized, entries: materialized.entries }, result: { recipeId: prepared.plan.recipe.id, recipeName: prepared.plan.recipe.name, processedFileCount: 1, exportFiles: result.exportFiles, notes: result.notes, files: [{ name: materialized.files[0]!.name, result }] } };
 }
 

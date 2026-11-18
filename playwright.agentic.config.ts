@@ -41,6 +41,7 @@ export default defineConfig({
   },
   webServer: {
     command: `VITE_AGENTIC_BUILD=true GIMPSHOP_BUILD_OUT_DIR=${outDir} npm run build`
+      + ` && VITE_AGENTIC_BUILD=true GIMPSHOP_BUILD_OUT_DIR=${outDir} npx vite-node scripts/check-segmentation-lazy-boundary.ts ${outDir}`
       + ` && npx vite-node scripts/check-chunk-evaluation.ts ${outDir}`
       + ` && npm run preview -- --outDir ${outDir} --host 127.0.0.1 --port ${port.toString()} --strictPort`,
     reuseExistingServer: false,
