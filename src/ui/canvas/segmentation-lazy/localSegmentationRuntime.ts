@@ -19,7 +19,7 @@ interface Disposable { delete(): void; }
  * valid for a WebGPU-resident output tensor. */
 interface Tensor extends Disposable { data(): Promise<Float32Array | Uint8Array | Int32Array>; }
 interface CompiledModel extends Disposable { run(input: Disposable): Promise<Tensor[]>; }
-interface LiteRtModule {
+export interface LiteRtModule {
   loadLiteRt(path: string): Promise<unknown>;
   loadAndCompile(model: Uint8Array, options: { accelerator: LocalSegmentationBackend }): Promise<CompiledModel>;
   Tensor: new (data: Float32Array, shape: number[]) => Disposable;
@@ -48,7 +48,7 @@ function installLiteRtLogRouting(): void {
 }
 
 /** LiteRT itself owns one page-global runtime; never ask it to load twice. */
-function loadWasmOnce(module: LiteRtModule, wasmUrl: string): Promise<void> {
+export function loadWasmOnce(module: LiteRtModule, wasmUrl: string): Promise<void> {
   let paths = loadedWasm.get(module); if (!paths) { paths = new Map(); loadedWasm.set(module, paths); }
   const existing = paths.get(wasmUrl); if (existing) return existing;
   installLiteRtLogRouting();
@@ -85,7 +85,7 @@ function raceCallerAbort<T>(pending: Promise<T>, signal?: AbortSignal): Promise<
     void pending.then((value) => { cleanup(); resolve(value); }, (error: unknown) => { cleanup(); reject(error); });
   });
 }
-function browserUrl(relative: string): string {
+export function browserUrl(relative: string): string {
   if (typeof document === 'undefined') return relative;
   return new URL(relative, document.baseURI).toString();
 }

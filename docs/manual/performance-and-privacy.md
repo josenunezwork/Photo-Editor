@@ -474,11 +474,13 @@ surfaces render an explicit error boundary with a **Reload** button rather than 
 
 ### Default standalone build: nothing
 
-There is no upload path of any kind. This is enforced at the network layer, not just by
-convention: the shipped Content-Security-Policy sets `connect-src 'self'` and `default-src 'self'`,
-so the page cannot open a connection to any other host. `form-action` is `'self'`,
-`frame-ancestors` is `'none'`, `object-src` is `'none'`, and `Permissions-Policy` disables camera,
-geolocation, microphone, payment, and USB.
+The standalone editor has no upload path. Its Content Security Policy allows same-origin connections and the
+pinned IS-Net download for saved-method cutouts. The first download is approximately 176 MB and carries no photo
+or project data. The editor verifies the file and caches it on the device. See
+[ADR 0157](../adr/0157-on-device-object-segmentation.md).
+
+The policy sets `default-src` and `form-action` to `'self'`, and `frame-ancestors` and `object-src` to `'none'`.
+`Permissions-Policy` disables camera, geolocation, microphone, payment, and USB.
 
 There is no analytics, no telemetry, and no third-party tracker. `script-src` allows only `'self'`
 plus `'wasm-unsafe-eval'` — the narrow capability LiteRT needs to compile its bundled, same-origin

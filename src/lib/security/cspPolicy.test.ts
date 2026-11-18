@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import {
   AGENTIC_CONNECT_SOURCES,
   buildCspHeaderValue,
@@ -19,10 +20,16 @@ function headerValue(name: string): string | undefined {
   return line ? line.slice(line.indexOf(':') + 1).trim() : undefined;
 }
 
+const MODEL_CONNECT_SOURCES = [
+  'https://huggingface.co/litert-community/DIS-ISNet-LiteRT/resolve/1b966dbe2f33bd5ca1299cf94fbab59265210b6b/dis.tflite',
+  'https://us.aws.cdn.hf.co',
+];
+
 describe('CSP build modes', () => {
-  it('keeps the standalone template restricted to same-origin connections', () => {
+  it('restricts standalone connections to the app and pinned model download', () => {
     expect(headerValue('Content-Security-Policy')).toBe(buildCspHeaderValue('standalone'));
-    expect(STANDALONE_CONNECT_SOURCES).toEqual(["'self'"]);
+    expect(MODEL_CONNECT_SOURCES[0]).toBe(SALIENT_OBJECT_MODEL.url);
+    expect(STANDALONE_CONNECT_SOURCES).toEqual(["'self'", ...MODEL_CONNECT_SOURCES]);
     expect(buildCspHeaderValue('standalone')).not.toContain('openai');
     expect(buildCspHeaderValue('standalone')).not.toContain('supabase');
     expect(buildCspHeaderValue('standalone')).not.toContain('challenges.cloudflare.com');
@@ -31,7 +38,7 @@ describe('CSP build modes', () => {
 
   it('allows only reviewed hosted connection origins', () => {
     expect(HOSTED_CONNECT_SOURCES).toEqual([
-      "'self'", 'https://*.supabase.co', 'wss://*.supabase.co', 'https://challenges.cloudflare.com',
+      "'self'", ...MODEL_CONNECT_SOURCES, 'https://*.supabase.co', 'wss://*.supabase.co', 'https://challenges.cloudflare.com',
     ]);
     const hosted = buildCspHeaderValue('hosted');
     expect(hosted).not.toContain('openai');
@@ -43,11 +50,11 @@ describe('CSP build modes', () => {
     // ADR 0046. The agentic build is the only one that may reach a provider from
     // the browser, and only these two origins: enumerated, never wildcarded.
     expect(AGENTIC_CONNECT_SOURCES).toEqual([
-      "'self'", 'https://api.openai.com', 'https://generativelanguage.googleapis.com', 'http://127.0.0.1:48732',
+      "'self'", ...MODEL_CONNECT_SOURCES, 'https://api.openai.com', 'https://generativelanguage.googleapis.com', 'http://127.0.0.1:48732',
     ]);
     const agentic = buildCspHeaderValue('agentic');
     expect(agentic).toContain(
-      "connect-src 'self' https://api.openai.com https://generativelanguage.googleapis.com",
+      "https://api.openai.com https://generativelanguage.googleapis.com",
     );
     // Everything outside connect-src is standalone's policy verbatim: no
     // Supabase, no Turnstile frame-src, no widened script-src, no https: blanket.
@@ -60,7 +67,7 @@ describe('CSP build modes', () => {
     // stay an enumeration of exact origins.
     const connect = cspDirectives('agentic').find((directive) => directive.name === 'connect-src');
     expect(connect?.values).not.toContain('https:');
-    expect(connect?.values).toHaveLength(4);
+    expect(connect?.values).toHaveLength(6);
   });
 
   it('leaves the standalone and hosted policies byte-identical when agentic exists', () => {

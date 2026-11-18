@@ -12,7 +12,7 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCo
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { acceptProjectSample, localThumbnailDataUrl, deleteProjectMethodVersion, projectMethodRunSubmission, projectSampleOption, proveProjectMethod,
-  readSavedProjectMethods, saveProvenProjectMethod, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
+  projectMethodSubjectEvidence, readSavedProjectMethods, saveProvenProjectMethod, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
   type ProjectMethodSourceReader, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { ProjectMethodEngineCard } from './ProjectMethodEngineCard';
@@ -119,7 +119,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     resetProof();
     setEngineSpend(spend);
     setVersion(next); setView('proof'); setTrialProgress(0);
-    const results = await tryProjectMethodOnSamples(project, next, {}, ids, reader, done => { if (live.current) setTrialProgress(done); });
+    const results = await tryProjectMethodOnSamples(project, next, {}, ids, reader, done => { if (live.current) setTrialProgress(done); }, projectMethodSubjectEvidence);
     if (!live.current) return;
     setTrials(results); setTrialProgress(null);
   };

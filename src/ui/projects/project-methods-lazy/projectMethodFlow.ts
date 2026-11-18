@@ -77,16 +77,24 @@ export interface ProjectSampleTrial {
   readonly trial: MethodSampleTrial | null;
   readonly reason: string | null;
 }
+/** The on-device object model's evidence for one sample, loaded on first need; any failure leaves the classical routes. */
+export async function projectMethodSubjectEvidence(definition: unknown, source: LocalMethodSource): Promise<LocalMethodSource['evidence']> {
+  try { return await (await import('@/ui/canvas/segmentation-lazy/localObjectEvidence')).resolveLocalObjectEvidence(definition, source); }
+  catch { return undefined; }
+}
 /** Runs the version on each sample on this device. Nothing is written, kept or sent. */
 export async function tryProjectMethodOnSamples(project: LibraryProject, version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'],
-  refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number, trial: ProjectSampleTrial) => void): Promise<ProjectSampleTrial[]> {
+  refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number, trial: ProjectSampleTrial) => void,
+  subjectEvidence?: (definition: unknown, source: LocalMethodSource) => Promise<LocalMethodSource['evidence']>): Promise<ProjectSampleTrial[]> {
   const trials: ProjectSampleTrial[] = [];
   for (const refId of refIds) {
     let result: ProjectSampleTrial;
     try {
       const source = await readSource(project, refId);
       const witness = await methodSampleWitness(refId, source);
-      const trial = witness ? await runMethodSampleTrial(version, witness, source, parameters) : null;
+      // Samples see the same on-device subject evidence the batch run will, so the proof describes the run.
+      const evidence = witness ? await subjectEvidence?.(version.definition, source) : undefined;
+      const trial = witness ? await runMethodSampleTrial(version, witness, evidence ? { ...source, evidence } : source, parameters) : null;
       result = { refId, witness, trial, reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures) : null };
     } catch (error) {
       const reason = error instanceof ProjectMethodStaleSampleError ? 'stale-sample'

@@ -966,6 +966,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/circleItCopy.ts' },
+  // The on-device object model for saved methods: reached only by a dynamic import when a photo the classical routes
+  // refused could use it. Its model file is fetched on that first use and never ships in the build.
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/segmentation/localObjectSubject.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/segmentation/salientObjectModel.ts' },
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/PixelProvenanceInspector.tsx' },
   // AX29: GoalComposer reaches this provider-free planning and reversible
   // preview surface only through its settled-goal dynamic import. Exact pins

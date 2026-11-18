@@ -15,6 +15,13 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
+  'src/lib/segmentation/localObjectSubject.ts',
+  'src/lib/segmentation/salientObjectModel.ts',
+  'src/lib/automation/spatial/localSegmentation.ts',
+  'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
+  'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
+  'scripts/catalogue/localMethod.ts',
+  'scripts/marketplaceBatch/localObjectModel.ts',
   'src/lib/selection/subjectMask.ts',
   'src/lib/selection/subjectMattePreparation.ts',
   'src/lib/selection/subjectBackgroundFill.ts',
@@ -33,12 +40,12 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'c3b8019bac735ee6bbb00d03effd8cf34ece0e37f68c46159b44ca0fe0f52081';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '64fe3731f9795382540d94a725153c863bfcfc4583e5a82e6528dc9ca1bcc58e';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',
-  'subject-evidence': 'Source alpha or plain studio separation, then bounded busy-scene separation, then a digest-bound agent matte or the local SAM 3.1 matte for the method subject noun admitted only by independent piece, frame, size, edge, person and model-confidence checks; refuse multiple products and low-confidence or clipped subjects.',
-  'cutout-subject': 'Only a fresh source-bound host matte with measured confidence; local models only, nothing downloaded or sent.',
+  'subject-evidence': 'Source alpha, studio or bounded scene separation, a digest-bound agent matte, or a locally inferred matte admitted by independent piece, frame, size, edge, exclusion and model-confidence checks. In the CLI, native SAM 3.1 may answer the subject noun before IS-Net answers an eligible refusal.',
+  'cutout-subject': 'Only a fresh source-bound host matte with measured confidence. On-device inference sends no photo pixels to a provider.',
   'frame-subject': 'Uniform limiting-axis fill 1-2*margin and centre; retain complete source and editable transform.',
   'background-fill': 'Linear-light subject decontamination and background replacement from fresh admitted evidence.',
   shadow: 'Retain grounded contact shadow or remove it; no invented shadow.',

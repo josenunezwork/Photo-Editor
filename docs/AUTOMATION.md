@@ -1406,9 +1406,13 @@ The ordinary browser automation API remains provider-free: its mock edit methods
 
 ### Shipped-Client Privacy Checks
 
-Standalone builds ship `connect-src 'self'`. Hosted builds add only the hosted control-plane endpoints required for Supabase and Cloudflare Turnstile; they do not add a provider endpoint. The build emits the same mode-specific policy in the CSP meta tag and Cloudflare `_headers` file.
+Standalone builds allow same-origin connections and the pinned first-use IS-Net model download in
+[ADR 0157](adr/0157-on-device-object-segmentation.md). Hosted builds also allow the hosted control-plane endpoints
+required for Supabase and Cloudflare Turnstile. The build emits the corresponding policy in the CSP meta tag and
+Cloudflare `_headers` file.
 
-A third artifact, `agentic` (ADR 0046, `npm run agentic:build`), adds exactly two provider origins to `connect-src` and nothing else — it inherits standalone's `script-src`, and carries neither Supabase nor Turnstile. It is mutually exclusive with the hosted build; requesting both fails the build.
+The `agentic` artifact (`npm run agentic:build`) adds the two provider origins in ADR 0046 and the fixed loopback
+worker in ADR 0090. It inherits standalone's script policy. Hosted and agentic modes are mutually exclusive.
 
 `npm run privacy:inspect:dist` checks a built `dist/` for browser provider transport strings and verifies that both CSP projections match the selected build mode. Two rules matter here and they are deliberately scoped differently: a **provider endpoint string** is a failure in `standalone` and `hosted` and permitted in `agentic`, which is what proves the flag-gated transports were dead-code-eliminated out of the default artifacts rather than merely left unreachable; a **key-shaped literal** is a failure in *every* mode, including `agentic`, because a credential compiled into a bundle is readable by anyone who can read the bundle. Inspect an agentic build with `npm run agentic:inspect:dist`. `npm run automation:artifacts:check` verifies that the checked-in manifest and agent kit match their source contracts and rejects retired or unexpected generated files. CI runs both checks around the corresponding build or automation-artifact stages.
 
