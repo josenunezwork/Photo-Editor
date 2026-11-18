@@ -359,6 +359,67 @@ describe('useLibraryStore', () => {
     expect(cached).toMatchObject({ rating: 5, flag: 'pick' });
   });
 
+  it('rates 1,000 selected photos in one project write and undoes them in one more', async () => {
+    const project = await useLibraryStore.getState().createProject('Catalogue');
+    const refs = Array.from({ length: 1000 }, (_, index) => snapshotRef({
+      id: `doc-${index}`, source: { kind: 'snapshot', tileDocumentId: `tile-${index}` }, ...(index < 10 ? { rating: 2 } : {}),
+    }));
+    await useLibraryStore.getState().addDocumentsToProject(project.id, refs);
+    const writes = vi.spyOn(libraryDb, 'mutateProject');
+    const ids = refs.map((ref) => ref.id);
+
+    const { result, receipt } = await useLibraryStore.getState().setDocumentsMark(project.id, ids, { field: 'rating', value: 5 });
+
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe('changed');
+    expect(receipt?.changes).toHaveLength(1000);
+    expect((await loadProject(project.id))?.documents.every((ref) => ref.rating === 5)).toBe(true);
+    expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)?.documents.every((ref) => ref.rating === 5)).toBe(true);
+
+    await useLibraryStore.getState().undoDocumentsMark(receipt!);
+
+    expect(writes).toHaveBeenCalledTimes(2);
+    const restored = (await loadProject(project.id))!.documents;
+    expect(restored.slice(0, 10).every((ref) => ref.rating === 2)).toBe(true);
+    expect(restored.slice(10).every((ref) => !('rating' in ref))).toBe(true);
+    writes.mockRestore();
+  });
+
+  it('keeps a single rating or flag made beside a batched mark, and Undo leaves it alone', async () => {
+    const project = await useLibraryStore.getState().createProject('Rapid batch');
+    await useLibraryStore.getState().addDocumentsToProject(project.id, ['a', 'b', 'c'].map((id) => snapshotRef({
+      id, source: { kind: 'snapshot', tileDocumentId: `tile-${id}` },
+    })));
+
+    const [batch] = await Promise.all([
+      useLibraryStore.getState().setDocumentsMark(project.id, ['a', 'b', 'c'], { field: 'flag', value: 'pick' }),
+      useLibraryStore.getState().setDocumentRating(project.id, 'a', 4),
+    ]);
+    expect((await loadProject(project.id))?.documents.find((ref) => ref.id === 'a')).toMatchObject({ rating: 4, flag: 'pick' });
+
+    await useLibraryStore.getState().setDocumentFlag(project.id, 'b', 'reject');
+    await useLibraryStore.getState().undoDocumentsMark(batch.receipt!);
+
+    const durable = (await loadProject(project.id))!.documents;
+    expect(durable.find((ref) => ref.id === 'a')).toMatchObject({ rating: 4 });
+    expect('flag' in durable.find((ref) => ref.id === 'a')!).toBe(false);
+    expect(durable.find((ref) => ref.id === 'b')?.flag).toBe('reject');
+    expect('flag' in durable.find((ref) => ref.id === 'c')!).toBe(false);
+    expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)?.documents.find((ref) => ref.id === 'b')?.flag).toBe('reject');
+  });
+
+  it('reports no receipt when a batched mark changes nothing', async () => {
+    const project = await useLibraryStore.getState().createProject('Already rated');
+    await useLibraryStore.getState().addDocumentToProject(project.id, snapshotRef({ id: 'done', rating: 3 }));
+    const before = useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt;
+
+    const outcome = await useLibraryStore.getState().setDocumentsMark(project.id, ['done', 'gone'], { field: 'rating', value: 3 });
+
+    expect(outcome.result.status).toBe('no-op');
+    expect(outcome.receipt).toBeNull();
+    expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt).toBe(before);
+  });
+
   it('retains rapid independent project metadata edits', async () => {
     const project = await useLibraryStore.getState().createProject('Before');
 

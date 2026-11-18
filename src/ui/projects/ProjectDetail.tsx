@@ -530,6 +530,14 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
   const photoRename = useProjectPhotoRename(project, selection.reserveWork);
+  // Undo in the grid takes back the most recent rename or selection-wide rating/flag, then the other one.
+  const lastGridChangeRef = useRef<'rename' | 'marks' | null>(null);
+  useEffect(() => { if (photoRename.receipt) lastGridChangeRef.current = 'rename'; }, [photoRename.receipt]);
+  useEffect(() => { if (selection.markReceipt) lastGridChangeRef.current = 'marks'; }, [selection.markReceipt]);
+  const gridUndo = () => {
+    const marksFirst = selection.markReceipt !== null && (lastGridChangeRef.current === 'marks' || !photoRename.canUndo);
+    if (marksFirst) void selection.undoMarks(); else photoRename.undo();
+  };
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
   const grid = useProjectGridInteraction({
     projectId: project.id, shown: visibleDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
@@ -537,7 +545,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
     open: ref => { if (ref.source.kind !== 'placeholder') void handleOpenDocument(ref); },
-    rename: photoRename.begin, undo: photoRename.undo,
+    rename: photoRename.begin, undo: gridUndo,
     rate: (ref, value) => gridMetadata.rate(ref.id, value),
     flag: (ref, value) => gridMetadata.flag(ref.id, value),
   });
@@ -1935,7 +1943,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             ? refs => reviewSelectedExport(refs, lastBatchExportSettingsRef.current ?? undefined)
             : undefined);
         }}
-        onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval} />
+        onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
+        notice={selection.markNotice} onUndo={selection.markReceipt ? () => void selection.undoMarks() : undefined} />
 
       {gridMetadata.status ? <p role={gridMetadata.status.error ? 'alert' : 'status'} className={gridMetadata.status.error ? 'mt-2 text-[12px] text-secondary' : 'sr-only'}>{gridMetadata.status.message}</p> : null}
       {photoRename.notice}
