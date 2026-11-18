@@ -64,8 +64,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     `Apply a look to the ${countNoun(count, 'photo')} at ${dimensionText(width, height, '')}…`,
   unmatchedSizeGroupHint: (donorName: string, width: number, height: number) =>
     `Starts with the same margin, background and shadow as “${donorName}” at ${dimensionText(width, height)}.`,
-  applySizeGroup: (count: number, width: number, height: number) =>
-    `Apply to the ${count} (${dimensionText(width, height, '')})`,
   runSizeGroup: (count: number, width: number, height: number) =>
     `The ${countNoun(count, 'photo')} at ${dimensionText(width, height)}`,
   // Request
@@ -212,7 +210,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   loadingSavedLook: 'Loading the saved look…',
   runSelection: (count: number) => `The ${countNoun(count, 'selected photo')}`,
   runProject: (count: number) => `All ${countNoun(count, 'photo')} in the project`,
-  runNew: (count: number) => `Apply to ${countNoun(count, 'new photo')}`,
+  runNew: (count: number) => countNoun(count, 'new photo'),
   run: 'Apply Look',
   runHelp: 'Results are prepared on this device and wait for you. No photo changes until you keep it.',
   starting: 'Starting the run on this device…',
@@ -300,9 +298,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   provenOn: (count: number) => `Checked on ${countNoun(count, 'sample')}`,
   coverage: (kept: number, total: number, prepared: number, fresh: number) =>
     [`Kept on ${kept} of ${countNoun(total, 'photo')}`, prepared ? `${prepared} prepared` : '', fresh ? `${fresh} new` : ''].filter(Boolean).join(' · '),
-  applyAll: 'Apply to All',
+  apply: 'Apply…',
   applySelected: 'Apply to Selection',
-  applyNew: (count: number) => `Apply to New Photos (${count})`,
+  applyNew: (count: number) => `Apply to ${countNoun(count, 'New Photo')}`,
   newScopeUnavailable: 'These photos or their saved look are no longer available.',
   rerun: 'Run…',
   rename: 'Rename…',
