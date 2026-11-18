@@ -8,6 +8,7 @@ import { methodJobJson, projectMethodTargetCurrent, readProjectMethodPlan } from
 import { methodProductPointDigest, projectMethodSource } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
+import { isolatePointedProductMask } from '@/lib/marketplace/pointProductBackdrop';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import { downscaleRgba } from './RgbaView';
@@ -51,7 +52,6 @@ export async function stageProjectMethodPoint(target: ReviewPointTarget, point: 
   const admission = await readPointTarget(target, signal);
   if (!admission) return false;
   const { source, plan, reviewFailure } = admission;
-  const { isolatePointedProductMask } = await import('@/ui/projects/marketplace-batch-lazy/pointObjectCutout');
   signal.throwIfAborted();
   const working = localMethodWorkingSource(source);
   const alpha = isolatePointedProductMask(working, point);

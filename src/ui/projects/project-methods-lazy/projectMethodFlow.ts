@@ -17,6 +17,7 @@ import { projectMethodReasonText } from './projectMethodsCopy';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
 import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
+import { resolveLocalObjectEvidence } from '@/ui/canvas/segmentation-lazy/localObjectEvidence';
 
 export type ProjectMethodSourceReader = (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
 
@@ -77,9 +78,9 @@ export interface ProjectSampleTrial {
   readonly trial: MethodSampleTrial | null;
   readonly reason: string | null;
 }
-/** The on-device object model's evidence for one sample, loaded on first need; any failure leaves the classical routes. */
+/** Only an eligible sample starts the on-device model. Any failure leaves the classical routes. */
 export async function projectMethodSubjectEvidence(definition: unknown, source: LocalMethodSource): Promise<LocalMethodSource['evidence']> {
-  try { return await (await import('@/ui/canvas/segmentation-lazy/localObjectEvidence')).resolveLocalObjectEvidence(definition, source); }
+  try { return await resolveLocalObjectEvidence(definition, source); }
   catch { return undefined; }
 }
 /** Runs the version on each sample on this device. Nothing is written, kept or sent. */

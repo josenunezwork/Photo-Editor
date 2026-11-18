@@ -1,3 +1,6 @@
+import type { PixelBuffer } from '@/tools/select/fuzzy';
+import { guidedMaskIsolatesSingleProduct, segmentBusySceneSubject } from './busySceneCutout';
+
 interface PlainBackdropSample {
   readonly w: number;
   readonly h: number;
@@ -55,7 +58,10 @@ export function guidedMaskSubjectShare(
   alpha: Uint8Array,
 ): number | null {
   const sample = samplePlainBackdrop(rgba, width, height);
-  if (!sample) return null;
+  return sample ? measureGuidedMaskShare(sample, alpha) : null;
+}
+
+function measureGuidedMaskShare(sample: PlainBackdropSample, alpha: Uint8Array): number | null {
   const { w, h, sourceIndex, stands } = sample;
   const seen = new Uint8Array(w * h);
   const stack: number[] = [];
@@ -77,4 +83,18 @@ export function guidedMaskSubjectShare(
     }
   }
   return maskArea / blobArea;
+}
+
+/** Saved-method review needs a complete product. The ordinary pointing tool can also select a detail or background. */
+export function isolatePointedProductMask(source: PixelBuffer, point: { readonly x: number; readonly y: number }): Uint8Array | null {
+  if (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1
+    || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
+  const { width, height, data } = source;
+  const rgba = data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  const sample = samplePlainBackdrop(rgba, width, height);
+  if (!sample) return null;
+  const pointed = segmentBusySceneSubject(source, null, { point });
+  if (pointed?.status !== 'cutout' || !guidedMaskIsolatesSingleProduct(source, pointed.alpha, point)
+    || (measureGuidedMaskShare(sample, pointed.alpha) ?? 0) < 0.5) return null;
+  return pointed.alpha;
 }
