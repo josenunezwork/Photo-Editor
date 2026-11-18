@@ -1,4 +1,5 @@
 import {
+  isValidProductMetadata,
   MAX_PRODUCT_HANDLE_CHARS,
   MAX_PRODUCT_IMAGE_POSITION,
   MAX_PRODUCT_SKU_CHARS,
@@ -976,7 +977,18 @@ export async function saveProjectProductListMatches(
   if (assignments.length === 0) {
     return { result: { status: 'missing' }, receipt: null };
   }
-  const byPhotoId = new Map(assignments.map((entry) => [entry.photoId, entry.product]));
+  const byPhotoId = new Map<string, LibraryDocumentProductMetadata>();
+  for (const entry of assignments) {
+    if (!isValidProductMetadata(entry.product)) {
+      throw new Error('Cannot store malformed product details.');
+    }
+    byPhotoId.set(entry.photoId, {
+      ...(entry.product.sku !== undefined ? { sku: entry.product.sku } : {}),
+      ...(entry.product.handle !== undefined ? { handle: entry.product.handle } : {}),
+      ...(entry.product.title !== undefined ? { title: entry.product.title } : {}),
+      ...(entry.product.imagePosition !== undefined ? { imagePosition: entry.product.imagePosition } : {}),
+    });
+  }
   let capturedChanges: ProductListSaveReceipt['changes'] = [];
 
   const result = await mutateProject(projectId, (project) => {
@@ -1063,6 +1075,11 @@ export async function clearProjectProductDetails(
 export async function undoProjectProductListMatches(
   receipt: ProductListSaveReceipt,
 ): Promise<ProjectMutationResult> {
+  for (const entry of receipt.changes) {
+    if (entry.before !== undefined && !isValidProductMetadata(entry.before)) {
+      throw new Error('Cannot restore malformed product details.');
+    }
+  }
   const byPhotoId = new Map(receipt.changes.map((entry) => [entry.photoId, entry]));
   return mutateProject(receipt.projectId, (project) => {
     if (project.createdAt !== receipt.createdAt) return null;

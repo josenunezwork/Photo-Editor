@@ -8,13 +8,16 @@ import { buildProjectArchiveWithManifest } from '@/lib/project/projectArchive';
 
 import {
   loadProject,
+  loadProjects,
   MAX_PRODUCT_HANDLE_CHARS,
   MAX_PRODUCT_IMAGE_POSITION,
   MAX_PRODUCT_SKU_CHARS,
   MAX_PRODUCT_TITLE_CHARS,
   mutateProject,
+  reconcileTileIntegrity,
   saveProject,
 } from './libraryDb';
+import { saveProjectProductListMatches } from './organization-lazy/productListMatch';
 import type { LibraryProject } from './types';
 
 const SYNC_ENGINE_SOURCE = readFileSync(
@@ -66,6 +69,26 @@ function putRawProject(value: unknown): Promise<void> {
   });
 }
 
+function getRawProject(id: string): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('gimpshop-library');
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('projects', 'readonly');
+      const getReq = tx.objectStore('projects').get(id);
+      tx.oncomplete = () => {
+        db.close();
+        resolve(getReq.result);
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error ?? new Error('raw get failed'));
+      };
+    };
+    request.onerror = () => reject(request.error ?? new Error('raw open failed'));
+  });
+}
+
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
 });
@@ -106,14 +129,27 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
     });
   });
 
-  it('rejects extra CSV columns and malformed product values on write and drops corrupt rows on load', async () => {
-    await saveProject(makeProject({ id: 'seed-db' }));
+  it('rejects extra CSV columns and malformed product values on write while keeping the project, photo, and tile references intact on load', async () => {
+    await saveProject(makeProject({ id: 'seed-db', createdAt: 1_000 }));
+
+    await expect(
+      saveProjectProductListMatches('seed-db', 1_000, [
+        {
+          photoId: 'photo-1',
+          product: {
+            sku: '61362GY-A',
+            vendor: 'Salsbury',
+          } as never,
+        },
+      ]),
+    ).rejects.toThrow('Cannot store malformed product details.');
 
     const withExtraCsvField = makeProject({
       id: 'extra-col',
       documents: [
         {
           ...makeProject().documents[0]!,
+          source: { kind: 'snapshot', tileDocumentId: 'tile-extra-col' },
           product: {
             sku: '61362GY-A',
             vendor: 'Salsbury',
@@ -125,7 +161,38 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
     await expect(saveProject(withExtraCsvField)).rejects.toThrow('Cannot store a malformed library project.');
 
     await putRawProject(withExtraCsvField);
-    expect(await loadProject('extra-col')).toBeNull();
+    const loadedExtra = await loadProject('extra-col');
+    expect(loadedExtra).not.toBeNull();
+    expect(loadedExtra?.documents).toHaveLength(1);
+    expect(loadedExtra?.documents[0]).toMatchObject({
+      id: 'photo-1',
+      title: '01-61362GY-A_f1',
+      rating: 4,
+      flag: 'pick',
+      source: { kind: 'snapshot', tileDocumentId: 'tile-extra-col' },
+    });
+    expect(loadedExtra?.documents[0]?.product).toBeUndefined();
+    expect('product' in (loadedExtra?.documents[0] ?? {})).toBe(false);
+
+    const allLoaded = await loadProjects();
+    const fromAll = allLoaded.find((project) => project.id === 'extra-col');
+    expect(fromAll?.documents[0]?.id).toBe('photo-1');
+    expect(fromAll?.documents[0]?.product).toBeUndefined();
+
+    // Reading ignores invalid product metadata without rewriting or deleting the stored row.
+    const rawAfterRead = (await getRawProject('extra-col')) as {
+      documents: { product?: Record<string, unknown> }[];
+    };
+    expect(rawAfterRead.documents[0]?.product).toEqual({
+      sku: '61362GY-A',
+      vendor: 'Salsbury',
+      imageSrc: 'https://example.com/01.jpg',
+    });
+
+    // Tile maintenance still counts the project's snapshot tiles as referenced.
+    const integrity = await reconcileTileIntegrity(['tile-1', 'tile-extra-col'], 10_000);
+    expect(integrity.referencedTileIds).toEqual(['tile-1', 'tile-extra-col']);
+    expect(integrity.orphanTileIds).toEqual([]);
 
     const invalidCases = [
       { id: 'empty-product', product: {} },
@@ -139,14 +206,44 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
     ];
 
     for (const entry of invalidCases) {
+      const tileId = `tile-${entry.id}`;
       const candidate = makeProject({
         id: entry.id,
-        documents: [{ ...makeProject().documents[0]!, product: entry.product as never }],
+        documents: [
+          {
+            ...makeProject().documents[0]!,
+            source: { kind: 'snapshot', tileDocumentId: tileId },
+            product: entry.product as never,
+          },
+        ],
       });
       await expect(saveProject(candidate)).rejects.toThrow('Cannot store a malformed library project.');
       await putRawProject(candidate);
-      expect(await loadProject(entry.id)).toBeNull();
+      const survived = await loadProject(entry.id);
+      expect(survived).not.toBeNull();
+      expect(survived?.documents[0]?.id).toBe('photo-1');
+      expect(survived?.documents[0]?.product).toBeUndefined();
+      expect('product' in (survived?.documents[0] ?? {})).toBe(false);
     }
+
+    // Mutating unrelated fields on a project that had bad product metadata succeeds, while writing bad product metadata fails.
+    await expect(
+      mutateProject('extra-col', (project) => ({
+        ...project,
+        updatedAt: project.updatedAt + 1,
+        documents: project.documents.map((doc) => ({
+          ...doc,
+          product: { sku: '61362GY-A', vendor: 'Salsbury' } as never,
+        })),
+      })),
+    ).rejects.toThrow('Cannot store a malformed library project.');
+
+    const mutated = await mutateProject('extra-col', (project) => ({
+      ...project,
+      updatedAt: project.updatedAt + 1,
+      notes: 'Still editable',
+    }));
+    expect(mutated.status).toBe('changed');
   });
 
   it('excludes local product metadata from Cloud sync and portable .gimpshoproj archives', async () => {

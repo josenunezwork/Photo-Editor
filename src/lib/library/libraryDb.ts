@@ -378,6 +378,9 @@ function assertProjectStorable(project: LibraryProject): void {
   }
 
   for (const doc of project.documents) {
+    if (!isOptionalProductMetadata(doc.product) || ('product' in doc && doc.product === undefined)) {
+      throw new Error('Cannot store a malformed library project.');
+    }
     if (typeof doc.thumbnail === 'string' && utf8ByteLength(doc.thumbnail) > MAX_LIBRARY_THUMBNAIL_BYTES) {
       throw new Error(`Library document "${doc.title}" thumbnail exceeds the ${MAX_LIBRARY_THUMBNAIL_BYTES}-byte cap.`);
     }
@@ -511,13 +514,34 @@ interface ProjectRows {
   corruptMaintenanceCount: number;
 }
 
+/**
+ * Drops any stored `product` entry that fails the exact closed-key and bounds
+ * contract when hydrating a project in memory, without rewriting storage on read.
+ */
+function sanitizeLoadedProjectProduct(project: LibraryProject): LibraryProject {
+  let changed = false;
+  const documents = project.documents.map((doc) => {
+    if (!('product' in doc) || (doc.product !== undefined && isValidProductMetadata(doc.product))) {
+      return doc;
+    }
+    changed = true;
+    const { product: _ignored, ...clean } = doc;
+    return clean;
+  });
+  return changed ? { ...project, documents } : project;
+}
+
+function hydrateProjectThumbnails(tx: IDBTransaction, rows: readonly LibraryProject[]): LibraryProject[] {
+  return referenceProjectThumbnails(tx, rows).map(sanitizeLoadedProjectProduct);
+}
+
 function classifyProjectRows(values: readonly unknown[]): ProjectRows {
   const projects: LibraryProject[] = [];
   const maintenance = new Map<string, TileMaintenanceRecord>();
   let corruptMaintenanceCount = 0;
   for (const value of values) {
     if (isLibraryProject(value)) {
-      projects.push(value);
+      projects.push(sanitizeLoadedProjectProduct(value));
       continue;
     }
     const record = decodeTileMaintenanceRecord(value);
@@ -682,7 +706,7 @@ async function transactProjectRows<T>(
       imageCleanup,
     ]);
     const rows = classifyProjectRows(values as unknown[]);
-    rows.projects = referenceProjectThumbnails(tx, rows.projects);
+    rows.projects = hydrateProjectThumbnails(tx, rows.projects);
     if (readContext) {
       rows.creativeExamples = creativeValues;
       rows.creativeContinuity = continuityValues;
@@ -736,7 +760,7 @@ export async function runCreativeExampleTransactionV1<T>(
         collectionRows(collectionStoreSet, readImageStorage),
       ]);
       return work(
-        (projectValues as unknown[]).filter(isLibraryProject),
+        (projectValues as unknown[]).filter(isLibraryProject).map(sanitizeLoadedProjectProduct),
         exampleValues as unknown[],
         store,
         continuityValues as unknown[],
@@ -1049,7 +1073,7 @@ export async function mutateProject(
     if (!isLibraryProject(row)) {
       throw new Error(`Cannot mutate malformed library project "${id}".`);
     }
-    const value = referenceProjectThumbnails(tx, [row])[0] ?? row;
+    const value = hydrateProjectThumbnails(tx, [row])[0] ?? sanitizeLoadedProjectProduct(row);
 
     // Validate the durable preimage before handing it to user code. This
     // keeps a corrupt/over-budget row from being normalized accidentally by
@@ -1169,7 +1193,7 @@ export async function appendProjectDocuments(
     const store = tx.objectStore(PROJECTS_STORE);
     const row: unknown = await idbRequestResult(store.get(projectId), 'Failed to read the Library project.');
     if (row === undefined || !isLibraryProject(row)) return { status: 'missing' } as const;
-    const project = referenceProjectThumbnails(tx, [row])[0] ?? row;
+    const project = hydrateProjectThumbnails(tx, [row])[0] ?? sanitizeLoadedProjectProduct(row);
     // A project in Recently deleted takes no new photos; the facade reports this
     // as a removed project rather than as photos added.
     if (refs.length === 0 || project.deletedAt !== undefined) return { status: 'no-op', project } as const;
@@ -1213,7 +1237,7 @@ export async function replaceProjectDocumentThumbnail(
     const store = tx.objectStore(PROJECTS_STORE);
     const row: unknown = await idbRequestResult(store.get(projectId), 'Failed to read the Library project.');
     if (row === undefined || !isLibraryProject(row)) return { status: 'missing' } as const;
-    const project = referenceProjectThumbnails(tx, [row])[0] ?? row;
+    const project = hydrateProjectThumbnails(tx, [row])[0] ?? sanitizeLoadedProjectProduct(row);
     const current = project.documents.find((doc) => doc.id === refId);
     // A shared id in an old row cannot say which photo the render belongs to.
     if (!current || !isUniqueDocumentId(project, refId) || !accept(current) || await sameStoredThumbnail(tx, current.thumbnail, thumbnail)) {
@@ -1613,7 +1637,7 @@ export async function readProjectSubsetDestination(id: string, incarnation: stri
       idbRequestResult<unknown>(store.get(projectIncarnationKey(id)), 'Failed to read the created project identity.'),
     ]);
     if (!isLibraryProject(project) || !isRecord(identity) || identity.incarnation !== incarnation) return null;
-    return referenceProjectThumbnails(tx, [project])[0] ?? project;
+    return hydrateProjectThumbnails(tx, [project])[0] ?? sanitizeLoadedProjectProduct(project);
   });
 }
 
@@ -1627,7 +1651,7 @@ async function loadProjectFromStorage(id: string): Promise<LibraryProject | null
   await libraryMutationQueue;
   return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
     const value: unknown = await idbRequestResult(tx.objectStore(PROJECTS_STORE).get(id), 'Library store operation failed.');
-    return isLibraryProject(value) ? referenceProjectThumbnails(tx, [value])[0] ?? value : null;
+    return isLibraryProject(value) ? hydrateProjectThumbnails(tx, [value])[0] ?? sanitizeLoadedProjectProduct(value) : null;
   });
 }
 
@@ -1653,7 +1677,7 @@ async function loadProjectsFromStorage(): Promise<LibraryProject[]> {
   await libraryMutationQueue;
   return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
     const values = await idbRequestResult<unknown[]>(tx.objectStore(PROJECTS_STORE).getAll(), 'Library store operation failed.');
-    const projects = referenceProjectThumbnails(tx, values.filter(isLibraryProject));
+    const projects = hydrateProjectThumbnails(tx, values.filter(isLibraryProject));
     return projects.sort((a, b) => b.updatedAt - a.updatedAt);
   });
 }
@@ -2353,14 +2377,22 @@ function isOptionalProductString(value: unknown, maxChars: number): value is str
 }
 
 /**
- * Closed-key guard for matched product metadata. Refusing unrecognised keys
- * ensures extra spreadsheet columns can never be persisted in IndexedDB.
+ * Closed-key and bounds guard for matched product metadata. Enforced on write so
+ * extra spreadsheet columns cannot be stored in IndexedDB, and used on load to
+ * ignore malformed `product` fields without discarding the photo or project.
  */
-function isOptionalProductMetadata(value: unknown): value is LibraryDocumentProductMetadata | undefined {
-  if (value === undefined) return true;
+export function isValidProductMetadata(value: unknown): value is LibraryDocumentProductMetadata {
   if (!isRecord(value)) return false;
+  const descriptors = Object.getOwnPropertyDescriptors(value);
   const keys = Reflect.ownKeys(value);
-  if (keys.length === 0 || !keys.every((key) => typeof key === 'string' && PRODUCT_METADATA_KEYS.has(key))) {
+  if (
+    keys.length === 0
+    || !keys.every((key) => {
+      if (typeof key !== 'string' || !PRODUCT_METADATA_KEYS.has(key)) return false;
+      const descriptor = descriptors[key];
+      return descriptor !== undefined && descriptor.enumerable && 'value' in descriptor;
+    })
+  ) {
     return false;
   }
   const product = value as Partial<LibraryDocumentProductMetadata>;
@@ -2375,6 +2407,10 @@ function isOptionalProductMetadata(value: unknown): value is LibraryDocumentProd
     return false;
   }
   return product.sku !== undefined || product.handle !== undefined || product.title !== undefined;
+}
+
+function isOptionalProductMetadata(value: unknown): value is LibraryDocumentProductMetadata | undefined {
+  return value === undefined || isValidProductMetadata(value);
 }
 
 /** Optional version history: absent, or an array of well-shaped entries. */
@@ -2440,8 +2476,7 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
     // Optional IMP9 version history: an array of well-shaped entries when present.
     && isOptionalVersions(ref.versions)
     // Optional IMP17 EXIF capture metadata: absent on every pre-IMP17 record.
-    && isOptionalCaptureMetadata(ref.capture)
-    && isOptionalProductMetadata(ref.product);
+    && isOptionalCaptureMetadata(ref.capture);
 }
 
 /** Optional cloud-backup bookkeeping: absent, or a well-shaped meta object. */
