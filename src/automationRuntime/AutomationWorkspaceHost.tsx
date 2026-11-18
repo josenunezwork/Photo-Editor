@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
-import { BriefcaseBusiness, Loader2 } from 'lucide-react';
+import { Activity, BriefcaseBusiness, Loader2 } from 'lucide-react';
 
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { writeProjectGridView } from '@/ui/projects/projectGridViewState';
@@ -13,7 +13,9 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCo
 import { AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { automationJobsHealth, type AutomationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
 import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
-import { automationJobSections } from '@/ui/automation/jobs/automationJobsViewModel';
+import { automationJobDisplayName, automationJobSections } from '@/ui/automation/jobs/automationJobsViewModel';
+import { ACTIVITY_COPY } from '@/ui/automation/jobs/automationJobsCopy';
+import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
 
 export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-floating border border-border floating-material px-3 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
@@ -109,6 +111,15 @@ export function automationJobsLauncherSummary(
   return { activeCount, attentionCount, badge: null, ariaLabel: 'Open automation jobs' };
 }
 
+/** The Hub's corner is reserved for work in progress or work that may need a response. */
+export function hubActivityLine(jobs: Parameters<typeof automationJobSections>[0]): string | null {
+  const sections = automationJobSections(jobs);
+  const job = sections.find(section => section.id !== 'history' && section.jobs.length > 0)?.jobs[0];
+  if (!job) return null;
+  const lookName = job.plan.kind === 'project-method-v1' ? automationJobDisplayName(job) : null;
+  return ACTIVITY_COPY.progress(job.status, lookName, job.batchSummary);
+}
+
 const ProjectAutomationWorkspace = lazy(async () => ({
   default: (await import('@/ui/automation/projectMission/ProjectAutomationWorkspace')).ProjectAutomationWorkspace,
 }));
@@ -119,15 +130,13 @@ const AutomationJobsDialog = lazy(async () => ({
 type JobsFocusReturn =
   | { readonly kind: 'launcher' }
   | { readonly kind: 'workspace'; readonly element: HTMLElement }
-  | { readonly kind: 'review'; readonly opener: HTMLElement | null }
   | { readonly kind: 'project'; readonly projectId: string }
   | { readonly kind: 'project-l'; readonly token: string };
 
 export type AutomationJobsOpenRequest =
   | { readonly kind: 'agent-capability' }
-  | { readonly kind: 'job-attention' | 'job-results'; readonly jobId: string }
-  /** CR8 — a session pixel-check notification opening its exact named record. */
-  | { readonly kind: 'job-critic'; readonly jobId: string }
+  | { readonly kind: 'job-results'; readonly jobId: string }
+  | { readonly kind: 'recipe-history'; readonly projectId: string }
   | { readonly kind: 'project-l'; readonly token: string };
 
 export function automationJobsOpenRequest(event: Event): AutomationJobsOpenRequest | null {
@@ -136,7 +145,11 @@ export function automationJobsOpenRequest(event: Event): AutomationJobsOpenReque
   if (!detail || typeof detail !== 'object') return null;
   const opener = (detail as { opener?: unknown }).opener;
   if (opener === 'agent-capability') return { kind: 'agent-capability' };
-  if (opener === 'job-attention' || opener === 'job-critic' || opener === 'job-results') {
+  if (opener === 'recipe-history') {
+    const projectId = (detail as { projectId?: unknown }).projectId;
+    return typeof projectId === 'string' && projectId.length > 0 ? { kind: opener, projectId } : null;
+  }
+  if (opener === 'job-results') {
     const jobId = (detail as { jobId?: unknown }).jobId;
     return typeof jobId === 'string' && jobId.length > 0 ? { kind: opener, jobId } : null;
   }
@@ -150,8 +163,7 @@ export interface AutomationJobsExactTarget {
   readonly jobId: string;
   /** A host-owned nonce prevents an older lazy dialog from consuming a newer request. */
   readonly requestToken: string;
-  /** The host uses the matched request source when consuming session notices. */
-  readonly source?: 'job-attention' | 'job-critic' | 'job-results';
+  readonly source?: 'job-results';
 }
 
 export function automationJobsExactTargetMatches(
@@ -159,30 +171,6 @@ export function automationJobsExactTargetMatches(
   target: AutomationJobsExactTarget,
 ): boolean {
   return current?.jobId === target.jobId && current.requestToken === target.requestToken;
-}
-
-export function automationJobsReviewReturnTarget(
-  opener: HTMLElement | null,
-  candidates: readonly HTMLElement[],
-  isVisible: (element: HTMLElement) => boolean,
-): HTMLElement | null {
-  if (opener?.isConnected && isVisible(opener)) return opener;
-  return candidates.find((candidate) => candidate.isConnected && isVisible(candidate)) ?? null;
-}
-
-function isVisibleAutomationJobsFocusTarget(element: HTMLElement): boolean {
-  return element.getClientRects().length > 0;
-}
-
-function focusReviewReturnTarget(opener: HTMLElement | null): boolean {
-  const candidate = automationJobsReviewReturnTarget(
-    opener,
-    Array.from(document.querySelectorAll<HTMLElement>('[data-hub-section-focus="review"]')),
-    isVisibleAutomationJobsFocusTarget,
-  );
-  if (!candidate) return false;
-  candidate.focus({ preventScroll: true });
-  return true;
 }
 
 function focusProjectOptions(projectId: string): void {
@@ -222,9 +210,12 @@ export function AutomationWorkspaceHost() {
     snapshotStale: refreshError !== null,
   });
   const launcherSummary = automationJobsLauncherSummary(jobs, health);
-  const hasHistory = jobs.length > 0;
+  const hubLine = hubOpen ? hubActivityLine(jobs) : null;
+  const launcherVisible = hubOpen ? hubLine !== null
+    : jobs.length > 0 || hydrationState === 'ready' || hydrationState === 'error';
   const [submittedJobId, setSubmittedJobId] = useState<string | null>(null);
   const [jobsOpen, setJobsOpen] = useState(false);
+  const [recipeHistoryProjectId, setRecipeHistoryProjectId] = useState<string | null>(null);
   const [focusJobsAttention, setFocusJobsAttention] = useState(false);
   const [jobsExactTarget, setJobsExactTarget] = useState<AutomationJobsExactTarget | null>(null);
   const [aiTreatmentVisible, setAiTreatmentVisible] = useState(false);
@@ -262,18 +253,21 @@ export function AutomationWorkspaceHost() {
     jobsFocusReturnRef.current = { kind: 'project', projectId };
     closeProjectAutomation();
     replaceJobsExactTarget({ jobId: job.id, requestToken: crypto.randomUUID(), source: 'job-results' });
+    setRecipeHistoryProjectId(null);
     setFocusJobsAttention(false);
     setJobsOpen(true);
   }, [closeProjectAutomation, jobs, jobsOpen, projectId, replaceJobsExactTarget, submittedJobId]);
 
   const openLauncherJobs = useCallback(() => {
     replaceJobsExactTarget(null);
+    setRecipeHistoryProjectId(null);
     jobsFocusReturnRef.current = { kind: 'launcher' };
     setFocusJobsAttention(automationJobsFocusAttentionForSource('launcher', health.issues.length > 0, launcherSummary.attentionCount));
     setJobsOpen(true);
   }, [health.issues.length, launcherSummary.attentionCount, replaceJobsExactTarget]);
   const openWorkspaceJobs = useCallback(() => {
     replaceJobsExactTarget(null);
+    setRecipeHistoryProjectId(null);
     jobsFocusReturnRef.current = projectId ? { kind: 'project', projectId } : null;
     closeProjectAutomation();
     setFocusJobsAttention(automationJobsFocusAttentionForSource('workspace', health.issues.length > 0, launcherSummary.attentionCount));
@@ -302,8 +296,10 @@ export function AutomationWorkspaceHost() {
           returnTarget.element.focus({ preventScroll: true });
           return;
         }
-        if (returnTarget?.kind === 'review' && focusReviewReturnTarget(returnTarget.opener)) return;
-        jobsLauncherRef.current?.focus({ preventScroll: true });
+        const back = document.querySelector<HTMLElement>('[data-project-detail-back]');
+        const activeRail = Array.from(document.querySelectorAll<HTMLElement>('[data-hub-section-focus][aria-current="page"]'))
+          .find(element => element.getClientRects().length > 0);
+        (jobsLauncherRef.current ?? back ?? activeRail)?.focus({ preventScroll: true });
       });
     }
   }, [replaceJobsExactTarget]);
@@ -311,12 +307,6 @@ export function AutomationWorkspaceHost() {
     const current = jobsExactTargetRef.current;
     if (!automationJobsExactTargetMatches(current, target)) return;
     replaceJobsExactTarget(null);
-    if (current?.source !== 'job-critic') return;
-    // The durable job remains unchanged. This consumes only the session notice
-    // after the dialog either exposed its exact row or verified it is absent.
-    void import('@/lib/automation/agent/review/agentReviewInboxChannel')
-      .then((module) => module.consumeAutomationJobCriticNotificationsV1(target.jobId))
-      .catch(() => undefined);
   }, [replaceJobsExactTarget]);
   useEffect(() => {
     const openFromReviewedSurface = (event: Event) => {
@@ -324,19 +314,19 @@ export function AutomationWorkspaceHost() {
       if (!request) return;
       if (request.kind === 'project-l') {
         jobsFocusReturnRef.current = request;
-      } else if (request.kind === 'job-attention' || request.kind === 'job-critic' || request.kind === 'job-results') {
+      } else if (request.kind === 'recipe-history') {
+        jobsFocusReturnRef.current = { kind: 'project', projectId: request.projectId };
+      } else if (request.kind === 'job-results') {
         const opener = document.activeElement;
-        jobsFocusReturnRef.current = {
-          kind: 'review',
-          opener: opener instanceof HTMLElement ? opener : null,
-        };
+        jobsFocusReturnRef.current = opener instanceof HTMLElement ? { kind: 'workspace', element: opener } : null;
       } else {
         const goal = document.getElementById('agent-run-goal');
         jobsFocusReturnRef.current = goal
           ? { kind: 'workspace', element: goal }
           : { kind: 'launcher' };
       }
-      replaceJobsExactTarget(request.kind === 'job-attention' || request.kind === 'job-critic' || request.kind === 'job-results'
+      setRecipeHistoryProjectId(request.kind === 'recipe-history' ? request.projectId : null);
+      replaceJobsExactTarget(request.kind === 'job-results'
         ? { jobId: request.jobId, requestToken: crypto.randomUUID(), source: request.kind }
         : null);
       closeProjectAutomation();
@@ -346,13 +336,16 @@ export function AutomationWorkspaceHost() {
     window.addEventListener('gimpshop:open-automation-jobs', openFromReviewedSurface);
     return () => window.removeEventListener('gimpshop:open-automation-jobs', openFromReviewedSurface);
   }, [closeProjectAutomation, replaceJobsExactTarget]);
-  const openJobProject = useCallback((projectId: string) => {
+  const openJobProject = useCallback((projectId: string, reviewJobId?: string) => {
     openJobProjectDestination(
       projectId,
       () => setJobsOpen(false),
       closeProjectAutomation,
       (targetProjectId) => openProjectHub({ section: 'projects', projectId: targetProjectId }),
-      focusProjectDestination,
+      targetProjectId => {
+        if (reviewJobId) requestProjectMethodReview(targetProjectId, reviewJobId);
+        else focusProjectDestination(targetProjectId);
+      },
     );
   }, [closeProjectAutomation]);
   const returnFromTargetResults = useCallback((jobId: string) => {
@@ -395,24 +388,34 @@ export function AutomationWorkspaceHost() {
           />
         </Suspense>
       ) : null}
-      {hasHistory || hydrationState === 'ready' || hydrationState === 'error' ? (
+      {launcherVisible ? (
         <button
-          aria-label={launcherSummary.ariaLabel}
+          aria-describedby={hubLine ? 'hub-activity-progress' : undefined}
+          aria-label={hubLine ? ACTIVITY_COPY.open : launcherSummary.ariaLabel}
           className={`${AUTOMATION_JOBS_LAUNCHER_BASE_CLASS} ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`}
           data-automation-jobs-launcher="true"
           onClick={openLauncherJobs}
           ref={jobsLauncherRef}
           type="button"
         >
-          <BriefcaseBusiness aria-hidden="true" className={`h-4 w-4 ${launcherSummary.badge && launcherSummary.badge !== 'active' ? 'text-primary' : 'text-secondary'}`} />
-          {/* In the editor a quiet launcher is its icon alone; the name stays for assistive technology and returns with a badge. */}
-          <span className={hubOpen || launcherSummary.badge ? undefined : 'sr-only'}>Jobs</span>
-          {launcherSummary.badge === 'fatal-load' ? <span aria-hidden="true" className="rounded-full border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">!</span> : null}
-          {launcherSummary.badge === 'mutation-unconfirmed' || launcherSummary.badge === 'runner-unavailable' || launcherSummary.badge === 'runner-stopped' || launcherSummary.badge === 'snapshot-stale' ? <span aria-hidden="true" className="rounded-full border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">!</span> : null}
-          {launcherSummary.badge === 'attention' ? <span aria-hidden="true" className="rounded-full border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">{launcherSummary.attentionCount}</span> : null}
-          {launcherSummary.badge === 'active' ? <span aria-hidden="true" className="rounded-full border border-accent bg-accent-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">{launcherSummary.activeCount}</span> : null}
+          {hubLine ? (
+            <>
+              <Activity aria-hidden="true" className="h-4 w-4 shrink-0 text-secondary" />
+              <span>{ACTIVITY_COPY.title}</span>
+              <span aria-hidden="true" className="text-muted">·</span>
+              <span className="max-w-56 truncate text-secondary" id="hub-activity-progress">{hubLine}</span>
+            </>
+          ) : <>
+            <BriefcaseBusiness aria-hidden="true" className={`h-4 w-4 ${launcherSummary.badge && launcherSummary.badge !== 'active' ? 'text-primary' : 'text-secondary'}`} />
+            {/* In the editor a quiet launcher is its icon alone; the name stays for assistive technology and returns with a badge. */}
+            <span className={launcherSummary.badge ? undefined : 'sr-only'}>Jobs</span>
+            {launcherSummary.badge === 'fatal-load' ? <span aria-hidden="true" className="rounded-full border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">!</span> : null}
+            {launcherSummary.badge === 'mutation-unconfirmed' || launcherSummary.badge === 'runner-unavailable' || launcherSummary.badge === 'runner-stopped' || launcherSummary.badge === 'snapshot-stale' ? <span aria-hidden="true" className="rounded-full border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">!</span> : null}
+            {launcherSummary.badge === 'attention' ? <span aria-hidden="true" className="rounded-full border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">{launcherSummary.attentionCount}</span> : null}
+            {launcherSummary.badge === 'active' ? <span aria-hidden="true" className="rounded-full border border-accent bg-accent-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">{launcherSummary.activeCount}</span> : null}
+          </>}
         </button>
-      ) : hydrationState === 'loading' ? (
+      ) : !hubOpen && hydrationState === 'loading' ? (
         // A bare span is role=generic, where ARIA 1.2 prohibits naming, so this seat
         // announced nothing while it loaded. Its one child is an aria-hidden spinner,
         // so role=img is what the element is — and that role permits the name.
@@ -420,7 +423,7 @@ export function AutomationWorkspaceHost() {
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>
-          <AutomationJobsDialog exactTarget={jobsExactTarget} focusAttention={focusJobsAttention} onExactTargetResolved={onJobsExactTargetResolved} onOpenChange={onJobsOpenChange} onOpenProject={openJobProject} onOpenProjects={openProjects} onReturnFromTargetResults={returnFromTargetResults} open runner={runner} />
+          <AutomationJobsDialog recipeHistoryProjectId={recipeHistoryProjectId} exactTarget={jobsExactTarget} focusAttention={focusJobsAttention} onExactTargetResolved={onJobsExactTargetResolved} onOpenChange={onJobsOpenChange} onOpenProject={openJobProject} onOpenProjects={openProjects} onReturnFromTargetResults={returnFromTargetResults} open runner={runner} />
         </Suspense>
       ) : null}
     </div>

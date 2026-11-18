@@ -29,7 +29,6 @@ import {
   automationJobProjectIdentity,
   automationJobProgress,
   automationJobOutcomeSummary,
-  automationJobPlanningReceiptsSummary,
   automationJobPlanFingerprint,
   automationJobTechnicalCorrelation,
   automationJobPlannerLine,
@@ -1172,109 +1171,6 @@ describe('automation jobs view model', () => {
     } finally {
       localeSpy.mockRestore();
     }
-  });
-
-  it('deduplicates retained local planning receipts by safe stable receipt identity', () => {
-    const fast = job('queued');
-    fast.plan.plannerProvenance = {
-      kind: 'ai-treatment-plan-v1',
-      providerLabel: 'Gemini',
-      modelLabel: 'gemini-3.5-flash-lite',
-      planFingerprint: 'fnv1a64:0123456789abcdef',
-      plannedAt: '2026-07-27T12:00:00.000Z',
-      planSource: 'local-companion',
-      intentMode: 'teach-by-example',
-      plannerRole: 'fast',
-      planningActivity: {
-        kind: 'planning-activity-v1',
-        maxRounds: 3,
-        maxOutputTokens: 2048,
-        observedRound: 1,
-        finalStage: 'plan-validated',
-        thinkingLevel: 'minimal',
-      },
-    };
-    const reasoning = job('succeeded');
-    reasoning.plan.plannerProvenance = {
-      kind: 'ai-treatment-plan-v1',
-      providerLabel: 'Gemini',
-      modelLabel: 'gemini-3.6-flash',
-      planFingerprint: 'fnv1a64:fedcba9876543210',
-      plannedAt: '2026-07-27T12:01:00.000Z',
-      planSource: 'local-companion',
-      intentMode: 'describe-goal',
-      plannerRole: 'reasoning',
-      planningActivity: {
-        kind: 'planning-activity-v1',
-        maxRounds: 6,
-        maxOutputTokens: 8192,
-        observedRound: 2,
-        finalStage: 'plan-validated',
-        thinkingLevel: 'medium',
-      },
-    };
-    const imported = job('failed');
-    imported.plan.plannerProvenance = {
-      kind: 'ai-treatment-plan-v1',
-      providerLabel: 'Imported',
-      modelLabel: 'archive',
-      planFingerprint: 'fnv1a64:0011223344556677',
-      plannedAt: '2026-07-27T12:02:00.000Z',
-      planSource: 'imported-plan',
-      intentMode: 'unknown',
-      plannerRole: 'unknown',
-    };
-    const noReceipt = job('cancelled');
-    const duplicateFast = {
-      ...fast,
-      id: 'duplicate-fast',
-      plan: {
-        ...fast.plan,
-        plannerProvenance: { ...fast.plan.plannerProvenance! },
-      },
-    };
-    const distinctFast = job('paused');
-    distinctFast.plan.plannerProvenance = {
-      ...fast.plan.plannerProvenance!,
-      plannedAt: '2026-07-27T12:03:00.000Z',
-    };
-
-    const summary = automationJobPlanningReceiptsSummary([
-      fast,
-      duplicateFast,
-      distinctFast,
-      reasoning,
-      imported,
-      noReceipt,
-    ]);
-    expect(summary).toEqual({
-      receiptCount: 3,
-      observedRounds: 4,
-      configuredRoundCaps: 12,
-      providerGroups: [
-        'Gemini · gemini-3.5-flash-lite · Fast Plan (2)',
-        'Gemini · gemini-3.6-flash · Detailed Plan (1)',
-      ],
-    });
-    const serializedReceiptKey = JSON.stringify([
-      'fnv1a64:0123456789abcdef',
-      '2026-07-27T12:00:00.000Z',
-      'Gemini',
-      'gemini-3.5-flash-lite',
-      'fast',
-      3,
-      2048,
-      1,
-      'plan-validated',
-      'minimal',
-    ]);
-    const renderedAggregate = JSON.stringify(summary);
-    expect(renderedAggregate).not.toContain(serializedReceiptKey);
-    expect(renderedAggregate).not.toContain('fnv1a64:0123456789abcdef');
-    expect(renderedAggregate).not.toContain('2026-07-27T12:00:00.000Z');
-    expect(
-      automationJobPlanningReceiptsSummary([imported, noReceipt]),
-    ).toBeNull();
   });
 
   it('announces changing nonterminal batch progress instead of its stable outcome summary', () => {

@@ -11,6 +11,7 @@ import * as library from '@/lib/library/libraryDb';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
+import { ACTIVITY_COPY } from './automationJobsCopy';
 import { AutomationJobsDialog } from './AutomationJobsDialog';
 
 vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', () => ({
@@ -24,7 +25,6 @@ vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', () => ({
 
 vi.mock('./AutomationJobCriticDisclosure', () => ({
   default: () => null,
-  automationJobCriticDigestLoadedNotifier: () => undefined,
   useAutomationJobTerminalCriticSummary: () => null,
 }));
 
@@ -167,7 +167,7 @@ async function mountFailedOpeningRefresh(extra: ReactNode = null) {
     useAutomationJobsStore.setState({ error: 'opening refresh failed' });
     openingRefresh.reject(new Error('opening refresh failed'));
   });
-  const retry = await screen.findByRole('button', { name: 'Retry Loading Jobs' });
+  const retry = await screen.findByRole('button', { name: 'Retry Loading Activity' });
   return { onExactTargetResolved, refresh, retry, retryRefresh };
 }
 
@@ -209,7 +209,7 @@ describe('mounted exact Jobs target recovery', () => {
     const dialog = screen.getByRole('dialog');
     const protectedFocus = focusTarget === 'input'
       ? Object.assign(document.createElement('input'), { type: 'text' })
-      : screen.getByRole('button', { name: 'Close automation jobs' });
+      : screen.getByRole('button', { name: ACTIVITY_COPY.close });
     if (focusTarget === 'input') dialog.append(protectedFocus);
     protectedFocus.focus();
     expect(document.activeElement).toBe(protectedFocus);

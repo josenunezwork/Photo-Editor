@@ -11317,6 +11317,7 @@ export function CanvasView() {
         active={toasts}
         activeDocumentId={document?.id ?? null}
         history={notificationHistory}
+        historyVisible={!hubOpen}
         onClearHistory={clearNotificationHistory}
         onDismiss={dismissNotification}
       /></Suspense> : null}

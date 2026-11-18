@@ -677,12 +677,12 @@ test('ships Run Recipe and queues a durable local job without network traffic', 
   await expect(queue).toBeEnabled();
   await queue.click();
   await expect(planner.getByRole('heading', { name: RECIPE_COPY.queued })).toBeVisible({ timeout: 60_000 });
-  await expect(planner).toContainText('Job ID');
+  await expect(planner).toContainText('Activity ID');
   await expect(planner.getByRole('heading', { name: AUTOMATION_CURRENT_RUN_TITLE })).toBeVisible();
 
   // The deep link into the review inbox.
-  await planner.getByRole('button', { name: 'View Jobs' }).click();
-  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await planner.getByRole('button', { name: RECIPE_COPY.viewActivity }).click();
+  const jobs = page.getByRole('dialog', { name: 'Activity' });
   await expect(jobs).toBeVisible();
   const job = jobs.getByRole('article').filter({ hasText: 'Social Pack Starter' });
   await expect(job).toBeVisible({ timeout: 60_000 });
@@ -692,7 +692,7 @@ test('ships Run Recipe and queues a durable local job without network traffic', 
   // Close control is asserted present here; its click while the batch runner
   // churns tabs was a real defect (R74: the input fence refused an SVG icon
   // target), fixed and proven by `cp-jobs-inbox.agent-run.browser.spec.ts`.
-  await expect(jobs.getByRole('button', { name: 'Close automation jobs' })).toBeVisible();
+  await expect(jobs.getByRole('button', { name: 'Close activity' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(jobs).toHaveCount(0);
   // Jobs replaces the planner rather than stacking on it, so Escape returns to the project itself.
@@ -734,6 +734,8 @@ test('ships the global Jobs launcher, its empty inbox, and a keyboard-safe close
   await openShippedEditor(page);
 
   const launcher = page.locator('[data-automation-jobs-launcher="true"]');
+  await expect(launcher).toHaveCount(0);
+  await openShippedLayeredSample(page);
   await expect(launcher).toBeVisible({ timeout: 30_000 });
   await expect(launcher).toHaveAccessibleName('Open automation jobs');
 
@@ -742,7 +744,7 @@ test('ships the global Jobs launcher, its empty inbox, and a keyboard-safe close
   await launcher.focus();
   await expect(launcher).toBeFocused();
   await page.keyboard.press('Space');
-  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  const jobs = page.getByRole('dialog', { name: 'Activity' });
   await expect(jobs).toBeVisible();
 
   // The honest empty state, which is what a fresh artifact actually has.
@@ -1080,8 +1082,8 @@ test('ships pause, resume and stop for a real Batch Treatment, and returns to th
   await queue.click();
   await expect(planner.getByRole('heading', { name: RECIPE_COPY.queued })).toBeVisible({ timeout: 60_000 });
 
-  await planner.getByRole('button', { name: 'View Jobs' }).click();
-  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await planner.getByRole('button', { name: RECIPE_COPY.viewActivity }).click();
+  const jobs = page.getByRole('dialog', { name: 'Activity' });
   await expect(jobs).toBeVisible();
   const row = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
   await expect(row).toBeVisible({ timeout: 60_000 });
@@ -1185,9 +1187,8 @@ test('ships pause, resume and stop for a real Batch Treatment, and returns to th
   await expect(planner).toHaveCount(0);
   await expect(page.locator(`[data-project-detail="${project.id}"]`)).toBeVisible();
 
-  const launcher = page.locator('[data-automation-jobs-launcher="true"]');
-  await expect(launcher).toBeVisible({ timeout: 30_000 });
-  await launcher.click();
+  await detail.getByRole('button', { name: 'Project options' }).click();
+  await page.getByRole('menuitem', { name: 'Recipe History…' }).click();
   await expect(jobs).toBeVisible();
   const returned = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
   await expect(returned).toBeVisible();
@@ -1238,8 +1239,8 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
   await queue.click();
   await expect(planner.getByRole('heading', { name: RECIPE_COPY.queued })).toBeVisible({ timeout: 60_000 });
 
-  await planner.getByRole('button', { name: 'View Jobs' }).click();
-  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await planner.getByRole('button', { name: RECIPE_COPY.viewActivity }).click();
+  const jobs = page.getByRole('dialog', { name: 'Activity' });
   await expect(jobs).toBeVisible();
   const row = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
   await expect(row).toBeVisible({ timeout: 60_000 });
@@ -1287,7 +1288,8 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
       const results = page.getByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title, exact: true });
       if (await results.isVisible()) {
         await page.keyboard.press('Escape');
-        await page.locator('[data-automation-jobs-launcher]').click();
+        await detail.getByRole('button', { name: 'Project options' }).click();
+        await page.getByRole('menuitem', { name: 'Recipe History…' }).click();
       }
       const status = await shippedJobStatus(row);
       return status === 'Cancelled' || status === 'Done';
@@ -1371,8 +1373,9 @@ test('reports an opaque stamp as needing a check without exporting it, then expo
   await results.getByRole('button', { name: TARGET_RESULTS_REVIEW_COPY.close, exact: true }).click();
   await expect(detail).toBeVisible();
   await expect(detail.locator('[data-project-photo-target][aria-pressed="true"]')).toHaveCount(2);
-  await page.locator('[data-automation-jobs-launcher]').click();
-  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await detail.getByRole('button', { name: 'Project options' }).click();
+  await page.getByRole('menuitem', { name: 'Recipe History…' }).click();
+  const jobs = page.getByRole('dialog', { name: 'Activity' });
   const row = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
   await expect.poll(() => shippedJobStatus(row), { timeout: 90_000 }).toBe('Done');
   await expect(row.getByRole('progressbar')).toHaveAccessibleName(

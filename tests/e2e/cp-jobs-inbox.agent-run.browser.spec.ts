@@ -2,7 +2,7 @@ import { PROJECT_AUTOMATION_LOCAL_COPY as RECIPE_COPY } from '@/ui/automation/pr
 import { automationJobPhotoCountsLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { collectBrowserErrors, dropImagePngsOnto, libraryApi, openFreshEditor } from './helpers';
+import { collectBrowserErrors, dropImagePngsOnto, libraryApi, openFreshEditor, openLayeredSample } from './helpers';
 
 async function openProjectDetail(page: Page, projectId: string): Promise<Locator> {
   const detail = page.locator(`[data-project-detail="${projectId}"]`);
@@ -46,12 +46,12 @@ async function queueBatchTreatment(page: Page, detail: Locator): Promise<Locator
 }
 
 function jobsInbox(page: Page): Locator {
-  return page.getByRole('dialog', { name: 'Automation Jobs' });
+  return page.getByRole('dialog', { name: 'Activity' });
 }
 
 /** Two completed, runtime-admitted History records keep this route read-only. */
-async function seedReviewToJobsSnapshot(page: Page): Promise<void> {
-  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+async function seedRecipeHistory(page: Page, projectId: string): Promise<void> {
+  await page.evaluate(id => new Promise<void>((resolve, reject) => {
     const now = Date.now();
     const request = indexedDB.open('gimpshop-automation-jobs');
     request.onerror = () => reject(request.error ?? new Error('Could not open Jobs.'));
@@ -75,11 +75,11 @@ async function seedReviewToJobsSnapshot(page: Page): Promise<void> {
         loop: 'product-cleanup', tags: ['e2e'],
         steps: [{ type: 'apply-photo-action', action: 'denoise' }, { type: 'export', export: { fileSuffix: 'e2e', format: 'png' } }],
       };
-      const plan = (id: string) => ({
+      const plan = (entryId: string) => ({
         schemaVersion: 1, kind: 'project-batch-v1', recipeId: recipe.id,
         recipeVersion: '1', recipeSnapshot: recipe,
-        target: { kind: 'project', projectId: 'review-project', projectName: 'Review To Jobs' },
-        parameters: {}, attachments: [{ kind: 'project-document', id: `${id}-attachment`, projectId: 'review-project', documentRefId: `${id}-document`, name: `${id}.png` }],
+        target: { kind: 'project', projectId: id, projectName: 'Review To Jobs' },
+        parameters: {}, attachments: [{ kind: 'project-document', id: `${entryId}-attachment`, projectId: id, documentRefId: `${entryId}-document`, name: `${entryId}.png` }],
         steps: [
           { id: 'preflight', label: 'Verify Project', sideEffect: 'none' },
           { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' },
@@ -114,7 +114,7 @@ async function seedReviewToJobsSnapshot(page: Page): Promise<void> {
       };
       transaction.onerror = () => reject(transaction.error ?? new Error('Could not seed Jobs.'));
     };
-  }));
+  }), projectId);
 }
 
 test('CP15 Jobs inbox: the header Close control dismisses the inbox opened by the planner deep link and returns to the project', async ({ page }) => {
@@ -123,7 +123,7 @@ test('CP15 Jobs inbox: the header Close control dismisses the inbox opened by th
   const detail = await prepareProject(page, 'Jobs inbox deep link');
   const planner = await queueBatchTreatment(page, detail);
 
-  const viewJobs = planner.getByRole('button', { name: 'View Jobs' });
+  const viewJobs = planner.getByRole('button', { name: RECIPE_COPY.viewActivity });
   await viewJobs.click();
   const jobs = jobsInbox(page);
   await expect(jobs).toBeVisible();
@@ -133,7 +133,7 @@ test('CP15 Jobs inbox: the header Close control dismisses the inbox opened by th
   // checks on: the inbox must go away. Jobs replaced the planner (it does not
   // stack on it), so closing returns to the project with focus on its
   // automation entry.
-  const close = jobs.getByRole('button', { name: 'Close automation jobs' });
+  const close = jobs.getByRole('button', { name: 'Close activity' });
   await expect(close).toBeVisible();
   await close.click();
 
@@ -152,7 +152,7 @@ test('CP15 Jobs inbox: Escape still dismisses the deep-linked inbox and returns 
   const detail = await prepareProject(page, 'Jobs inbox escape');
   const planner = await queueBatchTreatment(page, detail);
 
-  const viewJobs = planner.getByRole('button', { name: 'View Jobs' });
+  const viewJobs = planner.getByRole('button', { name: RECIPE_COPY.viewActivity });
   await viewJobs.click();
   const jobs = jobsInbox(page);
   await expect(jobs).toBeVisible();
@@ -189,54 +189,38 @@ test('CP15 Jobs inbox: the header Close control still dismisses the inbox opened
   await closePlanner.click();
   await expect(planner).toHaveCount(0);
 
+  await page.locator('[data-hub-nav="start"]').click();
+  await openLayeredSample(page);
   const launcher = page.locator('[data-automation-jobs-launcher="true"]');
   await expect(launcher).toBeVisible();
   await launcher.click();
   const jobs = jobsInbox(page);
   await expect(jobs).toBeVisible();
 
-  await jobs.getByRole('button', { name: 'Close automation jobs' }).click();
+  await jobs.getByRole('button', { name: 'Close activity' }).click();
   await expect(jobs).toHaveCount(0);
   await expect(launcher).toBeFocused();
   errors.assertClean();
 });
 
-test('UX12 Review: View in Jobs focuses the exact non-first History card and preserves the job', async ({ page }) => {
-  test.setTimeout(180_000);
-  const errors = collectBrowserErrors(page);
+test('Recipe History exposes completed recipe pixel checks directly in Activity', async ({ page }) => {
   await openFreshEditor(page);
-  await seedReviewToJobsSnapshot(page);
+  const project = await libraryApi(page).createProject('Recipe History Project');
+  const detail = await openProjectDetail(page, project.id);
+  await seedRecipeHistory(page, project.id);
+  await expect(page.locator('[data-hub-nav="review"]')).toHaveCount(0);
+  await expect(page.locator('[data-automation-jobs-launcher]')).toHaveCount(0);
+  const options = detail.getByRole('button', { name: 'Project options' });
+  await options.click();
+  await page.getByRole('menuitem', { name: 'Recipe History…' }).click();
 
-  const launcher = page.locator('[data-automation-jobs-launcher="true"]');
-  await expect(launcher).toBeVisible();
-  await launcher.click();
-  let jobs = jobsInbox(page);
-  const preceding = jobs.locator('[data-automation-job="history-before-review"]');
-  const target = jobs.locator('[data-automation-job="critic-history-target"]');
-  await expect(preceding).toBeVisible();
-  await expect(target).toBeVisible();
-  await expect(preceding.boundingBox()).resolves.toMatchObject({ y: expect.any(Number) });
-  expect((await target.boundingBox())?.y).toBeGreaterThan((await preceding.boundingBox())?.y ?? Number.MAX_SAFE_INTEGER);
-
+  const activity = jobsInbox(page);
+  const target = activity.locator('[data-automation-job="critic-history-target"]');
+  await expect(activity.locator('[data-automation-job="history-before-review"]')).toBeVisible();
   await target.locator('summary').filter({ hasText: 'Pixel checks' }).click();
   await expect(target).toContainText('Pixel-check summary:');
-  await jobs.getByRole('button', { name: 'Close automation jobs' }).click();
-  await expect(jobs).toHaveCount(0);
-
-  await page.locator('[data-hub-nav="review"]').click();
-  const review = page.locator('[data-hub-section="review"]');
-  const view = review.getByRole('button', { name: 'View in Jobs: Review To Jobs' });
-  await expect(view).toBeVisible();
-  await view.click();
-
-  jobs = jobsInbox(page);
-  await expect(jobs).toBeVisible();
-  await expect(target).toBeFocused();
-  await expect(target).toBeInViewport();
   await expect(target).toContainText(automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, 'changed'));
   await expect(target.getByRole('button', { name: /Keep|Put Back|Retry/ })).toHaveCount(0);
-  await jobs.getByRole('button', { name: 'Close automation jobs' }).click();
-  await expect(view).toHaveCount(0);
-  await expect(page.locator('[data-hub-section-focus="review"]:visible').first()).toBeFocused();
-  errors.assertClean();
+  await activity.getByRole('button', { name: 'Close activity' }).click();
+  await expect(options).toBeFocused();
 });

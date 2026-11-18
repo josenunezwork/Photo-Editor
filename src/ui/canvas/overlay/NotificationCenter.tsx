@@ -83,6 +83,7 @@ interface NotificationCenterProps {
   active: readonly EditorNotification[];
   activeDocumentId?: string | null;
   history: readonly EditorNotification[];
+  historyVisible?: boolean;
   onClearHistory: () => void;
   onDismiss: (id: number) => void;
 }
@@ -99,7 +100,7 @@ function toneIcon(tone: EditorNotification['tone']) {
   return <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />;
 }
 
-export function NotificationCenter({ active, activeDocumentId = null, history, onClearHistory, onDismiss }: NotificationCenterProps) {
+export function NotificationCenter({ active, activeDocumentId = null, history, historyVisible = true, onClearHistory, onDismiss }: NotificationCenterProps) {
   const [open, setOpen] = useState(false);
   const [diagnosticExportNotice, setDiagnosticExportNotice] = useState({ generation: 0, message: '' });
   const panelId = useId();
@@ -125,7 +126,9 @@ export function NotificationCenter({ active, activeDocumentId = null, history, o
   };
 
   useEffect(() => {
-    if (!open) {
+    if (!open) return;
+    if (!historyVisible) {
+      closePanel(false);
       return;
     }
 
@@ -158,7 +161,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, o
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [closePanel, open]);
+  }, [closePanel, historyVisible, open]);
 
   return (
     <>
@@ -176,7 +179,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, o
         </div>
       ) : null}
 
-      {history.length > 0 ? (
+      {historyVisible && history.length > 0 ? (
         <div data-canvas-notification-seat="true" className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}>
           {open ? (
             <div

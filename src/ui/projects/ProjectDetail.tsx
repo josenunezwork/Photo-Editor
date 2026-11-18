@@ -2,6 +2,7 @@ import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
+import { subscribeProjectMethodReview, takeProjectMethodReview } from './projectMethodsRequest';
 import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberClosedProjectMethodRun, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
@@ -345,6 +346,17 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     if (takeProjectMethodsRequest(project.id)) openMethods();
     return subscribeProjectMethodsRequest(() => { if (takeProjectMethodsRequest(project.id)) openMethods(); });
   }, [project.id, openMethods]);
+  const [methodReviewVisit, setMethodReviewVisit] = useState(0);
+  useEffect(() => {
+    const openRequestedReview = () => {
+      const reviewJobId = takeProjectMethodReview(project.id);
+      if (reviewJobId === null) return;
+      setMethodReviewVisit(visit => visit + 1);
+      setMethodsOpen({ reviewJobId });
+    };
+    openRequestedReview();
+    return subscribeProjectMethodReview(openRequestedReview);
+  }, [project.id, setMethodsOpen]);
   const exportChoice = useProjectExportChoice(project.id);
   const editSession = (ref: LibraryDocumentRef) => projectEditorSession(project.id, ref.id, editorTabs, editorActiveTabId, activeDocument);
   const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => projectDocumentHasEdits(ref, editSession(ref)));
@@ -1539,6 +1551,12 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       },
     },
     {
+      key: 'recipe-history', label: PROJECT_DETAIL_COPY.recipeHistory, dataAttribute: 'data-project-recipe-history',
+      onSelect: () => window.dispatchEvent(new CustomEvent('gimpshop:open-automation-jobs', {
+        detail: { opener: 'recipe-history', projectId: project.id },
+      })),
+    },
+    {
       key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
       refused: working || ingestBusy,
       onSelect: () => { void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error')); },
@@ -1628,7 +1646,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       onDrop={handleIngestDrop}
     >
       <ProjectJobOutcome projectId={project.id} onReviewMethod={jobId => setMethodsOpen({ reviewJobId: jobId })} />
-      {methodsOpen ? <ProjectMethodsDialog actions={actions} onClose={() => {
+      {methodsOpen ? <ProjectMethodsDialog key={methodReviewVisit} actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         setMethodsOpen(null);
