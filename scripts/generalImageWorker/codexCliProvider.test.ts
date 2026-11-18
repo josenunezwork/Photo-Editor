@@ -10,7 +10,7 @@ import { CodexCliCleanupUncertainError, runCodexCliProcess, verifyCodexExecutabl
 vi.mock('./codexCliProtocol', async importOriginal => { const actual = await importOriginal<typeof import('./codexCliProtocol')>(); return { ...actual, projectCodexRequest: vi.fn(actual.projectCodexRequest), admitCodexStream: vi.fn(actual.admitCodexStream) }; });
 vi.mock('./codexCliProcess', async importOriginal => ({ ...await importOriginal<typeof import('./codexCliProcess')>(), verifyCodexExecutable: vi.fn(), runCodexCliProcess: vi.fn() }));
 
-const MODEL = 'gpt-6-astra';
+const MODEL = 'gpt-6.2-sol';
 const policy = createCodexCliRoutingPolicy();
 const identity: VerifiedClaudeExecutable = { path: '/fixture/codex', requestedPath: '/fixture/codex', identity: 'fixture' };
 const request: GeneralImageModelRequest = {

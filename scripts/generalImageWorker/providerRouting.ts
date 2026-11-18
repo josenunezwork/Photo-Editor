@@ -3,10 +3,17 @@ import { createPlannerRoutingPolicy } from './policyIdentity';
 import { isRecord } from '@/lib/guards';
 import type { GeneralImageModelRoutingPolicy, GeneralImageModelUsage, GeneralImageModelRoute, GeneralImageReasoningEffort } from '@/lib/automation/generalImage/types';
 
+/**
+ * Standard-tier dollars per million tokens. gpt-6.2-sol was read from
+ * https://developers.openai.com/api/docs/pricing on 2026-11-17 (short context;
+ * the 64,000-token input cap stays inside it). The older rows are kept so a
+ * saved model still resolves; they sit at or above today's list price.
+ */
 const prices: Readonly<Record<string, Readonly<{ input: number; output: number }>>> = Object.freeze({
   'gpt-6-luna': { input: 0.25, output: 0.5 },
   'gpt-6.1-terra': { input: 2.5, output: 5 },
   'gpt-6.1-sol': { input: 5, output: 10 },
+  'gpt-6.2-sol': { input: 2, output: 10 },
 });
 const MAX_CATALOG_BYTES = 1024 * 1024;
 const DEFAULT_MAX_INPUT = 64_000;
@@ -48,11 +55,11 @@ function resolveFamily(ids: readonly string[], family: 'luna' | 'terra' | 'sol')
   if (!selected || !prices[selected]) throw new Error(`Current ${family} model or its price is unavailable.`);
   return selected;
 }
-export function createRoutingPolicy(routine: string, repair: string, configuration: GeneralImageRoutingConfiguration = {}, critic = 'gpt-6-luna', expertCritic = repair): GeneralImageModelRoutingPolicy {
+export function createRoutingPolicy(routine: string, repair: string, configuration: GeneralImageRoutingConfiguration = {}, critic = repair, expertCritic = repair): GeneralImageModelRoutingPolicy {
   const effort = (route: GeneralImageModelRoute, model: string) => {
     const value = configuration.reasoningEffort?.[route] ?? DEFAULT_OPENAI_REASONING_EFFORT[route];
     if (value === undefined || value === 'default') return {};
-    if (!['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value) || value === 'none' && model === 'gpt-6.1-sol') throw new Error('Invalid model reasoning effort.');
+    if (!['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value) || value === 'none' && /-sol$/.test(model)) throw new Error('Invalid model reasoning effort.');
     return { reasoningEffort: value };
   };
   const policy = {
@@ -77,13 +84,12 @@ export async function readOpenAIModelIds(fetcher: typeof fetch, key: string, sig
 }
 export async function resolveRoutingPolicy(fetcher: typeof fetch, key: string, signal: AbortSignal, configuration: GeneralImageRoutingConfiguration = {}): Promise<GeneralImageModelRoutingPolicy> {
   const ids = await readOpenAIModelIds(fetcher, key, signal);
-  const latestRoutine = resolveFamily(ids, 'terra');
-  const repair = resolveFamily(ids, 'sol');
-  const critic = resolveFamily(ids, 'luna');
-  const routine = configuration.model?.trim() || latestRoutine;
+  // Every route runs the newest flagship; a configured routine model (one a person saved) is still honoured.
+  const latest = resolveFamily(ids, 'sol');
+  const routine = configuration.model?.trim() || latest;
   if (!ids.includes(routine) || !prices[routine]) throw new Error('Configured model or its price is unavailable.');
   if (signal.aborted) throw new DOMException('Model catalog cancelled.', 'AbortError');
-  return createRoutingPolicy(routine, repair, configuration, critic, repair);
+  return createRoutingPolicy(routine, latest, configuration, latest, latest);
 }
 export function parseProviderUsage(value: unknown, model: string, counted: number, outputLimit: number): GeneralImageModelUsage | null {
   if (!isRecord(value) || !Number.isSafeInteger(value.input_tokens) || !Number.isSafeInteger(value.output_tokens)) return null;

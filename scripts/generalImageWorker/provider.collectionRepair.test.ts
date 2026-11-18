@@ -7,12 +7,12 @@ import { createGeminiRoutingPolicy } from './geminiProviderRouting';
 
 const proposal = { kind: 'adjust', changes: [{ name: 'amount', value: 0.5 }], reason: null };
 function fixture(provider: 'openai' | 'gemini', output: unknown = proposal, patch: Record<string, unknown> = {}) {
-  const policy = provider === 'openai' ? createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol') : createGeminiRoutingPolicy();
+  const policy = provider === 'openai' ? createRoutingPolicy('gpt-6.2-sol', 'gpt-6.2-sol') : createGeminiRoutingPolicy();
   const preview = { assetId: 'source', role: 'source' as const, dataUrl: 'data:image/png;base64,AAAA', width: 1, height: 1 };
   const request: GeneralImageCollectionRepairModelRequest = { taskId: 'task', intentEpoch: 0, routingPolicyId: policy.policyId, model: policy.routine.model, modelCeilingMicros: policy.routine.maxCostMicrosPerCall, goal: 'Brighten', visualRequirements: [{ id: 'r1', text: 'Brighten' }], method: { name: 'Light', purpose: 'Brighten', appliesWhen: 'Dark', excludes: '' }, parameters: [{ name: 'amount', min: 0, max: 1, current: 0.2 }], negative: { verdict: 'reject', summary: 'Dark', issues: [] }, previews: { source: preview, rejectedResult: { ...preview, role: 'candidate' } } };
   const fetcher = vi.fn<typeof fetch>(async url => {
     const address = String(url);
-    if (address.endsWith('/v1/models')) return new Response(JSON.stringify({ data: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol'].map(id => ({ id })) }));
+    if (address.endsWith('/v1/models')) return new Response(JSON.stringify({ data: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6.2-sol'].map(id => ({ id })) }));
     if (address.includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1048576, outputTokenLimit: 32768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
     if (address.endsWith('/input_tokens')) return new Response(JSON.stringify({ input_tokens: 100 }));
     if (address.endsWith(':countTokens')) return new Response(JSON.stringify({ totalTokens: 100 }));

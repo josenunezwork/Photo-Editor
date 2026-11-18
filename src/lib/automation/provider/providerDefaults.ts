@@ -18,7 +18,7 @@ export const GEMINI_AUTOMATION_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
  * needs only the name imports it from here; the protocol module imports it too,
  * so the string still has exactly one definition.
  */
-export const OPENAI_AUTOMATION_DEFAULT_MODEL = 'gpt-5-mini';
+export const OPENAI_AUTOMATION_DEFAULT_MODEL = 'gpt-6.2-sol';
 
 /**
  * The Agent Run / reasoning-profile model. Single-sourced here so the browser

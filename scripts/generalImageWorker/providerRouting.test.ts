@@ -4,8 +4,9 @@ import { createRoutingPolicy, resolveRoutingPolicy, upperModelCostMicros } from 
 import { createPlannerRoutingPolicy } from './policyIdentity';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 
-const ids = [{ id: 'gpt-6-luna' }, { id: 'gpt-6.1-terra' }, { id: 'gpt-6.1-sol' }];
-const policy = createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol');
+const ids = [{ id: 'gpt-6-luna' }, { id: 'gpt-6.1-terra' }, { id: 'gpt-6.1-sol' }, { id: 'gpt-6.2-sol' }];
+// Without a configured model, every route resolves to the newest Sol in the catalog.
+const policy = createRoutingPolicy('gpt-6.2-sol', 'gpt-6.2-sol');
 const request: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'Repair the image', assets: [{ id: 'source', name: 'source', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' }], step: 1 };
 const completed = (model: string) => new Response(JSON.stringify({ model, service_tier: 'default', status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }), usage: { input_tokens: 100, output_tokens: 20, input_tokens_details: { cached_tokens: 10, cache_write_tokens: 80 } } }));
 
@@ -39,10 +40,8 @@ describe('model routing and provider admission', () => {
     expect(upperModelCostMicros('gpt-6-luna', 64000, 8192)).toBe(20096);
     expect(upperModelCostMicros('gpt-6.1-terra', 64000, 8192)).toBe(200960);
     expect(upperModelCostMicros('gpt-6.1-sol', 64000, 8192)).toBe(401920);
-    expect(policy.critic.maxCostMicrosPerCall).toBe(21000);
-    expect(policy.routine.maxCostMicrosPerCall).toBe(210000);
-    expect(policy.repair.maxCostMicrosPerCall).toBe(410000);
-    expect(policy['expert-critic'].maxCostMicrosPerCall).toBe(410000);
+    expect(upperModelCostMicros('gpt-6.2-sol', 64000, 8192)).toBe(209920);
+    for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) expect(policy[route].maxCostMicrosPerCall).toBe(210000);
   });
   it('refuses a receipt-bearing request issued under a different recipient policy', async () => {
     const { policyId: _id, ...body } = createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol', { reasoningEffort: { routine: 'default', critic: 'default' } });
@@ -53,10 +52,10 @@ describe('model routing and provider admission', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
   it('fails closed when a newer catalog family has unknown pricing', async () => {
-    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [...ids, { id: 'gpt-7-luna' }] })));
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [...ids, { id: 'gpt-7-sol' }] })));
     await expect(resolveRoutingPolicy(fetcher, 'test-key', new AbortController().signal)).rejects.toThrow('price');
   });
-  it('routes bounded planning to Terra and method repair to Sol using the pinned policy, with one catalog lookup', async () => {
+  it('routes bounded planning and method repair to the newest Sol using the pinned policy, with one catalog lookup', async () => {
     const outbound: Array<{ endpoint: string; body: Record<string, unknown> }> = [];
     const fetcher = vi.fn<typeof fetch>(async (url, init) => {
       const endpoint = String(url);
@@ -70,10 +69,10 @@ describe('model routing and provider admission', () => {
     expect((await backend.status(new AbortController().signal)).modelRouting).toEqual(policy);
     const routine = await backend.propose(request, new AbortController().signal);
     const repair = await backend.propose({ ...request, routing: { route: 'repair', reason: 'execution-failure' } }, new AbortController().signal);
-    expect(routine.receipt).toMatchObject({ model: 'gpt-6.1-terra', route: 'routine', reservedMicros: 41210 });
-    expect(repair.receipt).toMatchObject({ model: 'gpt-6.1-sol', route: 'repair', reservedMicros: 82420 });
+    expect(routine.receipt).toMatchObject({ model: 'gpt-6.2-sol', route: 'routine', reservedMicros: 82120 });
+    expect(repair.receipt).toMatchObject({ model: 'gpt-6.2-sol', route: 'repair', reservedMicros: 82120 });
     const generated = outbound.filter(x => x.endpoint.endsWith('/responses'));
-    expect(generated.map(x => x.body.model)).toEqual(['gpt-6.1-terra', 'gpt-6.1-sol']);
+    expect(generated.map(x => x.body.model)).toEqual(['gpt-6.2-sol', 'gpt-6.2-sol']);
     expect(generated.every(x => x.body.service_tier === 'default')).toBe(true);
     expect(JSON.stringify(generated)).not.toContain('execution-failure');
     expect(outbound.filter(x => x.endpoint.endsWith('/models'))).toHaveLength(1);
@@ -140,7 +139,7 @@ describe('model routing and provider admission', () => {
     const fetcher: typeof fetch = async (url) => {
       if (String(url).endsWith('/models')) return new Response(JSON.stringify({ data: ids }));
       if (String(url).endsWith('/input_tokens')) { signalCount(); await gate; return new Response(JSON.stringify({ input_tokens: 100 })); }
-      generated++; return completed('gpt-6.1-terra');
+      generated++; return completed('gpt-6.2-sol');
     };
     const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, fetcher, workerId: 'worker' });
     const abort = new AbortController();
@@ -155,7 +154,7 @@ describe('model routing and provider admission', () => {
     const fetcher: typeof fetch = async (url) => {
       if (String(url).endsWith('/models')) return new Response(JSON.stringify({ data: ids }));
       if (String(url).endsWith('/input_tokens')) { now = 2000; return new Response(JSON.stringify({ input_tokens: 100 })); }
-      generated++; return completed('gpt-6.1-terra');
+      generated++; return completed('gpt-6.2-sol');
     };
     try {
       const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, fetcher, workerId: 'worker' });
@@ -168,7 +167,7 @@ describe('model routing and provider admission', () => {
       const fetcher: typeof fetch = async (url) => {
         if (String(url).endsWith('/models')) return new Response(JSON.stringify({ data: ids }));
         if (String(url).endsWith('/input_tokens')) return new Response(JSON.stringify({ input_tokens: 100 }));
-        return new Response(JSON.stringify({ model: 'gpt-6.1-terra', ...(serviceTier ? { service_tier: serviceTier } : {}), status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }), usage: { input_tokens: 100, output_tokens: 20 } }));
+        return new Response(JSON.stringify({ model: 'gpt-6.2-sol', ...(serviceTier ? { service_tier: serviceTier } : {}), status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }), usage: { input_tokens: 100, output_tokens: 20 } }));
       };
       return createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, fetcher, workerId: 'worker' });
     };
@@ -179,7 +178,7 @@ describe('model routing and provider admission', () => {
     const fetcher: typeof fetch = async (url) => {
       if (String(url).endsWith('/models')) return new Response(JSON.stringify({ data: ids }));
       if (String(url).endsWith('/input_tokens')) return new Response(JSON.stringify({ input_tokens: 100 }));
-      return new Response(JSON.stringify({ model: 'gpt-6.1-terra', status: 'completed', output_text: '{}', usage: { input_tokens: 101, output_tokens: 1 } }));
+      return new Response(JSON.stringify({ model: 'gpt-6.2-sol', status: 'completed', output_text: '{}', usage: { input_tokens: 101, output_tokens: 1 } }));
     };
     const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, fetcher, workerId: 'worker' });
     await expect(backend.propose(request, new AbortController().signal)).rejects.toMatchObject({ reason: 'provider-refused', receipt: null });

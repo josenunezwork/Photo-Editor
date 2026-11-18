@@ -7,7 +7,7 @@ import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImagePixels, Gen
 import type { GeneralImageCompoundQualificationFixture, GeneralImageQualificationFixture, QualificationRgba } from './fixtures';
 import { evaluateGeneralImageQualificationFixture, type GeneralImageQualificationOracle } from './oracles';
 
-export const GENERAL_IMAGE_QUALIFICATION_MODEL_IDS = Object.freeze(['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol']);
+export const GENERAL_IMAGE_QUALIFICATION_MODEL_IDS = Object.freeze(['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6.2-sol']);
 
 type QualificationCritique = Extract<GeneralImageProposal, { kind: 'critique' }> & {
   readonly metRequirementIds: readonly string[];

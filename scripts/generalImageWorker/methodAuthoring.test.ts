@@ -109,7 +109,7 @@ describe('sample-only method authoring', () => {
     expect(run.ledger().calls[0]).toMatchObject({ status: 'actual', chargedMicros: conservativeSolCost,
       usage: { inputTokens: 1000, outputTokens: 100, cachedInputTokens: 200, cacheWriteTokens: 100 } });
   });
-  it('preflights the newly available Sol alias and settles its dated snapshot under the same limits', async () => {
+  it('preflights the newly available Sol alias and settles its dated snapshot at its own published price', async () => {
     const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       if (String(url).endsWith('/models')) return Response.json({ data: ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'].map(id => ({ id })) });
       expect(JSON.parse(String(init?.body))).toMatchObject({ model: 'gpt-6.2-sol' });
@@ -120,8 +120,8 @@ describe('sample-only method authoring', () => {
     });
     const run = createMethodAuthoringRun(input(), { persist: async () => undefined });
     await run.call(createOpenAIMethodAuthor({ key: 'test', fetcher }), samples, signal());
-    expect(conservativeSolCost).toBe(6000);
-    expect(run.ledger().calls[0]).toMatchObject({ model: 'gpt-6.2-sol-2026-11-17', reservedMicros: 500_000, status: 'actual', chargedMicros: conservativeSolCost });
+    expect(upperModelCostMicros('gpt-6.2-sol', 1000, 100)).toBe(3000);
+    expect(run.ledger().calls[0]).toMatchObject({ model: 'gpt-6.2-sol-2026-11-17', reservedMicros: 500_000, status: 'actual', chargedMicros: 3000 });
     expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/v1/models', '/v1/responses/input_tokens', '/v1/responses']);
   });
   it('the fifth call refuses without preflight or a new request and reserves no more than $2', async () => {
