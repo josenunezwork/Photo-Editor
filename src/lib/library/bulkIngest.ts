@@ -62,6 +62,8 @@ export interface IngestSource {
   addedAt?: number;
   rating?: number;
   flag?: 'pick' | 'reject';
+  /** A library thumbnail already made for this photo (a project archive carries one), used instead of rendering it again. */
+  thumbnail?: string;
 }
 
 /** Per-batch outcome: how many refs were added and which files were skipped. */
@@ -394,7 +396,7 @@ async function ingestAsHandle(
     width: meta.width,
     height: meta.height,
     layerCount: meta.layerCount,
-    thumbnail: pixelsToLibraryThumbnail(meta.thumbnailSource),
+    thumbnail: source.thumbnail ?? pixelsToLibraryThumbnail(meta.thumbnailSource),
     source: { kind: 'handle', handle },
     addedAt: source.addedAt ?? Date.now(),
     ...(source.rating !== undefined ? { rating: source.rating } : {}),
@@ -426,7 +428,7 @@ async function ingestAsSnapshot(
   // Everything that can fail runs before the snapshot is saved: after the save,
   // the receipt must reach the caller so the snapshot can be reclaimed if its
   // ref never commits. A fresh identity is what makes it reclaimable.
-  const thumbnail = pixelsToLibraryThumbnail(snap.composite);
+  const thumbnail = source.thumbnail ?? pixelsToLibraryThumbnail(snap.composite);
   const saved = await saveProjectDocumentSnapshotAtIdV1({
     document: snap.document,
     composite: snap.composite,

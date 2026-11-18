@@ -16,18 +16,23 @@ import type {
   LibraryProject,
 } from '@/lib/library/types';
 
+import type { ArchiveLimits } from '@/lib/platform/archiveLimits';
+
 import {
   buildProjectArchiveWithManifest,
   importProjectArchive,
   isProjectArchiveFile,
   MAX_PROJECT_ARCHIVE_DOCUMENTS,
-  parseProjectArchive,
+  openProjectArchive,
   type BuildProjectArchiveDeps,
   type ImportProjectArchiveDeps,
 } from './projectArchive';
 
 const buildProjectArchive = async (...args: Parameters<typeof buildProjectArchiveWithManifest>) =>
-  (await buildProjectArchiveWithManifest(...args)).bytes;
+  new Uint8Array(await (await buildProjectArchiveWithManifest(...args)).archive.arrayBuffer());
+
+const openBytes = (bytes: Uint8Array, limits?: Partial<ArchiveLimits>) =>
+  openProjectArchive(new Blob([bytes.slice().buffer as ArrayBuffer]), limits);
 
 /**
  * Fake PNG codec (dimensions in an 8-byte header) — the same seam
@@ -135,7 +140,7 @@ describe('buildProjectArchive → parseProjectArchive round-trip', () => {
   it('returns the exact manifest written during the archive build without reparsing', async () => {
     const result = await buildProjectArchiveWithManifest(makeProject({ documents: [snapshotRef()] }), buildDeps());
 
-    expect(JSON.parse(readManifestJson(result.bytes))).toEqual(result.manifest);
+    expect(JSON.parse(readManifestJson(new Uint8Array(await result.archive.arrayBuffer())))).toEqual(result.manifest);
   });
 
   it('preserves project + document manifest fields including rating and flag', async () => {
@@ -149,7 +154,7 @@ describe('buildProjectArchive → parseProjectArchive round-trip', () => {
     });
 
     const archive = await buildProjectArchive(project, buildDeps());
-    const { manifest, files } = parseProjectArchive(archive);
+    const { manifest, readEntry } = await openBytes(archive);
 
     expect(manifest.format).toBe('gimpshop-project');
     expect(manifest.version).toBe(1);
@@ -181,8 +186,8 @@ describe('buildProjectArchive → parseProjectArchive round-trip', () => {
     expect(handle?.flag).toBeUndefined();
 
     // Both documents' bytes are present in the archive.
-    expect(files['documents/ref-snap.gimpshop']).toBeInstanceOf(Uint8Array);
-    expect(Array.from(files['files/ref-handle/Portrait.png'] ?? [])).toEqual([1, 2, 3]);
+    expect(await readEntry('documents/ref-snap.gimpshop')).toBeInstanceOf(Uint8Array);
+    expect(Array.from((await readEntry('files/ref-handle/Portrait.png')) ?? [])).toEqual([1, 2, 3]);
     expect(manifest.excluded).toEqual([]);
   });
 
@@ -206,7 +211,7 @@ describe('buildProjectArchive → parseProjectArchive round-trip', () => {
       makeProject({ documents: [snapshotRef()] }),
       { ...buildDeps(), loadSnapshot: () => Promise.resolve(snapshot) },
     );
-    const nested = parseProjectArchive(archive).files['documents/ref-snap.gimpshop'];
+    const nested = await (await openBytes(archive)).readEntry('documents/ref-snap.gimpshop');
 
     expect(nested).toBeInstanceOf(Uint8Array);
 
@@ -229,12 +234,12 @@ describe('buildProjectArchive → parseProjectArchive round-trip', () => {
     });
 
     const archive = await buildProjectArchive(project, buildDeps());
-    const { manifest, files } = parseProjectArchive(archive);
+    const { manifest, readEntry } = await openBytes(archive);
 
     expect(manifest.documents.map((entry) => entry.id)).toEqual(['ref-snap']);
     expect(manifest.excluded).toHaveLength(1);
     expect(manifest.excluded[0]?.title).toBe('Elsewhere');
-    expect(files['files/ref-ghost/Elsewhere.png']).toBeUndefined();
+    expect(await readEntry('files/ref-ghost/Elsewhere.png')).toBeNull();
   });
 
   it('returns a valid all-excluded archive and reports every exclusion', async () => {
@@ -250,7 +255,7 @@ describe('buildProjectArchive → parseProjectArchive round-trip', () => {
 
     expect(result.manifest.documents).toEqual([]);
     expect(result.manifest.excluded.map((item) => item.title)).toEqual(['Sunset', 'Portrait']);
-    expect(parseProjectArchive(result.bytes).manifest).toEqual(result.manifest);
+    expect((await openProjectArchive(result.archive)).manifest).toEqual(result.manifest);
   });
 
   it('never serializes versions or device-local analytics', async () => {
@@ -292,7 +297,7 @@ describe('buildProjectArchive archive-limit invariant', () => {
     );
   });
 
-  it('builds bytes that parse under the exact same injected limits', async () => {
+  it('builds bytes that open under the exact same injected limits', async () => {
     const project = makeProject({
       documents: [
         handleRef({ id: 'handle-a', title: 'A' }),
@@ -308,18 +313,10 @@ describe('buildProjectArchive archive-limit invariant', () => {
       maxEntryExpandedBytes: Math.max(...expandedSizes),
       maxTotalExpandedBytes: expandedSizes.reduce((total, size) => total + size, 0),
     };
-    let zipCalls = 0;
 
-    const rebuilt = await buildProjectArchive(project, buildDeps(new Uint8Array([4, 5, 6, 7])), {
-      limits,
-      zip: (entries) => {
-        zipCalls += 1;
-        return zipSync(entries, { level: 6 });
-      },
-    });
+    const rebuilt = await buildProjectArchive(project, buildDeps(new Uint8Array([4, 5, 6, 7])), { limits });
 
-    expect(zipCalls).toBe(1);
-    expect(() => parseProjectArchive(rebuilt, limits)).not.toThrow();
+    await expect(openBytes(rebuilt, limits)).resolves.toBeDefined();
   });
 
   it('accepts exact per-entry and total-expanded boundaries', async () => {
@@ -369,37 +366,43 @@ describe('buildProjectArchive archive-limit invariant', () => {
     });
   });
 
-  it('checks the compressed output cap after the ZIP seam returns bytes', async () => {
+  it('checks the compressed output cap while the archive is written', async () => {
     const project = makeProject({ documents: [handleRef()] });
+    const archive = await buildProjectArchive(project, buildDeps());
 
     await expect(buildProjectArchive(project, buildDeps(), {
-      limits: { maxCompressedBytes: 10 },
-      zip: () => new Uint8Array(11),
+      limits: { maxCompressedBytes: archive.byteLength - 1 },
     })).rejects.toMatchObject({
       code: 'compressed-file-limit',
-      actual: 11,
-      limit: 10,
+      limit: archive.byteLength - 1,
     });
+    await expect(buildProjectArchive(project, buildDeps(), {
+      limits: { maxCompressedBytes: archive.byteLength },
+    })).resolves.toHaveLength(archive.byteLength);
   });
 });
 
-describe('parseProjectArchive rejection', () => {
-  it('throws on a junk / foreign manifest', () => {
+describe('openProjectArchive rejection', () => {
+  it('throws on a junk / foreign manifest', async () => {
     const archive = zipSync({ 'manifest.json': strToU8(JSON.stringify({ format: 'nope', version: 9 })) });
-    expect(() => parseProjectArchive(archive)).toThrow(/not a supported .gimpshoproj/i);
+    await expect(openBytes(archive)).rejects.toThrow(/not a supported .gimpshoproj/i);
   });
 
-  it('throws a clear message instead of the raw JSON error when manifest.json is damaged', () => {
+  it('throws a clear message instead of the raw JSON error when manifest.json is damaged', async () => {
     const archive = zipSync({ 'manifest.json': strToU8('{"version": 1, "project": ') });
-    expect(() => parseProjectArchive(archive)).toThrow(/damaged manifest\.json/i);
+    await expect(openBytes(archive)).rejects.toThrow(/damaged manifest\.json/i);
   });
 
-  it('throws when manifest.json is absent', () => {
+  it('throws when manifest.json is absent', async () => {
     const archive = zipSync({ 'random.txt': strToU8('hi') });
-    expect(() => parseProjectArchive(archive)).toThrow(/missing manifest\.json/i);
+    await expect(openBytes(archive)).rejects.toThrow(/missing manifest\.json/i);
   });
 
-  it('throws on a malformed document entry', () => {
+  it('throws on a file that is not a ZIP at all', async () => {
+    await expect(openBytes(strToU8('definitely not a zip archive'))).rejects.toThrow(/damaged or is not a ZIP/i);
+  });
+
+  it('throws on a malformed document entry', async () => {
     const manifest = {
       format: 'gimpshop-project',
       version: 1,
@@ -408,10 +411,10 @@ describe('parseProjectArchive rejection', () => {
       excluded: [],
     };
     const archive = zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) });
-    expect(() => parseProjectArchive(archive)).toThrow(/unknown document source kind/i);
+    await expect(openBytes(archive)).rejects.toThrow(/unknown document source kind/i);
   });
 
-  it('rejects duplicate document ids and ZIP entry paths before import work starts', () => {
+  it('rejects duplicate document ids and ZIP entry paths before import work starts', async () => {
     const base = {
       id: 'doc-a', title: 'One', width: 1, height: 1, layerCount: 1, addedAt: 0, sourceKind: 'handle', entry: 'files/doc-a/one.png',
     };
@@ -419,13 +422,13 @@ describe('parseProjectArchive rejection', () => {
       format: 'gimpshop-project', version: 1,
       project: { name: 'x', createdAt: 1, updatedAt: 2 }, excluded: [], documents: [base, { ...base, title: 'Two' }],
     };
-    expect(() => parseProjectArchive(zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) }))).toThrow(/duplicate document id/i);
+    await expect(openBytes(zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) }))).rejects.toThrow(/duplicate document id/i);
 
     manifest.documents[1] = { ...base, id: 'doc-b', title: 'Two' };
-    expect(() => parseProjectArchive(zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) }))).toThrow(/duplicate document entry path/i);
+    await expect(openBytes(zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) }))).rejects.toThrow(/duplicate document entry path/i);
   });
 
-  it('caps manifest documents independently from the ZIP entry limit', () => {
+  it('caps manifest documents independently from the ZIP entry limit', async () => {
     const documents = Array.from({ length: MAX_PROJECT_ARCHIVE_DOCUMENTS + 1 }, (_, index) => ({
       id: `doc-${index.toString()}`,
       title: `Document ${index.toString()}`,
@@ -441,7 +444,7 @@ describe('parseProjectArchive rejection', () => {
       project: { name: 'x', createdAt: 1, updatedAt: 2 }, excluded: [], documents,
     };
 
-    expect(() => parseProjectArchive(zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) }))).toThrow(
+    await expect(openBytes(zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) }))).rejects.toThrow(
       new RegExp(`${(MAX_PROJECT_ARCHIVE_DOCUMENTS + 1).toString()} documents.*${MAX_PROJECT_ARCHIVE_DOCUMENTS.toString()}-document limit`, 'i'),
     );
   });
@@ -483,7 +486,7 @@ describe('importProjectArchive', () => {
       documents: [snapshotRef({ rating: 4, flag: 'reject' }), handleRef()],
     });
     const archive = await buildProjectArchive(project, buildDeps());
-    const parsed = parseProjectArchive(archive);
+    const parsed = await openBytes(archive);
 
     const sink = { added: [] as LibraryDocumentRef[], created: [] as string[], ingested: [] as IngestSource[] };
     const result = await importProjectArchive(parsed, importDeps(['wedding'], sink));
@@ -514,7 +517,7 @@ describe('importProjectArchive', () => {
       ],
     });
     const archive = await buildProjectArchive(project, buildDeps());
-    const parsed = parseProjectArchive(archive);
+    const parsed = await openBytes(archive);
 
     const sink = { added: [] as LibraryDocumentRef[], created: [] as string[], ingested: [] as IngestSource[] };
     const result = await importProjectArchive(parsed, importDeps([], sink));
@@ -610,7 +613,7 @@ describe('importProjectArchive', () => {
         encodePixels: fakeEncode,
       });
 
-      const parsed = parseProjectArchive(built.bytes);
+      const parsed = await openProjectArchive(built.archive);
       const result = await importProjectArchive(parsed, {
         existingProjectNames: ['Autumn Portraits'],
         createProject: async (input) => {
