@@ -76,12 +76,39 @@ it.each([[8495, 5663], [5792, 8688]])('fits an editable shadow result on a %i ×
   const sizes = { width, height };
   const original = createRasterLayer({ name: 'Original', ...sizes });
   const before = createDocument({ name: 'Photo', ...sizes, layers: [original] });
-  const result = projectMethodResultDocument(before, { width: 1200, height: 1200, source: sizes, hasShadow: true });
+  const result = projectMethodResultDocument(before, {
+    width: 1200,
+    height: 1200,
+    source: sizes,
+    hasShadow: true,
+    logo: { width: 240, height: 64, box: { x: 936, y: 1112, width: 240, height: 64 } },
+  });
   expect(result.document.layers[0]).toEqual({ ...original, visible: false });
   expect(result.subject.sourceSize).toEqual({ w: width, h: height });
   expect(result.shadow?.sourceSize).toEqual({ w: 1200, h: 1200 });
   expect(result.shadow?.hasMask).toBe(true);
+  expect(result.logo?.sourceSize).toEqual({ w: 240, h: 64 });
+  expect(result.document.layers.at(-1)).toBe(result.logo);
   expect(snapshots.estimateProjectSnapshotBytes(result.document, 'editable')).toBeLessThan(snapshots.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES);
+});
+
+it('keeps a corner Logo as its own editable layer in one History command with exact Undo and Redo', async () => {
+  const { before, c, renderer, pixels } = await setup();
+  const logoRgba = new Uint8Array(24 * 10 * 4);
+  for (let i = 0; i < 24 * 10; i++) logoRgba.set([20, 70, 140, 255], i * 4);
+  const logo = { width: 24, height: 10, rgba: logoRgba, box: { x: c.width - 28, y: c.height - 14, width: 24, height: 10 } };
+  const kept = applyProjectMethodCandidate({ ...c, logo }, before, renderer)!;
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  const logoLayer = kept.after.layers.at(-1)!;
+  expect(logoLayer.name).toBe('Logo');
+  expect(logoLayer.offset).toEqual({ x: logo.box.x, y: logo.box.y });
+  expect(pixels.get(logoLayer.id)).toEqual(logoRgba);
+  logoRgba.fill(0);
+  useEditorStore.getState().undo();
+  expect(useEditorStore.getState().document).toBe(before);
+  expect(pixels.size).toBe(0);
+  useEditorStore.getState().redo();
+  expect(pixels.get(logoLayer.id)?.slice(0, 4)).toEqual(new Uint8Array([20, 70, 140, 255]));
 });
 
 it('samples the compact editable shadow at output pixel centers with the framing translation', async () => {

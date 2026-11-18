@@ -7,8 +7,9 @@ import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
 import { editMethodVersion, methodVersionView } from '@/lib/automation/generalImage/methodVersionModel';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
-import { deriveLocalSubjectEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
-import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { buildLocalMethodMarkEvidence, describeMethodResultNotes, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { deriveLocalSubjectEvidence, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
+import type { LocalMethodDerivedSummary, LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
@@ -93,9 +94,12 @@ export interface ProjectSampleTrial {
 /** Runs the version on each sample on this device. Nothing is written, kept or sent. */
 export async function tryProjectMethodOnSamples(project: LibraryProject, version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'],
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number, trial: ProjectSampleTrial) => void,
-  signal?: AbortSignal, subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence']): Promise<ProjectSampleTrial[]> {
+  signal?: AbortSignal, subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'], markSet?: BrandMarkSet | null): Promise<ProjectSampleTrial[]> {
   await requireCurrentProjectLook(version);
   const trials: ProjectSampleTrial[] = [];
+  let learnedMarkSet: BrandMarkSet | null | undefined = markSet;
+  const usesBrandMarks = markSet !== undefined && markSet !== null
+    || (version.definition.schema === 'general-image-method-v6' && version.definition.artifact.logos !== undefined);
   for (const refId of refIds) {
     if (signal?.aborted) break;
     let result: ProjectSampleTrial;
@@ -104,16 +108,27 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
       if (signal?.aborted) break;
       const witness = await methodSampleWitness(refId, source);
       if (signal?.aborted) break;
+      if (usesBrandMarks && learnedMarkSet === undefined) {
+        const { learnProjectBrandMarks } = await import('./projectMethodBrandMarks');
+        learnedMarkSet = await learnProjectBrandMarks(project, readSource, signal);
+        if (signal?.aborted) break;
+      }
+      const markEvidence = witness && learnedMarkSet
+        ? await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest)
+        : undefined;
+      const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
       // Samples see the same on-device subject evidence the batch run will, so the proof describes the run.
-      const evidence = witness ? await subjectEvidence?.(version.definition, source, signal) : undefined;
+      const evidence = witness ? await subjectEvidence?.(version.definition, sourceWithMark, signal) : undefined;
       if (signal?.aborted) break;
-      const trial = witness ? await runMethodSampleTrial(version, witness, evidence ? { ...source, evidence } : source, parameters) : null;
+      const trial = witness ? await runMethodSampleTrial(version, witness, evidence ? { ...sourceWithMark, evidence } : sourceWithMark, parameters) : null;
       let enlargementFraming: ProjectMethodSubjectFraming | undefined;
       if (trial?.result.receipt.failures?.includes('source-enlargement-required') && version.definition.schema === 'general-image-method-v6') {
         const anchor = version.definition.artifact.helpers.some(helper => helper.op === 'frame-subject' && helper.edgeClipped === 'anchor-flush');
         const admitted = evidence && { alpha: evidence.alpha ?? null, confidence: evidence.confidence ?? 0, reason: evidence.refusalReason ?? null,
           route: evidence.route ?? 'admitted-matte', borderContact: 0 };
-        enlargementFraming = projectMethodSubjectFraming(source, deriveLocalSubjectEvidence(source, admitted, anchor), anchor);
+        const validated = witness && markEvidence ? validateLocalMethodMarkEvidence(source, witness.pixelDigest, markEvidence) : null;
+        const framingSource = validated?.ok && validated.mark?.cleanedRgba ? { ...source, rgba: validated.mark.cleanedRgba } : source;
+        enlargementFraming = projectMethodSubjectFraming(framingSource, deriveLocalSubjectEvidence(framingSource, admitted, anchor), anchor);
       }
       result = { refId, witness, trial, ...(enlargementFraming ? { enlargementFraming } : {}), reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures, trial.result.receipt.subject?.route) : null };
     } catch (error) {
@@ -242,6 +257,11 @@ export interface ProjectMethodResultRow {
   readonly undoneOperationId?: string;
   readonly staleLook?: true;
   readonly peerBusy?: true;
+  readonly enlargement?: number;
+  readonly enlargementLabel?: string;
+  readonly marginAdjusted?: true;
+  readonly effectiveMargin?: number;
+  readonly markAction?: 'kept' | 'removed' | 'replaced';
 }
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string, options: {
   readonly finishedTargets?: readonly { documentRefId: string }[];
@@ -283,6 +303,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
     }
     let failures: string[] = [];
     let subjectRoute: string | undefined;
+    let derivedSummary: LocalMethodDerivedSummary | undefined;
     try {
       const receipt: unknown = item.methodFailureJson ? JSON.parse(item.methodFailureJson) : null;
       const summary = receipt as { failures?: unknown; subject?: { route?: unknown } } | null;
@@ -290,11 +311,21 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       if (typeof summary?.subject?.route === 'string') subjectRoute = summary.subject.route;
       if (Array.isArray(recorded)) failures = recorded.filter((reason): reason is string => typeof reason === 'string');
     } catch { /* Missing failure details leave the original skip reason available. */ }
+    if (item.methodResult?.executionJson) {
+      try {
+        const parsed = JSON.parse(item.methodResult.executionJson) as { derived?: LocalMethodDerivedSummary } | null;
+        if (parsed?.derived && typeof parsed.derived === 'object') derivedSummary = parsed.derived;
+      } catch { /* Optional display notes do not alter row state. */ }
+    }
+    const notes = describeMethodResultNotes(derivedSummary);
     const state = projectMethodReviewItemState(item, keep ?? null);
     rows.push({ ordinal, documentRefId, state,
       ...(peerBusy ? { peerBusy: true } : {}),
       ...(state === 'undone' && undoneOperationId ? { undoneOperationId } : {}),
       ...(projectMethodItemHasStaleLook(item) ? { staleLook: true } : {}),
+      ...(notes.enlargement !== null && notes.enlargementLabel ? { enlargement: notes.enlargement, enlargementLabel: notes.enlargementLabel } : {}),
+      ...(notes.marginAdjusted ? { marginAdjusted: true as const, ...(notes.effectiveMargin !== null ? { effectiveMargin: notes.effectiveMargin } : {}) } : {}),
+      ...(notes.markAction ? { markAction: notes.markAction } : {}),
       reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });
   }
   return rows;

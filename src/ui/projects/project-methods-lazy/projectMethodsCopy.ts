@@ -162,6 +162,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   noSampleResult: 'No result for this photo',
   largerThanOriginal: (width: number, height: number) => `Larger than the original (${dimensionText(width, height)}).`,
   largerCanvasPadding: 'The background fills the extra space.',
+  productEnlarged: (factor: string) => `Product enlarged ${factor}`,
+  keptOriginalSize: (marginPercent: number) => `Kept at original size (${marginPercent}% margin)`,
   acceptedCount: (count: number, total: number) => `${count} of ${total} accepted`,
   acceptRemaining: 'Accept All Remaining',
   acceptRemainingHelp: 'Accepts only samples that passed and are still undecided.',
@@ -308,6 +310,15 @@ export const PROJECT_METHOD_SUBJECT_REASONS = Object.freeze({
   busy: 'The background is too busy.',
 });
 
+export const PROJECT_METHOD_MARK_REASONS = Object.freeze({
+  overlap: 'The product would overlap the logo.',
+  overlayText: 'Text over the product.',
+  notPlainBackground: 'The corner logo does not sit on a plain background.',
+  notVisible: 'The corner logo would not show against this background.',
+  invalidReplacement: 'The replacement logo image could not be read.',
+  staleEvidence: 'The photo changed while its corner logo was being checked.',
+});
+
 const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'stale-sample': 'This photo changed after you reviewed its preview. Choose the samples again.',
   'no-subject': 'The product could not be found.',
@@ -330,6 +341,13 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'subject-prompt-not-found': 'The product could not be found.',
   'edge-disagreement': 'The product outline is uncertain.',
   'model-unsure': 'The product outline is uncertain.',
+  'mark-overlap': PROJECT_METHOD_MARK_REASONS.overlap,
+  'overlay-text': PROJECT_METHOD_MARK_REASONS.overlayText,
+  'mark-not-on-plain-background': PROJECT_METHOD_MARK_REASONS.notPlainBackground,
+  'mark-not-visible': PROJECT_METHOD_MARK_REASONS.notVisible,
+  'invalid-replacement-mark': PROJECT_METHOD_MARK_REASONS.invalidReplacement,
+  'stale-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
+  'invalid-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
 });
 /** Plain words for a failed check; unknown reasons stay honest rather than guessed. */
 export function projectMethodReasonText(failures: readonly string[], subjectRoute?: string): string {

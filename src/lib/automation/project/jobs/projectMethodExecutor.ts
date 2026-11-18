@@ -16,6 +16,7 @@ export interface ProjectMethodExecutionPorts {
   readonly readSource: (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
   readonly subjectEvidence?: (definition: GeneralImageMethodDefinition, source: LocalMethodSource, signal?: AbortSignal) => Promise<LocalMethodSource['evidence']>;
   readonly browserSubjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
+  readonly markEvidence?: (project: LibraryProject, definition: GeneralImageMethodDefinition, source: LocalMethodSource, signal?: AbortSignal) => Promise<LocalMethodSource['markEvidence']>;
 }
 function requireWrite(result: AutomationJobMutationResult): void {
   if (result.status !== 'updated') throw new Error(COPY.checkpointRefused);
@@ -51,9 +52,12 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         guard.assertActive();
         if (methodJobJson(await methodSampleWitness(projectMethodSource(target).id, source)) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
         else {
-          const evidence = await subjectEvidence?.(version.definition, source, guard.signal).catch(() => undefined);
+          const markEvidence = await ports.markEvidence?.(project!, version.definition, source, guard.signal).catch(() => undefined);
           guard.assertActive();
-          result = await runLocalMethod(version.definition, evidence ? { ...source, evidence } : source, proof.parameters);
+          const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
+          const evidence = await subjectEvidence?.(version.definition, sourceWithMark, guard.signal).catch(() => undefined);
+          guard.assertActive();
+          result = await runLocalMethod(version.definition, evidence ? { ...sourceWithMark, evidence } : sourceWithMark, proof.parameters);
           reason = COPY.failedChecks;
         }
       }

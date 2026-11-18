@@ -13,7 +13,7 @@ export const PROJECT_METHOD_COPY = Object.freeze({
   retiredResources: 'This edit is no longer available in History.',
   pixelsUnverified: 'The photo pixels could not be verified.',
   shadowUnverified: 'The contact shadow could not be verified.',
-  background: 'Background', subject: 'Subject', shadow: 'Contact shadow',
+  background: 'Background', subject: 'Subject', shadow: 'Contact shadow', logo: 'Logo',
   cloudBackup: 'Local method Keep is unavailable while Cloud backup is enabled.',
   keepRefused: 'Keep could not finish. Check the photo before continuing.',
   captureRefused: 'The editable result could not be saved safely.',

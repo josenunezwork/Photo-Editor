@@ -552,6 +552,19 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
           .projectMethodSubjectEvidence(definition, source, signal),
         browserSubjectEvidence: async (definition, source, signal) => (await import('@/ui/projects/project-methods-lazy/projectMethodBrowserSubject'))
           .browserProjectMethodSubjectEvidence(definition, source, signal),
+        markEvidence: async (project, definition, source, signal) => {
+          const [{ readProjectMethodSource }, { projectMethodMarkEvidence }] = await Promise.all([
+            import('@/lib/automation/project/jobs/projectMethodSourceReader'),
+            import('@/ui/projects/project-methods-lazy/projectMethodBrandMarks'),
+          ]);
+          return projectMethodMarkEvidence(
+            project,
+            definition,
+            source,
+            (proj, docId) => readProjectMethodSource(proj, docId, { ensureReadPermission: queryOnlyReadPermission }),
+            signal,
+          );
+        },
       },
       // CR9 — the session grant gate. Every dependency is read LIVE at call
       // time rather than captured here, because this coordinator is built once

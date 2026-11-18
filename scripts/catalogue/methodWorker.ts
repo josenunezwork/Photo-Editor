@@ -2,6 +2,7 @@ import { fork } from 'node:child_process';
 import { freemem } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { INTERNAL_METHOD_ERROR, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
+import type { BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
 import { openCatalogueSubjectSupport, prepareCatalogueMethod, reportMethodExecutionError, type CatalogueSubjectSupport } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, type MethodSubjectAdmission } from './methodSubjectAdmission';
@@ -12,6 +13,7 @@ export interface MethodWork {
   /** Agent-supplied mattes named by the original file's sha256 (`--mattes`). */
   readonly matteDirectory?: string;
   readonly subjectOverride?: string;
+  readonly markSet?: BrandMarkSet;
 }
 export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
   subjectSupport?: () => Promise<CatalogueSubjectSupport>) {

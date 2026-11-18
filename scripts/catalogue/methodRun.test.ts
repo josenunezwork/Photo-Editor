@@ -12,6 +12,7 @@ import { parseAutomationCommand } from '@/lib/automation/recipe/commands';
 import { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAutomation';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
+import { learnBrandMarks, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
@@ -367,4 +368,65 @@ it('lists every unmatched subject-map key before dispatching work or writing out
   );
   expect(execute).not.toHaveBeenCalled();
   await expect(readdir(fixture.out)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports auto and file-backed --brand-marks', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-method-marks-'));
+  roots.push(root);
+  const input = join(root, 'in'), outAuto = join(root, 'out-auto'), outFile = join(root, 'out-file');
+  await mkdir(input);
+  const rasters: Array<{ width: number; height: number; rgba: Uint8Array }> = [];
+  const specs = [
+    { name: 'a.png', px: 56, py: 44, pw: 92, ph: 112, rgb: [55, 75, 105] },
+    { name: 'b.png', px: 76, py: 54, pw: 72, ph: 96, rgb: [125, 65, 55] },
+    { name: 'c.png', px: 48, py: 68, pw: 110, ph: 72, rgb: [45, 105, 70] },
+  ] as const;
+  for (const s of specs) {
+    const width = 220, height = 220, rgba = new Uint8Array(width * height * 4).fill(255);
+    for (let y = s.py; y < s.py + s.ph; y++) {
+      for (let x = s.px; x < s.px + s.pw; x++) rgba.set([s.rgb[0], s.rgb[1], s.rgb[2], 255], (y * width + x) * 4);
+    }
+    const mx = width - 54, my = height - 20, mw = 46, mh = 15;
+    for (let y = my; y < my + mh; y++) {
+      for (let x = mx; x < mx + mw; x++) {
+        const inner = y >= my + 5 && y < my + 10 && x >= mx + 8 && x < mx + mw - 8 && ((x - mx) % 6) < 4;
+        rgba.set(inner ? [255, 255, 255, 255] : [18, 72, 138, 255], (y * width + x) * 4);
+      }
+    }
+    rasters.push({ width, height, rgba });
+    await writeFile(join(input, s.name), encodeRgba8Png({ width, height, data: rgba }));
+  }
+
+  const baseMethod = await localMethodFixture();
+  const methodWithNewFields = {
+    ...baseMethod,
+    artifact: {
+      ...baseMethod.artifact,
+      targetProfile: { ...baseMethod.artifact.targetProfile, width: 240, height: 240 },
+      logos: { policy: 'remove' as const },
+      maxEnlargement: 1.25,
+      whenTooSmall: 'keep-size' as const,
+    },
+  };
+  const methodPath = join(root, 'look.json');
+  await writeFile(methodPath, JSON.stringify(methodWithNewFields, null, 2));
+  const roundTripped = JSON.parse(await readFile(methodPath, 'utf8'));
+
+  // Auto-learns across --in because artifact.logos is defined.
+  const autoReceipt = await runMethodFiles({ method: roundTripped, input, out: outAuto, jobs: 1, execute: executeMethodWork });
+  expect(autoReceipt).toMatchObject({ count: 3, written: 3, needsCheck: 0 });
+  const runBinding = JSON.parse(await readFile(join(outAuto, 'run.json'), 'utf8')) as { brandMarksDigest?: string };
+  expect(runBinding.brandMarksDigest).toMatch(/^[a-f0-9]{64}$/);
+  const outPng = await decodeRgba8Png(await readFile(join(outAuto, '0001-a.png-result.png')));
+  // Old bottom-right corner mark was cleanly removed on the output canvas.
+  const checkOffset = ((240 - 12) * 240 + (240 - 24)) * 4;
+  expect(Array.from(outPng.data.slice(checkOffset, checkOffset + 4))).toEqual([255, 255, 255, 255]);
+
+  // Also runs with a pre-learned BrandMarkSet JSON file (--brand-marks FILE).
+  const marksFile = join(root, 'marks.json');
+  await writeFile(marksFile, serializeBrandMarkSet(learnBrandMarks(rasters)));
+  const fileReceipt = await runMethodFiles({ method: roundTripped, input, out: outFile, jobs: 1, execute: executeMethodWork, brandMarks: marksFile });
+  expect(fileReceipt).toMatchObject({ count: 3, written: 3, needsCheck: 0 });
+  await expect(runMethodFiles({ method: roundTripped, input, out: outFile, jobs: 1, execute: executeMethodWork, brandMarks: 'off', resume: true }))
+    .rejects.toThrow('existing-output-hash-mismatch');
 });

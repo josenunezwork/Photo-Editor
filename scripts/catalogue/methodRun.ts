@@ -3,9 +3,11 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
+import { learnBrandMarks, parseBrandMarkSet, serializeBrandMarkSet, type BrandMarkRaster, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
+import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, REQUALIFY_METHOD } from './methodSubjectAdmission';
 import { createMethodWorker, executeMethodWork, methodWorkerCount, type MethodWork, type MethodWorkResult } from './methodWorker';
@@ -20,6 +22,8 @@ export interface MethodRunOptions {
   readonly mattes?: string;
   /** JSON file mapping an original SHA-256 or an input path to a product noun. */
   readonly subjectMap?: string;
+  /** Set-level brand-mark source: `'auto'` (default when `artifact.logos` is set), `'off'`, a JSON file path, or an in-memory `BrandMarkSet`. */
+  readonly brandMarks?: 'auto' | 'off' | string | BrandMarkSet;
   readonly onProgress?: (progress: { readonly completed: number; readonly count: number; readonly skipped: boolean; readonly row: MethodRunRow }) => void | Promise<void>;
   /** In-process execution is available for small hosts and deterministic tests. */
   readonly execute?: (work: MethodWork) => Promise<MethodWorkResult>;
@@ -161,6 +165,37 @@ export function methodContactSheet(rows: readonly MethodRunRow[]) {
 export function methodRunExceptions(rows: readonly MethodRunRow[]): MethodException[] {
   return rows.filter(row => row.status === 'needs-check').map(row => methodExceptionFromReceipt(row.source, row.execution, row.failures));
 }
+async function resolveRunBrandMarkSet(
+  option: MethodRunOptions['brandMarks'],
+  invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>,
+  input: string,
+  entries: readonly string[],
+): Promise<BrandMarkSet | undefined> {
+  if (option && typeof option === 'object') return option;
+  const mode = option ?? (invocation.method.artifact.logos !== undefined ? 'auto' : 'off');
+  if (mode === 'off') return undefined;
+  if (mode !== 'auto') {
+    const bytes = await readOriginal(mode, 2 * 1024 * 1024);
+    return parseBrandMarkSet(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  }
+  let decoder: Promise<BrowserColorDecoder> | undefined;
+  const images: BrandMarkRaster[] = [];
+  try {
+    for (const name of entries) {
+      if (!isSupportedInput(name)) continue;
+      const sourcePath = join(input, name);
+      if (!(await exists(sourcePath))?.isFile()) continue;
+      const bytes = await readOriginal(sourcePath, invocation.method.artifact.limits.bytes).catch(() => null);
+      if (!bytes) continue;
+      const decoded = await decodeSourceSrgb(bytes, () => (decoder ??= startBrowserColorDecoder())).catch(() => null);
+      if (!decoded?.ok) continue;
+      images.push({ width: decoded.source.width, height: decoded.source.height, rgba: decoded.source.rgba });
+    }
+  } finally {
+    await (await decoder)?.close();
+  }
+  return learnBrandMarks(images);
+}
 /** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
 export async function runMethodFiles(options: MethodRunOptions) {
   const jobs = methodWorkerCount(options.jobs);
@@ -195,9 +230,14 @@ export async function runMethodFiles(options: MethodRunOptions) {
   const subjects = options.subjectMap
     ? await readSubjectMap(options.subjectMap, input, options.input, entries, invocation.method.artifact.limits.bytes) : undefined;
   const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
+  const markSet = await resolveRunBrandMarkSet(options.brandMarks, invocation, input, entries);
+  const brandMarksDigest = markSet && hash(new TextEncoder().encode(serializeBrandMarkSet(markSet)));
   const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
-    parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input, ...(subjectMapDigest ? { subjectMapDigest } : {}), subjectAdmission };
+    parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
+    ...(subjectMapDigest ? { subjectMapDigest } : {}),
+    ...(brandMarksDigest ? { brandMarksDigest } : {}),
+    subjectAdmission };
   const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
   const bindingDigest = hash(bindingBytes);
   if (savedBinding) {
@@ -255,7 +295,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
             let result: MethodWorkResult;
             let distance: number | null;
             try {
-              result = await execute({ ...(subjectOverride ? { subjectOverride } : {}), method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}) });
+              result = await execute({ ...(subjectOverride ? { subjectOverride } : {}), method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}), ...(markSet ? { markSet } : {}) });
               distance = thresholdDistance(result, invocation);
             } catch (error) {
               if (error instanceof MethodSubjectAdmissionError) throw error;

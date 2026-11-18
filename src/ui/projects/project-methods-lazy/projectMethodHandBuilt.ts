@@ -1,5 +1,10 @@
 import { localMethodCatalog, localMethodIdentity } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
+import {
+  GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  type GeneralImageMethodLogos,
+  type GeneralImageMethodWhenTooSmall,
+} from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from '@/lib/library/projectDocuments';
 import type { Size } from '@/lib/marketplace/types';
@@ -12,6 +17,9 @@ export interface HandBuiltMethodSettings {
   readonly shadow: 'keep' | 'remove';
   readonly anchorClipped?: boolean;
   readonly size?: Size;
+  readonly logos?: GeneralImageMethodLogos;
+  readonly maxEnlargement?: number;
+  readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
 }
 export const HAND_BUILT_SIZES = {
   'square-1200': { width: 1200, height: 1200 },
@@ -20,6 +28,10 @@ export const HAND_BUILT_SIZES = {
   'portrait-1600-2000': { width: 1600, height: 2000 },
 } as const;
 export const HAND_BUILT_DEFAULTS = Object.freeze({ margin: 0.075, background: '#ffffff', shadow: 'keep' as const, size: HAND_BUILT_SIZES['square-1200'] });
+export const HAND_BUILT_ENLARGEMENT_STEPS = [1, 1.25, 1.5] as const;
+export const HAND_BUILT_MAX_ENLARGEMENT_DEFAULT = GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement;
+export const HAND_BUILT_WHEN_TOO_SMALL_DEFAULT: GeneralImageMethodWhenTooSmall = 'needs-check';
+export const HAND_BUILT_LOGOS_DEFAULT: GeneralImageMethodLogos = Object.freeze({ policy: 'keep' });
 export const HAND_BUILT_MIN_MARGIN = 0.05;
 export const HAND_BUILT_MAX_MARGIN = 0.45;
 export const HAND_BUILT_MAX_EDGE = 16384; // The method recipe protocol caps each edge independently.
@@ -75,7 +87,11 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
         { ...await localMethodIdentity('background-residual'), scope: 'background', unit: 'channel-rms', required: true, maximum: 8 },
         { ...await localMethodIdentity('source-preservation'), scope: 'subject', unit: 'fraction', required: true, maximum: 0 },
         { ...await localMethodIdentity('output-size'), scope: 'output', unit: 'pixels', required: true }],
-      onCheckFailure: 'needs-check' },
+      onCheckFailure: 'needs-check',
+      ...(settings.logos !== undefined ? { logos: settings.logos } : {}),
+      ...(settings.maxEnlargement !== undefined ? { maxEnlargement: settings.maxEnlargement } : {}),
+      ...(settings.whenTooSmall !== undefined ? { whenTooSmall: settings.whenTooSmall } : {}),
+    },
   });
   if (!definition) throw new Error('The on-device method could not be built.');
   return newProjectMethodVersion(definition, 'on-device');
@@ -100,5 +116,8 @@ export function handBuiltSettingsOf(version: GeneralImageMethodVersion, fallback
   return { name: d.name, request: d.purpose, margin: typeof margin === 'number' && margin >= HAND_BUILT_MIN_MARGIN && margin <= HAND_BUILT_MAX_MARGIN ? margin : fallback.margin,
     ...(anchorClipped ? { anchorClipped: true } : {}),
     size: { width, height }, background: validHandBuiltBackground(background) ? background.toLowerCase() : fallback.background,
-    shadow: shadow === 'remove' || shadow === 'keep' ? shadow : fallback.shadow };
+    shadow: shadow === 'remove' || shadow === 'keep' ? shadow : fallback.shadow,
+    ...(d.artifact.logos !== undefined ? { logos: d.artifact.logos } : {}),
+    ...(d.artifact.maxEnlargement !== undefined ? { maxEnlargement: d.artifact.maxEnlargement } : {}),
+    ...(d.artifact.whenTooSmall !== undefined ? { whenTooSmall: d.artifact.whenTooSmall } : {}) };
 }
