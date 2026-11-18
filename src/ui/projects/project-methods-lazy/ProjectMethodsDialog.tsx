@@ -767,10 +767,22 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       data-project-methods-message={message ? 'true' : undefined} role="status">{proofStatus}</p> : null}
   </div>;
 
+  const samplesFooter = view === 'samples' && !choosingSizeGroup && scopeIds.length >= 3 ? <div className="flex w-full flex-wrap items-center justify-between gap-3">
+    <div className="grid gap-0.5">
+      <p aria-live="polite" className="text-[12px] tabular-nums text-primary" role="status">{COPY.sampleCount(samples.length)}{selection && !selection.canTry ? ` · ${samples.length > 5 ? COPY.sampleMaximum : COPY.sampleMinimum}` : ''}</p>
+      {usableOptions.some(option => selection?.uncoveredGroups.includes(option.group)) ? <p className="text-[11px] text-secondary">{selection?.coverageMessage}</p> : null}
+      {keptTrials.length && version ? <p className="text-[11px] text-secondary">{COPY.replacingHelp}</p> : null}
+    </div>
+    {keptTrials.length && version ? <button className={`${PRIMARY} w-fit`} data-project-method-try-new="true" disabled={!selection?.canTry} type="button"
+      onClick={() => void tryVersion(version, samples, readSource, engineSpend, keptTrials)}>{newSampleCount ? COPY.tryNewSample(newSampleCount) : COPY.continue}</button>
+      : !reproof ? <button className={`${PRIMARY} w-fit`} disabled={!selection?.canTry}
+        onClick={continueFromSamples} type="button">{COPY.continue}</button> : null}
+  </div> : undefined;
+
   return <Dialog open title={COPY.title} description={scoped ? undefined : COPY.description} surfaceWidthClass="w-[min(1120px,calc(100vw-32px))]"
-    footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : undefined} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
+    footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); onClose(); } }}>
-    <div className={`grid min-w-0 grid-cols-1 gap-3 py-3 ${view === 'proof' || view === 'review' ? '' : 'max-h-[calc(100vh-180px)] overflow-y-auto pr-1'}`} data-project-methods-view={view}>
+    <div className={`grid min-w-0 grid-cols-1 gap-3 py-3 ${view === 'proof' || view === 'review' || samplesFooter ? '' : 'max-h-[calc(100vh-180px)] overflow-y-auto pr-1'}`} data-project-methods-view={view}>
       {__AGENTIC_PROVIDERS__ && lastEngineRun && !staleLookId && !reproof && !runTarget?.stale && !runTarget?.browserOnly && view !== 'review' && !scoped ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
         showSettled={view === 'request'} onRecovered={setLastEngineRun} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
       {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} onClick={() => {
@@ -907,14 +919,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               </button></li>;
             })}
           </ul>
-          <p aria-live="polite" className="text-[12px] text-primary" role="status">{COPY.sampleCount(samples.length)}{selection && !selection.canTry ? ` · ${samples.length > 5 ? COPY.sampleMaximum : COPY.sampleMinimum}` : ''}</p>
-          {usableOptions.some(option => selection?.uncoveredGroups.includes(option.group)) ? <p className="text-[11px] text-secondary">{selection?.coverageMessage}</p> : null}
-          {keptTrials.length && version ? <>
-            <p className="text-[11px] text-secondary">{COPY.replacingHelp}</p>
-            <button className={`${PRIMARY} w-fit`} data-project-method-try-new="true" disabled={!selection?.canTry} type="button"
-              onClick={() => void tryVersion(version, samples, readSource, engineSpend, keptTrials)}>{newSampleCount ? COPY.tryNewSample(newSampleCount) : COPY.continue}</button>
-          </> : !reproof ? <button className={`${PRIMARY} w-fit`} disabled={!selection?.canTry}
-            onClick={continueFromSamples} type="button">{COPY.continue}</button> : null}
         </>}</>}
       </section> : null}
 
