@@ -78,6 +78,17 @@ function capturedTime(ref: LibraryDocumentRef): number | null {
   return value !== null && Number.isFinite(new Date(value).getTime()) ? value : null;
 }
 
+function photoMatchesText(ref: LibraryDocumentRef, needle: string): boolean {
+  if (ref.title.toLocaleLowerCase().includes(needle)) return true;
+  const product = ref.product;
+  if (!product) return false;
+  return Boolean(
+    product.sku?.toLocaleLowerCase().includes(needle)
+    || product.handle?.toLocaleLowerCase().includes(needle)
+    || product.title?.toLocaleLowerCase().includes(needle),
+  );
+}
+
 function matchesSize(ref: LibraryDocumentRef, size: ProjectPhotoSize): boolean {
   if (size === 'any') return true;
   const shortSide = Math.min(ref.width, ref.height);
@@ -102,7 +113,7 @@ function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, title: 
   if (!matchesSize(ref, query.size)) return false;
   if (!matchesShape(ref, query.shape)) return false;
   if (query.lookState !== 'any' && (lookStates?.get(ref.id) ?? 'none') !== query.lookState) return false;
-  if (title && !ref.title.toLocaleLowerCase().includes(title)) return false;
+  if (title && !photoMatchesText(ref, title)) return false;
   const flag = documentFlag(ref);
   if (query.flag !== 'any' && flag !== (query.flag === 'unflagged' ? null : query.flag)) return false;
   const rating = documentRating(ref);

@@ -2,6 +2,7 @@ import { rememberProjectPhotoSelection, subscribeProjectReviewPhotos } from '@/l
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { ProductListSaveReceipt } from '@/lib/library/organization-lazy/productListMatch';
 import type { ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
 import type { ControlledProjectExportResult } from '@/lib/library/batchExport';
 import type { ProjectExportReservation } from './useProjectBatchExportWorkflow';
@@ -16,6 +17,9 @@ export type ProjectSelectionExport = (refs: readonly LibraryDocumentRef[], reser
 
 interface BatchOwner { projectId: string; active: boolean; }
 interface SelectionWorkPorts { claim: () => boolean; release: () => void; busy: () => boolean; }
+type SelectionUndoState =
+  | { readonly kind: 'mark'; readonly projectId: string; readonly receipt: ReviewMarkReceipt }
+  | { readonly kind: 'product'; readonly projectId: string; readonly receipt: ProductListSaveReceipt };
 
 function isLibraryDetail(projectId: string, library: ReturnType<typeof useLibraryStore.getState>): boolean {
   return library.hubSection === 'projects'
@@ -60,8 +64,8 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const [result, setResult] = useState<ProjectDocumentBatchResult | null>(null);
   const [progress, setProgress] = useState<{ projectId: string; done: number; total: number } | null>(null);
   const [removal, setRemoval] = useState<{ projectId: string; targets: ProjectDocumentTarget[] } | null>(null);
-  // The last selection-wide rating or flag, undone as one step from the results or with Undo in the grid.
-  const [markUndo, setMarkUndo] = useState<ReviewMarkReceipt | null>(null);
+  // The last selection-wide rating, flag, or product-details clear, undone as one step from the results or with Undo in the grid.
+  const [markUndo, setMarkUndo] = useState<SelectionUndoState | null>(null);
   const [markNotice, setMarkNotice] = useState<{ projectId: string; message: string } | null>(null);
 
   useLayoutEffect(() => {
@@ -167,7 +171,21 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         const present = written.status === 'missing' ? new Set<string>() : new Set(written.project.documents.map(ref => ref.id));
         completed = { projectId, operation, outcomes: targets.map<ProjectDocumentOutcome>(target => ({ target,
           status: written.status === 'missing' ? 'missing' : !present.has(target.id) ? 'absent' : changed.has(target.id) ? 'changed' : 'no-op' })) };
-        if (receipt && request.current()) setMarkUndo(receipt);
+        if (receipt && request.current()) setMarkUndo({ kind: 'mark', projectId, receipt });
+      } else if (operation.kind === 'clear-product') {
+        if (!request.current()) return false;
+        const { clearProjectProductDetails } = await import('@/lib/library/organization-lazy/productListMatch');
+        if (!request.current()) return false;
+        const { result: written, receipt } = await clearProjectProductDetails(projectId, targets.map(target => target.id));
+        if (written.status !== 'missing') {
+          try { useLibraryStore.getState().applySyncProjectPostimage(written.project); }
+          catch { /* Hydrated cache catches up on next store read. */ }
+        }
+        const changed = new Set(receipt?.changes.map(change => change.photoId));
+        const present = written.status === 'missing' ? new Set<string>() : new Set(written.project.documents.map(ref => ref.id));
+        completed = { projectId, operation, outcomes: targets.map<ProjectDocumentOutcome>(target => ({ target,
+          status: written.status === 'missing' ? 'missing' : !present.has(target.id) ? 'absent' : changed.has(target.id) ? 'changed' : 'no-op' })) };
+        if (receipt && request.current()) setMarkUndo({ kind: 'product', projectId, receipt });
       } else {
         completed = await runProjectDocumentBatch(projectId, targets, operation, {
           current: request.current,
@@ -197,16 +215,30 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     return false;
   };
   const undoMarks = async (): Promise<boolean> => {
-    const receipt = markUndo;
-    if (!receipt || receipt.projectId !== projectId) return false;
+    const pending = markUndo;
+    if (!pending || pending.projectId !== projectId) return false;
     const request = reserveWork();
     if (!request) return false;
     try {
-      const restored = await useLibraryStore.getState().undoDocumentsMark(receipt);
+      if (pending.kind === 'mark') {
+        const restored = await useLibraryStore.getState().undoDocumentsMark(pending.receipt);
+        if (!request.current()) return false;
+        setMarkUndo(current => current === pending ? null : current);
+        setResult(current => current?.projectId === projectId && (current.operation.kind === 'rating' || current.operation.kind === 'flag') ? null : current);
+        setMarkNotice({ projectId, message: restored.status === 'changed' ? COPY.marksUndone : COPY.marksNothingToUndo });
+        return true;
+      }
+      const { undoProjectProductListMatches } = await import('@/lib/library/organization-lazy/productListMatch');
       if (!request.current()) return false;
-      setMarkUndo(current => current === receipt ? null : current);
-      setResult(current => current?.projectId === projectId && (current.operation.kind === 'rating' || current.operation.kind === 'flag') ? null : current);
-      setMarkNotice({ projectId, message: restored.status === 'changed' ? COPY.marksUndone : COPY.marksNothingToUndo });
+      const restored = await undoProjectProductListMatches(pending.receipt);
+      if (restored.status !== 'missing') {
+        try { useLibraryStore.getState().applySyncProjectPostimage(restored.project); }
+        catch { /* Hydrated cache catches up on next store read. */ }
+      }
+      if (!request.current()) return false;
+      setMarkUndo(current => current === pending ? null : current);
+      setResult(current => current?.projectId === projectId && current.operation.kind === 'clear-product' ? null : current);
+      setMarkNotice({ projectId, message: restored.status === 'changed' ? COPY.productDetailsUndone : COPY.productDetailsNothingToUndo });
       return true;
     } catch (error) {
       if (request.current()) setMarkNotice({ projectId, message: projectDocumentFailureMessage(error) });
@@ -327,7 +359,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     confirmRemoval: () => removal?.projectId === projectId ? execute({ kind: 'remove' }, removal.targets) : Promise.resolve(false),
     closeRemoval: () => { if (!owner.current) setRemoval(null); },
     dismiss: () => { if (!owner.current) { setResult(null); setMarkNotice(null); } },
-    markReceipt: markUndo?.projectId === projectId ? markUndo : null,
+    markReceipt: markUndo?.projectId === projectId ? markUndo.receipt : null,
     undoMarks,
     markNotice: markNotice?.projectId === projectId ? markNotice.message : null,
     removal: removal?.projectId === projectId ? removal : null,

@@ -64,8 +64,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     `Apply a look to the ${countNoun(count, 'photo')} at ${dimensionText(width, height, '')}…`,
   unmatchedSizeGroupHint: (donorName: string, width: number, height: number) =>
     `Starts with the same margin, background and shadow as “${donorName}” at ${dimensionText(width, height)}.`,
-  applySizeGroup: (count: number, width: number, height: number) =>
-    `Apply to the ${count} (${dimensionText(width, height, '')})`,
   runSizeGroup: (count: number, width: number, height: number) =>
     `The ${countNoun(count, 'photo')} at ${dimensionText(width, height)}`,
   // Request
@@ -217,7 +215,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   loadingSavedLook: 'Loading the saved look…',
   runSelection: (count: number) => `The ${countNoun(count, 'selected photo')}`,
   runProject: (count: number) => `All ${countNoun(count, 'photo')} in the project`,
-  runNew: (count: number) => `Apply to ${countNoun(count, 'new photo')}`,
+  runNew: (count: number) => countNoun(count, 'new photo'),
   run: 'Apply Look',
   runHelp: 'Results are prepared on this device and wait for you. No photo changes until you keep it.',
   starting: 'Starting the run on this device…',
@@ -258,7 +256,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   keepProgress: (done: number, total: number) => `Keeping photos… ${done} of ${total}`,
   undoing: 'Undoing…',
   exportKept: 'Export Kept Photos…',
-  exportLookPhotos: 'Export Photos with This Look…',
   keepUnavailable: 'Open the editor to keep or undo results.',
   openInEditor: 'Open in Editor',
   changeSettings: 'Change settings and run again',
@@ -306,9 +303,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   provenOn: (count: number) => `Checked on ${countNoun(count, 'sample')}`,
   coverage: (kept: number, total: number, prepared: number, fresh: number) =>
     [`Kept on ${kept} of ${countNoun(total, 'photo')}`, prepared ? `${prepared} prepared` : '', fresh ? `${fresh} new` : ''].filter(Boolean).join(' · '),
-  applyAll: 'Apply to All',
+  apply: 'Apply…',
   applySelected: 'Apply to Selection',
-  applyNew: (count: number) => `Apply to New Photos (${count})`,
+  applyNew: (count: number) => `Apply to ${countNoun(count, 'New Photo')}`,
   newScopeUnavailable: 'These photos or their saved look are no longer available.',
   rerun: 'Run…',
   rename: 'Rename…',
@@ -321,7 +318,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   deleteConfirm: (name: string, version: number) => `Delete ${name}, version ${version}? Photos you kept stay as they are. This cannot be undone.`,
   deleteAction: 'Delete Version',
   cancel: 'Cancel',
-  loadFailed: 'The editor couldn’t read your saved looks on this device.',
+  loadFailed: 'The editor couldn’t read your saved looks on this device. A look may have been saved by a newer version of the editor—reload this tab to use it.',
+  newerVersionLooks: (count: number) => count === 1
+    ? 'A saved look was made in a newer version of the editor. Reload this tab to use it.'
+    : `${countNoun(count, 'saved look')} were made in a newer version of the editor. Reload this tab to use them.`,
   methodsUnavailable: 'Saved looks are unavailable in this browser.',
   askStarter: 'Make These Consistent',
   // Shared looks
@@ -334,6 +334,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   useThisLook: 'Use This Look',
   fromProject: (name: string) => `From “${name}”`,
   otherLookSampleAlt: (name: string, projectName: string) => `Sample result for ${name} in ${projectName}`,
+  otherLookPlaceholderAlt: (name: string, projectName: string) => `Placeholder for ${name} in ${projectName}`,
   changeImportedSettings: 'Change Settings…',
   importedLookBanner: (name: string, fromProject?: string) => fromProject ? `“${name}” · From “${fromProject}”` : `“${name}”`,
   saveLookFile: 'Save Look to a File…',

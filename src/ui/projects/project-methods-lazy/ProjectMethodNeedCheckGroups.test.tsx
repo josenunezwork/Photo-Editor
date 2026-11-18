@@ -4,7 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
-import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
+import { BUTTON } from './projectMethodsStyles';
+import {
+  PROJECT_METHODS_COPY as COPY,
+  PROJECT_METHOD_NEED_CHECK_GROUPS,
+  PROJECT_METHOD_SUBJECT_REASONS,
+  projectMethodReasonText,
+} from './projectMethodsCopy';
 
 afterEach(() => {
   cleanup();
@@ -148,12 +154,16 @@ describe('ProjectMethodNeedCheckGroups', () => {
     ]);
     expect(groupEls.every(el => el.open)).toBe(true);
 
-    // 3-photo enlarge group: both Try Again and Select are shown and pass exact group IDs.
+    // 3-photo enlarge group: both Try Again and Select are shown as plain buttons and pass exact group IDs.
     const enlargeGroup = within(groupEls[0]!);
     expect(enlargeGroup.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['would-enlarge'].title, 3))).toBeTruthy();
-    fireEvent.click(enlargeGroup.getByRole('button', { name: COPY.tryGroupAgain(3) }));
+    const tryAgainButton = enlargeGroup.getByRole('button', { name: COPY.tryGroupAgain(3) });
+    const selectEnlargeButton = enlargeGroup.getByRole('button', { name: COPY.selectGroupInProject(3) });
+    expect(tryAgainButton.className).toBe(BUTTON);
+    expect(selectEnlargeButton.className).toBe(BUTTON);
+    fireEvent.click(tryAgainButton);
     expect(onTryGroupAgain).toHaveBeenCalledExactlyOnceWith(['s1', 's2', 's3']);
-    fireEvent.click(enlargeGroup.getByRole('button', { name: COPY.selectGroupInProject(3) }));
+    fireEvent.click(selectEnlargeButton);
     expect(onSelectInProject).toHaveBeenCalledWith(['s1', 's2', 's3']);
 
     // 3-photo busy-scene group: settings cannot fix a busy scene, so only Select in Project is shown.
@@ -172,5 +182,54 @@ describe('ProjectMethodNeedCheckGroups', () => {
     // Per-card Open in Editor remains intact.
     fireEvent.click(croppedGroup.getAllByRole('button', { name: COPY.openInEditor })[0]!);
     expect(onOpenInEditor).toHaveBeenCalledExactlyOnceWith('c2', expect.any(HTMLButtonElement));
+  });
+
+  it('omits per-card sentences that repeat the group explanation and keeps lines specific to an individual photo', () => {
+    const project = makeProject(['enlarge-1', 'multi-generic', 'multi-incomplete', 'exact-fix', 'oversize-file']);
+    const enlargeSentence = projectMethodReasonText(['source-enlargement-required']);
+    const incompleteSentence = projectMethodReasonText(['incomplete-pair']);
+    const oversizeSentence = projectMethodReasonText(['source-resource-limit']);
+    const rows: ProjectMethodResultRow[] = [
+      row(0, 'enlarge-1', {
+        reason: enlargeSentence,
+        failure: { failures: ['source-enlargement-required'] },
+      }),
+      row(1, 'multi-generic', {
+        reason: PROJECT_METHOD_SUBJECT_REASONS.multiple,
+        failure: { failures: ['more-than-one-product'] },
+      }),
+      row(2, 'multi-incomplete', {
+        reason: incompleteSentence,
+        failure: { failures: ['incomplete-pair'] },
+      }),
+      row(3, 'exact-fix', {
+        reason: PROJECT_METHOD_NEED_CHECK_GROUPS['other-check'].fix,
+      }),
+      row(4, 'oversize-file', {
+        reason: oversizeSentence,
+        failure: { failures: ['source-resource-limit'] },
+      }),
+    ];
+
+    render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-dedupe"
+        onOpenInEditor={vi.fn()}
+        project={project}
+        rows={rows}
+        terminal
+      />,
+    );
+
+    const cardFor = (id: string) => within(screen.getByRole('heading', { name: `Photo ${id}` }).closest('li')!);
+    expect(cardFor('enlarge-1').queryByText(enlargeSentence)).toBeNull();
+    expect(cardFor('multi-generic').queryByText(PROJECT_METHOD_SUBJECT_REASONS.multiple)).toBeNull();
+    expect(cardFor('exact-fix').queryByText(PROJECT_METHOD_NEED_CHECK_GROUPS['other-check'].fix)).toBeNull();
+
+    // Photo-specific sub-reasons remain visible on only the cards they describe.
+    expect(cardFor('multi-incomplete').getByText(incompleteSentence)).toBeTruthy();
+    expect(cardFor('oversize-file').getByText(oversizeSentence)).toBeTruthy();
   });
 });

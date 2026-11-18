@@ -35,6 +35,8 @@ export interface ProductShapeSignature {
   readonly plainStudio: boolean;
 }
 
+export type ScannedProductShape = ProductShapeSignature | null | 'decode-failed';
+
 export interface FamilyFramingFinding {
   readonly kind: 'same-product-framed-differently';
   readonly summary: string;

@@ -10,7 +10,7 @@ import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
-import { projectPhotoCardMetaLine, projectPhotoCardTooltip } from './projectPhotoCardMeta';
+import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 
 /**
@@ -54,18 +54,21 @@ export interface ProjectGridTileProps {
   edited: boolean;
   edits: number | null;
   detailsOpen: boolean;
+  /** Reserves a uniform second footer line across the grid when any photo in the project carries a matched SKU. */
+  showProductSlot?: boolean;
   /** The details panel's body, built by the view only for the one open tile. */
   details: ReactNode;
 }
 
 function ProjectGridTileView({
   host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
-  triageReason, preview, edited, edits, detailsOpen, details,
+  triageReason, preview, edited, edits, detailsOpen, showProductSlot = false, details,
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
   const accessoryTabIndex = tabStop || detailsOpen ? undefined : -1;
   const cardMeta = projectPhotoCardMetaLine(ref);
+  const productLabel = projectPhotoProductLabel(ref);
   const isPlaceholder = ref.source.kind === 'placeholder';
   const rating = documentRating(ref);
   const flag = documentFlag(ref);
@@ -147,10 +150,19 @@ function ProjectGridTileView({
           the full reason stays in the tooltip. */}
       {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}
         className="line-clamp-2 h-10 overflow-hidden px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReason}</p> : null}
-      <div className="flex h-7 min-w-0 items-center gap-1.5 px-2" data-project-doc-footer={ref.id}>
-        <button className="focus-ring min-w-0 flex-1 truncate rounded text-left text-[11px] font-medium text-primary" data-project-doc-title={ref.id}
-          tabIndex={accessoryTabIndex} title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) call(actions => actions.rename(ref)); }}
-          onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); call(actions => actions.rename(ref)); } }}>{ref.title}</button>
+      <div className={`flex min-w-0 items-center gap-1.5 px-2 ${showProductSlot ? 'h-10' : 'h-7'}`} data-project-doc-footer={ref.id}>
+        {showProductSlot ? (
+          <div className="min-w-0 flex-1">
+            <button className="focus-ring block w-full truncate rounded text-left text-[11px] font-medium leading-4 text-primary" data-project-doc-title={ref.id}
+              tabIndex={accessoryTabIndex} title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) call(actions => actions.rename(ref)); }}
+              onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); call(actions => actions.rename(ref)); } }}>{ref.title}</button>
+            {productLabel ? <span className="block truncate text-[10px] leading-3.5 text-secondary" data-project-doc-sku={ref.id} title={ref.product?.title ? `${productLabel} · ${ref.product.title}` : productLabel}>{productLabel}</span> : null}
+          </div>
+        ) : (
+          <button className="focus-ring min-w-0 flex-1 truncate rounded text-left text-[11px] font-medium text-primary" data-project-doc-title={ref.id}
+            tabIndex={accessoryTabIndex} title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) call(actions => actions.rename(ref)); }}
+            onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); call(actions => actions.rename(ref)); } }}>{ref.title}</button>
+        )}
         {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={ref.id}>{cardMeta}</span> : null}
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} tabIndex={accessoryTabIndex} type="button"

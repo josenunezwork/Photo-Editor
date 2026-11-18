@@ -22,6 +22,8 @@ export const PRODUCT_FAMILY_COPY = {
   moveToFamily: (familyLabel: string) => familyLabel,
   moveToLoose: 'Not grouped',
   newFamilyWith: (otherTitle: string) => `Group with ${otherTitle}`,
+  groupAutomatically: 'Group Automatically',
+  groupFamilyAutomaticallyLabel: (familyLabel: string) => `Group Automatically: ${familyLabel}`,
   looseTitle: 'Not grouped',
   looseHint: 'Drag a photo onto a product row above, or drag a variant here when it is a separate item.',
   dropOnFamilyHint: 'Drop here to include in this product',
@@ -31,5 +33,7 @@ export const PRODUCT_FAMILY_COPY = {
   framingPosition: 'Product position shifts across variants',
   framingProportions: 'Photo proportions differ across variants',
   savedCorrection: 'Product grouping updated.',
+  undoneCorrection: 'Product grouping undone.',
   failedCorrection: 'The product grouping could not be saved. Try again.',
+  undo: 'Undo',
 } as const;

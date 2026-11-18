@@ -18,7 +18,10 @@ export interface SavedProjectMethod {
   readonly versions: readonly SavedProjectMethodVersion[];
 }
 
-export async function readSavedProjectMethods(projectId: string): Promise<{ readonly methods: readonly SavedProjectMethod[] } | null> {
+export async function readSavedProjectMethods(projectId: string): Promise<{
+  readonly methods: readonly SavedProjectMethod[];
+  readonly unavailableCount?: number;
+} | null> {
   const list = await readProjectMethods(projectId);
   if (list.status === 'empty') return { methods: [] };
   if (list.status !== 'ready') return null;
@@ -50,5 +53,6 @@ export async function readSavedProjectMethods(projectId: string): Promise<{ read
       versions,
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
-  return { methods };
+  const unavailableCount = list.unavailableMethods?.length ?? 0;
+  return unavailableCount ? { methods, unavailableCount } : { methods };
 }

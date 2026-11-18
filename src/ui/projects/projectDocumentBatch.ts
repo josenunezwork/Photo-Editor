@@ -12,6 +12,7 @@ export interface ProjectDocumentTarget {
 export type ProjectDocumentBatchOperation =
   | { kind: 'rating'; value: number | null }
   | { kind: 'flag'; value: 'pick' | 'reject' | null }
+  | { kind: 'clear-product' }
   | { kind: 'remove' }
   | { kind: 'export' };
 export type ProjectDocumentOutcomeStatus = 'changed' | 'no-op' | 'absent' | 'missing' | 'unconfirmed' | 'not-attempted' | 'download-requested' | 'written' | 'skipped';

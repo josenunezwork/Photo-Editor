@@ -1,15 +1,18 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import * as localRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
-import { sampleTestProof } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { sampleTestProof, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { saveProject } from '@/lib/library/libraryDb';
+import type { LibraryProject } from '@/lib/library/types';
 import { localMethodPixels } from '@/test/localMethodFixture';
 import { executeMethodWork } from '@/../scripts/catalogue/methodWorker';
 import { runMethodFiles } from '@/../scripts/catalogue/methodRun';
+import * as methodFlow from './projectMethodFlow';
 import { readSavedProjectMethods, saveProvenProjectMethod, type ProjectSampleTrial } from './projectMethodFlow';
 import { handBuiltMethodVersion, newProjectMethodVersion } from './projectMethodHandBuilt';
 import {
@@ -28,6 +31,7 @@ const tempRoots: string[] = [];
 
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
 });
 
 afterEach(async () => {
@@ -178,6 +182,53 @@ it('pins the exact CLI look file format with zero photo thumbnails, names, paths
   expect((await readFile(join(out, '0001-item.png-result.png'))).byteLength).toBeGreaterThan(0);
 });
 
+it('writes declared defaults only for text parameters when exporting an engine-written look', async () => {
+  const built = await handBuiltMethodVersion({
+    name: 'Engine Mailbox 32',
+    request: 'White background',
+    margin: 0.1,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 32, height: 32 },
+  });
+  if (built.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6 look');
+  const engineDefinition = parseStoredGeneralImageMethodDefinition({
+    ...built.definition,
+    parameters: [
+      ...built.definition.parameters,
+      { name: 'clientNote', type: 'text', maxLength: 120, default: 'Declared default note' },
+    ],
+    artifact: {
+      ...built.definition.artifact,
+      subjectPrompt: 'aluminum mailbox',
+    },
+  })!;
+  const version = await newProjectMethodVersion(engineDefinition, 'gpt-5.4');
+  const { proof } = await sampleTestProof(version);
+  const entry = {
+    version,
+    proof: {
+      ...proof,
+      parameters: {
+        margin: 0.15,
+        clientNote: 'Typed secret supplier note in Mailboxes Catalogue',
+      },
+    },
+  };
+
+  const exportedText = await serializeProjectLookFile({ name: 'Engine Mailbox 32' }, entry);
+  expect(exportedText).not.toContain('Typed secret supplier note');
+  const parsed = JSON.parse(exportedText) as {
+    parameters: readonly Record<string, unknown>[];
+    artifact: { subjectPrompt?: string };
+  };
+  expect(parsed.artifact.subjectPrompt).toBe('aluminum mailbox');
+  expect(parsed.parameters).toEqual([
+    { name: 'margin', type: 'number', min: 0.05, max: 0.45, default: 0.15 },
+    { name: 'clientNote', type: 'text', maxLength: 120, default: 'Declared default note' },
+  ]);
+});
+
 it('opens valid and stale-fingerprint CLI look files for sample trial and rejects invalid or oversized files', async () => {
   const version = await handBuiltMethodVersion({
     name: 'Locker Square 280',
@@ -266,4 +317,138 @@ it('lists looks saved in other projects with project name, settings summary, and
     name: 'Catalogue 32',
     sourceProjectName: 'Mailboxes Catalogue',
   });
+});
+
+it('never falls back to original photo thumbnails or runLocalMethod, bounds sibling reads to 3, and stops on abort', async () => {
+  const originalThumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const built = await handBuiltMethodVersion({
+    name: 'No Stored Preview',
+    request: 'No Stored Preview',
+    margin: 0.1,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 32, height: 32 },
+  });
+  const { context, proof } = await sampleTestProof(built);
+  await saveProject({
+    id: 'source-proj',
+    name: 'Source Shop',
+    createdAt: 1,
+    updatedAt: 10,
+    documents: context.samples.map((sample, index) => ({
+      id: sample.id,
+      title: `original-${index}.jpg`,
+      width: 80,
+      height: 80,
+      layerCount: 1,
+      thumbnail: originalThumb,
+      addedAt: 1,
+      source: { kind: 'snapshot', tileDocumentId: `tile-${index}` },
+    })),
+  });
+  await saveProject({ id: 'dest-proj', name: 'Dest Shop', createdAt: 2, updatedAt: 20, documents: [] });
+  expect(await saveProvenProjectMethod('source-proj', context, proof)).toBe('saved');
+
+  const runnerSpy = vi.spyOn(localRunner, 'runLocalMethod');
+  const withoutPreview = await readOtherProjectMethods('dest-proj');
+  expect(withoutPreview).toHaveLength(1);
+  expect(withoutPreview[0]!.samplePreviewDataUrl).toBeNull();
+  expect(runnerSpy).not.toHaveBeenCalled();
+
+  const siblingProjects: LibraryProject[] = Array.from({ length: 8 }, (_unused, i) => ({
+    id: `sib-${i}`,
+    name: `Sibling ${i}`,
+    createdAt: 1,
+    updatedAt: 100 - i,
+    documents: [],
+  }));
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const visited: string[] = [];
+  const abortController = new AbortController();
+  const readSpy = vi.spyOn(methodFlow, 'readSavedProjectMethods').mockImplementation(async projectId => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    visited.push(projectId);
+    await new Promise<void>(resolve => setTimeout(resolve, 10));
+    inFlight -= 1;
+    return { methods: [] };
+  });
+
+  await readOtherProjectMethods('dest-proj', siblingProjects);
+  expect(maxInFlight).toBe(3);
+  expect(visited).toHaveLength(8);
+
+  visited.length = 0;
+  readSpy.mockImplementation(async projectId => {
+    visited.push(projectId);
+    if (visited.length === 3) abortController.abort();
+    await new Promise<void>(resolve => setTimeout(resolve, 10));
+    return { methods: [] };
+  });
+  const abortedResult = await readOtherProjectMethods('dest-proj', siblingProjects, abortController.signal);
+  expect(abortedResult).toEqual([]);
+  expect(visited).toHaveLength(3);
+});
+
+it('ignores stale looks and looks whose settings cannot be read in hasOtherProjectMethods so it matches the picker', async () => {
+  const built = await handBuiltMethodVersion({
+    name: 'Catalogue 32',
+    request: 'Catalogue 32',
+    margin: 0.1,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 32, height: 32 },
+  });
+  const { proof } = await sampleTestProof(built);
+  const stale = await staleSampleTestLook(built, proof);
+  const projects: LibraryProject[] = [
+    { id: 'current', name: 'Current', createdAt: 1, updatedAt: 30, documents: [] },
+    { id: 'stale-only', name: 'Stale Shop', createdAt: 1, updatedAt: 20, documents: [] },
+    { id: 'bad-settings', name: 'Bad Settings Shop', createdAt: 1, updatedAt: 10, documents: [] },
+  ];
+
+  const readSpy = vi.spyOn(methodFlow, 'readSavedProjectMethods').mockImplementation(async projectId => {
+    if (projectId === 'stale-only') {
+      return {
+        methods: [{
+          methodId: stale.version.methodId,
+          name: 'Stale Look',
+          versions: [{ version: stale.version, proof: stale.proof, stale: true }],
+        }],
+      };
+    }
+    if (projectId === 'bad-settings') {
+      return {
+        methods: [{
+          methodId: built.methodId,
+          name: 'Unreadable Settings Look',
+          versions: [{
+            version: built,
+            proof: { ...proof, parameters: { margin: 999 } },
+            stale: false,
+          }],
+        }],
+      };
+    }
+    return { methods: [] };
+  });
+
+  expect(await readOtherProjectMethods('current', projects)).toEqual([]);
+  expect(await hasOtherProjectMethods('current', projects)).toBe(false);
+
+  readSpy.mockImplementation(async projectId => {
+    if (projectId === 'bad-settings') {
+      return {
+        methods: [{
+          methodId: built.methodId,
+          name: 'Usable Look',
+          versions: [{ version: built, proof, stale: false }],
+        }],
+      };
+    }
+    return { methods: [] };
+  });
+  expect(await readOtherProjectMethods('current', projects)).toHaveLength(1);
+  expect(await hasOtherProjectMethods('current', projects)).toBe(true);
 });

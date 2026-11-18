@@ -4,6 +4,7 @@ import {
   exportMimeType,
   type PixelBuffer,
 } from '@/lib/export/encode';
+import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import {
   resolveBatchExportLongEdgePx,
   type BatchExportSettings,
@@ -37,19 +38,26 @@ async function decodeFileToPixelBuffer(file: File): Promise<PixelBuffer> {
   };
 }
 
+export interface DetailedConfiguredExportPhoto {
+  readonly file: File;
+  readonly width: number;
+  readonly height: number;
+}
+
 /**
  * Resolves and encodes one project photo according to the reviewed batch export
- * settings. Straight-alpha PNG snapshots and session readbacks bypass 2D canvas
- * decoding so transparent pixels never premultiply on export.
+ * settings, returning the output File alongside its actual pixel dimensions.
+ * Straight-alpha PNG snapshots and session readbacks bypass 2D canvas decoding
+ * so transparent pixels never premultiply on export.
  */
-export async function exportConfiguredProjectPhoto(
+export async function exportConfiguredProjectPhotoDetailed(
   projectId: string,
   ref: LibraryDocumentRef,
   fileName: string,
   settings: BatchExportSettings,
   actions: CanvasActions,
   resolveOriginalFile: (ref: LibraryDocumentRef) => Promise<File | null>,
-): Promise<File | null> {
+): Promise<DetailedConfiguredExportPhoto | null> {
   const targetLongEdge = resolveBatchExportLongEdgePx(settings);
   const tabs = useDocumentTabsStore.getState();
   const hasOpenSession =
@@ -74,8 +82,19 @@ export async function exportConfiguredProjectPhoto(
       resolveOriginalFile,
     );
     if (!sourceFile) return null;
-    if (targetLongEdge === null && settings.format === 'png' && sourceFile.type === 'image/png') {
-      return new File([sourceFile], fileName, { type: 'image/png' });
+    if (
+      targetLongEdge === null
+      && settings.format === 'png'
+      && (sourceFile.type === 'image/png' || /\.png$/i.test(sourceFile.name))
+    ) {
+      const measured = await probeImageDimensionsFast(sourceFile);
+      if (measured) {
+        return {
+          file: new File([sourceFile], fileName, { type: 'image/png' }),
+          width: measured.width,
+          height: measured.height,
+        };
+      }
     }
     const decoded = await decodeFileToPixelBuffer(sourceFile);
     pixels =
@@ -94,5 +113,28 @@ export async function exportConfiguredProjectPhoto(
     },
     true,
   );
-  return new File([encoded], fileName, { type: exportMimeType(settings.format) });
+  return {
+    file: new File([encoded], fileName, { type: exportMimeType(settings.format) }),
+    width: pixels.width,
+    height: pixels.height,
+  };
+}
+
+export async function exportConfiguredProjectPhoto(
+  projectId: string,
+  ref: LibraryDocumentRef,
+  fileName: string,
+  settings: BatchExportSettings,
+  actions: CanvasActions,
+  resolveOriginalFile: (ref: LibraryDocumentRef) => Promise<File | null>,
+): Promise<File | null> {
+  const detailed = await exportConfiguredProjectPhotoDetailed(
+    projectId,
+    ref,
+    fileName,
+    settings,
+    actions,
+    resolveOriginalFile,
+  );
+  return detailed?.file ?? null;
 }
