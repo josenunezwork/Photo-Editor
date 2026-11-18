@@ -14,10 +14,16 @@ import type { TastePreviewV1 } from '@/ui/automation/agentRun/creative/partner/t
 import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
 import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextControllerOptions } from '@/ui/automation/agentRun/creative/partner/context/projectContextController';
 import type { Document } from '@/model/Document';
+import type { Command } from '@/state/history';
 import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
 import type { SubjectBackgroundStatus } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
+
+/** Local result carrying the native command that this Keep published. */
+export type CreativePartnerKeepOutcomeV1 =
+  | Exclude<CreativeAssignmentPublicationOutcomeV1, { code: 'committed' }>
+  | Readonly<Extract<CreativeAssignmentPublicationOutcomeV1, { code: 'committed' }> & { historyCommand: Command }>;
 
 export interface CreativePartnerRegionReviewV1 {
   readonly decisionId: string;
@@ -276,7 +282,7 @@ export interface CreativePartnerCanvasSessionV1 {
   peekRestorableKeep?(): import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null;
   restoreUndoneKeep?(snapshot: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null): boolean;
   /** Consumes only the exact live review prepared by the private native host. */
-  keep(review: CreativeAssignmentPublicationReviewV1): Promise<CreativeAssignmentPublicationOutcomeV1>;
+  keep(review: CreativeAssignmentPublicationReviewV1): Promise<CreativePartnerKeepOutcomeV1>;
   createRegionReview(): CreativePartnerRegionReviewV1 | null;
   markRegion(review: CreativePartnerRegionReviewV1): Promise<boolean>;
   cancelRegionMark(review: CreativePartnerRegionReviewV1): boolean;

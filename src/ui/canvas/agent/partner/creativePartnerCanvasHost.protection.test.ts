@@ -97,6 +97,7 @@ function fixture() {
       if (!held) return { code: 'refused', reason: 'publication-refused', reviewId: review.reviewId };
       kept = { draft: held.draft, currentSource: source, publicationId: review.reviewId, commandId: review.reviewId, isCurrent: () => keptCurrent };
       return { code: 'committed', reviewId: review.reviewId, branchId: review.branchId,
+        historyCommand: { label: 'Test Keep', do: () => {}, undo: () => {} },
         anchor: { currentSource: source, publicationId: review.reviewId, commandId: review.reviewId, ownedGraphDigest: review.graphDigest } };
     }),
     dismissPreview: vi.fn(() => true), recoveryRequired: () => false, dispose: vi.fn(),

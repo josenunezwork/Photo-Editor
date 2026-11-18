@@ -17,7 +17,7 @@ import { materializeDocumentGeometryPlan, type DocumentGeometryPlan } from '@/li
 import type { Document } from '@/model/Document';
 import { estimateDocumentRetainedBytes, formatBytes } from '@/lib/document/documentTabs';
 import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
 import {
   geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditHistoryLabel, geometryEditProgressMessage,
   geometryEditRecoveryRequiredMessage, geometryEditSuccessMessage, geometryEditMemoryMessage, geometryEditAllocationMessage, geometryEditRestoringMessage,
@@ -55,7 +55,7 @@ function resolveReplayAdapter(
   };
 }
 
-export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise<void> {
+export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise<DocumentCommitWitness | undefined> {
   const initial = useEditorStore.getState();
   const before = initial.document;
   const bridge = initial.resourceBridge;
@@ -196,7 +196,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       initial.releaseDocumentIsolation(token, () => useEditorStore.getState().document === committed && host.currentRuntime() === host.runtime && verifyInitial());
       released = true;
       host.toast(geometryEditSuccessMessage(host.plan.operation), 'success');
-      return;
+      return witness;
     }
 
     beforeCheckpoint = await adapter.capture(work.beforePlan, step);
@@ -305,6 +305,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     initial.releaseDocumentIsolation(token, () => useEditorStore.getState().document === committed && host.currentRuntime() === host.runtime && verifyInitial());
     released = true;
     host.toast(geometryEditSuccessMessage(host.plan.operation), 'success');
+    return witness;
   } catch {
     stopProgress();
     if (published || useEditorStore.getState().document !== before || useEditorStore.getState().history !== initial.history) {

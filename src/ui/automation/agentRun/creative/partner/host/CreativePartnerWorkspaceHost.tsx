@@ -18,7 +18,7 @@ import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
-import { askKeepInHistory, askPhotoReuseRequest, recordAskKeepCommands, replayAskPhotoRequests } from './askDocumentConversations';
+import { askKeepInHistory, askPhotoReuseRequest, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
@@ -54,7 +54,7 @@ import type { CreativeAssignmentReplyV1, CreativeAssignmentViewV1 } from '@/lib/
 import { inspectInitialLocalSubmissionV1 } from '@/ui/automation/agentRun/creative/partner/askFastPath';
 import { useAskWorkspaceDraftStore, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { useEditorStore } from '@/state/editorStore';
+import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativePartnerAuditionV1, CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { AskSelectedAreaAction } from '@/ui/automation/agentRun/creative/partner/AskSelectedAreaAction';
@@ -1616,26 +1616,31 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const keepingView = live.client.getView();
     const keptGraph = keepingView.displayedFrame?.attempt.origin === 'local' ? keepingView.currentDraft?.graph : null;
     const lookName = keepingView.brief?.originalText ?? '';
-    const historyBefore = keptUndo.before();
+    const undoBefore = useEditorStore.getState().history.undoStack;
     setUndone(false);
     const outcome = await live.keep(review);
     if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
-    else if (outcome.code === 'committed' && mounted.current) {
+    else if (outcome.code === 'committed') {
+      recordAskKeepCommand(outcome.historyCommand);
+      if (!mounted.current) return true;
       retireUnmetClauses(keepingView);
       clearAskMarkedArea();
       const keptRequests = conversation.pending;
-      // Only the first Keep over the photo comes back as a draft exactly; History itself says whether one is beneath.
-      const restorable = askKeepInHistory(historyBefore.undo) ? null : live.peekRestorableKeep?.() ?? null;
-      recordAskKeepCommands(historyBefore.undo, useEditorStore.getState().history.undoStack);
       conversation.pending = [];
       conversation.strength = null;
       conversation.generation++;
       setMessages(current => settleAskMessages(current, 'keep'));
       askSetLook.keep(null, null);
-      const layerId = useEditorStore.getState().document?.activeLayerId;
-      if (layerId) keptUndo.admit(historyBefore, layerId, { restorable, requests: keptRequests });
+      const { document, history: { undoStack } } = useEditorStore.getState();
+      const keptDocument = commandPublishedForDocument(document) === outcome.historyCommand && undoStack.at(-1) === outcome.historyCommand
+        ? document : null;
+      if (keptDocument?.activeLayerId) {
+        const restorable = askKeepInHistory(undoBefore) ? null : live.peekRestorableKeep?.() ?? null;
+        keptUndo.admitCommand(outcome.historyCommand, keptDocument.activeLayerId, { restorable, requests: keptRequests });
+      } else {
+        keptUndo.retire();
+      }
       const nativeEffects = live.readKeptLookEffects?.() ?? undefined;
-      const keptDocument = useEditorStore.getState().document;
       if (keptGraph && keptDocument) {
         try {
           const statistics = await actionsRef.current?.captureAskSetReference?.(keptDocument);
