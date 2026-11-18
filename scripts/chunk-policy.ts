@@ -216,7 +216,10 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/library/imageCollectionSchema.ts',
   'src/lib/library/imageCollectionTransactions.ts',
   'src/lib/library/libraryDb.ts',
+  // Library writes and the canvas share these small boundaries from boot.
+  'src/lib/library/libraryNotifications.ts',
   'src/lib/library/projectDocumentAccess.ts',
+  'src/lib/library/projectPhotoHead.ts',
   'src/lib/library/recentAssetView.ts',
   'src/lib/library/sharedImageQuota.ts',
   'src/lib/library/tileIntegrity.ts',

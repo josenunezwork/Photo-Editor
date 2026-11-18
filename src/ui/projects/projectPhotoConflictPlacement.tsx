@@ -3,7 +3,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { getProjectDocumentLink, projectPhotoIsStale } from './projectDocumentLinkage';
+import { getProjectDocumentLink, projectPhotoIsStale } from './projectDocumentLinkState';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { getProjectVersionWorkLease, subscribeProjectVersionWorkLease } from './projectVersionWorkLease';
 
