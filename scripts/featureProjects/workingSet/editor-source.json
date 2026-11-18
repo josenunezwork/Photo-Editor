@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ed29577ff1284d17a099d83263a6c20431b53ea6",
-  "editorRevision": "ed29577ff1284d17a099d83263a6c20431b53ea6",
+  "qualifiedBase": "932c630eef9492cbbbe4092f94d8d01e76c56182",
+  "editorRevision": "932c630eef9492cbbbe4092f94d8d01e76c56182",
   "files": [
     {
       "path": "index.html",
@@ -5896,8 +5896,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/jobOutcomeCopy.ts",
-      "sha256": "e5e52bd1f475c7c16b09808ffb2d1510898263ecb9ef797d61f9f86d34f317a7",
-      "bytes": 2659
+      "sha256": "1440dc8d4c847fb99b9238d166b567ad95ca53db629b1c7f44928ff90c999819",
+      "bytes": 2788
     },
     {
       "path": "src/lib/automation/project/jobs/planningReceipt.ts",
@@ -5941,18 +5941,18 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-      "sha256": "d0db57420933f8c9f9c2c49f9f753d942b510287d899ca0c01524a05757992b9",
-      "bytes": 6229
+      "sha256": "0a9661c24d8aa3e00d85f66fb4020870d7079643110584d5630989331d261277",
+      "bytes": 6235
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodKeep.ts",
-      "sha256": "55c7a1407c7fbb0302858d34492df885305d7162dc84760ebd535d79d5a63412",
-      "bytes": 11292
+      "sha256": "7d0fef1d5cf8ddca5994c2d66de71b94795894b8911a7a3f1c86cfb4588136a5",
+      "bytes": 14549
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodLibrary.ts",
-      "sha256": "8bca1554cddc968030e9c503e9b678c57091afedde7360cfd0d40c6edc28fe63",
-      "bytes": 17112
+      "sha256": "54b7621a9bceb6e05b4285cfd51fd67bfcb91604a0504548aafe7a9a15abe59f",
+      "bytes": 22054
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
@@ -5976,18 +5976,18 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStorage.ts",
-      "sha256": "a41f9262090db6c91383dbaa9e5c0552f5866202e2222d3318f0b8a372103a26",
-      "bytes": 14082
+      "sha256": "e9f756954c1cfb4ed7f422917f4a7f29dacdf9a485d01ff2f08d8b03fa79f650",
+      "bytes": 14096
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodTestFixtures.ts",
-      "sha256": "3d9ada3b057210ed18bafd7ddcf1eec4a84cfaacae980d0a67d2fe9a5c8b7f07",
-      "bytes": 4055
+      "sha256": "8643ce8c609d2a592522e6f9370fd261e48eec46237b039bf5bfae9dc0eb9e33",
+      "bytes": 4126
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodTypes.ts",
-      "sha256": "901aec125b482fd40a8b79f527609dd3d709ec1c90c445ec2991f264b3876912",
-      "bytes": 6773
+      "sha256": "f77898175b78ccdece50e28d2b45c61aeb0ca4d75d5aca0c5ff15e364882c9f4",
+      "bytes": 6802
     },
     {
       "path": "src/lib/automation/project/jobs/projectSeriesRestore.ts",
@@ -7716,8 +7716,8 @@
     },
     {
       "path": "src/lib/library/libraryDb.ts",
-      "sha256": "455cdf1f6467caf3fa233effcdd53d5a864e76083d6aed7551a0bd901b7570ad",
-      "bytes": 115444
+      "sha256": "ce0bde346cda2468fec04da7239a3689b97b5b2c7ed005b423f35bc8839d7a48",
+      "bytes": 115710
     },
     {
       "path": "src/lib/library/libraryMaintenance.ts",
@@ -9196,8 +9196,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "feae09c49c2571d7964cae89dcfcd582abee03b9fb1ca52fd7e7bccbbd6dc25a",
-      "bytes": 356797
+      "sha256": "e5fe885364729b7024492ad5514642d75c1c8ff85b7a9971cae551b1f26f70c3",
+      "bytes": 358319
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -14796,8 +14796,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "583d24779b6f2a728842ecd43dc2a5afa1f2cb53bf3b7d481133507f8d8ec9c9",
-      "bytes": 158146
+      "sha256": "0d9f7911357c732d98c544fe2b7d98b855363a67000fcc34ac402897f1cbade4",
+      "bytes": 159229
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -14856,8 +14856,8 @@
     },
     {
       "path": "src/ui/projects/ProjectJobOutcome.tsx",
-      "sha256": "1f9a933794997bcef55e3ce299c71350b2ffd540eae40c47e18c46db7bc92a0a",
-      "bytes": 2026
+      "sha256": "6075f2d2b1ce11463fae630b19bd60b0879f0706a06961becfe9307e5bb50c4f",
+      "bytes": 2383
     },
     {
       "path": "src/ui/projects/ProjectLifecycleArea.tsx",
@@ -15110,14 +15110,19 @@
       "bytes": 3630
     },
     {
+      "path": "src/ui/projects/project-methods-lazy/ProjectMethodComparison.tsx",
+      "sha256": "4f438bcd93dc9c808f8a4820060e5d5b2a5a4a62bf614c1986dade0727aeeca7",
+      "bytes": 4247
+    },
+    {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodEngineCard.tsx",
       "sha256": "a384b827a69da3fbf035ef91836236a660a3a0dfb00495134eaa659158378c96",
       "bytes": 11937
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProof.tsx",
-      "sha256": "e7775c49bb8dccb19ae9a548b2ca00722d38b65d17746527aaea0cf9eff55356",
-      "bytes": 6896
+      "sha256": "b1bb413502c738c13041dddf088e438a5f21b78e0722f1990f2ed1372fdd7f34",
+      "bytes": 3615
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodRecoveredReceipt.tsx",
@@ -15131,18 +15136,18 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "d9195ff62b1b722fbd8784eacd6e5c43f08801abb143346ed5e28654570804cd",
-      "bytes": 15188
+      "sha256": "f051ceb44c42f377b145fd2522c0bf4b3232ec14142f675a840b759764768e47",
+      "bytes": 13450
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "a2238c73a4266a852f3ef8fbebef45312e01ac8287f56df7184a2b1fdbad6873",
-      "bytes": 34679
+      "sha256": "481e866e378b1669757c01a3fa3cbdc2b534c993dbe687c8bbb134745bce9734",
+      "bytes": 36793
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
-      "sha256": "9b110159f83e303dcff1314a608e87146f2f3118e396151e325dc724f8f1c8f6",
-      "bytes": 2925
+      "sha256": "b03d82cff5d68034e5ad1d109968b3e69ecc7eca468a0f202f45d96bcac7ddc0",
+      "bytes": 2807
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodAuthoringPreviews.ts",
@@ -15151,8 +15156,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
-      "sha256": "b0dcb8b5653531eb752a5ea039bbb41b18da5b06a7989fee6cc67926819fee4f",
-      "bytes": 16731
+      "sha256": "0e6baff48ea1c66342e80ab195b990d961d8a72367ef60a4a722fd800bd9c65c",
+      "bytes": 18436
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodHandBuilt.ts",
@@ -15161,13 +15166,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts",
-      "sha256": "1305958f563bb31546988894df900f4072eba1826c5d80012b64b6c5404ca6b2",
-      "bytes": 5849
-    },
-    {
-      "path": "src/ui/projects/project-methods-lazy/projectMethodPoint.ts",
-      "sha256": "9797784e25466c77adceabc7b0bcc8e6b8bf85a6c22f54ff6962b382a4236bf9",
-      "bytes": 4694
+      "sha256": "7dbf5033b16f7977213f3f47b3c3867114502d272ca0e272939d20e886344b8b",
+      "bytes": 6329
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts",
@@ -15176,8 +15176,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsCopy.ts",
-      "sha256": "971e1cefa722302a748f6173b9ab038fef8693c8c3a45ce51c2e3e9d62fc2490",
-      "bytes": 18049
+      "sha256": "92924f9873b52adc2f7aaaec2acd4817c9cb5dd8e8b8a8685fe3e6d229d5ff02",
+      "bytes": 18089
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsStyles.ts",
@@ -15341,8 +15341,8 @@
     },
     {
       "path": "src/ui/projects/projectMethodsRequest.ts",
-      "sha256": "635367851e8a61ff8f6f807711531b964885d408774b0ce96f244b888e3427a4",
-      "bytes": 1552
+      "sha256": "361918a255652ac9aced2a98064ed121863a86deb62203541d6e1642dd016586",
+      "bytes": 1903
     },
     {
       "path": "src/ui/projects/projectNotesDraftSession.ts",
