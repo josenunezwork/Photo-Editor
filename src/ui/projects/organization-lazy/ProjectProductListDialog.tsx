@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import {
   candidateToProductMetadata,
+  clearProjectProductDetails,
   matchPhotosToProductList,
   parseProductListCsv,
   saveProjectProductListMatches,
@@ -19,6 +20,7 @@ import {
   DIALOG_CANCEL_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
+import type { ProjectDocumentOutcome, ProjectDocumentTarget } from '@/ui/projects/projectDocumentBatch';
 
 import {
   formatCandidateOptionLabel,
@@ -725,4 +727,48 @@ export function ProjectProductListSavedNotice({
       </button>
     </div>
   );
+}
+
+export async function clearSelectedProductDetails(
+  projectId: string,
+  targets: readonly ProjectDocumentTarget[],
+): Promise<{ outcomes: ProjectDocumentOutcome[]; receipt: ProductListSaveReceipt | null }> {
+  const { result: written, receipt } = await clearProjectProductDetails(
+    projectId,
+    targets.map((target) => target.id),
+  );
+  if (written.status !== 'missing') {
+    try { useLibraryStore.getState().applySyncProjectPostimage(written.project); }
+    catch { /* Hydrated cache catches up on next store read. */ }
+  }
+  const changed = new Set(receipt?.changes.map((change) => change.photoId));
+  const present =
+    written.status === 'missing'
+      ? new Set<string>()
+      : new Set(written.project.documents.map((ref) => ref.id));
+  return {
+    outcomes: targets.map<ProjectDocumentOutcome>((target) => ({
+      target,
+      status:
+        written.status === 'missing'
+          ? 'missing'
+          : !present.has(target.id)
+            ? 'absent'
+            : changed.has(target.id)
+              ? 'changed'
+              : 'no-op',
+    })),
+    receipt,
+  };
+}
+
+export async function undoSelectedProductDetails(
+  receipt: ProductListSaveReceipt,
+): Promise<boolean> {
+  const restored = await undoProjectProductListMatches(receipt);
+  if (restored.status !== 'missing') {
+    try { useLibraryStore.getState().applySyncProjectPostimage(restored.project); }
+    catch { /* Hydrated cache catches up on next store read. */ }
+  }
+  return restored.status === 'changed';
 }
