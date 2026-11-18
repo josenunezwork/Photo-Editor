@@ -8,10 +8,13 @@ const SAME_AS_EARLIER_RE = /^(?:(?:do |apply |use |give (?:it|me) )?(?:the )?sam
 // Only at the end of a clause: "warmer than before the crop" means something else, so it is left as it is.
 const EARLIER_COMPARISON_RE = /\s*\b(?:than|from|like|compared (?:to|with)) (?:(?:the|my|your) )?(?:last time|before|earlier|previously|last (?:edit|look|visit))$/u;
 const EARLIER_POSSESSIVE_RE = /\blast time'?s\b/gu;
+const THIS_PHOTO_SUFFIX_RE = / (?:for|on) this (?:photo|image|one)$/u;
 
 export type CreativeAssignmentEarlierReferenceV1 = Readonly<{
   /** The whole clause asks for the earlier kept look again. */
   same: boolean;
+  /** The wording explicitly points to the current photo. */
+  thisPhoto?: true;
   /** The clause with the backward reference removed: "a bit warmer than last time" reads "a bit warmer". */
   text: string;
 }>;
@@ -22,6 +25,8 @@ const normalise = (wording: string): string => wording.toLowerCase().replace(/[â
 export function readCreativeAssignmentEarlierReferenceV1(wording: string): CreativeAssignmentEarlierReferenceV1 | null {
   const text = normalise(wording);
   if (SAME_AS_EARLIER_RE.test(text)) return Object.freeze({ same: true, text: '' });
+  const own = text.replace(THIS_PHOTO_SUFFIX_RE, '');
+  if (own !== text && SAME_AS_EARLIER_RE.test(own)) return Object.freeze({ same: true, text: '', thisPhoto: true });
   const stripped = text.replace(EARLIER_COMPARISON_RE, '').replace(EARLIER_POSSESSIVE_RE, 'the').replace(/\s+/gu, ' ').trim();
   return stripped === text ? null : Object.freeze({ same: false, text: stripped });
 }

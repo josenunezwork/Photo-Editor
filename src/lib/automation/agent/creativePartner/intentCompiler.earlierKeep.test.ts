@@ -84,6 +84,11 @@ describe('a reopened photo builds on what it kept', () => {
     expect(supports(interpret('same as before', WARM_KEPT(true)))).toEqual([['same as before', 'already-satisfied']]);
     expect(describeAlreadySatisfiedReplyV1('same as before')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKeptLook);
   });
+  it.each(['same as before on this photo', 'the same look as last time for this photo'])('recognizes the current-photo wording “%s”', text => {
+    expect(readCreativeAssignmentEarlierReferenceV1(text)?.thisPhoto).toBe(true);
+    expect(supports(interpret(text, WARM_KEPT(true))).map(([, support]) => support)).toEqual(['already-satisfied']);
+    expect(describeAlreadySatisfiedReplyV1(text)?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKeptLook);
+  });
   it('puts the kept look back for "same as before but brighter" when the photo lost it', () => {
     const result = interpret('same as before but brighter', WARM_KEPT(false));
     expect(value(result, 'temperature', 'temperaturePermille')).toBe(480);

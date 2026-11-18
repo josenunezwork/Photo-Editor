@@ -1419,9 +1419,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         return;
       }
       const requests = reuse === 'previous' ? documentWorkspace.previousRequests() : [];
-      const earlier = reuse === 'previous' && readCreativeAssignmentEarlierReferenceV1(input.text)?.same === true ? readEarlierKeep() : null;
-      // A baked Keep already informs this photo's pixels, so ambiguous words stay on this photo.
-      const ownEarlierKeep = earlier !== null && (!requests.length || earlier.baked);
+      const reference = readCreativeAssignmentEarlierReferenceV1(input.text);
+      const ownEarlierKeep = reference?.thisPhoto === true
+        || (reuse === 'previous' && requests.length === 0 && reference?.same === true && readEarlierKeep() !== null);
       if (reuse === 'previous' && !ownEarlierKeep) {
         if (!requests.length) { setFailure(ASK_DOCUMENT_COPY.noPrevious); return; }
         setFailure(null);
@@ -1431,7 +1431,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
       const liveSetContext = detectAvailableAskSetContext();
       const effectiveSetCount = Math.max(availableSet.availableCount, liveSetContext.availableCount);
-      if (askSet.view.open) {
+      if (!ownEarlierKeep && askSet.view.open) {
         const explicitCompiled = readAskSetRequest(input.text, {
           hasOpenDocument: currentDocumentId !== null,
           availableSetCount: effectiveSetCount,
@@ -1462,7 +1462,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         });
         return { code: 'accepted' as const };
       }
-      if (effectiveSetCount > 0) {
+      if (!ownEarlierKeep && effectiveSetCount > 0) {
         const compiled = readAskSetRequest(input.text, {
           hasOpenDocument: currentDocumentId !== null,
           availableSetCount: effectiveSetCount,
