@@ -31,9 +31,9 @@ import {
   type CapabilityWorkerInternalTestOptions,
 } from './capabilityWorkerSource';
 
-export const CAPABILITY_IFRAME_BRIDGE_SCRIPT = `"use strict";(()=>{let b="",f=true,s=null,p=null;const k=()=>{if(s){const w=s;s=null;w.terminate();}};const r=(q)=>{const id=q&&typeof q.id==="number"?q.id:0;let w;try{w=f?new Worker(b):(s||(s=new Worker(b)));}catch(e){p.postMessage({id,ok:false,error:e&&e.message?String(e.message).slice(0,512):"capability-worker-init-failed"});return;}let d=false;const fin=(m,x,bad)=>{if(d)return;d=true;w.removeEventListener("message",onM);w.removeEventListener("error",onE);w.removeEventListener("messageerror",onME);if(f||bad){if(w===s)s=null;w.terminate();}p.postMessage(m,x);};const onM=(ev)=>{const v=ev.data;const x=v&&v.buffer instanceof ArrayBuffer?[v.buffer]:[];fin(v,x,!(v&&v.ok===true));};const onE=(ev)=>{if(ev&&ev.preventDefault)ev.preventDefault();fin({id,ok:false,error:ev&&ev.message?String(ev.message).slice(0,512):"capability-worker-crashed"},[],true);};const onME=()=>{fin({id,ok:false,error:"capability-worker-message-error"},[],true);};w.addEventListener("message",onM);w.addEventListener("error",onE);w.addEventListener("messageerror",onME);const ix=[];if(q&&q.rgbaBuffer instanceof ArrayBuffer)ix.push(q.rgbaBuffer);if(q&&q.summaryBuffer instanceof ArrayBuffer)ix.push(q.summaryBuffer);w.postMessage(q,ix);};const onI=(ev)=>{const d=ev.data;if(!d||d.op!=="init"||typeof d.workerSource!=="string"||!ev.ports||!ev.ports[0])return;window.removeEventListener("message",onI);f=d.freshWorkerPerRun!==false;b=URL.createObjectURL(new Blob([d.workerSource],{type:"text/javascript"}));p=ev.ports[0];p.onmessage=(pev)=>{const c=pev.data;if(c&&c.op==="close"){k();if(b){URL.revokeObjectURL(b);b="";}p.close();return;}r(c);};p.postMessage({ready:true});};window.addEventListener("message",onI);})();`;
+export const CAPABILITY_IFRAME_BRIDGE_SCRIPT = `"use strict";(()=>{if(self.origin!=="null"||window===window.top||!window.parent||window.parent===window)return;let b="",f=true,s=null,p=null;const k=()=>{if(s){const w=s;s=null;w.terminate();}};const r=(q)=>{const id=q&&typeof q.id==="number"?q.id:0;let w;try{w=f?new Worker(b):(s||(s=new Worker(b)));}catch(e){p.postMessage({id,ok:false,error:e&&e.message?String(e.message).slice(0,512):"capability-worker-init-failed"});return;}let d=false;const fin=(m,x,bad)=>{if(d)return;d=true;w.removeEventListener("message",onM);w.removeEventListener("error",onE);w.removeEventListener("messageerror",onME);if(f||bad){if(w===s)s=null;w.terminate();}p.postMessage(m,x);};const onM=(ev)=>{const v=ev.data;const x=v&&v.buffer instanceof ArrayBuffer?[v.buffer]:[];fin(v,x,!(v&&v.ok===true));};const onE=(ev)=>{if(ev&&ev.preventDefault)ev.preventDefault();fin({id,ok:false,error:ev&&ev.message?String(ev.message).slice(0,512):"capability-worker-crashed"},[],true);};const onME=()=>{fin({id,ok:false,error:"capability-worker-message-error"},[],true);};w.addEventListener("message",onM);w.addEventListener("error",onE);w.addEventListener("messageerror",onME);const ix=[];if(q&&q.rgbaBuffer instanceof ArrayBuffer)ix.push(q.rgbaBuffer);if(q&&q.summaryBuffer instanceof ArrayBuffer)ix.push(q.summaryBuffer);w.postMessage(q,ix);};const onI=(ev)=>{if(ev.source!==window.parent)return;const d=ev.data;if(!d||d.op!=="init"||typeof d.workerSource!=="string"||!ev.ports||!ev.ports[0])return;window.removeEventListener("message",onI);f=d.freshWorkerPerRun!==false;b=URL.createObjectURL(new Blob([d.workerSource],{type:"text/javascript"}));p=ev.ports[0];p.onmessage=(pev)=>{const c=pev.data;if(c&&c.op==="close"){k();if(b){URL.revokeObjectURL(b);b="";}p.close();return;}r(c);};p.postMessage({ready:true});};window.addEventListener("message",onI);})();`;
 
-export const CAPABILITY_IFRAME_BRIDGE_SHA256 = "'sha256-RhrC9n/V5Qggtg2lxIrknNvGy7Str5snqvtBdjgRwHo='" as const;
+export const CAPABILITY_IFRAME_BRIDGE_SHA256 = "'sha256-rw199jvF1xPySq8lGsRMbwaSN1wgX2diZjK7bqdLQlI='" as const;
 
 export const CAPABILITY_IFRAME_CSP_META =
   `default-src 'none'; script-src ${CAPABILITY_IFRAME_BRIDGE_SHA256}; worker-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'` as const;
@@ -139,6 +139,14 @@ interface MountedSandboxFrame {
   readonly port: MessagePort;
 }
 
+function randomRunId(): number {
+  const buf = new Uint32Array(2);
+  crypto.getRandomValues(buf);
+  const hi = (buf[0]! & 0x001f_ffff) * 0x1_0000_0000;
+  const id = hi + buf[1]!;
+  return id > 0 ? id : 1;
+}
+
 export function openBrowserCapabilitySandbox(
   def: CapabilityDefinition,
   options?: CapabilityBrowserSandboxOptions,
@@ -154,7 +162,6 @@ export function openBrowserCapabilitySandbox(
 
   let mounted: MountedSandboxFrame | null = null;
   let closed = false;
-  let nextId = 1;
   let queue: Promise<void> = Promise.resolve();
 
   const killFrame = (): void => {
@@ -273,7 +280,7 @@ export function openBrowserCapabilitySandbox(
   ): Promise<{ readonly buffer: ArrayBuffer } & CapabilityExecutionMetrics> =>
     enqueue(async () => {
       const frame = await ensureFrame(timeoutMs);
-      const id = nextId++;
+      const id = randomRunId();
       const maxAllowedMemoryBytes = effectiveCapabilityMemoryBytes(
         validated.limits.maxMemoryBytes,
         inputByteLength,

@@ -30,14 +30,16 @@ export const AGENTIC_CONNECT_SOURCES = [
   'http://127.0.0.1:48732',
 ] as const;
 
-// Exact SHA-256 pin for the immutable 65-line MessageChannel bridge inside the
+// Exact SHA-256 pin for the immutable MessageChannel bridge inside the
 // opaque-origin `<iframe sandbox="allow-scripts" srcdoc>` capability host
 // (`CAPABILITY_IFRAME_BRIDGE_SCRIPT` in `capabilityBrowserSandbox.ts`). `about:srcdoc`
 // inherits the parent document's CSP policy container alongside its own tighter
 // `<meta>` policy, so pinning this single hash authorizes only that bridge while
-// keeping arbitrary inline scripts and `unsafe-eval` blocked everywhere.
+// keeping arbitrary inline scripts and `unsafe-eval` blocked everywhere. The bridge
+// itself is inert unless `self.origin === 'null'`, it is not the top window, and the
+// first `init` message arrives from `window.parent` with a private `MessagePort`.
 export const CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH =
-  "'sha256-RhrC9n/V5Qggtg2lxIrknNvGy7Str5snqvtBdjgRwHo='" as const;
+  "'sha256-rw199jvF1xPySq8lGsRMbwaSN1wgX2diZjK7bqdLQlI='" as const;
 
 function connectSources(mode: CspBuildMode): readonly string[] {
   switch (mode) {

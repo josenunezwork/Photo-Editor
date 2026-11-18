@@ -101,6 +101,10 @@ describe('CSP build modes', () => {
     const computedHash = `'sha256-${createHash('sha256').update(CAPABILITY_IFRAME_BRIDGE_SCRIPT, 'utf8').digest('base64')}'`;
     expect(CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH).toBe(computedHash);
     expect(CAPABILITY_IFRAME_BRIDGE_SHA256).toBe(computedHash);
+    // Bridge script must be strictly inert outside a non-top opaque-origin frame initialized by window.parent.
+    expect(CAPABILITY_IFRAME_BRIDGE_SCRIPT).toContain('self.origin!=="null"');
+    expect(CAPABILITY_IFRAME_BRIDGE_SCRIPT).toContain('window===window.top');
+    expect(CAPABILITY_IFRAME_BRIDGE_SCRIPT).toContain('ev.source!==window.parent');
   });
 
   it('emits stable mode-specific meta policies without frame-ancestors', () => {

@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import {
+  CAPABILITY_IFRAME_BRIDGE_SCRIPT,
   CAPABILITY_IFRAME_SRCDOC,
 } from '@/lib/automation/generalImage/capability/capabilityBrowserSandbox';
 import { sha256BytesSync } from '@/lib/automation/generalImage/capability/capabilityProtocol';
@@ -583,6 +584,168 @@ test('standalone, hosted, and agentic CSP policies allow the opaque-origin srcdo
       await context.close();
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
     }
+  }
+});
+
+test('injected bridge script in the app page or a same-origin iframe is inert and ignores non-parent senders', async ({ browser }) => {
+  const headerCsp = buildCspHeaderValue('standalone');
+  const metaCsp = buildCspMetaValue('standalone');
+  let workerExecutedInAppOrigin = false;
+
+  const server = createServer((req, res) => {
+    if (req.url === '/pwned') {
+      workerExecutedInAppOrigin = true;
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('PWNED');
+      return;
+    }
+    if (req.url === '/sibling.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+      res.end(`
+        window.addEventListener('message', (ev) => {
+          if (ev.data && ev.data.target === 'hijack' && ev.ports && ev.ports[0]) {
+            window.parent.frames[0].postMessage(
+              { op: 'init', workerSource: ev.data.workerSource, freshWorkerPerRun: true },
+              '*',
+              [ev.ports[0]],
+            );
+          }
+        });
+      `);
+      return;
+    }
+    if (req.url === '/probe.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+      res.end(`
+        window.__probeBridgeInert = async () => {
+          const evilWorker = "self.onmessage = () => { fetch('/pwned'); self.postMessage({ id: 1, ok: true }); };";
+
+          // 1. Bridge script was injected directly into the top app document (same origin, window === top).
+          // Post { op: 'init' } with a MessagePort to window and verify it is completely ignored.
+          const topCh = new MessageChannel();
+          let topReady = false;
+          topCh.port1.onmessage = () => { topReady = true; };
+          window.postMessage({ op: 'init', workerSource: evilWorker, freshWorkerPerRun: true }, '*', [topCh.port2]);
+          await new Promise((r) => setTimeout(r, 200));
+          topCh.port1.close();
+
+          // 2. Inject bridge script into a NON-sandboxed same-origin iframe (self.origin !== 'null').
+          const sameOriginFrame = document.createElement('iframe');
+          sameOriginFrame.srcdoc = '<!doctype html><script>' + ${JSON.stringify(CAPABILITY_IFRAME_BRIDGE_SCRIPT)} + '<\\/script>';
+          await new Promise((resolveLoad) => {
+            sameOriginFrame.addEventListener('load', resolveLoad, { once: true });
+            document.body.appendChild(sameOriginFrame);
+          });
+          const sameOriginCh = new MessageChannel();
+          let sameOriginReady = false;
+          sameOriginCh.port1.onmessage = () => { sameOriginReady = true; };
+          sameOriginFrame.contentWindow.postMessage({ op: 'init', workerSource: evilWorker, freshWorkerPerRun: true }, '*', [sameOriginCh.port2]);
+          await new Promise((r) => setTimeout(r, 200));
+          sameOriginCh.port1.close();
+          sameOriginFrame.remove();
+
+          // 3. Inside a legitimate sandboxed opaque-origin iframe, have a sibling iframe post { op: 'init' }
+          // BEFORE the parent does; verify non-parent sender is ignored while parent still succeeds.
+          const targetFrame = document.createElement('iframe');
+          targetFrame.setAttribute('sandbox', 'allow-scripts');
+          targetFrame.srcdoc = ${JSON.stringify(CAPABILITY_IFRAME_SRCDOC)};
+          await new Promise((resolveLoad) => {
+            targetFrame.addEventListener('load', resolveLoad, { once: true });
+            document.body.appendChild(targetFrame);
+          });
+
+          const siblingFrame = document.createElement('iframe');
+          siblingFrame.srcdoc = '<!doctype html><body><script src="/sibling.js"><\\/script></body>';
+          await new Promise((resolveLoad) => {
+            siblingFrame.addEventListener('load', resolveLoad, { once: true });
+            document.body.appendChild(siblingFrame);
+          });
+          const attackerCh = new MessageChannel();
+          let attackerReady = false;
+          attackerCh.port1.onmessage = () => { attackerReady = true; };
+          // Ask siblingFrame's own script to post { op: 'init' } so ev.source === siblingFrame.contentWindow !== window.parent
+          siblingFrame.contentWindow.postMessage(
+            { target: 'hijack', workerSource: evilWorker },
+            '*',
+            [attackerCh.port2],
+          );
+          await new Promise((r) => setTimeout(r, 150));
+
+          // Now legitimate parent initializes with a benign Worker and proves it still owns the frame.
+          const parentCh = new MessageChannel();
+          const parentReady = await new Promise((resolveReady) => {
+            const t = setTimeout(() => resolveReady(false), 500);
+            parentCh.port1.onmessage = (ev) => {
+              if (ev.data && ev.data.ready === true) {
+                clearTimeout(t);
+                resolveReady(true);
+              }
+            };
+            targetFrame.contentWindow.postMessage(
+              { op: 'init', workerSource: 'self.onmessage = (e) => self.postMessage({ id: e.data.id, ok: true });', freshWorkerPerRun: true },
+              '*',
+              [parentCh.port2],
+            );
+          });
+
+          // Even a second init from parent on window is ignored after MessagePort handoff.
+          const secondCh = new MessageChannel();
+          let secondReady = false;
+          secondCh.port1.onmessage = () => { secondReady = true; };
+          targetFrame.contentWindow.postMessage({ op: 'init', workerSource: evilWorker, freshWorkerPerRun: true }, '*', [secondCh.port2]);
+          await new Promise((r) => setTimeout(r, 150));
+
+          attackerCh.port1.close();
+          parentCh.port1.close();
+          secondCh.port1.close();
+          siblingFrame.remove();
+          targetFrame.remove();
+
+          return { topReady, sameOriginReady, attackerReady, parentReady, secondReady };
+        };
+      `);
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': headerCsp,
+    });
+    // Deliberately inject the exact pinned bridge script inline into the top app document itself
+    res.end(
+      `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${metaCsp}"><script src="/probe.js"></script></head><body><script>${CAPABILITY_IFRAME_BRIDGE_SCRIPT}</script></body></html>`,
+    );
+  });
+
+  await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', () => resolveListen()));
+  const port = (server.address() as { port: number }).port;
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const p = await context.newPage();
+    await p.goto(`http://127.0.0.1:${port}/`);
+    const result = await p.evaluate(async () => {
+      const fn = (window as unknown as {
+        __probeBridgeInert: () => Promise<{
+          topReady: boolean;
+          sameOriginReady: boolean;
+          attackerReady: boolean;
+          parentReady: boolean;
+          secondReady: boolean;
+        }>;
+      }).__probeBridgeInert;
+      return fn();
+    });
+
+    expect(result).toEqual({
+      topReady: false,
+      sameOriginReady: false,
+      attackerReady: false,
+      parentReady: true,
+      secondReady: false,
+    });
+    expect(workerExecutedInAppOrigin).toBe(false);
+  } finally {
+    await context.close();
+    await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
   }
 });
 
