@@ -225,8 +225,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(192);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(192);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(191);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(191);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/projects/projectDocumentLinkage.ts');
@@ -426,12 +426,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
 
   it('co-locates the frozen Replay set minus the shared Hub contracts by artifact mode', () => {
     // The retained projection excludes removed UI sources while pinning its exact membership.
-    expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(86);
-    expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(86);
+    expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(85);
+    expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(85);
     const replaySourceMapDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(replaySourceMapDigest).toBe('f898304d582c3a3871c2a2468d66bb9f4c201ff2cc000495fcde965c8e9b3f8c');
+    expect(replaySourceMapDigest).toBe('867a7bf548da60a12de3c2b4e5d14b1bfee38ffca2b51225ec6043b47c7cdc32');
     const commonDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
@@ -447,7 +447,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
       ].sort().join('\n')}\n`)
       .digest('hex');
-    expect(agenticDigest).toBe('76a31e720833872509e0698b176e5e49b75e73b05861c3b7779d3b35b13ae30b');
+    expect(agenticDigest).toBe('78d94b9b0f6f7d192cb6afd4bd375d73b0fb1b76e3de129dfe9aff486c72e214');
     expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(85);
     for (const path of AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS) {
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
@@ -569,7 +569,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('keeps Agent execution optional while precaching the shared manual geometry codec', () => {
-    expect(manualChunkForPinnedSource('/project/src/ui/canvas/agent/agentDocumentGeometryExecution.ts')).toBe('agent-run');
+    expect(manualChunkForPinnedSource('/project/src/ui/canvas/agent/agentDocumentGeometryExecution.ts')).toBeUndefined();
     for (const path of [
       'src/engine/agentDocumentGeometryResourceCodec.ts',
       'src/engine/agentDocumentGeometryResources.ts',

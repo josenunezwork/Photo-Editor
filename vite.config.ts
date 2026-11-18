@@ -526,7 +526,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
 
   // Only the closed Agent execution modules consume completed-command witnesses.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentCommitWitness.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentRasterTransformExecution.ts' },
   // These shared leaves are reached only after their owning workspace opens.
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/provider/localPlanningFailure.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/memory/procedureSkillRetrieval.ts' },
@@ -1005,11 +1004,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts' },
   // Ask's colour words; the batch fill does not read them.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/selection/subjectBackgroundColours.ts' },
-  // Geometry execution enters CanvasView only through its reviewed dynamic
-  // import. Its static Agent-family dependencies otherwise form an assets/
-  // chunk that cannot resolve after an offline install, so bind this exact
-  // adapter to the already-loaded Agent Run family rather than minting a root.
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentDocumentGeometryExecution.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/photoToneCopy.ts' },
   // ResourceManager reaches the codec only through its fixed dynamic import;
@@ -1153,7 +1147,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // is that consumer, reached by `await import()` like its two neighbours, so
   // the pin and the reachability arrive together.
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionInspectionPair' },
-  { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentCheckpointDiff' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentCheckpointDiff.ts' },
   // cr-bytes B3: the run limits and the tool-name table were emitted as their
   // own install-precached `assets/agentRunLimits-*` chunk. Every static
   // importer is already under `agent-lazy/` or `agent-learn-lazy/` (the
