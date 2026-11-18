@@ -970,3 +970,71 @@ export async function renderAskStarterThumbnailsBatchV1(
     bgSampler.dispose();
   }
 }
+
+export interface RenderAskQuickVersionInputV1 {
+  readonly source: CreativePartnerStarterThumbnailSourceV1;
+  /** The on-device words, as Ask would draft them. */
+  readonly text: string;
+  readonly longEdge: number;
+  readonly peekPhotoStatistics?: () => PhotoStatistics | null;
+  readonly peekSubjectCutout?: () => AskStarterWorkingCutoutV1 | null;
+  readonly prepareSubjectCutout?: (signal: AbortSignal) => Promise<AskStarterWorkingCutoutV1 | null>;
+  readonly isCurrent?: () => boolean;
+  readonly signal: AbortSignal;
+  readonly encodePixels?: (pixels: ReadbackPixels) => string | null;
+}
+
+/**
+ * The whole photo with Ask's on-device version of `text` applied, at `longEdge`, for display beside slower work on the
+ * same request. It compiles through the same documents as the starter tiles and renders off-screen: it changes no
+ * document, History or canvas, and carries no authority to keep. Null when the device cannot draft it here.
+ */
+export async function renderAskQuickVersionV1(input: RenderAskQuickVersionInputV1): Promise<string | null> {
+  const stillCurrent = () => !input.signal.aborted && (!input.isCurrent || input.isCurrent());
+  const { document } = input.source;
+  const encode = input.encodePixels ?? ((pixels: ReadbackPixels) => encodeAskStarterThumbnailUrl(pixels));
+  const background = readSubjectBackgroundRequest(input.text, 'local', { width: document.width, height: document.height });
+  let cutout: AskStarterWorkingCutoutV1 | null = null;
+  if (background) {
+    cutout = input.peekSubjectCutout?.() ?? null;
+    if (!cutout && input.prepareSubjectCutout) {
+      try { cutout = await input.prepareSubjectCutout(input.signal); } catch { cutout = null; }
+    }
+    if (!cutout || !stillCurrent()) return null;
+  }
+  const sampler = input.source.renderer.createDraftThumbnailSampler(document, Math.max(1, Math.round(input.longEdge)));
+  if (!sampler) return null;
+  try {
+    let variant: Document | null;
+    let mask: Readonly<{ layerId: string; coverage: Float32Array }> | null = null;
+    if (cutout) {
+      const compiled = compileAskBackgroundStarterDocumentV1(document, input.text);
+      if (!compiled || typeof sampler.setMask !== 'function') return null;
+      variant = compiled.document;
+      mask = { layerId: compiled.maskLayerId, coverage: resampleAskStarterBackgroundMaskV1(cutout.alpha, cutout.width, cutout.height, sampler.width, sampler.height) };
+    } else {
+      const statistics = input.peekPhotoStatistics?.() ?? null;
+      variant = compileAskStarterDocumentV1(document, input.text, statistics);
+      if (!variant || variant === document) return null;
+      // A light backdrop stays as it is, as it does in the draft this stands in for.
+      const graph = typeof sampler.setMask === 'function' && !lookRequestsMood(input.text)
+        ? askOnDeviceGraphV1(input.text, { documentId: document.id, width: document.width, height: document.height }, statistics) : null;
+      const plain = graph ? await sampleStarterVariant(sampler, document, input.signal) : null;
+      if (graph && (!plain || !stillCurrent())) return null;
+      const reference = plain ? analyseLightBackground(plain) : null;
+      const protectedLook = plain && reference && graph ? compileAskLightBackgroundGraphDocumentV1(document, graph) : null;
+      if (plain && reference && protectedLook) {
+        variant = protectedLook.document;
+        mask = { layerId: protectedLook.maskLayerId, coverage: Float32Array.from(expandLightBackgroundMask(
+          lightBackgroundSubjectMask(plain, reference, input.peekSubjectCutout?.()), sampler.width, sampler.height, document.selection), value => value / 255) };
+      }
+    }
+    if (mask) sampler.setMask!(mask.layerId, mask.coverage);
+    let pixels: ReadbackPixels | null;
+    try { pixels = await sampleStarterVariant(sampler, variant, input.signal); }
+    finally { if (mask) sampler.setMask!(mask.layerId, null); }
+    return pixels && stillCurrent() ? encode(pixels) : null;
+  } finally {
+    sampler.dispose();
+  }
+}
