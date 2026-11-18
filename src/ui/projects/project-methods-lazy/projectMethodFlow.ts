@@ -1,7 +1,7 @@
 import type { ProjectMethodKeepReconciliation, ProjectMethodUndoReconciliation } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
-import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod } from '@/lib/automation/generalImage/methodLibrary';
+import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageRecipeSaveOptions } from '@/lib/automation/generalImage/methodLibrary';
 import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
@@ -135,7 +135,7 @@ export type ProjectMethodSaveOutcome = 'saved' | 'stale' | 'quota' | 'failed';
  * Save checks the proof against the context the person sees now. A change after the samples were accepted makes the proof
  * stale and nothing is written.
  */
-export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null): Promise<ProjectMethodSaveOutcome> {
+export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null, options?: GeneralImageRecipeSaveOptions): Promise<ProjectMethodSaveOutcome> {
   const existing = await readProjectMethods(projectId);
   if (existing.status !== 'ready' && existing.status !== 'empty') return 'failed';
   const view = await methodVersionView(current, proof, existing.status === 'ready' ? existing.methods : []);
@@ -143,13 +143,18 @@ export async function saveProvenProjectMethod(projectId: string, current: Method
   if (!view.canSave) return view.saved ? 'saved' : 'quota';
   const list = existing.status === 'ready' ? existing : await listProjectMethods(projectId);
   if (list.status !== 'ready') return 'failed';
-  const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true);
+  const trimmedSource = options?.sourceProjectName?.trim().slice(0, 256);
+  const saveOptions = trimmedSource || options?.samplePreviewDataUrl ? {
+    ...(trimmedSource ? { sourceProjectName: trimmedSource } : {}),
+    ...(options?.samplePreviewDataUrl ? { samplePreviewDataUrl: options.samplePreviewDataUrl } : {}),
+  } : undefined;
+  const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true, saveOptions);
   return saved.status === 'saved' || saved.status === 'existing' ? 'saved'
     : saved.status === 'quota' ? 'quota' : saved.status === 'invalid' || saved.status === 'stale' ? 'stale' : 'failed';
 }
 
 // ── Saved methods ───────────────────────────────────────────────────────────
-export { readSavedProjectMethods, type SavedProjectMethod } from './projectMethodSavedLooks';
+export { readSavedProjectMethods, type SavedProjectMethod, type SavedProjectMethodVersion } from './projectMethodSavedLooks';
 /** A rename or change makes a successor version; the old version and its proof stay untouched. */
 export async function successorProjectMethod(base: GeneralImageMethodVersion, history: readonly GeneralImageMethodVersion[], next: GeneralImageMethodVersion) {
   const edited = await editMethodVersion(base, history, { definition: next.definition });
