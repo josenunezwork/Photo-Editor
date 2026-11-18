@@ -194,7 +194,7 @@ These matches were checked and intentionally excluded from the relocation invent
 
 * `scripts/check-command-palette-boundary.test.ts:12-26`,
   `scripts/check-segmentation-lazy-boundary.test.ts:32-83`,
-  `scripts/check-project-mission-boundary.test.ts:9-46`,
+  [`scripts/check-project-mission-boundary.test.ts` (lines 9-46)](https://github.com/josenunezwork/Photo-Editor/blob/ff15e7f8495b51830dce60f4eca5f9363a45720a/scripts/check-project-mission-boundary.test.ts#L9-L46),
   `scripts/inspect-client-privacy-dist.test.ts:22-206`, and
   `scripts/check-bundle-budget.test.ts:172-190` use a local variable named `dist` for temporary
   directories under `tmpdir()`. They do not read the repository-root `dist`.

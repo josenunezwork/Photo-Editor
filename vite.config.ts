@@ -22,7 +22,6 @@ import {
   isCullOnDemandChunkName,
   isCreativeStudioOnDemandChunkName,
   isLocalSegmentationOnDemandChunkName,
-  isProjectMissionOnDemandChunkName,
   designerTeamOnDemandChunkRoot,
   agentExperienceOnDemandChunkRoot,
   agentLookOnDemandChunkRoot,
@@ -233,7 +232,6 @@ function hostedArtifactPostBuild() {
         historyRecorder: emittedFiles(resolve(dist, 'history-recorder-lazy')),
         creativeStudio: emittedFiles(resolve(dist, 'creative-studio-lazy')),
         segmentation: emittedFiles(resolve(dist, 'segmentation-lazy')),
-        projectMission: emittedFiles(resolve(dist, 'project-mission-lazy')),
         // Agent Experience (AX3) reserved family roots. Enumerated even while
         // empty so their on-demand exclusion is PROVEN by the pure manifest
         // builder's own tests rather than accidental-by-omission (the standard
@@ -531,7 +529,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/agent/local/agentLocalRegionHandoff.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/localRegionCountBound.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionSuggestionText.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectMissionModel.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/shared/BatchTreatmentJourney.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectVisualAnalysis.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectAutomationWorkspaceCopy.ts' },
@@ -630,54 +627,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // a product contract, not a substring heuristic". Naming the whole graph once
   // also spends one chunk of framing instead of two.
   { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/approvedMaskAuthority.ts' },
-  // ── cr-precache-evict (2026-09-05, north-star §11.38) ──────────────────────
-  // Two install-precache evictions, kept as ONE contiguous block at the head of
-  // the list because `manualChunkForPinnedSource` returns the FIRST match: these
-  // are all exact pins for paths no other pin names, so their position cannot
-  // shadow anything below, and holding them together keeps a concurrent lane's
-  // added pin from interleaving with them.
+  // The recipe runner loads on demand from AutomationWorkspaceHost. Its exact
+  // pins precede broader automation pins so shared directory names cannot move
+  // the runner into the install precache.
   //
-  // (A) `project-automation` — the workspace `AutomationWorkspaceHost` already
-  // fetches with `lazy(() => import(...))`, plus the three treatment surfaces
-  // exclusively inside its graph.
-  //
-  // Exact paths, one line per module, and NOT a `src/ui/automation/` prefix
-  // rule: that directory also holds the Agent Run workspace (pinned to
-  // `agent-run` below), the Jobs surfaces and the shared automation panels,
-  // none of which move.
-  //
-  // The list is 35 modules, not the 6 doors, and that is the whole-layer-filters
-  // lesson repeated: MEASURED on this lane's first build, pinning only the six
-  // workspace entry modules moved 63.48 kB and left the other 38 members of the
-  // one baseline `assets/ProjectAutomationWorkspace-*.js` chunk behind in
-  // install precache. Rollup does not follow a manual chunk's exclusive
-  // dependencies into it; the pin list has to name them.
-  //
-  // Shared reference-image contracts still have precached consumers. The image
-  // dimension parser also serves ordinary editor imports. These three stay in
-  // assets; workspace-only helpers are pinned above to their actual consumers.
+  // Reference-image types and the image dimension parser stay in assets for
+  // their editor consumers.
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/FullProjectRequestWorkspace.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/OutcomeMemoryDisclosure.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/ProjectIntentCandidateReviewDialog.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/ProjectMissionWorkspaceBoundary.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/fullProjectRequestModel.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectIntentPlanComparisonModel.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectIntentPlanningModel.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectIntentReviewSummary.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectIntentReviewerDecisions.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectIntentTreatmentHandoffReviewModel.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectIntentTreatmentImportModel.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/aiTreatment/AiTreatmentWorkspace.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/aiTreatment/AiTreatmentPlanChangesCard.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/aiTreatment/aiTreatmentComposeIssues.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/aiTreatment/aiTreatmentPlanChanges.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/aiTreatment/aiTreatmentWorkspaceModel.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/agentRun/autopilot/regions/LocalRegionSuggestionPanel.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/agentRun/autopilot/regions/localRegionCleanupModel.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/AdaptiveBatchWorkspace.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/AutomationCurrentRun.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectIntentTreatmentHandoff.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/localSpatialReview.ts' },
@@ -947,7 +903,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', modes: ['agentic'], path: 'src/ui/canvas/segmentation-lazy/samSelectionClient.ts' },
   { chunk: 'local-segmentation', match: 'exact', modes: ['agentic'], path: 'src/ui/canvas/segmentation-lazy/samSelectionCopy.ts' },
   { chunk: 'local-segmentation', match: 'exact', modes: ['agentic'], path: 'src/lib/segmentation/samSelectionProtocol.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/automation/agentRun/autopilot/regions/LocalSegmentationMaskPanel.tsx' },
   /*
    * CR7c Cut 2 — Circle It's ring review, measured into this existing root.
    *
@@ -983,9 +938,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // preview surface only through its settled-goal dynamic import. Exact pins
   // must precede the generic agentRun prefix below.
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentSpeculativeRenderLimits.ts' },
-  // The AX32 provenance card (its manifest and envelope pins are below) lives
-  // under `agentRun/autopilot/steps/`, inside the agentRun prefix, so its exact
-  // pin is declared here to keep its `agent-learn` residency.
   // CR8c, 2026-09-04 — three pins that keep this lane's cost off install
   // precache. MEASURED, not assumed: without them the first build reds nothing
   // but moves install-precache 1121.65 -> 1125.61 (+3.96 kB against 4.35 kB of
@@ -1307,7 +1259,6 @@ export function emittedChunkFileName(chunkName: string): string {
   const isCullChunk = isCullOnDemandChunkName(chunkName);
   const isCreativeStudioChunk = isCreativeStudioOnDemandChunkName(chunkName);
   const isLocalSegmentationChunk = isLocalSegmentationOnDemandChunkName(chunkName);
-  const isProjectMissionChunk = isProjectMissionOnDemandChunkName(chunkName);
   // Designer Team lanes each own a root so the bundle auditor can
   // attribute a move to a lane rather than to "the design work".
   const designerTeamRoot = designerTeamOnDemandChunkRoot(chunkName);
@@ -1412,10 +1363,6 @@ export function emittedChunkFileName(chunkName: string): string {
   // cold offline merge works.
   const wholeLayerFiltersRoot = wholeLayerFiltersOnDemandChunkRoot(chunkName);
   if (wholeLayerFiltersRoot) return `${wholeLayerFiltersRoot}/[name]-[hash].js`;
-  // cr-precache-evict (2026-09-05). `project-mission` keeps its own arm below
-  // and its own root: these two names are near-neighbours on purpose and share
-  // no prefix rule, because `check-project-mission-boundary.ts` requires
-  // exactly one chunk under `project-mission-lazy/`.
   const projectAutomationRoot = projectAutomationOnDemandChunkRoot(chunkName);
   if (projectAutomationRoot) return `${projectAutomationRoot}/[name]-[hash].js`;
   const projectMethodRoot = projectMethodOnDemandChunkRoot(chunkName);
@@ -1436,11 +1383,9 @@ export function emittedChunkFileName(chunkName: string): string {
               ? 'creative-studio-lazy/[name]-[hash].js'
               : isLocalSegmentationChunk
                 ? 'segmentation-lazy/[name]-[hash].js'
-                : isProjectMissionChunk
-                  ? 'project-mission-lazy/[name]-[hash].js'
-                  : chunkName === 'history-recipe-recorder'
-                    ? 'history-recorder-lazy/[name]-[hash].js'
-                    : 'assets/[name]-[hash].js';
+                : chunkName === 'history-recipe-recorder'
+                  ? 'history-recorder-lazy/[name]-[hash].js'
+                  : 'assets/[name]-[hash].js';
 }
 
 /**

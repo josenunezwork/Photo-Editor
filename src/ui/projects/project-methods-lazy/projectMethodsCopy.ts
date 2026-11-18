@@ -39,8 +39,14 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   engineTitle: 'Image Engine',
   engineSends: (count: number, edge: number) => `The image engine shares ${countNoun(count, 'sample preview')} up to ${edge} px on the long edge and your description with OpenAI. Originals and other photos stay on this device.`,
   engineCap: (capMicros: number) => `Reserves up to ${dollars(capMicros)} in all, ${dollars(PROJECT_METHOD_AUTHORING.reserveMicros)} per step, for at most ${countNoun(Math.min(PROJECT_METHOD_AUTHORING.calls, Math.floor(capMicros / PROJECT_METHOD_AUTHORING.reserveMicros)), 'step')}. No image generation.`,
-  engineCapHelp: `Up to ${PROJECT_METHOD_AUTHORING.milliseconds / 60_000} minutes. If OpenAI reports a charge above the step limit, the engine stops and shows the reported charge.`,
-  engineNoBudget: `Your spending limit is below the ${dollars(PROJECT_METHOD_AUTHORING.reserveMicros)} the image engine needs for one step.`,
+  // Rollup can evaluate the dialog before the image-task chunk initializes
+  // its limits. Read them when the engine card renders.
+  get engineCapHelp() {
+    return `Up to ${PROJECT_METHOD_AUTHORING.milliseconds / 60_000} minutes. If OpenAI reports a charge above the step limit, the engine stops and shows the reported charge.`;
+  },
+  get engineNoBudget() {
+    return `Your spending limit is below the ${dollars(PROJECT_METHOD_AUTHORING.reserveMicros)} the image engine needs for one step.`;
+  },
   engineConfirm: 'Share Samples and Write',
   engineReviewShare: 'Review Sample Previews',
   engineCancelPreviews: 'Cancel Previews',

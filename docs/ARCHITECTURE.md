@@ -548,14 +548,12 @@ src/ui/automation/agentRun/creative/partner/activity/ factual live assignment an
 src/ui/automation/agentRun/creative/partner/demonstration/ explicit manual-edit interpretation review
 src/ui/automation/agentRun/creative/partner/host/ stable Ask subscription and private canvas-session entry
 src/ui/canvas/agent/partner/                   lazy private Ask session and native canvas composition
-src/ui/automation/agentRun/autopilot/           retained shared regional review controls
-src/ui/automation/agentRun/autopilot/regions/  shared marking, suggestions, segmentation
 src/ui/automation/agentRun/hooks/              retained shared hooks
 src/ui/automation/agentShift/                  scheduled browser-shift status and controls
-src/ui/automation/aiTreatment/                 treatment planning, preview, canary review
+src/ui/automation/aiTreatment/                 editor overlay for CLI treatment runs
 src/ui/automation/jobs/                        durable-job and current-run presentation
 src/ui/automation/projectFanOut/               reviewed project fan-out controls
-src/ui/automation/projectMission/              mission, intent, and full-request workspaces
+src/ui/automation/projectMission/              project recipe runner and batch model
 src/ui/automation/shared/                      cross-lane navigation and presentation helpers
 src/lib/automation/                            UI-neutral contracts and execution boundaries
 src/lib/automation/agent/                      bounded agent contracts and canvas port
@@ -613,7 +611,7 @@ implements GPU access, browser IO, transient documents, checked snapshots,
 inspection, and exact resource commands; automation asks only for the typed
 capabilities declared by that port.
 
-The UI directories group operator journeys, not authority. `agentRun/creative/` presents Ask, `agentRun/generalImage/` presents the optional image engine, and `agentRun/workspace/AgentWorkspaceShell` hosts Ask. Provider and source controls used by Ask remain shared. Agent Shift, AI Treatment and Jobs present their own planned or durable workflows. Creative Studio remains separately lazy and zero-authority.
+The UI directories group operator journeys, not authority. `agentRun/creative/` presents Ask, `agentRun/generalImage/` presents the optional image engine, and `agentRun/workspace/AgentWorkspaceShell` hosts Ask. Provider and source controls used by Ask remain shared. Agent Shift shows scheduled work and Jobs shows durable runs. The treatment overlay displays progress from the CLI, and the project recipe runner queues work to Jobs. Creative Studio remains separately lazy and zero-authority.
 
 Within the agent contract, brief/capability/delegation/ghost/local/plan directories prepare bounded
 work; execution/layer/selection/recipe directories admit exact typed mutations; MCP, operation, and
@@ -1081,14 +1079,10 @@ empty core fails, and a core under half of the product warns that drift was not 
 
 ## UI Layout
 
-**The seven largest files are deliberately large.** `AgentRunWorkspace.tsx`, `CanvasView.tsx`,
-`editorStore.ts`, `useCanvasInteraction.ts`, `AiTreatmentWorkspace.tsx`, `MenuBar.tsx`, and
-`PropertiesPanel.tsx` were each deep-read and adversarially reviewed on 2026-09-01: their size is
-held by named mechanisms (shared-closure authority, ordering-as-semantics, source-text scanners,
-the single-closure command catalog), not accretion. Per-file region maps, the named accretion
-margins, and the binding rules for any future extraction live in
-[`docs/adr/0068-deliberate-largeness.md`](./adr/0068-deliberate-largeness.md) — use its §2 as the
-navigation index into each file, and do not propose size-driven splits against them.
+The [deliberate-largeness review](./adr/0068-deliberate-largeness.md) records why large files
+such as `CanvasView.tsx`, `editorStore.ts`, `useCanvasInteraction.ts`, `MenuBar.tsx`, and
+`PropertiesPanel.tsx` keep their coordination in one place. Use §2 for the section maps and the
+rules for extracting code from files that still ship.
 
 The React presentation layer lives under `src/ui/`: `src/ui/layout/` owns the application frame
 and chrome, `src/ui/panels/` owns docked editor panels, `src/ui/canvas/` owns the WebGL host and

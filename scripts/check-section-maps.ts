@@ -46,12 +46,7 @@ export interface CheckSectionMapsOptions {
  * not an exemption: the check goes red again the moment the name resolves or
  * disappears from the terminator, so the row must leave with the fix.
  */
-export const SECTION_MAP_READER_BACKLOG: ReadonlyMap<string, readonly string[]> = new Map([
-  [
-    'src/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx',
-    ['shared/qr1ExhaustiveDeps.behavior.test.ts'],
-  ],
-]);
+export const SECTION_MAP_READER_BACKLOG: ReadonlyMap<string, readonly string[]> = new Map();
 
 function sourceLineCount(source: string): number {
   if (source.length === 0) return 0;

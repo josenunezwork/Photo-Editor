@@ -36,7 +36,6 @@ const editorScriptTests = new Set([
   'check-docs-indexes.test.ts',
   'check-docs.test.ts',
   'check-hosted-readiness.test.ts',
-  'check-project-mission-boundary.test.ts',
   'check-section-maps.test.ts',
   'check-segmentation-lazy-boundary.test.ts',
   'check-ui-contract.test.ts',

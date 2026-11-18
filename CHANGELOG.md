@@ -26,6 +26,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- **Make These Consistent** asks how every photo should look and puts the on-device settings first when the image engine is unavailable.
+- Sample suggestions show how many photos have been read and prefer photos where the device can find the product.
+- **Check the Samples** fits three cards across on desktop, shows whole photos without cropping, and keeps Save in reach. Checks start collapsed, and you name the look when you save it.
+- The project header gives **Make These Consistent** the main action. **Options → Run Recipe…** opens saved recipes, and saved Ask context is under **Options**.
+- **Ask** opens beside the project grid with the selected photos. The selection bar puts **Ask** and **Make These Consistent** ahead of **Selection Actions**.
+- Project screens share one image engine status and setup. Before requesting a look, you can see the total and per-step spending limits. The engine respects a lower session limit, and you can stop the request and return to your on-device settings.
+- The project toolbar labels photo sets as photos and shows the visible count when the grid hides items. Thumbnail size, crop and shortcuts are available from toolbar controls.
+- Project cards show a mosaic of the set, a photo count and what is waiting for review.
+- The project footer summarizes the set in one line. **Details** opens the device information, and the storage bar appears when space needs attention.
+- The older AI Treatment, Full Project Request, Batch Treatment Scope, Local Region Cleanup and Adaptive Batch screens have retired. **Run Recipe** and **Jobs** remain available for recipe batches.
 - **Panning, zooming and brushing large photographs stay smooth at display frame rate.** Working on 12–48 MP photographs with adjustment layers keeps pan, zoom, brush, eraser and healing gestures fluid without stroke-start pauses, mid-gesture autosave stalls, or full-layer readbacks, while preserving identical composite pixels and exact one-step Undo.
 - Select > Subject and Select > Background apply a normal, undoable selection in one click, including on large photographs, using the same cached local cutout as Ask. Selection tool options offer both actions with add, subtract and intersect modifiers; no photo leaves the device.
 - **Background changes in Ask preview as real before/after starting tiles at any photo size.** When an open photo has a clear subject, Ask prepares the subject cutout once in idle time after the first starting tiles paint, ranks **Blur background**, **Darken background**, and **Colour pop** alongside the whole-photo starters (showing at most one background tile in the primary row and any others under **More Starting Points**), reuses that cutout immediately on click without recomputing it, and silently omits background tiles on photos with no clear subject.

@@ -59,7 +59,6 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `check-chunk-evaluation.ts` | *(no npm alias; `npx vite-node scripts/check-chunk-evaluation.ts [dist]`, run by the bundle gate and build-backed engine suite)* | Imports every application JavaScript chunk from Vite's production manifest on a fresh Chromium page, both first and after the entry. Rejects module-evaluation failures and blocks external requests; worker scripts remain in their separate build. |
 | `psd-package-aliases.ts` | *(imported by `vite.config.ts` and `vitest.config.ts`)* | Shares exact PSD package aliases so builds and tests use the shipped ESM source and the bounded compression adapter. |
 | `check-command-palette-boundary.ts` | *(imported by `check-bundle-budget.ts`; also runnable directly)* | Keeps the Agent Run goal-preflight graph out of the install precache. |
-| `check-project-mission-boundary.ts` | *(imported by `check-bundle-budget.ts`; also runnable directly)* | Keeps Project Mission code out of the eager graph. |
 | `remote-model-artifacts.ts` | *(imported by `check-bundle-budget.ts` and the model loaders)* | Pins each first-use model file (immutable revision URL and SHA-256) and the only chunk allowed to name it. |
 | `check-segmentation-lazy-boundary.ts` | *(imported by `check-bundle-budget.ts`; also runnable directly)* | Keeps the local-segmentation model lazy. |
 | `check-ui-contract.ts` | `ui:contract:check` | UI copy and design-token contract gate. |

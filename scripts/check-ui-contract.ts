@@ -454,8 +454,7 @@ export const BARE_PLURAL_PATTERN = new RegExp(
  * - `agentSelectionScopedAdjustmentPlan.ts`, `assignmentFixtures.ts` — the
  *   `a8:W x H:…` mask digest and its fixture. That digest is a wire contract
  *   compared across a run; changing its bytes would invalidate every approval.
- * - `aiTreatmentCompanion.ts`, `aiTreatmentPlanChanges.ts` — a dimensions map key
- *   and a Set key used to ask whether every selected document is one size.
+ * - `aiTreatmentCompanion.ts` — a dimensions map key.
  * - `Document.ts`, `layerStyleMeta.ts` — search-alias term lists. They push BOTH
  *   `N effect` and `N effects` on purpose, so either query finds the layer, and
  *   nothing renders them. `countNoun` would collapse them to one and break
@@ -471,7 +470,6 @@ export const DIMENSION_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
   'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 1,
   'src/lib/automation/provider/aiTreatmentCompanion.ts': 1,
   'src/lib/command/commandAliases.ts': 3,
-  'src/ui/automation/aiTreatment/aiTreatmentPlanChanges.ts': 1,
 };
 
 export const PLURAL_SPLIT_BACKLOG: Readonly<Record<string, number>> = {

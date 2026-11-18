@@ -16,7 +16,6 @@ import {
   PERFORMANCE_ON_DEMAND_CHUNK_NAMES,
   PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
   PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
-  PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
   WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
   WORKER_ON_DEMAND_OUTPUT_ROOT,
   WORKER_OUTPUT_FILE_KINDS,
@@ -39,7 +38,6 @@ import {
   isLocalSegmentationOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
   isProjectAutomationOnDemandChunkName,
-  isProjectMissionOnDemandChunkName,
   isWholeLayerFiltersOnDemandChunkName,
   projectAutomationOnDemandChunkRoot,
   projectMethodOnDemandChunkRoot,
@@ -118,13 +116,6 @@ describe('reviewed non-agent on-demand roots', () => {
     expect(isCreativeStudioOnDemandChunkName('CreativeStudioRoot')).toBe(false);
     expect(isCreativeStudioOnDemandChunkName('creative-studio-controller')).toBe(false);
     expect(isCreativeStudioOnDemandChunkName('assets/creative-studio-root')).toBe(false);
-  });
-
-  it('keeps only the exact Batch Treatment matcher chunk on its first-use root', () => {
-    expect([...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES]).toEqual(['ProjectMissionWorkspace']);
-    expect(isProjectMissionOnDemandChunkName('ProjectMissionWorkspace')).toBe(true);
-    expect(isProjectMissionOnDemandChunkName('ProjectMissionWorkspaceFuture')).toBe(false);
-    expect(isProjectMissionOnDemandChunkName('project-mission')).toBe(false);
   });
 });
 
@@ -290,7 +281,6 @@ describe('Designer Team on-demand roots', () => {
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
       ...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
-      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
       ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
       ...AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
     ]);
@@ -337,7 +327,6 @@ describe('Agent Experience on-demand roots', () => {
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
       ...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
-      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
       ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
       ...AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
     ]);
@@ -395,7 +384,6 @@ describe('Canvas Reply reserved on-demand roots', () => {
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
       ...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
-      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
       ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
       ...AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
     ]);
@@ -453,7 +441,6 @@ describe('the whole-layer CPU filter root', () => {
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
       ...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
-      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
       ...AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
     ]);
     for (const name of WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
@@ -483,15 +470,9 @@ describe('the two 2026-09-05 install-precache eviction roots', () => {
     expect(agentProviderOnDemandChunkRoot('agent-provider')).toBe('agent-provider-lazy');
   });
 
-  it('never captures the separately reserved project-mission root', () => {
-    // The load-bearing near-miss for this pair. `project-mission-lazy/` holds
-    // the Batch Treatment matcher and `scripts/check-project-mission-boundary.ts`
-    // requires EXACTLY ONE chunk under it; a `startsWith('project-')` rule here
-    // would route the matcher into the workspace root and break that boundary
-    // while every byte fence stayed green.
-    expect(isProjectAutomationOnDemandChunkName('project-mission')).toBe(false);
-    expect(projectAutomationOnDemandChunkRoot('project-mission')).toBeNull();
-    expect(isProjectMissionOnDemandChunkName('project-automation')).toBe(false);
+  it('leaves nearby project chunk names on the ordinary asset path', () => {
+    expect(isProjectAutomationOnDemandChunkName('project-automation-extra')).toBe(false);
+    expect(projectAutomationOnDemandChunkRoot('project-automation-extra')).toBeNull();
   });
 
   it('never captures an Agent family name, and is never captured by one', () => {
@@ -536,7 +517,6 @@ describe('the two 2026-09-05 install-precache eviction roots', () => {
       ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
-      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
       ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
     ]);
     for (const name of PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
@@ -602,7 +582,6 @@ describe('worker-build output root', () => {
       ...PERFORMANCE_ON_DEMAND_CHUNK_NAMES,
       ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
       ...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
-      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
       ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
     ] as readonly string[]);
     expect(reserved.has(WORKER_ON_DEMAND_OUTPUT_ROOT)).toBe(false);
@@ -673,7 +652,6 @@ describe('reviewed workflow on-demand families', () => {
       ...CULL_ON_DEMAND_CHUNK_NAMES,
       ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
       ...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
-      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
       ...DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
       ...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
       ...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,

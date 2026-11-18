@@ -1,3 +1,4 @@
+# Retired checker rows use commit:path#Lline. The original capture is at 9afa224c850a09ee8e5ff47c62ec02065fc48398:.codex/rh1-consumer-audit/baseline-candidates.txt.
 ff15e7f8:.github/workflows/ci.yml:130:        run: npm run privacy:inspect:dist
 ff15e7f8:.github/workflows/ci.yml:142:            playwright-report
 ff15e7f8:.github/workflows/ci.yml:143:            test-results
@@ -225,30 +226,30 @@ ff15e7f8:scripts/check-hosted-readiness.ts:295:    'scripts/inspect-hosted-dist.
 ff15e7f8:scripts/check-hosted-readiness.ts:322:    'hosted:inspect:dist',
 ff15e7f8:scripts/check-hosted-readiness.ts:352:    'npm run hosted:inspect:dist',
 ff15e7f8:scripts/check-hosted-readiness.ts:376:    'npm run hosted:inspect:dist',
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:9:  const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-project-mission-boundary-'));
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:10:  mkdirSync(resolve(dist, 'assets'));
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:11:  mkdirSync(resolve(dist, 'project-mission-lazy'));
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:12:  writeFileSync(resolve(dist, 'index.html'), '<script type="module" src="./assets/index-a.js"></script>');
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:13:  writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./', './index.html', './assets/index-a.js']));
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:14:  writeFileSync(resolve(dist, 'assets', 'index-a.js'), 'export {};');
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:15:  writeFileSync(resolve(dist, 'assets', 'index-a.js.map'), JSON.stringify({ sources: ['../../src/main.tsx'] }));
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:16:  writeFileSync(resolve(dist, 'project-mission-lazy', 'ProjectMissionWorkspace-a.js'), 'export {};');
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:17:  writeFileSync(resolve(dist, 'project-mission-lazy', 'ProjectMissionWorkspace-a.js.map'), JSON.stringify({ sources: ['../../src/ui/automation/projectMission/ProjectMissionWorkspace.tsx'] }));
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:18:  return dist;
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:23:    const dist = fixture();
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:24:    try { expect(evaluateProjectMissionLazyArtifact(dist)).toEqual([]); }
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:25:    finally { rmSync(dist, { force: true, recursive: true }); }
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:29:    const dist = fixture();
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:31:      writeFileSync(resolve(dist, 'assets', 'index-a.js.map'), JSON.stringify({ sources: ['../../src/ui/automation/projectMission/ProjectMissionWorkspace.tsx'] }));
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:32:      writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./project-mission-lazy/ProjectMissionWorkspace-a.js']));
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:33:      const errors = evaluateProjectMissionLazyArtifact(dist).join('\n');
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:36:    } finally { rmSync(dist, { force: true, recursive: true }); }
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:40:    const dist = fixture();
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:42:      writeFileSync(resolve(dist, 'project-mission-lazy', 'Unreviewed-a.js'), 'export {};');
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:43:      expect(evaluateProjectMissionLazyArtifact(dist)).toEqual([
-ff15e7f8:scripts/check-project-mission-boundary.test.ts:46:    } finally { rmSync(dist, { force: true, recursive: true }); }
-ff15e7f8:scripts/check-project-mission-boundary.ts:4:const dist = resolve(process.cwd(), 'dist');
-ff15e7f8:scripts/check-project-mission-boundary.ts:17:export function evaluateProjectMissionLazyArtifact(distPath = dist): string[] {
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L9:  const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-project-mission-boundary-'));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L10:  mkdirSync(resolve(dist, 'assets'));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L11:  mkdirSync(resolve(dist, 'project-mission-lazy'));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L12:  writeFileSync(resolve(dist, 'index.html'), '<script type="module" src="./assets/index-a.js"></script>');
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L13:  writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./', './index.html', './assets/index-a.js']));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L14:  writeFileSync(resolve(dist, 'assets', 'index-a.js'), 'export {};');
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L15:  writeFileSync(resolve(dist, 'assets', 'index-a.js.map'), JSON.stringify({ sources: ['../../src/main.tsx'] }));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L16:  writeFileSync(resolve(dist, 'project-mission-lazy', 'ProjectMissionWorkspace-a.js'), 'export {};');
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L17:  writeFileSync(resolve(dist, 'project-mission-lazy', 'ProjectMissionWorkspace-a.js.map'), JSON.stringify({ sources: ['../../src/ui/automation/projectMission/ProjectMissionWorkspace.tsx'] }));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L18:  return dist;
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L23:    const dist = fixture();
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L24:    try { expect(evaluateProjectMissionLazyArtifact(dist)).toEqual([]); }
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L25:    finally { rmSync(dist, { force: true, recursive: true }); }
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L29:    const dist = fixture();
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L31:      writeFileSync(resolve(dist, 'assets', 'index-a.js.map'), JSON.stringify({ sources: ['../../src/ui/automation/projectMission/ProjectMissionWorkspace.tsx'] }));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L32:      writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./project-mission-lazy/ProjectMissionWorkspace-a.js']));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L33:      const errors = evaluateProjectMissionLazyArtifact(dist).join('\n');
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L36:    } finally { rmSync(dist, { force: true, recursive: true }); }
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L40:    const dist = fixture();
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L42:      writeFileSync(resolve(dist, 'project-mission-lazy', 'Unreviewed-a.js'), 'export {};');
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L43:      expect(evaluateProjectMissionLazyArtifact(dist)).toEqual([
+ff15e7f8:scripts/check-project-mission-boundary.test.ts#L46:    } finally { rmSync(dist, { force: true, recursive: true }); }
+ff15e7f8:scripts/check-project-mission-boundary.ts#L4:const dist = resolve(process.cwd(), 'dist');
+ff15e7f8:scripts/check-project-mission-boundary.ts#L17:export function evaluateProjectMissionLazyArtifact(distPath = dist): string[] {
 ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:32:  const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-segmentation-boundary-'));
 ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:33:  fixtures.push(dist);
 ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:34:  mkdirSync(resolve(dist, 'assets'));

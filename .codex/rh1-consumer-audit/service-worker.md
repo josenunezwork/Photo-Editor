@@ -25,7 +25,7 @@ directory literals they depend on. No build, test, deploy, or `npm run verify` w
   artifact directory as `dist`, reads `manifest.webmanifest` and `precache-manifest.json`, and
   reports paths using the `dist/` spelling. Its type comments/messages are path-sensitive audit
   output and should be updated if the default location changes.
-- `scripts/check-command-palette-boundary.ts:10-19`, `scripts/check-project-mission-boundary.ts:45`,
+- `scripts/check-command-palette-boundary.ts:10-19`, [`scripts/check-project-mission-boundary.ts` (lines 45)](https://github.com/josenunezwork/Photo-Editor/blob/ff15e7f8495b51830dce60f4eca5f9363a45720a/scripts/check-project-mission-boundary.ts#L45),
   and `scripts/check-segmentation-lazy-boundary.ts:96` read `precache-manifest.json` beneath a
   supplied artifact path; their tests create temporary `dist` fixtures and are not fixed repo
   output paths.
