@@ -272,7 +272,7 @@ describe('project method runs', () => {
     const s = await methodJobTestSetup();
     const before = structuredClone(s.project);
     const ids = s.project.documents.slice(1).map(d => d.id);
-    const { submission } = await projectMethodRunSubmission(s.project, s.version, s.proof, ids, s.publication.readSource, undefined, true);
+    const { submission } = await projectMethodRunSubmission(s.project, s.version, s.proof, ids, s.publication.readSource, undefined, { browserOnly: true });
     expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, targets: ids.map(documentRefId => ({ documentRefId })) });
     expect(await sha256Text(methodJobJson(submission.plan))).toBe(await sha256Text(methodJobJson(JSON.parse(JSON.stringify(submission.plan)))));
     const created = await s.database.submit({ ...submission, id: 'run-two' });

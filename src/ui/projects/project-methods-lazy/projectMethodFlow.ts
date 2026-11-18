@@ -10,7 +10,7 @@ import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/me
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
-import { createProjectMethodSubmission, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { createProjectMethodSubmission, requireCurrentProjectLook, type ProjectMethodEnqueueRequest } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
@@ -196,7 +196,7 @@ export async function startProjectMethodRun(projectId: string, total: number,
  */
 export async function projectMethodRunSubmission(project: LibraryProject, version: GeneralImageMethodVersion, proof: MethodSampleProof,
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void,
-  browserOnly?: true): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
+  subjectPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly'>): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
   await requireCurrentProjectLook(version);
   const targets: { documentRefId: string; source: MethodSampleWitness }[] = [];
   const unreadable: string[] = [];
@@ -209,7 +209,7 @@ export async function projectMethodRunSubmission(project: LibraryProject, versio
   }
   if (!targets.length) throw new Error('no-readable-targets');
   const submission = await createProjectMethodSubmission({ dedupeKey: `project-method:${project.id}:${version.methodId}:${version.version}:${crypto.randomUUID()}`,
-    project, version, proof, targets, browserOnly });
+    project, version, proof, targets, ...subjectPolicy });
   return { submission, unreadable };
 }
 
