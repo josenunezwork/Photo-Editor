@@ -234,6 +234,9 @@ test('Chromium opaque-origin iframe + Blob Worker blocks all 34 attacks, raw ori
           await session.runPhoto({ width: 8, height: 8, rgba: new Uint8Array(8 * 8 * 4) });
           return 'UNEXPECTED_OK';
         } catch (err) {
+          if (err instanceof modProtocol.CapabilitySandboxError && err.localDebugDetail) {
+            return err.localDebugDetail;
+          }
           return err instanceof Error ? err.message : String(err);
         } finally {
           session.close();

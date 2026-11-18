@@ -31,12 +31,15 @@ import type {
 } from '@/lib/automation/generalImage/capability/capabilityBrowserSandbox';
 import {
   CAPABILITY_HARD_CEILINGS,
+  CapabilitySandboxError,
+  classifyCapabilityRuntimeError,
   effectiveCapabilityMemoryBytes,
   parseCapabilityDefinition,
   validateCapabilityOutput,
   validateWorkerReplyEnvelope,
   type CapabilityDefinition,
   type CapabilityOutputKind,
+  type CapabilitySandboxErrorCode,
   type CapabilityValidatedResult,
 } from '@/lib/automation/generalImage/capability/capabilityProtocol';
 import { buildCapabilityWorkerSource } from '@/lib/automation/generalImage/capability/capabilityWorkerSource';
@@ -524,7 +527,7 @@ const CHILD_HOST_BOOTSTRAP = `'use strict';
       } catch (err) {
         _ScriptCtor = null;
         const msg = err && typeof err.message === 'string' ? err.message.slice(0, 512) : 'capability-vm-compile-failed';
-        writeFrame({ id, ok: false, error: msg }, null);
+        writeFrame({ id, ok: false, error: 'capability-vm-compile-failed', detail: msg }, null);
       }
       return;
     }
@@ -656,21 +659,21 @@ function assertValidPhotoInput(photo: CapabilityPhotoInput, summary?: Uint8Array
     || photo.height > CAPABILITY_HARD_CEILINGS.maxInputDimension
     || photo.width * photo.height > CAPABILITY_HARD_CEILINGS.maxInputPixels
   ) {
-    throw new Error('capability-invalid-photo-dimensions');
+    throw new CapabilitySandboxError('capability-invalid-input-buffer', 'capability-invalid-photo-dimensions');
   }
   if (!(photo.rgba instanceof Uint8Array) || photo.rgba.byteLength !== photo.width * photo.height * 4) {
-    throw new Error('capability-invalid-photo-rgba');
+    throw new CapabilitySandboxError('capability-invalid-input-buffer', 'capability-invalid-photo-rgba');
   }
   if (summary !== undefined) {
     if (!(summary instanceof Uint8Array) || summary.byteLength > CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes) {
-      throw new Error('capability-invalid-set-summary');
+      throw new CapabilitySandboxError('capability-invalid-set-summary', 'capability-invalid-set-summary');
     }
   }
 }
 
 function assertValidSetRastersInput(def: CapabilityDefinition, rasters: CapabilitySetRastersInput): void {
   if (def.inputKind !== 'photo-and-set-summary' || !def.setReducerSource) {
-    throw new Error('capability-no-set-reducer');
+    throw new CapabilitySandboxError('capability-no-set-reducer');
   }
   if (
     !Number.isSafeInteger(rasters.count)
@@ -684,13 +687,13 @@ function assertValidSetRastersInput(def: CapabilityDefinition, rasters: Capabili
     || rasters.height > 256
     || rasters.count * rasters.width * rasters.height > CAPABILITY_HARD_CEILINGS.maxInputPixels
   ) {
-    throw new Error('capability-invalid-set-dimensions');
+    throw new CapabilitySandboxError('capability-invalid-input-buffer', 'capability-invalid-set-dimensions');
   }
   if (
     !(rasters.rgba instanceof Uint8Array)
     || rasters.rgba.byteLength !== rasters.count * rasters.width * rasters.height * 4
   ) {
-    throw new Error('capability-invalid-set-rgba');
+    throw new CapabilitySandboxError('capability-invalid-input-buffer', 'capability-invalid-set-rgba');
   }
 }
 
@@ -702,7 +705,7 @@ interface ActiveChildState {
   readonly reader: ParentStdoutFrameReader;
   hadStrayStderr: boolean;
   onReply: ((headerRaw: string, payload: Buffer) => void) | null;
-  onCrash: ((reason: string) => void) | null;
+  onCrash: ((code: CapabilitySandboxErrorCode, debugDetail: string) => void) | null;
 }
 
 function writeRequestFrame(
@@ -784,7 +787,7 @@ function createNodeCapabilitySandboxSession(
   };
 
   const spawnAndInitChild = async (): Promise<ActiveChildState> => {
-    if (closed) throw new Error('capability-session-closed');
+    if (closed) throw new CapabilitySandboxError('capability-session-closed');
     if (
       activeChild
       && !activeChild.hadStrayStderr
@@ -816,8 +819,9 @@ function createNodeCapabilitySandboxSession(
           state.onReply?.(headerRaw, payload);
         },
         onFatal: (reason) => {
+          const code = classifyCapabilityRuntimeError(reason);
           if (state.onCrash) {
-            state.onCrash(reason);
+            state.onCrash(code, reason);
           } else {
             // Stray output while idle between runs is immediately fatal for this child.
             void hardKillChild();
@@ -843,15 +847,20 @@ function createNodeCapabilitySandboxSession(
     });
 
     proc.on('error', (err) => {
-      state.onCrash?.(err.message || 'capability-worker-crashed');
+      state.onCrash?.('capability-worker-crashed', err.message || 'spawn-error');
     });
 
     proc.on('exit', (code, signal) => {
-      const detail = stderrTail.trim()
-        ? `${stderrTail.trim()}`
-        : `capability-worker-exited:${code ?? signal ?? 'unknown'}`;
+      const trimmedStderr = stderrTail.trim();
+      const debugDetail = trimmedStderr
+        ? `exit:${code ?? signal ?? 'unknown'} stderr:${trimmedStderr}`
+        : `exit:${code ?? signal ?? 'unknown'}`;
+      const errorCode = classifyCapabilityRuntimeError(trimmedStderr, {
+        exitCode: code,
+        signal,
+      });
       if (state.onCrash) {
-        state.onCrash(detail);
+        state.onCrash(errorCode, debugDetail);
       } else {
         try {
           rmSync(tempDir, { recursive: true, force: true });
@@ -865,45 +874,53 @@ function createNodeCapabilitySandboxSession(
     const initId = nextRandomCapabilityRunId();
     await new Promise<void>((resolveInit, rejectInit) => {
       let settled = false;
-      const timer = setTimeout(() => {
+      const failInit = (code: CapabilitySandboxErrorCode, debugDetail?: string | null): void => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
         state.reader.cancel();
-        void hardKillChild().finally(() => rejectInit(new Error('capability-deadline-exceeded')));
+        state.onReply = null;
+        state.onCrash = null;
+        void hardKillChild().finally(() => rejectInit(new CapabilitySandboxError(code, debugDetail)));
+      };
+
+      const timer = setTimeout(() => {
+        failInit('capability-deadline-exceeded', 'init-timeout');
       }, Math.max(2_000, validated.limits.maxMilliseconds * 4));
 
       state.reader.beginReply(0);
       state.onReply = (headerRaw) => {
         if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        state.onReply = null;
-        state.onCrash = null;
         if (state.hadStrayStderr) {
-          void hardKillChild().finally(() => rejectInit(new Error('capability-stray-stderr')));
+          failInit('capability-stray-output', stderrTail.trim() || 'stray-stderr-during-init');
           return;
         }
         try {
-          const parsed = JSON.parse(headerRaw) as { id?: number; ok?: boolean; error?: string };
+          const parsed = JSON.parse(headerRaw) as {
+            id?: number;
+            ok?: boolean;
+            error?: string;
+            detail?: string;
+          };
           if (parsed && parsed.id === initId && parsed.ok === true) {
+            settled = true;
+            clearTimeout(timer);
+            state.onReply = null;
+            state.onCrash = null;
             resolveInit();
             return;
           }
-          const errMsg = parsed && typeof parsed.error === 'string' ? parsed.error : 'capability-vm-init-failed';
-          void hardKillChild().finally(() => rejectInit(new Error(errMsg)));
+          const rawErr = typeof parsed?.detail === 'string' && parsed.detail.length > 0
+            ? parsed.detail
+            : (typeof parsed?.error === 'string' ? parsed.error : 'capability-vm-compile-failed');
+          failInit(classifyCapabilityRuntimeError(rawErr, { phase: 'init' }), rawErr);
         } catch {
-          void hardKillChild().finally(() => rejectInit(new Error('capability-invalid-worker-message')));
+          failInit('capability-invalid-worker-message', 'invalid-init-json');
         }
       };
 
-      state.onCrash = (reason) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        state.reader.cancel();
-        state.onReply = null;
-        state.onCrash = null;
-        void hardKillChild().finally(() => rejectInit(new Error(reason)));
+      state.onCrash = (code, debugDetail) => {
+        failInit(code, debugDetail);
       };
 
       writeRequestFrame(proc.stdin, { id: initId, op: 'init' }, vmScriptBytes);
@@ -939,32 +956,32 @@ function createNodeCapabilitySandboxSession(
       return new Promise((resolve, reject) => {
         let settled = false;
 
-        const finishFailure = (message: string): void => {
+        const finishFailure = (code: CapabilitySandboxErrorCode, debugDetail?: string | null): void => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
           child.reader.cancel();
           child.onReply = null;
           child.onCrash = null;
-          void hardKillChild().finally(() => reject(new Error(message)));
+          void hardKillChild().finally(() => reject(new CapabilitySandboxError(code, debugDetail)));
         };
 
         const timer = setTimeout(() => {
-          finishFailure('capability-deadline-exceeded');
+          finishFailure('capability-deadline-exceeded', `timeout:${timeoutMs}ms`);
         }, timeoutMs);
 
         child.reader.beginReply(maxExpectedReplyBytes);
         child.onReply = (headerRaw, payload) => {
           if (settled) return;
           if (child.hadStrayStderr) {
-            finishFailure('capability-stray-stderr');
+            finishFailure('capability-stray-output', 'stray-stderr-during-run');
             return;
           }
           let parsedHeader: Record<string, unknown>;
           try {
             parsedHeader = JSON.parse(headerRaw) as Record<string, unknown>;
           } catch {
-            finishFailure('capability-invalid-worker-message');
+            finishFailure('capability-invalid-worker-message', 'invalid-reply-json');
             return;
           }
 
@@ -982,11 +999,11 @@ function createNodeCapabilitySandboxSession(
             maxAllowedMemoryBytes,
           );
           if (!env.valid) {
-            finishFailure(env.error);
+            finishFailure(classifyCapabilityRuntimeError(env.error), env.error);
             return;
           }
           if (!env.ok) {
-            finishFailure(env.error);
+            finishFailure(classifyCapabilityRuntimeError(env.error), env.error);
             return;
           }
 
@@ -1016,8 +1033,8 @@ function createNodeCapabilitySandboxSession(
           });
         };
 
-        child.onCrash = (reason) => {
-          finishFailure(reason);
+        child.onCrash = (code, debugDetail) => {
+          finishFailure(code, debugDetail);
         };
 
         writeRequestFrame(child.proc.stdin, { ...header, id, timeoutMs }, rgbaBytes, summaryBytes);
@@ -1044,7 +1061,7 @@ function createNodeCapabilitySandboxSession(
       );
       if (res.buffer.byteLength > CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes) {
         await hardKillChild();
-        throw new Error('invalid-set-summary');
+        throw new CapabilitySandboxError('capability-invalid-set-summary', `summary-bytes:${res.buffer.byteLength}`);
       }
       return {
         summary: new Uint8Array(res.buffer),
@@ -1078,7 +1095,7 @@ function createNodeCapabilitySandboxSession(
       const checked = validateCapabilityOutput(validated, res.buffer, photo.width, photo.height);
       if (!checked.ok) {
         await hardKillChild();
-        throw new Error(checked.reason);
+        throw new CapabilitySandboxError(classifyCapabilityRuntimeError(checked.reason), checked.reason);
       }
       return {
         result: checked.value,
@@ -1117,7 +1134,7 @@ export function openNodeCapabilitySandbox(
 ): CapabilityNodeSession {
   const validated = parseCapabilityDefinition(def);
   if (!validated) {
-    throw new Error('Invalid capability definition.');
+    throw new CapabilitySandboxError('capability-invalid-definition');
   }
   const vmScriptSource = buildCapabilityWorkerSource(validated, 'node');
   return createNodeCapabilitySandboxSession(validated, vmScriptSource, options);
@@ -1135,7 +1152,7 @@ export function openNodeCapabilitySandboxWithVmSourceForTestOnly(
 ): CapabilityNodeSession {
   const validated = parseCapabilityDefinition(def);
   if (!validated) {
-    throw new Error('Invalid capability definition.');
+    throw new CapabilitySandboxError('capability-invalid-definition');
   }
   return createNodeCapabilitySandboxSession(validated, vmScriptSource, options);
 }

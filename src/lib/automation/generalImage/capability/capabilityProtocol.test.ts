@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import {
   CAPABILITY_HARD_CEILINGS,
+  CAPABILITY_SANDBOX_ERROR_MESSAGES,
   CAPABILITY_VERDICT_REASONS,
+  CapabilitySandboxError,
+  classifyCapabilityRuntimeError,
   effectiveCapabilityMemoryBytes,
   parseCapabilityDefinition,
   parseCapabilityDefinitionJson,
@@ -326,5 +329,28 @@ describe('input-proportional memory bound and output / envelope validators', () 
     expect(validateWorkerReplyEnvelope({ id: 1, ok: true, kind: 'exclusion-mask', buffer: buf, usedBytes: 16, fuelRemaining: 10, extra: 'leak' }, 1, 'exclusion-mask', 1024).valid).toBe(false);
     expect(validateWorkerReplyEnvelope({ id: 1, ok: true, kind: 'exclusion-mask', buffer: [1, 2, 3], usedBytes: 16, fuelRemaining: 10 }, 1, 'exclusion-mask', 1024).valid).toBe(false);
     expect(validateWorkerReplyEnvelope({ id: 1, ok: true, kind: 'exclusion-mask', buffer: buf, usedBytes: 2048, fuelRemaining: 10 }, 1, 'exclusion-mask', 1024).valid).toBe(false);
+  });
+
+  it('keeps model-facing sandbox errors to fixed codes and plain sentences while isolating debug detail', () => {
+    const oom = new CapabilitySandboxError(
+      'capability-out-of-memory',
+      'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory at /Users/dev/app.ts:42',
+    );
+    expect(oom.code).toBe('capability-out-of-memory');
+    expect(oom.message).toBe(`capability-out-of-memory: ${CAPABILITY_SANDBOX_ERROR_MESSAGES['capability-out-of-memory']}`);
+    expect(oom.message).not.toMatch(/FATAL ERROR|heap limit|\/Users|app\.ts/i);
+    expect(oom.toModelError()).toEqual({
+      code: 'capability-out-of-memory',
+      message: CAPABILITY_SANDBOX_ERROR_MESSAGES['capability-out-of-memory'],
+    });
+    expect(oom.localDebugDetail).toContain('FATAL ERROR');
+
+    expect(classifyCapabilityRuntimeError('FATAL ERROR: Reached heap limit - JavaScript heap out of memory')).toBe('capability-out-of-memory');
+    expect(classifyCapabilityRuntimeError("Unexpected token ';'", { phase: 'init' })).toBe('capability-vm-compile-failed');
+    expect(classifyCapabilityRuntimeError('Maximum call stack size exceeded')).toBe('capability-stack-overflow');
+    expect(classifyCapabilityRuntimeError('capability-sandbox-blocked:fetch')).toBe('capability-sandbox-blocked');
+    expect(classifyCapabilityRuntimeError('outside-declared-region: (10,10) outside corners')).toBe('capability-outside-declared-region');
+    expect(classifyCapabilityRuntimeError('invalid-output-shape')).toBe('capability-invalid-output-shape');
+    expect(classifyCapabilityRuntimeError('capability-stray-stderr')).toBe('capability-stray-output');
   });
 });

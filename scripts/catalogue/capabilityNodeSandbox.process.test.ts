@@ -10,7 +10,11 @@ import {
   CapabilityCompileError,
   compileCapabilityFunction,
 } from '@/lib/automation/generalImage/capability/capabilityCompiler';
-import { sha256BytesSync } from '@/lib/automation/generalImage/capability/capabilityProtocol';
+import {
+  CAPABILITY_SANDBOX_ERROR_MESSAGES,
+  CapabilitySandboxError,
+  sha256BytesSync,
+} from '@/lib/automation/generalImage/capability/capabilityProtocol';
 import {
   CAPABILITY_SANDBOX_ATTACKS,
   CLEAN_ZERO_CAPABILITY_SOURCE,
@@ -831,4 +835,81 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
       }
     }
   });
+
+  it('returns only fixed codes and plain sentences on out-of-memory child crash and syntax-level failure, keeping stderr/V8 detail local', async () => {
+    const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE, {
+      limits: {
+        maxCodeBytes: 8_192,
+        maxMemoryBytes: 16 * 1024 * 1024,
+        maxFuel: 500_000,
+        maxMilliseconds: 1_000,
+      },
+    });
+
+    // 1. Out-of-memory child crash: child emits V8 FATAL ERROR + GC stderr + stack frames
+    const oomCode = `
+      function run(photo, std) {
+        if (photo.rgba[0] === 99) {
+          const a = [];
+          for (;;) { a.push(new Array(1000000).fill(1.5)); }
+        }
+        return std.u8(photo.width * photo.height);
+      }
+    `;
+    const oomSession = openNodeCapabilitySandboxForSecurityTest(baseDef, {
+      rawUninstrumentedBypassForAttackTest: oomCode,
+      freshWorkerPerRun: false,
+    });
+    try {
+      let oomErr: unknown;
+      try {
+        await oomSession.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(99) });
+      } catch (err) {
+        oomErr = err;
+      }
+      expect(oomErr).toBeInstanceOf(CapabilitySandboxError);
+      const ce = oomErr as CapabilitySandboxError;
+      expect(ce.code).toBe('capability-out-of-memory');
+      expect(ce.message).toBe(`capability-out-of-memory: ${CAPABILITY_SANDBOX_ERROR_MESSAGES['capability-out-of-memory']}`);
+      expect(ce.message).not.toMatch(/FATAL ERROR|Last few GCs|heap limit|Allocation failed|node:|\/|at /i);
+      expect(ce.toModelError()).toEqual({
+        code: 'capability-out-of-memory',
+        message: CAPABILITY_SANDBOX_ERROR_MESSAGES['capability-out-of-memory'],
+      });
+      expect(ce.localDebugDetail).toBeTruthy();
+
+      // Next run respawns a clean child and succeeds
+      const recovered = await oomSession.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(1) });
+      expect(recovered.nonZeroPixels).toBe(0);
+    } finally {
+      await oomSession.close();
+    }
+
+    // 2. Syntax-level failure inside the VM script during init
+    const syntaxErrSession = openNodeCapabilitySandboxForSecurityTest(baseDef, {
+      rawUninstrumentedBypassForAttackTest: `function run(p, s) { const x = (((; }`,
+    });
+    try {
+      let synErr: unknown;
+      try {
+        await syntaxErrSession.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4) });
+      } catch (err) {
+        synErr = err;
+      }
+      expect(synErr).toBeInstanceOf(CapabilitySandboxError);
+      const ce = synErr as CapabilitySandboxError;
+      expect(ce.code).toBe('capability-vm-compile-failed');
+      expect(ce.message).toBe(
+        `capability-vm-compile-failed: ${CAPABILITY_SANDBOX_ERROR_MESSAGES['capability-vm-compile-failed']}`,
+      );
+      expect(ce.message).not.toMatch(/SyntaxError|Unexpected token|node:|\/|at /i);
+      expect(ce.toModelError()).toEqual({
+        code: 'capability-vm-compile-failed',
+        message: CAPABILITY_SANDBOX_ERROR_MESSAGES['capability-vm-compile-failed'],
+      });
+      expect(ce.localDebugDetail).toBeTruthy();
+    } finally {
+      await syntaxErrSession.close();
+    }
+  }, 15_000);
 });

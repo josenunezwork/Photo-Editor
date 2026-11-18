@@ -18,12 +18,15 @@
  */
 import {
   CAPABILITY_HARD_CEILINGS,
+  CapabilitySandboxError,
+  classifyCapabilityRuntimeError,
   effectiveCapabilityMemoryBytes,
   parseCapabilityDefinition,
   validateCapabilityOutput,
   validateWorkerReplyEnvelope,
   type CapabilityDefinition,
   type CapabilityOutputKind,
+  type CapabilitySandboxErrorCode,
   type CapabilityValidatedResult,
 } from './capabilityProtocol';
 import { buildCapabilityWorkerSource } from './capabilityWorkerSource';
@@ -93,21 +96,21 @@ function assertValidPhotoInput(photo: CapabilityPhotoInput, summary?: Uint8Array
     || photo.height > CAPABILITY_HARD_CEILINGS.maxInputDimension
     || photo.width * photo.height > CAPABILITY_HARD_CEILINGS.maxInputPixels
   ) {
-    throw new Error('capability-invalid-photo-dimensions');
+    throw new CapabilitySandboxError('capability-invalid-input-buffer', 'capability-invalid-photo-dimensions');
   }
   if (!(photo.rgba instanceof Uint8Array) || photo.rgba.byteLength !== photo.width * photo.height * 4) {
-    throw new Error('capability-invalid-photo-rgba');
+    throw new CapabilitySandboxError('capability-invalid-input-buffer', 'capability-invalid-photo-rgba');
   }
   if (summary !== undefined) {
     if (!(summary instanceof Uint8Array) || summary.byteLength > CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes) {
-      throw new Error('capability-invalid-set-summary');
+      throw new CapabilitySandboxError('capability-invalid-set-summary', 'capability-invalid-set-summary');
     }
   }
 }
 
 function assertValidSetRastersInput(def: CapabilityDefinition, rasters: CapabilitySetRastersInput): void {
   if (def.inputKind !== 'photo-and-set-summary' || !def.setReducerSource) {
-    throw new Error('capability-no-set-reducer');
+    throw new CapabilitySandboxError('capability-no-set-reducer');
   }
   if (
     !Number.isSafeInteger(rasters.count)
@@ -121,13 +124,13 @@ function assertValidSetRastersInput(def: CapabilityDefinition, rasters: Capabili
     || rasters.height > 256
     || rasters.count * rasters.width * rasters.height > CAPABILITY_HARD_CEILINGS.maxInputPixels
   ) {
-    throw new Error('capability-invalid-set-dimensions');
+    throw new CapabilitySandboxError('capability-invalid-input-buffer', 'capability-invalid-set-dimensions');
   }
   if (
     !(rasters.rgba instanceof Uint8Array)
     || rasters.rgba.byteLength !== rasters.count * rasters.width * rasters.height * 4
   ) {
-    throw new Error('capability-invalid-set-rgba');
+    throw new CapabilitySandboxError('capability-invalid-input-buffer', 'capability-invalid-set-rgba');
   }
 }
 
@@ -150,7 +153,7 @@ export function openBrowserCapabilitySandbox(
 ): CapabilityBrowserSession {
   const validated = parseCapabilityDefinition(def);
   if (!validated) {
-    throw new Error('Invalid capability definition.');
+    throw new CapabilitySandboxError('capability-invalid-definition');
   }
 
   const workerSource = buildCapabilityWorkerSource(validated, 'browser');
@@ -176,7 +179,7 @@ export function openBrowserCapabilitySandbox(
   };
 
   const ensureFrame = async (timeoutMs: number): Promise<MountedSandboxFrame> => {
-    if (closed) throw new Error('capability-session-closed');
+    if (closed) throw new CapabilitySandboxError('capability-session-closed');
     if (mounted && mounted.iframe.isConnected) {
       return mounted;
     }
@@ -184,7 +187,7 @@ export function openBrowserCapabilitySandbox(
 
     const hostParent = document.body ?? document.documentElement;
     if (!hostParent) {
-      throw new Error('capability-no-document-host');
+      throw new CapabilitySandboxError('capability-frame-unavailable', 'capability-no-document-host');
     }
 
     const iframe = document.createElement('iframe');
@@ -197,18 +200,18 @@ export function openBrowserCapabilitySandbox(
 
     const frameReady = new Promise<MountedSandboxFrame>((resolveReady, rejectReady) => {
       let settled = false;
-      const failInit = (reason: string): void => {
+      const failInit = (code: CapabilitySandboxErrorCode, debugDetail?: string | null): void => {
         if (settled) return;
         settled = true;
         clearTimeout(initTimer);
         try {
           iframe.remove();
         } catch { /* teardown is best-effort: the target may already be gone */ }
-        rejectReady(new Error(reason));
+        rejectReady(new CapabilitySandboxError(code, debugDetail));
       };
 
       const initTimer = setTimeout(() => {
-        failInit('capability-sandbox-frame-timeout');
+        failInit('capability-frame-unavailable', 'capability-sandbox-frame-timeout');
       }, Math.max(2_000, timeoutMs * 4));
 
       iframe.addEventListener(
@@ -217,7 +220,7 @@ export function openBrowserCapabilitySandbox(
           if (settled) return;
           const win = iframe.contentWindow;
           if (!win) {
-            failInit('capability-sandbox-frame-detached');
+            failInit('capability-frame-unavailable', 'capability-sandbox-frame-detached');
             return;
           }
           const channel = new MessageChannel();
@@ -226,7 +229,7 @@ export function openBrowserCapabilitySandbox(
             const d = ev.data as { ready?: unknown } | null;
             if (!d || d.ready !== true) {
               channel.port1.close();
-              failInit('capability-invalid-worker-message');
+              failInit('capability-invalid-worker-message', 'invalid-ready-message');
               return;
             }
             settled = true;
@@ -246,7 +249,7 @@ export function openBrowserCapabilitySandbox(
       iframe.addEventListener(
         'error',
         () => {
-          failInit('capability-sandbox-frame-error');
+          failInit('capability-frame-unavailable', 'capability-sandbox-frame-error');
         },
         { once: true },
       );
@@ -256,7 +259,7 @@ export function openBrowserCapabilitySandbox(
     mounted = await frameReady;
     if (closed) {
       killFrame();
-      throw new Error('capability-session-closed');
+      throw new CapabilitySandboxError('capability-session-closed');
     }
     return mounted;
   };
@@ -289,28 +292,28 @@ export function openBrowserCapabilitySandbox(
           frame.port.onmessage = null;
           frame.port.onmessageerror = null;
         };
-        const finishError = (message: string): void => {
+        const finishError = (code: CapabilitySandboxErrorCode, debugDetail?: string | null): void => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
           cleanup();
           // Hard terminate on error or deadline by removing the sandboxed iframe from DOM.
           killFrame();
-          reject(new Error(message));
+          reject(new CapabilitySandboxError(code, debugDetail));
         };
         const timer = setTimeout(() => {
-          finishError('capability-deadline-exceeded');
+          finishError('capability-deadline-exceeded', `timeout:${timeoutMs}ms`);
         }, timeoutMs);
 
         frame.port.onmessage = (ev: MessageEvent<unknown>): void => {
           if (settled) return;
           const env = validateWorkerReplyEnvelope(ev.data, id, expectedKind, maxAllowedMemoryBytes);
           if (!env.valid) {
-            finishError(env.error);
+            finishError(classifyCapabilityRuntimeError(env.error), env.error);
             return;
           }
           if (!env.ok) {
-            finishError(env.error);
+            finishError(classifyCapabilityRuntimeError(env.error), env.error);
             return;
           }
           settled = true;
@@ -326,7 +329,7 @@ export function openBrowserCapabilitySandbox(
         };
 
         frame.port.onmessageerror = (): void => {
-          finishError('capability-worker-message-error');
+          finishError('capability-invalid-worker-message', 'capability-worker-message-error');
         };
 
         frame.port.postMessage({ ...payload, id }, transfer);
@@ -353,7 +356,7 @@ export function openBrowserCapabilitySandbox(
       );
       if (res.buffer.byteLength > CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes) {
         killFrame();
-        throw new Error('invalid-set-summary');
+        throw new CapabilitySandboxError('capability-invalid-set-summary', `summary-bytes:${res.buffer.byteLength}`);
       }
       return {
         summary: new Uint8Array(res.buffer),
@@ -387,7 +390,7 @@ export function openBrowserCapabilitySandbox(
       const checked = validateCapabilityOutput(validated, res.buffer, photo.width, photo.height);
       if (!checked.ok) {
         killFrame();
-        throw new Error(checked.reason);
+        throw new CapabilitySandboxError(classifyCapabilityRuntimeError(checked.reason), checked.reason);
       }
       return {
         result: checked.value,

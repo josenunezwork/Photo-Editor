@@ -1004,3 +1004,154 @@ export function validateWorkerReplyEnvelope(
 
   return { valid: false, error: 'capability-invalid-worker-message' };
 }
+
+/**
+ * Closed set of fixed sandbox error codes and fixed plain-English sentences safe to return to an
+ * authoring model. Child stderr, V8 error messages, host paths, and stack traces never appear here;
+ * they stay only on `CapabilitySandboxError.localDebugDetail`.
+ */
+export const CAPABILITY_SANDBOX_ERROR_MESSAGES = Object.freeze({
+  'capability-fuel-exhausted': 'The capability exceeded its step budget.',
+  'capability-memory-limit': 'The capability exceeded its memory limit.',
+  'capability-deadline-exceeded': 'The capability exceeded its time limit.',
+  'capability-sandbox-blocked': 'The capability attempted an operation blocked by the sandbox.',
+  'capability-stack-overflow': 'The capability exceeded the call stack limit.',
+  'capability-out-of-memory': 'The capability ran out of memory.',
+  'capability-vm-compile-failed': 'The capability failed to compile in the sandbox.',
+  'capability-invalid-input-buffer': 'The capability received an invalid input buffer.',
+  'capability-invalid-output-type': 'The capability returned an unsupported output type.',
+  'capability-invalid-output-shape': 'The capability returned an output with the wrong size.',
+  'capability-invalid-output-value': 'The capability returned an out-of-range or invalid output value.',
+  'capability-outside-declared-region': 'The capability masked pixels outside its declared region.',
+  'capability-exceeded-changed-fraction': 'The capability masked more of the image than its limit allows.',
+  'capability-invalid-set-summary': 'The capability produced an invalid set summary.',
+  'capability-missing-entry': 'The capability is missing its required entry function.',
+  'capability-no-set-reducer': 'The capability does not declare a set reducer.',
+  'capability-async-not-allowed': 'Capabilities must run synchronously and cannot return a promise.',
+  'capability-invalid-worker-message': 'The sandbox received a malformed worker reply.',
+  'capability-reply-too-large': 'The sandbox rejected an oversized worker reply.',
+  'capability-stray-output': 'The sandbox terminated the worker after unexpected output.',
+  'capability-worker-crashed': 'The capability worker exited unexpectedly.',
+  'capability-frame-unavailable': 'The browser sandbox frame failed to start.',
+  'capability-session-closed': 'The capability sandbox session is already closed.',
+  'capability-invalid-definition': 'The capability definition is invalid.',
+  'capability-execution-error': 'The capability failed during execution.',
+} as const);
+
+export type CapabilitySandboxErrorCode = keyof typeof CAPABILITY_SANDBOX_ERROR_MESSAGES;
+
+export interface CapabilityModelError {
+  readonly code: CapabilitySandboxErrorCode;
+  readonly message: string;
+}
+
+export function isCapabilitySandboxErrorCode(value: string): value is CapabilitySandboxErrorCode {
+  return Object.prototype.hasOwnProperty.call(CAPABILITY_SANDBOX_ERROR_MESSAGES, value);
+}
+
+export class CapabilitySandboxError extends Error {
+  readonly code: CapabilitySandboxErrorCode;
+  /** Local host diagnostic detail (stderr tail, raw V8 message, exit code). Never sent to a model. */
+  readonly localDebugDetail: string | null;
+
+  constructor(code: CapabilitySandboxErrorCode, localDebugDetail?: string | null) {
+    const sentence = CAPABILITY_SANDBOX_ERROR_MESSAGES[code];
+    super(`${code}: ${sentence}`);
+    this.name = 'CapabilitySandboxError';
+    this.code = code;
+    this.localDebugDetail = localDebugDetail && localDebugDetail.length > 0
+      ? localDebugDetail.slice(0, 1024)
+      : null;
+  }
+
+  /** Returns only the fixed code and fixed plain sentence safe to send to an authoring model. */
+  toModelError(): CapabilityModelError {
+    return Object.freeze({
+      code: this.code,
+      message: CAPABILITY_SANDBOX_ERROR_MESSAGES[this.code],
+    });
+  }
+}
+
+export function classifyCapabilityRuntimeError(
+  rawReason: string | null | undefined,
+  options?: {
+    readonly phase?: 'init' | 'run';
+    readonly exitCode?: number | null;
+    readonly signal?: string | null;
+  },
+): CapabilitySandboxErrorCode {
+  const raw = typeof rawReason === 'string' ? rawReason.trim() : '';
+  if (raw.length > 0 && isCapabilitySandboxErrorCode(raw)) {
+    return raw;
+  }
+
+  if (raw.startsWith('capability-sandbox-blocked')) return 'capability-sandbox-blocked';
+  if (raw === 'capability-stray-stdout' || raw === 'capability-stray-stderr') return 'capability-stray-output';
+  if (raw === 'capability-reply-buffer-exceeded') return 'capability-reply-too-large';
+  if (raw === 'capability-worker-message-error') return 'capability-invalid-worker-message';
+  if (
+    raw === 'capability-sandbox-frame-timeout'
+    || raw === 'capability-sandbox-frame-detached'
+    || raw === 'capability-sandbox-frame-error'
+    || raw === 'capability-no-document-host'
+  ) {
+    return 'capability-frame-unavailable';
+  }
+  if (raw === 'capability-vm-init-failed' || raw === 'capability-worker-init-failed') {
+    return 'capability-vm-compile-failed';
+  }
+  if (raw === 'invalid-output-type') return 'capability-invalid-output-type';
+  if (raw === 'invalid-output-shape' || raw === 'invalid-output-buffer') return 'capability-invalid-output-shape';
+  if (raw.startsWith('outside-declared-region')) return 'capability-outside-declared-region';
+  if (raw.startsWith('exceeded-max-changed-fraction')) return 'capability-exceeded-changed-fraction';
+  if (
+    raw.startsWith('invalid-mask-value')
+    || raw.startsWith('non-finite-measurement')
+    || raw.startsWith('measurement-out-of-range')
+    || raw.startsWith('invalid-verdict-')
+  ) {
+    return 'capability-invalid-output-value';
+  }
+  if (raw === 'invalid-set-summary' || raw === 'capability-invalid-set-summary') {
+    return 'capability-invalid-set-summary';
+  }
+  if (raw === 'no-set-reducer') return 'capability-no-set-reducer';
+  if (raw === 'missing-entry-run') return 'capability-missing-entry';
+  if (
+    raw === 'invalid-input-buffer'
+    || raw === 'invalid-input-dimensions'
+    || raw.startsWith('capability-invalid-photo-')
+    || raw.startsWith('capability-invalid-set-')
+  ) {
+    return 'capability-invalid-input-buffer';
+  }
+
+  if (
+    /JavaScript heap out of memory|Reached heap limit|Allocation failed|Ineffective mark-compacts|Array buffer allocation failed|Invalid string length|ZoneAllocation|out of memory/i.test(raw)
+  ) {
+    return 'capability-out-of-memory';
+  }
+  if (/Maximum call stack size exceeded/i.test(raw)) {
+    return 'capability-stack-overflow';
+  }
+  if (options?.phase === 'init') {
+    if (options.exitCode !== undefined && options.exitCode !== null) {
+      return 'capability-worker-crashed';
+    }
+    return 'capability-vm-compile-failed';
+  }
+  if (
+    /Code generation from strings disallowed|unsafe-eval|read only property|not extensible|ERR_ACCESS_DENIED|ERR_DLOPEN_DISABLED/i.test(raw)
+  ) {
+    return 'capability-sandbox-blocked';
+  }
+  if (
+    (options?.exitCode !== undefined && options.exitCode !== null)
+    || (options?.signal !== undefined && options.signal !== null)
+    || raw.startsWith('capability-worker-exited')
+  ) {
+    return 'capability-worker-crashed';
+  }
+  return 'capability-execution-error';
+}

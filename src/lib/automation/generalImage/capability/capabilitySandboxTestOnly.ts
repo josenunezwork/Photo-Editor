@@ -13,11 +13,14 @@ import {
 } from './capabilityBrowserSandbox';
 import {
   CAPABILITY_HARD_CEILINGS,
+  CapabilitySandboxError,
+  classifyCapabilityRuntimeError,
   effectiveCapabilityMemoryBytes,
   validateCapabilityOutput,
   validateWorkerReplyEnvelope,
   type CapabilityDefinition,
   type CapabilityOutputKind,
+  type CapabilitySandboxErrorCode,
 } from './capabilityProtocol';
 import { CAPABILITY_STD_FACTORY_SOURCE } from './capabilityStd';
 import { buildCapabilityWorkerSource } from './capabilityWorkerSource';
@@ -334,25 +337,25 @@ export function openBrowserCapabilitySandboxForSecurityTest(
           frame.port.onmessage = null;
           frame.port.onmessageerror = null;
         };
-        const finishError = (message: string): void => {
+        const finishError = (code: CapabilitySandboxErrorCode, debugDetail?: string | null): void => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
           cleanup();
           killFrame();
-          reject(new Error(message));
+          reject(new CapabilitySandboxError(code, debugDetail));
         };
-        const timer = setTimeout(() => finishError('capability-deadline-exceeded'), timeoutMs);
+        const timer = setTimeout(() => finishError('capability-deadline-exceeded', `timeout:${timeoutMs}ms`), timeoutMs);
 
         frame.port.onmessage = (ev: MessageEvent<unknown>): void => {
           if (settled) return;
           const env = validateWorkerReplyEnvelope(ev.data, id, expectedKind, maxAllowedMemoryBytes);
           if (!env.valid) {
-            finishError(env.error);
+            finishError(classifyCapabilityRuntimeError(env.error), env.error);
             return;
           }
           if (!env.ok) {
-            finishError(env.error);
+            finishError(classifyCapabilityRuntimeError(env.error), env.error);
             return;
           }
           settled = true;
@@ -365,7 +368,7 @@ export function openBrowserCapabilitySandboxForSecurityTest(
             fuelRemaining: env.fuelRemaining,
           });
         };
-        frame.port.onmessageerror = (): void => finishError('capability-worker-message-error');
+        frame.port.onmessageerror = (): void => finishError('capability-invalid-worker-message', 'capability-worker-message-error');
         frame.port.postMessage({ ...payload, id }, transfer);
       });
     });
@@ -406,7 +409,7 @@ export function openBrowserCapabilitySandboxForSecurityTest(
       const checked = validateCapabilityOutput(def, res.buffer, photo.width, photo.height);
       if (!checked.ok) {
         killFrame();
-        throw new Error(checked.reason);
+        throw new CapabilitySandboxError(classifyCapabilityRuntimeError(checked.reason), checked.reason);
       }
       return { result: checked.value, elapsedMs: res.elapsedMs, usedBytes: res.usedBytes, fuelRemaining: res.fuelRemaining };
     },
