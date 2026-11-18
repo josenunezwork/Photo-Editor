@@ -1,3 +1,5 @@
+import { availableProjectName, reserveProjectName } from '@/lib/library/projectNames';
+
 /**
  * Several photos dropped on the open Project Hub become one new project instead of one editor tab each.
  * `useDocumentIO` decides the route and hands the files over here; the Projects section creates the
@@ -40,14 +42,12 @@ export function dropProjectName(input: Readonly<{
   existingNames: readonly string[];
   locale?: string;
 }>): string {
+  return availableProjectName(dropProjectBaseName(input), new Set(input.existingNames));
+}
+
+function dropProjectBaseName(input: Pick<Parameters<typeof dropProjectName>[0], 'folderName' | 'now' | 'locale'>): string {
   const folder = input.folderName?.trim() ?? '';
-  const base = folder || new Intl.DateTimeFormat(input.locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(input.now);
-  const taken = new Set(input.existingNames);
-  if (!taken.has(base)) return base;
-  for (let suffix = 2; ; suffix += 1) {
-    const candidate = `${base} (${suffix.toString()})`;
-    if (!taken.has(candidate)) return candidate;
-  }
+  return folder || new Intl.DateTimeFormat(input.locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(input.now);
 }
 
 /**
@@ -56,26 +56,12 @@ export function dropProjectName(input: Readonly<{
  */
 export const DROP_STAGING_PROJECT_ID = 'hub-drop-staging';
 
-// Names chosen by drops whose project is not saved yet. The photos are read before the project is
-// written, so two drops close together would otherwise both see the same name as free.
-const reservedNames = new Set<string>();
-
 /**
  * Chooses the new project's name as {@link dropProjectName} does and holds it until `release`, which the
  * caller runs once the project is saved (the Library then lists the name) or the drop ends without one.
  */
-export function reserveDropProjectName(input: Parameters<typeof dropProjectName>[0]): Readonly<{ name: string; release: () => void }> {
-  const name = dropProjectName({ ...input, existingNames: [...input.existingNames, ...reservedNames] });
-  reservedNames.add(name);
-  let held = true;
-  return {
-    name,
-    release: () => {
-      if (!held) return;
-      held = false;
-      reservedNames.delete(name);
-    },
-  };
+export function reserveDropProjectName(input: Parameters<typeof dropProjectName>[0]): ReturnType<typeof reserveProjectName> {
+  return reserveProjectName(dropProjectBaseName(input), input.existingNames);
 }
 
 /** The dropped photos, already filtered to what the project import reads, and the way back to tabs. */
@@ -84,24 +70,41 @@ export interface DropProjectRequest {
   /** Index-aligned with `files`; a handle makes the import a linked one that copies no pixels. */
   readonly handles: readonly (FileSystemFileHandle | null)[];
   readonly folderName: string | null;
-  /** Opens the same files as editor tabs, exactly as a multi-file drop did before this route existed. */
+  /** Photos beyond the project limit, left out before the import reads them. */
+  readonly omitted?: number;
+  /** Opens the admitted files as editor tabs. */
   readonly openInTabs: () => void;
 }
 
-// One pending request at a time: the Projects section may still be loading when the drop lands, so the
-// request waits here until the section takes it. A newer drop replaces one nobody has taken yet.
-let pending: DropProjectRequest | null = null;
+// Drops wait here while Projects loads and while an earlier drop still owns the progress controls.
+const pending: DropProjectRequest[] = [];
 const listeners = new Set<() => void>();
+let reading = false;
 
 export function requestDropProject(request: DropProjectRequest): void {
-  pending = request;
+  pending.push(request);
   listeners.forEach((listener) => listener());
 }
 
 export function takeDropProjectRequest(): DropProjectRequest | null {
-  const request = pending;
-  pending = null;
-  return request;
+  return pending.shift() ?? null;
+}
+
+export function hasPendingDropProjectRequest(): boolean {
+  return pending.length > 0;
+}
+
+export async function processNextDropProject(start: (request: DropProjectRequest) => Promise<void>): Promise<void> {
+  if (reading) return;
+  const request = takeDropProjectRequest();
+  if (!request) return;
+  reading = true;
+  try {
+    await start(request);
+  } finally {
+    reading = false;
+    if (hasPendingDropProjectRequest()) listeners.forEach((listener) => listener());
+  }
 }
 
 export function subscribeDropProjectRequest(listener: () => void): () => void {

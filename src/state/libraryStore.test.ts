@@ -23,6 +23,7 @@ import type {
 import { remoteRowFromProject } from '@/lib/hosted/projectSync';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { createBlankDocument } from '@/model/Document';
+import { reserveDropProjectName } from '@/ui/hub/hubDropProject';
 
 import { useEditorStore } from './editorStore';
 import {
@@ -114,6 +115,20 @@ describe('useLibraryStore', () => {
     expect(state.hydrationStatus).toBe('ready');
     expect(state.projects.map((p) => p.id)).toEqual([project.id]);
     expect(state.recentAssets[asset.id]).toEqual(asset);
+  });
+
+  it('keeps a staged drop name free when the ordinary create workflow saves during the read', async () => {
+    const reservation = reserveDropProjectName({ folderName: 'Shoot', now: new Date(), existingNames: [] });
+    try {
+      const ordinary = await useLibraryStore.getState().createProject('Shoot');
+      expect(ordinary.name).toBe('Shoot (2)');
+      expect((await loadProject(ordinary.id))?.name).toBe('Shoot (2)');
+      const dropped = await useLibraryStore.getState().createProject(reservation.name, [], reservation);
+      expect(dropped.name).toBe('Shoot');
+      expect((await loadProject(dropped.id))?.name).toBe('Shoot');
+    } finally {
+      reservation.release();
+    }
   });
 
   it('surfaces Library hydration failure and succeeds on retry', async () => {

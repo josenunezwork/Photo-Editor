@@ -40,6 +40,7 @@ import {
 } from './documentThumbnailStore';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
+import { isProjectNameReserved, resolveReservedProjectName, type ProjectNameReservation } from './projectNames';
 
 import type {
   LibraryCaptureMetadata,
@@ -919,25 +920,38 @@ export async function replaceProjectWithTileIntegrity(
   project: LibraryProject,
   reason: TileMaintenanceReason = 'project-replace',
   now = Date.now(),
-): Promise<void> {
+  nameReservation?: ProjectNameReservation,
+): Promise<LibraryProject> {
   assertProjectStorable(project);
-  await withTileIntegrityLock(() => transactProjectRows((rows, store) => {
+  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
     const before = rows.projects.find((candidate) => candidate.id === project.id);
+    const next = before?.name === project.name ? project : withAvailableProjectName(project, rows.projects, nameReservation);
     const beforeIds = before ? collectProjectTileIds(before) : new Set<string>();
-    const afterIds = collectProjectTileIds(project);
+    const afterIds = collectProjectTileIds(next);
     const added = new Set([...afterIds].filter((id) => !beforeIds.has(id)));
     const dropped = new Set([...beforeIds].filter((id) => !afterIds.has(id)));
     assertCanAddTileReferences(added, rows.maintenance);
-    const projectsAfter = replaceProjectInRows(rows.projects, project);
-    store.put(project);
+    const projectsAfter = replaceProjectInRows(rows.projects, next);
+    store.put(next);
     cancelMaintenanceForReferences(store, afterIds);
     journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), reason, now);
+    return next;
   }));
 }
 
+function withAvailableProjectName(
+  project: LibraryProject,
+  projects: readonly LibraryProject[],
+  reservation?: ProjectNameReservation,
+): LibraryProject {
+  if (!isProjectNameReserved(project.name)) return project;
+  const name = resolveReservedProjectName(project.name, projects.filter((candidate) => candidate.id !== project.id), reservation);
+  return name === project.name ? project : { ...project, name };
+}
+
 /** Inserts or safely replaces a project. Throws on malformed input or budget overflow. */
-export async function saveProject(project: LibraryProject): Promise<void> {
-  await replaceProjectWithTileIntegrity(project);
+export async function saveProject(project: LibraryProject, nameReservation?: ProjectNameReservation): Promise<LibraryProject> {
+  return replaceProjectWithTileIntegrity(project, 'project-replace', Date.now(), nameReservation);
 }
 
 /**
@@ -978,8 +992,13 @@ export async function mutateProject(
       const identity: unknown = await idbRequestResult(store.get(projectIncarnationKey(id)), 'Failed to read project identity.');
       if (!isRecord(identity) || identity.incarnation !== expectedIncarnation) return { status: 'no-op', project: value };
     }
-    const next = transform(value);
-    if (next === null || next === value) return { status: 'no-op', project: value };
+    const transformed = transform(value);
+    if (transformed === null || transformed === value) return { status: 'no-op', project: value };
+    let next = transformed;
+    if (value.name !== next.name && isProjectNameReserved(next.name)) {
+      const rows = await idbRequestResult(store.getAll(), 'Failed to read project names.');
+      next = withAvailableProjectName(next, rows.filter(isLibraryProject));
+    }
     if (next.id !== id) {
       throw new Error('A library project mutation cannot change the project id.');
     }
@@ -1442,7 +1461,7 @@ export async function duplicateProjectWithTileIntegrity(
   return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
     const source = rows.projects.find((candidate) => candidate.id === sourceProjectId);
     if (!source) return null;
-    const duplicate = buildDuplicate(source);
+    const duplicate = withAvailableProjectName(buildDuplicate(source), rows.projects);
     assertProjectStorable(duplicate);
     if (rows.projects.some((project) => project.id === duplicate.id)) {
       throw new Error(`Library project "${duplicate.id}" already exists.`);
@@ -1469,9 +1488,11 @@ export async function createProjectSubsetWithTileIntegrity(
         assertProjectStorable(project);
         const ids = collectProjectTileIds(project);
         assertCanAddTileReferences(ids, rows.maintenance);
-        store.add(project);
+        const next = withAvailableProjectName(project, rows.projects);
+        store.add(next);
         store.put({ id: projectIncarnationKey(project.id), incarnation });
         cancelMaintenanceForReferences(store, ids);
+        return next;
       },
     ))),
   });
@@ -1862,15 +1883,16 @@ export async function installRemoteProjectLocalOnlyV1(
   return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
     const existing = rows.projects.find((candidate) => candidate.id === project.id);
     if (existing) return { status: 'conflict', project: existing, reason: 'project-changed' };
-    const afterIds = collectProjectTileIds(localOnly);
+    const next = withAvailableProjectName(localOnly, rows.projects);
+    const afterIds = collectProjectTileIds(next);
     assertCanAddTileReferences(afterIds, rows.maintenance);
-    store.put(localOnly);
+    store.put(next);
     store.put({ id: projectIncarnationKey(project.id), incarnation: crypto.randomUUID() });
     store.delete(projectSyncConsentKeyV1(project.id));
     store.delete(projectSyncOperationKeyV2(project.id));
     store.delete(projectSyncWriteReplayKeyV2(project.id));
     cancelMaintenanceForReferences(store, afterIds);
-    return { status: 'changed', project: localOnly, authority: null };
+    return { status: 'changed', project: next, authority: null };
   }));
 }
 
