@@ -130,9 +130,9 @@ describe('findImportUpgradeMatches', () => {
       written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
     });
 
-    expect(matches.map(pair => [pair.existingId, pair.incomingId, pair.stem])).toEqual([
-      ['ex-1', 'in-1', '61362gy'],
-      ['ex-2', 'in-2', '62362tn'],
+    expect(matches.map(pair => [pair.existingId, pair.incomingId, pair.stem, pair.matchedAsCopy, pair.defaultSelected])).toEqual([
+      ['ex-1', 'in-1', '61362gy', true, false],
+      ['ex-2', 'in-2', '62362tn', false, true],
     ]);
     expect(summarizeImportUpgradeMatches(matches)).toEqual({
       kind: 'larger',
@@ -164,5 +164,36 @@ describe('findImportUpgradeMatches', () => {
       priorDocumentIds,
       signal: aborted.signal,
     })).rejects.toThrow();
+  });
+
+  it('marks matches made only by stripping (n), -copy, or space-copy unticked while keeping exact-stem matches ticked', async () => {
+    const existing = [
+      makePhoto('ex-exact', 'LOCKER-100', 320, 320),
+      makePhoto('ex-paren', 'LOCKER-200', 320, 320),
+      makePhoto('ex-dash', 'LOCKER-300', 320, 320),
+      makePhoto('ex-space', 'LOCKER-400', 320, 320),
+    ];
+    const incoming = [
+      makePhoto('in-exact', 'locker-100', 1200, 1200),
+      makePhoto('in-paren', 'LOCKER-200 (2)', 1200, 1200),
+      makePhoto('in-dash', 'LOCKER-300-copy', 1200, 1200),
+      makePhoto('in-space', 'LOCKER-400 copy', 1200, 1200),
+    ];
+    const pairs = await findImportUpgradeMatches({
+      documents: [...existing, ...incoming],
+      priorDocumentIds: new Set(existing.map(doc => doc.id)),
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+    });
+
+    expect(pairs.map(pair => ({
+      existingId: pair.existingId,
+      matchedAsCopy: pair.matchedAsCopy,
+      defaultSelected: pair.defaultSelected,
+    }))).toEqual([
+      { existingId: 'ex-exact', matchedAsCopy: false, defaultSelected: true },
+      { existingId: 'ex-paren', matchedAsCopy: true, defaultSelected: false },
+      { existingId: 'ex-dash', matchedAsCopy: true, defaultSelected: false },
+      { existingId: 'ex-space', matchedAsCopy: true, defaultSelected: false },
+    ]);
   });
 });

@@ -178,10 +178,12 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     expect(await screen.findByText(UPGRADE_COPY.undoneSummary(7))).toBeTruthy();
   });
 
-  it('unticks smaller and reshaped incoming files by default and shows plain-word warnings', async () => {
+  it('unticks smaller, reshaped, and copy-marker incoming files by default and shows plain-word notes', async () => {
     const existing = [
       makeDoc('ex-small', 'MAIL-101', 1000, 1000, THUMB_A),
       makeDoc('ex-shape', 'MAIL-102', 320, 320, THUMB_A),
+      makeDoc('ex-copy', 'MAIL-103', 320, 320, THUMB_A),
+      makeDoc('ex-exact', 'MAIL-104', 320, 320, THUMB_A),
     ];
     await saveProject({ id: 'p1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: existing });
     const initial = (await loadProjectStrict('p1'))!;
@@ -194,29 +196,31 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     const incoming = [
       makeDoc('in-small', 'MAIL-101', 320, 320, THUMB_B),
       makeDoc('in-shape', 'MAIL-102', 1200, 800, THUMB_B),
+      makeDoc('in-copy', 'MAIL-103 (1)', 1200, 1200, THUMB_B),
+      makeDoc('in-exact', 'MAIL-104', 1200, 1200, THUMB_B),
     ];
     await saveProject({ ...initial, updatedAt: 2, documents: [...initial.documents, ...incoming] });
     useLibraryStore.setState({ projects: [(await loadProjectStrict('p1'))!] });
 
     latestWorkflow.publish(ticket, {
       kind: 'returned',
-      summary: { added: 2, skipped: [], total: 2, stopped: false },
+      summary: { added: 4, skipped: [], total: 4, stopped: false },
       sources: incoming.map(doc => ({ file: new File([new Uint8Array([1])], `${doc.title}.jpg`, { type: 'image/jpeg' }) })),
       scanLimitReached: false,
       written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
     });
 
-    const openBtn = await screen.findByRole('button', { name: 'Replace 2 with the New Files…' });
+    const openBtn = await screen.findByRole('button', { name: 'Replace 4 with the New Files…' });
     fireEvent.click(openBtn);
 
     const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
     const checkboxes = within(dialog).getAllByRole<HTMLInputElement>('checkbox');
-    expect(checkboxes).toHaveLength(2);
-    expect(checkboxes[0]!.checked).toBe(false);
-    expect(checkboxes[1]!.checked).toBe(false);
+    expect(checkboxes).toHaveLength(4);
+    expect(checkboxes.map(box => box.checked)).toEqual([false, false, false, true]);
     expect(within(dialog).getByText(UPGRADE_COPY.pairWarning('smaller'))).toBeTruthy();
     expect(within(dialog).getByText(UPGRADE_COPY.pairWarning('different-shape'))).toBeTruthy();
-    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.confirmReplace(0) }).disabled).toBe(true);
+    expect(within(dialog).getByText('Named as a copy: check it is the same photo')).toBeTruthy();
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.confirmReplace(1) }).disabled).toBe(false);
   });
 
   it('stops cleanly after the current photo when the confirm dialog is closed mid-run and still shows the result with Undo', async () => {

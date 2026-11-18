@@ -19,6 +19,7 @@ export interface ImportUpgradeMatchPair {
   readonly existingHead: ProjectPhotoHead;
   readonly incomingHead: ProjectPhotoHead;
   readonly sizeChange: 'larger' | 'same' | 'smaller';
+  readonly matchedAsCopy: boolean;
   readonly warning: ImportUpgradePairWarning | null;
   readonly defaultSelected: boolean;
 }
@@ -50,16 +51,23 @@ const SHORT_PURE_DIGITS = /^\d{1,3}$/u;
 /** Relative aspect change above integer-rounding noise at small thumbnail edges (~2%). */
 const SHAPE_LOG_RATIO_TOLERANCE = 0.02;
 
+function extractExactUpgradeStem(rawName: string): string | null {
+  const slash = Math.max(rawName.lastIndexOf('/'), rawName.lastIndexOf('\\'));
+  let stem = rawName.slice(slash + 1).normalize('NFKC').trim();
+  if (!stem) return null;
+  stem = stem.replace(KNOWN_PHOTO_EXTENSION, '').trim();
+  stem = stem.toLowerCase().replace(/\s+/gu, ' ').trim();
+  return stem.length >= 2 ? stem : null;
+}
+
 /**
  * Normalizes a file name or photo title to a comparable product stem, returning
  * `null` for generic camera/placeholder names or short numbers that would
  * falsely pair unrelated photos.
  */
 export function normalizePhotoUpgradeStem(rawName: string): string | null {
-  const slash = Math.max(rawName.lastIndexOf('/'), rawName.lastIndexOf('\\'));
-  let stem = rawName.slice(slash + 1).normalize('NFKC').trim();
+  let stem = extractExactUpgradeStem(rawName);
   if (!stem) return null;
-  stem = stem.replace(KNOWN_PHOTO_EXTENSION, '').trim();
   for (let pass = 0; pass < 4; pass += 1) {
     const stripped = stem
       .replace(TRAILING_PAREN_COPY, '')
@@ -68,7 +76,7 @@ export function normalizePhotoUpgradeStem(rawName: string): string | null {
     if (stripped === stem) break;
     stem = stripped;
   }
-  stem = stem.toLowerCase().replace(/\s+/gu, ' ').trim();
+  stem = stem.replace(/\s+/gu, ' ').trim();
   if (stem.length < 2 || !/[a-z0-9]/u.test(stem)) return null;
   if (SHORT_PURE_DIGITS.test(stem)) return null;
   if (GENERIC_WORD_STEM.test(stem) || CAMERA_IMG_STEM.test(stem) || CAMERA_DSC_STEM.test(stem)) {
@@ -214,8 +222,8 @@ export async function findImportUpgradeMatches(
     }
   }
 
-  const existingByStem = new Map<string, LibraryDocumentRef[]>();
-  const incomingByStem = new Map<string, { readonly ref: LibraryDocumentRef; readonly fileName: string }[]>();
+  const existingByStem = new Map<string, { readonly ref: LibraryDocumentRef; readonly exactStem: string }[]>();
+  const incomingByStem = new Map<string, { readonly ref: LibraryDocumentRef; readonly fileName: string; readonly exactStem: string }[]>();
   let sliceStart = performance.now();
 
   for (const ref of documents) {
@@ -226,19 +234,22 @@ export async function findImportUpgradeMatches(
     if (ref.source.kind === 'placeholder' || idCounts.get(ref.id) !== 1) continue;
     if (priorDocumentIds.has(ref.id)) {
       const rawName = ref.title || (ref.source.kind === 'handle' ? ref.source.handle.name : '');
+      const exactStem = extractExactUpgradeStem(rawName);
       const stem = normalizePhotoUpgradeStem(rawName);
-      if (!stem) continue;
+      if (!stem || !exactStem) continue;
+      const entry = { ref, exactStem };
       const bucket = existingByStem.get(stem);
-      if (bucket) bucket.push(ref);
-      else existingByStem.set(stem, [ref]);
+      if (bucket) bucket.push(entry);
+      else existingByStem.set(stem, [entry]);
       continue;
     }
     if (writtenIds && !writtenIds.has(ref.id)) continue;
     const fileName = writtenFileNames.get(ref.id)
       ?? (ref.source.kind === 'handle' ? ref.source.handle.name : ref.title);
+    const exactStem = extractExactUpgradeStem(fileName);
     const stem = normalizePhotoUpgradeStem(fileName);
-    if (!stem) continue;
-    const entry = { ref, fileName };
+    if (!stem || !exactStem) continue;
+    const entry = { ref, fileName, exactStem };
     const bucket = incomingByStem.get(stem);
     if (bucket) bucket.push(entry);
     else incomingByStem.set(stem, [entry]);
@@ -252,29 +263,33 @@ export async function findImportUpgradeMatches(
     if (!existingBucket || existingBucket.length !== 1) continue;
     const existing = existingBucket[0]!;
     const incoming = incomingBucket[0]!;
-    if (existing.id === incoming.ref.id) continue;
-    const existingHead = projectPhotoHead(existing);
+    if (existing.ref.id === incoming.ref.id) continue;
+    const existingHead = projectPhotoHead(existing.ref);
     const incomingHead = projectPhotoHead(incoming.ref);
     if (!existingHead || !incomingHead) continue;
     const classification = classifyImportUpgradeDimensions(
-      existing.width,
-      existing.height,
+      existing.ref.width,
+      existing.ref.height,
       incoming.ref.width,
       incoming.ref.height,
     );
+    const matchedAsCopy = existing.exactStem !== incoming.exactStem;
     pairs.push({
       stem,
-      existingId: existing.id,
+      existingId: existing.ref.id,
       incomingId: incoming.ref.id,
-      title: existing.title,
+      title: existing.ref.title,
       incomingFileName: incoming.fileName,
-      existingWidth: existing.width,
-      existingHeight: existing.height,
+      existingWidth: existing.ref.width,
+      existingHeight: existing.ref.height,
       incomingWidth: incoming.ref.width,
       incomingHeight: incoming.ref.height,
       existingHead,
       incomingHead,
-      ...classification,
+      sizeChange: classification.sizeChange,
+      matchedAsCopy,
+      warning: classification.warning,
+      defaultSelected: classification.defaultSelected && !matchedAsCopy,
     });
   }
 

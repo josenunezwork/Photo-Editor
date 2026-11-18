@@ -72,6 +72,7 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
     afterHeight: number,
   ): string =>
     `Replace “${title}” (${arrowText(dimensionText(beforeWidth, beforeHeight), dimensionText(afterWidth, afterHeight))})`,
+  copyMatchNote: 'Named as a copy: check it is the same photo',
   pairWarning: (warning: ImportUpgradePairWarning): string => {
     if (warning === 'smaller-and-different-shape') {
       return 'New file is smaller and a different shape — unticked by default';

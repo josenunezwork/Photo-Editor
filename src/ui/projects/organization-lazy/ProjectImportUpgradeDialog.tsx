@@ -205,6 +205,14 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                         </span>
                       </label>
                     </div>
+                    {pair.matchedAsCopy ? (
+                      <p
+                        data-import-upgrade-copy-note
+                        className="mt-2.5 rounded border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
+                      >
+                        {COPY.copyMatchNote}
+                      </p>
+                    ) : null}
                     {pair.warning ? (
                       <p
                         data-import-upgrade-warning={pair.warning}
