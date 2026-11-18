@@ -4,7 +4,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationJobsDatabase } from './database';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
-import type { ProjectMethodCandidateRecord, ProjectMethodKeepJournal, ProjectMethodPublicationReceipt, ProjectMethodTarget } from './projectMethodTypes';
+import type { ProjectMethodCandidateRecord, ProjectMethodKeepJournal, ProjectMethodPublicationReceipt, ProjectMethodRekeepEditorRefusal, ProjectMethodScope, ProjectMethodTarget } from './projectMethodTypes';
 import { decodeProjectMethodKeep, ProjectMethodNotPublishedError } from './projectMethodTypes';
 import { methodJobJson, projectMethodTargetCurrent, readProjectMethodPlan } from './projectMethodPlan';
 import type { AutomationJobItem } from './types';
@@ -16,6 +16,7 @@ export interface ProjectMethodPublicationRequest {
   readonly target: ProjectMethodTarget;
   readonly candidate: ProjectMethodCandidateRecord;
   readonly operationId: string;
+  readonly undoneOperationId?: string;
   /** Rechecked synchronously in the Library transaction immediately before the head changes. */
   readonly assertCurrent: (project: LibraryProject) => boolean;
 }
@@ -31,33 +32,50 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
   readonly database: AutomationJobsDatabase;
   readonly getProject: (projectId: string) => Promise<LibraryProject | null>;
   /** One resource History command and one guarded Library version for this exact detached candidate. */
-  readonly publish: (request: ProjectMethodPublicationRequest) => Promise<ProjectMethodPublicationReceipt>;
+  readonly publish: (request: ProjectMethodPublicationRequest, start: () => Promise<boolean>) => Promise<ProjectMethodPublicationReceipt>;
   /** Starts the journal only after tab activation and isolation, and restores only if the journal accepts the intent. */
   readonly undo: (request: ProjectMethodUndoRequest, start: () => Promise<boolean>) => Promise<boolean | ProjectMethodUndoRefusal>;
   /**
    * Read-only check before decoding/reopening a photo or writing an intent.
    */
   readonly refusePublication?: (project: LibraryProject, target: ProjectMethodTarget,
-    profile: GeneralImageMethodRecipeArtifact['targetProfile']) => Promise<ProjectMethodKeepRefusal | null>;
+    profile: GeneralImageMethodRecipeArtifact['targetProfile'], requireKnownCapacity: boolean) => Promise<ProjectMethodKeepRefusal | null>;
 }
-export type ProjectMethodKeepRefusal = 'cannot-open' | 'keep-storage' | 'versions-full';
-export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | 'editor-busy';
+export type ProjectMethodKeepRefusal = 'cannot-open' | 'keep-storage' | 'versions-full' | 'keep-check-unavailable';
+export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | ProjectMethodRekeepEditorRefusal | 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | 'editor-busy';
+
+export async function projectMethodSourceMatches(project: LibraryProject, target: ProjectMethodTarget,
+  readSource: ProjectMethodExecutionPorts['readSource']): Promise<boolean> {
+  const witness = projectMethodSource(target);
+  return methodJobJson(await methodSampleWitness(witness.id, await readSource(project, target.documentRefId))) === methodJobJson(witness);
+}
+
+export async function checkUndoneProjectMethodSource(project: LibraryProject | null, scope: ProjectMethodScope, target: ProjectMethodTarget,
+  readSource: ProjectMethodExecutionPorts['readSource']): Promise<'stale-source' | 'storage-refused' | null> {
+  if (!project || !projectMethodTargetCurrent(project, scope, target)) return 'stale-source';
+  try { return await projectMethodSourceMatches(project, target, readSource) ? null : 'stale-source'; }
+  catch { return 'storage-refused'; }
+}
 
 /** Called only by the person's Keep action; a run or sample approval never calls this function. */
 export async function keepProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts,
-  onResult?: (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>): Promise<ProjectMethodKeepOutcome[]> {
+  onResult?: (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>,
+  mode: 'card' | 'ready-only' = 'card'): Promise<ProjectMethodKeepOutcome[]> {
   const selected = [...ordinals];
   if (!selected.length || selected.length > 256 || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
   const outcomes: ProjectMethodKeepOutcome[] = [];
   for (const ordinal of selected) {
-    const outcome = await keepOne(jobId, ordinal, ports);
+    const outcome = await keepOne(jobId, ordinal, ports, mode === 'ready-only');
     outcomes.push(outcome);
     await onResult?.(ordinal, outcome, outcomes.length);
   }
   return outcomes;
 }
-async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts): Promise<ProjectMethodKeepOutcome> {
-  let intent: ProjectMethodKeepJournal | null = null;
+async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts, readyOnly: boolean): Promise<ProjectMethodKeepOutcome> {
+  let attempt: ProjectMethodKeepJournal | null = null;
+  let previous: ProjectMethodKeepJournal | null = null;
+  let startAttempted = false;
+  let started = false;
   try {
     const job = (await ports.database.load(jobId)).job;
     if (!job || job.lease || !['succeeded', 'interrupted', 'failed', 'cancelled', 'paused'].includes(job.status)) return 'unavailable';
@@ -66,50 +84,57 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
     const item = ledger.items.find(row => row.ordinal === ordinal);
     const target = scope.targets[ordinal];
     if (!item || item.status !== 'succeeded' || !item.methodResult || !target || item.documentRefId !== target.documentRefId) return 'unavailable';
-    if (item.methodKeep) return item.methodKeep.state === 'kept' ? 'already-kept' : 'uncertain';
+    previous = item.methodKeep ?? null;
+    if (previous && previous.state !== 'undone') return previous.state === 'kept' ? 'already-kept' : 'uncertain';
+    if (previous && readyOnly) return 'unavailable';
     const project = await ports.getProject(projectId);
     if (!projectMethodTargetCurrent(project, scope, target)) return 'stale-source';
     if (version.definition.schema !== 'general-image-method-v6') return 'unavailable';
-    const refusal = await ports.refusePublication?.(project!, target, version.definition.artifact.targetProfile);
+    const refusal = await ports.refusePublication?.(project!, target, version.definition.artifact.targetProfile, previous !== null);
     if (refusal) return refusal;
     const candidate = await ports.database.readMethodCandidate(jobId, ordinal);
     if (!candidate) return 'storage-refused';
-    const source = await ports.readSource(project!, target.documentRefId);
-    if (methodJobJson(await methodSampleWitness(projectMethodSource(target).id, source)) !== methodJobJson(projectMethodSource(target))) return 'stale-source';
+    if (!await projectMethodSourceMatches(project!, target, ports.readSource)) return 'stale-source';
     const latest = await ports.getProject(projectId);
     if (!projectMethodTargetCurrent(latest, scope, target)) return 'stale-source';
-    intent = { operationId: crypto.randomUUID(), state: 'intent' };
-    if ((await ports.database.writeMethodKeepJournal(jobId, ordinal, null, intent)).status !== 'updated') return 'uncertain';
-    // The durable intent precedes the only publication call. A crash from here is never automatically replayed.
-    const publication = await ports.publish({ projectId, projectCreatedAt: scope.projectCreatedAt, target, candidate, operationId: intent.operationId,
-      assertCurrent: current => current.id === projectId && projectMethodTargetCurrent(current, scope, target) });
-    const journal: ProjectMethodKeepJournal = { ...intent, state: 'kept', publication };
+    const journalIntent = { operationId: crypto.randomUUID(), state: 'intent', retryFrom: previous?.publication ?? null } as const;
+    attempt = journalIntent;
+    activeKeeps.add(journalIntent.operationId);
+    const publication = await ports.publish({ projectId, projectCreatedAt: scope.projectCreatedAt, target, candidate, operationId: journalIntent.operationId,
+      undoneOperationId: previous?.operationId, assertCurrent: current => current.id === projectId && projectMethodTargetCurrent(current, scope, target) },
+      async () => {
+        // The host acquires the editor lock and checks History before crossing the durable boundary.
+        startAttempted = true;
+        started = (await ports.database.writeMethodKeepJournal(jobId, ordinal, previous, journalIntent)).status === 'updated';
+        return started;
+      });
+    if (!started) return 'uncertain';
+    const journal: ProjectMethodKeepJournal = { operationId: attempt.operationId, state: 'kept', publication };
     const after = await ports.getProject(projectId);
     const ref = after?.documents.find(row => row.id === target.documentRefId);
-    if (!decodeProjectMethodKeep(journal) || publication.operationId !== intent.operationId || target.headTileDocumentId !== null && publication.priorHeadTileDocumentId !== target.headTileDocumentId
+    if (!decodeProjectMethodKeep(journal) || publication.operationId !== attempt.operationId || target.headTileDocumentId !== null && publication.priorHeadTileDocumentId !== target.headTileDocumentId
       || after?.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot' || ref.source.tileDocumentId !== publication.headTileDocumentId
       || ref.revisionAtAdd !== publication.documentRevision || ref.versions?.length !== target.versionCount + 1
       || !ref.versions.some(v => v.id === publication.versionId && v.tileDocumentId === publication.priorHeadTileDocumentId)) throw new Error(COPY.uncertainPublication);
-    if ((await ports.database.writeMethodKeepJournal(jobId, ordinal, intent, journal)).status !== 'updated') return 'uncertain';
+    if ((await ports.database.writeMethodKeepJournal(jobId, ordinal, attempt, journal)).status !== 'updated') return 'uncertain';
     return 'kept';
   } catch (error) {
-    if (intent) {
-      // A proven non-publication withdraws its intent so the photo can be kept later; the store refuses the withdrawal
-      // if a publication receipt exists, and then the intent stays the no-replay fence.
-      if (error instanceof ProjectMethodNotPublishedError) {
-        try {
-          if ((await ports.database.releaseMethodKeepIntent(jobId, ordinal, intent, error.markerWritten)).status === 'updated') {
-            return error.editorBusy ? 'editor-busy' : error.storageFull ? 'keep-storage' : 'not-kept';
-          }
-        } catch { /* Fall through to uncertain. */ }
-      }
-      try { await ports.database.writeMethodKeepJournal(jobId, ordinal, intent, { ...intent, state: 'uncertain' }); } catch { /* The intent remains the no-replay fence. */ }
+    if (attempt && error instanceof ProjectMethodNotPublishedError) {
+      try {
+        if (!startAttempted || started && (await ports.database.releaseMethodKeepIntent(jobId, ordinal, attempt, error.markerWritten)).status === 'updated') {
+          return error.rekeepRefusal ?? (error.staleSource ? 'stale-source' : error.editorBusy ? 'editor-busy' : error.storageFull ? 'keep-storage' : 'not-kept');
+        }
+      } catch { /* A failed withdrawal leaves the intent fenced. */ }
+    }
+    if (attempt && startAttempted) {
+      try { await ports.database.writeMethodKeepJournal(jobId, ordinal, attempt, { ...attempt, state: 'uncertain' }); } catch { /* The intent remains the no-replay fence. */ }
       return 'uncertain';
     }
     return 'storage-refused';
-  }
+  } finally { if (attempt) activeKeeps.delete(attempt.operationId); }
 }
 
+const activeKeeps = new Set<string>();
 const activeUndos = new Set<string>();
 const undoKey = (jobId: string, ordinal: number) => JSON.stringify([jobId, ordinal]);
 
@@ -183,8 +208,11 @@ export async function reconcileProjectMethodUndo(jobId: string, item: Automation
   finally { activeUndos.delete(key); }
 }
 
-/** Read-only reconciliation of a lost Keep acknowledgement; this never dispatches publication again. */
-export async function reconcileProjectMethodKeep(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts): Promise<'kept' | 'uncertain' | 'unavailable'> {
+export type ProjectMethodKeepReconciliation = 'kept' | 'prepared' | 'uncertain' | 'unavailable' | { readonly undoneOperationId: string };
+
+/** A lost Keep acknowledgement can settle the journal without replaying History or writing a photo. */
+export async function reconcileProjectMethodKeep(jobId: string, ordinal: number,
+  ports: Pick<ProjectMethodKeepPorts, 'database' | 'getProject'>): Promise<ProjectMethodKeepReconciliation> {
   try {
     const job = (await ports.database.load(jobId)).job;
     if (!job || job.lease) return 'unavailable';
@@ -193,13 +221,19 @@ export async function reconcileProjectMethodKeep(jobId: string, ordinal: number,
     const journal = item?.methodKeep;
     if (!journal || !item.methodResult) return 'unavailable';
     if (journal.state === 'kept') return 'kept';
-    if (!['intent', 'uncertain'].includes(journal.state) || journal.publication) return 'uncertain';
+    if (!['intent', 'uncertain'].includes(journal.state) || journal.publication || activeKeeps.has(journal.operationId)) return 'uncertain';
+    // Check raw receipt absence and withdraw in one Jobs transaction. A concurrent publisher
+    // either records its receipt first or loses the intent required to record it.
+    if (journal.retryFrom !== undefined && (await ports.database.releaseMethodKeepIntent(jobId, ordinal, journal)).status === 'updated') {
+      return journal.retryFrom ? { undoneOperationId: journal.retryFrom.operationId } : 'prepared';
+    }
     const data = await ports.database.readMethodPublicationData(journal.operationId);
+    if (!data) return 'uncertain';
     const candidate = await ports.database.readMethodCandidate(jobId, ordinal);
     const target = scope.targets[ordinal];
     const project = await ports.getProject(projectId);
     const ref = project?.documents.find(row => row.id === item.documentRefId);
-    if (!data || !candidate || !target || data.jobId !== jobId || data.ordinal !== ordinal || data.projectId !== projectId
+    if (!candidate || !target || data.jobId !== jobId || data.ordinal !== ordinal || data.projectId !== projectId
       || data.priorRef.id !== item.documentRefId || data.priorRef.source.kind !== 'snapshot'
       || target.headTileDocumentId !== null && data.priorRef.source.tileDocumentId !== target.headTileDocumentId
       || project?.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot' || ref.source.tileDocumentId !== data.nextTileDocumentId

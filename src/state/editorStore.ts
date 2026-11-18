@@ -1360,6 +1360,12 @@ interface CompletedDocumentCommandWitness {
 
 const completedDocumentCommandWitnesses = new WeakMap<Command, CompletedDocumentCommandWitness>();
 
+/** Resource Redo publishes the History witness, which can differ by identity from the initial commit. */
+export function matchesDocumentResourceRedo(command: Command, before: Document, after: Document): boolean {
+  const witness = completedDocumentCommandWitnesses.get(command);
+  return witness?.supportsIsolatedResourceReplay === true && witness.before === before && witness.after === after;
+}
+
 interface CompletedResourceCommandWitness {
   predecessor: Document | null;
   initialPublishedAfter: Document | null;

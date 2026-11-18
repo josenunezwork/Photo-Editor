@@ -4,6 +4,7 @@ import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSa
 import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 
 export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
+export const projectMethodPublicationId = (operationId: string): string => `publication-attempt:${operationId}`;
 
 export function methodProductPointDigest(receipt: string | undefined): string | null {
   if (!receipt) return null;
@@ -14,10 +15,13 @@ export function methodProductPointDigest(receipt: string | undefined): string | 
   } catch { return null; }
 }
 /** Thrown only when nothing was published and this Keep's own History command was compensated. */
+export type ProjectMethodRekeepEditorRefusal = 'rekeep-fresh' | 'redone-undo-first';
+
 export class ProjectMethodNotPublishedError extends Error {
   override readonly name = 'ProjectMethodNotPublishedError';
   /** True when a publication receipt was written and the Library transaction then committed no change. */
-  constructor(message: string, readonly markerWritten = false, readonly editorBusy = false, readonly storageFull = false) { super(message); }
+  constructor(message: string, readonly markerWritten = false, readonly editorBusy = false, readonly storageFull = false,
+    readonly staleSource = false, readonly rekeepRefusal?: ProjectMethodRekeepEditorRefusal) { super(message); }
 }
 
 export interface ProjectMethodTarget {
@@ -52,6 +56,8 @@ export interface ProjectMethodKeepJournal {
   readonly operationId: string;
   readonly state: 'intent' | 'kept' | 'undo-intent' | 'undone' | 'uncertain';
   readonly publication?: ProjectMethodPublicationReceipt;
+  /** Null identifies a first Keep. Absence leaves older interrupted attempts fenced. */
+  readonly retryFrom?: ProjectMethodPublicationReceipt | null;
 }
 /** Pixels reside only in this detached store, never the plan or item ledger. */
 export interface ProjectMethodCandidateRecord {
@@ -95,15 +101,25 @@ export function decodeProjectMethodResult(value: unknown): ProjectMethodResultRe
   const v = readExactDataRecord(value, { required: ['candidateId', 'payloadDigest', 'storageBytes', 'executionJson'] });
   return v && id(v.candidateId) && hash(v.payloadDigest) && integer(v.storageBytes) && v.storageBytes <= 1024 * 1024 * 1024 && jsonText(v.executionJson, 32768) ? v as unknown as ProjectMethodResultReceipt : null;
 }
+function decodeProjectMethodPublication(value: unknown): ProjectMethodPublicationReceipt | null {
+  const p = readExactDataRecord(value, { required: ['operationId', 'commandId', 'versionId', 'headTileDocumentId', 'priorHeadTileDocumentId', 'documentRevision'] });
+  return p && id(p.operationId) && id(p.commandId) && id(p.versionId) && id(p.headTileDocumentId)
+    && id(p.priorHeadTileDocumentId) && integer(p.documentRevision) ? p as unknown as ProjectMethodPublicationReceipt : null;
+}
+
 export function decodeProjectMethodKeep(value: unknown): ProjectMethodKeepJournal | null {
-  const v = readExactDataRecord(value, { required: ['operationId', 'state'], optional: ['publication'] });
+  const v = readExactDataRecord(value, { required: ['operationId', 'state'], optional: ['publication', 'retryFrom'] });
   if (!v || !id(v.operationId) || !['intent', 'kept', 'undo-intent', 'undone', 'uncertain'].includes(String(v.state))) return null;
-  if (v.publication !== undefined) {
-    const p = readExactDataRecord(v.publication, { required: ['operationId', 'commandId', 'versionId', 'headTileDocumentId', 'priorHeadTileDocumentId', 'documentRevision'] });
-    if (!p || p.operationId !== v.operationId || !id(p.commandId) || !id(p.versionId) || !id(p.headTileDocumentId) || !id(p.priorHeadTileDocumentId) || !integer(p.documentRevision)) return null;
-  }
+  if (v.publication !== undefined && decodeProjectMethodPublication(v.publication)?.operationId !== v.operationId) return null;
   if (['kept', 'undo-intent', 'undone'].includes(String(v.state)) && !v.publication) return null;
   if (v.state === 'intent' && v.publication !== undefined) return null;
+  if (v.retryFrom !== undefined) {
+    if (v.publication || v.state !== 'intent' && v.state !== 'uncertain') return null;
+    if (v.retryFrom !== null) {
+      const previous = decodeProjectMethodPublication(v.retryFrom);
+      if (!previous || previous.operationId === v.operationId) return null;
+    }
+  }
   return v as unknown as ProjectMethodKeepJournal;
 }
 

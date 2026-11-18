@@ -1,9 +1,10 @@
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { createProjectMethodLibraryPorts, type ProjectMethodPhotoContext } from '@/lib/automation/project/jobs/projectMethodLibrary';
+import { createProjectMethodLibraryPorts, type ProjectMethodPhotoContext, type ProjectMethodRekeepEditorState } from '@/lib/automation/project/jobs/projectMethodLibrary';
+import { projectMethodTargetCurrent } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
-import type { ProjectMethodKeepPorts, ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
-import { projectMethodSource, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { checkUndoneProjectMethodSource, type ProjectMethodKeepPorts, type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { loadProjectStrict, MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
 import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
   projectSnapshotStorageHeadroom } from '@/lib/library/projectDocuments';
@@ -17,12 +18,13 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { projectEditorSession } from '@/ui/projects/projectEditorSession';
-import type { LibraryProject } from '@/lib/library/types';
+import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 export type ProjectMethodKeepEstimate = number | ProjectMethodKeepRefusal | null;
+export type ProjectMethodRekeepRefusal = 'stale-source' | 'storage-refused' | 'unavailable';
 
-let ports: (ProjectMethodKeepPorts & { estimatePublication: typeof estimatePublication }) | null = null;
+let ports: (ReturnType<typeof createProjectMethodLibraryPorts> & ProjectMethodKeepPorts & { estimatePublication: typeof estimatePublication; checkRekeepSource: typeof checkRekeepSource }) | null = null;
 let probedLimit: number | null | undefined;
 /** Before the editor's renderer exists, the same WebGL2 limit is read from a throwaway context. */
 function probedTextureLimit(): number | null {
@@ -40,6 +42,34 @@ function actions(): CanvasActions {
   return liveActions;
 }
 
+export function projectMethodSourceHasUnsavedEdit(projectId: string, ref: LibraryDocumentRef): boolean {
+  const tabs = useDocumentTabsStore.getState();
+  const open = projectEditorSession(projectId, ref.id, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
+  return projectSessionHasUnsavedEdit(ref, open);
+}
+
+async function checkRekeepSource(projectId: string, scope: ProjectMethodScope, target: ProjectMethodTarget): Promise<ProjectMethodRekeepRefusal | null> {
+  const project = await loadProjectStrict(projectId);
+  if (projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only') return 'unavailable';
+  return checkUndoneProjectMethodSource(project, scope, target, readProjectMethodSource);
+}
+
+export function projectMethodRepeatEditorState(projectId: string, ref: LibraryDocumentRef, operationId: string): ProjectMethodRekeepEditorState {
+  return ports?.rekeepEditorState(projectId, ref.id, operationId, ref) ?? null;
+}
+
+export function projectMethodRekeepCardState(project: LibraryProject, scope: ProjectMethodScope, target: ProjectMethodTarget,
+  operationId: string): ProjectMethodRekeepEditorState | 'stale-source' {
+  const ref = project.documents.find(row => row.id === target.documentRefId);
+  if (!ref) return 'stale-source';
+  const history = projectMethodRepeatEditorState(project.id, ref, operationId);
+  if (!projectMethodTargetCurrent(project, scope, target)) {
+    return history === 'redone' || history === 'redone-undo-first' ? 'redone-undo-first' : 'stale-source';
+  }
+  if (history) return history;
+  return projectMethodSourceHasUnsavedEdit(project.id, ref) ? 'stale-source' : null;
+}
+
 async function estimatePublication(projectId: string, target: ProjectMethodTarget,
   profile: GeneralImageMethodRecipeArtifact['targetProfile']): Promise<ProjectMethodKeepEstimate> {
   try {
@@ -50,7 +80,7 @@ async function estimatePublication(projectId: string, target: ProjectMethodTarge
     if (!limit) return null;
     const tabs = useDocumentTabsStore.getState();
     const open = projectEditorSession(projectId, target.documentRefId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
-    const original = open?.document ?? (target.headTileDocumentId
+    const original = (open && open.document.revision === (target.revisionAtAdd ?? open.revisionAtOpen) ? open.document : null) ?? (target.headTileDocumentId
       ? (await loadProjectDocumentSnapshotHeader(target.headTileDocumentId))?.document
       : createDocument({ name: target.documentRefId, width: source.width, height: source.height,
         layers: [createRasterLayer({ name: target.documentRefId, width: source.width, height: source.height })] }));
@@ -99,7 +129,7 @@ export function projectMethodKeepPorts(current: CanvasActions) {
       if (open) {
         await actions().switchDocumentTab(open.tabId);
         if (useEditorStore.getState().document !== open.document) throw new Error('The photo changed before Keep finished.');
-        return run(context(() => useDocumentTabsStore.getState().activeTabId === open.tabId));
+        return run({ ...context(() => useDocumentTabsStore.getState().activeTabId === open.tabId), revisionAtOpen: open.revisionAtOpen });
       }
       if (ref.source.kind === 'snapshot') {
         return actions().withTransientLibrarySnapshotDocument({ tileDocumentId: ref.source.tileDocumentId, title: ref.title },
@@ -124,10 +154,11 @@ export function projectMethodKeepPorts(current: CanvasActions) {
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
   });
-  ports = { ...created, estimatePublication, async refusePublication(project, target, profile) {
+  ports = { ...created, estimatePublication, checkRekeepSource, async refusePublication(project, target, profile, requireKnownCapacity) {
     const required = await estimatePublication(project.id, target, profile);
-    if (typeof required !== 'number') return required;
+    if (typeof required !== 'number') return required ?? (requireKnownCapacity ? 'keep-check-unavailable' : null);
     const free = await projectSnapshotStorageHeadroom();
+    if (free === null && requireKnownCapacity) return 'keep-check-unavailable';
     return free !== null && required > free ? 'keep-storage' : null;
   } };
   return ports;

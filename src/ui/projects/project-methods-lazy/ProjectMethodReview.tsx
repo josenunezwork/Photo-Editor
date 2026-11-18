@@ -2,20 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { createPortal } from 'react-dom';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { keepProjectMethodResults, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
+import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
   type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { projectSnapshotStorageHeadroom } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectMethodReviewIsLive, projectMethodReviewStopped } from '@/ui/projects/projectMethodReviewModel';
+import type { ProjectMethodRekeepEditorRefusal } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
-import { projectMethodKeepPorts, type ProjectMethodKeepEstimate } from './projectMethodKeepHost';
+import { projectMethodKeepPorts, projectMethodRekeepCardState, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 
@@ -33,6 +36,7 @@ interface ProjectMethodReviewProps {
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onChangeSettings?: () => void;
+  readonly onApplyAgain?: (documentRefId: string, undoneOperationId: string) => void;
   readonly onRetryStaleLook?: () => void;
   readonly staleLookUnavailable?: boolean;
 }
@@ -41,7 +45,7 @@ export function ProjectMethodReview(props: ProjectMethodReviewProps) {
   return <ReviewJob key={props.jobId} {...props} />;
 }
 
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onRetryStaleLook, staleLookUnavailable }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, staleLookUnavailable }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
@@ -50,6 +54,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const busy = activity !== null;
   const [messages, setMessages] = useState<ReadonlyMap<number, string>>(new Map());
   const [keepChecks, setKeepChecks] = useState<ReadonlyMap<number, ProjectMethodKeepEstimate>>(new Map());
+  const [undoneChecks, setUndoneChecks] = useState<ReadonlyMap<number, {
+    operationId: string; refusal: ProjectMethodRekeepRefusal | null;
+  }>>(new Map());
+  const editorDocument = useEditorStore(state => state.document);
+  const editorHistory = useEditorStore(state => state.history);
+  const editorTabs = useDocumentTabsStore(state => state.tabs);
+  const activeEditorTab = useDocumentTabsStore(state => state.activeTabId);
   const [availableBytes, setAvailableBytes] = useState<number | null>();
   const keepRequests = useRef(new Map<number, Promise<ProjectMethodKeepEstimate>>());
   const headroomRequest = useRef<Promise<number | null> | null>(null);
@@ -59,7 +70,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const sectionTarget = useRef<HTMLElement | null>(null);
   const setSectionTarget = useCallback((element: HTMLElement | null) => { sectionTarget.current = element; }, []);
   const focusedSection = useRef(false);
-  const targets = job?.plan.projectMethod?.targets;
+  const scope = job?.plan.projectMethod;
+  const targets = scope?.targets;
   const versionJson = job?.plan.projectMethod?.versionJson;
   const projectId = project.id;
   const profile = useMemo(() => {
@@ -78,6 +90,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       const next = await projectMethodResultRows(automationJobsDatabase, jobId, {
         finishedTargets: finished ? latest.plan.projectMethod?.targets : undefined,
         reconcileUndo: finished && recoverUndo ? item => reconcileProjectMethodUndo(jobId, item, { database: automationJobsDatabase, getProject: loadProjectStrict }) : undefined,
+        reconcileKeep: finished && recoverUndo ? ordinal => reconcileProjectMethodKeep(jobId, ordinal, { database: automationJobsDatabase, getProject: loadProjectStrict }) : undefined,
       });
       if (version === refreshVersion.current) setRows(next);
     } catch { /* The job record remains the durable source. */ }
@@ -99,20 +112,49 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     });
     return () => cancelAnimationFrame(frame);
   }, [initialSection, rows]);
+  const undoneCheckCurrent = useCallback((row: ProjectMethodResultRow) => {
+    const check = undoneChecks.get(row.ordinal);
+    return check && check.operationId === row.undoneOperationId ? check : undefined;
+  }, [undoneChecks]);
+  // Watch tab state for editor Undo and Redo without reading the source again.
+  const undoneEditorStates = useMemo(() => {
+    const states = new Map<number, ReturnType<typeof projectMethodRekeepCardState>>();
+    for (const { ordinal, undoneOperationId } of rows) {
+      const target = targets?.[ordinal];
+      if (terminal && actions && scope && target && undoneOperationId) {
+        states.set(ordinal, projectMethodRekeepCardState(project, scope, target, undoneOperationId));
+      }
+    }
+    return states;
+  }, [actions, activeEditorTab, editorDocument, editorHistory, editorTabs, project, rows, scope, targets, terminal]);
   useEffect(() => {
     // Staged candidates may contain full-size photos. Read one at a time and retain only the display copies.
     if (loading.current) return;
-    const next = rows.find(row => isPrepared(row) && !previews.has(row.ordinal));
+    const undone = !busy && terminal && actions && scope
+      ? rows.find(row => row.undoneOperationId && targets?.[row.ordinal] && !undoneCheckCurrent(row)) : undefined;
+    const next = undone ?? rows.find(row => isPrepared(row) && !previews.has(row.ordinal));
     if (!next) return;
     loading.current = true;
     void (async () => {
-      const comparison = await automationJobsDatabase.readMethodCandidate(jobId, next.ordinal)
-        .then(record => record ? prepareMethodComparison(record.candidate, 360, record.receipt.measurements?.sourceBounds) : null)
-        .catch(() => null);
+      const { readable, comparison } = await automationJobsDatabase.readMethodCandidate(jobId, next.ordinal).catch(() => null).then(record => {
+        let comparison: ReturnType<typeof prepareMethodComparison> | null = null;
+        if (record && !previews.has(next.ordinal)) {
+          try { comparison = prepareMethodComparison(record.candidate, 360, record.receipt.measurements?.sourceBounds); }
+          catch { /* A display failure does not invalidate the saved candidate. */ }
+        }
+        return { readable: record !== null, comparison };
+      });
+      const target = targets?.[next.ordinal];
+      const refusal = undone && actions && scope && target
+        ? readable ? await projectMethodKeepPorts(actions).checkRekeepSource(projectId, scope, target).catch(() => 'storage-refused' as const)
+          : 'storage-refused' as const
+        : null;
       loading.current = false;
-      setPreviews(current => new Map(current).set(next.ordinal, comparison));
+      if (!previews.has(next.ordinal)) setPreviews(current => new Map(current).set(next.ordinal, comparison));
+      const operationId = undone?.undoneOperationId;
+      if (operationId) setUndoneChecks(current => new Map(current).set(next.ordinal, { operationId, refusal }));
     })();
-  }, [jobId, rows, previews]);
+  }, [actions, busy, jobId, rows, previews, projectId, scope, targets, terminal, undoneCheckCurrent]);
   const changed = useMemo(() => terminal ? passingOrdinals(rows) : [], [rows, terminal]);
   const refreshHeadroom = useCallback(() => {
     const request = projectSnapshotStorageHeadroom().catch(() => null);
@@ -130,7 +172,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       if (keepRequests.current.get(ordinal) !== request) return;
       setKeepChecks(previous => new Map(previous).set(ordinal, estimate));
       setMessages(previous => {
-        if (previous.get(ordinal) !== COPY.keepOutcome['keep-storage']) return previous;
+        const message = previous.get(ordinal);
+        if (message !== COPY.keepOutcome['keep-storage'] && message !== COPY.keepOutcome['keep-check-unavailable']) return previous;
         const next = new Map(previous);
         next.delete(ordinal);
         return next;
@@ -150,14 +193,23 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     return () => window.removeEventListener('focus', refreshCapacity);
   }, [actions, busy, changed, checkCapacity, profile, refreshHeadroom, targets]);
 
-  const keep = async (ordinals: readonly number[]) => {
+  useEffect(() => {
+    if (!actions || !profile || !terminal || busy) return;
+    for (const row of rows) {
+      if (undoneCheckCurrent(row)?.refusal !== null || keepRequests.current.has(row.ordinal)) continue;
+      if (!headroomRequest.current) refreshHeadroom();
+      checkCapacity(row.ordinal);
+    }
+  }, [actions, busy, checkCapacity, profile, refreshHeadroom, rows, terminal, undoneCheckCurrent]);
+
+  const keep = async (ordinals: readonly number[], mode: 'card' | 'ready-only') => {
     if (!actions || busy || !ordinals.length) return;
     setActivity({ kind: 'keep', done: 0, total: ordinals.length });
     try {
       const outcomes: readonly ProjectMethodKeepOutcome[] = await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), async (_ordinal, _outcome, done) => {
         setActivity({ kind: 'keep', done, total: ordinals.length });
         await refresh();
-      });
+      }, mode);
       setMessages(current => { const next = new Map(current); ordinals.forEach((ordinal, i) => next.set(ordinal, COPY.keepOutcome[outcomes[i] ?? 'unavailable'])); return next; });
     } finally {
       await refresh();
@@ -174,6 +226,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       const outcome = await undoProjectMethodResult(jobId, ordinal, projectMethodKeepPorts(actions));
       setMessages(current => new Map(current).set(ordinal, COPY.undoOutcome[outcome]));
     } finally {
+      keepRequests.current.delete(ordinal);
+      setKeepChecks(current => { const next = new Map(current); next.delete(ordinal); return next; });
       await refresh();
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);
       setAvailableBytes(undefined);
@@ -183,17 +237,38 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   };
   const prepared = rows.filter(isPrepared);
   const kept = prepared.filter(row => row.state === 'kept').length;
-  const awaitingCheck = (ordinal: number) => terminal && Boolean(actions && profile && targets?.[ordinal])
+  const awaitingCapacity = (ordinal: number) => terminal && Boolean(actions && profile && targets?.[ordinal])
     && (!keepChecks.has(ordinal) || (typeof keepChecks.get(ordinal) === 'number' && availableBytes === undefined));
-  const refusals = new Map<number, ProjectMethodKeepRefusal>();
+  const refusals = new Map<number, ProjectMethodKeepRefusal | ProjectMethodRekeepRefusal | ProjectMethodRekeepEditorRefusal>();
+  const checkingUndone = new Set<number>();
+  const readyUndone = new Set<number>();
   const passing: number[] = [];
   let remainingBytes = availableBytes;
   let spaceExcluded = 0;
-  for (const ordinal of changed) {
+  for (const row of prepared) {
+    const { ordinal } = row;
+    if (!terminal || row.state === 'kept') continue;
     const estimate = keepChecks.get(ordinal);
     const individuallyShort = typeof estimate === 'number' && availableBytes != null && estimate > availableBytes;
-    if (typeof estimate === 'string') refusals.set(ordinal, estimate);
-    else if (individuallyShort || messages.get(ordinal) === COPY.keepOutcome['keep-storage']) refusals.set(ordinal, 'keep-storage');
+    const message = messages.get(ordinal);
+    if (row.state === 'undone') {
+      if (!actions) continue;
+      const check = undoneCheckCurrent(row);
+      const editor = undoneEditorStates.get(ordinal);
+      const sourceRefusal = message === COPY.keepOutcome['stale-source'] ? 'stale-source' : check?.refusal;
+      if (editor === 'redone-undo-first' || (editor === 'redone' && sourceRefusal)) refusals.set(ordinal, 'redone-undo-first');
+      else if (editor && editor !== 'redone') refusals.set(ordinal, editor);
+      else if (sourceRefusal) refusals.set(ordinal, sourceRefusal);
+      else if (!check || awaitingCapacity(ordinal)) checkingUndone.add(ordinal);
+      else if (typeof estimate === 'string') refusals.set(ordinal, estimate);
+      else if (individuallyShort || message === COPY.keepOutcome['keep-storage']) refusals.set(ordinal, 'keep-storage');
+      else if (typeof estimate === 'number' && availableBytes != null && message !== COPY.keepOutcome['keep-check-unavailable']) readyUndone.add(ordinal);
+      else refusals.set(ordinal, 'keep-check-unavailable');
+      continue;
+    }
+    if (message === COPY.keepOutcome['stale-source']) refusals.set(ordinal, 'stale-source');
+    else if (typeof estimate === 'string') refusals.set(ordinal, estimate);
+    else if (individuallyShort || message === COPY.keepOutcome['keep-storage']) refusals.set(ordinal, 'keep-storage');
     if (typeof estimate !== 'number' || remainingBytes == null) continue;
     if (estimate > remainingBytes) {
       spaceExcluded++;
@@ -237,9 +312,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     </li>;
   };
 
-  const preparedHeading = refusals.size || (changed.length === 0 && kept === 0)
-    ? COPY.preparedSection(prepared.length)
-    : changed.length > 0 ? COPY.readySection(changed.length) : COPY.keptSection(kept);
+  const preparedHeading = changed.length > 0 ? COPY.readySection(changed.length)
+    : kept === prepared.length ? COPY.keptSection(kept) : COPY.preparedSection(prepared.length);
   return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={terminal ? 'ready' : 'running'}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-[13px] font-semibold text-primary" id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.reviewTitle}</h3>
@@ -262,18 +336,24 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
           const comparison = previews.get(row.ordinal);
           const refusal = refusals.get(row.ordinal);
-          const checking = row.state === 'changed' && awaitingCheck(row.ordinal);
-          const message = refusal ? COPY.keepOutcome[refusal] : messages.get(row.ordinal);
+          const checking = row.state === 'changed' ? awaitingCapacity(row.ordinal) : checkingUndone.has(row.ordinal);
+          const canApplyAgain = Boolean(row.undoneOperationId && onApplyAgain && refs.has(row.documentRefId)
+            && (refusal === 'stale-source' || refusal === 'rekeep-fresh'));
+          const redone = readyUndone.has(row.ordinal) && undoneEditorStates.get(row.ordinal) === 'redone';
+          const storedMessage = messages.get(row.ordinal);
+          const message = refusal === 'stale-source' && !canApplyAgain ? COPY.stalePhoto : refusal ? COPY.keepOutcome[refusal]
+            : storedMessage !== COPY.keepOutcome['rekeep-fresh'] && storedMessage !== COPY.keepOutcome['redone-undo-first'] ? storedMessage : undefined;
           const needsEditor = refusal === 'keep-storage' || refusal === 'versions-full'
             || message === COPY.keepOutcome['keep-storage'] || message === COPY.keepOutcome['versions-full']
-            || message === COPY.undoOutcome.edited || message === COPY.undoOutcome['editor-check'] || message === COPY.undoOutcome['close-editor'];
+            || refusal === 'stale-source' || refusal === 'redone-undo-first' || refusal === 'rekeep-fresh' || redone || message === COPY.undoOutcome.edited
+            || message === COPY.undoOutcome['editor-check'] || message === COPY.undoOutcome['close-editor'];
           return <li className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
             data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal}>
             <ProjectMethodComparison afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview} comparison={comparison ?? null} title={title} />
             <div className="flex min-h-8 flex-wrap items-center gap-2">
               {row.state === 'changed' && terminal && actions && !refusal
-                ? <button className={PRIMARY} disabled={busy || checking} onClick={() => void keep([row.ordinal])} type="button">{COPY.keep}</button> : null}
-              {refusal === 'keep-storage' && actions
+                ? <button className={PRIMARY} disabled={busy || checking} onClick={() => void keep([row.ordinal], 'card')} type="button">{COPY.keep}</button> : null}
+              {(refusal === 'keep-storage' || refusal === 'keep-check-unavailable') && actions
                 ? <button className={BUTTON} disabled={busy} onClick={() => {
                   refreshHeadroom();
                   checkCapacity(row.ordinal);
@@ -282,9 +362,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
                 <span className="text-[12px] font-medium text-primary">{COPY.kept}</span>
                 {terminal && actions ? <button className={BUTTON} disabled={busy} onClick={() => void undo(row.ordinal)} type="button">{COPY.undo}</button> : null}
               </> : null}
-              {row.state === 'undone' ? <span className="text-[12px] text-secondary">{COPY.undone}</span> : null}
+              {row.state === 'undone' ? <>
+                <span className="text-[12px] text-secondary">{COPY.undone}</span>
+                {readyUndone.has(row.ordinal) ? <button className={BUTTON} disabled={busy} onClick={() => void keep([row.ordinal], 'card')} type="button">{COPY.keep}</button> : null}
+              </> : null}
+              {canApplyAgain
+                ? <button className={BUTTON} disabled={busy} onClick={() => onApplyAgain?.(row.documentRefId, row.undoneOperationId!)} type="button">{COPY.applyAgain}</button> : null}
               {needsEditor ? openEditor(row) : null}
             </div>
+            {redone && <p className="text-[12px] text-secondary" role="status">{COPY.redoneCanKeep}</p>}
             {message && message !== COPY.kept && message !== COPY.undone && <p className="text-[12px] text-secondary" role="status">{message}</p>}
           </li>;
         })}
@@ -308,8 +394,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
         {terminal ? <p className="pr-1 text-[12px] tabular-nums text-primary" role="status">{COPY.keptCount(kept, prepared.length)}</p> : null}
-        {terminal && actions && prepared.length > 0 ? <button className={PRIMARY} disabled={busy || passing.length === 0 || changed.some(awaitingCheck)}
-          onClick={() => void keep(passing)} type="button">{COPY.keepPassing(passing.length)}</button> : null}
+        {terminal && actions && prepared.length > 0 ? <button className={PRIMARY} disabled={busy || passing.length === 0 || changed.some(awaitingCapacity)}
+          onClick={() => void keep(passing, 'ready-only')} type="button">{COPY.keepPassing(passing.length)}</button> : null}
         <button className={BUTTON} disabled={busy} onClick={onDone} type="button">{COPY.done}</button>
       </div>
     </div>, footerHost) : null}

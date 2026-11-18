@@ -5,7 +5,7 @@ import type { ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { projectMethodJobs, projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
-import { requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { readProjectMethodPlan, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
@@ -28,6 +28,7 @@ import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubje
 import { prepareProjectLookReproof } from './projectMethodReproof';
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
+import { projectMethodRepeatEditorState, projectMethodSourceHasUnsavedEdit } from './projectMethodKeepHost';
 import { UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
@@ -138,11 +139,13 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const acceptingNow = useRef(false);
   const savingNow = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [runTarget, setRunTarget] = useState<{ version: GeneralImageMethodVersion; proof: MethodSampleProof; newPhotoIds?: readonly string[]; stale?: boolean; browserOnly?: true } | null>(null);
+  const [runTarget, setRunTarget] = useState<{ version: GeneralImageMethodVersion; proof: MethodSampleProof; newPhotoIds?: readonly string[];
+    retryPhotoId?: string; undoneOperationId?: string; stale?: boolean; browserOnly?: true } | null>(null);
   const [runScope, setRunScope] = useState<'selection' | 'project'>(selectedIds.length ? 'selection' : 'project');
   const scopedRunIds = useMemo(() => {
-    if (!runTarget?.newPhotoIds) return null;
-    const requested = new Set(runTarget.newPhotoIds);
+    const ids = runTarget?.retryPhotoId ? [runTarget.retryPhotoId] : runTarget?.newPhotoIds;
+    if (!ids) return null;
+    const requested = new Set(ids);
     return projectMethodPhotos(project).filter(photo => requested.has(photo.id)).map(photo => photo.id);
   }, [project, runTarget]);
   const runProgress = start?.state === 'reading' ? start : null;
@@ -415,6 +418,14 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       if (live.current) setSaving(false);
     }
   };
+  const retryPhotoMessage = (documentRefId: string, undoneOperationId?: string): string | null => {
+    const ref = documentById.get(documentRefId);
+    if (!ref) return null;
+    const editor = undoneOperationId ? projectMethodRepeatEditorState(project.id, ref, undoneOperationId) : null;
+    if (editor === 'redone' || editor === 'redone-undo-first') return COPY.keepOutcome['redone-undo-first'];
+    if (editor === 'rekeep-fresh') return COPY.keepOutcome['rekeep-fresh'];
+    return projectMethodSourceHasUnsavedEdit(project.id, ref) ? COPY.saveBeforeApplyAgain : null;
+  };
   const run = async () => {
     if (!runTarget || runTarget.stale || runProgress) return;
     const ids = scopedRunIds ?? (runScope === 'selection' && selectedIds.length ? selectedIds.filter(id => project.documents.some(ref => ref.id === id)) : project.documents.map(ref => ref.id));
@@ -427,10 +438,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       return;
     }
     if (!live.current) return;
+    const retryMessage = runTarget.retryPhotoId ? retryPhotoMessage(runTarget.retryPhotoId, runTarget.undoneOperationId) : null;
+    if (retryMessage) { setMessage(retryMessage); return; }
     setMessage(null);
     await startProjectMethodRun(project.id, ids.length, async progress => {
       const { submission, unreadable } = await projectMethodRunSubmission(project, runTarget.version, runTarget.proof, ids, readSource, progress,
-        scopedRunIds ? true : runTarget.browserOnly);
+        runTarget.newPhotoIds ? true : runTarget.browserOnly);
       const result = await coordinator.submitProjectMethod(submission);
       if (result.status === 'conflict') throw new Error('conflict');
       return { jobId: result.job.id, unreadable };
@@ -447,6 +460,18 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       if (!runTarget) setView('list');
     }
   }, [onReviewJob, project.id, runTarget, start]);
+  const applyAgain = async (documentRefId: string, undoneOperationId: string) => {
+    if (!reviewedPlan) return;
+    const retryMessage = retryPhotoMessage(documentRefId, undoneOperationId);
+    if (retryMessage) { setMessage(retryMessage); return; }
+    try {
+      const { version, proof, scope } = await readProjectMethodPlan(reviewedPlan);
+      if (!live.current) return;
+      setMessage(null);
+      setRunTarget({ version, proof, retryPhotoId: documentRefId, undoneOperationId, browserOnly: scope.browserOnly });
+      setView('run');
+    } catch { if (live.current) setMessage(COPY.runFailed); }
+  };
   const editReviewedSettings = () => {
     if (!reviewedMethod || !reviewedVersion) return;
     const previous = handBuiltSettingsOf(reviewedVersion.version);
@@ -674,7 +699,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             {selectedIds.length ? <label className="flex items-center gap-1.5"><input checked={runScope === 'selection'} name="project-method-scope" onChange={() => setRunScope('selection')} type="radio" />{COPY.runSelection(selectedIds.length)}</label> : null}
             <label className="flex items-center gap-1.5"><input checked={runScope === 'project'} name="project-method-scope" onChange={() => setRunScope('project')} type="radio" />{COPY.runProject(project.documents.length)}</label>
           </fieldset> : null}
-          {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length ? COPY.runNew(scopedRunIds.length) : COPY.newScopeUnavailable}</p> : null}
+          {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
+            ? runTarget?.retryPhotoId ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId) : COPY.runNew(scopedRunIds.length)
+            : COPY.newScopeUnavailable}</p> : null}
           <p className="text-[11px] text-secondary">{COPY.runHelp}</p>
           {runProgress ? <p className="text-[12px] text-primary" role="status">{runProgress.done === runProgress.total ? COPY.starting : COPY.reading(runProgress.done, runProgress.total)}</p> : null}
           {runTarget && !runProgress ? <button className={`${PRIMARY} w-fit`} disabled={scopedRunIds?.length === 0} onClick={() => void run()} type="button">{COPY.run}</button> : null}
@@ -682,6 +709,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </section> : null}
 
       {view === 'review' && jobId ? <ProjectMethodReview actions={actions} footerHost={reviewFooterHost} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} onDone={onClose} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
+        onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
         onRetryStaleLook={reviewedMethod && reviewedVersion ? () => void retryStale(reviewedMethod, reviewedVersion) : undefined}
         staleLookUnavailable={saved !== null && !reviewedVersion}
         onChangeSettings={!scoped && reviewedVersion && handBuiltSettingsOf(reviewedVersion.version) ? editReviewedSettings : undefined} /> : null}

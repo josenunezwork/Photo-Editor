@@ -28,7 +28,8 @@ describe('saved local method Jobs', () => {
     s.sources[0]!.rgba[0] = 12;
     expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['stale-source']);
     expect(s.publication.publish).not.toHaveBeenCalled();
-    s.publication.publish.mockImplementationOnce(async request => {
+    s.publication.publish.mockImplementationOnce(async (request, start) => {
+      expect(await start()).toBe(true);
       s.project.documents[1]!.revisionAtAdd = 2;
       if (!request.assertCurrent(s.project)) throw new Error('stale');
       throw new Error('publication fence was bypassed');
@@ -64,7 +65,10 @@ describe('saved local method Jobs', () => {
   });
   it('never repeats an uncertain Keep, even after a new coordinator resumes', async () => {
     const s = await setup(); await s.coordinator.runNext();
-    s.publication.publish.mockRejectedValueOnce(new Error('write outcome unknown'));
+    s.publication.publish.mockImplementationOnce(async (_request, start) => {
+      expect(await start()).toBe(true);
+      throw new Error('write outcome unknown');
+    });
     expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['uncertain']);
     expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['uncertain']);
     expect(s.publication.publish).toHaveBeenCalledTimes(1);

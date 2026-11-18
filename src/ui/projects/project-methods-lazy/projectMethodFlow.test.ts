@@ -7,7 +7,7 @@ import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
-import { ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { projectMethodPublicationId, ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
@@ -154,7 +154,8 @@ describe('project method proof and Save', () => {
 
   it('carries hand settings and maps them for an engine recipe whose capability revision cannot be rebound', async () => {
     const { proof } = await provenOnSamples();
-    const settings = { name: 'Catalogue', request: 'Grey with no shadow', background: '#f2f2f2', margin: 0.15, shadow: 'remove', anchorClipped: true } as const;
+    const settings = { name: 'Catalogue', request: 'Grey with no shadow', background: '#f2f2f2', margin: 0.15, shadow: 'remove',
+      anchorClipped: true, size: { width: 1600, height: 2000 } } as const;
     const version = await handBuiltMethodVersion(settings);
     const stale = { ...await staleSampleTestLook(version, { ...proof, parameters: { margin: 0.16 } }), stale: true };
     const method = { methodId: version.methodId, name: settings.name, versions: [stale] };
@@ -312,16 +313,18 @@ describe('project method runs', () => {
     const s = await methodJobTestSetup();
     await s.coordinator.runNext();
     const ports = { database: s.database, ...s.publication };
-    s.publication.publish.mockRejectedValueOnce(new ProjectMethodNotPublishedError('too large'));
+    s.publication.publish.mockImplementationOnce(async (_request, start) => {
+      expect(await start()).toBe(true);
+      throw new ProjectMethodNotPublishedError('too large');
+    });
     expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['not-kept']);
     expect((await projectMethodResultRows(s.database, 'method-job'))[0]!.state).toBe('changed');
     expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['kept']);
     // A publication receipt proves the head may have moved: the intent stays and the Keep is never replayed.
-    s.publication.publish.mockImplementationOnce(async request => {
-      const target = s.submission.plan.projectMethod!.targets[1]!;
-      await s.database.writeMethodPublicationData({ id: `publication:method-job:1`, jobId: 'method-job', ordinal: 1, projectId: 'project', operationId: request.operationId,
-        commandId: request.operationId, priorRef: structuredClone(s.project.documents[1]!), priorSourceKind: 'snapshot', nextTileDocumentId: 'next', nextRevision: 1 });
-      expect(target).toBeDefined();
+    s.publication.publish.mockImplementationOnce(async (request, start) => {
+      expect(await start()).toBe(true);
+      expect(await s.database.writeMethodPublicationData({ id: projectMethodPublicationId(request.operationId), jobId: 'method-job', ordinal: 1, projectId: 'project', operationId: request.operationId,
+        commandId: request.operationId, priorRef: structuredClone(s.project.documents[1]!), priorSourceKind: 'snapshot', nextTileDocumentId: 'next', nextRevision: 1 })).toBe(true);
       throw new ProjectMethodNotPublishedError('claimed');
     });
     expect(await keepProjectMethodResults('method-job', [1], ports)).toEqual(['uncertain']);
