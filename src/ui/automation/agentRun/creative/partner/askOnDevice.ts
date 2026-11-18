@@ -1,5 +1,5 @@
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { canDraftCreativeAssignmentInRegionV1, interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { canDraftCreativeAssignmentInRegionV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentEarlierKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 
 /** What the on-device planner reads about the photo: the admitted source when there is one, else the open document's size. */
@@ -14,7 +14,7 @@ function sourceOf(photo: AskOnDevicePhotoV1): CreativeAssignmentSourceV1 {
     width: photo.width, height: photo.height, sourceDigest: UNREAD_DIGEST, sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: 'S0' };
 }
 
-function interpretOnDevice(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null) {
+function interpretOnDevice(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null, earlierKeep?: CreativeAssignmentEarlierKeepV1 | null) {
   const words = text.trim();
   if (!words) return null;
   const source = sourceOf(photo);
@@ -26,6 +26,7 @@ function interpretOnDevice(text: string, photo: AskOnDevicePhotoV1, photoStatist
       brief: { version: 'creative-assignment-v1', assignmentId, originalText: words, intentRevision: 1, involvement: 'collaborate', context: null, clauses: [] },
       graph: { version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest, operations: [], regions: [], protection: null },
       currentDraft: null, scope: { kind: 'whole-photo' }, text: words, photoStatistics,
+      conversation: earlierKeep ? { lastChange: null, lastStep: null, earlierKeep } : null,
     });
   } catch { return null; }
 }
@@ -43,8 +44,8 @@ export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1, phot
 }
 
 /** True when the on-device planner handles `text` completely, including by asking to drag over a named part. */
-export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null): boolean {
-  const result = interpretOnDevice(text, photo, photoStatistics);
+export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null, earlierKeep?: CreativeAssignmentEarlierKeepV1 | null): boolean {
+  const result = interpretOnDevice(text, photo, photoStatistics, earlierKeep);
   const source = sourceOf(photo);
   return !!result && result.code === 'interpreted' && result.brief.clauses.length > 0
     && result.brief.clauses.every(clause =>

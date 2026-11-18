@@ -3,10 +3,13 @@ import type { LibraryDocumentRef, SnapshotFidelity } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
+import { readAskPhotoEditMemory, rememberAskPhotoBakedSnapshot } from '@/lib/library/askPhotoEditMemory';
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { readProjectCollectionSaveReceipt, recordProjectCollectionSave } from './projectCollectionSaveState';
+import { projectAskPhotoBakeScopes } from './projectAskPhotoMemory';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 /** A Keep-bound capture installs one head, preserving all old versions and the original handle. */
@@ -30,6 +33,10 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   if (!thumbnail || !current()) throw new Error(COPY.changed);
   const saved = await actions.captureLibrarySnapshot(fidelity, request);
   if (!current()) throw new Error(COPY.changed);
+  const memoryKey = askPhotoConversationKey(projectId, project.createdAt, ref.id);
+  const scopes = projectAskPhotoBakeScopes(document.id);
+  const bakedVisits = readAskPhotoEditMemory(memoryKey).filter(keep => keep.bakedIn?.some(scope => scopes.includes(scope)))
+    .map(keep => keep.visit);
   // The project display name belongs to the item; a renamed photo keeps its name across saves.
   const next = { ...saved, title: ref.title, width: document.width, height: document.height, layerCount: document.layers.length, revision: document.revision };
   const now = Date.now();
@@ -55,6 +62,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
     return plan.project ? { ...plan.project, documents: plan.project.documents.map(item => item.id === ref.id ? { ...item, thumbnail } : item) } : null;
   }, 'version-eviction', now);
   if (result.status !== 'changed') throw new Error(COPY.changed);
+  rememberAskPhotoBakedSnapshot(memoryKey, bakedVisits, saved.tileDocumentId);
   useLibraryStore.setState(state => ({ projects: state.projects.map(item => item.id === projectId && item.updatedAt <= result.project.updatedAt ? result.project : item) }));
   recordProjectCollectionSave(document, {
     projectId, projectName: result.project.name, refId: ref.id, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity, savedAt: now,

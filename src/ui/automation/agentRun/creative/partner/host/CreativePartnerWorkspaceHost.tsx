@@ -3,7 +3,7 @@ import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { createId } from '@/model/Layer';
 import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { readAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
-import { clearAskPhotoEditMemory, recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
+import { recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
 import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
 import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageContext';
 import { PHOTO_TRIAGE_COPY, parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
@@ -20,7 +20,7 @@ import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
-import { askEarlierKeepNodes, askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, readAskEarlierKeep, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
+import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, readAskEarlierKeep, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
@@ -1332,7 +1332,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return document !== null && (autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
       || creativeAssignmentFollowUpV1(text)?.kind === 'undo'
-      || photo !== null && askOnDeviceServesV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null));
+      || photo !== null && askOnDeviceServesV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null,
+        readCreativeAssignmentEarlierReferenceV1(text) ? readEarlierKeep() : null));
   };
   useEffect(() => {
     const unsubscribe = subscribeAskAreaPendingRequestComplete((completed) => {
@@ -1418,8 +1419,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         return;
       }
       const requests = reuse === 'previous' ? documentWorkspace.previousRequests() : [];
-      // With no other photo to copy from, "same as before" means this photo's own earlier Keep, which the planner reads.
-      const ownEarlierKeep = reuse === 'previous' && !requests.length && readCreativeAssignmentEarlierReferenceV1(input.text)?.same === true && readEarlierKeep() !== null;
+      const reference = readCreativeAssignmentEarlierReferenceV1(input.text);
+      const ownEarlierKeep = reference?.thisPhoto === true
+        || (reuse === 'previous' && requests.length === 0 && reference?.same === true && readEarlierKeep() !== null);
       if (reuse === 'previous' && !ownEarlierKeep) {
         if (!requests.length) { setFailure(ASK_DOCUMENT_COPY.noPrevious); return; }
         setFailure(null);
@@ -1429,7 +1431,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
       const liveSetContext = detectAvailableAskSetContext();
       const effectiveSetCount = Math.max(availableSet.availableCount, liveSetContext.availableCount);
-      if (askSet.view.open) {
+      if (!ownEarlierKeep && askSet.view.open) {
         const explicitCompiled = readAskSetRequest(input.text, {
           hasOpenDocument: currentDocumentId !== null,
           availableSetCount: effectiveSetCount,
@@ -1460,7 +1462,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         });
         return { code: 'accepted' as const };
       }
-      if (effectiveSetCount > 0) {
+      if (!ownEarlierKeep && effectiveSetCount > 0) {
         const compiled = readAskSetRequest(input.text, {
           hasOpenDocument: currentDocumentId !== null,
           availableSetCount: effectiveSetCount,
@@ -1506,8 +1508,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     restoringRef.current = true;
     setRestoring(true);
     try {
-      if (record && live.client.getView().brief) live.client.dispatch({ type: 'stop' });
-      if ((!live.client.getView().source || record && live.client.getView().brief) && !await admitSource(requests[0])) return false;
+      const beforeReplay = live.client.getView();
+      // A settled reply owns no draft to replace, and its current source is already usable.
+      const reset = record && (beforeReplay.currentDraft !== null || (beforeReplay.brief !== null && beforeReplay.execution !== 'idle'));
+      if (reset) live.client.dispatch({ type: 'stop' });
+      if ((reset || !beforeReplay.source || beforeReplay.sourceStatus !== 'current') && !await admitSource(requests[0])) return false;
       if (abort.signal.aborted || !isCurrent()) return false;
       if (record) {
         conversation.generation++;
@@ -1649,9 +1654,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const storageKey = workspaceRef.current.storageKey, graph = keepingView.currentDraft?.graph, after = useEditorStore.getState().document;
       if (!storageKey || !graph || !after) return;
       if (askKeepBakesPixels(graph)) {
-        // A crop keeps earlier adjustment nodes live, but if a pixel-writing Keep left the remembered nodes gone,
-        // the pixels may carry that look now: forget it, so "same as before" can never apply it a second time.
-        if (!askEarlierKeepNodes(storageKey, after)) clearAskPhotoEditMemory(storageKey);
         askVisit.current = createId('ask-visit');
         return;
       }

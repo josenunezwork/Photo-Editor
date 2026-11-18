@@ -1,4 +1,5 @@
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
 export interface CommandSpillController {
   /** Large structural checkpoints hydrate only for an explicit traversal, never speculative prefetch. */
@@ -28,6 +29,8 @@ export interface Command {
    * with an unspillable snapshot, so older commands cannot replay across its eviction.
    */
   structuralSnapshot?: boolean;
+  /** Adjustment nodes retired by a command that also replaced document pixels. */
+  rasterizedAdjustments?: readonly AdjustmentNode[];
   /** CPU backing allocations retained by document Undo/Redo closures. */
   retainedSelectionBuffers?: readonly RetainedSelectionBuffer[];
   /** Compressed saved-selection records retained by reversible metadata commands. */

@@ -466,7 +466,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       return result.opened ? { opened: true, fidelity: 'editable' } : { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
     },
     linked: async (target, documentId) => {
-      rememberProjectDocumentLink(documentId, { projectId: snapshotProjectId, refId: target.id, revisionAtOpen: useEditorStore.getState().document?.revision });
+      rememberProjectDocumentLink(documentId, { projectId: snapshotProjectId, refId: target.id,
+        revisionAtOpen: useEditorStore.getState().document?.revision, tileDocumentIdAtOpen: target.tileDocumentId ?? undefined });
       await useLibraryStore.getState().touchProjectOpened(snapshotProjectId, target.id);
     },
   });

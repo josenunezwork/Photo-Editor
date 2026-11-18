@@ -2150,10 +2150,18 @@ it('keeps Apply to Other Photos open while its sheet moves Ask to another photo'
   }
 });
 
-it('keeps each photo’s conversation isolated on "same for this one" and describes the new photo’s draft instead of the previous photo’s undo', async () => {
+it.each([
+  { words: 'same for this one', baked: false, previousRequests: true, copyPrevious: true, afterHint: false },
+  { words: 'same as before', baked: true, previousRequests: true, copyPrevious: true, afterHint: true },
+  { words: 'same as before on this photo', baked: true, previousRequests: true, copyPrevious: false, afterHint: false },
+  { words: 'same as before', baked: true, previousRequests: false, copyPrevious: false, afterHint: false },
+])('routes “$words” with baked memory = $baked and previous-photo requests = $previousRequests', async ({ words, baked, previousRequests, copyPrevious, afterHint }) => {
   const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
   const { createEmptyDocumentTab } = await import('@/lib/document/documentTabs');
   const { CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1 } = await import('@/lib/automation/agent/creativePartner/assignmentTypes');
+  const { askPhotoConversationKey } = await import('@/lib/library/askPhotoConversations');
+  const { askLiveBakeScope, clearAskPhotoEditMemory, recordAskPhotoKeep } = await import('@/lib/library/askPhotoEditMemory');
+  const { forgetProjectDocumentLink } = await import('@/ui/projects/projectDocumentLinkage');
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   const portrait = createBlankDocument(12, 12, 'Portrait');
   const product = createBlankDocument(12, 12, 'Product');
@@ -2202,6 +2210,12 @@ it('keeps each photo’s conversation isolated on "same for this one" and descri
         subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
         dispatch: vi.fn(input => {
           if (input.type !== 'submit' && input.type !== 'steer') return { code: 'accepted' as const };
+          if (afterHint && input.text === 'same as before on this photo') {
+            view = { ...view, brief: checked.brief, inputContext: checked.inputContext, execution: 'idle',
+              reply: { kind: 'hint', reason: 'already-there', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKeptLook } };
+            notify();
+            return { code: 'accepted' as const };
+          }
           const nextRev = (view.inputContext?.intentRevision ?? 0) + 1;
           const isUndo = input.text.toLowerCase() === 'undo that';
           const graph = {
@@ -2249,6 +2263,18 @@ it('keeps each photo’s conversation isolated on "same for this one" and descri
 
   const portraitSession = makeDocSession(portrait, 'session-portrait');
   const productSession = makeDocSession(product, 'session-product');
+  const project = { id: 'reuse-test', name: 'Photos', createdAt: 1, updatedAt: 1,
+    documents: [{ id: 'product', title: product.name, width: 12, height: 12, layerCount: 1, thumbnail: null,
+      addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: 'product-tiles' } }] };
+  const productKey = askPhotoConversationKey(project.id, 1, 'product');
+  if (baked) {
+    useLibraryStore.setState({ projects: [project] });
+    rememberProjectDocumentLink(product.id, { projectId: project.id, refId: 'product' });
+    recordAskPhotoKeep(productKey, { visit: 'product-visit', wordings: ['warmer'],
+      effects: [{ id: 'old-warmth', type: 'color-temperature', print: 'warmth' }],
+      operations: [{ kind: 'temperature', values: { temperaturePermille: 480, tintPermille: 0 } }],
+      bakedIn: [askLiveBakeScope(product.id)] });
+  }
   actions.createCreativePartnerSession.mockImplementation(async () =>
     useEditorStore.getState().document?.id === portrait.id ? portraitSession : productSession,
   );
@@ -2272,12 +2298,14 @@ it('keeps each photo’s conversation isolated on "same for this one" and descri
       fireEvent.keyDown(box, { key: 'Enter' });
     };
 
-    await submitWords('make it brighter and warmer');
-    await screen.findAllByText('Brighter and warmer.');
-    await submitWords('remove the blue cast');
-    await screen.findAllByText('Balanced the colour: warmer +42 %.');
-    await submitWords('undo that');
-    await screen.findAllByText('Undid the extra warming.');
+    if (previousRequests) {
+      await submitWords('make it brighter and warmer');
+      await screen.findAllByText('Brighter and warmer.');
+      await submitWords('remove the blue cast');
+      await screen.findAllByText('Balanced the colour: warmer +42 %.');
+      await submitWords('undo that');
+      await screen.findAllByText('Undid the extra warming.');
+    }
 
     act(() => {
       useDocumentTabsStore.setState({ activeTabId: product.id });
@@ -2288,16 +2316,29 @@ it('keeps each photo’s conversation isolated on "same for this one" and descri
     expect(screen.queryByText('make it brighter and warmer')).toBeNull();
     expect(screen.queryByText('Undid the extra warming.')).toBeNull();
 
-    await submitWords('same for this one');
-    expect(await screen.findByText('same for this one')).toBeTruthy();
-    await waitFor(() => expect(screen.getAllByText(/Brighter, warmer/i).length).toBeGreaterThan(0));
+    if (afterHint) {
+      await submitWords('same as before on this photo');
+      await screen.findAllByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKeptLook);
+    }
+    await submitWords(words);
+    expect(await screen.findByText(words)).toBeTruthy();
+    await waitFor(() => expect(productSession.client.dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'submit', text: copyPrevious ? 'make it brighter and warmer' : words,
+    })));
+    if (copyPrevious) {
+      await waitFor(() => expect(workspace.querySelector('[data-ask-draft-name="true"]')?.textContent).toMatch(/Brighter, warmer/i));
+    }
+    if (afterHint) {
+      expect(productSession.client.dispatch).not.toHaveBeenCalledWith({ type: 'stop' });
+      expect(productSession.admitSource).toHaveBeenCalledTimes(1);
+    }
     expect(screen.queryByText('make it brighter and warmer')).toBeNull();
     expect(screen.queryByText('remove the blue cast')).toBeNull();
     expect(screen.queryByText('undo that')).toBeNull();
     expect(screen.queryByText('Undid the extra warming.')).toBeNull();
-    const barLabel = workspace.querySelector('[data-ask-draft-name="true"]');
-    expect(barLabel?.textContent).toMatch(/Brighter, warmer/i);
   } finally {
+    clearAskPhotoEditMemory(productKey);
+    forgetProjectDocumentLink(product.id);
     workspace.remove();
     useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   }

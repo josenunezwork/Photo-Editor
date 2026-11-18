@@ -1,3 +1,5 @@
+import { observeProjectAskPhotoMemory } from './projectAskPhotoHistory';
+
 /**
  * In-memory linkage from a live editor {@link Document} back to the project
  * document ref it was opened from. Powers ProjectPanel's "Save version" action,
@@ -16,16 +18,22 @@ export interface ProjectDocumentLink {
   projectId: string;
   refId: string;
   revisionAtOpen?: number;
+  tileDocumentIdAtOpen?: string;
 }
 
 const links = new Map<string, ProjectDocumentLink>();
+let observingPhotoHistory = false;
 
 /**
  * Records that the live document `documentId` was opened from `link` (a
  * `{ projectId, refId }` pair). Overwrites any prior entry for the same id.
  */
 export function rememberProjectDocumentLink(documentId: string, link: ProjectDocumentLink): void {
-  links.set(documentId, { projectId: link.projectId, refId: link.refId, ...(link.revisionAtOpen !== undefined ? { revisionAtOpen: link.revisionAtOpen } : {}) });
+  links.set(documentId, { ...link });
+  if (!observingPhotoHistory) {
+    observeProjectAskPhotoMemory(id => links.has(id));
+    observingPhotoHistory = true;
+  }
 }
 
 /**

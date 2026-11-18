@@ -56,3 +56,11 @@ it('uses ready measurements for Enhance and refuses to invent them', () => {
   expect(askOnDeviceServesV1('remove the sign', photo, brightStats)).toBe(false);
   expect(askOnDeviceServesV1('remove the background', photo, brightStats)).toBe(false);
 });
+
+it('answers an already baked look on the device', () => {
+  expect(askOnDeviceServesV1('same as before', photo)).toBe(false);
+  expect(askOnDeviceServesV1('same as before', photo, null, {
+    operations: [{ kind: 'temperature', temperaturePermille: 480, tintPermille: 0 }],
+    wordings: ['warmer'], onPhoto: true, baked: true,
+  })).toBe(true);
+});

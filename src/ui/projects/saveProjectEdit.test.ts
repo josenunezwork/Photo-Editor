@@ -1,10 +1,13 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_DOCUMENT_VERSIONS, saveProject, loadProject, loadTileMaintenanceRecords, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
+import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
+import { askLiveBakeScope, clearAskPhotoEditMemory, recordAskPhotoKeep, unmarkAskPhotoKeepsBaked } from '@/lib/library/askPhotoEditMemory';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { makeSingleLayerDocument } from '@/test/factories';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { readAskEarlierKeep } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { retainProjectBatchResult } from './retainProjectBatchResult';
 import { saveProjectEdit } from './saveProjectEdit';
@@ -51,6 +54,29 @@ describe('save a project photo edit', () => {
     expect(actions.captureLibrarySnapshot).toHaveBeenCalledTimes(1);
     expect(actions.showToast).toHaveBeenCalledWith(COPY.alreadySaved, 'info');
     expect(await loadProject(project.id)).toEqual(before);
+  });
+  it('remembers a baked look at exactly the saved snapshot even after Undo clears the live mark', async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    });
+    const key = askPhotoConversationKey(project.id, project.createdAt, ref.id);
+    const live = askLiveBakeScope(document.id);
+    expect(recordAskPhotoKeep(key, { visit: 'warm', wordings: ['warmer'], bakedIn: [live],
+      effects: [{ id: 'retired', type: 'color-temperature', print: 'warmth' }],
+      operations: [{ kind: 'temperature', values: { temperaturePermille: 480, tintPermille: 0 } }] })).toBe(true);
+    try {
+      await saveProjectEdit(project.id, ref, document, actions);
+      unmarkAskPhotoKeepsBaked(key, live, ['warm']);
+      expect(readAskEarlierKeep(key, document)).toMatchObject({ onPhoto: false });
+      const reopened = { ...document, id: 'reopened' };
+      rememberProjectDocumentLink(reopened.id, { projectId: project.id, refId: ref.id, tileDocumentIdAtOpen: 'saved-edit' });
+      expect(readAskEarlierKeep(key, reopened)).toMatchObject({ onPhoto: true, baked: true });
+      rememberProjectDocumentLink(reopened.id, { projectId: project.id, refId: ref.id, tileDocumentIdAtOpen: 'another-version' });
+      expect(readAskEarlierKeep(key, reopened)).toMatchObject({ onPhoto: false });
+    } finally { clearAskPhotoEditMemory(key); }
   });
   it('saves a new immutable edit even when it has the same revision number', async () => {
     const saved = await saveProjectEdit(project.id, ref, document, actions);

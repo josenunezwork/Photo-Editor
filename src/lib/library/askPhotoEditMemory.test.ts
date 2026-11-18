@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
 import {
-  ASK_PHOTO_EDIT_MEMORY_KEEP_LIMIT, ASK_PHOTO_EDIT_MEMORY_KEY, ASK_PHOTO_EDIT_MEMORY_STORAGE_BYTES, clearAskPhotoEditMemory, readAskPhotoEditMemory, recordAskPhotoKeep,
+  ASK_PHOTO_EDIT_MEMORY_KEEP_LIMIT, ASK_PHOTO_EDIT_MEMORY_KEY, ASK_PHOTO_EDIT_MEMORY_STORAGE_BYTES, askLiveBakeScope,
+  clearAskPhotoEditMemory, markAskPhotoKeepsBaked, readAskPhotoEditMemory, recordAskPhotoKeep, unmarkAskPhotoKeepsBaked,
   type StoredAskKeep,
 } from './askPhotoEditMemory';
 
@@ -31,10 +32,24 @@ it('replaces the entry of the same visit and keeps a bounded history of visits',
   expect(keeps.at(-1)?.visit).toBe(`visit-${ASK_PHOTO_EDIT_MEMORY_KEEP_LIMIT + 2}`);
 });
 
+it('undo clears only the visits newly marked by the command', () => {
+  const live = askLiveBakeScope('open-photo');
+  const node = { id: 'effect-1', type: 'color-temperature' as const, enabled: true, params: { temperature: 0.24, tint: 0 } };
+  const alreadyBaked = { ...warm('first'), bakedIn: [live] };
+  const newlyBaked = warm('second');
+  recordAskPhotoKeep('photo', alreadyBaked);
+  recordAskPhotoKeep('photo', newlyBaked);
+  const marked = markAskPhotoKeepsBaked('photo', live, [node]);
+  expect(marked).toEqual(['second']);
+  unmarkAskPhotoKeepsBaked('photo', live, marked);
+  expect(readAskPhotoEditMemory('photo')).toEqual([alreadyBaked, newlyBaked]);
+});
+
 it('reads a record it cannot trust as nothing remembered', () => {
   const stored = (value: unknown) => { localStorage.setItem(ASK_PHOTO_EDIT_MEMORY_KEY, JSON.stringify(value)); return readAskPhotoEditMemory('photo'); };
   const keep = warm();
   expect(stored({ version: 1, photos: [{ key: 'photo', keeps: [keep] }] })).toEqual([keep]);
+  expect(stored({ version: 1, photos: [{ key: 'photo', keeps: [{ ...keep, baked: true }] }] })).toEqual([keep]);
   expect(stored({ version: 2, photos: [{ key: 'photo', keeps: [keep] }] })).toEqual([]);
   expect(stored({ photos: [{ key: 'photo', keeps: [keep] }] })).toEqual([]);
   expect(stored({ version: 1, photos: [{ key: 'photo', keeps: [{ ...keep, operations: [{ kind: 'temperature', values: { temperaturePermille: '480' } }] }] }] })).toEqual([]);

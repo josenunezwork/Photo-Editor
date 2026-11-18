@@ -4649,6 +4649,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           replayDirection = null;
         }
       };
+      // A resource-backed model change can carry the old adjustments in its pixels.
+      // Record which nodes it retires so absence alone never authorizes replay.
+      let rasterizedAdjustments: AdjustmentNode[] | undefined;
+      if (before.id === after.id && before.layers !== after.layers && before.layers.some(layer => layer.effects.length > 0)) {
+        const survivingIds = new Set(after.layers.flatMap(layer => layer.effects.map(node => node.id)));
+        rasterizedAdjustments = before.layers.flatMap(layer => layer.effects.filter(node => !survivingIds.has(node.id)));
+      }
       const command: Command =
         {
           label,
@@ -4660,6 +4667,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           },
           memoryBytes,
           structuralSnapshot: (memoryBytes ?? 0) > 0 || options?.spillController ? true : undefined,
+          ...(rasterizedAdjustments?.length ? { rasterizedAdjustments } : {}),
           spill: options?.spillController,
           dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
           coalesceKey: options?.coalesceKey,
