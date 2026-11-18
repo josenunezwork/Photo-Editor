@@ -2,7 +2,7 @@ import { exportExtension } from '@/lib/export/encode';
 
 import {
   batchExportBaseName,
-  planUniqueExportNames,
+  decollideExportStems,
   type BatchExportPlanEntry,
   type NamedExportSubject,
 } from './batchExport';
@@ -219,14 +219,12 @@ export function planConfiguredBatchExportNames(
 ): BatchExportPlanEntry[] {
   const padWidth = Math.max(3, String(subjects.length).length);
   const extension = `.${exportExtension(settings.format)}`;
-  const stemmed = subjects.map((subject, index) => ({
-    id: subject.id,
-    title: buildStem(subject.title, projectName, String(index + 1).padStart(padWidth, '0'), settings),
-  }));
-  const decollided = planUniqueExportNames(stemmed, extension);
-  return decollided.map((entry, index) => ({
-    id: entry.id,
-    title: subjects[index]?.title ?? entry.title,
-    fileName: entry.fileName,
-  }));
+  return decollideExportStems(
+    subjects.map((subject, index) => ({
+      id: subject.id,
+      title: subject.title,
+      stem: buildStem(subject.title, projectName, String(index + 1).padStart(padWidth, '0'), settings),
+    })),
+    extension,
+  );
 }

@@ -12,5 +12,8 @@ describe('project automation export filenames', () => {
     expect(names.every(entry => !entry.fileName.includes('/'))).toBe(true);
     const delivered = names.map(entry => canonicalExportFileName(sanitizeFileName(entry.fileName.replace(/\.(?:png|jpe?g|webp|avif|tiff?)$/i, '')), 'jpeg'));
     expect(delivered).toEqual(names.map(entry => entry.fileName));
+
+    expect(automationProjectExportNames([{ id: 'sku', title: '4C-horizontal-mailbox_front-loading.jpg' }], 'jpeg'))
+      .toEqual([{ id: 'sku', fileName: '4C-horizontal-mailbox_front-loading.jpg' }]);
   });
 });
