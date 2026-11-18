@@ -128,9 +128,9 @@ function authoringSchema(catalog: MethodAuthoringCatalog): Record<string, unknow
   for (const [field, identityKey, installed] of [
     ['helpers', 'op', catalog.helpers], ['checks', 'metric', catalog.checks],
   ] as const) {
-    const list = artifact.properties[field] as { items: { anyOf: Array<{ properties: Record<string, { enum?: string[] }> }> } };
+    const list = artifact.properties[field] as { items: { anyOf: Array<{ properties: Record<string, unknown> }> } };
     list.items.anyOf = list.items.anyOf.flatMap(variant => {
-      const id = variant.properties[identityKey]?.enum?.[0];
+      const id = (variant.properties[identityKey] as { enum?: string[] } | undefined)?.enum?.[0];
       const identity = installed.find(entry => ('op' in entry ? entry.op : entry.metric) === id);
       if (!identity) return [];
       const properties: Record<string, unknown> = { ...variant.properties, revision: exact(identity.revision), digest: exact(identity.digest) };

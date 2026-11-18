@@ -48,7 +48,7 @@ async function withService(methodAuthor: GeneralImageWorkerServiceOptions['metho
   const methodAuthoringDirectory = stateDirectory ?? await mkdtemp(join(tmpdir(), 'method-author-test-'));
   const port = await freePort();
   const options = { origin, token, port, methodAuthor, methodAuthoringDirectory,
-    backend: {} as GeneralImageWorkerServiceOptions['backend'], runner: { close: async () => undefined } as GeneralImageWorkerServiceOptions['runner'] };
+    backend: {} as GeneralImageWorkerServiceOptions['backend'], runner: { close: async () => undefined } as unknown as GeneralImageWorkerServiceOptions['runner'] };
   const service = createGeneralImageWorkerService(options);
   await service.listen();
   try {
@@ -99,7 +99,7 @@ it('streams at most four paid attempts and cannot replay a confirmed run', async
 it('refuses another reservation when the remaining confirmed cap cannot cover it', async () => {
   const dispatch = paid({ method: null, actualMicros: 8000 });
   await withService({ recipient: 'openai', model: 'test', reserveMicros: 500_000, dispatch }, async post => {
-    expect(await stream(await post(request(1_200_000)))).toEqual([{ call: 1 }, { call: 2 },
+    expect(await stream(await post(request(1_200_000 as never)))).toEqual([{ call: 1 }, { call: 2 },
       { result: { status: 'cap-exceeded', spend: { calls: 2, actualMicros: 16000, unsettledMicros: 0 } } }]);
     expect(dispatch).toHaveBeenCalledTimes(2);
   });
