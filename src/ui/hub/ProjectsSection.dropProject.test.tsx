@@ -368,7 +368,7 @@ describe('several photos dropped on the hub', () => {
     expect(created[0]!.documents).toHaveLength(MAX_LIBRARY_PROJECT_DOCUMENTS);
   });
 
-  it('keeps the first drop’s controls until it finishes, then lands the last queued drop', async () => {
+  it('stops only the active drop and then lands the queued drop', async () => {
     const first = deferredIngest();
     const second = deferredIngest();
     ingest
@@ -382,13 +382,15 @@ describe('several photos dropped on the hub', () => {
       });
     renderProjects();
 
-    requestDropProject({ files: photos(2), handles: [null, null], folderName: 'Shoot', openInTabs: vi.fn() });
+    act(() => requestDropProject({ files: photos(2), handles: [null, null], folderName: 'Shoot', openInTabs: vi.fn() }));
     await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
-    requestDropProject({ files: photos(2), handles: [null, null], folderName: 'Shoot', openInTabs: vi.fn() });
+    act(() => requestDropProject({ files: photos(2), handles: [null, null], folderName: 'Shoot', openInTabs: vi.fn() }));
     expect(ingest).toHaveBeenCalledTimes(1);
     expect(screen.getByText(START_SECTION_COPY.dropProjectAdding(0, 2, 'Shoot'))).toBeTruthy();
 
-    await act(async () => first.resolve({ added: 2, skipped: [], total: 2, stopped: false }));
+    fireEvent.click(screen.getByRole('button', { name: START_SECTION_COPY.dropProjectStop }));
+    expect(ingest.mock.calls[0]![3]?.signal?.aborted).toBe(true);
+    await act(async () => first.resolve({ added: 2, skipped: [], total: 2, stopped: true }));
     await waitFor(() => expect(created).toHaveLength(1));
     expect(useLibraryStore.getState().hubProjectId).toBeNull();
     await waitFor(() => expect(ingest).toHaveBeenCalledTimes(2));
@@ -399,6 +401,59 @@ describe('several photos dropped on the hub', () => {
     const newest = created[1]!;
     await waitFor(() => expect(useLibraryStore.getState().hubProjectId).toBe(newest.id));
     await waitFor(() => expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, projectScopeId: newest.id }));
+  });
+
+  it('announces the saved name when a queued drop takes over the banner', async () => {
+    const first = deferredIngest();
+    const second = deferredIngest();
+    ingest.mockImplementation(async (_sources, projectId, deps) => {
+      const reading = ingest.mock.calls.length === 1 ? first : second;
+      await deps.addDocumentsToProject!(projectId, [ref('a'), ref('b')]);
+      return reading.promise;
+    });
+    const createProject = vi.mocked(useLibraryStore.getState().createProject);
+    const writeProject = createProject.getMockImplementation()!;
+    createProject.mockImplementationOnce((_name, documents) => writeProject('Shoot (2)', documents));
+    renderProjects();
+
+    act(() => requestDropProject({ files: photos(2), handles: [null, null], folderName: 'Shoot', openInTabs: vi.fn() }));
+    await screen.findByText(START_SECTION_COPY.dropProjectAdding(0, 2, 'Shoot'));
+    act(() => requestDropProject({ files: photos(2), handles: [null, null], folderName: 'Next', openInTabs: vi.fn() }));
+
+    await act(async () => first.resolve({ added: 2, skipped: [], total: 2, stopped: false }));
+    await screen.findByText(START_SECTION_COPY.dropProjectAdding(0, 2, 'Next'));
+    await act(async () => second.resolve({ added: 2, skipped: [], total: 2, stopped: false }));
+
+    expect(showToast).toHaveBeenCalledWith(START_SECTION_COPY.dropProjectAdded(2, 'Shoot (2)'), 'success', expect.anything());
+  });
+
+  it('shows the number of waiting drops and Stop all clears them while keeping the active drop’s read photos', async () => {
+    const active = deferredIngest();
+    ingest.mockImplementation(async (_sources, projectId, deps) => {
+      await deps.addDocumentsToProject!(projectId, [ref('first')]);
+      return active.promise;
+    });
+    renderProjects();
+    act(() => requestDropProject({ files: photos(2), handles: [null, null], folderName: 'First', openInTabs: vi.fn() }));
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    act(() => {
+      requestDropProject({ files: photos(2), handles: [null, null], folderName: 'Second', openInTabs: vi.fn() });
+      requestDropProject({ files: photos(2), handles: [null, null], folderName: 'Third', openInTabs: vi.fn() });
+    });
+
+    try {
+      expect(screen.getByText(START_SECTION_COPY.dropProjectQueued(2))).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: START_SECTION_COPY.dropProjectStopAll }));
+      expect(ingest.mock.calls[0]![3]?.signal?.aborted).toBe(true);
+      expect(screen.queryByText(START_SECTION_COPY.dropProjectQueued(2))).toBeNull();
+    } finally {
+      await act(async () => active.resolve({ added: 1, skipped: [], total: 2, stopped: true }));
+    }
+
+    expect(ingest).toHaveBeenCalledTimes(1);
+    expect(created.map((project) => [project.name, project.documents.map((document) => document.id)]))
+      .toEqual([['First', ['first']]]);
+    expect(discard).not.toHaveBeenCalled();
   });
 
   it('does not open Ask when the person moved to another project during the import', async () => {
@@ -418,5 +473,6 @@ describe('several photos dropped on the hub', () => {
     expect(useEditorStore.getState().hubOpen).toBe(true);
     expect(useLibraryStore.getState().hubProjectId).toBe('old');
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, projectScopeId: null });
+    expect(showToast).toHaveBeenCalledWith(START_SECTION_COPY.dropProjectAdded(3, created[0]!.name), 'success', expect.anything());
   });
 });

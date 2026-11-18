@@ -83,27 +83,38 @@ let reading = false;
 
 export function requestDropProject(request: DropProjectRequest): void {
   pending.push(request);
-  listeners.forEach((listener) => listener());
+  notifyDropProjectQueue();
 }
 
 export function takeDropProjectRequest(): DropProjectRequest | null {
-  return pending.shift() ?? null;
+  const request = pending.shift();
+  if (request) notifyDropProjectQueue();
+  return request ?? null;
 }
 
-export function hasPendingDropProjectRequest(): boolean {
-  return pending.length > 0;
+export function getPendingDropProjectCount(): number {
+  return pending.length;
+}
+
+export function clearPendingDropProjects(): void {
+  if (pending.length === 0) return;
+  pending.length = 0;
+  notifyDropProjectQueue();
+}
+
+function notifyDropProjectQueue(): void {
+  listeners.forEach((listener) => listener());
 }
 
 export async function processNextDropProject(start: (request: DropProjectRequest) => Promise<void>): Promise<void> {
   if (reading) return;
-  const request = takeDropProjectRequest();
-  if (!request) return;
   reading = true;
   try {
-    await start(request);
+    const request = takeDropProjectRequest();
+    if (request) await start(request);
   } finally {
     reading = false;
-    if (hasPendingDropProjectRequest()) listeners.forEach((listener) => listener());
+    if (pending.length > 0) notifyDropProjectQueue();
   }
 }
 

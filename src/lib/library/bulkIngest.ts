@@ -306,11 +306,10 @@ function isQuotaExceeded(error: unknown): boolean {
 }
 
 /**
- * What a stopped ingest leads with. A standalone sentence, so it takes a period.
- * The "Stopped. Added N of M." shape mirrors round 5's export-batch summary.
+ * A stopped ingest leads with the number of photos it was able to add.
  */
-export function ingestStoppedSummary(added: number, total: number): string {
-  return 'Stopped. Added ' + added.toString() + ' of ' + total.toString() + '.';
+export function ingestStoppedSummary(added: number, total: number, destination = ''): string {
+  return 'Stopped. Added ' + added.toString() + ' of ' + total.toString() + destination + '.';
 }
 
 /**
@@ -322,16 +321,16 @@ export function ingestStoppedSummary(added: number, total: number): string {
  * Pure — the DECISION was to make the enriched toast the diagnosis instead of a
  * new dialog/popover (bundle).
  *
- * A stopped batch swaps only the leading clause for {@link ingestStoppedSummary},
- * so a user who pressed Stop is told how much of the work actually landed; the
- * skip tail is produced by the unchanged code path below.
+ * A stopped batch leads with {@link ingestStoppedSummary} and keeps the skip
+ * reasons. A drop can add its saved project name when no banner shows it.
  */
-export function ingestSummaryToast(summary: IngestSummary): string {
+export function ingestSummaryToast(summary: IngestSummary, projectName?: string): string {
+  const destination = projectName === undefined ? '' : ` to “${projectName}”`;
   const added = summary.storageFull
-    ? summary.storageFull + ' Added ' + summary.added.toString() + ' of ' + summary.total.toString() + '.'
+    ? summary.storageFull + ' Added ' + summary.added.toString() + ' of ' + summary.total.toString() + destination + '.'
     : summary.stopped
-      ? ingestStoppedSummary(summary.added, summary.total)
-      : 'Added ' + summary.added.toString();
+      ? ingestStoppedSummary(summary.added, summary.total, destination)
+      : 'Added ' + summary.added.toString() + destination;
   // A storage stop already leads with its reason; listing it again as a skip reason would say it twice.
   const skipped = summary.storageFull
     ? summary.skipped.filter((entry) => entry.reason !== summary.storageFull)
