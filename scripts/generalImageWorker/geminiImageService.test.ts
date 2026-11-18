@@ -27,6 +27,12 @@ const canvasWidth = 1024, canvasHeight = 1024;
 const changed = new Uint8Array(canvasWidth * canvasHeight * 4);
 changed.fill(200);
 const image = jpeg.encode({ width: canvasWidth, height: canvasHeight, data: changed }, 100).data.toString('base64');
+const capturedUsage = {
+  total_tokens: 2501, total_input_tokens: 1161, initial_input_tokens: 1161, total_cached_tokens: 0,
+  input_tokens_by_modality: [{ modality: 'text', tokens: 41 }, { modality: 'image', tokens: 1120 }],
+  total_output_tokens: 1340, output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }],
+  total_tool_use_tokens: 0, total_thought_tokens: 0,
+};
 
 // Tiny or protected-only masks leave no calibration ring (2); full-frame permission has no outside at all (1).
 const driftSkipped = (code: number) => ({ driftDeltaEOutsideBefore: 0, driftDeltaEOutsideAfter: 0, driftCalibrationPixels: 0, driftSkipCode: code });
@@ -44,12 +50,7 @@ describe('Gemini image service', () => {
       expect(init.redirect).toBe('error');
       return output(image, {
         object: 'interaction', service_tier: 'standard',
-        usage: {
-          total_tokens: 2501, total_input_tokens: 1161, initial_input_tokens: 1161, total_cached_tokens: 0,
-          input_tokens_by_modality: [{ modality: 'text', tokens: 41 }, { modality: 'image', tokens: 1120 }],
-          total_output_tokens: 1340, output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }],
-          total_tool_use_tokens: 0, total_thought_tokens: 0,
-        },
+        usage: capturedUsage,
         steps: [{ type: 'thought', signature: 'fixture-signature' }, { type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: image }] }],
       });
     });
@@ -60,7 +61,10 @@ describe('Gemini image service', () => {
     const result = await adapter.imageEdit(request, signal());
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([10, 20, 30, 42, 200, 200, 200, 255, 0, 0, 0, 0, 200, 200, 200, 4]));
-    expect(result).toMatchObject({ chargedMicros: 795_456, costStatus: 'upper-bound', usageStatus: 'unavailable' });
+    expect(result).toMatchObject({
+      chargedMicros: 36_992, costStatus: 'actual', reservedMicros: cap,
+      usage: { textInputTokens: 41, imageInputTokens: 1120, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 },
+    });
     expect(result.measurements).toEqual({ sourceWidth: 2, sourceHeight: 2, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 511, carrierSourceY: 511, carrierSourceAreaFraction: 4 / (1024 * 1024), providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 2, detailSourceFraction: 0, detailCandidateFraction: 1 });
     expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
     expect(headers).toEqual({ 'x-goog-api-key': 'local-test-key', 'Content-Type': 'application/json', 'Api-Revision': '2026-05-20' });
@@ -71,6 +75,13 @@ describe('Gemini image service', () => {
     const guide = await decodePngPixels(Buffer.from(input[3]!.data!, 'base64'));
     const left = (511 * 1024 + 511) * 4;
     expect(Array.from(guide.data.slice(left, left + 8))).toEqual([0, 0, 0, 255, 255, 255, 255, 255]);
+  });
+  it.each([undefined, { ...capturedUsage, output_tokens_by_modality: [{ modality: 'image', tokens: 1341 }] }])('retains the bound when usage is missing or inconsistent (%j)', async usage => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(image, { usage }) : catalog());
+    const result = await service(fetcher).imageEdit(request, signal());
+    expect(result).toMatchObject({ chargedMicros: 795_456, costStatus: 'upper-bound' });
+    expect(result).not.toHaveProperty('usage');
+    expect(result).not.toHaveProperty('usageStatus');
   });
   it('uses an unscaled, centered non-square canvas and restores source alpha', async () => {
     const sourcePixels = encodeGeneralImagePixels(3, 2, Uint8Array.from({ length: 24 }, (_, index) => index % 4 === 3 ? 99 : 33))!;
@@ -218,14 +229,17 @@ it('re-injects source texture the model softened under its edit after detail res
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
 }, 20000);
 
-it('never returns a successful measured result when a geometry-valid JPEG fails decoding', async () => {
+it('retains the actual receipt when a geometry-valid JPEG fails decoding', async () => {
   const corrupt = Buffer.from(image, 'base64');
   const huffman = corrupt.findIndex((byte, index) => byte === 0xff && corrupt[index + 1] === 0xc4);
   expect(huffman).toBeGreaterThan(0);
   corrupt[huffman + 1] = 0xe1;
   expect(hasExpectedGeminiJpegGeometry(corrupt, canvasWidth, canvasHeight)).toBe(true);
-  const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(corrupt.toString('base64')) : catalog());
-  await expect(service(fetcher).imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({ name: 'ImageServiceFailure', kind: 'invalid', dispatch: 'sent', diagnostic: { revision: diagnosticRevision, reason: 'image-decode' } });
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(corrupt.toString('base64'), { usage: capturedUsage }) : catalog());
+  await expect(service(fetcher).imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
+    name: 'ImageServiceFailure', kind: 'invalid', dispatch: 'sent', diagnostic: { revision: diagnosticRevision, reason: 'image-decode' },
+    receipt: { chargedMicros: 36_992, costStatus: 'actual', reservedMicros: cap },
+  });
 });
 
 it.each([

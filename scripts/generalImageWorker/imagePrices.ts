@@ -135,3 +135,40 @@ export function geminiImageCostBound(model: string, size: '1K' | '2K'): number |
   // The request caps output at 4096; charge it all at the image rate as well as a complete output image.
   return Math.ceil(price.maxInput * 2 * price.input + 4096 * price.imageOutput + price.maxThought * price.textOutput + imageCost);
 }
+
+function tokenCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function geminiImageTokens(breakdown: unknown, total: number): number | null {
+  if (!Array.isArray(breakdown)) return null;
+  const counts = new Map<string, number>();
+  for (const entry of breakdown) {
+    if (!isRecord(entry) || (entry.modality !== 'text' && entry.modality !== 'image')
+      || counts.has(entry.modality) || !tokenCount(entry.tokens) || entry.tokens > total) return null;
+    counts.set(entry.modality, entry.tokens);
+  }
+  const image = counts.get('image') ?? 0;
+  return image > 0 && image <= total - (counts.get('text') ?? 0) ? image : null;
+}
+
+/** Prices one Interactions edit from its usage at standard, uncached rates. */
+export function geminiImageActualCost(model: string, value: unknown): { chargedMicros: number; usage: GeneralImageImageUsage } | null {
+  if (model !== 'gemini-nano-banana-2.1' && model !== 'gemini-3.1-flash-lite-image') return null;
+  if (!isRecord(value)) return null;
+  const { total_input_tokens: input, total_output_tokens: output, total_thought_tokens: thought = 0,
+    total_tokens: total, total_tool_use_tokens: tool = 0, total_cached_tokens: cached = 0, initial_input_tokens: initial } = value;
+  if (!tokenCount(input) || !tokenCount(output) || !tokenCount(thought) || !tokenCount(cached) || cached > input
+    || (initial !== undefined && !tokenCount(initial)) || tool !== 0) return null;
+  if (total !== undefined && (!tokenCount(total) || total !== input + output + thought)) return null;
+  const imageInput = geminiImageTokens(value.input_tokens_by_modality, input);
+  const imageOutput = geminiImageTokens(value.output_tokens_by_modality, output);
+  if (imageInput === null || imageOutput === null) return null;
+  const price = IMAGE_PRICES[model];
+  // Interactions also reports the first-turn input count. The aggregate input is charged once.
+  // The output split can leave tokens unclassified, so charge the remainder at the text rate.
+  const chargedMicros = Math.ceil(input * price.input + imageOutput * price.imageOutput + (output - imageOutput + thought) * price.textOutput);
+  if (!Number.isSafeInteger(chargedMicros)) return null;
+  return { chargedMicros, usage: { textInputTokens: input - imageInput, imageInputTokens: imageInput,
+    cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: imageOutput } };
+}

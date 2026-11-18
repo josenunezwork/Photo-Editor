@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { openAIImageUsage, openAIImageActualCost, geminiImageCostBound, openAIImageCostBound, openAIImageInputTokenBound, IMAGE_PRICES } from './imagePrices';
+import { openAIImageUsage, openAIImageActualCost, geminiImageActualCost, geminiImageCostBound, openAIImageCostBound, openAIImageInputTokenBound, IMAGE_PRICES } from './imagePrices';
 
 const square = { model: 'gpt-image-2.5-sunburst', width: 1024, height: 1024, quality: 'auto' as const, count: 1, inputTokens: 1000, partialImages: 0 };
 it('uses a documented 100 percent margin for the image-input pre-check, never as an exact formula', () => {
@@ -25,6 +25,37 @@ it('reserves computed Gemini input, output, thinking and per-image bounds', () =
   expect(geminiImageCostBound('gemini-nano-banana-2.1', '2K')).toBe(812256);
   expect(geminiImageCostBound('gemini-3.1-flash-lite-image', '1K')).toBe(287552);
   expect(geminiImageCostBound('gemini-3.1-flash-lite-image', '2K')).toBeNull();
+});
+
+const geminiModel = 'gemini-nano-banana-2.1';
+const interactionsUsage = {
+  total_input_tokens: 2577, initial_input_tokens: 2715, total_output_tokens: 1393, total_thought_tokens: 10,
+  total_tokens: 3980, total_cached_tokens: 200,
+  input_tokens_by_modality: [{ modality: 'image', tokens: 2300 }, { modality: 'text', tokens: 277 }],
+  output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'text', tokens: 3 }],
+};
+it.each([
+  [geminiModel, 39_588],
+  ['gemini-3.1-flash-lite-image', 34_669],
+])('prices aggregate input, image output, and remaining output plus thought for %s', (model, chargedMicros) => {
+  expect(geminiImageActualCost(model, interactionsUsage)).toEqual({ chargedMicros, usage: {
+    textInputTokens: 277, imageInputTokens: 2300, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120,
+  } });
+});
+it.each([
+  { total_input_tokens: '2577' }, { initial_input_tokens: -1 }, { total_output_tokens: 1393.5 },
+  { total_thought_tokens: null }, { total_tokens: 3981 }, { total_cached_tokens: 2578 }, { total_tool_use_tokens: 1 },
+  { input_tokens_by_modality: [{ modality: 'text', tokens: 2577 }] }, { output_tokens_by_modality: undefined },
+  { output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'image', tokens: 1 }] },
+  { output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'text', tokens: 274 }] },
+  { output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'audio', tokens: 1 }] },
+])('refuses incomplete or contradictory Interactions usage (%j)', overrides => {
+  expect(geminiImageActualCost(geminiModel, { ...interactionsUsage, ...overrides })).toBeNull();
+});
+it('keeps reported Gemini overages eligible for actual settlement', () => {
+  const usage = { ...interactionsUsage, total_thought_tokens: 200_000, total_tokens: undefined };
+  expect(geminiImageActualCost(geminiModel, usage)?.chargedMicros).toBe(1_539_513);
+  expect(geminiImageActualCost('unreviewed', usage)).toBeNull();
 });
 
 it.each([

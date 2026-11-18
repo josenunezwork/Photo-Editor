@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import {
-  createExperimentalGeminiFullFrameImageService, createGeminiImageService, geminiLiteImageUsageMicros, GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS as liteCap,
-  GEMINI_IMAGE_LITE_MODEL, GEMINI_IMAGE_LITE_USAGE_BOUNDS, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, type GeminiImageModel,
+  createExperimentalGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS as liteCap,
+  GEMINI_IMAGE_LITE_MODEL, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, type GeminiImageModel,
 } from './geminiImageService';
 import { imageEditBestOfDescriptor } from './imageEditBestOf';
 
@@ -85,20 +85,6 @@ describe('Gemini image model option', () => {
     const imageService = { provider: 'gemini' as const, model: DEFAULT_MODEL, maxCostMicrosPerCall: liteCap, executionRevision: 'gemini-image-jpeg-full-frame-v3-lite-v1' };
     await expect(lite.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'lite', intentEpoch: 0, prompt: 'Recolor.', ...fixture(240, 240), maxCostMicros: liteCap, imageService }, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'notSent' });
     expect(sent).toHaveLength(0);
-  });
-
-  it('prices Lite usage at the verified rates and keeps the admitted maximum inside the hold', () => {
-    // Shape of a real Interactions usage block (wave24 call-1), priced at Lite rates.
-    const usage = { total_input_tokens: 2577, initial_input_tokens: 2715, total_output_tokens: 1393, output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }], total_thought_tokens: 0 };
-    expect(geminiLiteImageUsageMicros(usage)).toBe(Math.ceil((2577 + 2715) * 0.25 + 1120 * 30 + 273 * 1.5));
-    expect(geminiLiteImageUsageMicros({ ...usage, output_tokens_by_modality: undefined })).toBe(Math.ceil((2577 + 2715) * 0.25 + 1393 * 30));
-    const { input, output, thought } = GEMINI_IMAGE_LITE_USAGE_BOUNDS;
-    const maximum = geminiLiteImageUsageMicros({ total_input_tokens: input, initial_input_tokens: input, total_output_tokens: output, total_thought_tokens: thought })!;
-    expect(maximum).toBe(253_952);
-    expect(maximum).toBeLessThanOrEqual(liteCap);
-    expect(geminiLiteImageUsageMicros({ ...usage, total_output_tokens: output + 1 })).toBeNull();
-    expect(geminiLiteImageUsageMicros({ ...usage, initial_input_tokens: input + 1 })).toBeNull();
-    expect(geminiLiteImageUsageMicros({ ...usage, total_thought_tokens: thought + 1 })).toBeNull();
   });
 
   it('bundles three ranked Lite arms within protocol bounds', () => {
