@@ -724,7 +724,9 @@ function parseEarlierReferenceClause(wording: string, request: InterpretInput, s
   const kept = earlier ? earlierKeptOperations(earlier) : [];
   if (reference.same) {
     if (!earlier || kept.length === 0) return one({ operation: null, scope: request.scope, support: 'unsupported' });
-    if (earlier.onPhoto) return one({ operation: null, scope: wholePhoto(), support: 'already-satisfied' });
+    // Already on the photo. Beside other words ("same as before but brighter") it asks nothing more, so it
+    // leaves no clause behind to be reported as skipped; alone, the reply says it is already there.
+    if (earlier.onPhoto) return singleClause ? one({ operation: null, scope: wholePhoto(), support: 'already-satisfied' }) : [];
     return kept.map(operation => ({ operation, scope: wholePhoto(), support: supportAt(request, operation, wholePhoto()) }));
   }
   if (!reference.text) return one({ operation: null, scope: request.scope, support: 'needs-clarification' });

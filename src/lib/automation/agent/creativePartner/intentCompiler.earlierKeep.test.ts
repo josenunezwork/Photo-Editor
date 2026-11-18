@@ -6,6 +6,7 @@ import {
   type CreativeAssignmentConversationV1, type CreativeAssignmentEarlierKeepV1,
 } from './intentCompiler';
 import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeAlreadySatisfiedReplyV1 } from './replyLine';
 
 const EMPTY: CreativeAssignmentGraphV1 = {
   version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null,
@@ -72,9 +73,13 @@ describe('a reopened photo builds on what it kept', () => {
   });
   it('reads "same as before but brighter" as already done plus brighter while the look is on the photo', () => {
     const result = interpret('same as before but brighter', WARM_KEPT(true));
-    expect(supports(result)).toContainEqual(['same as before', 'already-satisfied']);
+    expect(supports(result)).toEqual([['brighter', 'executable']]);
     expect(value(result, 'temperature', 'temperaturePermille')).toBeUndefined();
     expect(value(result, 'exposure', 'exposureMilliEv')).toBeGreaterThan(0);
+  });
+  it('answers a bare "same as before" on a photo that still carries the look by saying so', () => {
+    expect(supports(interpret('same as before', WARM_KEPT(true)))).toEqual([['same as before', 'already-satisfied']]);
+    expect(describeAlreadySatisfiedReplyV1('same as before')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKeptLook);
   });
   it('puts the kept look back for "same as before but brighter" when the photo lost it', () => {
     const result = interpret('same as before but brighter', WARM_KEPT(false));

@@ -6,6 +6,7 @@ import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner
 import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './autoCorrectionRequest';
+import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { describeImageEngineFallback } from './imageEngineFallbackCopy';
 import {
   findWholePhotoCropV1, formatStraightenDegreesV1, isStraightenRequestV1, readCropIntentV1,
@@ -77,6 +78,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   alreadyAspect: 'This photo is already that aspect ratio.',
   alreadyFullFrame: 'The full photo is already in view.',
   alreadyLevel: 'This photo already looks level.',
+  alreadyKeptLook: 'What you kept last time is still on this photo. Say what to change from there, for example “a bit warmer than last time”.',
   noStraightenLine: 'I couldn’t find a clear horizon or vertical line to straighten automatically; use Straighten to align a line by hand.',
   croppedAspect: (aw: number, ah: number) => `Cropped to ${aw}:${ah}`,
   croppedInstagram: (aw: number, ah: number) => `Cropped to ${aw}:${ah} for Instagram`,
@@ -667,6 +669,8 @@ export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmen
   const cropIntent = readCropIntentV1(repaired.text);
   if (cropIntent) return wrap(hintOf('already-there', cropIntent.kind === 'wider' ? copy.alreadyFullFrame : copy.alreadyAspect));
   if (isStraightenRequestV1(repaired.text)) return wrap(hintOf('already-there', copy.alreadyLevel));
+  // Only read as already satisfied when the photo still carries the remembered Keep.
+  if (readCreativeAssignmentEarlierReferenceV1(repaired.text)?.same) return wrap(hintOf('already-there', copy.alreadyKeptLook));
   switch (creativeAssignmentAlreadySatisfiedKindV1(repaired.text)) {
     case 'bright': return wrap(hintOf('already-there', copy.alreadyBright));
     case 'dark': return wrap(hintOf('already-there', copy.alreadyDark));
