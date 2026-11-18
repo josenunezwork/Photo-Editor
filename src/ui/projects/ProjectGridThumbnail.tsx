@@ -9,6 +9,7 @@ import {
 } from '@/lib/library/projectThumbnailCache';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 
 interface ThumbnailWatch { visible: (visible: boolean) => void; resized: () => void }
 
@@ -60,7 +61,10 @@ export function ProjectGridThumbnail({
   const cacheKey = projectThumbnailCacheKey(photo);
   const [sharp, setSharp] = useState<{ key: string; url: string } | null>(null);
   const cached = preview ? null : readCachedProjectThumbnail(photo);
-  const durable = isBoundedLocalLibraryThumbnail(photo.thumbnail) ? photo.thumbnail : null;
+  // A stored thumbnail is read only while this tile is mounted, which in a windowed grid means on screen.
+  const stored = useLibraryThumbnail(preview ? null : photo.thumbnail);
+  const durable = stored.source;
+  const waitingForDurable = stored.pending;
   const activeSharp = !preview && cacheKey && sharp?.key === cacheKey ? sharp.url : null;
   const source = preview ?? activeSharp ?? cached ?? durable;
   const host = useRef<HTMLDivElement>(null);
@@ -76,7 +80,7 @@ export function ProjectGridThumbnail({
     let attempted = 0;
     const refresh = async () => {
       if (!active || !visible || !element.clientWidth || !element.clientHeight) return;
-      if (durable && !cached && !activeSharp && !loaded) return;
+      if ((durable || waitingForDurable) && !cached && !activeSharp && !loaded) return;
       const ratio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
       const module = await import('@/lib/library/projectGridThumbnails');
       if (!active) return;
@@ -111,7 +115,7 @@ export function ProjectGridThumbnail({
       active = false;
       unwatch();
     };
-  }, [projectId, photo, square, preview, cacheKey, cached, activeSharp, durable, loaded]);
+  }, [projectId, photo, square, preview, cacheKey, cached, activeSharp, durable, waitingForDurable, loaded]);
 
   return (
     <div className="pointer-events-none h-full w-full" ref={host}>

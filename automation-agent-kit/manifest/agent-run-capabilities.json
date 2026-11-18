@@ -117,7 +117,7 @@
     "gimpshop.request_export"
   ],
   "remoteProvider": {
-    "model": "gemini-3.6-flash",
+    "model": "gemini-4-carbon",
     "thinking": "medium",
     "maxProviderRequestsPerUiTurn": 2,
     "maxProviderRequestsPerRun": 64,

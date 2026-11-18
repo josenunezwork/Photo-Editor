@@ -2,6 +2,7 @@
  * A fixed, text-only Gemini canary for Project Mission metadata criteria.
  * It intentionally has no project, document, title, path, or image inputs.
  */
+import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
   PROJECT_TARGET_CRITERIA_PLANNING_TOOL_DEFINITION,
   compileProjectTargetCriteriaPlanningDto,
@@ -22,7 +23,7 @@ import { ProviderDeadlineError, createProviderDeadline } from './provider-deadli
 // the canary in the metadata branch rather than accidentally requesting a
 // visual-content review because of conversational filler such as “select”.
 const FIXED_CRITERIA_TEXT = 'Landscape photos rating at least 4 stars added newest maximum 12.';
-const MODEL = 'gemini-3.5-flash-lite';
+const MODEL = GEMINI_AUTOMATION_DEFAULT_MODEL;
 const MAX_PROVIDER_REQUESTS = 2;
 const EXACT_FLAGS = new Set([
   '--live',
@@ -184,7 +185,7 @@ export async function main(
         return fetch(input, init);
       },
       signal: deadline.signal,
-      thinkingLevel: 'minimal',
+      thinkingLevel: 'low',
     });
     const submit = async (instructions: string): Promise<{ compiled: ProjectTargetCriteriaPlanningResult | null; correctable: boolean }> => {
       const response = await deadline.race(responder!(createProjectTargetCriteriaGeminiCanaryRequest(instructions)));

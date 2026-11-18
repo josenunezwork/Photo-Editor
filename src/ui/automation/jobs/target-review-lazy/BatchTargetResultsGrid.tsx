@@ -4,6 +4,8 @@ import { AlertCircle, AlertTriangle, Maximize2 } from 'lucide-react';
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResult } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import type { BatchTargetNativeSource } from '@/ui/automation/jobs/useAutomationJobTargetResults';
+import { isLibraryThumbnailReference, storedThumbnailMimeType } from '@/lib/library/documentThumbnailStore';
+import { readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
 
 import {
   BatchTargetSplitCompareDialog,
@@ -39,6 +41,8 @@ function usePagePreviewUrls(
     }
     const created: string[] = [];
     const next = new Map<number, BatchTargetPreviewUrls>();
+    const storedBefore = new Map<number, string>();
+    let active = true;
 
     for (const row of rows) {
       const record = previews?.get(row.ordinal);
@@ -49,6 +53,11 @@ function usePagePreviewUrls(
         created.push(beforeUrl);
       } else {
         beforeUrl = fallbackBeforeUrls?.get(row.ordinal) ?? null;
+        // A stored Library thumbnail is read only for the rows on this page.
+        if (isLibraryThumbnailReference(beforeUrl)) {
+          storedBefore.set(row.ordinal, beforeUrl);
+          beforeUrl = null;
+        }
       }
       if (record?.afterBlob) {
         afterUrl = URL.createObjectURL(record.afterBlob);
@@ -57,8 +66,23 @@ function usePagePreviewUrls(
       next.set(row.ordinal, { beforeUrl, afterUrl });
     }
     setObjectUrls(next);
+    if (storedBefore.size > 0) {
+      void readLibraryThumbnailRecords([...storedBefore.values()]).then((records) => {
+        if (!active) return;
+        const resolved = new Map(next);
+        for (const [ordinal, reference] of storedBefore) {
+          const record = records.get(reference);
+          if (!record) continue;
+          const url = URL.createObjectURL(new Blob([record.bytes], { type: storedThumbnailMimeType(record) }));
+          created.push(url);
+          resolved.set(ordinal, { beforeUrl: url, afterUrl: next.get(ordinal)?.afterUrl ?? null });
+        }
+        setObjectUrls(resolved);
+      }).catch(() => undefined);
+    }
 
     return () => {
+      active = false;
       for (const url of created) {
         URL.revokeObjectURL(url);
       }

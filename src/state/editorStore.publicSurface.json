@@ -90,6 +90,7 @@
   "deleteCustomPreset",
   "deleteCustomTextStylePreset",
   "deleteEffect",
+  "deleteEffects",
   "deleteGuide",
   "deleteLayerMask",
   "deleteLayerStyle",

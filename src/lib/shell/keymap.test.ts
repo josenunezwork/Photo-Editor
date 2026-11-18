@@ -237,9 +237,11 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     // Project Hub chords in General and again in their own sections. Cull
     // Mode's keys act only inside the cull overlay, so its X (reject) is a
     // different key from the editor's X (swap colors) and is not counted.
+    // Ask's keys act only in Ask and its review controls, so its [ and ] are
+    // not the brush-size keys either.
     for (const shortcut of [...Object.values(SHORTCUTS), 'F1']) {
       const sections = KEYBOARD_SHORTCUT_SECTIONS
-        .filter((section) => section.title !== 'Cull Mode')
+        .filter((section) => section.title !== 'Cull Mode' && section.title !== 'Ask')
         .filter((section) => section.rows.some((row) => row.shortcut === shortcut))
         .map((section) => section.title);
 

@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { localMethodCatalog, localMethodIdentity, LOCAL_METHOD_IMPLEMENTATION_DIGEST, LOCAL_METHOD_IMPLEMENTATION_FILES } from './methodLocalCatalog';
 
 describe('installed local helper and check identities', () => {
@@ -13,5 +15,12 @@ describe('installed local helper and check identities', () => {
     for (const entry of catalog.helpers) expect(entry).toEqual(await localMethodIdentity(entry.op));
     for (const entry of catalog.checks) expect(entry).toEqual(await localMethodIdentity(entry.metric));
     expect(catalog.helpers.map(h => h.op)).toEqual(expect.arrayContaining(['frame-subject', 'background-fill', 'shadow', 'reference-tone']));
+  });
+
+  it('produces independent catalog data with stable canonical digests', async () => {
+    const first = await localMethodCatalog(), second = await localMethodCatalog();
+    const budget = AUTOMATION_CORE_BUDGETS.parser;
+    expect(await digestCanonicalJson(first, budget)).toBe(await digestCanonicalJson(second, budget));
+    await expect(digestCanonicalJson([first, second], budget)).resolves.toMatch(/^[a-f0-9]{64}$/);
   });
 });

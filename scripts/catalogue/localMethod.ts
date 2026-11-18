@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { methodErrorDiagnostic } from '@/lib/automation/generalImage/methodInvocation';
 import { runLocalMethod, type LocalMethodResult, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import {
@@ -12,9 +13,13 @@ import { resolveMethodSamSubject, type MethodSamPort, type SubjectAdmissionRecor
 import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
 import { SAM31_VERSION } from '@/lib/segmentation/sam31Protocol';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
-import { decodeSourceSrgb, type BrowserColorDecoder, type DecodeResult } from '../marketplaceBatch/decode';
+import { BrowserColorDecoderUnavailableError, decodeSourceSrgb, type BrowserColorDecoder, type DecodeResult } from '../marketplaceBatch/decode';
 import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/engineSettings';
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
+
+export function reportMethodExecutionError(error: unknown): void {
+  if (process.env.NODE_ENV === 'development') console.error('Method failed unexpectedly.', methodErrorDiagnostic(error));
+}
 
 /** Local matte sources beyond the classical routes. Both stay on this machine and cost nothing. */
 export interface CatalogueSubjectSupport {
@@ -87,7 +92,10 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
   const originalByteDigest = createHash('sha256').update(bytes).digest('hex');
   let decoded: DecodeResult;
   try { decoded = await decodeSourceSrgb(bytes, input.colorDecoder); }
-  catch { return { status: 'needs-check', receipt: { originalByteDigest, failures: ['colour-managed-intake-unavailable'] } }; }
+  catch (error) {
+    if (!(error instanceof BrowserColorDecoderUnavailableError)) throw error;
+    return { status: 'needs-check', receipt: { originalByteDigest, failures: ['colour-managed-intake-unavailable'] } };
+  }
   if (!decoded.ok) return { status: 'needs-check', receipt: { originalByteDigest, failures: [decoded.reason] } };
   const { source } = decoded;
   const subject = input.subject ? await resolveCatalogueSubject(input.method, source, originalByteDigest, input.subject, input.subjectOverride) : null;
@@ -95,7 +103,7 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
     revision: originalByteDigest, originalByteDigest, originalByteLength: bytes.byteLength,
     ...(source.colorProfile ? { originalProfile: source.colorProfile } : {}),
     ...(subject ? { evidence: subject.evidence } : {}),
-    decoder: source.colorProfile ? 'marketplace-colour-managed-srgb-v1' : 'marketplace-srgb-v1', orientation: source.orientation, profile: 'srgb' }, input.parameters);
+    decoder: source.colorProfile ? 'marketplace-colour-managed-srgb-v1' : 'marketplace-srgb-v1', orientation: source.orientation, profile: 'srgb' }, input.parameters, reportMethodExecutionError);
   // The admission record rides on the receipt; it is extra provenance, not part of the runner result type.
   return subject ? { ...result, receipt: { ...result.receipt, subjectAdmission: subject.record } } as unknown as typeof result : result;
 }

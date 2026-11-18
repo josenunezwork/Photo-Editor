@@ -13,15 +13,15 @@ import {
   type GeminiPlannerRoutingConfiguration,
 } from './geminiProviderRouting';
 
-const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
+const ENDPOINT = 'https://generativelanguage.googleapis.com/v1/models/';
 const MAX_REQUEST_BYTES = 20 * 1024 * 1024;
 export interface GeminiGeneralImageProviderOptions extends GeminiPlannerRoutingConfiguration {
   readonly environment: Readonly<{ GEMINI_API_KEY?: string }>;
   readonly workerId: string;
   readonly fetcher?: typeof fetch;
   /**
-   * Planner/critic response-schema dialect. 'as-is' (default, unchanged) sends the shared JSON Schema minus string constraints;
-   * 'inline-refs' also inlines every local $ref and drops $defs; 'openapi' additionally drops additionalProperties and turns
+   * Planner/critic response-schema dialect. 'as-is' sends the shared JSON Schema minus string constraints;
+   * 'inline-refs' also inlines every local $ref and drops $defs; 'openapi' (default) drops additionalProperties and turns
    * ["T","null"] type unions into { type: T, nullable: true } and drops count/range bounds (minItems, maxItems, minimum,
    * maximum, exclusive*): with them the planner schema exceeds Gemini's schema-complexity limit (HTTP 400 INVALID_ARGUMENT;
    * flash fails on maxItems alone, argon on any one of them). Host admission enforces the full shared schema in every mode.
@@ -91,7 +91,7 @@ export function geminiResponseSchemaFor(value: unknown, mode: GeminiResponseSche
 export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralImageProviderOptions): GeneralImageProviderBackend {
   const key = options.environment.GEMINI_API_KEY?.trim() ?? '';
   const fetcher = options.fetcher ?? fetch;
-  const responseSchemaMode = options.responseSchemaMode ?? 'as-is';
+  const responseSchemaMode = options.responseSchemaMode ?? 'openapi';
   if (!['as-is', 'inline-refs', 'openapi'].includes(responseSchemaMode)) throw new Error('Invalid Gemini response schema mode.');
   const unavailable = createGeminiRoutingPolicy(options, false);
   let admitted: GeneralImageModelRoutingPolicy | null = null;

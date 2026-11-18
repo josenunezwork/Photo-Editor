@@ -294,9 +294,9 @@ The composer's fields, in order:
 - **Planning Quality** (development builds, collapsed) — **Fast Plan (Default, Lower Cost)** or
   **Detailed Plan (Best for subtle matching or complex goals)**, each showing its **Model**,
   **Thinking**, **Provider rounds**, and **Output-token cap per round**. Fast is
-  `gemini-3.5-flash-lite` with minimal thinking, `AUTO` tool choice, a 2,048-token output budget,
+  `gemini-4-carbon` with low thinking, `AUTO` tool choice, a 2,048-token output budget,
   and at most three rounds; Detailed — offered only when the companion reports it available — is
-  `gemini-3.6-flash` with medium thinking, `AUTO`, an 8,192-token budget, and at most six rounds.
+  `gemini-4-carbon` with medium thinking, `AUTO`, an 8,192-token budget, and at most six rounds.
   Your selection is a hard budget: there is no fallback or automatic escalation. The card states
   the boundary: *"This changes the plan only; it never bypasses the disposable canary."*
 

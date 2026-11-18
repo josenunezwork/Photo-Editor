@@ -2,21 +2,28 @@ import { Buffer } from 'node:buffer';
 import { isRecord } from '@/lib/guards';
 import type { GeneralImageModelRoutingPolicy, GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
 import { createPlannerRoutingPolicy } from './policyIdentity';
+import { GEMINI_LATEST_MODEL } from '@/lib/automation/provider/providerDefaults';
 
 export const GEMINI_PLANNER_ADAPTER_REVISION = 'gemini-generate-content-v1' as const;
 export const GEMINI_PLANNER_MAX_INPUT = 64_000;
 export const GEMINI_PLANNER_MAX_OUTPUT = 8192;
-export const GEMINI_PLANNER_PRICE_REVIEW_EXPIRES_AT = Date.parse('2026-12-01T00:00:00Z');
+// The Flash rows below double on 2027-01-01, so the reviewed window ends then.
+export const GEMINI_PLANNER_PRICE_REVIEW_EXPIRES_AT = Date.parse('2027-01-01T00:00:00Z');
 const PRICE_REVIEW_START = Date.parse('2026-11-01T00:00:00Z');
-const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
-/** Standard Developer API prices, verified at ai.google.dev/gemini-api/docs/pricing; output includes thinking. */
+const ENDPOINT = 'https://generativelanguage.googleapis.com/v1/models';
+/**
+ * Standard Developer API prices, read at aistudio.google.com/docs/pricing on 2026-11-17; output includes thinking.
+ * Gemini 4 Carbon and Argon are listed at $2/$10 through 2026-11-30 and $4/$20 from 2026-12-01; the later
+ * (higher) rate is used throughout the window so no reservation or receipt understates a charge.
+ */
 const PRICES: Readonly<Record<string, Readonly<{ input: number; output: number }>>> = Object.freeze({
   'gemini-3.8-flash': { input: 0.75, output: 3.75 },
-  'gemini-4-argon': { input: 2, output: 10 },
+  'gemini-4-argon': { input: 4, output: 20 },
+  [GEMINI_LATEST_MODEL]: { input: 4, output: 20 },
 });
 export interface GeminiPlannerRoutingConfiguration {
   readonly model?: string;
-  /** Optional per-route overrides; omitted routes keep the reviewed defaults (repair and expert-critic Argon, critic Flash). */
+  /** Optional per-route overrides; omitted routes keep the reviewed default, the newest Gemini model, on every route. */
   readonly repairModel?: string;
   readonly criticModel?: string;
   readonly expertCriticModel?: string;
@@ -45,8 +52,8 @@ export function upperGeminiModelCostMicros(model: string, inputTokens: number, o
   return Math.ceil(inputTokens * price.input + outputTokens * price.output);
 }
 export function createGeminiRoutingPolicy(configuration: GeminiPlannerRoutingConfiguration = {}, available = true): GeneralImageModelRoutingPolicy {
-  const routine = configuration.model?.trim() || 'gemini-3.8-flash';
-  const repair = configuration.repairModel?.trim() || 'gemini-4-argon', critic = configuration.criticModel?.trim() || 'gemini-3.8-flash', expertCritic = configuration.expertCriticModel?.trim() || 'gemini-4-argon';
+  const routine = configuration.model?.trim() || GEMINI_LATEST_MODEL;
+  const repair = configuration.repairModel?.trim() || GEMINI_LATEST_MODEL, critic = configuration.criticModel?.trim() || GEMINI_LATEST_MODEL, expertCritic = configuration.expertCriticModel?.trim() || GEMINI_LATEST_MODEL;
   if (available && [routine, repair, critic, expertCritic].some(model => !PRICES[model])) throw new Error('Configured Gemini model price is unavailable.');
   const route = (model: string, fallback: string) => {
     const priced = available ? model : fallback;
@@ -54,7 +61,7 @@ export function createGeminiRoutingPolicy(configuration: GeminiPlannerRoutingCon
   };
   return createPlannerRoutingPolicy({
     plannerProvider: 'gemini', plannerAdapterRevision: GEMINI_PLANNER_ADAPTER_REVISION,
-    routine: route(routine, 'gemini-3.8-flash'), repair: route(repair, 'gemini-4-argon'), critic: route(critic, 'gemini-3.8-flash'), 'expert-critic': route(expertCritic, 'gemini-4-argon'),
+    routine: route(routine, GEMINI_LATEST_MODEL), repair: route(repair, GEMINI_LATEST_MODEL), critic: route(critic, GEMINI_LATEST_MODEL), 'expert-critic': route(expertCritic, GEMINI_LATEST_MODEL),
     maxInputTokens: GEMINI_PLANNER_MAX_INPUT, maxOutputTokens: GEMINI_PLANNER_MAX_OUTPUT,
     maxRepairCallsPerTask: option(configuration.maxRepairCallsPerTask, 24, 24), maxConcurrentModelCalls: option(configuration.maxConcurrentModelCalls, 4, 8),
   });
@@ -77,7 +84,7 @@ export async function resolveGeminiRoutingPolicy(fetcher: typeof fetch, key: str
   if (!isRecord(value) || !Array.isArray(value.models) || value.models.length > 1000 || value.nextPageToken) throw new Error('Gemini model catalog is incomplete.');
   const models = value.models;
   if (models.some(model => !isRecord(model) || typeof model.name !== 'string' || model.name.length > 160)) throw new Error('Gemini model catalog invalid.');
-  const latest = (family: 'flash' | 'argon') => {
+  const latest = (family: 'carbon') => {
     const candidates = models.flatMap(model => {
       if (!isRecord(model) || typeof model.name !== 'string') return [];
       const match = new RegExp(`^models/gemini-(\\d+)(?:\\.(\\d+))?-${family}$`).exec(model.name);
@@ -87,8 +94,8 @@ export async function resolveGeminiRoutingPolicy(fetcher: typeof fetch, key: str
     if (!id || !PRICES[id]) throw new Error('Latest Gemini model price unavailable.');
     return id;
   };
-  const flash = latest('flash'), argon = latest('argon');
-  if (flash !== 'gemini-3.8-flash' || argon !== 'gemini-4-argon') throw new Error('Gemini model review required.');
+  // A newer Carbon in the catalog means the reviewed default and its price are stale.
+  if (latest('carbon') !== GEMINI_LATEST_MODEL) throw new Error('Gemini model review required.');
   const policy = createGeminiRoutingPolicy(configuration);
   for (const id of new Set([policy.routine.model, policy.repair.model, policy.critic.model, policy['expert-critic'].model])) {
     const model = models.find(item => isRecord(item) && item.name === `models/${id}`);
@@ -97,7 +104,10 @@ export async function resolveGeminiRoutingPolicy(fetcher: typeof fetch, key: str
   if (signal.aborted || !geminiPlannerPricingReady()) throw new Error('Gemini model admission expired.');
   return policy;
 }
-/** gemini-4-argon responses omit serviceTier; for it alone an absent tier is standard, and the exact-total check below still binds. */
+/**
+ * gemini-4-argon responses omit serviceTier; for it alone an absent tier is standard, and the exact-total check below still binds.
+ * The newest model is not added without a live response showing the same omission; until then an absent tier keeps its full hold.
+ */
 const OMITS_SERVICE_TIER: ReadonlySet<string> = new Set(['gemini-4-argon']);
 
 /**

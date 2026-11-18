@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { estimateStudioSweepField } from './plainBackgroundCutout';
 import {
   applyToneChannelLutsInPlace,
@@ -6,6 +9,7 @@ import {
   blendToneRegion,
   CLIPPED_BACKDROP,
   measureProductToneSample,
+  planBackdropToneCorrection,
   planSetToneMatch,
   productToneGroup,
   toneRegionMasks,
@@ -45,6 +49,36 @@ function makeSyntheticScene(options: {
 }
 
 describe('shared set tone matching', () => {
+  it('measures a subject-neutral sample as plain data that canonical JSON can hash', () => {
+    // Method proofs hash the tone sample; a shared array between two fields is refused as an alias.
+    const sample = measureProductToneSample(makeSyntheticScene({ id: 'neutral', bgRgb: [150, 150, 150], fgRgb: [140, 140, 140], withMask: false }));
+    expect(sample.neutralSource).toBe('subject-neutral');
+    expect(sample.neutralPoint).toEqual(sample.subjectNeutralPoint);
+    expect(() => canonicalStableJson(sample, { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 })).not.toThrow();
+  });
+
+  it('hashes a grouped tone plan with brightness-only corrections and a photo without backdrop evidence', async () => {
+    const scene = (id: string) => makeSyntheticScene({ id, bgRgb: [230, 229, 229], fgRgb: [140, 140, 140] });
+    const samples = [
+      ...['front', 'side'].map(id => ({ ...measureProductToneSample(scene(id)), productGroup: 'same-product' })),
+      measureProductToneSample(makeSyntheticScene({ id: 'no-backdrop', bgRgb: [150, 150, 150], fgRgb: [140, 140, 140], withMask: false })),
+    ];
+    const { groups, adjustments, ...summary } = planSetToneMatch(samples, { matchWhiteBalance: false });
+    expect(groups.size).toBe(1);
+    expect(adjustments.get('front')?.backdrop?.wbGains).toEqual([1, 1, 1]);
+    const report = { ...summary, groups: Object.fromEntries(groups), adjustments: Object.fromEntries(adjustments) };
+    await expect(digestCanonicalJson(report, AUTOMATION_CORE_BUDGETS.parser)).resolves.toMatch(/^[a-f0-9]{64}$/);
+    expect(adjustments.get('no-backdrop')).not.toHaveProperty('backdrop');
+  });
+
+  it('hashes separate brightness-only backdrop corrections together', async () => {
+    const target = { targetLuminance: 0.7, targetNeutralPoint: [1, 1, 1] as const, referenceCount: 2 };
+    const front = planBackdropToneCorrection([0.5, 0.5, 0.5], target, { matchWhiteBalance: false });
+    const side = planBackdropToneCorrection([0.6, 0.6, 0.6], target, { matchWhiteBalance: false });
+    expect(front?.exposureEv).not.toBe(side?.exposureEv);
+    await expect(digestCanonicalJson({ front, side }, AUTOMATION_CORE_BUDGETS.parser)).resolves.toMatch(/^[a-f0-9]{64}$/);
+  });
+
   it('matches exposure and neutral point across foreground subjects without clipping highlights', () => {
     const refA = makeSyntheticScene({ id: 'a', bgRgb: [232, 232, 232], fgRgb: [148, 148, 148], highlightRgb: [252, 253, 254] });
     const refB = makeSyntheticScene({ id: 'b', bgRgb: [234, 234, 234], fgRgb: [152, 152, 152], highlightRgb: [250, 251, 254] });

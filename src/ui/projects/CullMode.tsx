@@ -4,7 +4,6 @@ import { ChevronLeft, ChevronRight, Columns2, Flag, ImageIcon, Lock, Pin, Star, 
 
 import { cullActionAdvances, cullKeyAction, type CullAction } from '@/lib/shell/cullKeys';
 import { isTextEntryTarget } from '@/lib/shell/keymap';
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -12,6 +11,7 @@ import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
 import { useCullPreviewCache, useCullPreviewPrefetch, useCullPreviewWorkflow } from './useCullPreviewWorkflow';
 import { CullPreviewPane } from './CullPreviewPane';
+import { LibraryThumbnailImage } from './LibraryThumbnailImage';
 import { useCullPaneZoom } from './useCullPaneZoom';
 import { useCullArrivalHighlight } from './useCullArrivalHighlight';
 import {
@@ -1159,13 +1159,15 @@ export function CullMode() {
                 tabIndex={isCurrent ? 0 : -1}
                 type="button"
               >
-                {isBoundedLocalLibraryThumbnail(ref.thumbnail) ? (
-                  <img alt="" className="h-full w-full object-cover" src={ref.thumbnail} />
-                ) : (
-                  <div className="grid h-full w-full place-items-center bg-input text-muted">
-                    <ImageIcon aria-hidden="true" className="h-6 w-6" />
-                  </div>
-                )}
+                <LibraryThumbnailImage
+                  className="h-full w-full object-cover"
+                  fallback={(
+                    <div className="grid h-full w-full place-items-center bg-input text-muted">
+                      <ImageIcon aria-hidden="true" className="h-6 w-6" />
+                    </div>
+                  )}
+                  value={ref.thumbnail}
+                />
                 {itemFlag ? (
                   <span
                     className={

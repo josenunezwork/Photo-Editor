@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { libraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import {
@@ -116,6 +117,11 @@ describe('Project Mission Scope V1', () => {
         documents,
       ),
     ).toThrow();
+  });
+
+  it('accepts a representative whose thumbnail a project read names by reference', () => {
+    const documents = [ref('first', { flag: 'pick', thumbnail: libraryThumbnailReference('project', refId('first'), 'rev-1') })];
+    expect(() => createProjectMissionScopeV1({ ...criteria, order: 'project-order', take: null }, refId('first'), documents)).not.toThrow();
   });
 
   it('requires a current selected representative with a bounded local preview', () => {

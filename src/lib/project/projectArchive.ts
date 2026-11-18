@@ -5,8 +5,13 @@
  * bytes verbatim (handle sources). It is a separate, local-first transfer
  * format: no account or cloud service is required, and a whole project
  * (culling metadata included) moves between devices as one file within the
- * archive safety limits enforced below. It is not a strict Cloud-backup
+ * archive safety limits enforced below. Each document's library thumbnail
+ * travels beside it so an import does not render thumbnails again; archives
+ * written before thumbnails were carried still open and regenerate them. It is not a strict Cloud-backup
  * superset because unreadable and remote-only documents can be excluded.
+ *
+ * Archives are written and read one entry at a time (see `projectArchiveZip`),
+ * so a project of thousands of photos never needs the whole file in memory.
  *
  * Everything here is pure/CPU-only and reached exclusively via dynamic import so
  * it stays out of the entry chunk. All IndexedDB/DOM contact — loading a
@@ -26,7 +31,7 @@
  * move would gut the PM moat.
  */
 
-import { strFromU8, strToU8, zipSync } from 'fflate';
+import { strFromU8, strToU8 } from 'fflate';
 
 import { isRecord } from '@/lib/guards';
 import { createId } from '@/model/Layer';
@@ -34,12 +39,11 @@ import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import {
   ArchiveLimitError,
-  assertArchiveCompressedSize,
-  DEFAULT_ARCHIVE_LIMITS,
-  limitedUnzipSync,
+  MAX_ARCHIVE_ENTRY_EXPANDED_BYTES,
   resolveArchiveLimits,
   type ArchiveLimits,
 } from '@/lib/platform/archiveLimits';
+import { openZipReader, StreamingZipWriter } from '@/lib/project/projectArchiveZip';
 import { snapshotToSyncArchive, type SyncArchiveSnapshot } from '@/lib/library/syncArchive';
 import type { LoadedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type {
@@ -47,7 +51,8 @@ import type {
   SavedProjectDocumentSnapshot,
 } from '@/lib/library/projectDocuments';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
-import { pixelsToLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { isBoundedLocalLibraryThumbnail, pixelsToLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
 import type {
   LibraryDocumentRef,
   LibraryProject,
@@ -62,8 +67,36 @@ const ARCHIVE_LABEL = '.gimpshoproj archive';
 const PROJECT_ARCHIVE_EXTENSION = '.gimpshoproj';
 const PROJECT_ARCHIVE_MIME = 'application/x-gimpshop-project';
 
-/** Bounds per-document import work independently from ZIP entry-count limits. */
-export const MAX_PROJECT_ARCHIVE_DOCUMENTS = 512;
+/**
+ * Bounds per-document import work independently from ZIP entry-count limits.
+ * Matches the Library's own per-project cap (`MAX_LIBRARY_PROJECT_DOCUMENTS`),
+ * so any project the Library holds can be exported whole.
+ */
+export const MAX_PROJECT_ARCHIVE_DOCUMENTS = 5_000;
+
+const GIB = 1024 * 1024 * 1024;
+
+/**
+ * Limits for portable project archives. A full project is one entry per photo,
+ * one thumbnail per photo and the manifest. The byte ceilings are far above the
+ * shared archive defaults because entries are read one at a time and the
+ * browser's own storage is the real bound; they still stop a hostile file from
+ * claiming impossible sizes before anything is inflated.
+ */
+export const PROJECT_ARCHIVE_LIMITS: Readonly<ArchiveLimits> = Object.freeze({
+  maxCompressedBytes: 64 * GIB,
+  maxEntries: MAX_PROJECT_ARCHIVE_DOCUMENTS * 2 + 1,
+  maxEntryExpandedBytes: MAX_ARCHIVE_ENTRY_EXPANDED_BYTES,
+  maxTotalExpandedBytes: 64 * GIB,
+});
+
+/** The manifest is read whole; 5,000 entries take a few megabytes. */
+const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
+/**
+ * Read ceiling for a thumbnail entry. The Library's own 48 KB cap is checked
+ * after reading; this only stops an absurd entry from being inflated at all.
+ */
+const MAX_THUMBNAIL_ENTRY_BYTES = 512 * 1024;
 
 class ProjectArchiveDocumentLimitError extends Error {
   constructor(count: number) {
@@ -92,6 +125,8 @@ export interface ProjectArchiveDocumentEntry {
   sourceKind: ProjectArchiveSourceKind;
   /** ZIP entry path holding this document's bytes. */
   entry: string;
+  /** ZIP entry path holding the library thumbnail as a data URL; absent in older archives. */
+  thumbnail?: string;
 }
 
 /** A document that could not be included, with a short human-readable reason. */
@@ -131,15 +166,16 @@ export interface BuildProjectArchiveDeps {
 
 /** Optional archive-writing seams used by tests and constrained callers. */
 export interface BuildProjectArchiveOptions {
-  /** Limits that the resulting archive must also pass when parsed. */
+  /** Limits that the resulting archive must also pass when opened; defaults to {@link PROJECT_ARCHIVE_LIMITS}. */
   limits?: Partial<ArchiveLimits>;
-  /** ZIP implementation seam; production uses fflate's synchronous encoder. */
-  zip?: (files: Record<string, Uint8Array>) => Uint8Array;
+  /** Writes ZIP64 records even when the archive is small, so tests can prove that path. */
+  forceZip64?: boolean;
 }
 
-/** The bytes and manifest produced by one archive build, without a re-parse. */
+/** The archive and manifest produced by one archive build, without a re-parse. */
 export interface BuiltProjectArchive {
-  bytes: Uint8Array;
+  /** The finished `.gimpshoproj`; a Blob so a large project need not sit in memory. */
+  archive: Blob;
   manifest: ProjectArchiveManifest;
 }
 
@@ -163,51 +199,46 @@ export async function buildProjectArchiveWithManifest(
   deps: BuildProjectArchiveDeps,
   options: BuildProjectArchiveOptions = {},
 ): Promise<BuiltProjectArchive> {
-  const files: Record<string, Uint8Array> = {};
   const documents: ProjectArchiveDocumentEntry[] = [];
   const excluded: ProjectArchiveExclusion[] = [];
-  const limits = resolveArchiveLimits(options.limits);
-  let expandedBytes = 0;
+  const limits = projectArchiveLimits(options.limits);
+  const writer = new StreamingZipWriter({
+    label: ARCHIVE_LABEL,
+    limits,
+    ...(options.forceZip64 ? { forceZip64: true } : {}),
+  });
 
-  const addFile = (entry: string, bytes: Uint8Array, reserveManifest: boolean): void => {
-    const entryCount = Object.keys(files).length + 1 + (reserveManifest ? 1 : 0);
-
-    if (entryCount > limits.maxEntries) {
-      throw new ArchiveLimitError({
-        actual: entryCount,
-        code: 'entry-count-limit',
-        label: ARCHIVE_LABEL,
-        limit: limits.maxEntries,
-      });
+  // Room is always kept for the manifest, and for a document's thumbnail
+  // before the document itself is written, so a limit never strands a
+  // half-written document.
+  // Project reads name stored thumbnails by reference; the archive carries the
+  // thumbnails themselves, read a batch at a time so a large project never holds
+  // all of them at once.
+  const THUMBNAIL_BATCH = 200;
+  let thumbnails = new Map<string, string | null>();
+  const thumbnailFor = async (index: number): Promise<string | null> => {
+    if (index % THUMBNAIL_BATCH === 0) {
+      const batch = project.documents.slice(index, index + THUMBNAIL_BATCH);
+      // A thumbnail that cannot be read leaves its photo without one; the photo itself is still exported.
+      const resolved = await refsWithLibraryThumbnailDataUrls(batch).catch(() => batch.map((ref) => ({ ...ref, thumbnail: null })));
+      thumbnails = new Map(resolved.map((ref) => [ref.id, ref.thumbnail]));
     }
-
-    if (bytes.byteLength > limits.maxEntryExpandedBytes) {
-      throw new ArchiveLimitError({
-        actual: bytes.byteLength,
-        code: 'entry-expanded-limit',
-        entryName: entry,
-        label: ARCHIVE_LABEL,
-        limit: limits.maxEntryExpandedBytes,
-      });
+    return thumbnails.get(project.documents[index]!.id) ?? null;
+  };
+  const addDocument = (ref: LibraryDocumentRef, storedThumbnail: string | null, sourceKind: ProjectArchiveSourceKind, entry: string, bytes: Uint8Array) => {
+    assertProjectArchiveDocumentCount(documents.length + 1);
+    const thumbnail = isBoundedLocalLibraryThumbnail(storedThumbnail) ? strToU8(storedThumbnail) : null;
+    const thumbnailEntry = thumbnail ? `thumbnails/${ref.id}.txt` : null;
+    writer.add(entry, { bytes }, thumbnail ? 2 : 1);
+    if (thumbnail && thumbnailEntry) {
+      writer.add(thumbnailEntry, { bytes: thumbnail, deflate: true }, 1);
     }
-
-    const nextExpandedBytes = expandedBytes + bytes.byteLength;
-    if (nextExpandedBytes > limits.maxTotalExpandedBytes) {
-      throw new ArchiveLimitError({
-        actual: nextExpandedBytes,
-        code: 'total-expanded-limit',
-        entryName: entry,
-        label: ARCHIVE_LABEL,
-        limit: limits.maxTotalExpandedBytes,
-      });
-    }
-
-    files[entry] = bytes;
-    expandedBytes = nextExpandedBytes;
+    documents.push({ ...documentEntry(ref, sourceKind, entry), ...(thumbnailEntry ? { thumbnail: thumbnailEntry } : {}) });
   };
 
-  for (const ref of project.documents) {
+  for (const [index, ref] of project.documents.entries()) {
     try {
+      const storedThumbnail = await thumbnailFor(index);
       if (ref.source.kind === 'snapshot') {
         const snapshot = await deps.loadSnapshot(ref.source.tileDocumentId);
 
@@ -216,16 +247,13 @@ export async function buildProjectArchiveWithManifest(
           continue;
         }
 
-        const entry = `documents/${ref.id}.gimpshop`;
         const bytes = await snapshotToSyncArchive(snapshot, {
           // Cloud objects have a separate 50 MiB cap. Portable projects use
-          // their own archive limits, checked immediately below.
+          // their own archive limits, checked as the entry is written.
           maxObjectBytes: Number.POSITIVE_INFINITY,
           ...(deps.encodePixels ? { encodePixels: deps.encodePixels } : {}),
         });
-        addFile(entry, bytes, true);
-        assertProjectArchiveDocumentCount(documents.length + 1);
-        documents.push(documentEntry(ref, 'snapshot', entry));
+        addDocument(ref, storedThumbnail, 'snapshot', `documents/${ref.id}.gimpshop`, bytes);
       } else if (ref.source.kind === 'handle') {
         const file = await deps.resolveHandleFile(ref);
 
@@ -235,9 +263,7 @@ export async function buildProjectArchiveWithManifest(
         }
 
         const entry = `files/${ref.id}/${sanitizePathSegment(file.name)}`;
-        addFile(entry, new Uint8Array(await file.arrayBuffer()), true);
-        assertProjectArchiveDocumentCount(documents.length + 1);
-        documents.push(documentEntry(ref, 'handle', entry));
+        addDocument(ref, storedThumbnail, 'handle', entry, new Uint8Array(await file.arrayBuffer()));
       } else {
         excluded.push({ title: ref.title, reason: placeholderReason(ref.source.reason) });
       }
@@ -263,30 +289,32 @@ export async function buildProjectArchiveWithManifest(
     excluded,
   };
 
-  addFile(MANIFEST_PATH, strToU8(JSON.stringify(manifest, null, 2)), false);
-  const archive = (options.zip ?? ((entries) => zipSync(entries, { level: 6 })))(files);
-  assertArchiveCompressedSize(archive.byteLength, ARCHIVE_LABEL, limits);
-  return { bytes: archive, manifest };
+  writer.add(MANIFEST_PATH, { bytes: strToU8(JSON.stringify(manifest)), deflate: true });
+  return { archive: writer.finish(PROJECT_ARCHIVE_MIME), manifest };
 }
 
-/** A parsed archive: its validated manifest plus every inflated ZIP entry. */
-export interface ParsedProjectArchive {
+/** An opened archive: its validated manifest, with entries read one at a time on demand. */
+export interface OpenedProjectArchive {
   manifest: ProjectArchiveManifest;
-  files: Record<string, Uint8Array>;
+  /** Inflates one entry, or `null` when the archive has none by that name. */
+  readEntry: (path: string, maxBytes?: number) => Promise<Uint8Array | null>;
 }
 
 /**
- * Inflates and validates a `.gimpshoproj` archive. The existing archive-bomb
- * guards ({@link limitedUnzipSync}) bound every allocation; the manifest is then
- * validated strictly (unknown-narrowing, no `any`) so a junk or foreign file is
- * rejected with a clear message rather than mis-imported.
+ * Opens and validates a `.gimpshoproj` archive without inflating its
+ * documents. The central directory is checked against the archive limits
+ * before anything is inflated, every entry is checked against its declared
+ * size and checksum when it is read, and the manifest is validated strictly
+ * (unknown-narrowing, no `any`) so a junk or foreign file is rejected with a
+ * clear message rather than mis-imported. Archives written by older builds
+ * (one fflate ZIP, no thumbnails) open the same way.
  */
-export function parseProjectArchive(
-  bytes: Uint8Array,
-  limits: Partial<ArchiveLimits> = DEFAULT_ARCHIVE_LIMITS,
-): ParsedProjectArchive {
-  const files = limitedUnzipSync(bytes, ARCHIVE_LABEL, limits);
-  const manifestBytes = files[MANIFEST_PATH];
+export async function openProjectArchive(
+  source: Blob,
+  limits: Partial<ArchiveLimits> = {},
+): Promise<OpenedProjectArchive> {
+  const reader = await openZipReader(source, ARCHIVE_LABEL, projectArchiveLimits(limits));
+  const manifestBytes = await reader.read(MANIFEST_PATH, MAX_MANIFEST_BYTES);
 
   if (!manifestBytes) {
     throw new Error('This .gimpshoproj file is missing manifest.json.');
@@ -299,7 +327,7 @@ export function parseProjectArchive(
     throw new Error('This .gimpshoproj file has a damaged manifest.json.');
   }
   const manifest = parseManifest(parsed);
-  return { manifest, files };
+  return { manifest, readEntry: reader.read };
 }
 
 /** Injected side effects for {@link importProjectArchive} (store + persistence seams). */
@@ -312,8 +340,16 @@ export interface ImportProjectArchiveDeps {
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
   /** Rehydrates a `.gimpshop` snapshot archive to pixel buffers (wraps `syncArchiveToSnapshot`). */
   archiveToSnapshot: (archiveBytes: Uint8Array) => Promise<SyncArchiveSnapshot>;
-  /** Persists a rehydrated snapshot to the durable tile store (wraps `saveProjectDocumentSnapshotDetailed`). */
+  /** Persists a rehydrated snapshot to the durable tile store as a fresh, reclaimable snapshot. */
   saveSnapshot: (input: ProjectDocumentSnapshotInput) => Promise<SavedProjectDocumentSnapshot>;
+  /** Reclaims a snapshot saved for a document whose ref could not be added. */
+  discardSnapshot?: (saved: SavedProjectDocumentSnapshot) => Promise<void>;
+  /**
+   * The sentence for the person when `error` means storage (or the project's
+   * own capacity) is full, or `null` for an ordinary per-document failure.
+   * Defaults to recognizing the browser's quota error.
+   */
+  storageFullSentence?: (error: unknown) => Promise<string | null>;
   /**
    * Ingests original-file bytes as no-handle sources (wraps
    * `bulkIngest.ingestFilesToProject`). The snapshot path — per-layer fidelity
@@ -332,27 +368,41 @@ export interface CreateImportedProjectInput {
 /** Outcome of an import: the new project id plus per-document tallies. */
 export interface ImportProjectArchiveResult {
   projectId: string;
+  /** Documents confirmed written to the new project. */
   added: number;
+  /** Documents the archive's manifest lists. */
+  total: number;
   /** Documents materialized into the new Local project during this import. */
   addedDocuments: ProjectArchiveExclusion[];
   skipped: ProjectArchiveExclusion[];
+  /** Why the import stopped early because storage ran out; absent when it did not. */
+  storageFull?: string;
 }
 
+/** Skip reason for documents an import never reached because storage ran out. */
+export const PROJECT_ARCHIVE_NOT_REACHED_REASON = 'Not imported: the import stopped when storage ran out.';
+
 /**
- * Materializes a parsed archive as a fresh Local project. Fresh ids are minted
+ * Materializes an opened archive as a fresh Local project. Fresh ids are minted
  * for the project and every document (safe re-import / cross-device), the
  * project name is de-collided with the ` (2)` convention, and each document is
  * re-persisted through the same paths the live app uses: snapshot entries via
- * `syncArchiveToSnapshot` → `saveProjectDocumentSnapshotDetailed` (the sync
- * engine's download path), original files via bulk ingest. Placeholder/excluded
- * documents from the manifest are reported as skipped. Sequential, per-doc
- * try/catch; never opens an editor tab.
+ * `syncArchiveToSnapshot` → the snapshot store (the sync engine's download
+ * path), original files via bulk ingest. Thumbnails carried in the archive are
+ * used as they are. Placeholder/excluded documents from the manifest are
+ * reported as skipped. Sequential, one entry in memory at a time; never opens
+ * an editor tab.
+ *
+ * An ordinary per-document failure is skipped and the import continues. When
+ * storage runs out the import stops there: every document already written
+ * stays, the document that hit the limit keeps no orphaned snapshot, and the
+ * rest are reported as not reached.
  */
 export async function importProjectArchive(
-  parsed: ParsedProjectArchive,
+  opened: OpenedProjectArchive,
   deps: ImportProjectArchiveDeps,
 ): Promise<ImportProjectArchiveResult> {
-  const { manifest, files } = parsed;
+  const { manifest } = opened;
   const name = decollideProjectName(manifest.project.name, deps.existingProjectNames);
   const project = await deps.createProject({
     name,
@@ -363,19 +413,26 @@ export async function importProjectArchive(
   // Documents excluded at export time can never be materialized; report them.
   const skipped: ProjectArchiveExclusion[] = manifest.excluded.map((entry) => ({ ...entry }));
   const addedDocuments: ProjectArchiveExclusion[] = [];
+  const total = manifest.documents.length;
+  const storageFullOf = deps.storageFullSentence ?? defaultStorageFullSentence;
   let added = 0;
 
-  for (const entry of manifest.documents) {
+  for (let index = 0; index < total; index += 1) {
+    const entry = manifest.documents[index]!;
+    let full: string | null = null;
+
     try {
-      const bytes = files[entry.entry];
+      const bytes = await opened.readEntry(entry.entry);
 
       if (!bytes) {
         skipped.push({ title: entry.title, reason: 'Its bytes are missing from the archive.' });
         continue;
       }
 
+      const thumbnail = await readThumbnail(opened, entry);
+
       if (entry.sourceKind === 'snapshot') {
-        await importSnapshotDocument(entry, bytes, project.id, deps);
+        await importSnapshotDocument(entry, bytes, thumbnail, project.id, deps);
         added += 1;
         addedDocuments.push({ title: entry.title, reason: 'Added to the Local project.' });
       } else {
@@ -384,6 +441,7 @@ export async function importProjectArchive(
             file: new File([toArrayBuffer(bytes)], basePath(entry.entry)),
             title: entry.title,
             addedAt: entry.addedAt,
+            ...(thumbnail !== null ? { thumbnail } : {}),
             ...(entry.rating !== undefined ? { rating: entry.rating } : {}),
             ...(entry.flag !== undefined ? { flag: entry.flag } : {}),
           }],
@@ -393,16 +451,34 @@ export async function importProjectArchive(
         if (summary.added > 0) {
           addedDocuments.push({ title: entry.title, reason: 'Added to the Local project.' });
         }
-        for (const failure of summary.skipped) {
-          skipped.push({ title: failure.name, reason: failure.reason });
+        if (summary.storageFull) {
+          full = withoutStoppedPrefix(summary.storageFull);
+          skipped.push({ title: entry.title, reason: full });
+        } else {
+          for (const failure of summary.skipped) {
+            skipped.push({ title: failure.name, reason: failure.reason });
+          }
         }
       }
     } catch (error) {
-      skipped.push({ title: entry.title, reason: messageOf(error) });
+      const sentence = await storageFullOf(error);
+      if (sentence) {
+        full = withoutStoppedPrefix(sentence);
+        skipped.push({ title: entry.title, reason: full });
+      } else {
+        skipped.push({ title: entry.title, reason: messageOf(error) });
+      }
+    }
+
+    if (full !== null) {
+      for (const rest of manifest.documents.slice(index + 1)) {
+        skipped.push({ title: rest.title, reason: PROJECT_ARCHIVE_NOT_REACHED_REASON });
+      }
+      return { projectId: project.id, added, total, addedDocuments, skipped, storageFull: full };
     }
   }
 
-  return { projectId: project.id, added, addedDocuments, skipped };
+  return { projectId: project.id, added, total, addedDocuments, skipped };
 }
 
 /** `.gimpshoproj` sniff, mirroring `isGimpshopProjectFile` (gimpshop.ts). */
@@ -413,6 +489,7 @@ export function isProjectArchiveFile(file: File): boolean {
 async function importSnapshotDocument(
   entry: ProjectArchiveDocumentEntry,
   archiveBytes: Uint8Array,
+  thumbnail: string | null,
   projectId: string,
   deps: ImportProjectArchiveDeps,
 ): Promise<void> {
@@ -430,7 +507,7 @@ async function importSnapshotDocument(
     width: entry.width,
     height: entry.height,
     layerCount: entry.layerCount,
-    thumbnail: pixelsToLibraryThumbnail(snapshot.composite),
+    thumbnail: thumbnail ?? pixelsToLibraryThumbnail(snapshot.composite),
     source: {
       kind: 'snapshot',
       tileDocumentId: saved.tileDocumentId,
@@ -443,7 +520,44 @@ async function importSnapshotDocument(
     ...(entry.flag !== undefined ? { flag: entry.flag } : {}),
   };
 
-  await deps.addDocumentToProject(projectId, ref);
+  try {
+    await deps.addDocumentToProject(projectId, ref);
+  } catch (error) {
+    // The ref never landed, so its pixels must not stay behind unreferenced.
+    try {
+      await deps.discardSnapshot?.(saved);
+    } catch {
+      // Tile maintenance reclaims an unreferenced snapshot after its grace period.
+    }
+    throw error;
+  }
+}
+
+/** The archived thumbnail, or `null` to render one from pixels (older archives, damaged entries). */
+async function readThumbnail(opened: OpenedProjectArchive, entry: ProjectArchiveDocumentEntry): Promise<string | null> {
+  if (entry.thumbnail === undefined) return null;
+  try {
+    const bytes = await opened.readEntry(entry.thumbnail, MAX_THUMBNAIL_ENTRY_BYTES);
+    const text = bytes ? strFromU8(bytes) : null;
+    // Only a thumbnail the Library would store as it is; anything else is rendered again from pixels.
+    return isBoundedLocalLibraryThumbnail(text) ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+
+function defaultStorageFullSentence(error: unknown): Promise<string | null> {
+  const name = error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;
+  return Promise.resolve(name === 'QuotaExceededError' ? 'This browser has no room left to save more photos.' : null);
+}
+
+function withoutStoppedPrefix(sentence: string): string {
+  return sentence.replace(/^Stopped\. /u, '');
+}
+
+function projectArchiveLimits(overrides: Partial<ArchiveLimits> = {}): ArchiveLimits {
+  return resolveArchiveLimits({ ...PROJECT_ARCHIVE_LIMITS, ...overrides });
 }
 
 function documentEntry(
@@ -600,6 +714,7 @@ function parseDocumentEntry(value: unknown): ProjectArchiveDocumentEntry {
     ...(value.flag === 'pick' || value.flag === 'reject' ? { flag: value.flag } : {}),
     sourceKind,
     entry: requiredString(value.entry, 'document.entry'),
+    ...(typeof value.thumbnail === 'string' && value.thumbnail.length > 0 ? { thumbnail: value.thumbnail } : {}),
   };
 }
 

@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   appendProjectCollectionWithTileIntegrity, beginProjectSyncConsentV1, claimTileDeletion,
   deleteProjectWithTileIntegrity, loadProjectStrict, loadTileMaintenanceRecords,
-  readProjectCollectionChoices, readProjectIncarnationV1, removeProjectDocument, saveProject,
+  readProjectCollectionChoices, readProjectIncarnationV1, removeProjectDocument, saveProject, withLibraryThumbnailDataUrls,
 } from './libraryDb';
+import { parseLibraryThumbnailReference } from './documentThumbnailStore';
 import type { ProjectCollectionAppendRequest } from './organization-lazy/projectCollectionAppendActions';
 import { TILE_EXPLICIT_DELETE_GRACE_MS } from './tileIntegrity';
 import type { LibraryDocumentRef, LibraryProject } from './types';
@@ -61,6 +62,18 @@ describe('native collection append guards', () => {
     expect(await loadProjectStrict(source.id)).toEqual(source);
     expect(stored?.sync).toBeUndefined();
     expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('returns copies whose thumbnails name the destination, and stores those thumbnails there', async () => {
+    const thumbnail = 'data:image/png;base64,AAAA';
+    await saveProject({ ...source, documents: source.documents.map(doc => ({ ...doc, thumbnail })) });
+    const result = await appendProjectCollectionWithTileIntegrity(await request());
+    if (result.status !== 'added') throw new Error(`Expected added, got ${result.status}`);
+    const copies = result.project.documents.slice(1);
+    expect(copies.map(doc => parseLibraryThumbnailReference(doc.thumbnail)?.projectId)).toEqual(['destination', 'destination']);
+    await deleteProjectWithTileIntegrity(source.id);
+    const stored = await withLibraryThumbnailDataUrls((await loadProjectStrict(destination.id))!);
+    expect(stored.documents.slice(1).map(doc => doc.thumbnail)).toEqual([thumbnail, thumbnail]);
   });
 
   it.each(['source', 'destination'] as const)('refuses a replaced %s incarnation', async id => {

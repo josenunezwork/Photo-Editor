@@ -1,5 +1,8 @@
+import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
+
+const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
 
 export const PROJECT_METHODS_COPY = Object.freeze({
   title: 'Make These Consistent',
@@ -27,16 +30,45 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   requestDefault: 'White background, product centred, same margin on every photo',
   howTitle: 'How the method is made',
   engineTitle: 'Write it with the engine',
-  engineSends: (count: number) => `Sends only these ${countNoun(count, 'sample')} as previews up to 1600 px on the long edge:`,
+  engineSends: (count: number, edge: number) => `Shares ${countNoun(count, 'sample preview')} up to ${edge} px on the long edge, along with your description above.`,
   engineCap: 'Reserves up to $2.00 · at most 4 model calls · no image generation',
-  engineRest: 'Every other photo stays on this device.',
-  engineNoRoute: 'Writing a method with the engine runs from the command line for now, so nothing is sent from here. Build it from on-device steps below.',
-  engineRecipient: 'Recipient: the image engine you connect, with its own model provider',
+  engineCapHelp: 'Up to 20 minutes. OpenAI may report a higher charge, in which case the engine stops.',
+  engineRest: 'Originals and all other photos stay on this device.',
+  engineRecipient: 'The local image engine sends the previews and description to OpenAI.',
   engineConfirm: 'Share Samples and Write',
+  engineConnect: 'Connect Image Engine',
+  engineCheck: 'Check Engine Connection',
+  engineReviewShare: 'Review Previews',
+  engineNotConnected: 'Connect the local image engine to write a method, or build it on this device.',
+  engineUnavailable: 'This engine cannot write methods with OpenAI. You can still build a method on this device.',
+  enginePreviewFailed: 'A sample preview could not be prepared. Try again or build a method on this device.',
+  engineInterrupted: 'The engine stopped responding. Check its connection before trying again. You can still build a method on this device.',
+  engineNothingSent: 'No model calls were sent. You can try again or build a method on this device.',
+  engineInterruptedCharge: (calls: number, upperMicros: number) =>
+    `${countNoun(calls, 'model call')} ${calls === 1 ? 'was' : 'were'} sent. Up to ${authoringMoney.format(upperMicros / 1_000_000)} may have been charged.`,
+  engineLastRun: 'Last engine run',
+  engineReceiptUnavailable: 'The engine’s receipt isn’t available yet.',
+  engineReceiptRetry: 'Check Receipt',
+  engineReceiptStorageFailed: 'This browser could not remember the run. You can still build a method on this device.',
+  engineMatchesCurrent: 'The engine’s method matches the current version.',
+  engineProofUnavailable: 'The engine wrote a method, but the editor could not prepare it for a sample trial.',
+  enginePreparing: 'Preparing previews on this device…',
+  engineWriting: (calls: number) => `Writing method — ${countNoun(calls, 'model call')} sent`,
+  engineSpend: ({ calls, actualMicros, unsettledMicros }: ProjectMethodAuthoringSpend) =>
+    `${countNoun(calls, 'model call')}${actualMicros || !unsettledMicros ? ` · reported spend ${authoringMoney.format(actualMicros / 1_000_000)}` : ''}${unsettledMicros ? ` · counted as ${authoringMoney.format(unsettledMicros / 1_000_000)} (usage not confirmed)` : ''}`,
+  engineRefusal: {
+    unavailable: 'Writing with OpenAI is unavailable on this engine. You can still build a method on this device.',
+    invalid: 'The engine refused the sample details. Review the previews again, or build a method on this device.',
+    'already-started': 'This sharing choice was already used. Review the previews again before starting a new run.',
+    'cap-exceeded': 'The engine stopped at the spending limit. You can still build a method on this device.',
+    'proposal-rejected': 'After four tries, OpenAI did not return a method this editor could use. You can build a method on this device.',
+    'provider-failed': 'The engine could not finish writing the method with OpenAI. You can still build a method on this device.',
+  } satisfies Record<ProjectMethodAuthoringRefusal, string>,
   handTitle: 'Build it from on-device steps',
   handHelp: 'Find the product, fit and centre it, set the background, keep or remove its contact shadow. Nothing leaves this device.',
   margin: 'Margin',
   marginValue: (percent: number) => `${percent}%`,
+  anchorClipped: 'Keep cut edges flush with the frame',
   background: 'Background',
   white: 'White', lightGrey: 'Light grey',
   shadow: 'Contact shadow',
@@ -81,9 +113,22 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   keepPassing: (count: number) => `Keep All Passing (${count})`,
   undo: 'Undo',
   keeping: 'Keeping…',
+  clickProduct: 'Click the Product',
+  productPicker: (title: string) => `Choose a product in ${title}`,
+  pointHelp: 'Click a product, or move the marker with the arrow keys and press Enter.',
+  pointPreparing: 'Finding the product on this device…',
+  pointRefused: 'One complete product couldn’t be isolated. Try a different point or open the photo in Ask.',
+  pointUnavailable: 'The original photo couldn’t be read. Run the method again.',
   openInAsk: 'Open in Ask',
   openInAskHelp: 'Opening a photo sends nothing. Ask shows its own sharing choice before anything leaves this device.',
   noResults: 'No results yet.',
+  needEngine: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'needs' : 'need'} the engine`,
+  sendToEngine: (count: number) => count === 1 ? 'Send This Photo to the Engine' : `Send These ${count} to the Engine`,
+  escalationCost: (count: number, capMicros: number, totalMicros: number) =>
+    `Up to ${authoringMoney.format(totalMicros / 1_000_000)} in all: ${countNoun(count, 'engine request')}, each within your engine limit of ${authoringMoney.format(capMicros / 1_000_000)} per photo.`,
+  escalationNoCap: 'Ask asks for your spending limit before any of these photos is sent.',
+  escalationHelp: 'Opens exactly these photos in Ask. Nothing is sent until you choose to share them there, and the results here stay as they are.',
+  measured: (check: string, value: number | null) => `${Object.hasOwn(METHOD_CHECK_COPY, check) ? METHOD_CHECK_COPY[check as keyof typeof METHOD_CHECK_COPY] : 'Check'}${value === null ? '' : ` measured ${Number(value.toPrecision(3))}`}`,
   keepOutcome: { kept: 'Kept', 'already-kept': 'Already kept', 'stale-source': 'The photo changed after this result was prepared. Run the method again.', 'storage-refused': 'The saved result could not be read safely.', unavailable: 'This result is not available to keep.', uncertain: 'Keep was interrupted. Check this photo before continuing.', 'not-kept': 'Keep could not finish on this device, so nothing changed. You can try again.', 'cannot-open': 'This photo is larger than this device’s graphics can edit, so it was not changed. Keep it on a device that can open it.' },
   undoOutcome: { undone: 'Undone', unavailable: 'This photo changed after Keep, so Undo would lose later edits.', uncertain: 'Undo was interrupted. Check this photo before continuing.' },
   // Saved list
@@ -106,6 +151,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
 });
 
 const REASONS: Readonly<Record<string, string>> = Object.freeze({
+  'stale-sample': 'This photo changed after you reviewed its preview. Choose the samples again.',
   'no-subject': 'The product could not be found.',
   'empty-subject': 'The product could not be found.',
   'cropped-at-source-frame': 'The product touches the edge of the photo.',
@@ -115,6 +161,8 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'source-enlargement-required': 'The photo is too small for the output size without enlarging it.',
   'source-resource-limit': 'The photo is too large to process on this device.',
   'unsupported-source-intake': 'This photo format cannot be read by the method.',
+  'source-unavailable': 'This photo is unavailable on this device.',
+  'internal-method-error': 'The method hit an internal error on this photo.',
   'execution-time-limit': 'The method took too long on this photo.',
   'stale-subject-evidence': 'The photo changed while it was being checked.',
   'more-than-one-product': 'More than one product was found.',

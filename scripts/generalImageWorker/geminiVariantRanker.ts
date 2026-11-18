@@ -4,12 +4,13 @@ import { isRecord } from '@/lib/guards';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { boundedGeminiJson, geminiPlannerPricingReady, parseGeminiProviderUsage, upperGeminiModelCostMicros } from './geminiProviderRouting';
 import type { ImageEditBestOfRankInput, ImageEditBestOfRanker, ImageEditBestOfRanking } from './imageEditBestOf';
+import { GEMINI_LATEST_MODEL } from '@/lib/automation/provider/providerDefaults';
 
-/** A cheap Gemini vision pass orders best-of image renderings so only one reaches the expensive critic. */
-export const GEMINI_VARIANT_RANKER_MODEL = 'gemini-3.8-flash';
+/** A bounded Gemini vision pass orders best-of image renderings so only one reaches the critic; it runs the newest Gemini model. */
+export const GEMINI_VARIANT_RANKER_MODEL = GEMINI_LATEST_MODEL;
 export const GEMINI_VARIANT_RANKER_MAX_INPUT = 16_000;
 export const GEMINI_VARIANT_RANKER_MAX_OUTPUT = 2048;
-const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
+const ENDPOINT = 'https://generativelanguage.googleapis.com/v1/models/';
 const PREVIEW_EDGE = 768;
 const TILE_EDGE = 256;
 const TILE_BAND = 6;

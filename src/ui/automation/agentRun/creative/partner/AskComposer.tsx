@@ -3,6 +3,8 @@ import { ArrowUp, X } from 'lucide-react';
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
+import { askKeyTitle } from '@/lib/shell/askKeys';
+import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel } from './askCopy';
 
 export interface AskComposerProps {
@@ -110,11 +112,11 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           submit();
         }
       }} />
-    <TooltipProvider><Tooltip content={sendReason ?? submitLabel} side="top"><span
+    <TooltipProvider><Tooltip content={sendReason ?? askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter'))} side="top"><span
       className="absolute bottom-1.5 right-1.5 inline-flex h-11 w-11" tabIndex={sendReason ? 0 : -1}
       role={sendReason ? 'group' : undefined} aria-label={sendReason ?? undefined} aria-describedby={describedReason ?? undefined}>
     <button className={`${primary ? ASK_PRIMARY_CLASS : `${ASK_CONTROL_CLASS} ask-send-quiet`} h-11 w-11 !p-0`}
-      type="submit" aria-label={submitLabel} title={sendReason ?? submitLabel} aria-describedby={describedReason ?? undefined} disabled={!sendable || compositionActive}>
+      type="submit" aria-label={submitLabel} aria-keyshortcuts="Enter Meta+Enter Control+Enter" title={sendReason ?? submitLabel} aria-describedby={describedReason ?? undefined} disabled={!sendable || compositionActive}>
       <ArrowUp size={18} aria-hidden="true" />
     </button>
     </span></Tooltip></TooltipProvider>

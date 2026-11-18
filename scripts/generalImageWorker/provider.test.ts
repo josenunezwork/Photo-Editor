@@ -27,12 +27,21 @@ const request: GeneralImageModelRequest = {
 };
 const signal = new AbortController().signal;
 
+/** Routine runs on the configured model and every other route on the newest Sol, so canned answers name whichever model was asked. */
+async function answeredByRequestedModel(response: Response, url: string | URL | Request, init?: RequestInit): Promise<Response> {
+  if (!String(url).endsWith('/v1/responses') || typeof init?.body !== 'string' || !response.headers.get('Content-Type')?.includes('application/json')) return response;
+  const value = JSON.parse(await response.clone().text()) as unknown;
+  if (typeof value !== 'object' || value === null || typeof (value as { model?: unknown }).model !== 'string') return response;
+  const model = (JSON.parse(init.body) as { model: string }).model;
+  return new Response(JSON.stringify({ ...value, model }), { status: response.status, headers: response.headers });
+}
+
 function provider(fetcher: typeof fetch, imageService = false) {
   return createGeneralImageProviderBackend({
     environment: { OPENAI_API_KEY: 'test-key' }, fetcher: async (url, init) => {
       if (String(url).endsWith('/v1/models')) return new Response(JSON.stringify({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.1-terra' }, { id: 'gpt-6.1-sol' }] }));
       if (String(url).endsWith('/input_tokens')) return new Response(JSON.stringify({ input_tokens: 100 }));
-      return fetcher(url, init);
+      return answeredByRequestedModel(await fetcher(url, init), url, init);
     }, workerId: 'worker-1', model: 'gpt-6-luna',
     imageService: imageService ? { maxCostMicrosPerCall: 250_000, model: 'gpt-image-2.5-sunburst' } : null,
   });
@@ -723,6 +732,14 @@ describe('general image provider backend', () => {
     expect(edited.measurements.detailSourceFraction).toBeGreaterThan(0);
     expect(edited.measurements.detailCandidateFraction).toBeGreaterThan(0);
     expect((await provider(vi.fn<typeof fetch>(), true).status(signal)).imageService?.executionRevision).toBe('openai-image-png-v5');
+  });
+
+  it('defaults the image service to the newest GPT Image model when none is configured', async () => {
+    const backend = createGeneralImageProviderBackend({
+      environment: { OPENAI_API_KEY: 'test-key' }, workerId: 'worker-1', imageService: { maxCostMicrosPerCall: 250_000 },
+      fetcher: async url => String(url).endsWith('/v1/models') ? new Response(JSON.stringify({ data: [{ id: 'gpt-6.2-sol' }] })) : new Response(null, { status: 500 }),
+    });
+    expect((await backend.status(signal)).imageService?.model).toBe('gpt-image-2.6-sunburst');
   });
 
   it('admits a portrait on an unscaled documented carrier', async () => {

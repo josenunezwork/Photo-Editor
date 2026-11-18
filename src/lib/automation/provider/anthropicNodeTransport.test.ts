@@ -77,13 +77,13 @@ describe('anthropic request translation', () => {
     }
   });
 
-  it('expresses parallel_tool_calls:false on tool_choice and maps required to any', () => {
+  it('expresses parallel_tool_calls:false on tool_choice and never forces a tool choice', () => {
     expect(anthropicMessagesRequestBody(request({ tools: [tool()] }))).toMatchObject({
       tool_choice: { disable_parallel_tool_use: true, type: 'auto' },
       tools: [{ description: 'Apply a recipe.', input_schema: { properties: {}, type: 'object' }, name: 'gimpshop_apply_recipe' }],
     });
     expect(anthropicMessagesRequestBody(request({ tool_choice: 'required', tools: [tool()] })))
-      .toMatchObject({ tool_choice: { disable_parallel_tool_use: true, type: 'any' } });
+      .toMatchObject({ tool_choice: { disable_parallel_tool_use: true, type: 'auto' } });
   });
 
   it('projects a tool schema through the keyword allowlist', () => {
@@ -332,6 +332,7 @@ describe('anthropic node responder', () => {
 
     const [endpoint, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(endpoint).toBe(ANTHROPIC_AUTOMATION_DEFAULT_ENDPOINT);
+    expect(ANTHROPIC_AUTOMATION_API_VERSION).toBe('2026-10-21');
     expect(init.headers).toEqual({
       'anthropic-version': ANTHROPIC_AUTOMATION_API_VERSION,
       'content-type': 'application/json',

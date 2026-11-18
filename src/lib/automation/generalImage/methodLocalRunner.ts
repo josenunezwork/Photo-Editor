@@ -2,17 +2,19 @@ import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonic
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
-import { parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
+import { frameSubjectOnBackground, parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { extractGroundedContactShadowAlpha8 } from '@/lib/selection/subjectMattePreparation';
 import { measureProductToneSample, toneAdjustmentToShaderControls } from '@/lib/marketplace/toneMatch';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefinition } from './methodProtocol';
+import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from './methodInvocation';
 import type { GeneralImageMethodNumberBinding, GeneralImageMethodRecipeCheck } from './methodRecipeTypes';
 import { localMethodCatalog } from './methodLocalCatalog';
-import { deriveLocalSubjectEvidence, estimateStudioSweepField, localMethodWorkingSource, methodRequiresSubject, type LocalSubjectEvidence } from './methodLocalSubject';
-import { planLocalMethodLayout as planLayout } from './methodLocalFraming';
+import { deriveLocalSubjectEvidence, estimateStudioSweepField, localMethodWorkingSource, methodRequiresSubject, STUDIO_GLASS_SUBJECT_ROUTE, type LocalSubjectEvidence } from './methodLocalSubject';
+import { localMethodClippedEdges, measureLocalMethodPlacement, METHOD_CLIPPED_CONTACT, planLocalMethodLayout } from './methodLocalFraming';
 import { renderLocalBackground } from './methodLocalPixels';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
 const canonicalStableJson = (value: unknown) => stableJson(value, { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 });
@@ -77,7 +79,8 @@ export type LocalMethodResult = { readonly status: 'checks-passed'; readonly can
   | { readonly status: 'needs-check'; readonly draft?: LocalMethodCandidate; readonly receipt: LocalMethodReceipt };
 
 /** This API has no provider, export, storage or document-publication ports. */
-export async function runLocalMethod(raw: unknown, input: LocalMethodSource, parameters: Readonly<Record<string, number | boolean | string>> = {}): Promise<LocalMethodResult> {
+export async function runLocalMethod(raw: unknown, input: LocalMethodSource, parameters: Readonly<Record<string, number | boolean | string>> = {},
+  reportUnexpected = reportBrowserMethodError): Promise<LocalMethodResult> {
   const { rgba: _pixels, evidence: _evidence, toneEvidence: _tone, ...sourceWitness } = input;
   let receipt: LocalMethodReceipt = { methodDigest: null, invocationDigest: null, catalogDigest: null, pixelDigest: null, source: sourceWitness, failures: [], checks: [] };
   let requestedChecks: readonly GeneralImageMethodRecipeCheck[] = [];
@@ -85,8 +88,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
   const refuse = (...failures: string[]): LocalMethodResult => ({ status: 'needs-check', ...(draft ? { draft } : {}), receipt: { ...receipt, failures,
     checks: receipt.checks.length ? receipt.checks : requestedChecks.map(check => ({ metric: check.metric, required: check.required, value: null, status: 'unavailable', reason: failures.join('; ') })) } });
   const start = performance.now();
-  input = { ...input, ...(input.evidence ? { evidence: { ...input.evidence, alpha: input.evidence.alpha?.slice() } } : {}), ...(input.toneEvidence ? { toneEvidence: { ...input.toneEvidence } } : {}) };
   try {
+    input = { ...input, ...(input.evidence ? { evidence: { ...input.evidence, alpha: input.evidence.alpha?.slice() } } : {}), ...(input.toneEvidence ? { toneEvidence: { ...input.toneEvidence } } : {}) };
     const method = parseStoredGeneralImageMethodDefinition(raw);
     if (!method || method.schema !== 'general-image-method-v6') return refuse('invalid-local-method');
     requestedChecks = method.artifact.checks;
@@ -124,7 +127,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     let admitted: LocalSubjectEvidence | undefined;
     if (input.evidence) admitted = { alpha: input.evidence.alpha ?? null, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: input.evidence.route ?? 'admitted-matte', borderContact: 0 };
     const requiresSubject = methodRequiresSubject(artifact);
-    const subject = requiresSubject ? deriveLocalSubjectEvidence(source, admitted) : null;
+    const frame = artifact.helpers.find(h => h.op === 'frame-subject');
+    const subject = requiresSubject ? deriveLocalSubjectEvidence(source, admitted, frame?.edgeClipped === 'anchor-flush') : null;
     if (subject) { const { alpha: _alpha, ...summary } = subject; receipt = { ...receipt, subject: summary }; }
     if (requiresSubject && !subject?.alpha) return refuse(subject?.reason ?? 'subject-evidence-unavailable');
     for (const helper of artifact.helpers) {
@@ -132,19 +136,19 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       if (helper.op === 'cutout-subject' && (subject?.confidence ?? 0) < numeric(helper.minimumConfidence)) return refuse('matte-confidence-too-low');
     }
     const mask = subject?.alpha ?? new Uint8Array(n).fill(255);
-    const frame = artifact.helpers.find(h => h.op === 'frame-subject');
     const margin = frame ? numeric(frame.margin) : 0;
     const box = frame ? wholeProductBounds(mask, source) : { x: 0, y: 0, width: source.width, height: source.height };
     if (!box) return refuse('empty-subject');
     const target = artifact.targetProfile;
-    const transform = planLayout(box, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: 1 - 2 * margin }, exportCanvas: target });
+    const anchored = frame?.edgeClipped === 'anchor-flush' && (subject?.borderContact ?? 0) > METHOD_CLIPPED_CONTACT;
+    const clippedEdges = anchored ? localMethodClippedEdges(mask, source) : undefined;
+    const transform = planLocalMethodLayout(box, source, target, margin, clippedEdges);
+    if (!transform) return refuse('cropped-at-source-frame');
     if (transform.scale > 1.000001) return refuse('source-enlargement-required');
     const working = localMethodWorkingSource(source);
     const sweep = estimateStudioSweepField(working);
     const tone = measureProductToneSample({ id: source.identity, width: source.width, height: source.height, rgba: source.rgba, subjectAlpha: mask, sweep });
-    // Tone measurements can share the neutral point with the subject measurement; durable receipts require a JSON tree.
-    const receiptTone = { ...tone, neutralPoint: [...tone.neutralPoint] as const };
-    receipt = { ...receipt, measurements: { sourceBounds: box, backgroundRgb: (() => { const border = cutoutBorderStatistics(working); return border ? Array.from(border.mean) : null; })(), tone: receiptTone } };
+    receipt = { ...receipt, measurements: { sourceBounds: box, backgroundRgb: (() => { const border = cutoutBorderStatistics(working); return border ? Array.from(border.mean) : null; })(), tone } };
     const operations: CreativeAssignmentOperationValueV1[] = [];
     if (target.tone.mode === 'reference') {
       const helper = artifact.helpers.find(h => h.op === 'reference-tone');
@@ -179,13 +183,17 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       const mapped = applyOperationsPreviewRgba(ramp, 256, 1, operations);
       toneLuts = [0, 1, 2].map(c => Uint8Array.from({ length: 256 }, (_, i) => mapped[i * 4 + c]!)) as [Uint8Array, Uint8Array, Uint8Array];
     }
-    const rendered = await renderLocalBackground({ ...source, subjectAlpha: mask, fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false,
+    const refractiveTrimap = subject?.route === STUDIO_GLASS_SUBJECT_ROUTE;
+    const rendered = anchored
+      ? frameSubjectOnBackground({ ...source, subjectAlpha: mask, refractiveTrimap, background, shadow, sweep, toneLuts, targetSize: target, transform })
+      : await renderLocalBackground({ ...source, subjectAlpha: mask, refractiveTrimap, fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false,
       frameSubject: true, margin, shadow }, hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
       targetSize: { width: target.width, height: target.height } });
     const bounds = alphaBoundingBox(rendered.alpha, rendered, 0.12);
     const values = new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
-    values.set('subject-position', bounds ? Math.max(Math.abs((bounds.x + bounds.width / 2) / target.width - 0.5), Math.abs((bounds.y + bounds.height / 2) / target.height - 0.5)) : null);
-    values.set('subject-fill', bounds ? Math.abs(Math.max(bounds.width / target.width, bounds.height / target.height) - (1 - 2 * margin)) : null);
+    const placement = bounds ? measureLocalMethodPlacement(bounds, target, margin, clippedEdges) : null;
+    values.set('subject-position', placement?.positionError ?? null);
+    values.set('subject-fill', placement?.fillError ?? null);
     values.set('output-size', rendered.width === target.width && rendered.height === target.height ? 0 : 1);
     let square = 0, count = 0, localMax = 0, newlyClipped = 0, subjectChannels = 0;
     const tileSquares = new Float64Array(64), tileCounts = new Uint32Array(64);
@@ -208,7 +216,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     values.set('source-preservation', transform.placedBox.left >= 0 && transform.placedBox.top >= 0 && transform.placedBox.right <= target.width && transform.placedBox.bottom <= target.height && await sha256Bytes(source.rgba) === pixelDigest ? 0 : 1);
     const checks = artifact.checks.map(check => {
       const value = values.get(check.metric) ?? null;
-      const threshold = 'maximum' in check ? numeric(check.maximum) : 'tolerance' in check ? numeric(check.tolerance) : 0;
+      const declared = 'maximum' in check ? numeric(check.maximum) : 'tolerance' in check ? numeric(check.tolerance) : 0;
+      const threshold = refractiveTrimap && check.metric === 'background-residual' ? Math.min(declared, STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL) : declared;
       return { metric: check.metric, required: check.required, value, status: value === null ? 'unavailable' as const : value <= threshold ? 'pass' as const : 'fail' as const,
         reason: value === null ? 'measurement-unavailable' : value > threshold ? 'outside-method-threshold' : null };
     });
@@ -221,7 +230,13 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     receipt = { ...receipt, maskDigest, planDigest: await sha256Text(canonicalStableJson({ methodDigest: receipt.methodDigest, invocationDigest: receipt.invocationDigest, pixelDigest, maskDigest, transform, background, shadow, effects })) };
     if (performance.now() - start > artifact.limits.milliseconds) return refuse('execution-time-limit');
     const failures = checks.filter(c => c.required && c.status !== 'pass').map(c => `${c.metric}:${c.reason}`);
+    if (refractiveTrimap && (!count || localMax > STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL)
+      && !checks.some(c => c.metric === 'background-residual' && c.required)) failures.push('background-residual:glass-sweep');
     if (failures.length) return refuse(...failures);
     return { status: 'checks-passed', candidate, receipt };
-  } catch (error) { return refuse(error instanceof Error ? error.message : 'local-execution-unavailable'); }
+  } catch (error) {
+    reportUnexpected(error);
+    draft = undefined;
+    return refuse(INTERNAL_METHOD_ERROR);
+  }
 }

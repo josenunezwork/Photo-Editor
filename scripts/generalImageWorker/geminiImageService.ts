@@ -20,8 +20,10 @@ import { decodeGeminiJpeg, readGeminiJpegGeometry, GeminiJpegDecodeFailure } fro
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 
-const CATALOG = 'https://generativelanguage.googleapis.com/v1beta/models';
+const CATALOG = 'https://generativelanguage.googleapis.com/v1/models';
+// Stable Interactions rejects image input. The beta endpoint supports the inline image and the steps response.
 const INTERACTIONS = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const INTERACTIONS_API_REVISION = '2026-05-20';
 const REVIEWED_MODEL = 'gemini-nano-banana-2.1';
 /** Opt-in Nano Banana 2 Lite: 1K only, its own revision suffix, hold and usage pricing. The default stays REVIEWED_MODEL. */
 export const GEMINI_IMAGE_LITE_MODEL = 'gemini-3.1-flash-lite-image';
@@ -498,7 +500,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       abortIfNeeded(signal);
       if (referenceCall && (!recipientDigest || !consumeOriginalReferenceSend(referenceCall, request, recipientDigest, body, GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES, signal))) throw new ImageServiceFailure('input', 'notSent', 'Original reference disclosure is no longer current.');
       let response: Response;
-      try { response = await fetcher(INTERACTIONS, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, redirect: 'error', signal,
+      try { response = await fetcher(INTERACTIONS, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json', 'Api-Revision': INTERACTIONS_API_REVISION }, redirect: 'error', signal,
         body }); }
       catch { throw new ImageServiceFailure('unknown', 'unknown'); }
       if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }

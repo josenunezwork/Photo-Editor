@@ -4,6 +4,15 @@ import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSa
 import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 
 export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
+
+export function methodProductPointDigest(receipt: string | undefined): string | null {
+  if (!receipt) return null;
+  try {
+    const { failures, pixelDigest } = JSON.parse(receipt) as { failures: unknown; pixelDigest: unknown };
+    return Array.isArray(failures) && failures.length === 1 && failures[0] === 'more-than-one-product'
+      && typeof pixelDigest === 'string' && /^[0-9a-f]{64}$/.test(pixelDigest) ? pixelDigest : null;
+  } catch { return null; }
+}
 /** Thrown only when nothing was published and this Keep's own History command was compensated. */
 export class ProjectMethodNotPublishedError extends Error {
   override readonly name = 'ProjectMethodNotPublishedError';

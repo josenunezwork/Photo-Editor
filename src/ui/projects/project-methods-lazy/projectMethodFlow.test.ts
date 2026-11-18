@@ -5,9 +5,14 @@ import { sampleTestSources, sampleTestVersion } from '@/lib/automation/generalIm
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { sha256Text } from '@/lib/automation/core/digest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import * as methodRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
 import type { LibraryProject } from '@/lib/library/types';
-import { acceptProjectSample, passingOrdinals, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, proveProjectMethod,
+import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, proveProjectMethod,
   readSavedProjectMethods, saveProvenProjectMethod, tryProjectMethodOnSamples } from './projectMethodFlow';
 import { handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
 import { projectMethodReasonText } from './projectMethodsCopy';
@@ -71,6 +76,32 @@ describe('project method proof and Save', () => {
     expect(read).toHaveBeenCalledOnce();
     expect(onProgress).not.toHaveBeenCalled();
   });
+
+  it('keeps decoder, stale and unavailable reasons distinct from an internal trial failure and continues', async () => {
+    const [source] = await sampleTestSources(1);
+    const bytes = encodeRgba8Png({ width: source!.width, height: source!.height, data: source!.rgba });
+    const file = new File([new Uint8Array(bytes.subarray(0, bytes.length - 1))], 'broken.png', { type: 'image/png' });
+    const handle = { kind: 'file', name: file.name, getFile: async () => file } as FileSystemFileHandle;
+    const project: LibraryProject = { id: 'project', name: 'P', createdAt: 1, updatedAt: 1, documents: [
+      { id: 'broken', title: file.name, width: source!.width, height: source!.height, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'handle', handle } },
+    ] };
+    vi.stubGlobal('createImageBitmap', vi.fn());
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    vi.spyOn(methodRunner, 'runLocalMethod').mockRejectedValueOnce(new TypeError('private implementation detail'));
+    const progress = vi.fn();
+    const trials = await tryProjectMethodOnSamples(project, await sampleTestVersion(), {}, ['broken', 'missing', 'stale', 'bug', 'good'], async (p, id) => {
+      if (id === 'stale') throw new ProjectMethodStaleSampleError();
+      return ['bug', 'good'].includes(id) ? source! : readProjectMethodSource(p, id);
+    }, progress);
+    expect(trials.map(t => t.reason)).toEqual([
+      ...['unsupported-source-intake', 'source-unavailable', 'stale-sample', 'internal-method-error'].map(code => projectMethodReasonText([code])),
+      null,
+    ]);
+    expect(new Set(trials.map(t => t.reason)).size).toBe(trials.length);
+    expect(trials[4]?.trial?.result.status).toBe('checks-passed');
+    expect(progress).toHaveBeenCalledTimes(5);
+    expect(debug.mock.calls).toEqual([['Method failed unexpectedly.', 'TypeError']]);
+  });
 });
 
 describe('project method runs', () => {
@@ -78,6 +109,7 @@ describe('project method runs', () => {
     const s = await methodJobTestSetup();
     const before = structuredClone(s.project);
     const { submission } = await projectMethodRunSubmission(s.project, s.version, s.proof, s.project.documents.map(d => d.id), s.publication.readSource);
+    expect(await sha256Text(methodJobJson(submission.plan))).toBe(await sha256Text(methodJobJson(JSON.parse(JSON.stringify(submission.plan)))));
     const created = await s.database.submit({ ...submission, id: 'run-two' });
     expect(created.status).toBe('created');
     while ((await s.coordinator.runNext()).status === 'ran') { /* Both queued runs finish. */ }
@@ -150,6 +182,12 @@ describe('hand-built methods and copy', () => {
     const version = await handBuiltMethodVersion({ name: 'Studio white', request: 'White, centred', margin: 0.1, background: '#f2f2f2', shadow: 'remove' });
     expect(version.definition.schema).toBe('general-image-method-v6');
     expect(handBuiltSettingsOf(version)).toEqual({ name: 'Studio white', request: 'White, centred', margin: 0.1, background: '#f2f2f2', shadow: 'remove' });
+  });
+  it('freezes and reads back an explicit flush-edge preference', async () => {
+    const settings = { name: 'Cut edge', request: 'White studio', margin: 0.1, background: '#ffffff', shadow: 'remove', anchorClipped: true } as const;
+    const version = await handBuiltMethodVersion(settings);
+    expect(handBuiltSettingsOf(version)).toEqual(settings);
+    expect(version.definition.artifact).toMatchObject({ helpers: expect.arrayContaining([expect.objectContaining({ op: 'frame-subject', edgeClipped: 'anchor-flush' })]) });
   });
   it('describes sample features from local thumbnails only, and unknowns stay unknown', () => {
     expect(projectSampleFeatures(null)).toMatchObject({ group: 'Unknown', alpha: null, tone: null });

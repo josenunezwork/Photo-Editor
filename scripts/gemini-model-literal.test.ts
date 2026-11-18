@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  * Built from parts on purpose: a test that spelled the model out would match
  * itself and prove nothing.
  */
-const MODEL = ['gemini', '3.6', 'flash'].join('-');
+const MODEL = ['gemini', '4', 'carbon'].join('-');
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../..');
 const WALKED_DIRECTORIES = ['src', 'scripts'] as const;

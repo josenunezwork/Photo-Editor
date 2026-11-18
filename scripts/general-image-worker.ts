@@ -50,13 +50,19 @@ const runner = new GeneralImageDockerRunner({ dockerSocket, ...(port === 48732 ?
 const backendEnvironment = await generalImageLauncherCredentials(credentialSource, backendConfiguration, process.env);
 const backend = createGeneralImageLauncherBackend(backendConfiguration, backendEnvironment, workerId);
 const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot }) : undefined;
-const collectionJournal = await (port === 48732
-  ? openCollectionJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'collection-journal', 'journal.jsonl'))
-  : openCollectionJournal(join(process.cwd(), '.artifacts', 'image-engine', String(port), 'collection-journal.jsonl'))).catch(() => {
+const stateDirectory = port === 48732
+  ? join(homedir(), 'Library', 'Application Support', 'GIMPshop Web')
+  : join(process.cwd(), '.artifacts', 'image-engine', String(port));
+const collectionJournal = await openCollectionJournal(port === 48732
+  ? join(stateDirectory, 'collection-journal', 'journal.jsonl')
+  : join(stateDirectory, 'collection-journal.jsonl')).catch(() => {
   process.stderr.write('Collection journal is unavailable; image collections are disabled.\n');
   return undefined;
 });
-const service = createGeneralImageWorkerService({ backend, runner, sam31, port, origin, workerId, collectionJournal });
+const methodAuthor = backendConfiguration.plannerProvider === 'openai' && backendEnvironment.OPENAI_API_KEY
+  ? (await import('./generalImageWorker/methodAuthoringProvider')).createOpenAIMethodAuthor({ key: backendEnvironment.OPENAI_API_KEY }) : undefined;
+const service = createGeneralImageWorkerService({ backend, runner, sam31, port, origin, workerId, collectionJournal, methodAuthor,
+  methodAuthoringDirectory: join(stateDirectory, 'method-authoring') });
 async function closeWorkerResources(): Promise<void> {
   // Service settlement drains journal producers even on failure; only then may journal leases be released.
   const serviceResults = await Promise.allSettled([Promise.resolve().then(() => service.close())]);

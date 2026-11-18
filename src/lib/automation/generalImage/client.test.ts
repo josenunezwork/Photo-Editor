@@ -1,3 +1,5 @@
+import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
+import { decodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from './binaryTransport';
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from './currentRegionInputTypes';
 import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA } from './diagnosticRasterTypes';
 import { GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA } from './diagnosticCandidateTypes';
@@ -7,8 +9,9 @@ import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from './localRepairInputTypes
 import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTypes';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
+import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, createGeneralImageWorkerClient, parseGeneralImagePairing } from './client';
+import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, createGeneralImageWorkerClient, createProjectMethodAuthoringClient, parseGeneralImagePairing } from './client';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 import { candidateFixtureOutcomes, candidateFixtureResult, candidateFixtureService } from '@/test/generalImageCandidateFixture';
 import { encodeGeneralImagePixels } from './pixels';
@@ -37,15 +40,16 @@ describe('paired image worker transport', () => {
     let requests = 0;
     const fetcher = vi.fn(async (_input: RequestInfo | URL, _options?: RequestInit) => {
       requests += 1;
-      return new Response(JSON.stringify(requests === 1 ? base : { ...base, originalReference, modelCallCapacity }));
+      return new Response(JSON.stringify(requests <= 2 ? base : { ...base, originalReference, modelCallCapacity }));
     });
     vi.stubGlobal('fetch', fetcher);
     const client = createGeneralImageWorkerClient(uri);
     expect(fetcher).not.toHaveBeenCalled();
     expect(await client.status(new AbortController().signal)).toMatchObject({ runtime: 'unavailable', providerReady: false, originalReference, modelCallCapacity });
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenCalledTimes(3);
     const sharedFeatures = [GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA, GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA];
     const expectedFeatures = [
+      [...sharedFeatures, GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_LOCAL_CRITIC_FEATURE, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA],
       [...sharedFeatures, GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA],
       [...sharedFeatures, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA],
     ];
@@ -62,7 +66,7 @@ describe('paired image worker transport', () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify(base)));
     vi.stubGlobal('fetch', fetcher);
     await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
   it('rejects malformed wire responses before returning to the controller', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
@@ -251,4 +255,64 @@ it('reports a transport failure immediately, excluding cancellation and HTTP ref
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'unavailable' }), { status: 503 })));
   await expect(createGeneralImageWorkerClient(uri, failed).status(new AbortController().signal)).rejects.toThrow();
   expect(failed).not.toHaveBeenCalled();
+});
+
+describe('project method authoring transport', () => {
+  const preview = (index: number) => ({ id: `sample-${index}`, role: 'sample' as const, width: 2, height: 2, dataUrl: `data:image/jpeg;base64,${['AAAA', 'AAAB', 'AAAC'][index - 1]}` });
+  const input: ProjectMethodAuthoringRequest = { version: PROJECT_METHOD_AUTHORING.version, runId: '00000001-0000-4000-8000-000000000000',
+    request: 'Centre the products', recipient: 'openai', capMicros: 2_000_000, confirmed: true, samples: [1, 2, 3].map(preview) };
+  const receipt = { status: 'proposal-rejected', spend: { calls: 4, actualMicros: 31001, unsettledMicros: 0 } };
+
+  it('preserves the exact confirmed copies through negotiated packet transport and reads terminal spend', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('Worker', class {});
+    const fetcher = vi.fn(async (url: RequestInfo | URL, options?: RequestInit) => {
+      expect(url).toBe(`http://127.0.0.1:48732/v1/${PROJECT_METHOD_AUTHORING.path}`);
+      expect(options).toMatchObject({ redirect: 'error', credentials: 'omit', headers: { Authorization: `Bearer ${token}` } });
+      if (options?.method === 'GET') return Response.json({ version: PROJECT_METHOD_AUTHORING.version, ready: true }, { headers: { [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION } });
+      expect(options?.headers).toMatchObject({ 'Content-Type': IMAGE_PACKET_TYPE });
+      expect(options?.body).toBeInstanceOf(Blob);
+      const bytes = new Uint8Array(await (options!.body as Blob).arrayBuffer());
+      expect(await decodeImagePacket(bytes, new ImagePacketCache())).toEqual(input);
+      return new Response([{ call: 1 }, { call: 2 }, { call: 3 }, { call: 4 }, { result: receipt }].map(value => JSON.stringify(value) + '\n').join(''),
+        { headers: { 'Content-Type': 'application/x-ndjson' } });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const client = createProjectMethodAuthoringClient(uri);
+    const signal = new AbortController().signal;
+    const progress = vi.fn();
+    expect(await client.ready(signal)).toBe(true);
+    expect(await client.author(input, signal, progress)).toEqual(receipt);
+    expect(progress.mock.calls).toEqual([[1], [2], [3], [4]]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses absent confirmation and does not retry authoring POSTs on a busy response', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const fetcher = vi.fn(async () => Response.json({ code: 'busy' }, { status: 429 }));
+    vi.stubGlobal('fetch', fetcher);
+    const client = createProjectMethodAuthoringClient(uri);
+    const signal = new AbortController().signal;
+    await expect(client.author({ ...input, confirmed: false } as unknown as ProjectMethodAuthoringRequest, signal, vi.fn())).rejects.toThrow(/sharing choice/);
+    expect(fetcher).not.toHaveBeenCalled();
+    await expect(client.author(input, signal, vi.fn())).rejects.toThrow(/busy/);
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('reports an explicit missing receipt separately from a malformed success or a busy receipt lookup', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ code: 'not-found' }, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ active: false }))
+      .mockResolvedValueOnce(Response.json({ code: 'busy' }, { status: 429 }));
+    vi.stubGlobal('fetch', fetcher);
+    const client = createProjectMethodAuthoringClient(uri);
+    const signal = new AbortController().signal;
+    await expect(client.receipt(input.runId, signal)).resolves.toBeNull();
+    await expect(client.receipt(input.runId, signal)).rejects.toThrow(/invalid response/);
+    await expect(client.receipt(input.runId, signal)).rejects.toMatchObject({ status: 429, code: 'busy' });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher).toHaveBeenLastCalledWith(`http://127.0.0.1:48732/v1/${PROJECT_METHOD_AUTHORING.path}/receipt/${input.runId}`, expect.objectContaining({ method: 'GET', body: null }));
+  });
 });

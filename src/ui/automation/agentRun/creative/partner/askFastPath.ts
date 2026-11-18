@@ -5,6 +5,7 @@ import {
   interpretCreativeAssignmentLocallyV1,
   isCreativeAssignmentInspectionQuestionV1,
   type CreativeAssignmentConversationV1,
+  type CreativeAssignmentEarlierKeepV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import {
@@ -64,6 +65,8 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   document: Document | null;
   photoStatistics: PhotoStatistics | null;
   assignmentId?: string;
+  /** What an earlier visit kept on this photo, so the instant reading matches the one the session makes. */
+  earlierKeep?: CreativeAssignmentEarlierKeepV1 | null;
 }>): InitialLocalSubmissionFastPathV1 {
   const words = input.text.trim();
   if (!words || !singleOpaqueRasterCandidate(input.document)) {
@@ -127,6 +130,7 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
     firstStep: null,
     baselineGraph: emptyGraph,
     triedDirections: [],
+    earlierKeep: input.earlierKeep ?? null,
   };
 
   let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1>;

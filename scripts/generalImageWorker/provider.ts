@@ -42,7 +42,7 @@ import {
 
 const OPENAI_RESPONSES_ENDPOINT = 'https://api.openai.com/v1/responses';
 const OPENAI_IMAGES_EDITS_ENDPOINT = 'https://api.openai.com/v1/images/edits';
-const DEFAULT_IMAGE_MODEL = 'gpt-image-2.5-sunburst';
+const DEFAULT_IMAGE_MODEL = 'gpt-image-2.6-sunburst';
 const MAX_PROVIDER_RESPONSE_BYTES = 512 * 1024;
 const MAX_IMAGE_PROVIDER_RESPONSE_BYTES = GENERAL_IMAGE_MAX_WIRE_BYTES;
 const OPENAI_PARTIAL_IMAGE_COUNT = 2;
@@ -336,7 +336,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
   const imageService = serviceConfiguration(options.imageService);
   const fetcher = options.fetcher ?? fetch;
   const configuration = { model: options.model, reasoningEffort: options.reasoningEffort, maxRepairCallsPerTask: options.maxRepairCallsPerTask, maxConcurrentModelCalls: options.maxConcurrentModelCalls };
-  const unavailableCore = { plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, repair: { model: 'unavailable', maxCostMicrosPerCall: 410_000 }, critic: { model: 'unavailable', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'unavailable', maxCostMicrosPerCall: 410_000 }, maxRepairCallsPerTask: options.maxRepairCallsPerTask ?? 24, maxConcurrentModelCalls: options.maxConcurrentModelCalls ?? 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
+  const unavailableCore = { plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, repair: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, critic: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, 'expert-critic': { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: options.maxRepairCallsPerTask ?? 24, maxConcurrentModelCalls: options.maxConcurrentModelCalls ?? 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
   const unavailablePolicy: GeneralImageModelRoutingPolicy = Object.freeze({ policyId: createHash('sha256').update(JSON.stringify(unavailableCore)).digest('hex'), ...unavailableCore, routine: Object.freeze(unavailableCore.routine), repair: Object.freeze(unavailableCore.repair), critic: Object.freeze(unavailableCore.critic), 'expert-critic': Object.freeze(unavailableCore['expert-critic']) });
   let resolution: { controller: AbortController; promise: Promise<GeneralImageModelRoutingPolicy>; waiters: number; settled: boolean } | null = null;
   const routing = async (signal: AbortSignal): Promise<GeneralImageModelRoutingPolicy> => {
@@ -409,7 +409,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     let actual: number | null = null;
     let receipts: readonly GeneralImageImageReceipt[] = Array.from({ length: count }, () => ({ chargedMicros: reservedMicros, costStatus: 'upper-bound', reservedMicros }));
     const receiveUsage = (value: unknown, partialImages: number): void => {
-      usage = openAIImageUsage(value, { width: geometry.width, height: geometry.height, count, partialImages });
+      usage = openAIImageUsage(value, { width: geometry.width, height: geometry.height, count, partialImages, model: String(form.get('model')) });
       actual = usage ? openAIImageActualCost(String(form.get('model')), usage) : null;
       if (actual !== null && actual > reservedMicros * count) overCapTasks.add(request.taskId);
       receipts = Array.from({ length: count }, (_, ordinal) => ({ chargedMicros: actual === null ? reservedMicros : Math.floor(actual / count) + (ordinal < actual % count ? 1 : 0), costStatus: actual === null ? 'upper-bound' : 'actual', reservedMicros, ...(actual !== null && usage ? { usage } : {}) }));

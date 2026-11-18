@@ -11,12 +11,12 @@ import { observedGeneralImageModelCost } from './modelObservedCost';
 const signal = new AbortController().signal;
 const chosen = { kind: 'chosen', chosenIndex: 1, reason: 'Visible detail' };
 function fixture(provider: 'openai' | 'gemini', decision: unknown = chosen, patch: Record<string, unknown> = {}) {
-  const policy = provider === 'openai' ? createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol') : createGeminiRoutingPolicy();
+  const policy = provider === 'openai' ? createRoutingPolicy('gpt-6.2-sol', 'gpt-6.2-sol') : createGeminiRoutingPolicy();
   const request: GeneralImageCollectionSampleModelRequest = { selectionId: 'private-selection', routingPolicyId: policy.policyId, model: policy.routine.model, modelCeilingMicros: policy.routine.maxCostMicrosPerCall, sampleContext: { kind: 'collection-sample' }, goal: 'Recolor chair', visualRequirements: [], method: { name: 'Recolor', purpose: 'Change paint', appliesWhen: 'Visible chair', excludes: '', parameters: [] }, sheet: { dataUrl: 'data:image/png;base64,' + Buffer.from(encodeRgba8Png({ width: 1152, height: 320, data: new Uint8Array(1152 * 320 * 4) })).toString('base64'), width: 1152, height: 320, cells: [0, 1].map(index => ({ index, x: index * 384, y: 0, width: 384, height: 320 })) } };
   const fetcher = vi.fn<typeof fetch>(async url => {
     const address = String(url);
-    if (address.endsWith('/v1/models')) return new Response(JSON.stringify({ data: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol'].map(id => ({ id })) }));
-    if (address.includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1048576, outputTokenLimit: 32768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
+    if (address.endsWith('/v1/models')) return new Response(JSON.stringify({ data: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6.2-sol'].map(id => ({ id })) }));
+    if (address.includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon', 'gemini-4-carbon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1048576, outputTokenLimit: 32768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
     if (address.endsWith('/input_tokens')) return new Response(JSON.stringify({ input_tokens: 100 }));
     if (address.endsWith(':countTokens')) return new Response(JSON.stringify({ totalTokens: 100 }));
     return new Response(JSON.stringify(provider === 'openai' ? { model: policy.routine.model, status: 'completed', service_tier: 'default', usage: { input_tokens: 100, output_tokens: 10 }, output_text: JSON.stringify(decision), ...patch } : { modelVersion: policy.routine.model, candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: JSON.stringify(decision) }] } }], usageMetadata: { serviceTier: 'standard', promptTokenCount: 100, candidatesTokenCount: 10, thoughtsTokenCount: 0, totalTokenCount: 110 }, ...patch }));
@@ -63,7 +63,7 @@ describe('bounded collection sample selection transport', () => {
       let receipt: unknown;
       try { await f.backend.selectRepresentative!(f.request, signal); } catch (error) { receipt = (error as { receipt: unknown }).receipt; }
       const observed = observedGeneralImageModelCost(receipt, { taskId: f.request.selectionId, intentEpoch: 0, routing: { route: 'routine', reason: 'routine' } }, f.policy, f.request.modelCeilingMicros);
-      expect(observed).toBe(provider === 'openai' ? 300000 : 116250);
+      expect(observed).toBe(provider === 'openai' ? 350000 : 620000);
       expect(observed).toBeGreaterThan(f.request.modelCeilingMicros);
       expect(f.generations()).toHaveLength(1);
     });

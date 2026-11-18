@@ -3,6 +3,8 @@ import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { createId } from '@/model/Layer';
 import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { readAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
+import { clearAskPhotoEditMemory, recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
+import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
 import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageContext';
 import { PHOTO_TRIAGE_COPY, parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -18,7 +20,7 @@ import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
-import { askKeepInHistory, askPhotoReuseRequest, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
+import { askEarlierKeepNodes, askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, readAskEarlierKeep, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
@@ -105,6 +107,7 @@ import { useAskInitialRequest } from './useAskInitialRequest';
 import { useAskDraftReplacement } from './useAskDraftReplacement';
 import { AskDraftReplacementReview } from './AskDraftReplacementReview';
 import { ASK_DRAFT_REPLACEMENT_COPY } from './askDraftReplacementCopy';
+import { stepAskSetTiles } from '@/ui/automation/agentRun/creative/partner/askSetTileKeys';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Surfaces and Pure Helpers  — Lazy sheets, engine fallbacks and the exported session helpers tests call.
@@ -327,7 +330,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     open: () => setSetSheetOpen(true),
   }), [kept]);
   const inlineSetReviewOpen = inlineSetReview && askSet.view.open;
-  return <div className="flex h-full min-h-0 flex-col">
+  return <div className="flex h-full min-h-0 flex-col" onKeyDown={stepAskSetTiles}>
     {exportPlan && project && exportPlan.project.id === project.id && actions ? <div className="max-h-[45%] shrink-0 overflow-y-auto p-2"><Suspense fallback={null}><AskProjectExport key={exportPlan.id} plan={exportPlan} actions={actions} active={activeProjectExport(props)} onReply={(text, ids) => {
       if (!projectConversation.update(messages => [...messages, { id: `ask-export-result-${Date.now()}`, role: 'assistant', text, photoIds: ids }])) setStorageFailed(true);
     }} /></Suspense></div> : null}
@@ -401,6 +404,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const setLook = askSetLook.look;
   const [session, setSession] = useState<CreativePartnerCanvasSessionV1 | null>(null);
   const sessionRef = useRef<CreativePartnerCanvasSessionV1 | null>(null);
+  // One Ask visit to this photo in the edit memory: a later Keep in the same visit replaces its entry.
+  const askVisit = useRef(createId('ask-visit'));
+  const readEarlierKeep = () => readAskEarlierKeep(workspaceRef.current.storageKey, useEditorStore.getState().document);
   const reviewedAreasObserver = useRef<(() => void) | null>(null);
   const [view, setView] = useState<CreativeAssignmentViewV1 | null>(null);
   const [draft, setDraft] = useState<AskDraft>({ text: conversation.text, context: null });
@@ -721,6 +727,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (!mounted.current || sequence !== startSequence.current) { next?.dispose(); return; }
       if (!next) { setFailure(COPY.unavailable); return; }
       sessionRef.current = next;
+      askVisit.current = createId('ask-visit');
+      next.rememberEarlierKeep?.(readEarlierKeep);
       setSession(next);
       setView(next.client.getView());
     }).catch(() => { if (mounted.current && sequence === startSequence.current) setFailure(COPY.unavailable); });
@@ -919,6 +927,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return result.code === 'captured' ? result : null;
   }, []);
   const readPhotoStatistics = useCallback(() => session?.peekPhotoStatistics?.() ?? null, [session]);
+  // Rendered off-screen on this device for the engine panel's stand-in; nothing is sent, kept or recorded.
+  const renderQuickVersion = useCallback(async (text: string, longEdge: number, signal: AbortSignal) =>
+    sessionRef.current?.renderQuickVersion?.(text, longEdge, signal) ?? null, []);
   const observePhotoStatistics = useCallback((listener: () => void) => session?.subscribePhotoStatistics?.(listener) ?? (() => undefined), [session]);
   const measuredStatistics = useSyncExternalStore(observePhotoStatistics, readPhotoStatistics, readPhotoStatistics);
   const currentPhoto = photoNow();
@@ -1138,6 +1149,21 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }
     settleUndoneKeep(live, outcome, fromButton, Boolean(submitted));
   };
+  const takeOffEarlierKeep = (live: CreativePartnerCanvasSessionV1, input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>): boolean => {
+    const current = live.client.getView();
+    const { document, history: { undoStack }, deleteEffects } = useEditorStore.getState();
+    const target = askEarlierKeepUndoTarget({ text: input.text, keptUndoAvailable: keptUndo.available, hasDraft: current.currentDraft !== null,
+      undoStack, storageKey: workspaceRef.current.storageKey, document });
+    if (!target) return false;
+    const generation = initialRequest.captureDraftGeneration();
+    retireInitialRequest();
+    consumeSubmittedKeepUndoWords(input, generation);
+    const answer = deleteEffects(COPY.earlierKeepHistoryLabel, target.nodes)
+      ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.earlierKeepRemoved(target.words) : COPY.actionFailed;
+    setFailure(null);
+    setMessages(messages => retainAskReply(messages, answer, false));
+    return true;
+  };
   const onInput = (input: CreativeAssignmentInputV1, scopeSettled?: () => boolean, expectedSession?: CreativePartnerCanvasSessionV1) => {
     replayAbort.current?.abort();
     const live = sessionRef.current;
@@ -1158,6 +1184,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       undoKeep(false, { input, generation });
       return { code: 'accepted' as const };
     }
+    // After a reload History no longer holds the Keep, but the photo may still carry an earlier visit's Keep
+    // unchanged: "undo" or "undo the warm look" takes those nodes off exactly, as one History step Undo reverses.
+    // A Keep History still holds is always undone through History first.
+    if ((input.type === 'submit' || input.type === 'steer') && takeOffEarlierKeep(live, input)) return { code: 'accepted' as const };
     // With nothing drafted and no photo prepared, a bare "undo" has nothing of Ask's to step back: answer at once,
     // never by preparing the photo (which could fail and answer about the photo instead).
     if ((input.type === 'submit' || input.type === 'steer')
@@ -1183,6 +1213,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             document: requestedDocument,
             photoStatistics: live.peekPhotoStatistics?.() ?? null,
             assignmentId: live.client.getView().assignmentId,
+            earlierKeep: readEarlierKeep(),
           })
         : { kind: 'admit-first' as const };
       if (fast.kind === 'instant-unserved' && requestedDocument) {
@@ -1386,8 +1417,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         changeDraft({ text: '', context: null });
         return;
       }
-      if (reuse === 'previous') {
-        const requests = documentWorkspace.previousRequests();
+      const requests = reuse === 'previous' ? documentWorkspace.previousRequests() : [];
+      // With no other photo to copy from, "same as before" means this photo's own earlier Keep, which the planner reads.
+      const ownEarlierKeep = reuse === 'previous' && !requests.length && readCreativeAssignmentEarlierReferenceV1(input.text)?.same === true && readEarlierKeep() !== null;
+      if (reuse === 'previous' && !ownEarlierKeep) {
         if (!requests.length) { setFailure(ASK_DOCUMENT_COPY.noPrevious); return; }
         setFailure(null);
         changeDraft({ text: '', context: null });
@@ -1610,17 +1643,36 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return () => { cancelled = true; };
   }, [body, consumedProjectId, libraryProjects, retry]);
 
+  /** Stores what this Keep left on a saved photo, so a later visit can build on it. Never fails the Keep. */
+  const rememberKeep = (keepingView: CreativeAssignmentViewV1, before: Document | null) => {
+    try {
+      const storageKey = workspaceRef.current.storageKey, graph = keepingView.currentDraft?.graph, after = useEditorStore.getState().document;
+      if (!storageKey || !graph || !after) return;
+      if (askKeepBakesPixels(graph)) {
+        // A crop keeps earlier adjustment nodes live, but if a pixel-writing Keep left the remembered nodes gone,
+        // the pixels may carry that look now: forget it, so "same as before" can never apply it a second time.
+        if (!askEarlierKeepNodes(storageKey, after)) clearAskPhotoEditMemory(storageKey);
+        askVisit.current = createId('ask-visit');
+        return;
+      }
+      const wordings = [...conversation.pending, ...(keepingView.brief?.originalText ? [keepingView.brief.originalText] : [])];
+      const memory = askPhotoKeepMemory({ visit: askVisit.current, graph, wordings, before, after, storageKey });
+      if (memory) recordAskPhotoKeep(storageKey, memory);
+    } catch { /* Remembering is a convenience; the Keep has already completed. */ }
+  };
   const keepPhotoDraft = async (review: Parameters<CreativePartnerCanvasSessionV1['keep']>[0]): Promise<boolean> => {
     const live = sessionRef.current;
     if (!live) return false;
     const keepingView = live.client.getView();
     const keptGraph = keepingView.displayedFrame?.attempt.origin === 'local' ? keepingView.currentDraft?.graph : null;
     const lookName = keepingView.brief?.originalText ?? '';
+    const beforeKeep = useEditorStore.getState().document;
     setUndone(false);
     const outcome = await live.keep(review);
     if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
     else if (outcome.code === 'committed') {
       recordAskKeepCommand(outcome.historyCommand);
+      rememberKeep(keepingView, beforeKeep);
       if (!mounted.current) return true;
       retireUnmetClauses(keepingView);
       clearAskMarkedArea();
@@ -1764,7 +1816,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         slots={{ project: <>{currentDocumentId && !projectWorkspace?.thread && (messages.length > 0 || photoStorageFailed) ? <p className="mb-3 text-[11px] text-secondary">{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null}{projectWorkspace?.controls}</>, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: generalImageTasksAvailable && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text); }} /> : null,
           engineEstimate: generalImageTasksAvailable && connection.phase === 'connected' && (estimate.minutes !== null || estimate.costMicros !== null) && (engineWordsPending || draft.text.trim().length === 0) ? <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span className="inline-block rounded-full border border-border px-2 py-1">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, engineSetup?.allowImageServices ? null : estimate.costMicros)}</span>{engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div> : null,
-          selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={() => changeDraft({ text: '', context: null })} initialGoal={connectionGoal ?? draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { if (!open) setConnectionGoal(null); setGeneralImageOpen(open); if (open) setBody('conversation'); }} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
+          selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={() => changeDraft({ text: '', context: null })} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { if (!open) setConnectionGoal(null); setGeneralImageOpen(open); if (open) setBody('conversation'); }} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);

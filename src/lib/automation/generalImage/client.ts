@@ -1,3 +1,4 @@
+import { isProjectMethodAuthoringRunId, parseProjectMethodAuthoringProgress, parseProjectMethodAuthoringReceipt, parseProjectMethodAuthoringRequest, parseProjectMethodAuthoringResult, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
 import {
   clonePacketInput,
   decodeImagePacket,
@@ -32,6 +33,7 @@ import { parseGeneralImageMethodRegionPreparationResult, parseGeneralImageMethod
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseGeneralImageModelReceipt } from './modelRouting';
 import { isExactDataRecord } from '@/lib/automation/guards';
+import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isGeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from './errors';
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
 import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageRegionChainRequest, parseGeneralImageRegionChainResult, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent } from './protocol';
@@ -43,6 +45,7 @@ export const GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE = 'GIMPshop Web built a re
 
 const SHORT_REQUEST_TIMEOUT_MS = 90_000;
 const LONG_REQUEST_TIMEOUT_MS = 15 * 60_000;
+const AUTHORING_RECEIPT_PATH = `${PROJECT_METHOD_AUTHORING.path}/receipt/`;
 
 function isShortControlPath(path: string, body: unknown): boolean {
   return body === null || path === 'cancel' || path === 'status' || path.startsWith('status?') || path.endsWith('/retire') || path.endsWith('/stop');
@@ -77,7 +80,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
   const pairing = parseGeneralImagePairing(pairingUri);
   if (!pairing) throw new Error('Enter the pairing address printed by the local image worker.');
   function throwResponseError(path: string, status: number, value: unknown): never {
-    if (path === 'delivery-gate/status') {
+    if (path === 'delivery-gate/status' || path.startsWith(AUTHORING_RECEIPT_PATH)) {
       const refusal = readExactDataRecord(value, { required: ['code'] });
       const code = typeof refusal?.code === 'string' && /^[a-z-]{1,64}$/.test(refusal.code) ? refusal.code : null;
       throw new GeneralImageWorkerHttpError(status, code);
@@ -213,7 +216,9 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         if (payload.size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
         continue;
       }
-      if (response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
+      // Authoring confirmation is single-use, and the receipt view owns its polling schedule.
+      if (path !== PROJECT_METHOD_AUTHORING.path && !path.startsWith(AUTHORING_RECEIPT_PATH)
+        && response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
         const base = Math.min(4_000, 250 * 2 ** Math.min(attempt, 4));
         await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
         continue;
@@ -353,9 +358,43 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
   return { request, requestImageEdit, admitted, sendable, statusRequest: (signal: AbortSignal) => createGeneralImageStatusRequest(pairing!, signal, onTransportFailure, response => { if (response.headers.get(IMAGE_PACKET_HEADER) === IMAGE_PACKET_VERSION) binaryTransport = true; rememberRasters(response); }) };
 }
 
+export function createProjectMethodAuthoringClient(pairingAddress: string) {
+  const { request, admitted } = createTransport(pairingAddress);
+  return {
+    async ready(signal: AbortSignal): Promise<boolean> {
+      const value = readExactDataRecord(await request(PROJECT_METHOD_AUTHORING.path, null, signal, SHORT_REQUEST_TIMEOUT_MS), { required: ['version', 'ready'] });
+      return value?.version === PROJECT_METHOD_AUTHORING.version && value.ready === true;
+    },
+    async receipt(runId: string, signal: AbortSignal) {
+      if (!isProjectMethodAuthoringRunId(runId)) throw new Error('The method authoring run ID is invalid.');
+      try {
+        return admitted(parseProjectMethodAuthoringReceipt(await request(`${AUTHORING_RECEIPT_PATH}${runId}`, null, signal, SHORT_REQUEST_TIMEOUT_MS)));
+      } catch (error) {
+        if (error instanceof GeneralImageWorkerHttpError && error.status === 404 && error.code === 'not-found') return null;
+        throw error;
+      }
+    },
+    async author(input: ProjectMethodAuthoringRequest, signal: AbortSignal, onCall: (call: number) => void) {
+      const admitted = parseProjectMethodAuthoringRequest(input);
+      if (!admitted) throw new Error('The sample sharing choice is incomplete.');
+      let attempts = 0;
+      const value = await request(PROJECT_METHOD_AUTHORING.path, admitted, signal, PROJECT_METHOD_AUTHORING.milliseconds + SHORT_REQUEST_TIMEOUT_MS, async event => {
+        const call = parseProjectMethodAuthoringProgress(event);
+        if (call !== attempts + 1) throw new Error('The engine returned invalid authoring progress.');
+        attempts = call;
+        onCall(call);
+      });
+      const result = parseProjectMethodAuthoringResult(value);
+      if (!result || result.spend.calls !== attempts || (result.status === 'authored' && result.spend.actualMicros > admitted.capMicros)) throw new Error('The engine returned an invalid authoring receipt.');
+      return result;
+    },
+  };
+}
+
 /** Pairing remains memory-only and cannot select a remote recipient or follow a redirect. */
 export function createGeneralImageWorkerClient(pairingUri: string, onTransportFailure?: () => void): GeneralImageWorkerPort {
   const { request, requestImageEdit, admitted, sendable, statusRequest } = createTransport(pairingUri, onTransportFailure);
+  let localCriticAdvertised = false;
   return {
     ...createGeneralImageDiagnosticCandidateClient(request),
     ...createGeneralImageNativeAdjustmentClient(request),
@@ -368,7 +407,8 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       if (result.sourceSha256 !== digest) throw new Error('The image worker warmed a different photo.');
       return result;
     },
-    status: signal => readGeneralImageWorkerStatus(statusRequest(signal), signal),
+    // Only a worker whose status advertised the local critic is sent its feature: an older worker matches image-edit features exactly.
+    status: async signal => { const status = await readGeneralImageWorkerStatus(statusRequest(signal), signal); localCriticAdvertised = status.localCritic?.ready === true; return status; },
     async activateWorkingInput(input, signal) { const sent = sendable(parseGeneralImageWorkingActivationRequest(input)); const result = admitted(parseGeneralImageWorkingActivation(await request('working-input/activate', sent, signal))); for (const key of Object.keys(sent) as (keyof typeof sent)[]) { if (JSON.stringify(sent[key]) !== JSON.stringify(result[key])) throw new Error('The image worker returned an invalid activation.'); } return result; },
     async propose({ regionChainMaxSteps, ...input }, signal) {
       let sent: typeof input;
@@ -484,7 +524,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       if (result.taskId !== sent.taskId || result.intentEpoch !== sent.intentEpoch || result.requestId !== sent.requestId) throw new Error('The image worker returned an invalid variant revocation.');
       return result;
     },
-    async imageEdit(input, signal, onPartial) { const sent = input.reference === undefined ? input : sendable(parseGeneralImageServiceRequest(input)); const result = admitted(parseGeneralImageServiceResult(await requestImageEdit(`image-edit?features=${GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION}${sent.reference ? `,${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}` : ''}`, sent, { width: sent.source.width, height: sent.source.height }, signal, onPartial))); if (result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
+    async imageEdit(input, signal, onPartial) { const sent = input.reference === undefined ? input : sendable(parseGeneralImageServiceRequest(input)); const result = admitted(parseGeneralImageServiceResult(await requestImageEdit(`image-edit?features=${GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION}${sent.reference ? `,${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}` : ''}${localCriticAdvertised ? `,${GENERAL_IMAGE_LOCAL_CRITIC_FEATURE}` : ''}`, sent, { width: sent.source.width, height: sent.source.height }, signal, onPartial))); if (result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
     async prepareMethodRegion(input, signal, preparedReferenceCapability, supportSetCapability) { if (input.method.definition.schema === 'general-image-method-v4' || input.method.definition.schema === 'general-image-method-v5') sendable(parseGeneralImageMethodRegionPreparationRequest(input, preparedReferenceCapability, supportSetCapability)); const result = admitted(parseGeneralImageMethodRegionPreparationResult(await request('method/region-prepare', input, signal), preparedReferenceCapability, supportSetCapability)); if (result.receipt.taskId !== input.taskId || result.receipt.intentEpoch !== input.intentEpoch || result.receipt.methodContentDigest !== input.method.contentDigest || result.receipt.originalInvocationDigest !== input.invocationDigest) throw new Error('The image worker returned an invalid response.'); return result; },
     async regionChain(input, signal) {
       const sent = sendable(parseGeneralImageRegionChainRequest(input));

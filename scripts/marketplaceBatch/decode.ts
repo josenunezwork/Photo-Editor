@@ -107,70 +107,73 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
   const format = sniffFormat(bytes);
   if (format === null) return { ok: false, reason: 'unsupported-format: not a JPEG, PNG or WebP signature' };
   if (format === 'webp') return { ok: false, reason: 'webp-requires-browser' };
-  try {
-    if (format === 'jpeg') {
-      const frame = jpegHeader(bytes);
-      if (frame === null) return { ok: false, reason: 'jpeg-no-frame-header' };
-      if (frame.width * frame.height > MAX_PIXELS) return { ok: false, reason: 'too-large' };
-      if (frame.precision !== 8) return { ok: false, reason: 'jpeg-precision-unsupported: ' + frame.precision + '-bit samples' };
-      if (frame.components === 4) {
-        const extracted = extractColorProfileFromBytes(bytes);
-        if (!extracted.data) {
-          return { ok: false, reason: 'cmyk-unsupported: 4-component JPEG (CMYK/YCCK) has no embedded ICC profile' };
-        }
-        return { ok: false, reason: 'cmyk-icc-requires-browser: ' + extracted.summary.name };
+  if (format === 'jpeg') {
+    const frame = jpegHeader(bytes);
+    if (frame === null) return { ok: false, reason: 'jpeg-no-frame-header' };
+    if (frame.width * frame.height > MAX_PIXELS) return { ok: false, reason: 'too-large' };
+    if (frame.precision !== 8) return { ok: false, reason: 'jpeg-precision-unsupported: ' + frame.precision + '-bit samples' };
+    if (frame.components === 4) {
+      const extracted = extractColorProfileFromBytes(bytes);
+      if (!extracted.data) {
+        return { ok: false, reason: 'cmyk-unsupported: 4-component JPEG (CMYK/YCCK) has no embedded ICC profile' };
       }
-      const icc = inspectEmbeddedColorTransform(bytes);
-      if (icc.kind === 'browser-required') {
-        return { ok: false, reason: 'icc-lut-requires-browser: ' + icc.profileName };
-      }
-      const decoded = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: MAX_PIXELS / 1e6, maxMemoryUsageInMB: 2048 });
-      const orientation = parseCaptureMetadata(bytes.subarray(0, Math.min(bytes.length, 256 * 1024)))?.orientation ?? 1;
-      const upright = applyOrientation(decoded.data, decoded.width, decoded.height, orientation);
-      if (icc.kind === 'rgb-matrix') icc.apply(upright.rgba);
-      return {
-        ok: true,
-        source: {
-          format,
-          width: upright.width,
-          height: upright.height,
-          rgba: upright.rgba,
-          orientation,
-          alphaInput: false,
-          ...(icc.kind === 'rgb-matrix' ? { colorProfile: icc.profileName } : {}),
-        },
-      };
+      return { ok: false, reason: 'cmyk-icc-requires-browser: ' + extracted.summary.name };
     }
-    const header = pngHeader(bytes);
-    if (header === null) return { ok: false, reason: 'png-no-ihdr' };
-    if (header.width * header.height > MAX_PIXELS) return { ok: false, reason: 'too-large' };
-    if (header.bitDepth === 16) return { ok: false, reason: '16-bit-unsupported: 16-bit PNG requires colour-managed sRGB decode' };
     const icc = inspectEmbeddedColorTransform(bytes);
     if (icc.kind === 'browser-required') {
       return { ok: false, reason: 'icc-lut-requires-browser: ' + icc.profileName };
     }
-    const png = PNG.sync.read(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-    if (png.width * png.height > MAX_PIXELS) return { ok: false, reason: 'too-large' };
-    const rgba = new Uint8Array(png.data.buffer, png.data.byteOffset, png.data.byteLength).slice();
-    if (icc.kind === 'rgb-matrix') icc.apply(rgba);
-    let alphaInput = false;
-    for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) { alphaInput = true; break; }
+    let decoded;
+    try { decoded = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: MAX_PIXELS / 1e6, maxMemoryUsageInMB: 2048 }); }
+    catch { return { ok: false, reason: 'decode-failed: invalid JPEG data' }; }
+    const orientation = parseCaptureMetadata(bytes.subarray(0, Math.min(bytes.length, 256 * 1024)))?.orientation ?? 1;
+    const upright = applyOrientation(decoded.data, decoded.width, decoded.height, orientation);
+    if (icc.kind === 'rgb-matrix') icc.apply(upright.rgba);
     return {
       ok: true,
       source: {
         format,
-        width: png.width,
-        height: png.height,
-        rgba,
-        orientation: 1,
-        alphaInput,
+        width: upright.width,
+        height: upright.height,
+        rgba: upright.rgba,
+        orientation,
+        alphaInput: false,
         ...(icc.kind === 'rgb-matrix' ? { colorProfile: icc.profileName } : {}),
       },
     };
-  } catch (error) {
-    return { ok: false, reason: 'decode-failed: ' + (error instanceof Error ? error.message : String(error)) };
   }
+  const header = pngHeader(bytes);
+  if (header === null) return { ok: false, reason: 'png-no-ihdr' };
+  if (header.width * header.height > MAX_PIXELS) return { ok: false, reason: 'too-large' };
+  if (header.bitDepth === 16) return { ok: false, reason: '16-bit-unsupported: 16-bit PNG requires colour-managed sRGB decode' };
+  const icc = inspectEmbeddedColorTransform(bytes);
+  if (icc.kind === 'browser-required') {
+    return { ok: false, reason: 'icc-lut-requires-browser: ' + icc.profileName };
+  }
+  const input = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let png;
+  try { png = PNG.sync.read(input); }
+  catch { return { ok: false, reason: 'decode-failed: invalid PNG data' }; }
+  if (png.width * png.height > MAX_PIXELS) return { ok: false, reason: 'too-large' };
+  const rgba = new Uint8Array(png.data.buffer, png.data.byteOffset, png.data.byteLength).slice();
+  if (icc.kind === 'rgb-matrix') icc.apply(rgba);
+  let alphaInput = false;
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) { alphaInput = true; break; }
+  return {
+    ok: true,
+    source: {
+      format,
+      width: png.width,
+      height: png.height,
+      rgba,
+      orientation: 1,
+      alphaInput,
+      ...(icc.kind === 'rgb-matrix' ? { colorProfile: icc.profileName } : {}),
+    },
+  };
 }
+
+export class BrowserColorDecoderUnavailableError extends Error {}
 
 /**
  * Starts a reusable offline Chromium colour-managed decoder (`skcms`) for CMYK JPEGs, WebP,
@@ -244,6 +247,8 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
       headless: true,
       channel: 'chromium',
       args: ['--force-color-profile=srgb', '--disable-background-networking', '--disable-component-update'],
+    }).catch((error: unknown) => {
+      throw new BrowserColorDecoderUnavailableError('The local colour-managed decoder could not start.', { cause: error });
     });
     const context = await browser.newContext({ serviceWorkers: 'block' });
     await context.route('**/*', route => {
@@ -266,14 +271,22 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
           const meta = await page.evaluate(async ({ token, maxPixels, chunkBytes }) => {
             const response = await fetch(`/in/${token}`);
             const blob = await response.blob();
-            const bitmap = await createImageBitmap(blob, {
-              colorSpaceConversion: 'default',
-              imageOrientation: 'from-image',
-              premultiplyAlpha: 'none',
-            });
+            let bitmap: ImageBitmap;
+            try {
+              bitmap = await createImageBitmap(blob, {
+                colorSpaceConversion: 'default',
+                imageOrientation: 'from-image',
+                premultiplyAlpha: 'none',
+              });
+            } catch (error) {
+              if (error instanceof DOMException && error.name === 'InvalidStateError') {
+                return { ok: false as const, reason: 'decode-failed: invalid image data' };
+              }
+              throw error;
+            }
             try {
               const width = bitmap.width, height = bitmap.height;
-              if (width * height > maxPixels) throw new Error('too-large');
+              if (width * height > maxPixels) return { ok: false as const, reason: 'too-large' };
               const canvas = new OffscreenCanvas(width, height);
               const ctx = canvas.getContext('2d', { colorSpace: 'srgb', alpha: true, willReadFrequently: true });
               if (!ctx) throw new Error('srgb-surface-unavailable');
@@ -289,15 +302,16 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
                   { method: 'POST', body: raw.subarray(offset, offset + chunkBytes) });
                 if (!post.ok) throw new Error('pixel-transfer-failed');
               }
-              return { width, height, alphaInput };
+              return { ok: true as const, width, height, alphaInput };
             } finally {
               bitmap.close();
             }
           }, { token: id, maxPixels: MAX_PIXELS, chunkBytes: PIXEL_TRANSFER_CHUNK_BYTES });
+          if (!meta.ok) return meta;
           const output = outputs.get(id);
           const rgba = output?.rgba;
           if (!rgba || output?.received !== rgba.byteLength || rgba.byteLength !== meta.width * meta.height * 4) {
-            return { ok: false, reason: 'decode-failed: sRGB pixel buffer size mismatch' };
+            throw new Error('sRGB pixel buffer size mismatch');
           }
           return {
             ok: true,
@@ -311,8 +325,6 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
               ...(extracted.data ? { colorProfile: extracted.summary.name } : {}),
             },
           };
-        } catch (error) {
-          return { ok: false, reason: 'decode-failed: ' + (error instanceof Error ? error.message : String(error)) };
         } finally {
           inputs.delete(id);
           outputs.delete(id);

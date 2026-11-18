@@ -1,11 +1,12 @@
 import { generalImagePartialMask } from './generalImagePartialMask';
 import { generalImageResultPlacement } from './generalImageResultPlacement';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { GeneralImageRetry } from './GeneralImageRetry';
 import type { GeneralImageCapture, GeneralImagePartialPreview, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { useEditorStore } from '@/state/editorStore';
+import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import {
@@ -57,8 +58,15 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
+export interface GeneralImageCanvasReview {
+  readonly element: HTMLElement;
+  readonly before: boolean;
+  readonly holdBefore: (held: boolean) => void;
+}
+
 export interface GeneralImageCanvasResultProps {
   readonly options?: ReactNode;
+  readonly reviewRef?: Ref<GeneralImageCanvasReview | null>;
   readonly candidateId: string;
   readonly pixels: GeneralImagePixels;
   /** The document the result was made from; the layer shows only over that document. */
@@ -262,6 +270,35 @@ export function GeneralImageCanvasProgress({
   </section>, host);
 }
 
+export interface GeneralImageCanvasQuickVersionProps {
+  readonly url: string;
+  /** The photo, as it was when the quick version was rendered; any later change hides it. */
+  readonly documentId: string;
+  readonly revision: number;
+  readonly label: string;
+}
+
+/**
+ * The on-device version of an engine request, dimmed over the photo until the engine's first image takes its place.
+ * It is display only: it holds no Keep, writes no History and changes no document pixels; the panel removes it as
+ * soon as a partial or a result is on the photo, or the request stops.
+ */
+export function GeneralImageCanvasQuickVersion({ url, documentId, revision, label }: GeneralImageCanvasQuickVersionProps) {
+  const viewport = useEditorStore(state => state.viewport);
+  const openDocument = useEditorStore(state => state.document);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
+  const presented = host !== null && openDocument !== null && openDocument.id === documentId && openDocument.revision === revision;
+  useDraftPresence(presented);
+  if (!presented) return null;
+  return createPortal(<section aria-label={label} data-general-image-quick-version="true" className="pointer-events-none absolute inset-0 z-[7] overflow-hidden">
+    <div className="absolute" style={generalImageCanvasResultFrame(viewport, openDocument)}>
+      <img alt="" src={url} draggable={false} className="absolute inset-0 h-full w-full select-none opacity-75" />
+      <span className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{label}</span>
+    </div>
+  </section>, host);
+}
+
 function containComparisonKeys(event: KeyboardEvent<HTMLElement>): void {
   if (!event.ctrlKey && !event.metaKey && [' ', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) event.stopPropagation();
 }
@@ -270,8 +307,9 @@ function containComparisonKeys(event: KeyboardEvent<HTMLElement>): void {
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, candidateId, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, keepBlockedReason, holdReveal = false, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, keepBlockedReason, holdReveal = false, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
   const id = useId();
+  const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const [bounds, setBounds] = useState({ width: 0, height: 0, barWidth: 0, barHeight: 42 });
   const viewport = useEditorStore(state => state.viewport);
@@ -287,7 +325,17 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
   const url = areaPreview.areaEdit ? areaPreview.patchUrl : sourceCapture?.scaledPhoto?.downscaled ? scaledPreview.previewUrl : fullUrl;
   const [split, setSplit] = useState(0);
   const [comparing, setComparing] = useState(false);
-  const [before, setBefore] = useState(false);
+  const [beforeHold, setBeforeHold] = useState<'button' | 'shortcut' | null>(null);
+  const before = beforeHold !== null;
+  // The button can lose focus while H is still held, so only the input that started Before can release it.
+  const holdBefore = (input: 'button' | 'shortcut', held: boolean) => {
+    if (held) {
+      setRevealState('settled');
+      setBeforeHold(input);
+    } else {
+      setBeforeHold(current => current === input ? null : current);
+    }
+  };
   const [choosingReason, setChoosingReason] = useState(false);
   const [revealState, setRevealState] = useState<'waiting-return' | 'wiping' | 'settled'>(() => holdReveal ? 'waiting-return' : reducedMotion ? 'settled' : 'wiping');
   const revealedId = useRef<string | null>(null);
@@ -295,7 +343,7 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined;
     const media = window.matchMedia('(min-width: 1024px)');
-    const changed = () => { setControlsOnPhoto(media.matches); setBefore(false); };
+    const changed = () => { setControlsOnPhoto(media.matches); setBeforeHold(null); };
     changed(); media.addEventListener('change', changed);
     return () => media.removeEventListener('change', changed);
   }, []);
@@ -311,7 +359,7 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
   useEffect(() => {
     setSplit(0);
     setComparing(false);
-    setBefore(false);
+    setBeforeHold(null);
     setChoosingReason(false);
     // Comparing human options on the filmstrip switches candidateId inside one arrived batch without replaying the wipe.
     if (options !== undefined && revealedId.current !== null) {
@@ -345,6 +393,9 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
     : (scaledPreview.scaledPhoto !== null && generalImageResultMatchesScaledDocument(openDocument, documentId, scaledPreview.scaledPhoto, pixels))
       || resultMatchesDocument(openDocument, documentId, pixels);
   const presented = host !== null && url !== null && matches;
+  useImperativeHandle(reviewRef, () => presented && controlsOnPhoto && layerRef.current
+    ? { element: layerRef.current, before, holdBefore: held => holdBefore('shortcut', held) }
+    : null);
   usePresentedReport(presented && controlsOnPhoto ? candidateId : null, null, onPresentedChange);
   useDraftPresence(presented);
   useLayoutEffect(() => {
@@ -371,7 +422,7 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
     ? generalImageAreaClipPath(areaPreview.areaEdit.cropRect, openDocument!.width, activeSplit, before)
     : `inset(0 0 0 ${String(before ? 100 : activeSplit)}%)`;
   // Placement follows the projected photo and measured chrome, including pan, zoom and option arrivals.
-  return createPortal(<section aria-label={COPY.region} data-general-image-canvas-result={candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
+  return createPortal(<section ref={layerRef} aria-label={COPY.region} data-general-image-canvas-result={candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
     <div data-general-image-reveal={activeReveal} className={activeReveal === 'wiping' ? 'absolute z-[8] engine-result-reveal' : 'absolute z-[8]'} style={activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : frame} onAnimationEnd={() => setRevealState('settled')}>
       <img alt={COPY.resultAlt} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${sourceCapture?.scaledPhoto?.downscaled ? '' : ' checkerboard'}`} style={{ ...(areaPreview.areaEdit ? areaPreview.frameStyle : {}), clipPath: imageClipPath }} />
       {nativePreview.url && nativePreview.rect ? <img data-general-image-native-detail="true" alt="" src={nativePreview.url} draggable={false} className="absolute select-none" style={{ ...generalImageAreaCropFrame(nativePreview.rect, openDocument!), clipPath: generalImageAreaClipPath(nativePreview.rect, openDocument!.width, activeSplit, before) }} /> : null}
@@ -392,14 +443,17 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
     </div> : null}
     {controlsOnPhoto ? <div ref={barRef} data-general-image-canvas-result-bar="true" style={placement} className="pointer-events-auto absolute z-[12] grid w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl">
       <div className="flex items-center gap-1">
-        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={before} onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); setRevealState('settled'); setBefore(true); }}
-          onPointerUp={() => setBefore(false)} onPointerCancel={() => setBefore(false)} onLostPointerCapture={() => setBefore(false)} onBlur={() => setBefore(false)}
-          onKeyDown={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); setRevealState('settled'); setBefore(true); } }}
-          onKeyUp={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); setBefore(false); } }}>{COPY.before}</button>
+        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={before} title={askKeyTitle(COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
+          onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); holdBefore('button', true); }}
+          onPointerUp={() => holdBefore('button', false)} onPointerCancel={() => holdBefore('button', false)} onLostPointerCapture={() => holdBefore('button', false)} onBlur={() => holdBefore('button', false)}
+          onKeyDown={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', true); } }}
+          onKeyUp={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', false); } }}>{COPY.before}</button>
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={comparing} onClick={() => { setRevealState('settled'); setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
-        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || before || !!keepBlockedReason} onClick={onKeep}>{busy ? COPY.keeping : keepLabel}</button> : null}
+        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || before || !!keepBlockedReason} onClick={onKeep}
+          title={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepLabel}</button> : null}
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={onRequestRetry ? undefined : choosingReason} disabled={busy} onClick={() => onRequestRetry ? onRequestRetry() : setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
-        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}>{COPY.discard}</button>
+        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
+          title={askKeyTitle(COPY.discard, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button>
         {options}
       </div>
       {viewport.zoom >= 1 ? <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> : null}

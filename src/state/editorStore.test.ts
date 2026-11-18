@@ -2590,6 +2590,29 @@ describe('editorStore.duplicateEffect', () => {
   });
 });
 
+describe('editorStore.deleteEffects', () => {
+  it('removes several effects as one undoable command and reports whether anything changed', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = useEditorStore.getState().document?.activeLayerId;
+    if (!layerId) throw new Error('Expected an active layer id');
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    useEditorStore.getState().addEffectToActiveLayer('levels');
+    useEditorStore.getState().addEffectToActiveLayer('vibrance');
+    const [first, second, third] = activeLayer().effects;
+    if (!first || !second || !third) throw new Error('Expected three effects');
+    const historyLength = useEditorStore.getState().history.undoStack.length;
+
+    expect(useEditorStore.getState().deleteEffects('Take off', [{ layerId, nodeId: first.id }, { layerId, nodeId: third.id }])).toBe(true);
+    expect(activeLayer().effects.map((effect) => effect.id)).toEqual([second.id]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength + 1);
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Take off');
+
+    useEditorStore.getState().undo();
+    expect(activeLayer().effects.map((effect) => effect.id)).toEqual([first.id, second.id, third.id]);
+    expect(useEditorStore.getState().deleteEffects('Take off', [{ layerId, nodeId: 'missing' }])).toBe(false);
+  });
+});
+
 describe('editorStore.setEffectStackEnabled', () => {
   it('bypasses every effect in the stack as one undoable command', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
@@ -6675,3 +6698,4 @@ describe('editorStore clipping masks and adjustment scope', () => {
     expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(true);
   });
 });
+

@@ -3,6 +3,7 @@ import { projectMethodSource } from './projectMethodTypes';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LocalMethodResult } from '@/lib/automation/generalImage/methodLocalRunner';
+import { STUDIO_GLASS_SUBJECT_ROUTE } from '@/lib/automation/generalImage/methodLocalSubject';
 import { readProjectMethodPlan, methodJobJson } from './projectMethodPlan';
 import type { AutomationJobPlan } from './types';
 import type { ProjectMethodCandidateRecord } from './projectMethodTypes';
@@ -47,7 +48,7 @@ export async function validateMethodCandidate(plan: AutomationJobPlan, record: P
 export async function createMethodCandidateRecord(jobId: string, ordinal: number, result: Extract<LocalMethodResult, { status: 'checks-passed' }>): Promise<ProjectMethodCandidateRecord> {
   const captured = structuredClone(result);
   const candidate = captured.candidate;
-  const nativePixels = prepareProjectMethodNativePixels(candidate);
+  const nativePixels = prepareProjectMethodNativePixels(candidate, captured.receipt.subject?.route === STUDIO_GLASS_SUBJECT_ROUTE);
   return { nativePixels, id: `method:${jobId}:${ordinal}`, jobId, ordinal, candidate, receipt: captured.receipt,
     payloadDigest: await methodCandidatePayloadDigest(candidate, captured.receipt, nativePixels) };
 }

@@ -6,6 +6,7 @@ import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner
 import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './autoCorrectionRequest';
+import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { describeImageEngineFallback } from './imageEngineFallbackCopy';
 import {
   findWholePhotoCropV1, formatStraightenDegreesV1, isStraightenRequestV1, readCropIntentV1,
@@ -49,6 +50,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
     redoChanged ? ' and the steps Redo offered before are gone' : ''}. You can undo either in History.`,
   /** Ask undoes the Keep (one History step) and puts the kept edit back on the photo as a draft. */
   keptUndone: 'Undone, so nothing is kept. Your edit is back as a draft to keep refining, then Keep or Discard.',
+  /** Ask took an earlier visit's Keep off the photo exactly, as one History step. */
+  earlierKeepRemoved: (words: string | null) => `Took off what you kept last time${words ? ` (“${words}”)` : ''}. Undo puts it back.`,
   whichQuality: (direction: 'more' | 'less', qualities: readonly string[]) =>
     `${direction === 'more' ? 'More' : 'Less'} of which: ${joinWords(qualities, 'or')}?`,
   lookElsewhere: (label: string) => `Choose ${label} in Looks; Ask can’t draft that look on the photo yet.`,
@@ -75,6 +78,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   alreadyAspect: 'This photo is already that aspect ratio.',
   alreadyFullFrame: 'The full photo is already in view.',
   alreadyLevel: 'This photo already looks level.',
+  alreadyKeptLook: 'What you kept last time is still on this photo. Say what to change from there, for example “a bit warmer than last time”.',
   noStraightenLine: 'I couldn’t find a clear horizon or vertical line to straighten automatically; use Straighten to align a line by hand.',
   croppedAspect: (aw: number, ah: number) => `Cropped to ${aw}:${ah}`,
   croppedInstagram: (aw: number, ah: number) => `Cropped to ${aw}:${ah} for Instagram`,
@@ -665,6 +669,8 @@ export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmen
   const cropIntent = readCropIntentV1(repaired.text);
   if (cropIntent) return wrap(hintOf('already-there', cropIntent.kind === 'wider' ? copy.alreadyFullFrame : copy.alreadyAspect));
   if (isStraightenRequestV1(repaired.text)) return wrap(hintOf('already-there', copy.alreadyLevel));
+  // Only read as already satisfied when the photo still carries the remembered Keep.
+  if (readCreativeAssignmentEarlierReferenceV1(repaired.text)?.same) return wrap(hintOf('already-there', copy.alreadyKeptLook));
   switch (creativeAssignmentAlreadySatisfiedKindV1(repaired.text)) {
     case 'bright': return wrap(hintOf('already-there', copy.alreadyBright));
     case 'dark': return wrap(hintOf('already-there', copy.alreadyDark));

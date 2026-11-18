@@ -17,7 +17,7 @@ function cmykWithProfile(): Uint8Array {
 describe('catalogue local method intake', () => {
   afterEach(() => vi.restoreAllMocks());
   it('returns a clean needs-check when local colour-managed intake is unavailable', async () => {
-    const managed = vi.spyOn(decoder, 'decodeSourceSrgb').mockRejectedValueOnce(new Error('decoder unavailable'));
+    const managed = vi.spyOn(decoder, 'decodeSourceSrgb').mockRejectedValueOnce(new decoder.BrowserColorDecoderUnavailableError());
     const bytes = cmykWithProfile(), original = bytes.slice();
     expect(decodeSource(bytes)).toMatchObject({ ok: false, reason: expect.stringMatching(/^cmyk-icc-requires-browser/) });
     const result = await prepareCatalogueMethod({ method: {}, bytes });
@@ -33,12 +33,12 @@ describe('catalogue local method intake', () => {
     expect(result).toMatchObject({ status: 'needs-check', receipt: { failures: ['invalid-local-method'] } });
     managed.mockRestore();
   });
-  it('uses the shared colour-managed path and handles a failed decoder without crashing', async () => {
-    const decodeToSrgb = vi.fn(async () => { throw new Error('decoder unavailable'); });
+  it('lets unexpected colour-managed decoding errors reach the method run boundary', async () => {
+    const fault = new TypeError('decoder programming error');
+    const decodeToSrgb = vi.fn(async () => { throw fault; });
     const close = vi.fn();
-    const result = await prepareCatalogueMethod({ method: {}, bytes: cmykWithProfile(), colorDecoder: async () => ({ decodeToSrgb, close }) });
+    await expect(prepareCatalogueMethod({ method: {}, bytes: cmykWithProfile(), colorDecoder: async () => ({ decodeToSrgb, close }) })).rejects.toBe(fault);
     expect(decodeToSrgb).toHaveBeenCalledOnce();
-    expect(result).toMatchObject({ status: 'needs-check', receipt: { failures: ['colour-managed-intake-unavailable'] } });
     expect(close).not.toHaveBeenCalled();
   });
 });

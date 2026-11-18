@@ -13,18 +13,23 @@ async function sha256(value: string): Promise<string> {
   return Array.from(new Uint8Array(result), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 const identifierDigest = (domain: 'function-call-id' | 'response-id', value: string) => sha256(`gimpshop-region-suggestion-request-receipt-v1:${domain}\u0000${value}`);
-function input() {
+function input(model: string = GEMINI_AUTOMATION_DEFAULT_MODEL) {
   return {
     requestId: 'request-1', projectId: 'project-1', projectUpdatedAt: '2026-07-28T00:00:00.000Z', documentRefId: 'document-1',
     source: { kind: 'handle' as const, sha256: hash('a') }, sourceDimensions: { width: 1200, height: 800, orientation: 'decoded-upright-v1' as const },
     preview: { mimeType: 'image/png' as const, sha256: hash('b'), byteLength: 400, width: 500, height: 400 }, queryDigest: hash('c'),
-    model: 'gemini-3.5-flash-lite', providerFunctionCall: { id: 'provider-call-1', responseId: 'provider-response-1', transport: 'gemini-interactions-v1' as const, idOrigin: 'provider' as const },
+    model, providerFunctionCall: { id: 'provider-call-1', responseId: 'provider-response-1', transport: 'gemini-interactions-v1' as const, idOrigin: 'provider' as const },
     providerOutcome: { outcome: 'suggestions' as const, suggestions: [{ label: 'Logo', confidenceBps: 9500, leftBp: 100, topBp: 200, rightBp: 1100, bottomBp: 1200 }] },
     createdAt: '2026-07-28T00:01:00.000Z',
   };
 }
 
 describe('region suggestion request receipt', () => {
+  it('exports a suggestion saved under the earlier default model and refuses an unrecognised one', async () => {
+    const earlier = await createRegionSuggestionRequestReceiptExportV1(await createRegionSuggestionArtifactV1(input('gemini-3.5-flash-lite')));
+    expect((JSON.parse(earlier.text) as { provider: { requestedModel: string } }).provider.requestedModel).toBe('gemini-3.5-flash-lite');
+    await expect(createRegionSuggestionRequestReceiptExportV1(await createRegionSuggestionArtifactV1(input('gemini-0-unknown')))).rejects.toThrow('requested model');
+  });
   it('exports a fixed deterministic projection that is explicitly unverified evidence, not consent, origin, or provider attestation', async () => {
     const artifact = await createRegionSuggestionArtifactV1(input());
     const exported = await createRegionSuggestionRequestReceiptExportV1(artifact);

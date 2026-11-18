@@ -87,9 +87,11 @@ export async function refineSamSubjectByBox(top: Detection, size: { width: numbe
 /** Resolves the same pixel-bound matte for browser jobs and the CLI, using only the supplied local SAM port. */
 export async function resolveMethodSamSubject(artifact: GeneralImageMethodRecipeArtifact, source: Source, segmenter?: MethodSamPort,
   options: { readonly subjectOverride?: string; readonly signal?: AbortSignal } = {}): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord }> {
+  options.signal?.throwIfAborted();
   const bound = { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba) };
   const attempts: Attempt[] = [];
-  const classical = deriveClassicalSubject(source);
+  const anchorClipped = artifact.helpers.find(h => h.op === 'frame-subject')?.edgeClipped === 'anchor-flush';
+  const classical = deriveClassicalSubject(source, anchorClipped);
   const { evidence: initial, working } = classical;
   const classicalReason = initial.reason;
   const outcome = (route: string, result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason'>) => ({
@@ -99,16 +101,19 @@ export async function resolveMethodSamSubject(artifact: GeneralImageMethodRecipe
     refusalReason: classicalReason && classicalReason !== reason ? classicalReason + '; ' + reason : reason,
   });
   const override = options.subjectOverride;
+  const savedNoun = artifact.subjectPrompt?.toLowerCase();
+  const anchoring = anchorClipped && classicalReason === 'cropped-at-source-frame';
   const explicitSelection = override && !GENERIC_NOUNS.has(override.toLowerCase());
   if (initial.alpha && !classicalReason && !(explicitSelection && !classical.hasAlpha)) {
     return outcome(initial.route, { alpha: initial.alpha, confidence: initial.confidence });
   }
-  const recoverable = classicalReason === 'not-separated' || classicalReason === 'no-subject';
+  if (anchorClipped && classicalReason === 'more-than-one-product') return refuse(initial.route, classicalReason);
+  const recoverable = classicalReason === 'not-separated' || classicalReason === 'no-subject' || anchoring;
   if (!segmenter || classical.hasAlpha || (!recoverable && !(explicitSelection && (!classicalReason || classicalReason === 'more-than-one-product')))) {
     return refuse(initial.route, classicalReason ?? 'local-segmenter-unavailable');
   }
   const outline = initial.route === 'contrast' ? classical.workingAlpha : null;
-  const nouns = override ? [override] : [...new Set([artifact.subjectPrompt?.toLowerCase(), ...(outline ? PRODUCT_NOUNS : [])])]
+  const nouns = override ? [override] : [...new Set([savedNoun, ...(outline && !anchoring ? PRODUCT_NOUNS : [])])]
     .filter(noun => noun !== undefined);
   if (!nouns.length) return refuse(initial.route, classicalReason ?? 'no-subject');
 
@@ -128,9 +133,9 @@ export async function resolveMethodSamSubject(artifact: GeneralImageMethodRecipe
   };
   const text = (noun: string) => dispatch({ ...base, mode: 'text', text: noun });
   const toWorking = (mask: Uint8Array) => resampleAlphaArea(mask, model.width, model.height, working.width, working.height);
-  const contrast = classicalReason ? outline : null;
-  const pairSupport = contrast
-    ? resampleAlphaArea(contrast, working.width, working.height, model.width, model.height) : null;
+  const contour = classicalReason && (initial.route !== 'busy-scene' || anchoring) ? classical.workingAlpha : null;
+  const pairSupport = classicalReason && outline && !anchoring
+    ? resampleAlphaArea(outline, working.width, working.height, model.width, model.height) : null;
 
   try {
     const excluded: Uint8Array[] = [];
@@ -154,13 +159,27 @@ export async function resolveMethodSamSubject(artifact: GeneralImageMethodRecipe
       for (const choice of choices) {
         const route = 'sam31-' + choice.kind;
         const consolidated = consolidateSubjectMatte(choice.mask, model.width, model.height, subject.pair);
-        const { measures, reason } = assessSubjectMatte(working, toWorking(consolidated.mask), {
-          pieces: consolidated.pieces, pair: subject.pair, classical: contrast, excluded,
+        const coarse = toWorking(consolidated.mask);
+        const admission = {
+          pieces: consolidated.pieces, pair: subject.pair, classical: contour, excluded, anchorClipped: anchoring,
           modelScore: { kind: choice.kind, value: choice.score },
-        });
+        };
+        const { measures, reason } = assessSubjectMatte(working, coarse, admission);
         attempts.push({ route, reason, prompt: noun, measures });
         if (reason === 'person-or-animal' || reason === 'incomplete-pair') return refuse(route, reason);
         if (reason) { failure = { route, reason }; continue; }
+        // A closely matching source contour can restore parts that SAM shaved off the clipped product.
+        if (anchoring && contour && measures.frameContact > 0.01 && subjectMaskOverlap(coarse, contour).iou >= 0.95) {
+          const joined = unionMasks(coarse, contour);
+          const { pieces } = consolidateSubjectMatte(joined, working.width, working.height);
+          const checked = assessSubjectMatte(working, joined, { ...admission, pieces });
+          const joinedRoute = route + '+source-contour';
+          attempts.push({ route: joinedRoute, prompt: noun, ...checked });
+          if (!checked.reason && checked.measures.excludedOverlap === 0) {
+            const alpha = upsampleAlpha8Bilinear(joined, working.width, working.height, source.width, source.height);
+            return outcome(joinedRoute, { alpha, confidence: admittedMatteConfidence(checked.measures) });
+          }
+        }
         const alpha = upsampleAlpha8Bilinear(consolidated.mask, model.width, model.height, source.width, source.height);
         return outcome(route, { alpha, confidence: admittedMatteConfidence(measures) });
       }

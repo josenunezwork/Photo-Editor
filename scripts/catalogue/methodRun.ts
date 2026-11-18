@@ -3,7 +3,9 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
-import { resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
+import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
+import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
+import { reportMethodExecutionError } from './localMethod';
 import { createMethodWorker, executeMethodWork, methodWorkerCount, type MethodWork, type MethodWorkResult } from './methodWorker';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -153,6 +155,10 @@ export function methodContactSheet(rows: readonly MethodRunRow[]) {
       return `<figure><a href="${href}"><img src="${href}" alt="Draft for ${escapeHtml(row.source)}"></a><figcaption>${escapeHtml(row.source)}<p>${escapeHtml(row.failures.join('; '))}</p><p>Threshold distance: ${row.thresholdDistance ?? 'unavailable'}</p></figcaption></figure>`;
     }).join('') + '</main>';
 }
+/** Every photo that did not pass, in input order, with the first failed check and its measured value. */
+export function methodRunExceptions(rows: readonly MethodRunRow[]): MethodException[] {
+  return rows.filter(row => row.status === 'needs-check').map(row => methodExceptionFromReceipt(row.source, row.execution, row.failures));
+}
 /** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
 export async function runMethodFiles(options: MethodRunOptions) {
   const invocation = await resolveLocalMethodInvocation(options.method, options.parameters);
@@ -219,7 +225,15 @@ export async function runMethodFiles(options: MethodRunOptions) {
             if (prior && prior.sourceSha256 !== sourceSha256) throw new Error('resume-source-hash-mismatch');
             if (!isSupportedInput(name)) throw new Error('unsupported-input-format');
             const subjectOverride = subjects?.get(sourceSha256) ?? subjects?.get(name);
-            const result = await execute({ ...(subjectOverride ? { subjectOverride } : {}), method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}) });
+            let result: MethodWorkResult;
+            let distance: number | null;
+            try {
+              result = await execute({ ...(subjectOverride ? { subjectOverride } : {}), method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}) });
+              distance = thresholdDistance(result, invocation);
+            } catch (error) {
+              if (!(error instanceof Error) || error.message !== INTERNAL_METHOD_ERROR) reportMethodExecutionError(error);
+              throw new Error(INTERNAL_METHOD_ERROR);
+            }
             execution = result.receipt;
             await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
             originalUnchanged = true;
@@ -233,15 +247,16 @@ export async function runMethodFiles(options: MethodRunOptions) {
               outputs.push({ path: outputPath, sha256: output.sha256, verified: true });
             }
             await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
-            row = { source: name, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check', failures: result.receipt.failures,
-              outputs, execution, thresholdDistance: thresholdDistance(result, invocation) };
+            row = { source: name, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check', failures: [...result.receipt.failures],
+              outputs, execution, thresholdDistance: distance };
           }
         } catch (error) {
           if (sourceSha256) {
             try { await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes); originalUnchanged = true; }
             catch { originalUnchanged = false; }
           }
-          row = { source: name, sourceSha256, originalUnchanged, status: 'needs-check', failures: [error instanceof Error ? error.message : 'local-execution-failed'], outputs, execution };
+          row = { source: name, sourceSha256, originalUnchanged, status: 'needs-check', failures: [error instanceof Error ? error.message : 'local-execution-failed'],
+            outputs, ...(execution === undefined ? {} : { execution }) };
         }
         rows[index] = row;
         append = append.then(async () => {
@@ -262,6 +277,10 @@ export async function runMethodFiles(options: MethodRunOptions) {
   const receipt = { schema: 'local-method-files-v1', methodDigest: invocation.methodDigest, parameters: invocation.parameters,
     localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length, written: rows.filter(row => row.status === 'written').length,
     needsCheck: rows.filter(row => row.status === 'needs-check').length, rows };
+  // The exceptions list is what an escalation reads; it is written before the receipt so a receipt implies it exists.
+  const exceptions = { schema: 'local-method-exceptions-v1', methodDigest: invocation.methodDigest, count: receipt.needsCheck, exceptions: methodRunExceptions(rows) };
+  const exceptionBytes = new TextEncoder().encode(JSON.stringify(exceptions, null, 2) + '\n');
+  await deliver(destination, 'exceptions.json', exceptionBytes, hash(exceptionBytes), !!options.resume);
   const sheet = new TextEncoder().encode(methodContactSheet(rows));
   await deliver(destination, 'needs-check.html', sheet, hash(sheet), !!options.resume);
   const receiptBytes = new TextEncoder().encode(JSON.stringify(receipt, null, 2) + '\n');

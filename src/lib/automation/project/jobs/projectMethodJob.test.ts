@@ -2,6 +2,8 @@ import { expect, it, describe, vi } from 'vitest';
 import { methodJobTestSetup as setup } from './projectMethodTestFixtures';
 import { keepProjectMethodResults, undoProjectMethodResult } from './projectMethodKeep';
 import { automationJobOutcomeLabel } from './jobOutcomeCopy';
+import { runLocalMethod } from '@/lib/automation/generalImage/methodLocalRunner';
+import { createMethodCandidateRecord } from './projectMethodCandidate';
 describe('saved local method Jobs', () => {
   it('stages frozen candidates without heads, versions, History or provider authority, then keeps only named results once', async () => {
     const s = await setup(); const before = structuredClone(s.project);
@@ -67,6 +69,36 @@ it('persists hard-check failures before continuing to the next target', async ()
   expect(first).toMatchObject({ status: 'skipped', needsCheck: true });
   expect(JSON.parse(first.methodFailureJson!)).toMatchObject({ failures: ['unresolved-glass'] });
   expect((await s.database.listItems('method-job')).items[1]!.status).toBe('succeeded');
+});
+
+it('stages one point result only against the exact ambiguous row and keeps it through the normal publication path', async () => {
+  const s = await setup();
+  const source = s.sources[0]!;
+  const { pixelDigest } = JSON.parse(s.submission.plan.projectMethod!.targets[0]!.sourceJson) as { pixelDigest: string };
+  s.publication.readSource.mockResolvedValueOnce({ ...source, evidence: { width: source.width, height: source.height, pixelDigest, refusalReason: 'more-than-one-product' } });
+  await s.coordinator.runNext();
+  const before = structuredClone(s.project);
+  const result = await runLocalMethod(s.version.definition, source, s.proof.parameters);
+  if (result.status !== 'checks-passed' || !result.receipt.subject) throw new Error('Expected a fixture candidate');
+  const autoCandidate = await createMethodCandidateRecord('method-job', 0, result);
+  const clickCandidate = await createMethodCandidateRecord('method-job', 0, { ...result, receipt: {
+    ...result.receipt, subject: { ...result.receipt.subject, route: 'product-click' },
+  } });
+  const failure = (await s.database.listItems('method-job')).items[0]!.methodFailureJson!;
+  expect(await s.database.stageReviewedMethodCandidate('method-job', failure, autoCandidate)).toMatchObject({ status: 'invalid-transition' });
+  expect(await s.database.stageReviewedMethodCandidate('method-job', failure + ' ', clickCandidate)).toMatchObject({ status: 'invalid-transition' });
+  expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['unavailable']);
+  expect(s.commands()).toBe(0);
+  const settled = await Promise.all([s.database.stageReviewedMethodCandidate('method-job', failure, clickCandidate),
+    s.database.stageReviewedMethodCandidate('method-job', failure, clickCandidate)]);
+  expect(settled.map(value => value.status).sort()).toEqual(['invalid-transition', 'updated']);
+  expect((await s.database.load('method-job')).job?.batchSummary).toMatchObject({ completed: 3, processed: 3, skipped: 0, needsCheck: 0, nextOrdinal: 3 });
+  expect(s.project).toEqual(before);
+  expect(s.commands()).toBe(0);
+  expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['kept']);
+  expect(s.commands()).toBe(1);
+  expect(await undoProjectMethodResult('method-job', 0, { database: s.database, ...s.publication })).toBe('undone');
+  expect(s.project.documents[0]).toEqual(before.documents[0]);
 });
 it('parks an uncertain target after a lost lease and refuses resume and external export', async () => {
   let now = 1000; const s = await setup(() => now);

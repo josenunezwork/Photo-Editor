@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { methodMeasurementView } from './methodSampleProof';
 
 // A provider or future helper can report a metric that this host cannot measure.
@@ -20,6 +22,13 @@ it.each([3, 4, 5])('qualifies exactly %i source-bound accepted runner results', 
   expect(isIssuedMethodSampleProof(JSON.parse(JSON.stringify(proof)))).toBe(false);
   expect(parseStoredMethodSampleProof(JSON.parse(JSON.stringify(proof)))).toEqual(proof);
   expect(JSON.stringify(proof)).not.toMatch(/rgba|sourcePath|fileHandle/);
+});
+
+it('hashes the issued proof and real sample receipts without a wire round trip', async () => {
+  const { proof, trials } = await sampleTestProof(await sampleTestVersion());
+  const payload = { proof, receipts: trials.map(trial => trial.result.receipt) };
+  const budget = AUTOMATION_CORE_BUDGETS.parser;
+  expect(await digestCanonicalJson(payload, budget)).toBe(await digestCanonicalJson(JSON.parse(JSON.stringify(payload)), budget));
 });
 
 it('requires every chosen sample to be accepted by the person and refuses copied trial objects', async () => {

@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { ASK_SET_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
+import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import {
   assertNoViewportOverflow,
   collectBrowserErrors,
@@ -52,7 +53,8 @@ test.describe('multi-photo drop on the Start screen', () => {
 
     const starters = askHost.locator('[data-ask-set-starters="true"]');
     await expect(starters).toBeVisible();
-    await expect(starters.getByRole('button')).toHaveText(ASK_SET_STARTERS.map((starter) => starter.label));
+    await expect(starters.getByRole('button')).toHaveText([PROJECT_METHODS_LAUNCH, ...ASK_SET_STARTERS.map((starter) => starter.label)]);
+    await expect(askHost.locator('[data-ask-set-strip="true"] img')).toHaveCount(5);
 
     const openInTabs = page.locator('[data-hub-drop-open-tabs="true"]');
     await expect(openInTabs).toBeVisible();

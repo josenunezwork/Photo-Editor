@@ -66,6 +66,7 @@ import type {
   ProjectSyncWriteReplayV2,
   ProjectSyncWriteRequestSnapshotV2,
 } from '@/lib/library/libraryDb';
+import { withLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
 import type { ProjectSyncBackend, ProjectSourceRecoveryOutcome, RemoteProjectSummary } from '@/state/libraryStore';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -675,7 +676,8 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       archives.set(ref.id, { bytes: archive, sha256: await projectArchiveSha256(archive) });
     }
 
-    const row = remoteRowFromProject(toSyncableProject(local), remote);
+    // Local reads carry stored thumbnails as references; the backup carries the thumbnails themselves.
+    const row = remoteRowFromProject(toSyncableProject(await withLibraryThumbnailDataUrls(local)), remote);
     const localDocuments = new Map(local.documents.map((document) => [document.id, document] as const));
     for (const document of row.documents) {
       const localDocument = localDocuments.get(document.id);

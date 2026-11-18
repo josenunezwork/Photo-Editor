@@ -633,6 +633,40 @@ describe('photo manager grid', () => {
     await waitFor(() => expect(flag).toHaveBeenCalledWith('project-1', 'ref-2', 'reject'));
   });
 
+  it('flags the whole selection in one batched write and Undo in the grid takes it back in one step', async () => {
+    const { markedProject, unmarkedProject } = await import('@/lib/library/projectReviewMarks');
+    const second = { ...versionedDocument(), id: 'ref-2', title: 'Second photo' };
+    const shown = project('project-1', [versionedDocument(), second]);
+    const flag = vi.fn();
+    const setDocumentsMark = vi.fn(async (_id: string, ids: readonly string[], mark: Parameters<typeof markedProject>[2]) => {
+      const marked = markedProject(useLibraryStore.getState().projects[0]!, ids, mark)!;
+      useLibraryStore.setState({ projects: [marked.project] });
+      return { result: { status: 'changed' as const, project: marked.project }, receipt: marked.receipt };
+    });
+    const undoDocumentsMark = vi.fn(async (receipt: Parameters<typeof unmarkedProject>[1]) => {
+      const restored = unmarkedProject(useLibraryStore.getState().projects[0]!, receipt)!;
+      useLibraryStore.setState({ projects: [restored] });
+      return { status: 'changed' as const, project: restored };
+    });
+    useLibraryStore.setState({ projects: [shown], setDocumentFlag: flag, setDocumentsMark, undoDocumentsMark });
+    writeProjectGridView('project-1', { selected: ['ref-1', 'ref-2'], selectionMode: true });
+    renderDetail(shown);
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
+    await waitFor(() => expect(setDocumentsMark).toHaveBeenCalledWith('project-1', ['ref-1', 'ref-2'], { field: 'flag', value: 'pick' }));
+    expect(setDocumentsMark).toHaveBeenCalledTimes(1);
+    expect(flag).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.undoMarks })).toBeTruthy();
+
+    const tile = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
+    await waitFor(() => expect(tile.disabled).toBe(false));
+    fireEvent.keyDown(tile, { key: 'z', metaKey: true });
+    await waitFor(() => expect(undoDocumentsMark).toHaveBeenCalledTimes(1));
+    expect(useLibraryStore.getState().projects[0]!.documents.every(ref => ref.flag === undefined)).toBe(true);
+    expect(await screen.findByText(PROJECT_DOCUMENT_SELECTION_COPY.marksUndone)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.undoMarks })).toBeNull();
+  });
+
   it('rates through the nonmodal photo details without treating it as a blocking dialog', async () => {
     const shown = project();
     const rating = vi.fn(async () => ({ status: 'changed' as const, project: shown }));

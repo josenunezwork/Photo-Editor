@@ -12,10 +12,7 @@ describe('general image qualification harness helpers', () => {
   it('advertises every model family required by current provider routing without network access', async () => {
     const fetcher = (async () => new Response(JSON.stringify({ data: GENERAL_IMAGE_QUALIFICATION_MODEL_IDS.map(id => ({ id })) }))) as typeof fetch;
     const policy = await resolveRoutingPolicy(fetcher, 'fixture-key', new AbortController().signal);
-    expect(policy.routine.model).toBe('gpt-6.1-terra');
-    expect(policy.repair.model).toBe('gpt-6.1-sol');
-    expect(policy.critic.model).toBe('gpt-6-luna');
-    expect(policy['expert-critic'].model).toBe('gpt-6.1-sol');
+    for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) expect(policy[route].model).toBe('gpt-6.2-sol');
   });
 
   it('admits request-bound mock comparisons while retaining an open compound requirement until the second step', () => {

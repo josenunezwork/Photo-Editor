@@ -62,7 +62,8 @@ describe('method subject from the local segmenter', () => {
     const { port } = segmenter({ product: [{ alpha: disc, score: 0.99 }], box: [{ alpha: disc, score: 0.98 }] });
     const result = await prepareCatalogueMethod({ method: await promptedMethod(null), bytes: bytes(), subject: { segmenter: port } });
     expect(result.status).toBe('needs-check');
-    expect(result.candidate).toBeUndefined();
+    expect(result).not.toHaveProperty('candidate');
+    expect(result).not.toHaveProperty('draft');
     expect(port.segment).not.toHaveBeenCalled();
   });
   it('uses the saved noun on a busy background without trying unrelated generic nouns', async () => {

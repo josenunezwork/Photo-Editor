@@ -59,3 +59,21 @@ it('adds the published partial token fee unless a consistent breakdown proves in
  expect(openAIImageUsage({...reported,output_tokens:1200,output_tokens_details:{image_tokens:1000,partial_image_tokens:200}},{...context,partialImages:2})?.imageOutputTokens).toBe(1200);
  expect(openAIImageUsage({...reported,output_tokens_details:{image_tokens:999,partial_image_tokens:200}},{...context,partialImages:2})?.imageOutputTokens).toBe(1200);
 });
+it('prices GPT Image 2.6 at 2.5 rates with the calculator scale at low and medium quality', () => {
+  const next = { ...square, model: 'gpt-image-2.6-sunburst' };
+  // Auto still reserves max quality, which 2.6 does not scale.
+  expect(openAIImageCostBound(next)).toBe(openAIImageCostBound(square));
+  const low = (model: string) => openAIImageCostBound({ ...square, model, quality: 'low', inputTokens: 0 });
+  const medium = (model: string) => openAIImageCostBound({ ...square, model, quality: 'medium', inputTokens: 0 });
+  // 1024x1024: 196 low and 439 medium output tokens on 2.5; the calculator gives 823 and 1449 on 2.6.
+  expect(low('gpt-image-2.5-sunburst')).toBe(196 * 30);
+  expect(low('gpt-image-2.6-sunburst')).toBe(824 * 30);
+  expect(medium('gpt-image-2.6-sunburst')).toBe(1449 * 30);
+  expect(openAIImageInputTokenBound({ model: next.model, images: [{ width: 1024, height: 1024 }], prompt: '' })).toBe(1162);
+  const usage = { textInputTokens: 10, imageInputTokens: 100, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1000 };
+  expect(openAIImageActualCost('gpt-image-2.6-sunburst', usage)).toBe(openAIImageActualCost('gpt-image-2.5-sunburst', usage));
+  // The 2.6 floor is the scaled low output, so usage below it is not trusted.
+  const reported = (output: number) => ({ input_tokens: 110, output_tokens: output, input_tokens_details: { text_tokens: 10, image_tokens: 100 } });
+  expect(openAIImageUsage(reported(500), { width: 1024, height: 1024, count: 1, partialImages: 0, model: 'gpt-image-2.5-sunburst' })).not.toBeNull();
+  expect(openAIImageUsage(reported(500), { width: 1024, height: 1024, count: 1, partialImages: 0, model: 'gpt-image-2.6-sunburst' })).toBeNull();
+});

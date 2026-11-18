@@ -21,13 +21,18 @@ function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[
   </>;
 }
 
-export function ProjectDocumentSelectionResults({ result, removal, progress, busy, retryAvailable, triggerRef, isCurrentView, onRetry, onDismiss, onConfirm, onClose }: {
+export function ProjectDocumentSelectionResults({ result, removal, progress, busy, retryAvailable, triggerRef, isCurrentView, onRetry, onDismiss, onConfirm, onClose,
+  notice = null, onUndo }: {
   result: ProjectDocumentBatchResult | null;
   removal: { targets: readonly ProjectDocumentTarget[] } | null;
   progress: { done: number; total: number } | null;
   busy: boolean; retryAvailable: boolean;
   triggerRef: RefObject<HTMLButtonElement>; isCurrentView: () => boolean;
   onRetry: () => void; onDismiss: () => void; onConfirm: () => Promise<boolean>; onClose: () => void;
+  /** Shown once a batched rating or flag has been undone and its results closed. */
+  notice?: string | null;
+  /** Present while the shown rating or flag result can still be undone as one step. */
+  onUndo?: () => void;
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -69,7 +74,7 @@ export function ProjectDocumentSelectionResults({ result, removal, progress, bus
       {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
   };
   return <>
-    {!compactExport && (progress || result) ? <p aria-live="polite" aria-atomic="true" className="mt-1.5 text-[12px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : result ? projection.summary : null}</p> : null}
+    {!compactExport && (progress || result || notice) ? <p aria-live="polite" aria-atomic="true" className="mt-1.5 text-[12px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : result ? projection.summary : notice}</p> : null}
     {result && compactExport ? <section aria-label={COPY.results} className="mt-1.5 rounded border border-success-border bg-success-surface px-2.5 py-1 text-[11px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p aria-live="polite" aria-atomic="true" className="font-medium text-primary">{result.exportDelivery ? projection.summary : PROJECT_BATCH_EXPORT_COPY.requestedPhotos(result.outcomes.length)}</p>
@@ -96,6 +101,8 @@ export function ProjectDocumentSelectionResults({ result, removal, progress, bus
       <TargetPages items={projection.targets} render={renderOutcome} />
       <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p>
       <div className="mt-3 flex flex-wrap gap-2">
+        {onUndo && (result.operation.kind === 'rating' || result.operation.kind === 'flag')
+          ? <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onUndo} type="button">{COPY.undoMarks}</button> : null}
         <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy || !retryAvailable} onClick={onRetry} type="button">{COPY.retry}</button>
         <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={event => {
           if (isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
