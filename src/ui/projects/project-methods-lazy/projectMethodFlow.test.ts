@@ -350,6 +350,18 @@ describe('project method runs', () => {
     expect(submission.plan.projectMethod?.targets.map(t => t.documentRefId)).toEqual([s.project.documents[0]!.id, s.project.documents[2]!.id]);
     await expect(projectMethodRunSubmission(s.project, s.version, s.proof, ['missing'], read)).rejects.toThrow();
   });
+
+  it('yields through a message channel while reading each source', async () => {
+    const s = await methodJobTestSetup();
+    const postMessage = vi.spyOn(MessagePort.prototype, 'postMessage');
+    try {
+      const ids = s.project.documents.map(photo => photo.id);
+      const progress = vi.fn();
+      await projectMethodRunSubmission(s.project, s.version, s.proof, ids, s.publication.readSource, progress);
+      expect(progress.mock.calls).toEqual(ids.map((_, index) => [index + 1]));
+      expect(postMessage).toHaveBeenCalledTimes(ids.length);
+    } finally { postMessage.mockRestore(); }
+  });
 });
 
 describe('hand-built methods and copy', () => {

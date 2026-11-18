@@ -155,7 +155,8 @@ const MUTATING_ANNOTATIONS: McpToolAnnotationsV1 = Object.freeze({
  * and validate are read-only by contract. Detached local method computation also
  * changes no stored state; editor runs, recipe imports and Library writes are mutating.
  */
-const COMMAND_EFFECTS: Readonly<Record<McpToolCommandName, McpToolEffectClass>> = Object.freeze({
+type LegacyEffectCommand = Exclude<McpToolCommandName, Extract<AutomationCommandDescriptor, { sideEffect: string }>['command']>;
+const COMMAND_EFFECTS: Readonly<Record<LegacyEffectCommand, McpToolEffectClass>> = Object.freeze({
   'list-project-documents': 'read-only',
   'query-project-documents': 'read-only',
   'add-photos-to-project': 'mutating',
@@ -396,15 +397,17 @@ const REQUEST_ID_SCHEMA: McpJsonSchemaObjectV1 = objectSchema(
   ['requestId'],
 );
 
-function effectClass(command: string): McpToolEffectClass {
+function effectClass(descriptor: AutomationCommandDescriptorShape): McpToolEffectClass {
+  if (descriptor.sideEffect) return descriptor.sideEffect === 'none' ? 'read-only' : 'mutating';
+  const command = descriptor.command ?? '';
   // Fail closed: anything the closed table does not classify is mutating.
   return Object.prototype.hasOwnProperty.call(COMMAND_EFFECTS, command)
-    ? COMMAND_EFFECTS[command as McpToolCommandName]
+    ? COMMAND_EFFECTS[command as LegacyEffectCommand]
     : 'mutating';
 }
 
 function commandDescription(descriptor: AutomationCommandDescriptorShape): string {
-  const effect = effectClass(descriptor.command ?? '');
+  const effect = effectClass(descriptor);
   const signature = descriptor.browserMethod === null ? '' : ' Browser API: ' + descriptor.browserMethod + '.';
   const posture = effect === 'read-only'
     ? 'Reads automation state and returns it; it changes no document, recipe, or project.'
@@ -446,7 +449,7 @@ function commandTools(): McpToolV1[] {
     }
 
     tools.push({
-      annotations: annotationsFor(effectClass(descriptor.command)),
+      annotations: annotationsFor(effectClass(descriptor)),
       command: descriptor.command,
       description: commandDescription(descriptor),
       inputSchema: isProjectManagementCommand(descriptor.command)

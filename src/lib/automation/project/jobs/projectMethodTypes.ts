@@ -82,9 +82,11 @@ const integer = (v: unknown): v is number => typeof v === 'number' && Number.isS
 const jsonText = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
 
 /** Only structural, bounded metadata parsing belongs in the boot-reachable Jobs decoder. */
+export const MAX_PROJECT_METHOD_TARGETS = 256;
+
 export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | null {
   const v = readExactDataRecord(value, { required: ['versionJson', 'proofJson', 'projectCreatedAt', 'targets'], optional: ['browserOnly'] });
-  const targets = v && readDenseDataArray(v.targets, 256);
+  const targets = v && readDenseDataArray(v.targets, MAX_PROJECT_METHOD_TARGETS);
   if (!v || !jsonText(v.versionJson, 65536) || !jsonText(v.proofJson, 65536) || !integer(v.projectCreatedAt) || !targets?.length
     || (v.browserOnly !== undefined && v.browserOnly !== true)) return null;
   const parsed: ProjectMethodTarget[] = [];

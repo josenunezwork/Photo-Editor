@@ -9,9 +9,12 @@ import { editMethodVersion, methodVersionView } from '@/lib/automation/generalIm
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { deriveLocalSubjectEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { createProjectMethodSubmission, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { MAX_PROJECT_METHOD_TARGETS } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
@@ -171,9 +174,9 @@ export async function deleteProjectMethodVersion(projectId: string, version: Gen
 }
 
 // ── Run ─────────────────────────────────────────────────────────────────────
-type ProjectMethodRunStart = { readonly state: 'reading'; readonly done: number; readonly total: number }
-  | { readonly state: 'submitted'; readonly jobId: string; readonly unreadable: readonly string[] }
+type ProjectMethodRunOutcome = { readonly state: 'submitted'; readonly jobId: string; readonly unreadable: readonly string[] }
   | { readonly state: 'failed' };
+type ProjectMethodRunStart = { readonly state: 'reading'; readonly done: number; readonly total: number } | ProjectMethodRunOutcome;
 const runStarts = new Map<string, ProjectMethodRunStart>();
 const runStartListeners = new Set<() => void>();
 export const projectMethodRunStart = (projectId: string) => runStarts.get(projectId) ?? null;
@@ -191,12 +194,15 @@ export function consumeProjectMethodRunStart(projectId: string, run: ProjectMeth
 
 /** Reading source photos begins with Run Method and continues if the dialog is closed. */
 export async function startProjectMethodRun(projectId: string, total: number,
-  submit: (progress: (done: number) => void) => Promise<{ readonly jobId: string; readonly unreadable: readonly string[] }>): Promise<void> {
-  if (runStarts.get(projectId)?.state === 'reading') return;
+  submit: (progress: (done: number) => void) => Promise<{ readonly jobId: string; readonly unreadable: readonly string[] }>): Promise<ProjectMethodRunOutcome | null> {
+  if (runStarts.get(projectId)?.state === 'reading') return null;
   const progress = (done: number) => setRunStart(projectId, { state: 'reading', done, total });
   progress(0);
-  try { setRunStart(projectId, { state: 'submitted', ...await submit(progress) }); }
-  catch { setRunStart(projectId, { state: 'failed' }); }
+  let outcome: ProjectMethodRunOutcome;
+  try { outcome = { state: 'submitted', ...await submit(progress) }; }
+  catch { outcome = { state: 'failed' }; }
+  setRunStart(projectId, outcome);
+  return outcome;
 }
 
 /**
@@ -205,18 +211,22 @@ export async function startProjectMethodRun(projectId: string, total: number,
  */
 export async function projectMethodRunSubmission(project: LibraryProject, version: GeneralImageMethodVersion, proof: MethodSampleProof,
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void,
-  browserOnly?: true): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
+  browserOnly?: true, signal?: AbortSignal): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
   await requireCurrentProjectLook(version);
+  if (refIds.length > MAX_PROJECT_METHOD_TARGETS) throw new Error(PROJECT_METHOD_COPY.invalidSelection);
   const targets: { documentRefId: string; source: MethodSampleWitness }[] = [];
   const unreadable: string[] = [];
   for (const refId of refIds) {
+    signal?.throwIfAborted();
     try {
       const witness = await methodSampleWitness(refId, await readSource(project, refId));
       if (witness) targets.push({ documentRefId: refId, source: witness }); else unreadable.push(refId);
     } catch { unreadable.push(refId); }
     onProgress?.(targets.length + unreadable.length);
+    await yieldPixelSlice();
   }
-  if (!targets.length) throw new Error('no-readable-targets');
+  signal?.throwIfAborted();
+  if (!targets.length) throw new Error(PROJECT_METHOD_COPY.noReadablePhotos);
   const submission = await createProjectMethodSubmission({ dedupeKey: `project-method:${project.id}:${version.methodId}:${version.version}:${crypto.randomUUID()}`,
     project, version, proof, targets, browserOnly });
   return { submission, unreadable };
@@ -239,6 +249,10 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
   readonly reconcileKeep?: (ordinal: number) => Promise<ProjectMethodKeepReconciliation>;
 } = {}): Promise<ProjectMethodResultRow[]> {
   const { items } = await database.listItems(jobId);
+  return projectMethodRowsFromItems(items, options);
+}
+
+export async function projectMethodRowsFromItems(items: readonly AutomationJobItem[], options: Parameters<typeof projectMethodResultRows>[2] = {}): Promise<ProjectMethodResultRow[]> {
   const { finishedTargets, reconcileUndo, reconcileKeep } = options;
   const byOrdinal = new Map(items.map(item => [item.ordinal, item]));
   const review = finishedTargets?.length ? finishedTargets.map((target, ordinal) => ({
