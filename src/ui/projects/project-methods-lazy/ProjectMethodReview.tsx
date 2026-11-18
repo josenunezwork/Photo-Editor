@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, undoProjectMethodResult, type ProjectMethodKeepOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
@@ -8,8 +7,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { planMethodEscalation } from '@/lib/automation/generalImage/methodEscalation';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
-import { localThumbnail, passingOrdinals, projectMethodExceptions, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
-import { passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
+import { passingOrdinals, projectMethodExceptions, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
 import { projectMethodKeepPorts } from './projectMethodKeepHost';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
