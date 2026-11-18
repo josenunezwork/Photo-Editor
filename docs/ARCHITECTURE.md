@@ -768,6 +768,8 @@ similarly explicit so an edit/undo path does not retain a stale GPU lease.
 
 Durable project work belongs under `src/lib/automation/project/jobs/`. Its IndexedDB ledger, coordinator and checked submission contracts retain reviewed metadata and receipts. Jobs use explicit pause, resume, cancel and review states. Interactive-run checkpoint records remain stored, but the retired reviewed-run workspace cannot resume them. Retirement adds no deletion or migration.
 
+Before a saved look runs, the compatibility check compares its helper and check identities with the installed catalog. Review recognizes both earlier per-photo receipts and a run stopped by a stale look. Retrying on samples carries supported settings into a new trial so acceptance can append a successor version. [Compatibility check](../src/lib/automation/generalImage/methodLocalCompatibility.ts) · [Stale result](../src/lib/automation/project/jobs/projectMethodStaleResult.ts) · [Sample retry](../src/ui/projects/project-methods-lazy/projectMethodReproof.ts)
+
 ### Provider, static, and hosted boundaries
 
 `src/lib/automation/provider/responsesProtocol.ts` supplies the OpenAI Responses-compatible
@@ -780,6 +782,7 @@ See [BYO-Key Browser Providers](./AUTOMATION.md#byo-key-browser-providers-agenti
 Provider-dependent routes require their own disclosed transfer and
 consent path; their local contract coverage is not a claim of provider quality,
 availability, cost, or deployment behavior.
+The security layer checks the configured image worker origin before the browser uses it. [Image worker origin policy](../src/lib/security/imageWorkerOrigin.ts)
 
 The Procedure Skill and Region Suggestion companion routes expose shared
 request builders and response parsers. Their fixed-fixture workflow canary uses

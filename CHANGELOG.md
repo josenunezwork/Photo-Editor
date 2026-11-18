@@ -16,6 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 - Saved looks show which photos have already been processed and can be applied to photos added later.
+- When a saved look was made with an earlier editor, the project explains why it needs to be tried again. **Try Again on Samples** opens sample selection with the saved settings, and you can save a new version after reviewing the results.
 - Project look review shows the result size and compares each prepared photo with its original. Keep one photo or all the ready ones, and undo an individual Keep to restore the original. If browser storage is short, the review shows how many fit and lets you check again after freeing space.
 - Make These Consistent shows each sample result as soon as it is ready instead of all at the end. Replacing a sample keeps the results and decisions of the others and tries only the new one. A sample the method could not start on shows its reason without a list of unmeasured checks. With no image engine connected, the engine choice is one line and a way to connect, not its sharing and spending terms; the on-device choice says it uses its own settings rather than the description.
 - Appearance follows the system for new installations, with remembered System, Light and Dark choices in View → Appearance. Light chrome uses neutral greys and a dark grey canvas surround.
@@ -36,7 +37,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Project screens share one image engine status and setup. Before requesting a look, you can see the total and per-step spending limits. The engine respects a lower session limit, and you can stop the request and return to your on-device settings.
 - The project toolbar labels photo sets as photos and shows the visible count when the grid hides items. Thumbnail size, crop and shortcuts are available from toolbar controls.
 - Project cards and pages show the next thing waiting and open directly at the relevant review section or culling view. Kept looks still count as photos, and the project shows one import result at a time.
+- The project page gives its waiting status one line with an action such as **Review** or **Apply to 2 Photos**. Look review counts the photos still waiting for Keep, then shows the total kept. A one-photo project cover shows the whole photo.
 - The Project Hub uses a compact photo-opening row above saved projects. Activity appears while work is running or has stopped and links to its project or results. Opening Ask from the Hub keeps the current project selected.
+- Activity shows progress and the main actions first, with secondary controls under **More**. Closing Activity from a project recipe returns focus to **Options**, and the project header stays in place while the recipe runs.
+- Ask loads when you open it. For a selected set it counts only photos with actual drafts and tells you once when a request needs the image engine, using the current connection status.
 - Hub search has one clear button. Live notifications appear in the Hub, and the notification history stays beside the editor.
 - The project footer summarizes the set in one line. **Details** opens the device information, and the storage bar appears when space needs attention.
 - The older AI Treatment, Full Project Request, Batch Treatment Scope, Local Region Cleanup and Adaptive Batch screens have retired. **Run Recipe** and **Jobs** remain available for recipe batches.
