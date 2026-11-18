@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IMAGE_ENGINE_QUICK_PREVIEW_LABEL } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
@@ -35,10 +36,11 @@ function remember() {
   act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
 }
 
-function panel(props: Partial<GeneralImageTaskPanelProps> & Pick<GeneralImageTaskPanelProps, 'pairWorker'>) {
+function panel(props: Partial<GeneralImageTaskPanelProps> & Pick<GeneralImageTaskPanelProps, 'pairWorker'>, strict = false) {
   const capture = vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }));
   const renderQuickVersion = vi.fn(async (_text: string, _longEdge: number, _signal: AbortSignal) => 'data:image/jpeg;quick');
-  render(<TooltipProvider><GeneralImageTaskPanel initialGoal={BACKGROUND} express onClose={vi.fn()} readAsset={vi.fn(async () => source)} captureCurrentPhoto={capture} renderQuickVersion={renderQuickVersion} {...props} /></TooltipProvider>);
+  const tree = <TooltipProvider><GeneralImageTaskPanel initialGoal={BACKGROUND} express onClose={vi.fn()} readAsset={vi.fn(async () => source)} captureCurrentPhoto={capture} renderQuickVersion={renderQuickVersion} {...props} /></TooltipProvider>;
+  render(strict ? <StrictMode>{tree}</StrictMode> : tree);
   return { renderQuickVersion };
 }
 
@@ -103,4 +105,12 @@ it('renders nothing for a request the device has no version of, and waits at the
   fireEvent.click(send);
   await waitFor(() => expect(card.renderQuickVersion).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(quickLayer()).not.toBeNull());
+});
+
+it('still shows it when the panel is mounted twice on open, as React does in development', async () => {
+  remember();
+  const live = liveController();
+  const { renderQuickVersion } = panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })) }, true);
+  await waitFor(() => expect(quickLayer()).not.toBeNull());
+  expect(renderQuickVersion.mock.calls.filter(([, , signal]) => !signal.aborted)).toHaveLength(1);
 });

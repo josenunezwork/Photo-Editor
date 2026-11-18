@@ -281,7 +281,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // Once per panel, when its request is first sent.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sent]);
-  useEffect(() => () => quickRequest.current?.abort(), []);
+  // Cleared as well as aborted, so a remount (React's development double mount) renders it again.
+  useEffect(() => () => { quickRequest.current?.abort(); quickRequest.current = null; }, []);
   const engineImageShown = !!state.view && (state.view.partialPreview != null || state.view.candidates.length > 0 || selected !== null);
   useEffect(() => { if (engineImageShown) { quickRequest.current?.abort(); setQuickVersion(null); } }, [engineImageShown]);
   const quickVersionShown = quickVersion !== null && sent && !engineImageShown && (state.view === null || state.view.phase === 'idle' || ACTIVE.has(state.view.phase));
