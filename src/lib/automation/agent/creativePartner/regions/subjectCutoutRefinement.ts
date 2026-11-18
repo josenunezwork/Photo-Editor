@@ -535,8 +535,8 @@ function matteHoleLooksLikeBackground(width: number, height: number, alpha: Uint
     let bgDistance = 0, fgDistance = 0, inDistribution = rgba[i * 4 + 3] === 255;
     for (let c = 0; c < 3; c += 1) {
       const value = rgba[i * 4 + c]!, delta = value - background.mean[c]!;
-      // Downsampling narrow backdrop gaps mixes their pixels with the product edge, even against a uniform backdrop.
-      const tolerance = Math.max(16, Math.min(24, 3 * Math.sqrt(background.variance[c]!)));
+      // A busy exterior must not turn its broad variance into permission to erase the subject.
+      const tolerance = Math.max(8, Math.min(24, 3 * Math.sqrt(background.variance[c]!)));
       if (Math.abs(delta) > tolerance) inDistribution = false;
       bgDistance += delta * delta;
       fgDistance += (value - foreground[c]!) ** 2;

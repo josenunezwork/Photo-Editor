@@ -73,8 +73,7 @@ export function subjectCutoutNeedsEdgeCheck(quality: SubjectCutoutQuality): bool
 
 /** A studio rim must cross a local source edge above measured exterior sweep noise. */
 export function measureStudioRimAgreement(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array, sweep: StudioSweepField): number {
-  // A small area of compression noise can inflate the exterior percentile above the lighting fit’s residual.
-  const minimum = Math.max(6, 2.5 * Math.min(sweep.noiseSigma, sweep.fieldRms));
+  const minimum = Math.max(6, 2.5 * sweep.noiseSigma);
   const steps = [-1, 1, -width, width];
   let supported = 0, crossings = 0;
   for (let y = 4; y < height - 4; y++) for (let x = 4; x < width - 4; x++) {
