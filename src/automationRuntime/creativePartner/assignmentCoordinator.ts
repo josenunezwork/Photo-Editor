@@ -39,7 +39,7 @@ import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePar
 import {
   creativeAssignmentClauseBudgetOverflowV1, creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1,
   creativeAssignmentSubmittedClauseIdsV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, scaleCreativeAssignmentChangeV1,
-  type CreativeAssignmentConversationV1,
+  type CreativeAssignmentConversationV1, type CreativeAssignmentEarlierKeepV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   describeAlreadySatisfiedReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentKeptUndoneReplyV1, describeCreativeAssignmentClauseBudgetHintV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
@@ -240,6 +240,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
    * Keep (a crop, say, which empties the baseline again) sits beneath is the host's to read from History.
    */
   let undoableKeep: CreativeAssignmentRestorableKeepV1 | null = null;
+  /** What an earlier visit kept on this photo; the interpreter consults it only while this visit has changed nothing. */
+  let readEarlierKeep: (() => CreativeAssignmentEarlierKeepV1 | null) | null = null;
+  const earlierKeep = (): CreativeAssignmentEarlierKeepV1 | null => {
+    try { return readEarlierKeep?.() ?? null; } catch { return null; }
+  };
   /** MAGIC1 L2: the newest strength asked for while other work ran; only the latest is ever rendered. */
   let pendingStrength: number | null = null;
   let pendingCropReposition: Extract<import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentOperationValueV1, { kind: 'crop' }> | null = null;
@@ -263,6 +268,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       firstStep: first ? Object.freeze({ before: first.before, after: first.after }) : null,
       baselineGraph,
       triedDirections: Object.freeze([...triedDirections]),
+      earlierKeep: last ? null : earlierKeep(),
     });
   }
   function forgetSteps(): void { steps = []; keptDepth = 0; pendingStrength = null; pendingCropReposition = null; triedDirections = []; keptIsNewest = false; }
@@ -1807,6 +1813,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     }, refersToKeep(text: string): boolean {
       return !state.disposed && keptIsNewest && unkeptStep() === null && !interruption.hasPending() && !state.publicationAttempt
         && creativeAssignmentFollowUpV1(text)?.kind === 'undo';
+    }, rememberEarlierKeep(read: (() => CreativeAssignmentEarlierKeepV1 | null) | null): void {
+      readEarlierKeep = state.disposed ? null : read;
     }, peekRestorableKeep(): CreativeAssignmentRestorableKeepV1 | null {
       return state.disposed ? null : undoableKeep;
     }, restoreUndoneKeep(held: CreativeAssignmentRestorableKeepV1 | null): boolean {

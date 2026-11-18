@@ -1,6 +1,12 @@
 import { readAskPhotoConversation } from '@/lib/library/askPhotoConversations';
+import { readAskPhotoEditMemory, type StoredAskKeep, type StoredAskKeptEffect } from '@/lib/library/askPhotoEditMemory';
 import type { CreativeAssignmentRestorableKeepV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
-import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import { creativeAssignmentFollowUpV1, type CreativeAssignmentEarlierKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { fnv1a64 } from '@/lib/automation/core/fnv1a64';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import type { Document } from '@/model/Document';
 import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { isBackgroundBlurOnlyRequestV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import type { GeneralImageKeptUndoMemory } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
@@ -168,4 +174,74 @@ export async function replayAskPhotoRequests(
     if (result.code === 'refused' || !await waitForAskPhotoDraft(session, signal, current)) return false;
   }
   return current();
+}
+
+// ── Edit memory: what a Keep left on the photo, for the next visit ──────────
+
+/** Steps a Keep bakes into pixels or only toggles: the next visit cannot stack on or take back those. */
+const UNREMEMBERED_KINDS: ReadonlySet<string> = new Set(['crop', 'straighten', 'denoise', 'invert']);
+const MEMORY_WORDING_LIMIT = 8;
+const MEMORY_EFFECT_LIMIT = 24;
+
+function effectPrint(node: AdjustmentNode): string {
+  const params = Object.keys(node.params).sort().map(name => [name, node.params[name]]);
+  return fnv1a64(JSON.stringify([node.type, node.enabled, node.opacity ?? 1, params]));
+}
+function documentEffects(document: Document): ReadonlyMap<string, AdjustmentNode> {
+  const effects = new Map<string, AdjustmentNode>();
+  for (const layer of document.layers) for (const node of layer.effects) effects.set(node.id, node);
+  return effects;
+}
+
+/**
+ * The record of one Keep: the kept whole-photo amounts, the words that asked, and the adjustment nodes the
+ * Keep wrote or changed. A later Keep in the same visit also carries the nodes the visit's earlier Keep
+ * wrote, because the visit's graph holds both. Null when the Keep left no node the next visit can find,
+ * such as a crop that baked everything into pixels.
+ */
+export function askPhotoKeepMemory(input: Readonly<{
+  visit: string;
+  graph: CreativeAssignmentGraphV1;
+  wordings: readonly string[];
+  before: Document | null;
+  after: Document;
+  storageKey: string;
+}>): StoredAskKeep | null {
+  const operations = input.graph.operations.flatMap(operation => {
+    if (operation.scope.kind !== 'whole-photo' || UNREMEMBERED_KINDS.has(operation.kind)) return [];
+    const { kind, instanceId: _instance, scope: _scope, ...values } = operation;
+    return [{ kind, values: values as Readonly<Record<string, number>> }];
+  });
+  if (operations.length === 0) return null;
+  const earlier = new Map((input.before ? [...documentEffects(input.before)] : []).map(([id, node]) => [id, effectPrint(node)]));
+  const carried = new Set(readAskPhotoEditMemory(input.storageKey).find(keep => keep.visit === input.visit)?.effects.map(effect => effect.id) ?? []);
+  const effects: StoredAskKeptEffect[] = [];
+  for (const [id, node] of documentEffects(input.after)) {
+    const print = effectPrint(node);
+    if (earlier.get(id) !== print || carried.has(id)) effects.push({ id, print });
+  }
+  if (effects.length === 0 || effects.length > MEMORY_EFFECT_LIMIT) return null;
+  const wordings = [...new Set(input.wordings.map(wording => wording.trim()).filter(Boolean))].slice(-MEMORY_WORDING_LIMIT).map(wording => wording.slice(0, 2000));
+  return { visit: input.visit, operations, wordings, effects };
+}
+
+/**
+ * The newest Keep remembered for this photo, read against the photo as it is now. The photo carries it
+ * when every node it wrote is present and unchanged, and has lost it when none is; when only some are, or
+ * they were edited by hand, what is on the photo is neither, so nothing is offered.
+ */
+export function readAskEarlierKeep(storageKey: string | null, document: Document | null): CreativeAssignmentEarlierKeepV1 | null {
+  if (!storageKey || !document) return null;
+  const keep = readAskPhotoEditMemory(storageKey).at(-1);
+  if (!keep) return null;
+  const operations: CreativeAssignmentOperationValueV1[] = [];
+  for (const operation of keep.operations) {
+    const value = parseCreativeAssignmentOperationValueV1({ kind: operation.kind, ...operation.values });
+    if (!value || UNREMEMBERED_KINDS.has(value.kind)) return null;
+    operations.push(value);
+  }
+  const live = documentEffects(document);
+  const present = keep.effects.filter(effect => live.has(effect.id));
+  if (present.length > 0 && (present.length < keep.effects.length || present.some(effect => effectPrint(live.get(effect.id)!) !== effect.print))) return null;
+  return Object.freeze({ operations: Object.freeze(operations), wordings: Object.freeze([...keep.wordings]), onPhoto: present.length > 0 });
 }
