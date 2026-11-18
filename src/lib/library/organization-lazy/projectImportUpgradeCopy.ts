@@ -21,6 +21,22 @@ function sizeDetail(summary: ImportUpgradeSizeSummary | null): string {
   return ` (${countNoun(summary.smallerCount, 'smaller file')})`;
 }
 
+function formatNamedTitles(titles: readonly string[]): string {
+  if (titles.length === 0) return '';
+  const shown = titles.slice(0, 3).map(title => `“${title}”`).join(', ');
+  return ` (${shown}${titles.length > 3 ? ', …' : ''})`;
+}
+
+function changedAfterReplaceSentence(skippedTitles: readonly string[]): string {
+  const count = skippedTitles.length;
+  if (count === 0) return '';
+  const names = formatNamedTitles(skippedTitles);
+  if (count === 1) {
+    return `1 photo was changed after the replace and was left as it is${names}.`;
+  }
+  return `${count.toLocaleString()} photos were changed after the replace and were left as they are${names}.`;
+}
+
 export const PROJECT_IMPORT_UPGRADE_COPY = {
   matchNotice: (count: number, summary: ImportUpgradeSizeSummary | null): string =>
     (count === 1
@@ -82,8 +98,12 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
     if (skipped.length === 0) return base;
     return `${base} Kept ${countNoun(skipped.length, 'photo')} separate${reasonText}.`;
   },
-  undoneSummary: (restored: number): string =>
-    `Undid replace — restored ${countNoun(restored, 'earlier photo')} and put back the imported ${restored === 1 ? 'tile' : 'tiles'}.`,
+  undoneSummary: (restored: number, skippedTitles: readonly string[] = []): string => {
+    const base = `Undid replace — restored ${countNoun(restored, 'earlier photo')} and put back the imported ${restored === 1 ? 'tile' : 'tiles'}.`;
+    if (skippedTitles.length === 0) return base;
+    return `${base} ${changedAfterReplaceSentence(skippedTitles)}`;
+  },
+  changedAfterReplaceSentence,
   skippedHeading: 'Kept as separate photos',
   skippedRow: (title: string, reason: string): string => `“${title}” — ${reason}`,
   refusal: {

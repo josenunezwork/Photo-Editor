@@ -240,7 +240,16 @@ export function useProjectImportResults(): ProjectImportResults {
       updateReport(owner, id, entry => {
         if (entry.upgrade?.phase !== 'replaced') return entry;
         if (outcome.status === 'undone') {
-          return { ...entry, upgrade: { phase: 'undone', summaryText: copyMod.PROJECT_IMPORT_UPGRADE_COPY.undoneSummary(outcome.restoredCount) } };
+          return {
+            ...entry,
+            upgrade: {
+              phase: 'undone',
+              summaryText: copyMod.PROJECT_IMPORT_UPGRADE_COPY.undoneSummary(
+                outcome.restoredCount,
+                outcome.skippedTitles,
+              ),
+            },
+          };
         }
         return { ...entry, upgrade: { ...entry.upgrade, undoing: false, undoError: outcome.reason } };
       });

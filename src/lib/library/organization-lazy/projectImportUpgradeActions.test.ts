@@ -522,4 +522,198 @@ describe('projectImportUpgradeActions', () => {
     expect(afterUndo.documents[0]!.versions).toBeUndefined();
     expect(afterUndo.documents[1]!.id).toBe('in-handle');
   });
+
+  it('skips and names photos whose head or versions changed since replacing while undoing every other photo', async () => {
+    const existing = [
+      makeSnapshotPhoto('ex-1', 'SKU-CROP', 320, 320, 'tile-320-1', THUMB_SMALL),
+      makeSnapshotPhoto('ex-2', 'SKU-PIN', 320, 320, 'tile-320-2', THUMB_SMALL),
+      makeSnapshotPhoto('ex-3', 'SKU-OPEN', 320, 320, 'tile-320-3', THUMB_SMALL),
+      makeSnapshotPhoto('ex-4', 'SKU-INTACT', 320, 320, 'tile-320-4', THUMB_SMALL),
+    ];
+    const incoming = [
+      makeSnapshotPhoto('in-1', 'SKU-CROP', 1200, 1200, 'tile-1200-1', THUMB_LARGE),
+      makeSnapshotPhoto('in-2', 'SKU-PIN', 1200, 1200, 'tile-1200-2', THUMB_LARGE),
+      makeSnapshotPhoto('in-3', 'SKU-OPEN', 1200, 1200, 'tile-1200-3', THUMB_LARGE),
+      makeSnapshotPhoto('in-4', 'SKU-INTACT', 1200, 1200, 'tile-1200-4', THUMB_LARGE),
+    ];
+    await saveProject({
+      id: 'proj-partial-undo',
+      name: 'Partial Undo',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [...existing, ...incoming],
+    });
+
+    const loaded = (await loadProjectStrict('proj-partial-undo'))!;
+    const pairs = await findImportUpgradeMatches({
+      documents: loaded.documents,
+      priorDocumentIds: new Set(existing.map(doc => doc.id)),
+    });
+    expect(pairs).toHaveLength(4);
+
+    const runResult = await replaceProjectImportUpgrades(
+      { projectId: 'proj-partial-undo', projectCreatedAt: 10, pairs },
+      {
+        verifySnapshotExists: async () => true,
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+        now: () => 100,
+      },
+    );
+    expect(runResult.replacedCount).toBe(4);
+
+    // Mutate 3 of the 4 photos after replacing:
+    // 1. ex-1 gets a saved crop head.
+    // 2. ex-2 has its archived version pinned.
+    // 3. ex-3 is opened in the editor tab.
+    const afterReplace = (await loadProjectStrict('proj-partial-undo'))!;
+    await saveProject({
+      ...afterReplace,
+      updatedAt: 150,
+      documents: afterReplace.documents.map(doc => {
+        if (doc.id === 'ex-1') {
+          return {
+            ...doc,
+            width: 900,
+            height: 900,
+            revisionAtAdd: 9,
+            source: { kind: 'snapshot', tileDocumentId: 'tile-cropped-900', fidelity: 'editable' },
+            versions: [
+              ...(doc.versions ?? []),
+              { id: 'ver-crop', tileDocumentId: 'tile-1200-1', savedAt: 140, estimatedBytes: 1000, revisionAtSave: 1 },
+            ],
+          };
+        }
+        if (doc.id === 'ex-2') {
+          return {
+            ...doc,
+            versions: (doc.versions ?? []).map(version => ({ ...version, pinned: true })),
+          };
+        }
+        return doc;
+      }),
+    });
+
+    const undoResult = await undoProjectImportUpgrades(runResult.undoReceipt!, {
+      isPhotoOpenInCurrentTab: (_projectId, refId) => refId === 'ex-3',
+      isCloudBacked: () => false,
+      now: () => 200,
+    });
+    expect(undoResult).toMatchObject({
+      status: 'undone',
+      restoredCount: 1,
+      skippedTitles: ['SKU-CROP', 'SKU-PIN', 'SKU-OPEN'],
+    });
+    if (undoResult.status !== 'undone') throw new Error('Expected partial undo');
+
+    const summary = COPY.undoneSummary(undoResult.restoredCount, undoResult.skippedTitles);
+    expect(summary).toContain('3 photos were changed after the replace and were left as they are');
+    expect(summary).toContain('“SKU-CROP”');
+    expect(summary).toContain('“SKU-PIN”');
+    expect(summary).toContain('“SKU-OPEN”');
+
+    const afterUndo = (await loadProjectStrict('proj-partial-undo'))!;
+    // 4 existing + 1 restored incoming tile (in-4) = 5 documents; in-1..in-3 remain merged in ex-1..ex-3.
+    expect(afterUndo.documents.map(doc => doc.id)).toEqual(['ex-1', 'ex-2', 'ex-3', 'ex-4', 'in-4']);
+    expect(afterUndo.documents.find(doc => doc.id === 'ex-1')!.source)
+      .toEqual({ kind: 'snapshot', tileDocumentId: 'tile-cropped-900', fidelity: 'editable' });
+    expect(afterUndo.documents.find(doc => doc.id === 'ex-2')!.source)
+      .toEqual({ kind: 'snapshot', tileDocumentId: 'tile-1200-2', fidelity: 'editable' });
+    expect(afterUndo.documents.find(doc => doc.id === 'ex-3')!.source)
+      .toEqual({ kind: 'snapshot', tileDocumentId: 'tile-1200-3', fidelity: 'editable' });
+    expect(afterUndo.documents.find(doc => doc.id === 'ex-4')).toMatchObject({
+      width: 320,
+      height: 320,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-320-4', fidelity: 'editable' },
+    });
+    expect(afterUndo.documents.find(doc => doc.id === 'ex-4')!.versions).toBeUndefined();
+    expect(afterUndo.documents.find(doc => doc.id === 'ex-4')!.replacedSource).toBeUndefined();
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('restores only the head, added version entry, and removed tile on Undo so later ratings, flags, renames, colour labels, and product details survive', async () => {
+    const priorVersion: LibraryDocumentVersion = {
+      id: 'v-earlier',
+      tileDocumentId: 'tile-v0',
+      savedAt: 5,
+      estimatedBytes: 200,
+      revisionAtSave: 0,
+    };
+    const existing = makeSnapshotPhoto('ex-meta', 'OLD-NAME', 320, 320, 'tile-320-meta', THUMB_SMALL, {
+      rating: 2,
+      versions: [priorVersion],
+    });
+    const incoming = makeSnapshotPhoto('in-meta', 'OLD-NAME', 1200, 1200, 'tile-1200-meta', THUMB_LARGE);
+
+    await saveProject({
+      id: 'proj-meta-undo',
+      name: 'Metadata Survival',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [existing, incoming],
+    });
+
+    const loaded = (await loadProjectStrict('proj-meta-undo'))!;
+    const pairs = await findImportUpgradeMatches({
+      documents: loaded.documents,
+      priorDocumentIds: new Set(['ex-meta']),
+    });
+    const runResult = await replaceProjectImportUpgrades(
+      { projectId: 'proj-meta-undo', projectCreatedAt: 10, pairs },
+      {
+        verifySnapshotExists: async () => true,
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+        now: () => 100,
+      },
+    );
+    expect(runResult.replacedCount).toBe(1);
+    // Ensure the receipt never retains a full copy of the prior existing record.
+    expect('priorExistingRef' in runResult.undoReceipt!.entries[0]!).toBe(false);
+
+    // Edit metadata (rating, flag, rename, colour label, product details) AFTER the replace.
+    const afterReplace = (await loadProjectStrict('proj-meta-undo'))!;
+    await saveProject({
+      ...afterReplace,
+      updatedAt: 140,
+      documents: afterReplace.documents.map(doc =>
+        doc.id === 'ex-meta'
+          ? ({
+              ...doc,
+              title: 'RENAMED-AFTER-REPLACE',
+              rating: 5,
+              flag: 'pick' as const,
+              colorLabel: 'green',
+              product: { sku: 'NEW-SKU-99', price: '$49' },
+            } as LibraryDocumentRef)
+          : doc),
+    });
+
+    const undoResult = await undoProjectImportUpgrades(runResult.undoReceipt!, {
+      isPhotoOpenInCurrentTab: () => false,
+      isCloudBacked: () => false,
+      now: () => 200,
+    });
+    expect(undoResult).toMatchObject({
+      status: 'undone',
+      restoredCount: 1,
+      skippedTitles: [],
+    });
+
+    const afterUndo = (await loadProjectStrict('proj-meta-undo'))!;
+    expect(afterUndo.documents.map(doc => doc.id)).toEqual(['ex-meta', 'in-meta']);
+    const restored = afterUndo.documents[0]! as LibraryDocumentRef & Record<string, unknown>;
+    expect(restored.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-320-meta', fidelity: 'editable' });
+    expect(restored.width).toBe(320);
+    expect(restored.height).toBe(320);
+    expect(restored.versions).toEqual([priorVersion]);
+    expect(restored.replacedSource).toBeUndefined();
+    // Every later metadata edit survived Undo.
+    expect(restored.title).toBe('RENAMED-AFTER-REPLACE');
+    expect(restored.rating).toBe(5);
+    expect(restored.flag).toBe('pick');
+    expect(restored.colorLabel).toBe('green');
+    expect(restored.product).toEqual({ sku: 'NEW-SKU-99', price: '$49' });
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
 });

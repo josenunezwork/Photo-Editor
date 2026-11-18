@@ -17,11 +17,13 @@ import {
 import {
   isValidPhotoReplacement,
   matchesProjectPhotoHead,
+  readPhotoReplacement,
   type ProjectPhotoHead,
 } from '@/lib/library/projectPhotoHead';
 import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/library/projectPhotoOpenLock';
 import type {
   LibraryDocumentRef,
+  LibraryDocumentVersion,
   LibraryPhotoReplacement,
   LibraryProject,
   SnapshotFidelity,
@@ -42,10 +44,26 @@ export interface ImportUpgradeSkippedPair {
   readonly reason: string;
 }
 
+export interface ImportUpgradeUndoHeadState {
+  readonly source: LibraryDocumentRef['source'];
+  readonly originalHandle?: FileSystemFileHandle;
+  readonly width: number;
+  readonly height: number;
+  readonly layerCount: number;
+  readonly revisionAtAdd?: number;
+  readonly storageBytes?: number;
+  readonly thumbnail: string | null;
+  readonly hadVersionsArray: boolean;
+  readonly postReplaceVersionState: readonly { readonly id: string; readonly pinned: boolean }[];
+  readonly filledCaptureFromIncoming: boolean;
+  readonly replacedSource?: LibraryPhotoReplacement;
+}
+
 export interface ImportUpgradeUndoEntry {
   readonly existingId: string;
   readonly incomingId: string;
-  readonly priorExistingRef: LibraryDocumentRef;
+  readonly title: string;
+  readonly priorHeadState: ImportUpgradeUndoHeadState;
   readonly priorIncomingRef: LibraryDocumentRef;
   readonly installedHead: ProjectPhotoHead;
   readonly installedVersionId: string;
@@ -67,7 +85,12 @@ export interface ProjectImportUpgradeRunResult {
 }
 
 export type ProjectImportUpgradeUndoResult =
-  | { readonly status: 'undone'; readonly restoredCount: number; readonly project: LibraryProject }
+  | {
+      readonly status: 'undone';
+      readonly restoredCount: number;
+      readonly skippedTitles: readonly string[];
+      readonly project: LibraryProject;
+    }
   | { readonly status: 'refused'; readonly reason: string };
 
 export interface ImportUpgradeActionPorts {
@@ -333,8 +356,9 @@ export async function replaceProjectImportUpgrades(
           const savedAt = nowFn();
 
           let txRefusal: CapacitySafeVersionRefusalV1 | 'open-in-editor' | 'cloud' | null = null;
-          let capturedPriorExisting: LibraryDocumentRef | null = null;
+          let capturedPriorHeadState: ImportUpgradeUndoHeadState | null = null;
           let capturedPriorIncoming: LibraryDocumentRef | null = null;
+          let capturedTitle = pair.title;
 
           const result = await mutateTileReferences(request.projectId, fresh => {
             if (fresh.createdAt !== request.projectCreatedAt || fresh.deletedAt !== undefined) return null;
@@ -359,10 +383,8 @@ export async function replaceProjectImportUpgrades(
               return null;
             }
 
-            capturedPriorExisting = structuredClone({
-              ...liveExisting,
-              thumbnail: priorExistingThumb ?? liveExisting.thumbnail,
-            });
+            capturedTitle = liveExisting.title;
+            const priorReplacedSource = readPhotoReplacement(liveExisting);
             capturedPriorIncoming = structuredClone({
               ...liveIncoming,
               thumbnail: priorIncomingThumb ?? liveIncoming.thumbnail,
@@ -426,16 +448,22 @@ export async function replaceProjectImportUpgrades(
             }
 
             let replacementInvalid = false;
+            let postReplaceVersionState: readonly { readonly id: string; readonly pinned: boolean }[] = [];
             const documents = plan.project.documents
               .filter(doc => doc.id !== liveIncoming.id)
               .map((doc): LibraryDocumentRef => {
                 if (doc.id !== liveExisting.id) return doc;
                 const { photoMeasurements: _staleMeasurements, ...kept } = doc;
                 const capture = liveExisting.capture ?? liveIncoming.capture;
+                const versions = doc.versions ?? [];
+                postReplaceVersionState = versions.map(version => ({
+                  id: version.id,
+                  pinned: Boolean(version.pinned),
+                }));
                 const replacedSource: LibraryPhotoReplacement = {
                   tileDocumentId: nextTileDocumentId,
                   archivedVersionId: versionId,
-                  priorVersionIds: (doc.versions ?? []).map(version => version.id),
+                  priorVersionIds: versions.map(version => version.id),
                 };
                 if (!isValidPhotoReplacement(replacedSource)) {
                   replacementInvalid = true;
@@ -448,6 +476,21 @@ export async function replaceProjectImportUpgrades(
               });
             if (replacementInvalid) return null;
 
+            capturedPriorHeadState = {
+              source: structuredClone(liveExisting.source),
+              ...(liveExisting.originalHandle !== undefined ? { originalHandle: liveExisting.originalHandle } : {}),
+              width: liveExisting.width,
+              height: liveExisting.height,
+              layerCount: liveExisting.layerCount,
+              ...(liveExisting.revisionAtAdd !== undefined ? { revisionAtAdd: liveExisting.revisionAtAdd } : {}),
+              ...(liveExisting.storageBytes !== undefined ? { storageBytes: liveExisting.storageBytes } : {}),
+              thumbnail: priorExistingThumb ?? liveExisting.thumbnail,
+              hadVersionsArray: liveExisting.versions !== undefined,
+              postReplaceVersionState,
+              filledCaptureFromIncoming: liveExisting.capture === undefined && liveIncoming.capture !== undefined,
+              ...(priorReplacedSource !== undefined ? { replacedSource: structuredClone(priorReplacedSource) } : {}),
+            };
+
             return {
               ...plan.project,
               documents,
@@ -456,7 +499,7 @@ export async function replaceProjectImportUpgrades(
             committed = didCommit;
           });
 
-          if (result.status !== 'changed' || !capturedPriorExisting || !capturedPriorIncoming) {
+          if (result.status !== 'changed' || !capturedPriorHeadState || !capturedPriorIncoming) {
             committed = false;
             if (txRefusal === 'version-slots-full') return COPY.refusal.versionsFull;
             if (txRefusal === 'open-in-editor') return COPY.refusal.openInEditor;
@@ -469,7 +512,8 @@ export async function replaceProjectImportUpgrades(
           undoEntries.push({
             existingId: pair.existingId,
             incomingId: pair.incomingId,
-            priorExistingRef: capturedPriorExisting,
+            title: capturedTitle,
+            priorHeadState: capturedPriorHeadState,
             priorIncomingRef: capturedPriorIncoming,
             installedHead: { tileDocumentId: nextTileDocumentId, revisionAtAdd: nextRevision },
             installedVersionId: versionId,
@@ -560,9 +604,135 @@ function reconstructOriginalOrder(
   return ordered;
 }
 
+function applyUndoHeadState(
+  liveExisting: LibraryDocumentRef,
+  entry: ImportUpgradeUndoEntry,
+): LibraryDocumentRef {
+  const { priorHeadState } = entry;
+  const remainingVersions = (liveExisting.versions ?? []).filter(
+    version => version.id !== entry.installedVersionId,
+  );
+  const next: LibraryDocumentRef & {
+    originalHandle?: FileSystemFileHandle;
+    revisionAtAdd?: number;
+    storageBytes?: number;
+    versions?: readonly LibraryDocumentVersion[];
+    capture?: LibraryDocumentRef['capture'];
+    photoMeasurements?: LibraryDocumentRef['photoMeasurements'];
+    replacedSource?: LibraryPhotoReplacement;
+  } = {
+    ...liveExisting,
+    source: structuredClone(priorHeadState.source),
+    width: priorHeadState.width,
+    height: priorHeadState.height,
+    layerCount: priorHeadState.layerCount,
+    thumbnail: priorHeadState.thumbnail,
+  };
+  delete next.photoMeasurements;
+  if (priorHeadState.originalHandle !== undefined) next.originalHandle = priorHeadState.originalHandle;
+  else delete next.originalHandle;
+  if (priorHeadState.revisionAtAdd !== undefined) next.revisionAtAdd = priorHeadState.revisionAtAdd;
+  else delete next.revisionAtAdd;
+  if (priorHeadState.storageBytes !== undefined) next.storageBytes = priorHeadState.storageBytes;
+  else delete next.storageBytes;
+  if (remainingVersions.length > 0 || priorHeadState.hadVersionsArray) next.versions = remainingVersions;
+  else delete next.versions;
+  if (priorHeadState.filledCaptureFromIncoming) delete next.capture;
+  if (priorHeadState.replacedSource !== undefined) {
+    next.replacedSource = structuredClone(priorHeadState.replacedSource);
+  } else {
+    delete next.replacedSource;
+  }
+  return next;
+}
+
+function canUndoReplacedEntry(
+  fresh: LibraryProject,
+  entry: ImportUpgradeUndoEntry,
+  projectId: string,
+  isPhotoOpenInCurrentTab: (projectId: string, refId: string) => boolean,
+): LibraryDocumentRef | null {
+  if (isPhotoOpenInCurrentTab(projectId, entry.existingId)
+    || isPhotoOpenInCurrentTab(projectId, entry.incomingId)) {
+    return null;
+  }
+  const liveExisting = uniqueRef(fresh, entry.existingId);
+  if (!liveExisting || liveExisting.source.kind !== 'snapshot') return null;
+  if (!matchesProjectPhotoHead(liveExisting, entry.installedHead)) return null;
+  const liveVersions = liveExisting.versions ?? [];
+  const expectedVersions = entry.priorHeadState.postReplaceVersionState;
+  if (liveVersions.length !== expectedVersions.length) return null;
+  for (let index = 0; index < liveVersions.length; index += 1) {
+    if (liveVersions[index]!.id !== expectedVersions[index]!.id
+      || Boolean(liveVersions[index]!.pinned) !== expectedVersions[index]!.pinned) {
+      return null;
+    }
+  }
+  const installedVersion = liveVersions.find(version => version.id === entry.installedVersionId);
+  if (!installedVersion || installedVersion.tileDocumentId !== entry.archivedTileDocumentId) {
+    return null;
+  }
+  if (fresh.documents.some(doc => doc.id === entry.incomingId)) return null;
+  return liveExisting;
+}
+
+async function withPerEntryPhotoWriteLocks<T>(
+  projectId: string,
+  entries: readonly ImportUpgradeUndoEntry[],
+  withPhotoWrite: typeof withProjectPhotoWrite,
+  run: (
+    lockedExistingIds: ReadonlySet<string>,
+    lockRefusal: ProjectPhotoWriteRefusal | null,
+  ) => Promise<T>,
+): Promise<T> {
+  const seenIds = new Set<string>();
+  const disjoint = entries.filter(entry => {
+    if (entry.existingId === entry.incomingId
+      || seenIds.has(entry.existingId)
+      || seenIds.has(entry.incomingId)) {
+      return false;
+    }
+    seenIds.add(entry.existingId);
+    seenIds.add(entry.incomingId);
+    return true;
+  });
+  const ordered = [...disjoint].sort((a, b) => a.existingId.localeCompare(b.existingId));
+  const lockedExistingIds = new Set<string>();
+  let lastRefusal: ProjectPhotoWriteRefusal | null = null;
+
+  const step = async (index: number): Promise<T> => {
+    if (index >= ordered.length) {
+      return run(lockedExistingIds, lastRefusal);
+    }
+    const entry = ordered[index]!;
+    const pairIds = [entry.existingId, entry.incomingId].sort();
+    const firstOutcome = await withPhotoWrite(projectId, pairIds[0]!, async () => {
+      const secondOutcome = await withPhotoWrite(projectId, pairIds[1]!, async () => {
+        lockedExistingIds.add(entry.existingId);
+        return { ok: true as const, value: await step(index + 1) };
+      });
+      if (typeof secondOutcome === 'string') {
+        lastRefusal = secondOutcome;
+        return { skipped: true as const };
+      }
+      return { skipped: false as const, value: secondOutcome.value };
+    });
+    if (typeof firstOutcome === 'string') {
+      lastRefusal = firstOutcome;
+      return step(index + 1);
+    }
+    if (firstOutcome.skipped) {
+      return step(index + 1);
+    }
+    return firstOutcome.value;
+  };
+  return step(0);
+}
+
 /**
- * Restores every replaced photo's exact pre-replace record and re-attaches
- * every removed duplicate tile in one `mutateProjectTileReferences` transaction.
+ * Reverts each still-unchanged replacement in `receipt` by restoring only the
+ * head, added version-shelf entry, and removed incoming tile, while skipping and
+ * naming any photo whose head or version shelf changed after the replace.
  */
 export async function undoProjectImportUpgrades(
   receipt: ProjectImportUpgradeUndoReceipt,
@@ -578,22 +748,41 @@ export async function undoProjectImportUpgrades(
   const onProjectCommitted = overrides.onProjectCommitted ?? defaultPublishProject;
   const nowFn = overrides.now ?? Date.now;
 
-  const lockIds = receipt.entries.flatMap(entry => [entry.existingId, entry.incomingId]);
-  for (const id of lockIds) {
-    if (isPhotoOpenInCurrentTab(receipt.projectId, id)) {
-      return { status: 'refused', reason: COPY.refusal.undoOpenInEditor };
+  const openCandidates: ImportUpgradeUndoEntry[] = [];
+  for (const entry of receipt.entries) {
+    if (!isPhotoOpenInCurrentTab(receipt.projectId, entry.existingId)
+      && !isPhotoOpenInCurrentTab(receipt.projectId, entry.incomingId)) {
+      openCandidates.push(entry);
     }
   }
+  if (openCandidates.length === 0) {
+    return { status: 'refused', reason: COPY.refusal.undoOpenInEditor };
+  }
 
-  const locked = await withOrderedPhotoWriteLocks(
+  return withPerEntryPhotoWriteLocks(
     receipt.projectId,
-    lockIds,
+    openCandidates,
     withPhotoWrite,
-    async (): Promise<ProjectImportUpgradeUndoResult> => {
+    async (lockedExistingIds, lockRefusal): Promise<ProjectImportUpgradeUndoResult> => {
+      if (lockedExistingIds.size === 0) {
+        return {
+          status: 'refused',
+          reason: lockRefusal ? writeLockRefusalReason(lockRefusal) : COPY.refusal.undoOpenInEditor,
+        };
+      }
+
       const savedAt = nowFn();
-      let refusalReason: string = COPY.refusal.undoChanged;
+      let refusalReason: string | null = null;
+      let skippedTitles: string[] = [];
+      let restoredCount = 0;
+
       const result = await mutateTileReferences(receipt.projectId, fresh => {
+        refusalReason = null;
+        skippedTitles = [];
+        restoredCount = 0;
+
         if (fresh.createdAt !== receipt.projectCreatedAt || fresh.deletedAt !== undefined) {
+          refusalReason = COPY.refusal.undoChanged;
           return null;
         }
         if (isCloudBacked(receipt.projectId, fresh)) {
@@ -605,24 +794,22 @@ export async function undoProjectImportUpgrades(
         const restoredIncomingById = new Map<string, LibraryDocumentRef>();
 
         for (const entry of receipt.entries) {
-          if (isPhotoOpenInCurrentTab(receipt.projectId, entry.existingId)
-            || isPhotoOpenInCurrentTab(receipt.projectId, entry.incomingId)) {
-            refusalReason = COPY.refusal.undoOpenInEditor;
-            return null;
+          const liveExisting = lockedExistingIds.has(entry.existingId)
+            ? canUndoReplacedEntry(fresh, entry, receipt.projectId, isPhotoOpenInCurrentTab)
+            : null;
+          if (!liveExisting) {
+            const currentName = uniqueRef(fresh, entry.existingId)?.title ?? entry.title;
+            skippedTitles.push(currentName);
+            continue;
           }
-          const liveExisting = uniqueRef(fresh, entry.existingId);
-          if (!liveExisting || liveExisting.source.kind !== 'snapshot') return null;
-          if (!matchesProjectPhotoHead(liveExisting, entry.installedHead)) return null;
-          const priorVersionCount = entry.priorExistingRef.versions?.length ?? 0;
-          if ((liveExisting.versions?.length ?? 0) !== priorVersionCount + 1) return null;
-          if (!liveExisting.versions?.some(version =>
-            version.id === entry.installedVersionId && version.tileDocumentId === entry.archivedTileDocumentId)) {
-            return null;
-          }
-          if (fresh.documents.some(doc => doc.id === entry.incomingId)) return null;
-
-          restoredExistingById.set(entry.existingId, structuredClone(entry.priorExistingRef));
+          restoredExistingById.set(entry.existingId, applyUndoHeadState(liveExisting, entry));
           restoredIncomingById.set(entry.incomingId, structuredClone(entry.priorIncomingRef));
+        }
+
+        restoredCount = restoredExistingById.size;
+        if (restoredCount === 0) {
+          refusalReason = COPY.changedAfterReplaceSentence(skippedTitles);
+          return null;
         }
 
         const documents = reconstructOriginalOrder(
@@ -631,7 +818,8 @@ export async function undoProjectImportUpgrades(
           restoredIncomingById,
           receipt.initialDocumentOrder,
         );
-        if (documents.length !== fresh.documents.length + receipt.entries.length) {
+        if (documents.length !== fresh.documents.length + restoredCount) {
+          refusalReason = COPY.refusal.undoChanged;
           return null;
         }
 
@@ -643,19 +831,15 @@ export async function undoProjectImportUpgrades(
       }, 'version-eviction', savedAt);
 
       if (result.status !== 'changed') {
-        return { status: 'refused', reason: refusalReason };
+        return { status: 'refused', reason: refusalReason ?? COPY.refusal.undoChanged };
       }
       onProjectCommitted(result.project);
       return {
         status: 'undone',
-        restoredCount: receipt.entries.length,
+        restoredCount,
+        skippedTitles,
         project: result.project,
       };
     },
   );
-
-  if (!locked.ok) {
-    return { status: 'refused', reason: writeLockRefusalReason(locked.refusal) };
-  }
-  return locked.value;
 }
