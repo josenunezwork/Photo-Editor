@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "74cd8f7363ec5d022e998d6fd984986cb2af01f2",
-  "editorRevision": "74cd8f7363ec5d022e998d6fd984986cb2af01f2",
+  "qualifiedBase": "1f69ee6c04ec3fa0d89aef2ed2231f2c0833e114",
+  "editorRevision": "1f69ee6c04ec3fa0d89aef2ed2231f2c0833e114",
   "files": [
     {
       "path": "index.html",
@@ -15171,8 +15171,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "fc2bfc125c62983390ef5b6fb825435faf21f3296cad9e8ac0a10f7f5a1b617a",
-      "bytes": 61164
+      "sha256": "caded7cf998e2d32f83841984638ca15b75c5887fb890830f9c061a9a6e668e6",
+      "bytes": 61121
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
