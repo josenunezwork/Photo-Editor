@@ -126,6 +126,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       }
     }
     return states;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the editor values are triggers: the card state reads the editor store itself.
   }, [actions, activeEditorTab, editorDocument, editorHistory, editorTabs, project, rows, scope, targets, terminal]);
   useEffect(() => {
     // Staged candidates may contain full-size photos. Read one at a time and retain only the display copies.
