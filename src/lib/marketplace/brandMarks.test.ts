@@ -482,6 +482,85 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     expect(findBrandMark(withScrew, allCoveredSet)).toBeNull();
   });
 
+  it('rejects bit-flipped patchInk over a 4x4 screw, refuses to erase a shifted 24-px extension, and never clears a connected cable fitting', () => {
+    function paintGapped(image: BrandMarkRaster, x0: number, y0: number, w: number, h: number) {
+      paintRect(image, x0, y0, w, Math.round(h * 0.48), [28, 64, 124]);
+      paintRect(image, x0 + Math.round(w * 0.30), y0 + h - 5, Math.round(w * 0.40), 5, [70, 78, 92]);
+    }
+    const studio = [0, 1, 2].map(i => {
+      const img = canvas(320, 320);
+      paintRect(img, 70 + i * 16, 36 + i * 10, 130, 210, [105 + i * 28, 118, 132]);
+      paintGapped(img, 232, 286, 84, 30);
+      return img;
+    });
+    const learned = learnBrandMarks(studio);
+    const tmpl = learned.templates[0]!;
+
+    // 1) Bit-flip screw: flip 16 patchInk bits over a 4x4 screw while leaving template RGB white and alpha 0.
+    const withScrew = canvas(320, 320);
+    paintRect(withScrew, 84, 40, 136, 210, [95, 110, 126]);
+    paintGapped(withScrew, 232, 286, 84, 30);
+    paintRect(withScrew, 236, 308, 4, 4, [45, 48, 52]);
+    const bitFlippedInk = tmpl.patchInk.slice();
+    let flipped = 0;
+    for (let cy = 22; cy < 26; cy++) {
+      for (let cx = 4; cx < 8; cx++) {
+        const idx = cy * 96 + cx;
+        if (bitFlippedInk[idx] === 0) {
+          bitFlippedInk[idx] = 1;
+          flipped++;
+        }
+      }
+    }
+    expect(flipped).toBe(16);
+    const bitFlipSet = {
+      photos: 3,
+      templates: [{ ...tmpl, patchInk: bitFlippedInk }],
+    };
+    expect(findBrandMark(withScrew, bitFlipSet)).toBeNull();
+
+    // 2) Shifted template + 24-pixel extension: both a foreign-colour extension and a same-colour 6x4 extension
+    //    jutting 3 px out of the badge's left edge must not be cleared even when a supplied template shifts its anchor.
+    for (const extRgb of [[135, 62, 34], [28, 64, 124]] as const) {
+      const withExtension = canvas(320, 320);
+      paintRect(withExtension, 84, 40, 136, 210, [95, 110, 126]);
+      paintGapped(withExtension, 232, 286, 84, 30);
+      paintRect(withExtension, 229, 288, 6, 4, extRgb); // 24-px extension at x=229..234, y=288..291
+      const shiftedAnchors = tmpl.scaleAnchors.map(a => ({
+        ...a,
+        insetXFraction: Math.min(0.11, a.insetXFraction + 3 / 320),
+      }));
+      const shiftedSet = {
+        photos: 3,
+        templates: [{ ...tmpl, scaleAnchors: shiftedAnchors }],
+      };
+      const extHit = findBrandMark(withExtension, shiftedSet);
+      if (extHit) {
+        expect(extHit.onPlainBackground).toBe(false);
+        expect(extHit.hasUnexplainedInk).toBe(true);
+      }
+    }
+
+    // 3) Connected cable fitting: a dark cable attached to the main product extends into the corner mark box
+    //    and overlaps the template's strokes. Must be reported as touching the product and never cleared.
+    const withCable = canvas(320, 320);
+    paintRect(withCable, 84, 40, 136, 210, [40, 52, 68]);
+    // Cable runs continuously from main product (x=219, y=240) down-right into the corner mark (x=236, y=292)
+    for (let t = 0; t <= 56; t++) {
+      const cx = Math.round(218 + (t * 22) / 56);
+      const cy = Math.round(240 + (t * 54) / 56);
+      paintRect(withCable, cx, cy, 4, 4, [34, 42, 54]);
+    }
+    paintGapped(withCable, 232, 286, 84, 30);
+    // Fitting overlaps the badge's left stroke in the same dark blue-grey range.
+    paintRect(withCable, 234, 290, 8, 8, [28, 64, 124]);
+    const cableHit = findBrandMark(withCable, learned);
+    if (cableHit) {
+      expect(cableHit.touchesProduct).toBe(true);
+      expect(cableHit.onPlainBackground).toBe(false);
+    }
+  });
+
   it('streams large images one at a time with flat retained memory and still learns the shared corner mark', () => {
     const learner = createBrandMarkLearner();
     const w = 1800, h = 1200; // 8.64 MB RGBA per image -> 10 images = 86.4 MB if retained

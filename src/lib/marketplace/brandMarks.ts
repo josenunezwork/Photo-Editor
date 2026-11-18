@@ -486,12 +486,15 @@ export function createBrandMarkLearner(
         }
         clusters.sort((a, b) => (b.items.length - a.items.length) || (median(b.w) - median(a.w)) || (median(b.h) - median(a.h)) || (median(a.ix) - median(b.ix)) || (median(a.iy) - median(b.iy)));
         const core = clusters[0]!.items;
-        const backdrop = [0, 1, 2].map(c => median(core.map(m => m.backdrop[c]!)));
-        const patchRgba = new Uint8Array(PW * PH * 4), patchInk = new Uint8Array(PW * PH);
+        const patchRgba = new Uint8Array(PW * PH * 4);
         for (let p = 0; p < PW * PH; p++) {
           for (let c = 0; c < 3; c++) patchRgba[p * 4 + c] = Math.round(median(core.map(m => m.patch[p * 4 + c]!)));
-          const difference = channelDistance(patchRgba, p * 4, backdrop);
-          patchInk[p] = difference > 15 ? 1 : 0;
+        }
+        const derived = deriveBrandMarkTemplateInk(patchRgba);
+        if (!derived.ok) continue;
+        const patchInk = derived.derivedInk;
+        for (let p = 0; p < PW * PH; p++) {
+          const difference = channelDistance(patchRgba, p * 4, derived.patchBg);
           patchRgba[p * 4 + 3] = Math.min(255, Math.max(0, Math.round((difference - 8) * 255 / 48)));
         }
         const best = core.reduce((a, b) => {
@@ -527,46 +530,68 @@ export function findBrandMark(image: BrandMarkRaster, set: BrandMarkSet): BrandM
   const stride = Math.max(1, Math.floor(image.width * image.height / 4096));
   for (let i = 0; i < image.width * image.height; i += stride) if (image.rgba[i * 4 + 3]! < 240) transparent++;
   if (transparent > 20) return null;
+  const validTemplates = set.templates.filter(t => validateBrandMarkTemplatePatch(t.patchRgba, t.patchInk).ok);
+  if (!validTemplates.length) return null;
   type Match = { template: BrandMarkTemplate; box: BrandMarkBox; correlation: number; difference: number };
   let best: Match | null = null;
   const consider = (template: BrandMarkTemplate, box: BrandMarkBox, agreement: { correlation: number; difference: number }) => {
     if (agreement.correlation >= R.matchCorrelation && agreement.difference <= R.matchDifference && (!best || agreement.correlation > best.correlation)) best = { template, box, ...agreement };
   };
-  for (const template of set.templates) {
+  for (const template of validTemplates) {
     const direct = detachedCornerCandidate(image, 0, template.corner);
-    if (direct) consider(template, direct.box, shiftedAgreement(template.patchRgba, direct.patch));
+    if (direct) {
+      const directAgreement = patchAgreement(template.patchRgba, direct.patch, 0, 0);
+      consider(template, direct.box, directAgreement);
+      if (directAgreement.correlation < 0.90) {
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+          if (!dx && !dy) continue;
+          const box = { ...direct.box, x: direct.box.x + dx, y: direct.box.y + dy };
+          if (box.x < 0 || box.y < 0 || box.x + box.width > image.width || box.y + box.height > image.height) continue;
+          const next = patchAgreement(template.patchRgba, canonicalPatch(image, box), 0, 0);
+          if (next.correlation > directAgreement.correlation + 0.01) consider(template, box, next);
+        }
+      }
+    }
   }
-  if (!best || (best as Match).correlation < 0.94) {
-    const searchScales = (scales: readonly (readonly [number, number])[]) => {
-      for (const template of set.templates) for (const anchor of template.scaleAnchors) {
-        for (const [sx, sy] of scales) {
-          const bw = Math.max(16, Math.round(image.width * anchor.widthFraction * sx)), bh = Math.max(8, Math.round(image.height * anchor.heightFraction * sy));
-          const insetX = Math.round(image.width * anchor.insetXFraction), insetY = Math.round(image.height * anchor.insetYFraction);
-          const baseX = right(template.corner) ? image.width - bw - insetX : insetX, baseY = bottom(template.corner) ? image.height - bh - insetY : insetY;
-          const stepX = Math.max(1, Math.round(image.width * 0.003)), stepY = Math.max(1, Math.round(image.height * 0.003));
-          for (let ky = -5; ky <= 5; ky++) {
-            const y = baseY + ky * stepY;
-            if (y < 0 || y + bh > image.height) continue;
-            for (let kx = -5; kx <= 5; kx++) {
-              const x = baseX + kx * stepX;
-              if (x < 0 || x + bw > image.width) continue;
-              const box = { x, y, width: bw, height: bh };
-              consider(template, box, patchAgreement(template.patchRgba, canonicalPatch(image, box)));
-            }
+  const directBest = best as Match | null;
+  const considerAnchor = (template: BrandMarkTemplate, box: BrandMarkBox, agreement: { correlation: number; difference: number }) => {
+    const floor = directBest ? directBest.correlation + 0.008 : R.matchCorrelation;
+    if (agreement.correlation >= floor && agreement.difference <= R.matchDifference && (!best || agreement.correlation > best.correlation)) {
+      best = { template, box, ...agreement };
+    }
+  };
+  const searchScales = (scales: readonly (readonly [number, number])[]) => {
+    for (const template of validTemplates) for (const anchor of template.scaleAnchors) {
+      for (const [sx, sy] of scales) {
+        const bw = Math.max(16, Math.round(image.width * anchor.widthFraction * sx)), bh = Math.max(8, Math.round(image.height * anchor.heightFraction * sy));
+        const insetX = Math.round(image.width * anchor.insetXFraction), insetY = Math.round(image.height * anchor.insetYFraction);
+        const baseX = right(template.corner) ? image.width - bw - insetX : insetX, baseY = bottom(template.corner) ? image.height - bh - insetY : insetY;
+        const stepX = Math.max(1, Math.round(image.width * 0.003)), stepY = Math.max(1, Math.round(image.height * 0.003));
+        for (let ky = -5; ky <= 5; ky++) {
+          const y = baseY + ky * stepY;
+          if (y < 0 || y + bh > image.height) continue;
+          for (let kx = -5; kx <= 5; kx++) {
+            const x = baseX + kx * stepX;
+            if (x < 0 || x + bw > image.width) continue;
+            const box = { x, y, width: bw, height: bh };
+            considerAnchor(template, box, patchAgreement(template.patchRgba, canonicalPatch(image, box), 0, 0));
           }
         }
       }
-    };
-    searchScales([[1, 1]]);
-    if (!best) searchScales([[1.01, 0.92], [0.95, 0.95], [1.05, 1.05]]);
-    const found = best as Match | null;
-    if (found) {
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-        const box = { ...found.box, x: found.box.x + dx, y: found.box.y + dy };
-        if (box.x < 0 || box.y < 0 || box.x + box.width > image.width || box.y + box.height > image.height) continue;
-        const agreement = patchAgreement(found.template.patchRgba, canonicalPatch(image, box));
-        if (agreement.correlation > (best as Match).correlation && agreement.difference <= R.matchDifference) best = { template: found.template, box, ...agreement };
-      }
+    }
+  };
+  // Always evaluate exact learned scale anchors alongside `direct` so a touching extension cannot stretch `direct.box`
+  // to hide itself behind a slightly lower-correlation match.
+  searchScales([[1, 1]]);
+  if (!best) searchScales([[1.01, 0.92], [0.95, 0.95], [1.05, 1.05]]);
+  const found = best as Match | null;
+  if (found && found.correlation < 0.995) {
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      if (!dx && !dy) continue;
+      const box = { ...found.box, x: found.box.x + dx, y: found.box.y + dy };
+      if (box.x < 0 || box.y < 0 || box.x + box.width > image.width || box.y + box.height > image.height) continue;
+      const agreement = patchAgreement(found.template.patchRgba, canonicalPatch(image, box), 0, 0);
+      if (agreement.correlation > (best as Match).correlation + 0.01 && agreement.difference <= R.matchDifference) best = { template: found.template, box, ...agreement };
     }
   }
   const match = best as Match | null;
@@ -578,6 +603,7 @@ export interface VerifiedBrandMarkTemplate {
   readonly matched: true;
   readonly correlation: number;
   readonly difference: number;
+  readonly alignedBox: BrandMarkBox;
   readonly box: BrandMarkBox;
   readonly ink: Uint8Array;
   readonly onPlainBackground: boolean;
@@ -588,73 +614,166 @@ export interface VerifiedBrandMarkTemplate {
 }
 
 /**
+ * Derives a `96 × 32` template's ink support strictly from its own RGB pixels against its own bright-neutral
+ * background. Used identically during learning, file parsing, and per-photo runtime verification so supplied
+ * `patchInk` bits can never authorize clearing background or product pixels.
+ */
+export function deriveBrandMarkTemplateInk(patchRgba: Uint8Array): {
+  readonly ok: true;
+  readonly patchBg: readonly [number, number, number];
+  readonly derivedInk: Uint8Array;
+} | { readonly ok: false } {
+  const total = PW * PH;
+  if (!(patchRgba instanceof Uint8Array) || patchRgba.length !== total * 4) return { ok: false };
+  const buckets = new Map<number, number[]>();
+  for (let i = 0; i < total; i++) {
+    const p = i * 4;
+    const r = patchRgba[p]!, g = patchRgba[p + 1]!, b = patchRgba[p + 2]!;
+    const minC = Math.min(r, g, b), maxC = Math.max(r, g, b);
+    if (minC >= 175 && maxC - minC <= 32) {
+      const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+      const list = buckets.get(key);
+      if (list) list.push(i);
+      else buckets.set(key, [i]);
+    }
+  }
+  let bestKey = -1, bestCount = 0;
+  for (const [key, list] of buckets) {
+    if (list.length > bestCount || (list.length === bestCount && key > bestKey)) {
+      bestKey = key;
+      bestCount = list.length;
+    }
+  }
+  if (bestKey < 0 || bestCount < Math.ceil(total * 0.05)) return { ok: false };
+  const kr = (bestKey >> 10) & 31, kg = (bestKey >> 5) & 31, kb = bestKey & 31;
+  const bgCh: [number[], number[], number[]] = [[], [], []];
+  for (let dr = -1; dr <= 1; dr++) for (let dg = -1; dg <= 1; dg++) for (let db = -1; db <= 1; db++) {
+    const nr = kr + dr, ng = kg + dg, nb = kb + db;
+    if (nr < 0 || nr > 31 || ng < 0 || ng > 31 || nb < 0 || nb > 31) continue;
+    const list = buckets.get((nr << 10) | (ng << 5) | nb);
+    if (!list) continue;
+    for (const i of list) {
+      bgCh[0].push(patchRgba[i * 4]!);
+      bgCh[1].push(patchRgba[i * 4 + 1]!);
+      bgCh[2].push(patchRgba[i * 4 + 2]!);
+    }
+  }
+  if (bgCh[0].length < Math.ceil(total * 0.08)) return { ok: false };
+  const patchBg: [number, number, number] = [median(bgCh[0]), median(bgCh[1]), median(bgCh[2])];
+  const derivedInk = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    derivedInk[i] = channelDistance(patchRgba, i * 4, patchBg) > 15 ? 1 : 0;
+  }
+  return { ok: true, patchBg, derivedInk };
+}
+
+/**
  * Validates that a `96 × 32` brand-mark template patch has bounded ink coverage (never an all-covered block),
- * real graphic contrast against its background cells, and alpha consistent with `patchInk` and RGB contrast.
- * Shared by both untrusted file parsing (`parseBrandMarkSet`) and per-photo runtime verification.
+ * real graphic contrast against its background cells, `patchInk` byte-identical to the ink derived from `patchRgba`,
+ * and alpha consistent with that derived ink. Shared by file parsing (`parseBrandMarkSet`) and runtime verification.
  */
 export function validateBrandMarkTemplatePatch(
   patchRgba: Uint8Array,
   patchInk: Uint8Array,
-): { readonly ok: true; readonly patchBg: readonly [number, number, number] } | { readonly ok: false } {
+): {
+  readonly ok: true;
+  readonly patchBg: readonly [number, number, number];
+  readonly derivedInk: Uint8Array;
+} | { readonly ok: false } {
   const total = PW * PH;
   if (!(patchRgba instanceof Uint8Array) || patchRgba.length !== total * 4
     || !(patchInk instanceof Uint8Array) || patchInk.length !== total) {
     return { ok: false };
   }
-  const bgCh: number[][] = [[], [], []];
+  const derived = deriveBrandMarkTemplateInk(patchRgba);
+  if (!derived.ok) return { ok: false };
+  const { patchBg, derivedInk } = derived;
+
   let activeInkCells = 0;
   let alphaCells = 0;
   let lumSum = 0;
   let lumSqSum = 0;
+  let inkAlphaCells = 0;
+  let nonInkAlphaCells = 0;
   for (let i = 0; i < total; i++) {
     const v = patchInk[i]!;
     if (v !== 0 && v !== 1) return { ok: false };
-    if (v === 1) activeInkCells++;
-    else for (let c = 0; c < 3; c++) bgCh[c]!.push(patchRgba[i * 4 + c]!);
-    if (patchRgba[i * 4 + 3]! > 0) alphaCells++;
+    // Reject any template whose declared ink differs by even one cell from ink derived from patchRgba.
+    if (v !== derivedInk[i]) return { ok: false };
+    const alpha = patchRgba[i * 4 + 3]!;
+    if (alpha > 0) alphaCells++;
     const lum = luminance(patchRgba, i * 4);
     lumSum += lum;
     lumSqSum += lum * lum;
+    if (derivedInk[i] === 1) {
+      activeInkCells++;
+      if (alpha > 0) inkAlphaCells++;
+    } else if (alpha > 0) {
+      const diff = channelDistance(patchRgba, i * 4, patchBg);
+      if (diff < 4 || alpha > 64) return { ok: false };
+      nonInkAlphaCells++;
+    }
   }
   const minInk = Math.ceil(total * 0.02);
   const maxInk = Math.floor(total * 0.90);
   const maxAlpha = Math.floor(total * 0.92);
-  if (activeInkCells < minInk || activeInkCells > maxInk || bgCh[0]!.length < total - maxInk || alphaCells > maxAlpha) {
+  if (activeInkCells < minInk || activeInkCells > maxInk || alphaCells > maxAlpha) {
     return { ok: false };
   }
   const meanLum = lumSum / total;
   const stdLum = Math.sqrt(Math.max(0, lumSqSum / total - meanLum * meanLum));
   if (stdLum < 8) return { ok: false };
-
-  const patchBg: [number, number, number] = [median(bgCh[0]!), median(bgCh[1]!), median(bgCh[2]!)];
-  let contrastingInkCells = 0;
-  let inkAlphaCells = 0;
-  let nonInkAlphaCells = 0;
-  for (let i = 0; i < total; i++) {
-    const diff = channelDistance(patchRgba, i * 4, patchBg);
-    const alpha = patchRgba[i * 4 + 3]!;
-    if (patchInk[i] === 1) {
-      if (diff > 12) contrastingInkCells++;
-      if (alpha > 0) inkAlphaCells++;
-    } else if (alpha > 0) {
-      // Non-ink cells may carry only faint antialias fringe (alpha <= 64, RGB genuinely departed from patchBg;
-      // learned templates cap non-ink alpha at 37 and patchBg sits within ~3 levels of the corner backdrop).
-      if (diff < 4 || alpha > 64) return { ok: false };
-      nonInkAlphaCells++;
-    }
-  }
   if (nonInkAlphaCells > Math.ceil(total * 0.12)) return { ok: false };
-  if (contrastingInkCells < Math.max(16, Math.ceil(activeInkCells * 0.50))) return { ok: false };
-  if (inkAlphaCells < Math.ceil(contrastingInkCells * 0.50)) return { ok: false };
-  return { ok: true, patchBg };
+  if (inkAlphaCells < Math.ceil(activeInkCells * 0.50)) return { ok: false };
+  return { ok: true, patchBg, derivedInk };
 }
 
 /**
- * Re-verifies a candidate mark against its `96 × 32` template patch directly on `image.rgba` and derives the exact
- * pixels explained by the template (plus a 2-px antialias fringe). `BRAND_MARK_RULES.matchCorrelation` (0.82) is the
- * empirical floor: across 122 catalogue photos at five resolutions/tiers the weakest true mark scores 0.826 while
- * non-mark corners and camera photos stay below it. Any leftover non-background ink inside `templateBox` sets
- * `hasUnexplainedInk` and keeps `onPlainBackground` false so a loose part or product leg in the box is never erased.
+ * Checks whether a photo pixel at `(cx, cy)` matches the template's stroke colour in the local `3 × 3` patch
+ * neighborhood along the blend ray from `backgroundRgb` through the template ink colour. Boundary cells allow a
+ * steeper ray scale so 1-px dark outlines blurred by median template resampling still match their sharp photo stroke,
+ * while different hues or darker objects over light solid fills fail.
+ */
+function photoPixelMatchesTemplateColor(
+  rgba: Uint8Array,
+  p: number,
+  backgroundRgb: readonly [number, number, number],
+  templatePatchRgba: Uint8Array,
+  derivedInk: Uint8Array,
+  patchBg: readonly [number, number, number],
+  cx: number,
+  cy: number,
+  requireCenterInk: boolean,
+): boolean {
+  if (requireCenterInk && !derivedInk[cy * PW + cx]) return false;
+  const maxScale = 2.6;
+  const dr = rgba[p]! - backgroundRgb[0], dg = rgba[p + 1]! - backgroundRgb[1], db = rgba[p + 2]! - backgroundRgb[2];
+  let bestErr = Infinity;
+  for (let dy = -1; dy <= 1; dy++) {
+    const ny = cy + dy;
+    if (ny < 0 || ny >= PH) continue;
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = cx + dx;
+      if (nx < 0 || nx >= PW || !derivedInk[ny * PW + nx]) continue;
+      const tp = (ny * PW + nx) * 4;
+      const vr = templatePatchRgba[tp]! - patchBg[0];
+      const vg = templatePatchRgba[tp + 1]! - patchBg[1];
+      const vb = templatePatchRgba[tp + 2]! - patchBg[2];
+      const vv = vr * vr + vg * vg + vb * vb;
+      if (vv < 64) continue;
+      const t = Math.max(0, Math.min(maxScale, (dr * vr + dg * vg + db * vb) / vv));
+      const err = Math.max(Math.abs(dr - t * vr), Math.abs(dg - t * vg), Math.abs(db - t * vb));
+      if (err < bestErr) bestErr = err;
+    }
+  }
+  return bestErr <= 44;
+}
+
+/**
+ * Re-verifies a candidate mark against its `96 × 32` template patch directly on `image.rgba` within a ±2 px photo-side
+ * shift search and derives the exact pixels explained by the template's derived ink and colour. Unmasked product
+ * connected components are never cleared: any overlap with a product component marks `touchesProduct` true, and any
+ * unexplained dark ink inside `alignedBox` or connected to the mark sets `hasUnexplainedInk` true and blocks clearing.
  */
 export function verifyBrandMarkTemplateOnSource(
   image: BrandMarkRaster,
@@ -667,28 +786,56 @@ export function verifyBrandMarkTemplateOnSource(
 ): VerifiedBrandMarkTemplate | { readonly matched: false } {
   const R = BRAND_MARK_RULES;
   const { width, height, rgba } = image;
-  const { corner, templateBox: box, templatePatchRgba, templatePatchInk } = input;
+  const { corner, templateBox: rawBox, templatePatchRgba, templatePatchInk } = input;
   if (!CORNERS.includes(corner) || width < 64 || height < 64 || rgba.length !== width * height * 4
     || !(templatePatchRgba instanceof Uint8Array) || templatePatchRgba.length !== PW * PH * 4
     || !(templatePatchInk instanceof Uint8Array) || templatePatchInk.length !== PW * PH
-    || !Number.isSafeInteger(box.x) || !Number.isSafeInteger(box.y)
-    || !Number.isSafeInteger(box.width) || !Number.isSafeInteger(box.height)
-    || box.x < 0 || box.y < 0 || box.width < 8 || box.height < 4
-    || box.x + box.width > width || box.y + box.height > height
-    || box.width > width * 0.40 || box.height > height * 0.20 || box.width * box.height > width * height * 0.10) {
+    || !Number.isSafeInteger(rawBox.x) || !Number.isSafeInteger(rawBox.y)
+    || !Number.isSafeInteger(rawBox.width) || !Number.isSafeInteger(rawBox.height)
+    || rawBox.x < 0 || rawBox.y < 0 || rawBox.width < 8 || rawBox.height < 4
+    || rawBox.x + rawBox.width > width || rawBox.y + rawBox.height > height
+    || rawBox.width > width * 0.40 || rawBox.height > height * 0.20 || rawBox.width * rawBox.height > width * height * 0.10) {
     return { matched: false };
   }
-  const insetX = right(corner) ? width - (box.x + box.width) : box.x;
-  const insetY = bottom(corner) ? height - (box.y + box.height) : box.y;
-  if (insetX > width * 0.12 || insetY > height * 0.12) return { matched: false };
+  const rawInsetX = right(corner) ? width - (rawBox.x + rawBox.width) : rawBox.x;
+  const rawInsetY = bottom(corner) ? height - (rawBox.y + rawBox.height) : rawBox.y;
+  if (rawInsetX > width * 0.12 || rawInsetY > height * 0.12) return { matched: false };
 
   const patchCheck = validateBrandMarkTemplatePatch(templatePatchRgba, templatePatchInk);
   if (!patchCheck.ok) return { matched: false };
+  const { patchBg, derivedInk } = patchCheck;
 
-  const agreement = shiftedAgreement(templatePatchRgba, canonicalPatch(image, box));
+  // Photo-side shift search stays strictly within ±2 px so a shifted template cannot slide onto adjacent hardware.
+  // Require a meaningful correlation gain (> 0.01) before moving off rawBox so a tight corner box stays aligned.
+  let bestDx = 0, bestDy = 0;
+  let agreement = patchAgreement(templatePatchRgba, canonicalPatch(image, rawBox), 0, 0);
+  const zeroCorrelation = agreement.correlation;
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      if (!dx && !dy) continue;
+      const sx = rawBox.x + dx, sy = rawBox.y + dy;
+      if (sx < 0 || sy < 0 || sx + rawBox.width > width || sy + rawBox.height > height) continue;
+      const next = patchAgreement(templatePatchRgba, canonicalPatch(image, { x: sx, y: sy, width: rawBox.width, height: rawBox.height }), 0, 0);
+      const minGain = bestDx === 0 && bestDy === 0 ? 0.01 : 1e-6;
+      if (
+        next.correlation > Math.max(agreement.correlation + minGain, zeroCorrelation + 0.01)
+        || (bestDx !== 0 || bestDy !== 0)
+          && Math.abs(next.correlation - agreement.correlation) <= 1e-6
+          && (dx * dx + dy * dy < bestDx * bestDx + bestDy * bestDy || next.difference < agreement.difference)
+      ) {
+        agreement = next;
+        bestDx = dx;
+        bestDy = dy;
+      }
+    }
+  }
   if (agreement.correlation < R.matchCorrelation || agreement.difference > R.matchDifference) {
     return { matched: false };
   }
+  const box: BrandMarkBox = { x: rawBox.x + bestDx, y: rawBox.y + bestDy, width: rawBox.width, height: rawBox.height };
+  const insetX = right(corner) ? width - (box.x + box.width) : box.x;
+  const insetY = bottom(corner) ? height - (box.y + box.height) : box.y;
+  if (insetX > width * 0.12 || insetY > height * 0.12) return { matched: false };
 
   const { rgb: cornerRgb, plain: cornerPlain } = cornerBackdrop(image, cornerWindow(width, height, corner), corner);
   // Probe inward from the corner: a logo pasted on a card over a full-bleed photo has no backdrop there.
@@ -718,106 +865,135 @@ export function verifyBrandMarkTemplateOnSource(
   for (let y = 0; y < height; y += 2) { frame(0, y); frame(width - 1, y); }
   const backgroundRgb: [number, number, number] = ring[0]!.length >= 8 ? [median(ring[0]!), median(ring[1]!), median(ring[2]!)] : cornerRgb;
 
-  const fringe = 2;
-  const wx0 = Math.max(0, box.x - fringe), wy0 = Math.max(0, box.y - fringe);
-  const wx1 = Math.min(width - 1, box.x + box.width - 1 + fringe), wy1 = Math.min(height - 1, box.y + box.height - 1 + fringe);
-  const ww = wx1 - wx0 + 1, wh = wy1 - wy0 + 1;
+  // Label unmasked foreground components across the whole frame BEFORE touching template ink so a cable fitting
+  // or product leg connected to the main product can never be severed and erased by a template.
+  const rawFg = new Uint8Array(width * height);
+  for (let i = 0; i < width * height; i++) {
+    if (channelDistance(rgba, i * 4, backgroundRgb) > R.inkDistance) rawFg[i] = 1;
+  }
+  const rawParts = labelComponents(rawFg, width, height, 8);
+  const extendsInward = (b: BrandMarkBox) =>
+    (right(corner) ? b.x < box.x - 3 : b.x + b.width > box.x + box.width + 3)
+    || (bottom(corner) ? b.y < box.y - 3 : b.y + b.height > box.y + box.height + 3);
+  const productCompIds = new Set(rawParts.components.filter(c => c.pixels >= 12 && extendsInward(c.box)).map(c => c.id));
+  const isProductComp = (x: number, y: number) =>
+    x >= 0 && x < width && y >= 0 && y < height && productCompIds.has(rawParts.labels[y * width + x]!);
 
+  // Explain ink strictly where BOTH the template has derived ink AND the photo pixel matches the template's
+  // colour there within tolerance. Any pixel belonging to a product connected component is never cleared.
+  const matchedInk = new Uint8Array(width * height);
   const coreInk = new Uint8Array(width * height);
+  let overlapsProductComp = false;
+  for (let y = box.y; y < box.y + box.height; y++) {
+    const vStart = (y - box.y) * PH / box.height;
+    const vEnd = (y - box.y + 1) * PH / box.height;
+    const fv = (vStart + vEnd) * 0.5 - 0.5;
+    const cy = Math.min(PH - 1, Math.max(0, Math.round(fv)));
+    const v0 = Math.max(0, Math.min(Math.floor(vStart), Math.floor(fv)));
+    const v1 = Math.min(PH - 1, Math.max(Math.ceil(vEnd) - 1, Math.ceil(fv)));
+    for (let x = box.x; x < box.x + box.width; x++) {
+      const uStart = (x - box.x) * PW / box.width;
+      const uEnd = (x - box.x + 1) * PW / box.width;
+      const fu = (uStart + uEnd) * 0.5 - 0.5;
+      const cx = Math.min(PW - 1, Math.max(0, Math.round(fu)));
+      const u0 = Math.max(0, Math.min(Math.floor(uStart), Math.floor(fu)));
+      const u1 = Math.min(PW - 1, Math.max(Math.ceil(uEnd) - 1, Math.ceil(fu)));
+      let inFootprintInk = false;
+      for (let py = v0; py <= v1 && !inFootprintInk; py++) {
+        for (let px = u0; px <= u1; px++) {
+          if (derivedInk[py * PW + px] === 1) { inFootprintInk = true; break; }
+        }
+      }
+      if (!inFootprintInk) continue;
+      const i = y * width + x, p = i * 4;
+      if (isProductComp(x, y)) {
+        if (channelDistance(rgba, p, backgroundRgb) > R.inkDistance) overlapsProductComp = true;
+        continue;
+      }
+      const dist = channelDistance(rgba, p, backgroundRgb);
+      if (dist > 10 && photoPixelMatchesTemplateColor(rgba, p, backgroundRgb, templatePatchRgba, derivedInk, patchBg, cx, cy, false)) {
+        matchedInk[i] = 1;
+        if (dist > 38) coreInk[i] = 1;
+      }
+    }
+  }
+
+  // Allow at most a 1-px photo-space antialias fringe immediately touching matched ink (faint or colour-matched
+  // resampling edge only, never dark unexplained ink or product pixels).
+  const full = matchedInk.slice();
+  const wx0 = Math.max(0, box.x - 1), wy0 = Math.max(0, box.y - 1);
+  const wx1 = Math.min(width - 1, box.x + box.width), wy1 = Math.min(height - 1, box.y + box.height);
   for (let y = wy0; y <= wy1; y++) {
     const cy = Math.min(PH - 1, Math.max(0, Math.floor((y - box.y + 0.5) * PH / box.height)));
     for (let x = wx0; x <= wx1; x++) {
+      const i = y * width + x;
+      if (full[i] || isProductComp(x, y)) continue;
+      let touchesMatched = false;
+      for (let dy = -1; dy <= 1 && !touchesMatched; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          if (nx >= 0 && nx < width && matchedInk[ny * width + nx]) { touchesMatched = true; break; }
+        }
+      }
+      if (!touchesMatched) continue;
+      const p = i * 4;
+      const dist = channelDistance(rgba, p, backgroundRgb);
+      if (dist <= 8) continue;
       const cx = Math.min(PW - 1, Math.max(0, Math.floor((x - box.x + 0.5) * PW / box.width)));
-      if (templatePatchInk[cy * PW + cx] && channelDistance(rgba, (y * width + x) * 4, cornerRgb) > 38) {
-        coreInk[y * width + x] = 1;
+      const matchesNeighbor = photoPixelMatchesTemplateColor(rgba, p, backgroundRgb, templatePatchRgba, derivedInk, patchBg, cx, cy, false);
+      if (matchesNeighbor && dist <= 165) {
+        full[i] = 1;
       }
     }
   }
 
-  let gapSquared = Infinity;
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = wy0; y <= wy1; y++) {
+    for (let x = wx0; x <= wx1; x++) {
+      if (!full[y * width + x]) continue;
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    }
+  }
+  const finalBox = maxX < 0 ? box : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+
+  // Measure gap between mark pixels and any unmasked product connected component within 32 px.
+  let gapSquared = overlapsProductComp ? 0 : Infinity;
   const reach = 32;
-  const coreHalo = dilate(coreInk, width, height, 1);
   const rx0 = Math.max(0, box.x - reach), ry0 = Math.max(0, box.y - reach);
   const rx1 = Math.min(width - 1, box.x + box.width - 1 + reach), ry1 = Math.min(height - 1, box.y + box.height - 1 + reach);
-  const rw = rx1 - rx0 + 1, rh = ry1 - ry0 + 1;
-  const nearby = new Uint8Array(rw * rh);
-  for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
-    const i = y * width + x;
-    if (coreHalo[i]) continue;
-    // Soft floor shadows beside a leg stay within ~36 of white; solid product parts exceed it.
-    if (channelDistance(rgba, i * 4, backgroundRgb) > 38) nearby[(y - ry0) * rw + (x - rx0)] = 1;
-  }
-  const nearbyParts = labelComponents(nearby, rw, rh, 8);
-  const extendsInward = (b: BrandMarkBox) => (right(corner) ? rx0 + b.x < box.x - 3 : rx0 + b.x + b.width > box.x + box.width + 3)
-    || (bottom(corner) ? ry0 + b.y < box.y - 3 : ry0 + b.y + b.height > box.y + box.height + 3);
-  const realIds = new Set(nearbyParts.components.filter(c => c.pixels >= 12 && extendsInward(c.box)).map(c => c.id));
-  const isRealProduct = (x: number, y: number) =>
-    x >= rx0 && x <= rx1 && y >= ry0 && y <= ry1 && realIds.has(nearbyParts.labels[(y - ry0) * rw + (x - rx0)]!);
-
-  // Explain ink strictly from the verified template's ink mask (grown by 1 patch cell for resampling quantization)
-  // plus a 2-px antialias fringe in source space. Never widen support using untrusted patch alpha bytes.
-  const patchSupport = dilate(templatePatchInk, PW, PH, 1);
-  const seed = new Uint8Array(ww * wh);
-  for (let y = wy0; y <= wy1; y++) {
-    const cy = Math.floor((y - box.y + 0.5) * PH / box.height);
-    if (cy < 0 || cy >= PH) continue;
-    for (let x = wx0; x <= wx1; x++) {
-      const cx = Math.floor((x - box.x + 0.5) * PW / box.width);
-      if (cx < 0 || cx >= PW || isRealProduct(x, y)) continue;
-      if (patchSupport[cy * PW + cx] && channelDistance(rgba, (y * width + x) * 4, cornerRgb) > 10) {
-        seed[(y - wy0) * ww + (x - wx0)] = 1;
+  if (gapSquared > 0) {
+    const markCoords: [number, number][] = [];
+    for (let y = finalBox.y; y < finalBox.y + finalBox.height; y++) {
+      for (let x = finalBox.x; x < finalBox.x + finalBox.width; x++) {
+        if (coreInk[y * width + x] || full[y * width + x]) markCoords.push([x, y]);
       }
     }
-  }
-  const fringeZone = dilate(seed, ww, wh, fringe);
-  const full = new Uint8Array(width * height);
-  let minX = width, minY = height, maxX = -1, maxY = -1;
-  for (let ly = 0; ly < wh; ly++) {
-    const y = wy0 + ly;
-    for (let lx = 0; lx < ww; lx++) {
-      if (!fringeZone[ly * ww + lx]) continue;
-      const x = wx0 + lx;
-      if (isRealProduct(x, y)) continue;
-      if (channelDistance(rgba, (y * width + x) * 4, cornerRgb) > 8) {
-        full[y * width + x] = 1;
-        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    for (let y = ry0; y <= ry1 && gapSquared > 0; y++) {
+      for (let x = rx0; x <= rx1; x++) {
+        if (!isProductComp(x, y)) continue;
+        // Soft floor shadows stay within ~38 of white; solid product parts exceed it.
+        if (channelDistance(rgba, (y * width + x) * 4, backgroundRgb) <= 38) continue;
+        for (const [mx, my] of markCoords) {
+          const dx = x - mx, dy = y - my, d2 = dx * dx + dy * dy;
+          if (d2 < gapSquared) gapSquared = d2;
+        }
       }
     }
   }
 
-  const finalBox = maxX < 0 ? box : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
-  const coreCoords: [number, number][] = [];
-  let coreMinX = width, coreMinY = height, coreMaxX = -1, coreMaxY = -1;
-  for (let y = finalBox.y; y < finalBox.y + finalBox.height; y++) for (let x = finalBox.x; x < finalBox.x + finalBox.width; x++) {
-    if (coreInk[y * width + x]) {
-      coreCoords.push([x, y]);
-      coreMinX = Math.min(coreMinX, x); coreMaxX = Math.max(coreMaxX, x);
-      coreMinY = Math.min(coreMinY, y); coreMaxY = Math.max(coreMaxY, y);
+  // Anything dark inside `box` (or connected directly to the mark in `rawFg`) that the template does not explain
+  // blocks clearing so a screw, shifted extension, or foreign graphic cannot be erased.
+  const markCompIds = new Set<number>();
+  for (let y = finalBox.y; y < finalBox.y + finalBox.height; y++) {
+    for (let x = finalBox.x; x < finalBox.x + finalBox.width; x++) {
+      if (!full[y * width + x]) continue;
+      const lbl = rawParts.labels[y * width + x]!;
+      if (lbl > 0) markCompIds.add(lbl);
     }
   }
-  let insideBox = 0, haloContacts = 0;
-  for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
-    if (!realIds.has(nearbyParts.labels[(y - ry0) * rw + (x - rx0)]!)) continue;
-    if (coreMaxX >= coreMinX && x > coreMinX && x < coreMaxX && y > coreMinY && y < coreMaxY) insideBox++;
-    if ((x > 0 && coreHalo[y * width + x - 1]) || (x + 1 < width && coreHalo[y * width + x + 1])
-      || (y > 0 && coreHalo[(y - 1) * width + x]) || (y + 1 < height && coreHalo[(y + 1) * width + x])) haloContacts++;
-    for (const [cx, cy] of coreCoords) {
-      const dx = x - cx, dy = y - cy, d2 = dx * dx + dy * dy;
-      if (d2 < gapSquared) gapSquared = d2;
-    }
-  }
-  if (insideBox >= 2 || haloContacts >= 4) gapSquared = 0;
-
-  // Never let the 2-px fringe eat into an adjacent product part separated by only a few pixels of backdrop.
-  for (let y = finalBox.y; y < finalBox.y + finalBox.height; y++) for (let x = finalBox.x; x < finalBox.x + finalBox.width; x++) {
-    const i = y * width + x;
-    if (!full[i] || coreInk[i] || channelDistance(rgba, i * 4, backgroundRgb) <= 38) continue;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      if (isRealProduct(x + dx, y + dy)) full[i] = 0;
-    }
-  }
-
   let unexplainedInk = 0, unexplainedStrong = 0;
   for (let y = box.y; y < box.y + box.height; y++) {
     for (let x = box.x; x < box.x + box.width; x++) {
@@ -827,7 +1003,25 @@ export function verifyBrandMarkTemplateOnSource(
       if (dist > R.matchDifference) unexplainedStrong++;
     }
   }
-  const hasUnexplainedInk = unexplainedInk >= 2 || unexplainedStrong >= 1;
+  for (const compId of markCompIds) {
+    if (productCompIds.has(compId)) {
+      overlapsProductComp = true;
+      gapSquared = 0;
+      continue;
+    }
+    const comp = rawParts.components.find(c => c.id === compId);
+    if (!comp) continue;
+    for (let y = comp.box.y; y < comp.box.y + comp.box.height; y++) {
+      for (let x = comp.box.x; x < comp.box.x + comp.box.width; x++) {
+        if (rawParts.labels[y * width + x] !== compId || full[y * width + x]) continue;
+        if (x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height) continue;
+        const dist = channelDistance(rgba, (y * width + x) * 4, backgroundRgb);
+        if (dist > R.inkDistance) unexplainedInk++;
+        if (dist > R.matchDifference) unexplainedStrong++;
+      }
+    }
+  }
+  const hasUnexplainedInk = cornerPlain && (unexplainedInk >= 4 || unexplainedStrong >= 1);
 
   const ink = new Uint8Array(finalBox.width * finalBox.height);
   for (let y = 0; y < finalBox.height; y++) {
@@ -854,7 +1048,7 @@ export function verifyBrandMarkTemplateOnSource(
   }
 
   const gapToProduct = Number.isFinite(gapSquared) ? Math.round(Math.sqrt(gapSquared) * 10) / 10 : 999;
-  const touchesProduct = gapToProduct <= R.touchingGap;
+  const touchesProduct = overlapsProductComp || gapToProduct <= R.touchingGap;
   const onPlainBackground = !hasUnexplainedInk && !touchesProduct && !transparentBorder && cornerPlain
     && frameClean / Math.max(1, frameTotal) >= R.plainFrame
     && total > 0 && clean / total >= R.plainRing
@@ -864,6 +1058,7 @@ export function verifyBrandMarkTemplateOnSource(
     matched: true,
     correlation: agreement.correlation,
     difference: agreement.difference,
+    alignedBox: box,
     box: finalBox,
     ink,
     onPlainBackground,
@@ -886,7 +1081,7 @@ function describeFinding(image: BrandMarkRaster, template: BrandMarkTemplate, bo
   return {
     template: template.id,
     corner: template.corner,
-    templateBox: box,
+    templateBox: verified.alignedBox,
     templatePatchRgba: template.patchRgba.slice(),
     templatePatchInk: template.patchInk.slice(),
     box: verified.box,

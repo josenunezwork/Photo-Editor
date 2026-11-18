@@ -489,6 +489,30 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
     execute: executeMethodWork,
     brandMarks: tamperedMarksPath,
   })).rejects.toThrow(/Invalid brand-mark template patch/);
+
+  // Flipping 16 patchInk bits over a white area (RGB left white, alpha 0) is rejected at parse time and never writes.
+  const bitFlippedInk = learnedValid.templates[0]!.patchInk.slice();
+  let flipped = 0;
+  for (let i = 0; i < bitFlippedInk.length && flipped < 16; i++) {
+    if (bitFlippedInk[i] === 0) {
+      bitFlippedInk[i] = 1;
+      flipped++;
+    }
+  }
+  expect(flipped).toBe(16);
+  const bitFlipPath = join(root, 'bitflip-marks.json');
+  await writeFile(bitFlipPath, serializeBrandMarkSet({
+    photos: 3,
+    templates: [{ ...learnedValid.templates[0]!, patchInk: bitFlippedInk }],
+  }));
+  await expect(runMethodFiles({
+    method: roundTripped,
+    input,
+    out: join(root, 'out-bitflip'),
+    jobs: 1,
+    execute: executeMethodWork,
+    brandMarks: bitFlipPath,
+  })).rejects.toThrow(/Invalid brand-mark template patch/);
 });
 
 it('tells the person in plain words when the CLI is given an earlier-version method file and does not run it', async () => {
