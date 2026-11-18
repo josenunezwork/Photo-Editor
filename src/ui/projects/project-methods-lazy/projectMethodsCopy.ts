@@ -1,6 +1,6 @@
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import { RETRY_STALE_PROJECT_LOOK_LABEL, STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
@@ -33,8 +33,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   scope: (count: number, selected: boolean) => `${countNoun(count, 'photo')} ${selected ? 'selected' : 'in this project'}`,
   reading: (done: number, total: number) => `Reading photos on this device… ${done} of ${total}`,
   suggested: 'Suggested',
-  sampleChecking: 'Checking…',
-  checkingSamplePhotos: (done: number, total: number) => `Checking originals on this device… ${done} of ${total}`,
   sampleCheckUnavailable: 'Couldn’t check the original here.',
   sampleNeedsCheck: (reason: string) => `Will need a check. ${reason}`,
   samplePreviewUnavailable: 'Preview unavailable',
@@ -46,6 +44,30 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   continue: 'Continue',
   tooFewPhotos: 'Add at least 3 photos to the project to try a look.',
   tooFewInGroup: 'A new look needs 3 sample photos. You can apply a saved look to this group.',
+  mixedSizesLead: (groups: readonly { readonly count: number; readonly width: number; readonly height: number }[]) => {
+    const parts = groups.map(group => `${group.count} at ${dimensionText(group.width, group.height, '')}`);
+    const word = groups.length === 2 ? 'two' : String(groups.length);
+    const list = parts.length <= 2 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+    return `These photos come in ${word} sizes: ${list}. Make a look for each.`;
+  },
+  mixedSizesGroupSummary: (count: number, width: number, height: number) =>
+    `${countNoun(count, 'photo')} · ${dimensionText(width, height)}`,
+  startWithSizeGroup: (count: number, duplicateCount = false, width = 0, height = 0) =>
+    duplicateCount ? `Start with the ${count} (${dimensionText(width, height, '')})` : `Start with the ${count}`,
+  useOneSizeForAll: 'Use one size for all',
+  makeLookForEachSize: 'Make a look for each size',
+  mixedSizesOthers: (count: number) =>
+    `${countNoun(count, 'room or differently shaped photo')} ${count === 1 ? 'is' : 'are'} left as ${count === 1 ? 'it is' : 'they are'}.`,
+  applyLookToSmaller: (count: number) => `Apply a look to the ${countNoun(count, 'smaller photo')}…`,
+  applyLookToLarger: (count: number) => `Apply a look to the ${countNoun(count, 'larger photo')}…`,
+  applyLookToSizeGroup: (count: number, width: number, height: number) =>
+    `Apply a look to the ${countNoun(count, 'photo')} at ${dimensionText(width, height, '')}…`,
+  unmatchedSizeGroupHint: (donorName: string, width: number, height: number) =>
+    `Starts with the same margin, background and shadow as “${donorName}” at ${dimensionText(width, height)}.`,
+  applySizeGroup: (count: number, width: number, height: number) =>
+    `Apply to the ${count} (${dimensionText(width, height, '')})`,
+  runSizeGroup: (count: number, width: number, height: number) =>
+    `The ${countNoun(count, 'photo')} at ${dimensionText(width, height)}`,
   // Request
   requestTitle: 'How should every photo look?',
   requestLabel: 'Describe the look',
@@ -112,11 +134,18 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sameAsPhotos: (width: number, height: number) => `Same as these photos · ${dimensionText(width, height)}`,
   fittedToPhotos: (width: number, height: number) => `Fits these photos · ${dimensionText(width, height)}`,
   measuredMargin: 'Margin set so no product in the samples is enlarged.',
-  checkingSampleFit: 'Checking how the products fit from the original photos…',
+  measuringChosenPhotos: 'Measuring the chosen photos…',
   largerSizeWarning: (count: number) => `Larger than ${countNoun(count, 'photo')} here. Check ${count === 1 ? 'its result' : 'their results'} for enlargement.`,
   smallerPhotos: (count: number, width: number, height: number) =>
     `${countNoun(count, 'photo')} ${count === 1 ? 'is' : 'are'} smaller than ${dimensionText(width, height)}. Check ${count === 1 ? 'its result' : 'their results'}, or make a second look for ${count === 1 ? 'it' : 'them'}.`,
   selectSmallerPhotos: 'Select Those Photos',
+  smallerThanOriginal: (originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number) =>
+    `Smaller than the original (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))})`,
+  smallerThanOriginalPhotos: (count: number, originalWidth: number, originalHeight: number, targetWidth: number, targetHeight: number) =>
+    count === 1
+      ? `Smaller than the original (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))}).`
+      : `Smaller than the original (${arrowText(dimensionText(originalWidth, originalHeight, ''), dimensionText(targetWidth, targetHeight, ''))}) for ${countNoun(count, 'photo')}.`,
+  selectLargerPhotos: 'Select Larger Photos',
   squareSize: (edge: number) => `Square · ${edge}`,
   portraitSize: (width: number, height: number) => `Portrait 4:5 · ${dimensionText(width, height, '')}`,
   customSize: 'Custom…',

@@ -11,6 +11,8 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog, type ProjectMethodsDialogProps } from './ProjectMethodsDialog';
+import { handBuiltMethodVersion } from './projectMethodHandBuilt';
+import { serializeProjectLookFile } from './projectMethodShare';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn(), repeatState: vi.fn() }));
@@ -214,6 +216,25 @@ it('counts smaller photos in the run scope and selects just those photos without
   } finally { unsubscribe(); }
 });
 
+it('warns in the apply confirmation when a saved look is much smaller than originals in scope', async () => {
+  const { ids, project } = await catalogue();
+  const documents = project.documents.map((photo, index) => ({ ...photo, width: index < 2 ? 1000 : 32, height: index < 2 ? 1000 : 32 }));
+  const close = vi.fn();
+  const select = vi.fn();
+  const unsubscribe = subscribeProjectReviewPhotos(select);
+  try {
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={close} project={{ ...project, documents }} selectedIds={ids.slice(2)} /></TooltipProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.applySelected }));
+    expect(screen.queryByText(/Smaller than the original/)).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: COPY.runProject(5) }));
+    expect(screen.getByText(COPY.smallerThanOriginalPhotos(2, 1000, 1000, 32, 32))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.selectLargerPhotos }));
+    expect(select).toHaveBeenCalledExactlyOnceWith(project.id, ids.slice(0, 2));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(ports.submit).not.toHaveBeenCalled();
+  } finally { unsubscribe(); }
+});
+
 it('counts smaller photos only inside a fixed group and keeps the look-wide export out of the group', async () => {
   const { ids, project } = await catalogue();
   const documents = project.documents.map((photo, index) => ({ ...photo, width: index < 2 ? 16 : 32, height: 32 }));
@@ -232,6 +253,38 @@ it('counts smaller photos only inside a fixed group and keeps the look-wide expo
   } finally { unsubscribe(); }
 });
 
+it('offers the remaining smaller size group in Saved Looks and pre-fills the donor margin, background and shadow at their size', async () => {
+  const donorVersion = await handBuiltMethodVersion({
+    name: 'Mailbox look', request: COPY.requestDefault, margin: 0.14,
+    background: '#f2f2f2', shadow: 'remove', size: { width: 1000, height: 1000 },
+  });
+  const proof = { trials: ['m-0', 'm-1', 'm-2'].map(id => ({ sample: { id } })) } as unknown as Awaited<ReturnType<typeof sampleTestProof>>['proof'];
+  const documents = [
+    ...Array.from({ length: 43 }, (_, index) => ({
+      id: `m-${index}`, title: `Mailbox ${index}`, width: 1000, height: 1000, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `m-${index}` },
+    })),
+    ...Array.from({ length: 75 }, (_, index) => ({
+      id: `l-${index}`, title: `Locker ${index}`, width: 320, height: 320, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `l-${index}` },
+    })),
+  ];
+  const mixedProject: LibraryProject = { id: 'mixed-shop', name: 'Mixed Shop', createdAt: 1, updatedAt: 1, documents };
+  const method = { methodId: donorVersion.methodId, name: donorVersion.definition.name, versions: [{ version: donorVersion, proof, stale: false }] };
+  ports.saved.mockResolvedValue({ methods: [method] });
+  ports.coverage.mockReturnValue(new Map());
+
+  mount({ project: mixedProject, selectedIds: [] });
+  const offer = await screen.findByRole('button', { name: 'Apply a look to the 75 smaller photos…' });
+  fireEvent.click(offer);
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(75));
+  fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+  expect(screen.getByRole('option', { name: COPY.sameAsPhotos(320, 320) })).toHaveProperty('selected', true);
+  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '14');
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.lightGrey }).checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.removeShadow }).checked).toBe(true);
+});
+
 it('exports kept photos for a saved look from the list using the coverage model', async () => {
   const { ids, method, project } = await catalogue();
   const coverageModule = await import('@/lib/automation/project/jobs/projectMethodCoverage');
@@ -243,4 +296,58 @@ it('exports kept photos for a saved look from the list using the coverage model'
   await waitFor(() => expect(readKept).toHaveBeenCalledWith(project, method.methodId, expect.anything()));
   await waitFor(() => expect(onExportKept).toHaveBeenCalledWith(ids.slice(0, 2), method.name, false));
   readKept.mockRestore();
+});
+
+it('suppresses mixed-size split for a fixed scope or imported look and steps Back through the chooser', async () => {
+  const { method: fileMethod } = await catalogue();
+  const lookJson = await serializeProjectLookFile(fileMethod, fileMethod.versions[0]!);
+  const donorVersion = await handBuiltMethodVersion({
+    name: 'Mailbox look', request: COPY.requestDefault, margin: 0.12,
+    background: '#ffffff', shadow: 'keep', size: { width: 1000, height: 1000 },
+  });
+  const proof = { trials: ['m-0', 'm-1', 'm-2'].map(id => ({ sample: { id } })) } as unknown as Awaited<ReturnType<typeof sampleTestProof>>['proof'];
+  const documents = [
+    ...Array.from({ length: 43 }, (_, index) => ({
+      id: `m-${index}`, title: `Mailbox ${index}`, width: 1000, height: 1000, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `m-${index}` },
+    })),
+    ...Array.from({ length: 75 }, (_, index) => ({
+      id: `l-${index}`, title: `Locker ${index}`, width: 320, height: 320, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `l-${index}` },
+    })),
+  ];
+  const mixedProject: LibraryProject = { id: 'mixed-composed', name: 'Mixed Composed', createdAt: 1, updatedAt: 1, documents };
+  const savedMethod = { methodId: donorVersion.methodId, name: donorVersion.definition.name, versions: [{ version: donorVersion, proof, stale: false }] };
+  ports.saved.mockResolvedValue({ methods: [savedMethod] });
+  ports.coverage.mockReturnValue(new Map());
+
+  const fixedGroup = ['m-0', 'm-1', 'm-2', 'l-0', 'l-1', 'l-2'];
+  const scopedRender = mount({ project: mixedProject, selectedIds: [], targetPhotoIds: fixedGroup });
+  await screen.findByText('Mailbox look');
+  expect(document.querySelector('[data-project-method-uncovered-sizes]')).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.applySizeGroup(43, 1000, 1000) })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.newMethod }));
+  expect(document.querySelector('[data-project-method-size-split]')).toBeNull();
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(6));
+  scopedRender.unmount();
+
+  mount({ project: mixedProject, selectedIds: [] });
+  fireEvent.click(await screen.findByRole('button', { name: COPY.newMethod }));
+  expect(document.querySelector('[data-project-method-size-split]')).not.toBeNull();
+  expect(screen.getByRole('button', { name: COPY.openLookFile })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Start with the 43' }));
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(43));
+  fireEvent.click(screen.getByRole('button', { name: COPY.back }));
+  expect(document.querySelector('[data-project-method-size-split]')).not.toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.back }));
+  await screen.findByRole('heading', { name: COPY.savedTitle });
+
+  fireEvent.click(screen.getByRole('button', { name: COPY.newMethod }));
+  expect(document.querySelector('[data-project-method-size-split]')).not.toBeNull();
+  const input = document.querySelector<HTMLInputElement>('[data-project-method-file-input]')!;
+  fireEvent.change(input, { target: { files: [new File([lookJson], 'look.json', { type: 'application/json' })] } });
+  await screen.findByText(COPY.importedLookBanner(fileMethod.name));
+  expect(document.querySelector('[data-project-method-size-split]')).toBeNull();
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(118));
 });
