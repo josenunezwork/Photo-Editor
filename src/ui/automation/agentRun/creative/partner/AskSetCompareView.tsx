@@ -36,7 +36,7 @@ export default function AskSetCompareView({ tiles, disabled, onInspect, measure 
         if (cancelled) return;
         requested.current.add(url);
         const result = await measure(url);
-        if (cancelled) { requested.current.delete(url); return; }
+        // A measurement already started is always recorded: a re-run of this effect skips URLs in flight.
         setMeasures(prev => new Map(prev).set(url, result));
       }
     })();

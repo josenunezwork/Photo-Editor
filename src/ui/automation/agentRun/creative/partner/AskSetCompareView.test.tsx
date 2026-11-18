@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AskSetCompareView from './AskSetCompareView';
 import type { DraftMeasure } from './askSetCompare';
@@ -58,5 +59,12 @@ describe('AskSetCompareView', () => {
     });
     await screen.findByText(COPY.consistent(3), { exact: false });
     expect(measure.mock.calls.map(call => call[0])).toEqual(['blob:after-1', 'blob:after-2', 'blob:after-3', 'blob:after-3b']);
+  });
+
+  it('finishes measuring when development mode runs its effect twice', async () => {
+    const measure = vi.fn(async (_url: string) => onWhite(0.7));
+    render(<StrictMode><AskSetCompareView tiles={[tile(1), tile(2), tile(3)]} disabled={false} onInspect={vi.fn()} measure={measure} /></StrictMode>);
+    await screen.findByText(COPY.consistent(3), { exact: false });
+    expect(new Set(measure.mock.calls.map(call => call[0])).size).toBe(3);
   });
 });
