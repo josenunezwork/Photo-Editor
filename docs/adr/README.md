@@ -164,3 +164,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0155 | [Catalogue Tone Matches Backdrops Across a Set and Products Only Within Their Own Group](0155-catalogue-tone-within-product-groups.md) |
 | 0156 | [Every Provider Role Defaults to Its Newest Model and API Version](0156-every-provider-call-on-the-latest-model.md) |
 | 0157 | [Saved Methods Can Try IS-Net on This Device](0157-on-device-object-segmentation.md) |
+| 0158 | [Save Writes a Project Photo Back to Its Project](0158-save-writes-a-project-photo-to-its-project.md) |
