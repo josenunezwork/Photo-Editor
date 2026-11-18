@@ -1752,7 +1752,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           </span>
         </div>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap" ref={titleRow.row}>
+      <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap" ref={titleRow.row}>
         <button
           aria-label="Back to all projects"
           className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
@@ -1768,7 +1768,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           aria-label="Project title"
           aria-describedby={rename.view && rename.view.phase !== 'draft' ? 'project-detail-rename-outcome' : undefined}
           aria-busy={rename.busy}
-          className="focus-ring h-8 min-w-24 flex-1 truncate rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input focus:text-clip"
+          className="focus-ring h-8 min-w-20 flex-1 truncate rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input focus:text-clip"
           data-project-detail-title="true"
           onBlur={commitTitle}
           onChange={(event) => {
@@ -1851,7 +1851,9 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           }}
           triggerRef={archiveExportTriggerRef}
         />
-        {__AGENTIC_PROVIDERS__ ? <span className="inline-flex shrink-0 whitespace-nowrap"><ProjectEngineStatusLazy header /></span> : null}
+        {__AGENTIC_PROVIDERS__ ? <span className={`inline-flex min-w-8 whitespace-nowrap${titleRow.layout === 'icon-import' ? '' : ' shrink-0'}`}>
+          <ProjectEngineStatusLazy header />
+        </span> : null}
       </div>
 
       {waitingNotice ? <ProjectWaitingNotice waiting={waitingNotice}

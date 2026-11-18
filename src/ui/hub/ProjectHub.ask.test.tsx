@@ -109,6 +109,16 @@ describe('Project Hub nav rail', () => {
     expect(new Set(glyphs).size).toBe(3);
     expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
   });
+
+  it('lets the project detail width choose between the two navigation layouts', () => {
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'catalogue' });
+    const { container } = render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    const hub = container.querySelector('#project-hub.cq-inline')!;
+    expect(hub.querySelectorAll('.project-detail-compact-nav [data-hub-section-focus]')).toHaveLength(3);
+    expect(hub.querySelectorAll('.project-detail-side-nav [data-hub-section-focus]')).toHaveLength(3);
+    act(() => useLibraryStore.setState({ hubProjectId: null }));
+    expect(hub.querySelector('.project-detail-compact-nav, .project-detail-side-nav')).toBeNull();
+  });
 });
 
 describe('Project Hub search', () => {
