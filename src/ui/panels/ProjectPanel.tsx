@@ -1,3 +1,5 @@
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { ProjectPhotoConflictNotice } from '@/ui/projects/ProjectPhotoConflictNotice';
 import { ProjectDeletionNotice } from '@/ui/projects/ProjectLifecycleArea';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
@@ -35,6 +37,8 @@ import { projectExportTone,
 import {
   getProjectDocumentLink,
   rememberProjectDocumentLink,
+  projectDocumentLink,
+  projectPhotoIsStale,
 } from '@/ui/projects/projectDocumentLinkage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -93,6 +97,7 @@ export function ProjectPanel() {
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
 
   const actions = useCanvasActions();
+  const activeTabId = useDocumentTabsStore(state => state.activeTabId);
   const activeDocument = useEditorStore((state) => state.document);
 
   const creation = useProjectCreationWorkflow('dock');
@@ -311,9 +316,8 @@ export function ProjectPanel() {
       // Record the in-memory linkage so "Save version" can archive THIS ref's
       // head instead of minting a sibling. Linked files retain their original handle.
       const openedId = useEditorStore.getState().document?.id;
-      if (openedId) rememberProjectDocumentLink(openedId, { projectId: project.id, refId: ref.id,
-        revisionAtOpen: useEditorStore.getState().document?.revision,
-        tileDocumentIdAtOpen: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : undefined });
+      if (openedId) rememberProjectDocumentLink(openedId, projectDocumentLink(project.id, ref,
+        useEditorStore.getState().document?.revision, project.createdAt));
       // Best-effort open-tracking analytics (never blocks or fails the open).
       void touchProjectOpened(project.id, ref.id);
     } catch (error) {
@@ -390,6 +394,7 @@ export function ProjectPanel() {
                     (candidate) => candidate.id === activeLink.refId && candidate.source.kind !== 'placeholder',
                   )
                 : undefined;
+            const stale = !!linkedRef && projectPhotoIsStale(activeDocument, project, linkedRef);
 
             return (
             <li
@@ -457,7 +462,7 @@ export function ProjectPanel() {
                       aria-label={refusedProjectControlName('Save a new version of ' + linkedRef.title, working ? PROJECT_BUSY_REFUSAL : null)}
                       className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                       data-project-save-version={project.id}
-                      disabled={working}
+                      disabled={working || stale}
                       onClick={event => versionSave.begin(project, linkedRef, event.currentTarget)}
                       type="button"
                     >
@@ -501,6 +506,12 @@ export function ProjectPanel() {
                   </button>
                 </Tooltip>
               </div>
+              {actions && linkedRef ? <div className="px-2.5 empty:hidden">
+                <ProjectPhotoConflictNotice actions={actions} project={project} photo={linkedRef} document={activeDocument}
+                  tabId={activeTabId} busy={working}
+                  forced={versionSave.view?.phase === 'stale-head' && versionSave.view.refId === linkedRef.id}
+                  onSaveAsNew={(head, event) => versionSave.begin(project, linkedRef, event.currentTarget, head)} />
+              </div> : null}
 
               {project.documents.length === 0 ? (
                 <div

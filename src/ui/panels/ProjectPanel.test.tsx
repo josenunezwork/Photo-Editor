@@ -118,7 +118,8 @@ vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({
 vi.mock('@/ui/projects/addCurrentDocument', () => ({
   addCurrentDocument: mocks.addCurrentDocument,
 }));
-vi.mock('@/ui/projects/projectDocumentLinkage', () => ({
+vi.mock('@/ui/projects/projectDocumentLinkage', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/ui/projects/projectDocumentLinkage')>()),
   getProjectDocumentLink: mocks.getLink,
   rememberProjectDocumentLink: mocks.rememberLink,
 }));
@@ -515,7 +516,8 @@ describe('ProjectPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Open Hero retouch.psd' }));
 
     await waitFor(() => expect(actions.openLibrarySnapshotInTab).toHaveBeenCalledWith('tiles/snapshot-ref', 'Hero retouch.psd'));
-    expect(mocks.rememberLink).toHaveBeenCalledWith(openedDocument.id, { projectId: 'project-1', refId: 'snapshot-ref', revisionAtOpen: openedDocument.revision, tileDocumentIdAtOpen: 'tiles/snapshot-ref' });
+    expect(mocks.rememberLink).toHaveBeenCalledWith(openedDocument.id, { projectId: 'project-1', refId: 'snapshot-ref', revisionAtOpen: openedDocument.revision, tileDocumentIdAtOpen: 'tiles/snapshot-ref',
+      projectCreatedAt: 1, head: { tileDocumentId: 'tiles/snapshot-ref', revisionAtAdd: null } });
     expect(touchProjectOpened).toHaveBeenCalledWith('project-1', 'snapshot-ref');
 
     const saveVersion = await screen.findByRole('button', { name: 'Save a new version of Hero retouch.psd' });
@@ -529,6 +531,7 @@ describe('ProjectPanel', () => {
         revision: openedDocument.revision,
         tileDocumentId: 'tiles/new-head',
       }),
+      expect.objectContaining({ expectedHead: { tileDocumentId: 'tiles/snapshot-ref', revisionAtAdd: null } }),
     ));
     // The Library display name is separate from the snapshot's original filename.
     expect(pushDocumentVersionIfCapacity.mock.calls[0][2]).not.toHaveProperty('title');
