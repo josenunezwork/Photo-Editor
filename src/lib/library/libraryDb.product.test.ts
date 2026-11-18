@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildProjectArchiveWithManifest } from '@/lib/project/projectArchive';
 
 import {
+  claimTileDeletion,
   loadProject,
   loadProjects,
   MAX_PRODUCT_HANDLE_CHARS,
@@ -18,6 +19,7 @@ import {
   saveProject,
 } from './libraryDb';
 import { saveProjectProductListMatches } from './organization-lazy/productListMatch';
+import { TILE_REPAIR_ORPHAN_GRACE_MS } from './tileIntegrity';
 import type { LibraryProject } from './types';
 
 const SYNC_ENGINE_SOURCE = readFileSync(
@@ -244,6 +246,118 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
       notes: 'Still editable',
     }));
     expect(mutated.status).toBe('changed');
+  });
+
+  it('loads a row carrying both a malformed product and a malformed productFamily, keeps tiles referenced, and permits unrelated rating mutations', async () => {
+    await saveProject(makeProject({ id: 'seed-db', createdAt: 1_000 }));
+
+    const badProduct = { sku: '61362GY-A', vendor: 'Salsbury' };
+    const badFamily = { kind: 'family', id: 'stem:locker', label: 'Lockers', confidence: 0.9 };
+    const validProduct = { sku: '62362TN-A', handle: 'metal-locker-tan', title: 'Metal Locker - Tan', imagePosition: 1 };
+    const validFamily = { kind: 'family' as const, id: 'stem:locker', label: 'Lockers' };
+
+    const rawRow = makeProject({
+      id: 'both-malformed',
+      documents: [
+        {
+          ...makeProject().documents[0]!,
+          id: 'photo-both-bad',
+          source: { kind: 'snapshot', tileDocumentId: 'tile-both-bad' },
+          product: badProduct as never,
+          productFamily: badFamily as never,
+        },
+        {
+          ...makeProject().documents[0]!,
+          id: 'photo-good-product-bad-family',
+          source: { kind: 'snapshot', tileDocumentId: 'tile-good-prod' },
+          product: validProduct,
+          productFamily: badFamily as never,
+        },
+        {
+          ...makeProject().documents[0]!,
+          id: 'photo-bad-product-good-family',
+          source: { kind: 'snapshot', tileDocumentId: 'tile-good-fam' },
+          product: badProduct as never,
+          productFamily: validFamily,
+        },
+        {
+          ...makeProject().documents[0]!,
+          id: 'photo-both-valid',
+          source: { kind: 'snapshot', tileDocumentId: 'tile-both-valid' },
+          product: validProduct,
+          productFamily: validFamily,
+        },
+      ],
+    });
+
+    await putRawProject(rawRow);
+
+    const loaded = await loadProject('both-malformed');
+    expect(loaded).not.toBeNull();
+    expect(loaded!.documents.map((doc) => doc.id)).toEqual([
+      'photo-both-bad',
+      'photo-good-product-bad-family',
+      'photo-bad-product-good-family',
+      'photo-both-valid',
+    ]);
+
+    const bothBadDoc = loaded!.documents[0]!;
+    expect(bothBadDoc.product).toBeUndefined();
+    expect(bothBadDoc.productFamily).toBeUndefined();
+    expect('product' in bothBadDoc).toBe(false);
+    expect('productFamily' in bothBadDoc).toBe(false);
+
+    expect(loaded!.documents[1]!.product).toEqual(validProduct);
+    expect('productFamily' in loaded!.documents[1]!).toBe(false);
+
+    expect('product' in loaded!.documents[2]!).toBe(false);
+    expect(loaded!.documents[2]!.productFamily).toEqual(validFamily);
+
+    expect(loaded!.documents[3]!.product).toEqual(validProduct);
+    expect(loaded!.documents[3]!.productFamily).toEqual(validFamily);
+
+    const fromList = (await loadProjects()).find((candidate) => candidate.id === 'both-malformed');
+    expect(fromList).toBeDefined();
+    expect('product' in fromList!.documents[0]!).toBe(false);
+    expect('productFamily' in fromList!.documents[0]!).toBe(false);
+
+    // Reads do not rewrite the stored row on disk.
+    const storedAfterRead = (await getRawProject('both-malformed')) as {
+      documents: Array<{ product?: unknown; productFamily?: unknown }>;
+    };
+    expect(storedAfterRead.documents[0]?.product).toEqual(badProduct);
+    expect(storedAfterRead.documents[0]?.productFamily).toEqual(badFamily);
+
+    // Tile integrity keeps every snapshot tile referenced across grace expiry.
+    const physicalTiles = ['tile-1', 'tile-both-bad', 'tile-good-prod', 'tile-good-fam', 'tile-both-valid'];
+    const t0 = 20_000;
+    const pass1 = await reconcileTileIntegrity(physicalTiles, t0);
+    expect(pass1.referencedTileIds).toEqual([...physicalTiles].sort());
+    expect(pass1.orphanTileIds).toEqual([]);
+    const pass2 = await reconcileTileIntegrity(physicalTiles, t0 + TILE_REPAIR_ORPHAN_GRACE_MS + 1_000);
+    expect(pass2.orphanTileIds).toEqual([]);
+    expect(await claimTileDeletion('worker-both-bad', t0 + TILE_REPAIR_ORPHAN_GRACE_MS + 2_000)).toBeNull();
+
+    // Unrelated rating mutation succeeds and leaves both malformed values absent in memory.
+    const rated = await mutateProject('both-malformed', (current) => ({
+      ...current,
+      updatedAt: current.updatedAt + 1,
+      documents: current.documents.map((doc) => (doc.id === 'photo-both-bad' ? { ...doc, rating: 5 } : doc)),
+    }));
+    expect(rated.status).toBe('changed');
+    if (rated.status === 'changed') {
+      const ratedDoc = rated.project.documents[0]!;
+      expect(ratedDoc.rating).toBe(5);
+      expect(ratedDoc.product).toBeUndefined();
+      expect(ratedDoc.productFamily).toBeUndefined();
+      expect('product' in ratedDoc).toBe(false);
+      expect('productFamily' in ratedDoc).toBe(false);
+    }
+
+    const reloaded = await loadProject('both-malformed');
+    expect(reloaded!.documents[0]!.rating).toBe(5);
+    expect('product' in reloaded!.documents[0]!).toBe(false);
+    expect('productFamily' in reloaded!.documents[0]!).toBe(false);
   });
 
   it('excludes local product metadata from Cloud sync and portable .gimpshoproj archives', async () => {
