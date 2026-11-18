@@ -1,6 +1,7 @@
-import { IDBDatabase, IDBFactory } from 'fake-indexeddb';
+import { IDBDatabase, IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
+import { projectHasImageMethodRows, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
+import { listProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
 import { sampleTestSources, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
@@ -40,15 +41,21 @@ describe('project method proof and Save', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('reads the latest saved looks in readonly transactions even before the first Save', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     const transactions = vi.spyOn(IDBDatabase.prototype, 'transaction');
+    expect(await projectHasImageMethodRows('project')).toBe(false);
     expect(await readSavedProjectMethods('project')).toEqual({ methods: [] });
     expect(await rows()).toEqual([]);
     expect(transactions).toHaveBeenCalled();
     expect(transactions.mock.calls.every(([, mode]) => mode === 'readonly')).toBe(true);
+    await listProjectMethods('project');
+    expect(await projectHasImageMethodRows('project')).toBe(false);
     const { context, proof } = await provenOnSamples();
     expect(await saveProvenProjectMethod('project', context, proof)).toBe('saved');
     const before = await rows();
     transactions.mockClear();
+    expect(await projectHasImageMethodRows('project')).toBe(true);
+    expect(await projectHasImageMethodRows('project-copy')).toBe(false);
     expect((await readSavedProjectMethods('project'))?.methods).toHaveLength(1);
     expect(await rows()).toEqual(before);
     expect(transactions.mock.calls.every(([, mode]) => mode === 'readonly')).toBe(true);

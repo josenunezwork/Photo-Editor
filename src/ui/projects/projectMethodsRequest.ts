@@ -21,9 +21,17 @@ export function takeProjectMethodsRequest(projectId: string): boolean {
  * Keeping a result borrows the photo in a transient tab, which can remount the project page. The open flow, and the
  * run it is reviewing, survive that remount here for the rest of the session.
  */
-const openFlows = new Map<string, { readonly reviewJobId: string | null }>();
-export function openProjectMethodsFlow(projectId: string): { readonly reviewJobId: string | null } | null { return openFlows.get(projectId) ?? null; }
-export function rememberProjectMethodsFlow(projectId: string, value: { readonly reviewJobId: string | null } | null): void {
+export interface ProjectMethodNewPhotoScope {
+  readonly methodId?: string;
+  readonly photoIds: readonly string[];
+}
+export interface OpenProjectMethodsFlow {
+  readonly reviewJobId: string | null;
+  readonly newPhotos?: ProjectMethodNewPhotoScope;
+}
+const openFlows = new Map<string, OpenProjectMethodsFlow>();
+export function openProjectMethodsFlow(projectId: string): OpenProjectMethodsFlow | null { return openFlows.get(projectId) ?? null; }
+export function rememberProjectMethodsFlow(projectId: string, value: OpenProjectMethodsFlow | null): void {
   if (value) openFlows.set(projectId, value); else openFlows.delete(projectId);
 }
 const closedRuns = new Map<string, string>();
