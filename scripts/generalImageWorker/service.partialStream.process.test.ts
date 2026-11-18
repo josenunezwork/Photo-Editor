@@ -1,5 +1,6 @@
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
@@ -8,6 +9,7 @@ import {
   type GeneralImageModelTurnResult,
   type GeneralImagePartialPreview,
 } from '@/lib/automation/generalImage/types';
+import { PARTIAL_STREAM_CAP, PARTIAL_STREAM_GOAL, partialStreamFixture } from './partialStreamFixture';
 import {
   createGeneralImageWorkerService,
   type GeneralImageComputeRunner,
@@ -76,6 +78,82 @@ function turnResult(request: GeneralImageModelRequest): GeneralImageModelTurnRes
 }
 
 describe('worker service /v1/image-edit NDJSON partial streaming', () => {
+  it('delivers SSE partials through the loopback worker to the controller before the completed image', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const started = performance.now();
+    const log = (stage: string) => console.info(`[image stream +${Math.round(performance.now() - started)} ms] ${stage}`);
+    const fixture = partialStreamFixture(log, mask.id);
+    const port = await freePort();
+    const realFetch = globalThis.fetch;
+    const workerResponses: string[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      url.port = String(port);
+      const headers = new Headers(init?.headers);
+      headers.set('Origin', origin);
+      const response = await realFetch(url, { ...init, headers });
+      if (url.pathname === '/v1/image-edit') {
+        const contentType = response.headers.get('Content-Type') ?? '';
+        workerResponses.push(contentType);
+        log(`Worker HTTP ${response.status} ${contentType} (request ${headers.get('Content-Type')})`);
+      }
+      return response;
+    });
+    service = createGeneralImageWorkerService({
+      backend: fixture.backend, runner: { available: async () => true, experiment: vi.fn(), cancel: async () => undefined },
+      origin, token, port,
+    });
+    await service.listen();
+
+    const client = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${token}`);
+    const publish = vi.fn();
+    const controller = createGeneralImageTaskController({
+      ...client,
+      imageEdit: (request, signal, onPartial) => client.imageEdit(request, signal, partial => {
+        log(`Client parsed partial ${partial.index}`);
+        onPartial?.(partial);
+        log(`Controller snapshot partial ${controller.getSnapshot().partialPreview?.index}`);
+      }),
+    }, { capture: vi.fn(), publish });
+    const running = controller.start({
+      goal: PARTIAL_STREAM_GOAL, assets: [source, mask],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: null,
+      sharePreviews: false, maxImageCostMicros: PARTIAL_STREAM_CAP, maxModelCostMicros: 5_000_000,
+    });
+    try {
+      await vi.waitFor(() => expect(fixture.requested, controller.getSnapshot().summary).toBe(true));
+      fixture.partial(0);
+      const sawFirstBeforeMoreBytes = await vi.waitFor(() => expect(controller.getSnapshot().partialPreview?.index).toBe(0),
+        { timeout: 2_000 }).then(() => true, () => false);
+      log(`Controller saw partial 0 before more provider bytes: ${sawFirstBeforeMoreBytes}`);
+      if (!sawFirstBeforeMoreBytes) {
+        fixture.heartbeat();
+        await vi.waitFor(() => expect(controller.getSnapshot().partialPreview?.index).toBe(0));
+      }
+      expect(workerResponses).toEqual(['application/x-ndjson; charset=utf-8']);
+      expect(decodeGeneralImagePixels(controller.getSnapshot().partialPreview!.pixels)).toEqual(Uint8Array.from([180, 35, 50, 255, 40, 50, 60, 255]));
+      expect(controller.getSnapshot().candidates).toHaveLength(0);
+      expect(await controller.keep()).toEqual({ status: 'invalid' });
+      expect(publish).not.toHaveBeenCalled();
+
+      fixture.partial(1);
+      await vi.waitFor(() => expect(controller.getSnapshot().partialPreview?.index).toBe(1));
+      fixture.complete();
+      await running;
+      const settled = controller.getSnapshot();
+      log(`Controller settled ${settled.phase} with ${settled.candidates.length} candidate`);
+      expect(settled.phase, settled.summary).toBe('ready');
+      expect(settled.partialPreview).toBeNull();
+      expect(settled.candidates).toHaveLength(1);
+      expect(decodeGeneralImagePixels(settled.candidates[0]!.pixels)).toEqual(Uint8Array.from([250, 35, 50, 255, 40, 50, 60, 255]));
+      expect(sawFirstBeforeMoreBytes, 'The blank line split across reads must release partial 0 without a later event.').toBe(true);
+    } finally {
+      fixture.close();
+      controller.dispose();
+      await running;
+    }
+  });
+
   it('streams mask-enforced partial frames over NDJSON when requested and plain JSON otherwise', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     const port = await freePort();
