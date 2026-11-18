@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageProviderBackend } from './provider';
-import { createRoutingPolicy, resolveRoutingPolicy, upperModelCostMicros } from './providerRouting';
+import { createRoutingPolicy, parseProviderUsage, resolveRoutingPolicy, upperModelCostMicros } from './providerRouting';
 import { createPlannerRoutingPolicy } from './policyIdentity';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 
@@ -36,12 +36,34 @@ describe('model routing and provider admission', () => {
     expect(Object.isFrozen(otherRecipient.routine)).toBe(true);
     expect(() => createPlannerRoutingPolicy({ ...body, plannerAdapterRevision: 'gemini-generate-content-v1' })).toThrow();
   });
-  it('prices worst-case long-retention inputs within advertised ceilings', () => {
+  it('prices worst-case cache writes within advertised ceilings', () => {
     expect(upperModelCostMicros('gpt-6-luna', 64000, 8192)).toBe(20096);
     expect(upperModelCostMicros('gpt-6.1-terra', 64000, 8192)).toBe(200960);
     expect(upperModelCostMicros('gpt-6.1-sol', 64000, 8192)).toBe(401920);
-    expect(upperModelCostMicros('gpt-6.2-sol', 64000, 8192)).toBe(209920);
-    for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) expect(policy[route].maxCostMicrosPerCall).toBe(210000);
+    expect(upperModelCostMicros('gpt-6.2-sol', 64000, 8192)).toBe(241920);
+    for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) expect(policy[route].maxCostMicrosPerCall).toBe(250000);
+  });
+  it('prices the live Sol usage by input, cache write and output tokens', () => {
+    const details = { cached_tokens: 0, cache_write_tokens: 5055, cache_write_tokens_details: { ttl_12h_tokens: 0, ttl_30m_tokens: 5055 } };
+    const usage = { input_tokens: 8853, input_tokens_details: details, output_tokens: 186, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 9039 };
+    expect(parseProviderUsage(usage, 'gpt-6.2-sol', 8853, 8192)).toEqual({
+      inputTokens: 8853, outputTokens: 186, cachedInputTokens: 0, cacheWriteTokens: 5055, estimatedCostMicros: 22094,
+    });
+    expect(parseProviderUsage({ ...usage, input_tokens_details: { ...details, cached_tokens: 1000 } }, 'gpt-6.2-sol', 8853, 8192))
+      .toMatchObject({ estimatedCostMicros: 20194 });
+    expect(parseProviderUsage({ ...usage, input_tokens_details: { ...details, cache_write_tokens_details: { ttl_12h_tokens: 5055, ttl_30m_tokens: 0 } } }, 'gpt-6.2-sol', 8853, 8192))
+      .toBeNull();
+  });
+  it('refuses dispatch when the allowance covers ordinary input but cannot cover possible cache writes', async () => {
+    const fetcher = vi.fn<typeof fetch>(async url => {
+      if (String(url).endsWith('/models')) return Response.json({ data: ids });
+      if (String(url).endsWith('/input_tokens')) return Response.json({ input_tokens: 8853 });
+      return completed('gpt-6.2-sol');
+    });
+    const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, fetcher, workerId: 'worker' });
+    await expect(backend.propose({ ...request, maxModelCostMicros: 99_626 }, new AbortController().signal))
+      .rejects.toMatchObject({ refusalCause: 'allowance-exhausted' });
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/responses'))).toBe(false);
   });
   it('refuses a receipt-bearing request issued under a different recipient policy', async () => {
     const { policyId: _id, ...body } = createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol', { reasoningEffort: { routine: 'default', critic: 'default' } });
@@ -69,8 +91,8 @@ describe('model routing and provider admission', () => {
     expect((await backend.status(new AbortController().signal)).modelRouting).toEqual(policy);
     const routine = await backend.propose(request, new AbortController().signal);
     const repair = await backend.propose({ ...request, routing: { route: 'repair', reason: 'execution-failure' } }, new AbortController().signal);
-    expect(routine.receipt).toMatchObject({ model: 'gpt-6.2-sol', route: 'routine', reservedMicros: 82120 });
-    expect(repair.receipt).toMatchObject({ model: 'gpt-6.2-sol', route: 'repair', reservedMicros: 82120 });
+    expect(routine.receipt).toMatchObject({ model: 'gpt-6.2-sol', route: 'routine', reservedMicros: 82170 });
+    expect(repair.receipt).toMatchObject({ model: 'gpt-6.2-sol', route: 'repair', reservedMicros: 82170 });
     const generated = outbound.filter(x => x.endpoint.endsWith('/responses'));
     expect(generated.map(x => x.body.model)).toEqual(['gpt-6.2-sol', 'gpt-6.2-sol']);
     expect(generated.every(x => x.body.service_tier === 'default')).toBe(true);

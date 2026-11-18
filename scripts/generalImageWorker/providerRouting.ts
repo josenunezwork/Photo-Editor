@@ -6,14 +6,14 @@ import type { GeneralImageModelRoutingPolicy, GeneralImageModelUsage, GeneralIma
 /**
  * Standard-tier dollars per million tokens. gpt-6.2-sol was read from
  * https://developers.openai.com/api/docs/pricing on 2026-11-17 (short context;
- * the 64,000-token input cap stays inside it). The older rows are kept so a
- * saved model still resolves; they sit at or above today's list price.
+ * the 64,000-token input cap stays inside it). Older rows keep their conservative input rates so
+ * saved models still resolve.
  */
-const prices: Readonly<Record<string, Readonly<{ input: number; output: number }>>> = Object.freeze({
+const prices: Readonly<Record<string, Readonly<{ input: number; output: number; cacheRead?: number; cacheWrite?: number }>>> = Object.freeze({
   'gpt-6-luna': { input: 0.25, output: 0.5 },
   'gpt-6.1-terra': { input: 2.5, output: 5 },
   'gpt-6.1-sol': { input: 5, output: 10 },
-  'gpt-6.2-sol': { input: 2, output: 10 },
+  'gpt-6.2-sol': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
 });
 const MAX_CATALOG_BYTES = 1024 * 1024;
 const DEFAULT_MAX_INPUT = 64_000;
@@ -32,14 +32,12 @@ function option(value: number | undefined, fallback: number, max: number): numbe
   if (!Number.isSafeInteger(value) || value < 1 || value > max) throw new Error('Invalid model routing configuration.');
   return value;
 }
-export function openAIModelCostMicros(model: string, inputTokens: number, outputTokens: number): number {
-  if (!Object.hasOwn(prices, model)) throw new Error('Model pricing is unavailable.');
-  const price = prices[model]!;
-  return Math.ceil(inputTokens * price.input + outputTokens * price.output);
-}
 export function upperModelCostMicros(model: string, inputTokens: number, outputTokens: number): number {
   if (!Number.isSafeInteger(inputTokens) || inputTokens < 0 || inputTokens > DEFAULT_MAX_INPUT || !Number.isSafeInteger(outputTokens) || outputTokens < 0 || outputTokens > DEFAULT_MAX_OUTPUT) throw new Error('Model pricing or token limits are unavailable.');
-  return openAIModelCostMicros(model, inputTokens, outputTokens);
+  if (!Object.hasOwn(prices, model)) throw new Error('Model pricing is unavailable.');
+  const price = prices[model]!;
+  // A fresh prompt can write every input token at the Responses API's default 30-minute rate.
+  return Math.ceil(inputTokens * (price.cacheWrite ?? price.input) + outputTokens * price.output);
 }
 function ceiling(model: string, value: number): number { const unit = model === 'gpt-6-luna' ? 1000 : 10000; return Math.ceil(value / unit) * unit; }
 export function latestOpenAIModelAlias(ids: readonly string[], family: 'luna' | 'terra' | 'sol'): string | null {
@@ -95,7 +93,17 @@ export function parseProviderUsage(value: unknown, model: string, counted: numbe
   if (!isRecord(value) || !Number.isSafeInteger(value.input_tokens) || !Number.isSafeInteger(value.output_tokens)) return null;
   const inputTokens = value.input_tokens as number; const outputTokens = value.output_tokens as number;
   const details = isRecord(value.input_tokens_details) ? value.input_tokens_details : {};
-  const cached = details.cached_tokens ?? 0; const written = details.cache_write_tokens ?? 0;
-  if (!Number.isSafeInteger(cached) || !Number.isSafeInteger(written) || inputTokens < 0 || inputTokens > counted || outputTokens < 0 || outputTokens > outputLimit || (cached as number) < 0 || (written as number) < 0 || (cached as number) + (written as number) > inputTokens) return null;
-  return { inputTokens, outputTokens, cachedInputTokens: cached as number, cacheWriteTokens: written as number, estimatedCostMicros: upperModelCostMicros(model, inputTokens, outputTokens) };
+  const cached = details.cached_tokens ?? 0;
+  const written = details.cache_write_tokens ?? 0;
+  if (typeof cached !== 'number' || !Number.isSafeInteger(cached) || cached < 0 || typeof written !== 'number' || !Number.isSafeInteger(written) || written < 0 || inputTokens < 0 || inputTokens > counted || outputTokens < 0 || outputTokens > outputLimit || cached + written > inputTokens) return null;
+  const price = Object.hasOwn(prices, model) ? prices[model] : undefined;
+  if (!price) return null;
+  const writeDetails = details.cache_write_tokens_details;
+  // These requests never opt into 12-hour writes. Inconsistent accounting keeps the reservation.
+  if (price.cacheWrite !== undefined && writeDetails !== undefined &&
+    (!isRecord(writeDetails) || writeDetails.ttl_30m_tokens !== written || writeDetails.ttl_12h_tokens !== 0)) return null;
+  const estimatedCostMicros = Math.ceil((inputTokens - cached - written) * price.input + cached * (price.cacheRead ?? price.input) +
+    written * (price.cacheWrite ?? price.input) + outputTokens * price.output);
+  if (!Number.isSafeInteger(estimatedCostMicros)) return null;
+  return { inputTokens, outputTokens, cachedInputTokens: cached, cacheWriteTokens: written, estimatedCostMicros };
 }
