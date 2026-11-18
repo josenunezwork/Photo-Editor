@@ -1,4 +1,4 @@
-import { readPhotoReplacement } from '@/lib/library/projectPhotoHead';
+import { photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -18,7 +18,7 @@ export function projectDocumentHasEdits(
   ref: LibraryDocumentRef,
   session: ReturnType<typeof projectEditorSession> | null = null,
 ): boolean {
-  const hasActiveOriginalHandle = Boolean(ref.originalHandle) && !readPhotoReplacement(ref);
+  const hasActiveOriginalHandle = Boolean(ref.originalHandle) && photoReplacementEpoch(ref) === 0;
   return hasActiveOriginalHandle || (session !== null && projectSessionHasUnsavedEdit(ref, session));
 }
 
@@ -26,7 +26,7 @@ export async function projectEditExportFile(projectId: string, ref: LibraryDocum
   if (choice === 'originals') {
     const handle = ref.source.kind === 'handle'
       ? ref.source.handle
-      : readPhotoReplacement(ref) ? undefined : ref.originalHandle;
+      : photoReplacementEpoch(ref) > 0 ? undefined : ref.originalHandle;
     if (handle) {
       if (!await ensureReadPermission(handle)) throw new Error(COPY.changed);
       return handle.getFile();
