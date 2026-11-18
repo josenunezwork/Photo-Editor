@@ -17,12 +17,15 @@ import {
   notesCharsRemaining,
   notesDefaultOpen,
   NOTES_COUNTER_WINDOW,
+  projectFooterSummary,
   ratingLabel,
   relativeAbsoluteTime,
   searchHitNeedsFilterReset,
   shouldShowNotesCounter,
   shouldShowSourceBadge,
+  showProjectStorageMeter,
 } from './detailModel';
+import { PROJECT_FOOTER_COPY as FOOTER_COPY } from './projectDetailCopy';
 
 const CAP = 10_000;
 
@@ -259,10 +262,10 @@ describe('formatTimesOpened', () => {
 });
 
 describe('buildMetadataRows', () => {
-  it('builds the four ordered rows with em dash for a never-opened project', () => {
+  it('builds the disclosure rows with an em dash for a never-opened project', () => {
     const now = 5_000;
     const rows = buildMetadataRows(makeProject({ createdAt: 1_000, updatedAt: 2_000 }), now);
-    expect(rows.map((row) => row.key)).toEqual(['created', 'updated', 'lastOpened', 'timesOpened']);
+    expect(rows.map((row) => row.key)).toEqual(['created', 'lastOpened', 'timesOpened']);
     const lastOpened = rows.find((row) => row.key === 'lastOpened');
     expect(lastOpened?.value).toBe('—');
     expect(lastOpened?.tooltip).toBe('');
@@ -280,6 +283,43 @@ describe('buildMetadataRows', () => {
     expect(lastOpened?.value).toBe('1 minute ago');
     expect(lastOpened?.tooltip.length).toBeGreaterThan(0);
     expect(rows.find((row) => row.key === 'timesOpened')?.value).toBe('3 times');
+  });
+});
+
+describe('projectFooterSummary', () => {
+  const now = 5 * 60 * 60_000;
+  const captured = makeRef({ capture: { make: 'FUJIFILM' } });
+  const linked = makeRef({ title: 'Renamed', source: { kind: 'handle', handle: { name: 'camera.JPG' } as FileSystemFileHandle } });
+
+  it('summarizes photos, known local bytes and the project update time', () => {
+    const updatedAt = now - 60 * 60_000;
+    expect(projectFooterSummary(makeProject({ documents: [captured, linked], updatedAt }), 1024, now)).toEqual({
+      count: FOOTER_COPY.count(2, true),
+      size: FOOTER_COPY.size('1.0 KB'),
+      edited: FOOTER_COPY.edited('1 hour ago'),
+      editedAt: new Date(updatedAt).toLocaleString(),
+    });
+    expect(projectFooterSummary(makeProject({ documents: [captured] }), null, now).count).toBe(FOOTER_COPY.count(1, true));
+  });
+
+  it('uses documents for empty, mixed or unidentified projects and omits unknown size', () => {
+    const empty = projectFooterSummary(makeProject(), null, now);
+    expect(empty.count).toBe(FOOTER_COPY.count(0, false));
+    expect(empty.size).toBeNull();
+    const artwork = makeRef({ title: 'Artwork.jpg', source: { kind: 'handle', handle: { name: 'artwork.psd' } as FileSystemFileHandle } });
+    expect(projectFooterSummary(makeProject({ documents: [captured, artwork] }), null, now).count).toBe(FOOTER_COPY.count(2, false));
+    expect(projectFooterSummary(makeProject({ documents: [makeRef()] }), null, now).count).toBe(FOOTER_COPY.count(1, false));
+  });
+});
+
+describe('showProjectStorageMeter', () => {
+  it('uses the unrounded 80% threshold or confirmed best-effort storage', () => {
+    expect(showProjectStorageMeter({ usageBytes: 799, quotaBytes: 1000 }, true)).toBe(false);
+    expect(showProjectStorageMeter({ usageBytes: 800, quotaBytes: 1000 }, null)).toBe(true);
+    expect(showProjectStorageMeter({ usageBytes: 1, quotaBytes: 1000 }, false)).toBe(true);
+    expect(showProjectStorageMeter(null, false)).toBe(true);
+    expect(showProjectStorageMeter(null, null)).toBe(false);
+    expect(showProjectStorageMeter({ usageBytes: 100, quotaBytes: 0 }, true)).toBe(false);
   });
 });
 

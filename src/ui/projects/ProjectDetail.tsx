@@ -59,6 +59,7 @@ import {
 } from '@/lib/library/projectStats';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import {
+  browserStoragePersisted,
   estimateBrowserStorage,
   storageMeterMeta,
   type BrowserStorageEstimate,
@@ -148,7 +149,7 @@ import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResul
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
-import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
+import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
   editProjectNotesDraft,
   flushProjectNotesDraft,
@@ -164,8 +165,10 @@ import {
   photoQueryCullTooltip,
   documentSourceBadge,
   notesDefaultOpen,
+  projectFooterSummary,
   shouldShowNotesCounter,
   shouldShowSourceBadge,
+  showProjectStorageMeter,
 } from './detailModel';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { ProjectImportResultPublisher } from './useProjectImportResults';
@@ -192,6 +195,16 @@ const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await imp
 
 
 // ── 2. Project Constants and Visibility ───────────────────────────────────────
+
+const PROJECT_DETAILS_STORAGE_KEY = 'gimpshop:projectDetailsOpen';
+
+function readProjectDetailsOpen(): boolean {
+  try {
+    return localStorage.getItem(PROJECT_DETAILS_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Documents-grid sort options (`data-doc-sort`) in brief order (Added default).
@@ -368,6 +381,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
 
   const [sizeBytes, setSizeBytes] = useState<number | null>(null);
   const [storage, setStorage] = useState<BrowserStorageEstimate | null>(null);
+  const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null);
+  const [projectDetailsOpen, setProjectDetailsOpen] = useState(readProjectDetailsOpen);
 
   // Project view preferences stay local and survive editor visits.
   const [docSort, setDocSort] = useState<DocumentSortOrder>(() => readProjectGridView(project.id).sort);
@@ -417,7 +432,6 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   } | null>(null);
 
   const rollup = useMemo(() => projectRollup(project), [project]);
-  const metadataRows = useMemo(() => buildMetadataRows(project), [project]);
 
   const triageView = useProjectTriageStore(state => state.view);
   const triageResult = triageView?.projectId === project.id && triageView.createdAt === project.createdAt && triageView.phase === 'ready' ? triageView.result : null;
@@ -750,13 +764,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   }, [photoRename.open, grid.quickLook, saveEditRefId, exportChoice.showing, archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
-  // --- Analytics: "Size on this device" (async) + device-storage meter ---
+  // --- Project size and browser storage ---
   useEffect(() => {
     let cancelled = false;
     setSizeBytes(null);
     // Sum snapshot residency bytes (tile-store `estimatedBytes`) and combine with
     // the exact metadata figure the library budget enforces. `null` (tile DB
-    // unavailable) renders as an em dash rather than a misleading zero.
+    // unavailable) leaves the size unknown.
     void snapshotBytesForRefs(project.documents).then((snap) => {
       if (cancelled) {
         return;
@@ -773,6 +787,11 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     void estimateBrowserStorage().then((estimate) => {
       if (!cancelled) {
         setStorage(estimate);
+      }
+    });
+    void browserStoragePersisted().then((persisted) => {
+      if (!cancelled) {
+        setStoragePersisted(persisted);
       }
     });
     return () => {
@@ -1442,7 +1461,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     void archive.begin(project, opener);
   }, [archive, openSessionBlocked, project, selection]);
 
-  const meter = storage ? storageMeterMeta(storage.usageBytes, storage.quotaBytes) : null;
+  const footerSummary = useMemo(() => projectFooterSummary(project, sizeBytes), [project, sizeBytes]);
+  const meter = storage && storage.quotaBytes > 0 ? storageMeterMeta(storage.usageBytes, storage.quotaBytes) : null;
+  const showStorageMeter = showProjectStorageMeter(storage, storagePersisted);
+  const projectDetailsId = `project-footer-details-${project.id}`;
   const notesLength = notesDraft.length;
   const BriefChevron = briefOpen ? ChevronDown : ChevronRight;
   const NotesChevron = notesOpen ? ChevronDown : ChevronRight;
@@ -2310,26 +2332,57 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         </div>
       )}
 
-      {/* Compact metadata + analytics strip — one honest, local ("On this device")
-          row of small stats plus the device-storage meter (IMP10 D1). */}
-      <section aria-label="On this device" className="mt-5" data-project-analytics="true">
-        <h3 className="mb-2 text-[11px] font-medium text-secondary">On this device</h3>
-        <div
-          className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded border border-border bg-input px-3 py-2"
-          data-project-metadata="true"
-        >
-          <CompactStat label="Documents" value={rollup.documentCount.toString()} />
-          <CompactStat label="Layers" value={rollup.layerCount.toString()} />
-          <CompactStat label="Megapixels" value={formatMegapixels(rollup.totalPixels)} />
-          <CompactStat label="Size here" value={sizeBytes === null ? '—' : formatProjectBytes(sizeBytes)} />
-          {metadataRows.map((row) => (
-            <CompactStat key={row.key} label={row.label} tooltip={row.tooltip} value={row.value} />
-          ))}
+      <section aria-label={PROJECT_FOOTER_COPY.region} className="mt-5" data-project-analytics="true">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="text-[12px] text-muted">
+            {footerSummary.count}
+            {footerSummary.size ? <> · {footerSummary.size}</> : null}
+            {footerSummary.edited ? <> · <Tooltip content={footerSummary.editedAt}>
+              <span className="focus-ring rounded-sm" tabIndex={0}>{footerSummary.edited}</span>
+            </Tooltip></> : null}
+          </p>
+          <button
+            aria-controls={projectDetailsId}
+            aria-expanded={projectDetailsOpen}
+            className="focus-ring inline-flex min-h-7 items-center gap-1 rounded px-1.5 text-[11px] text-secondary hover:bg-hover hover:text-primary"
+            onClick={() => {
+              const open = !projectDetailsOpen;
+              setProjectDetailsOpen(open);
+              try {
+                localStorage.setItem(PROJECT_DETAILS_STORAGE_KEY, String(open));
+              } catch {
+                // The disclosure still follows the click if the browser refuses the preference write.
+              }
+            }}
+            type="button"
+          >
+            {projectDetailsOpen
+              ? <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+              : <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />}
+            {PROJECT_FOOTER_COPY.details}
+          </button>
+        </div>
+        <div data-project-metadata="true" hidden={!projectDetailsOpen} id={projectDetailsId}>
+          {projectDetailsOpen ? (
+            <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-2 border-l border-border pl-3">
+              <CompactStat label={PROJECT_FOOTER_COPY.layers} value={rollup.layerCount.toString()} />
+              <CompactStat label={PROJECT_FOOTER_COPY.megapixels} value={formatMegapixels(rollup.totalPixels)} />
+              {buildMetadataRows(project).map((row) => (
+                <CompactStat key={row.key} label={row.label} tooltip={row.tooltip} value={row.value} />
+              ))}
+              {meter && !showStorageMeter ? (
+                <div className="flex basis-full flex-wrap items-baseline gap-x-2 text-[11px]">
+                  <dt className="text-muted">{PROJECT_FOOTER_COPY.deviceStorage}</dt>
+                  <dd className="numeric text-secondary">{PROJECT_FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel)}</dd>
+                </div>
+              ) : null}
+            </dl>
+          ) : null}
         </div>
         {/* A focusable roleless div is role=generic, where aria-label is
             prohibited — so this tab stop announced nothing. `group` is a role
             that may carry a name, which is the whole point of stopping here. */}
-        {meter ? (
+        {meter && showStorageMeter ? (
           <div
             aria-label={meter.ariaLabel}
             className="mt-2 flex items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5"
@@ -2338,20 +2391,20 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             tabIndex={0}
           >
             <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-            <span className="shrink-0 text-[10px] text-muted">Device storage</span>
+            <span className="shrink-0 text-[11px] text-muted">{PROJECT_FOOTER_COPY.deviceStorage}</span>
             <div className="h-1 flex-1 overflow-hidden rounded-full bg-border">
               <div
-                className={
-                  'h-full rounded-full ' +
-                  (meter.percent >= 90 ? 'bg-danger' : meter.percent >= 70 ? 'bg-accent-hover' : 'bg-accent')
-                }
+                className="h-full rounded-full bg-accent"
                 style={{ width: meter.percent.toString() + '%' }}
               />
             </div>
-            <span className="numeric shrink-0 text-[10px] text-muted">
-              {meter.usageLabel} / {meter.quotaLabel}
+            <span className="numeric shrink-0 text-[11px] text-muted">
+              {PROJECT_FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel)}
             </span>
           </div>
+        ) : null}
+        {storagePersisted === false ? (
+          <p className="mt-2 text-[11px] text-secondary">{PROJECT_FOOTER_COPY.storageEviction}</p>
         ) : null}
       </section>
 
@@ -2669,28 +2722,17 @@ async function resolveDropSources(
   return { sources, truncated };
 }
 
-/**
- * One inline stat in the compact metadata + analytics strip (IMP10 D1). A tiny
- * uppercase label over a numeric value; timestamp stats pass a `tooltip` so the
- * absolute date is reachable on hover / keyboard focus (matching the old
- * per-row Metadata behaviour).
- */
 // ── 5. Summary Primitive ──────────────────────────────────────────────────────
 
 function CompactStat({ label, tooltip, value }: { label: string; tooltip?: string; value: string }) {
-  const valueNode = tooltip ? (
-    <Tooltip content={tooltip}>
-      <span className="numeric text-[12px] font-semibold text-primary" tabIndex={0}>
-        {value}
-      </span>
-    </Tooltip>
-  ) : (
-    <span className="numeric text-[12px] font-semibold text-primary">{value}</span>
-  );
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-[9px] uppercase tracking-wide text-muted">{label}</span>
-      {valueNode}
+      <dt className="text-[11px] text-muted">{label}</dt>
+      <dd className="numeric text-[12px] text-secondary">
+        {tooltip ? <Tooltip content={tooltip}>
+          <span className="focus-ring rounded-sm" tabIndex={0}>{value}</span>
+        </Tooltip> : value}
+      </dd>
     </div>
   );
 }

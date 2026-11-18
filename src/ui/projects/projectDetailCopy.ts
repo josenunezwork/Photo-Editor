@@ -56,6 +56,22 @@ export const PROJECT_DETAIL_COPY = {
   restoreVersionViewNotice: 'View the available versions before making another change.',
 } as const;
 
+export const PROJECT_FOOTER_COPY = {
+  region: 'On this device',
+  details: 'Details',
+  count: (total: number, allPhotos: boolean) => countNoun(total, allPhotos ? 'photo' : 'document'),
+  size: (bytes: string) => `${bytes} on this device`,
+  edited: (time: string) => `edited ${sentenceFragment(time)}`,
+  layers: 'Layers',
+  megapixels: 'Megapixels',
+  created: 'Created',
+  lastOpened: 'Last opened',
+  timesOpened: 'Times opened',
+  deviceStorage: 'Device storage',
+  storageUsage: (used: string, quota: string) => `${used} / ${quota}`,
+  storageEviction: 'Your browser may clear saved projects when space runs low.',
+} as const;
+
 export const PROJECT_DOCUMENT_SELECTION_COPY = {
   actions: 'Selection Actions',
   ask: 'Ask…',
