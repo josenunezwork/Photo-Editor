@@ -30,9 +30,9 @@ describe('mcpToolCatalogV1', () => {
     const tools = mcpToolCatalogV1();
     const commandTools = tools.filter((tool) => tool.command !== null);
 
-    expect(visibleFallbackRows).toHaveLength(53);
+    expect(visibleFallbackRows).toHaveLength(57);
     expect(commandTools).toHaveLength(visibleFallbackRows.length);
-    expect(tools).toHaveLength(55);
+    expect(tools).toHaveLength(59);
     expect(tools.filter((tool) => tool.command === null).map((tool) => tool.name))
       .toEqual([...MCP_TRANSPORT_TOOL_NAMES]);
   });
