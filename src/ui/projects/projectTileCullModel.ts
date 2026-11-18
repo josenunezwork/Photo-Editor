@@ -39,7 +39,7 @@ export function classifyProjectTileCullResult(target: ProjectTileCullTarget, edi
   const returnedValue = edit.kind === 'rating' ? documentRating(ref) : documentFlag(ref);
   const confirmed = result.status === 'changed' && returnedValue === edit.value;
   return { target, edit, returnedValue, status: result.status === 'changed' && !confirmed ? 'unconfirmed' : result.status,
-    excluded: confirmed && filterProjectPhotos([ref], query).length === 0 };
+    excluded: confirmed && filterProjectPhotos([ref], { ...query, lookState: 'any' }).length === 0 };
 }
 
 export function projectTileCullNeighbor(target: ProjectTileCullTarget, shown: readonly LibraryDocumentRef[]): string | null {
@@ -51,5 +51,6 @@ export function projectTileCullNeighbor(target: ProjectTileCullTarget, shown: re
 
 export function projectTileCullViewKey(query: ProjectPhotoQuery, sort: string, reset: number): string {
   return JSON.stringify([query.title, query.flag, query.rating, query.camera, query.capture,
+    query.size, query.shape, query.lookState,
     query.from, query.to, query.fromInvalid, query.toInvalid, query.source, query.structure, query.versions, sort, reset]);
 }

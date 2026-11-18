@@ -96,6 +96,7 @@ import {
   type DocumentSortOrder,
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
+import { useProjectPhotoLookStates } from './useProjectMethodCoverage';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectGridViewControls } from './ProjectGridViewControls';
 import { projectPhotoHitNeedsReset, type ProjectPhotoQuery } from './projectPhotoQueryModel';
@@ -429,7 +430,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
 
   // Project view preferences stay local and survive editor visits.
   const [docSort, setDocSort] = useState<DocumentSortOrder>(() => readProjectGridView(project.id).sort);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery);
+  const photoLookStates = useProjectPhotoLookStates(project);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoLookStates);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
@@ -711,7 +713,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       if (tile) tile.scrollIntoView({ block: 'center' });
       else grid.revealPhoto(searchHitRefId, 'center');
     };
-    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId)) {
+    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoLookStates)) {
       scrollToHit();
       return undefined;
     }

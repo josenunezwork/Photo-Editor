@@ -17,8 +17,8 @@ describe('project grid view preferences', () => {
   it('rejects broken or unbounded saved preferences', () => {
     localStorage.setItem('gimpshop.projectGrid.v1:a', '{');
     expect(readProjectGridView('a').size).toBe(1);
-    localStorage.setItem('gimpshop.projectGrid.v1:a', JSON.stringify({ size: 100, sort: 'oops', scrollTop: -20, selected: [null, 42, 'ok'], query: { title: 'x'.repeat(900), rating: 99, source: 'nonsense' } }));
-    expect(readProjectGridView('a')).toMatchObject({ size: 1, sort: 'added', scrollTop: 0, selected: ['ok'], query: { rating: 'any', source: 'any' } });
+    localStorage.setItem('gimpshop.projectGrid.v1:a', JSON.stringify({ size: 100, sort: 'oops', scrollTop: -20, selected: [null, 42, 'ok'], query: { title: 'x'.repeat(900), rating: 99, source: 'nonsense', size: 'huge', shape: 'round', lookState: 'bogus' } }));
+    expect(readProjectGridView('a')).toMatchObject({ size: 1, sort: 'added', scrollTop: 0, selected: ['ok'], query: { rating: 'any', source: 'any', size: 'any', shape: 'any', lookState: 'any' } });
     expect(readProjectGridView('a').query.title).toHaveLength(512);
   });
   it('moves by actual columns and stops at project boundaries', () => {
