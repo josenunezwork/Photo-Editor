@@ -66,10 +66,9 @@ export function projectMethodWaiting(job: AutomationJobRecord, items: readonly A
   });
   if (live) return review('progress', COPY.preparing(done, targets.length));
   if (ready) return review('ready', COPY.ready(ready));
-  const staleRun = blockedByStaleLook || items.some(projectMethodItemHasStaleLook);
-  if (!staleRun && projectMethodReviewStopped(job, done, targets.length)) return review('stopped', COPY.stopped(done, targets.length));
+  if (!blockedByStaleLook && projectMethodReviewStopped(job, done, targets.length)) return review('stopped', COPY.stopped(done, targets.length));
   if (checks) return review('checks', COPY.checks(checks));
-  if (staleRun) {
+  if (blockedByStaleLook || items.some(projectMethodItemHasStaleLook)) {
     const saved = looks?.find(look => look.methodId === job.plan.recipeId);
     if (saved) return projectStaleLookWaiting([saved]);
     return review('checks', COPY.staleLook(job.plan.recipeSnapshot.name));

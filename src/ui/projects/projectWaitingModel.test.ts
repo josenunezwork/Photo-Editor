@@ -69,4 +69,5 @@ it('offers retry after a stale run once its available results and actual checks 
   expect(projectMethodWaiting(job, results, looks)?.label).toBe(COPY.checks(1));
   results[1] = rows('kept', 'kept')[1]!;
   expect(projectMethodWaiting(job, results, looks)).toEqual(projectStaleLookWaiting(looks));
+  expect(projectMethodWaiting(application('interrupted'), results, looks)?.label).toBe(COPY.stopped(3, 5));
 });

@@ -209,7 +209,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const pending = terminal ? [] : remaining.filter(row => row.state === 'pending' || row.state === 'running');
   const done = rows.filter(row => !row.missing && row.state !== 'pending' && row.state !== 'running').length;
   const total = job?.plan.projectMethod?.targets.length || rows.length;
-  const stopped = !staleLook && job && projectMethodReviewStopped(job, done, total);
+  const stopped = !blockedByStaleLook && job && projectMethodReviewStopped(job, done, total);
   const refs = new Map(project.documents.map(ref => [ref.id, ref]));
   const openEditor = (row: ProjectMethodResultRow) => <button className={BUTTON}
     disabled={busy || !onOpenInEditor || !refs.has(row.documentRefId) || refs.get(row.documentRefId)?.source.kind === 'placeholder'}
