@@ -198,7 +198,8 @@ export function measureProductToneSample(input: {
     ? normalizeMeanOne([median(neutralRs), median(neutralGs), median(neutralBs)])
     : null;
   if (neutralSource === 'identity' && subjectNeutralPoint) {
-    neutralPoint = subjectNeutralPoint;
+    // A copy, not the same array: method proofs hash this sample and canonical JSON refuses a shared reference.
+    neutralPoint = [...subjectNeutralPoint];
     neutralSource = 'subject-neutral';
   }
 
