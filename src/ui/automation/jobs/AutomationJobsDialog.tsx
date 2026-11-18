@@ -1027,10 +1027,10 @@ function JobRow({
   const isLook = job.plan.kind === 'project-method-v1';
   const displayedProgress = batchProgress ?? (isLook ? job.batchSummary : undefined) ?? progress;
   const progressLabel = isLook
-    ? `${displayedProgress.completed} of ${displayedProgress.total} photos`
+    ? `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'photo')}`
     : batchProgress
       ? automationJobBatchProgressLabel(batchProgress)
-      : `${displayedProgress.completed} of ${displayedProgress.total} steps settled`;
+      : `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'step')} settled`;
   const progressMaximum = Math.max(displayedProgress.total, 1);
   const liveStatus = automationJobLiveStatus(job);
   const displayName = automationJobDisplayName(job);
