@@ -14,7 +14,6 @@ import {
 } from '@/lib/platform/fsAccess';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
-import type { NotificationAction } from '@/lib/platform/notifications';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openHubAskEntry } from '@/lib/shell/askEntryRouting';
 import {
@@ -22,7 +21,7 @@ import {
   LIBRARY_STORAGE_COPY,
   requestBrowserStoragePersistence,
 } from '@/lib/library/storageUsage';
-import type { ProjectColorTag } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -47,7 +46,7 @@ import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNoti
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { writeProjectGridView } from '@/ui/projects/projectGridViewState';
 import { HubPhotoEntry } from './HubPhotoEntry';
-import { dropProjectName, subscribeDropProjectRequest, takeDropProjectRequest, type DropProjectRequest } from './hubDropProject';
+import { DROP_STAGING_PROJECT_ID, reserveDropProjectName, subscribeDropProjectRequest, takeDropProjectRequest, type DropProjectRequest } from './hubDropProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
 import { projectImportFeedback, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
@@ -103,13 +102,16 @@ interface CardIngestState {
   progress: CardIngestProgress | null;
 }
 
-/** The project a hub drop made, from its import to the moment Ask opens on it. */
+/** The project a hub drop makes, from reading its photos to the moment Ask opens on it. */
 interface DropLanding {
-  readonly projectId: string;
+  /** Which drop this is; a later drop replaces the notice and an earlier one no longer updates it. */
+  readonly id: number;
+  /** `null` until the photos are read and the project is saved with them. */
+  readonly projectId: string | null;
   readonly name: string;
   readonly total: number;
   readonly added: number;
-  /** `returned`: the photos are in and wait to be selected; `landed`: nothing further happens on its own. */
+  /** `adding`: photos are being read, no project exists yet; `returned`: saved, the photos wait to be selected; `landed`: nothing further happens on its own. */
   readonly phase: 'adding' | 'returned' | 'landed';
   readonly openInTabs: () => void;
 }
@@ -211,6 +213,7 @@ export function ProjectsSection() {
   const dragDepthRef = useRef<Map<string, number>>(new Map());
   const ingestOwnersRef = useRef<Map<string, CardIngestRequest>>(new Map());
   const [dropLanding, setDropLanding] = useState<DropLanding | null>(null);
+  const dropLandingSequenceRef = useRef(0);
   // Whether the browser has agreed to keep this origin's storage (`null` = the
   // API is absent, so there is nothing to ask). The Library described itself as
   // "durable" over an origin the app had never once asked the browser to keep —
@@ -372,26 +375,17 @@ export function ProjectsSection() {
    * Chromium drops resolve re-grantable handles (directories expand up to depth
    * 2 / 200 files); Safari/Firefox fall back to the plain `File` objects, which
    * bulkIngest persists via its snapshot path. One aggregate toast, grid stays put.
-   * A hub drop that made the project passes `returned` to put its way back to tabs
-   * on that toast and to land the person once the photos are in.
    */
   const runIngest = async (
     request: CardIngestRequest,
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
-    returned?: Readonly<{
-      sources: readonly IngestSource[];
-      toastAction: NotificationAction;
-      onReturned: (summary: IngestSummary) => void;
-    }>,
   ): Promise<void> => {
     const sources: IngestSource[] = [];
     const handledNames = new Set<string>();
     let resolvingSources = true;
     try {
-      if (returned) {
-        sources.push(...returned.sources);
-      } else if (handlePromises.length > 0) {
+      if (handlePromises.length > 0) {
         const handles = await Promise.all(handlePromises);
         if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
         for (const handle of handles) {
@@ -433,11 +427,9 @@ export function ProjectsSection() {
       }
 
       // Safari/Firefox (no handle API) and any file a handle did not already cover.
-      if (!returned) {
-        for (const file of files) {
-          if (!handledNames.has(file.name) && isIngestableFileName(file.name)) {
-            sources.push({ file });
-          }
+      for (const file of files) {
+        if (!handledNames.has(file.name) && isIngestableFileName(file.name)) {
+          sources.push({ file });
         }
       }
 
@@ -472,21 +464,8 @@ export function ProjectsSection() {
       );
 
       if (isCurrentIngest(request)) {
-        const library = useLibraryStore.getState();
-        const dropBannerVisible = Boolean(returned)
-          && useEditorStore.getState().hubOpen
-          && library.hubSection === 'projects'
-          && library.hubProjectId === request.projectId;
-        const cleanDropComplete = dropBannerVisible
-          && summary.added > 0
-          && summary.skipped.length === 0
-          && !summary.stopped
-          && !request.scanLimitReached;
-        if (!cleanDropComplete) {
-          publishImportResult(request.resultTicket, { kind: 'returned', summary, sources, scanLimitReached: request.scanLimitReached });
-          projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.stopped ? 'info' : summary.added > 0 ? 'success' : 'error', returned?.toastAction));
-        }
-        returned?.onReturned(summary);
+        publishImportResult(request.resultTicket, { kind: 'returned', summary, sources, scanLimitReached: request.scanLimitReached });
+        projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.stopped ? 'info' : summary.added > 0 ? 'success' : 'error'));
       }
     } catch {
       if (isCurrentIngest(request)) {
@@ -501,56 +480,98 @@ export function ProjectsSection() {
   };
 
   /**
-   * Several photos dropped on the hub: one new project, the ordinary project
-   * import (linked when the browser gave file handles), then the photos are
-   * selected on its grid and Ask opens beside it on that selection. Opening Ask
-   * is navigation only; it captures no photo and sends nothing.
+   * Several photos dropped on the hub become one new project. Every photo is read
+   * first (linked when the browser gave file handles) into a list held here; the
+   * project is then saved with those photos in one write, so nothing that fails,
+   * or that the person turns into tabs instead, leaves an empty or half-filled
+   * project behind. Once saved, the photos are selected on its grid and Ask opens
+   * beside it on that selection: navigation only, nothing is captured or sent.
    */
   const startDropProject = async (drop: DropProjectRequest) => {
     void ProjectDetailLazy.preload();
-    const library = useLibraryStore.getState();
-    const name = dropProjectName({ folderName: drop.folderName, now: new Date(), existingNames: library.projects.map((project) => project.name) });
-    let project: Readonly<{ id: string; name: string }>;
-    try {
-      project = await library.createProject(name);
-    } catch {
-      projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectFailed, 'error', { label: START_SECTION_COPY.openInTabs, run: drop.openInTabs }));
-      return;
-    }
-    // The project and any photos already in it stay; the person removes it from its menu if they want to.
+    const landingId = ++dropLandingSequenceRef.current;
+    const reservation = reserveDropProjectName({
+      folderName: drop.folderName,
+      now: new Date(),
+      existingNames: useLibraryStore.getState().projects.map((project) => project.name),
+    });
+    const controller = new AbortController();
+    let publishedId: string | null = null;
     const openInTabs = () => {
-      stopIngest(project.id);
-      if (useAgentWorkspaceStore.getState().hubAskProjectId === project.id) {
+      controller.abort();
+      if (publishedId !== null && useAgentWorkspaceStore.getState().hubAskProjectId === publishedId) {
         useAgentWorkspaceStore.getState().retireHubProjectAsk();
       }
-      setDropLanding((current) => (current?.projectId === project.id ? null : current));
+      setDropLanding((current) => (current?.id === landingId ? null : current));
       drop.openInTabs();
     };
-    setDropLanding({ projectId: project.id, name: project.name, total: drop.files.length, added: 0, phase: 'adding', openInTabs });
-    const navigation = useLibraryStore.getState();
-    if (useEditorStore.getState().hubOpen && navigation.hubSection === 'projects' && navigation.hubProjectId === null) {
-      navigation.selectHubProject(project.id);
-    }
-    const request: CardIngestRequest = {
-      projectId: project.id,
-      controller: new AbortController(),
-      phase: 'preparing',
-      resultTicket: captureImportResult(project.id, 'detail-drop'),
-      scanLimitReached: false,
-    };
-    ingestOwnersRef.current.set(project.id, request);
-    setIngestState((current) => ({ ...current, [project.id]: { phase: 'preparing', progress: null } }));
-    const dropSources: IngestSource[] = drop.files.map((file, index) => {
+    const toastAction = { label: START_SECTION_COPY.openInTabs, run: openInTabs };
+    const clearLanding = () => setDropLanding((current) => (current?.id === landingId ? null : current));
+    setDropLanding({ id: landingId, projectId: null, name: reservation.name, total: drop.files.length, added: 0, phase: 'adding', openInTabs });
+
+    const staged: LibraryDocumentRef[] = [];
+    const sources: IngestSource[] = drop.files.map((file, index) => {
       const handle = drop.handles[index];
       return handle ? { file, handle } : { file };
     });
-    await runIngest(request, [], [], {
-      sources: dropSources,
-      toastAction: { label: START_SECTION_COPY.openInTabs, run: openInTabs },
-      onReturned: (summary) => setDropLanding((current) => (current?.projectId === project.id
-        ? { ...current, added: summary.added, phase: summary.added > 0 && !request.controller.signal.aborted ? 'returned' : 'landed' }
-        : current)),
-    });
+    let summary: IngestSummary;
+    let summarize: (summary: IngestSummary) => string;
+    try {
+      const bulkIngest = await import('@/lib/library/bulkIngest');
+      summarize = bulkIngest.ingestSummaryToast;
+      // The project id is not known yet: the import writes into the staging list instead.
+      const stage = async (_projectId: string, refs: readonly LibraryDocumentRef[]) => { staged.push(...refs); };
+      summary = await bulkIngest.ingestFilesToProject(sources, DROP_STAGING_PROJECT_ID, {
+        addDocumentToProject: (projectId, ref) => stage(projectId, [ref]),
+        addDocumentsToProject: stage,
+      }, { signal: controller.signal });
+    } catch {
+      reservation.release();
+      if (controller.signal.aborted) return;
+      clearLanding();
+      projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
+      return;
+    }
+    // Chose tabs while the photos were being read: no project. A snapshot already saved for a
+    // photo that is never referenced is reclaimed by tile maintenance after its grace period.
+    if (controller.signal.aborted) {
+      reservation.release();
+      return;
+    }
+    if (staged.length === 0) {
+      reservation.release();
+      clearLanding();
+      projectImportFeedback(() => actions?.showToast(`${START_SECTION_COPY.dropProjectFailed} ${summarize(summary)}`, 'error', toastAction));
+      return;
+    }
+
+    let project: LibraryProject;
+    try {
+      project = await useLibraryStore.getState().createProject(reservation.name, staged);
+    } catch {
+      clearLanding();
+      projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
+      return;
+    } finally {
+      reservation.release();
+    }
+    publishedId = project.id;
+    // The person chose tabs during the save itself: the project is complete, so it stays, but they
+    // are not taken to it.
+    if (controller.signal.aborted) return;
+
+    // Every staged photo was saved, so the import's own count is the project's count.
+    const added = staged.length;
+    if (added < summary.total || summary.skipped.length > 0 || summary.stopped) {
+      publishImportResult(captureImportResult(project.id, 'detail-drop'), { kind: 'returned', summary, sources, scanLimitReached: false });
+      projectImportFeedback(() => actions?.showToast(summarize(summary), 'info', toastAction));
+    }
+    const navigation = useLibraryStore.getState();
+    const stillOnProjects = useEditorStore.getState().hubOpen && navigation.hubSection === 'projects' && navigation.hubProjectId === null;
+    if (stillOnProjects) navigation.selectHubProject(project.id);
+    setDropLanding((current) => (current?.id === landingId
+      ? { ...current, projectId: project.id, added, phase: stillOnProjects ? 'returned' : 'landed' }
+      : current));
   };
   const startDropProjectRef = useRef(startDropProject);
   useLayoutEffect(() => { startDropProjectRef.current = startDropProject; });
@@ -581,7 +602,7 @@ export function ProjectsSection() {
     openHubAskEntry(__AGENT_RUNS__, project.id);
   }, [allProjects, dropLanding]);
   useEffect(() => {
-    if (dropLanding?.phase === 'landed' && hubProjectId !== dropLanding.projectId) setDropLanding(null);
+    if (dropLanding?.phase === 'landed' && dropLanding.projectId !== null && hubProjectId !== dropLanding.projectId) setDropLanding(null);
   }, [dropLanding, hubProjectId]);
 
   useEffect(() => {
@@ -729,7 +750,7 @@ export function ProjectsSection() {
       <ProjectDeletionNotice />
       {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={setLifecycleView} /> : null}
       <ProjectImportResultNotice workflow={importResults} />
-      {dropLanding && selectedProject?.id === dropLanding.projectId ? (
+      {dropLanding && (dropLanding.projectId === null ? !selectedProject : selectedProject?.id === dropLanding.projectId) ? (
         <section aria-label={START_SECTION_COPY.dropProjectRegion} data-hub-drop-project={dropLanding.phase}
           className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-panel px-4 py-1.5 text-[12px]">
           <p className="min-w-0 flex-1 text-primary" role="status">

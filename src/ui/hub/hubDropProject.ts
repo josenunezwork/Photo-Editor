@@ -50,6 +50,34 @@ export function dropProjectName(input: Readonly<{
   }
 }
 
+/**
+ * Stands in for the project id while a drop's photos are read: the project is saved only once they are,
+ * so the import writes into a list in memory and never into a stored project.
+ */
+export const DROP_STAGING_PROJECT_ID = 'hub-drop-staging';
+
+// Names chosen by drops whose project is not saved yet. The photos are read before the project is
+// written, so two drops close together would otherwise both see the same name as free.
+const reservedNames = new Set<string>();
+
+/**
+ * Chooses the new project's name as {@link dropProjectName} does and holds it until `release`, which the
+ * caller runs once the project is saved (the Library then lists the name) or the drop ends without one.
+ */
+export function reserveDropProjectName(input: Parameters<typeof dropProjectName>[0]): Readonly<{ name: string; release: () => void }> {
+  const name = dropProjectName({ ...input, existingNames: [...input.existingNames, ...reservedNames] });
+  reservedNames.add(name);
+  let held = true;
+  return {
+    name,
+    release: () => {
+      if (!held) return;
+      held = false;
+      reservedNames.delete(name);
+    },
+  };
+}
+
 /** The dropped photos, already filtered to what the project import reads, and the way back to tabs. */
 export interface DropProjectRequest {
   readonly files: readonly File[];

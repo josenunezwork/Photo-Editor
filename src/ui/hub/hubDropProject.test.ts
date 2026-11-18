@@ -5,6 +5,7 @@ import {
   dropProjectName,
   hubDropRoutesToProject,
   isDropProjectPhotoName,
+  reserveDropProjectName,
   requestDropProject,
   subscribeDropProjectRequest,
   takeDropProjectRequest,
@@ -50,6 +51,22 @@ describe('dropped project name', () => {
   it('takes the next free suffix when the name is already used', () => {
     expect(dropProjectName({ now, existingNames: ['November 17, 2026'], locale: 'en-US' })).toBe('November 17, 2026 (2)');
     expect(dropProjectName({ folderName: 'Shoot', now, existingNames: ['Shoot', 'Shoot (2)'], locale: 'en-US' })).toBe('Shoot (3)');
+  });
+
+  it('holds a chosen name until its project is saved, so an overlapping drop picks another', () => {
+    const first = reserveDropProjectName({ folderName: 'Shoot', now, existingNames: [], locale: 'en-US' });
+    const second = reserveDropProjectName({ folderName: 'Shoot', now, existingNames: [], locale: 'en-US' });
+    expect(first.name).toBe('Shoot');
+    expect(second.name).toBe('Shoot (2)');
+    first.release();
+    first.release();
+    const third = reserveDropProjectName({ folderName: 'Shoot', now, existingNames: [], locale: 'en-US' });
+    expect(third.name).toBe('Shoot');
+    second.release();
+    third.release();
+    const fourth = reserveDropProjectName({ folderName: 'Shoot', now, existingNames: [], locale: 'en-US' });
+    expect(fourth.name).toBe('Shoot');
+    fourth.release();
   });
 });
 
