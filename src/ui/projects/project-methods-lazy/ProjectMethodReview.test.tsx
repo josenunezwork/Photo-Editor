@@ -6,14 +6,16 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import * as snapshots from '@/lib/library/projectDocuments';
+import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_SUBJECT_REASONS } from './projectMethodsCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept')));
 const undo = vi.hoisted(() => vi.fn());
 const reconcileUndo = vi.hoisted(() => vi.fn());
 const candidate = vi.hoisted(() => vi.fn());
-const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn() }));
+const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), estimatePublication: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems: async () => ({ items: items.value, corruptCount: 0 }),
   readMethodCandidate: candidate,
@@ -33,6 +35,15 @@ const item = (ordinal: number, status: string, extra: object = {}) => ({ jobId: 
   status, startedAt: 1, endedAt: 2, exportCount: 0, skipReason: null, ...extra });
 
 const completedJob = (id: string) => ({ id, status: 'succeeded', lease: null, updatedAt: 1, plan: { projectMethod: { targets: [] } } }) as unknown as AutomationJobRecord;
+async function capacityJob(ordinals: readonly number[] = [0, 2]) {
+  const version = await sampleTestVersion();
+  for (const ordinal of ordinals) items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {} });
+  const job = { ...completedJob('job'), plan: { projectMethod: {
+    versionJson: JSON.stringify(version), targets: project.documents.map(ref => ({ documentRefId: ref.id })),
+  } } } as unknown as AutomationJobRecord;
+  useAutomationJobsStore.setState({ jobs: [job] });
+  return job;
+}
 const setConnection = (phase: string) => act(() => {
   engine.phase = phase;
   for (const listener of engine.listeners) listener();
@@ -46,6 +57,7 @@ const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>>
 
 beforeEach(() => {
   candidate.mockResolvedValue(null);
+  ports.estimatePublication.mockReset().mockResolvedValue(40);
   keep.mockImplementation(async (_jobId, ordinals) => ordinals.map(() => 'kept'));
   items.value = [item(0, 'succeeded'), item(1, 'skipped', { needsCheck: true, skipReason: 'x', methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) }), item(2, 'succeeded')];
   useAutomationJobsStore.setState({ jobs: [completedJob('job')] });
@@ -53,6 +65,8 @@ beforeEach(() => {
 afterEach(() => { cleanup(); document.querySelector('footer')?.remove(); engine.phase = 'absent'; vi.restoreAllMocks(); vi.unstubAllGlobals(); keep.mockReset(); undo.mockReset(); reconcileUndo.mockReset(); candidate.mockReset(); useAutomationJobsStore.setState({ jobs: [] }); });
 
 it('groups results in order and Keep All Ready requests only the prepared ordinals', async () => {
+  await capacityJob();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
   const fetchSpy = vi.fn();
   vi.stubGlobal('fetch', fetchSpy);
   const footer = renderReview();
@@ -60,15 +74,104 @@ it('groups results in order and Keep All Ready requests only the prepared ordina
   const checks = screen.getByRole('region', { name: COPY.checksSection(1) });
   expect(ready.compareDocumentPosition(checks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(ready).getAllByRole('button', { name: COPY.keep })).toHaveLength(2);
-  expect(within(checks).getByText('The product touches the edge of the photo.')).toBeTruthy();
+  expect(within(checks).getByText(PROJECT_METHOD_SUBJECT_REASONS.cropped)).toBeTruthy();
   expect(within(checks).queryByRole('button', { name: COPY.keep })).toBeNull();
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(keep).not.toHaveBeenCalled();
   expect(ports.publish).not.toHaveBeenCalled();
-  fireEvent.click(footer.getByRole('button', { name: COPY.keepPassing(2) }));
+  fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(2) }));
   await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
   expect(keep.mock.calls[0]![1]).toEqual([0, 2]);
   expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+it('shows the look’s result size and excludes a known storage refusal from bulk Keep before a click', async () => {
+  await capacityJob();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  ports.estimatePublication.mockResolvedValueOnce(150);
+  const footer = renderReview({ onOpenInEditor: vi.fn() });
+  expect(await screen.findByText(COPY.resultSize(32, 32))).toBeTruthy();
+  const card = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
+  expect(await card.findByText(COPY.keepOutcome['keep-storage'])).toBeTruthy();
+  expect(card.getByRole('button', { name: COPY.openInEditor }).hasAttribute('disabled')).toBe(false);
+  expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
+  expect(keep).not.toHaveBeenCalled();
+  fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
+  await waitFor(() => expect(keep.mock.calls[0]![1]).toEqual([2]));
+});
+
+it('budgets bulk Keep cumulatively in row order and leaves individually affordable cards actionable', async () => {
+  await capacityJob([0, 1, 2]);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  ports.estimatePublication.mockResolvedValueOnce(60).mockResolvedValueOnce(60);
+  const footer = renderReview();
+  const bulk = await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  expect(footer.getByText(COPY.bulkStorageFit(2, 3))).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: COPY.keep })).toHaveLength(3);
+  fireEvent.click(bulk);
+  await waitFor(() => expect(keep.mock.calls[0]![1]).toEqual([0, 2]));
+});
+
+it('checks the ready rows once and shares a storage reading, then checks again on focus', async () => {
+  const job = await capacityJob();
+  const headroom = vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running',
+    lease: { ownerId: 'tab', fencingEpoch: 1, expiresAt: 99 }, outcome: null }] }));
+  const footer = renderReview();
+  await screen.findByText(COPY.preparing(3, 3));
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  expect(headroom).not.toHaveBeenCalled();
+  expect(ports.estimatePublication).not.toHaveBeenCalled();
+
+  act(() => useAutomationJobsStore.setState({ jobs: [job] }));
+  await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  expect(headroom).toHaveBeenCalledTimes(1);
+  expect(ports.estimatePublication).toHaveBeenCalledTimes(2);
+  await act(async () => useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 2 }] }));
+  expect(headroom).toHaveBeenCalledTimes(1);
+  expect(ports.estimatePublication).toHaveBeenCalledTimes(2);
+
+  headroom.mockResolvedValue(50);
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  expect(headroom).toHaveBeenCalledTimes(2);
+  expect(ports.estimatePublication).toHaveBeenCalledTimes(4);
+  expect(footer.getByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
+});
+
+it.each(['missing header', 'check error', 'unavailable quota'])('keeps an individual action for %s without claiming a verified row or a refusal', async reason => {
+  await capacityJob();
+  const headroom = vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  if (reason === 'missing header') ports.estimatePublication.mockResolvedValueOnce(null);
+  if (reason === 'check error') ports.estimatePublication.mockRejectedValueOnce(new Error('Check failed'));
+  if (reason === 'unavailable quota') headroom.mockResolvedValue(null);
+  const footer = renderReview();
+  const card = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
+  const button = card.getByRole('button', { name: COPY.keep });
+  await waitFor(() => expect(button).toHaveProperty('disabled', false));
+  expect(card.queryByText(COPY.keepOutcome['keep-storage'])).toBeNull();
+  expect(footer.getByRole('button', { name: COPY.keepPassing(reason === 'unavailable quota' ? 0 : 1) })).toBeTruthy();
+  fireEvent.click(button);
+  await waitFor(() => expect(keep.mock.calls[0]![1]).toEqual([0]));
+});
+
+it.each(['preflight', 'Keep'])('retries a storage refusal from %s on the card without refocusing the window', async stage => {
+  await capacityJob();
+  const headroom = vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(stage === 'preflight' ? 30 : 100);
+  const footer = renderReview();
+  const card = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
+  if (stage === 'Keep') {
+    await footer.findByRole('button', { name: COPY.keepPassing(2) });
+    keep.mockResolvedValueOnce(['keep-storage']);
+    fireEvent.click(card.getByRole('button', { name: COPY.keep }));
+  }
+  await card.findByText(COPY.keepOutcome['keep-storage']);
+  expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
+  headroom.mockResolvedValue(100);
+  fireEvent.click(await card.findByRole('button', { name: COPY.checkAgain }));
+  const button = await card.findByRole('button', { name: COPY.keep });
+  expect(button).toHaveProperty('disabled', false);
+  expect(card.queryByText(COPY.keepOutcome['keep-storage'])).toBeNull();
+  expect(await footer.findByRole('button', { name: COPY.keepPassing(2) })).toBeTruthy();
 });
 
 it.each(['changed', 'needs-check'])('omits the empty section when every row is %s', async state => {
@@ -80,27 +183,29 @@ it.each(['changed', 'needs-check'])('omits the empty section when every row is %
 });
 
 it('keeps and undoes only the clicked card, and updates the pinned counts', async () => {
+  await capacityJob();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
   keep.mockImplementation(async (_jobId, ordinals) => ordinals.map(ordinal => {
-    items.value[ordinal] = item(ordinal, 'succeeded', { methodKeep: { state: 'kept' } });
+    items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
     return 'kept';
   }));
   undo.mockImplementation(async (_jobId, ordinal) => {
-    items.value[ordinal] = item(ordinal, 'succeeded', { methodKeep: { state: 'undone' } });
+    items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'undone' } });
     return 'undone';
   });
   const footer = renderReview();
-  await footer.findByText(COPY.keptCount(0, 2));
+  await footer.findByRole('button', { name: COPY.keepPassing(2) });
   const card = within(screen.getByRole('heading', { name: 'Photo c' }).closest('li')!);
   fireEvent.click(card.getByRole('button', { name: COPY.keep }));
   await card.findByText(COPY.kept);
   expect(keep.mock.calls[0]![1]).toEqual([2]);
   expect(footer.getByText(COPY.keptCount(1, 2))).toBeTruthy();
-  expect(footer.getByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
+  expect(await footer.findByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
   fireEvent.click(card.getByRole('button', { name: COPY.undo }));
   await card.findByText(COPY.undone);
   expect(undo).toHaveBeenCalledWith('job', 2, ports);
   expect(footer.getByText(COPY.keptCount(0, 2))).toBeTruthy();
-  fireEvent.click(footer.getByRole('button', { name: COPY.keepPassing(1) }));
+  fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
   expect(keep.mock.calls[1]![1]).toEqual([0]);
   await footer.findByText(COPY.keptCount(1, 2));
 });
@@ -186,12 +291,22 @@ it('never presents the original thumbnail as a prepared result while its preview
   expect(await card.findByText(COPY.previewUnavailable)).toBeTruthy();
 });
 
-it('shows the saved progress immediately after reopening a run', () => {
+it('reads the current progress from the photos after reopening and focuses it', async () => {
   const job = completedJob('job');
-  useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running', batchSummary: { nextOrdinal: 2 },
+  items.value = [item(0, 'succeeded'), item(1, 'running'), item(2, 'pending')];
+  useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running', batchSummary: { nextOrdinal: 0 },
     plan: { projectMethod: { targets: Array(3).fill(null) } } } as unknown as AutomationJobRecord] });
-  renderReview();
-  expect(screen.getByText(COPY.preparing(2, 3))).toBeTruthy();
+  renderReview({ initialSection: 'progress' });
+  await screen.findByText(COPY.preparing(1, 3));
+  await waitFor(() => expect(document.activeElement?.id).toBe('project-method-review-title'));
+});
+
+it.each([
+  ['ready', 'method-review-prepared'],
+  ['checks', 'method-review-checks'],
+] as const)('focuses and scrolls to the %s section after the stored rows load', async (initialSection, heading) => {
+  renderReview({ initialSection });
+  await waitFor(() => expect(document.activeElement?.id).toBe(heading));
 });
 
 it('reports a later edit and opens that exact kept photo in the editor', async () => {
@@ -261,7 +376,7 @@ it('counts completed photos as running results arrive and reports an interrupted
   const running = { ...completedJob('job'), status: 'running' as const, lease: { ownerId: 'tab', fencingEpoch: 1, expiresAt: 99 }, outcome: null };
   useAutomationJobsStore.setState({ jobs: [running] });
   items.value = [item(0, 'succeeded'), item(1, 'running'), item(2, 'pending')];
-  renderReview();
+  renderReview({ initialSection: 'stopped' });
   await screen.findByText(COPY.preparing(1, 3));
   expect(screen.queryByRole('button', { name: COPY.keepPassing(1) })).toBeNull();
   items.value[1] = item(1, 'skipped', { skipReason: 'No result' });
@@ -269,13 +384,14 @@ it('counts completed photos as running results arrive and reports an interrupted
   await screen.findByText(COPY.preparing(2, 3));
   act(() => useAutomationJobsStore.setState({ jobs: [{ ...running, status: 'interrupted', lease: null, updatedAt: 3 }] }));
   await screen.findByText(COPY.runStopped(2, 3));
+  await waitFor(() => expect(document.activeElement?.textContent).toBe(COPY.runStopped(2, 3)));
   expect(screen.getByText(COPY.notProcessed)).toBeTruthy();
 });
 
 it.each([
   ['null', 'Original skip reason'],
   ['{"failures":"cropped-at-source-frame"}', 'Original skip reason'],
-  ['{"failures":[42,"cropped-at-source-frame"]}', 'The product touches the edge of the photo.'],
+  ['{"failures":[42,"cropped-at-source-frame"]}', PROJECT_METHOD_SUBJECT_REASONS.cropped],
 ])('keeps a row reviewable with partial failure data %s', async (methodFailureJson, reason) => {
   items.value[1] = item(1, 'skipped', { needsCheck: true, skipReason: 'Original skip reason', methodFailureJson });
   renderReview({ actions: null, onOpenInAsk: vi.fn() });

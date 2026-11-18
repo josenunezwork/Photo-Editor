@@ -35,7 +35,7 @@ Five contexts — `desk1440` (1440×900), `desk1280` (1280×720), `tablet1024tou
 in Essentials, the inspector panels and Ask. Wider contexts also tour Pro, the command palette,
 nine menus and nine dialogs.
 
-Every viewport must successfully measure Hub landing, Projects, Recents, Start, Review and Ask;
+Every viewport must successfully measure Hub landing, Projects, Recents, Start, Ask and Marketplace;
 Essentials and editor Ask; and the four inspector panels (Layers, Inspector, History and Color).
 The four viewports at least 1024 px wide also require Pro, the command palette, all nine menus and
 all nine dialogs. The phone deliberately excludes Pro, palette, menus and dialogs, but still opens

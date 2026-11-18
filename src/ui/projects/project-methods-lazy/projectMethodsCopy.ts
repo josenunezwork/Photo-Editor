@@ -1,6 +1,6 @@
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
@@ -22,9 +22,12 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   scope: (count: number, selected: boolean) => `${countNoun(count, 'photo')} ${selected ? 'selected' : 'in this project'}`,
   reading: (done: number, total: number) => `Reading photos on this device… ${done} of ${total}`,
   suggested: 'Suggested',
-  sampleProductNotFound: 'Product not found — will need a check',
+  sampleChecking: 'Checking…',
+  checkingSamplePhotos: (done: number, total: number) => `Checking originals on this device… ${done} of ${total}`,
+  sampleCheckUnavailable: 'Couldn’t check the original here.',
+  sampleNeedsCheck: (reason: string) => `Will need a check. ${reason}`,
   samplePreviewUnavailable: 'Preview unavailable',
-  fewFindableSamples: 'This device found a product in fewer than 3 previews. You can still try other photos.',
+  fewFindableSamples: 'This device found a product in fewer than 3 photos. You can still try other photos.',
   chooseSample: (title: string) => `Use ${title} as a sample`,
   sampleMinimum: 'Choose at least 3 different photos.',
   sampleMaximum: 'Choose up to 5 photos.',
@@ -91,12 +94,14 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   handName: (background: string, margin: number) => `${background}, ${margin}% margin`,
   engineNameFallback: 'Catalogue look',
   handSummary: (background: 'white' | 'grey', margin: number, shadow: 'keep' | 'remove', anchorClipped: boolean) =>
-    `${background === 'white' ? 'White' : 'Light grey'} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : 'removed'}.${anchorClipped ? ' Cut edges stay flush with the frame.' : ''}`,
+    `${background === 'white' ? 'White' : 'Light grey'} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : 'removed'}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
   tryNewSample: (count: number) => count === 1 ? 'Try the New Sample' : `Try the ${count} New Samples`,
   replacingHelp: 'Samples already checked keep their results. Only new ones are tried.',
   margin: 'Margin',
   marginValue: (percent: number) => `${percent}%`,
-  anchorClipped: 'Keep cut edges flush with the frame',
+  anchorClipped: 'Keep cut edges flush',
+  anchorClippedHelp: 'Works on photos with transparent backgrounds.',
+  anchorClippedEngineHelp: 'With a paired image engine and a look that names the product, this can also work on photos with opaque backgrounds.',
   background: 'Background',
   white: 'White', lightGrey: 'Light grey',
   shadow: 'Contact shadow',
@@ -148,7 +153,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runnerUnavailable: 'This tab isn’t ready to apply the look. Reopen the project and try again.',
   // Review
   reviewTitle: 'Review Results',
+  resultSize: (width: number, height: number) => `Results are ${dimensionText(width, height)}`,
   readySection: (count: number) => `Ready to keep (${count})`,
+  preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need a check (${count})`,
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
@@ -159,6 +166,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   undone: 'Undone',
   uncertain: 'Check this photo before continuing.',
   keepPassing: (count: number) => `Keep All Ready (${count})`,
+  bulkStorageFit: (fit: number, total: number) => `${fit} of ${total} fit. Free up space to keep the rest.`,
+  checkAgain: 'Check Again',
   undo: 'Undo',
   keeping: 'Keeping photo…',
   keepProgress: (done: number, total: number) => `Keeping photos… ${done} of ${total}`,
@@ -172,7 +181,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   previewUnavailable: 'The result preview couldn’t be loaded.',
   openInAsk: 'Ask about this photo',
   openInAskHelp: 'Opening a photo sends nothing. Ask shows its own sharing choice before anything leaves this device.',
-  keepOutcome: { kept: 'Kept', 'already-kept': 'Already kept', 'stale-source': 'The photo changed after this result was prepared. Apply the look again.', 'storage-refused': 'The saved result could not be read safely.', unavailable: 'This result is not available to keep.', uncertain: 'Keep was interrupted. Check this photo before continuing.', 'not-kept': 'Keep could not finish on this device, so nothing changed. You can try again.', 'cannot-open': 'This photo is larger than this device’s graphics can edit, so it was not changed. Keep it on a device that can open it.', 'editor-busy': 'Nothing was changed. Try again when the editor is free.' },
+  keepOutcome: { kept: 'Kept', 'already-kept': 'Already kept', 'stale-source': 'The photo changed after this result was prepared. Apply the look again.', 'storage-refused': 'The saved result could not be read safely.', unavailable: 'This result is not available to keep.', uncertain: 'Keep was interrupted. Check this photo before continuing.', 'not-kept': 'Keep could not finish on this device, so nothing changed. You can try again.', 'cannot-open': 'This photo is larger than this device’s graphics can edit, so it was not changed. Keep it on a device that can open it.', 'editor-busy': 'Nothing was changed. Try again when the editor is free.',
+    'keep-storage': 'This photo is too large to keep here. Free up space or open it in the editor.',
+    'versions-full': 'This photo has no room for another saved version. Open it in the editor to manage its versions.' },
   undoOutcome: { undone: 'Undone', edited: 'Undo the edits made after Keep in the editor, then try Undo again here.', unavailable: 'This photo could not be undone here. It stayed as it was.',
     'close-editor': 'Close this photo in the editor, then try Undo again here.',
     'editor-busy': 'Nothing was changed. Try again when the editor is free.',
@@ -221,11 +232,17 @@ export function projectMethodSampleCheckText(metric: string, label: string, stat
     : PROJECT_METHODS_COPY.checkUnavailable(label);
 }
 
+export const PROJECT_METHOD_SUBJECT_REASONS = Object.freeze({
+  cropped: 'The product is cut off by the edge of the photo.',
+  multiple: 'More than one product.',
+  busy: 'The background is too busy.',
+});
+
 const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'stale-sample': 'This photo changed after you reviewed its preview. Choose the samples again.',
   'no-subject': 'The product could not be found.',
   'empty-subject': 'The product could not be found.',
-  'cropped-at-source-frame': 'The product touches the edge of the photo.',
+  'cropped-at-source-frame': PROJECT_METHOD_SUBJECT_REASONS.cropped,
   'not-separated': 'The product could not be separated from its background.',
   'matte-confidence-unavailable': 'The product outline is uncertain.',
   'matte-confidence-too-low': 'The product outline is uncertain.',
@@ -236,7 +253,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'internal-method-error': 'The editor couldn’t process this photo. Try again or replace the sample.',
   'execution-time-limit': 'This photo took too long to process. Try another photo.',
   'stale-subject-evidence': 'The photo changed while it was being checked.',
-  'more-than-one-product': 'More than one product was found.',
+  'more-than-one-product': PROJECT_METHOD_SUBJECT_REASONS.multiple,
   'person-or-animal': 'A person or animal was found. Choose a photo of a product.',
   'contradicts-classical-mask': 'The whole product couldn’t be found.',
   'incomplete-pair': 'Part of the product may be missing from this cutout.',
@@ -245,7 +262,8 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'model-unsure': 'The product outline is uncertain.',
 });
 /** Plain words for a failed check; unknown reasons stay honest rather than guessed. */
-export function projectMethodReasonText(failures: readonly string[]): string {
+export function projectMethodReasonText(failures: readonly string[], subjectRoute?: string): string {
+  if (failures.length === 1 && failures[0] === 'not-separated' && subjectRoute === 'busy-scene') return PROJECT_METHOD_SUBJECT_REASONS.busy;
   for (const failure of failures) {
     for (const reason of failure.split('; ').reverse()) {
       if (Object.hasOwn(REASONS, reason)) return REASONS[reason]!;

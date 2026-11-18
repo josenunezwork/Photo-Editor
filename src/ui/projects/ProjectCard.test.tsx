@@ -111,6 +111,13 @@ describe('ProjectCard summary', () => {
     expect(screen.getByText(PROJECT_CARD_COPY.itemCount(1, false))).toBeTruthy();
   });
 
+  it('counts a handleless photo by its imported version after keeping a layered look', () => {
+    renderCard([{ ...photo(0), layerCount: 3, versions: [{
+      id: 'original', tileDocumentId: 'original-tiles', savedAt: 2, estimatedBytes: 1, revisionAtSave: 0, layerCount: 1,
+    }] }]);
+    expect(screen.getByText(PROJECT_CARD_COPY.itemCount(1, true))).toBeTruthy();
+  });
+
   it('puts rejects to review ahead of unflagged photos', () => {
     const { container } = renderCard([{ ...photo(0), flag: 'pick' }, { ...photo(1), flag: 'reject' }, photo(2)]);
     const status = container.querySelectorAll('[data-project-card-status]');

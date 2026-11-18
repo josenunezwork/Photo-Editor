@@ -7,6 +7,13 @@ import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 describe('saved photo discovery', () => {
+  it('opens a Cull link with its own filter even when another query was saved', () => {
+    writeProjectGridView('a', { query: { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'Another photo', flag: 'pick' } });
+    const cue = { ...EMPTY_PROJECT_PHOTO_QUERY, flag: 'reject' as const };
+    const shown = renderHook(() => useProjectPhotoQuery('a', [], 'added', cue));
+    expect(shown.result.current.query).toEqual(cue);
+    expect(shown.result.current.expanded).toBe(true);
+  });
   it('restores query and expanded filters after unmount, without resetting the next project', () => {
     const first = renderHook(() => useProjectPhotoQuery('a', [], 'added'));
     act(() => { first.result.current.change({ title: 'Spring', flag: 'pick', rating: 4 }); first.result.current.setExpanded(true); });

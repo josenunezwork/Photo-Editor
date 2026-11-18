@@ -35,7 +35,7 @@ import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/use
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { engineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
-import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY, engineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { nextAskMessageId, retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
@@ -310,17 +310,20 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   const [kept, setKept] = useState<Readonly<{ look: KeptAskLook | null; receipt: Document | null }>>({ look: null, receipt: null });
   const [setSheetOpen, setSetSheetOpen] = useState(false);
   const setReplyBridgeRef = useRef<AskSetReplyHandler | null>(null);
-  const openEngineRef = useRef<((words: string) => void) | undefined>(undefined);
+  const openSetEngineRef = useRef<((words: string) => void) | undefined>(undefined);
   const connection = useSyncExternalStore(generalImageTasksAvailable ? generalImageConnection.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageConnection.get : getAbsentEngineConnection);
   const engineSetup = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue);
   const setEstimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
-  const setEngineCost = useMemo(() => ({
+  const setConnectionState = engineConnectionState(connection, connection.working === true);
+  const setEngineCost = useMemo(() => generalImageTasksAvailable ? ({
+    connectionState: setConnectionState,
     perPhotoCostMicros: engineSetup?.allowImageServices ? null : setEstimate.costMicros,
     spendingLimitMicros: engineSetup ? engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros : null,
-    onOpenEngine: generalImageTasksAvailable ? (words: string) => openEngineRef.current?.(words) : undefined,
-  }), [engineSetup, setEstimate.costMicros]);
+    onOpenEngine: (words: string) => openSetEngineRef.current?.(words),
+  }) : null, [engineSetup, setConnectionState, setEstimate.costMicros]);
   const inlineSetReview = props.presentation === 'sheet-review' || props.presentation === 'sheet-peek';
-  const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && (!hubOpen || projectScopeId !== null), inline: inlineSetReview,
+  const [enginePanelOpen, setEnginePanelOpen] = useState(false);
+  const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && (!hubOpen || projectScopeId !== null) && !(inlineSetReview && enginePanelOpen), inline: inlineSetReview,
     onReply: (reply, drafted, actionId, savedPhotos) => { setReplyBridgeRef.current?.(reply, drafted, actionId, savedPhotos); },
     getReplyHandler: () => setReplyBridgeRef.current ?? undefined, engineCost: setEngineCost });
   const askSetLook = useMemo<AskSetLookBinding>(() => ({
@@ -329,13 +332,13 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     keep: (look, receipt) => setKept(current => ({ look: look ?? current.look, receipt })),
     open: () => setSetSheetOpen(true),
   }), [kept]);
-  const inlineSetReviewOpen = inlineSetReview && askSet.view.open;
+  const inlineSetReviewOpen = inlineSetReview && askSet.view.open && !enginePanelOpen;
   return <div className="flex h-full min-h-0 flex-col" onKeyDown={stepAskSetTiles}>
     {exportPlan && project && exportPlan.project.id === project.id && actions ? <div className="max-h-[45%] shrink-0 overflow-y-auto p-2"><Suspense fallback={null}><AskProjectExport key={exportPlan.id} plan={exportPlan} actions={actions} active={activeProjectExport(props)} onReply={(text, ids) => {
       if (!projectConversation.update(messages => [...messages, { id: `ask-export-result-${Date.now()}`, role: 'assistant', text, photoIds: ids }])) setStorageFailed(true);
     }} /></Suspense></div> : null}
     {/* Linking an open photo to a project changes its context, not the lifetime of its Ask session or review. */}
-    <div className={inlineSetReviewOpen ? 'hidden' : 'min-h-0 flex-1'}><AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId ? `photo:${documentId}` : `project:${projectKey ?? ''}`} {...props} projectWorkspace={projectWorkspace} documentWorkspace={binding} askSetLook={askSetLook} askSet={askSet} setReplyBridgeRef={setReplyBridgeRef} openEngineRef={openEngineRef} />}</AskDocumentWorkspace></div>
+    <div className={inlineSetReviewOpen ? 'hidden' : 'min-h-0 flex-1'}><AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId ? `photo:${documentId}` : `project:${projectKey ?? ''}`} {...props} projectWorkspace={projectWorkspace} documentWorkspace={binding} askSetLook={askSetLook} askSet={askSet} setReplyBridgeRef={setReplyBridgeRef} openSetEngineRef={openSetEngineRef} onEnginePanelOpenChange={setEnginePanelOpen} />}</AskDocumentWorkspace></div>
     {setSheetOpen && kept.look && actions ? <Suspense fallback={null}><AskSetSheet look={kept.look} actions={actions} onClose={() => setSetSheetOpen(false)} /></Suspense> : null}
     {setReviewSurface}
   </div>;
@@ -344,8 +347,8 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
 // ── 3. Per-Photo Session and State ───────────────────────────────────────────
 
 /** Presentation owns unsent words; the Canvas session owns all native work. */
-function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook, projectWorkspace, askSet, setReplyBridgeRef, openEngineRef }: CreativePartnerWorkspaceHostProps
-  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null; askSet: ReturnType<typeof useDeferredAskSet>['askSet']; setReplyBridgeRef: React.MutableRefObject<AskSetReplyHandler | null>; openEngineRef: React.MutableRefObject<((words: string) => void) | undefined> }>) {
+function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook, projectWorkspace, askSet, setReplyBridgeRef, openSetEngineRef, onEnginePanelOpenChange }: CreativePartnerWorkspaceHostProps
+  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null; askSet: ReturnType<typeof useDeferredAskSet>['askSet']; setReplyBridgeRef: React.MutableRefObject<AskSetReplyHandler | null>; openSetEngineRef: React.MutableRefObject<((words: string) => void) | undefined>; onEnginePanelOpenChange: (open: boolean) => void }>) {
   const workspaceRef = useRef(documentWorkspace);
   workspaceRef.current = documentWorkspace;
   const conversation = documentWorkspace.conversation;
@@ -442,6 +445,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   useEffect(() => () => setAskWorkspaceComposerOccupied(false), []);
   const [body, setBody] = useState<AskBodyView>('conversation');
   const [generalImageOpen, setGeneralImageOpen] = useState(false);
+  useEffect(() => () => onEnginePanelOpenChange(false), [onEnginePanelOpenChange]);
   const [engineSetupRequest, setEngineSetupRequest] = useState(0);
   const [connectionGoal, setConnectionGoal] = useState<string | null>(null);
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
@@ -1599,7 +1603,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (generalImageSessionSetup.get() !== null) { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); return; }
     setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
   };
-  openEngineRef.current = generalImageTasksAvailable && !generalImageOpen ? openEngine : undefined;
+  const changeGeneralImageOpen = (open: boolean) => {
+    if (!open) setConnectionGoal(null);
+    setGeneralImageOpen(open);
+    onEnginePanelOpenChange(open);
+    if (open) setBody('conversation');
+  };
+  openSetEngineRef.current = generalImageTasksAvailable && !generalImageOpen ? text => {
+    setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
+  } : undefined;
   const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message
     : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
   const estimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
@@ -1818,7 +1830,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         slots={{ project: <>{currentDocumentId && !projectWorkspace?.thread && (messages.length > 0 || photoStorageFailed) ? <p className="mb-3 text-[11px] text-secondary">{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null}{projectWorkspace?.controls}</>, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: generalImageTasksAvailable && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text); }} /> : null,
           engineEstimate: generalImageTasksAvailable && connection.phase === 'connected' && (estimate.minutes !== null || estimate.costMicros !== null) && (engineWordsPending || draft.text.trim().length === 0) ? <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span className="inline-block rounded-full border border-border px-2 py-1">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, engineSetup?.allowImageServices ? null : estimate.costMicros)}</span>{engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div> : null,
-          selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={() => changeDraft({ text: '', context: null })} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { if (!open) setConnectionGoal(null); setGeneralImageOpen(open); if (open) setBody('conversation'); }} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
+          selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={() => changeDraft({ text: '', context: null })} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={changeGeneralImageOpen} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);

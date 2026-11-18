@@ -1,3 +1,5 @@
+import { useLibraryStore } from '@/state/libraryStore';
+import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { ASK_SET_REVIEW_COPY } from './askSetCopy';
@@ -1828,6 +1830,11 @@ describe('set starting points', () => {
     const onInput = vi.fn();
     const onMakeConsistent = vi.fn();
     const label = ASK_SET_REVIEW_COPY.selectionScopeHint('November 17, 2026', 5);
+    // Make These Consistent is offered only for three or more selected photos.
+    const ids = ['s0', 's1', 's2', 's3', 's4'];
+    useLibraryStore.setState({ hubProjectId: 'set-starters', projects: [{ id: 'set-starters', name: 'Set', createdAt: 1, updatedAt: 1,
+      documents: ids.map(id => ({ id, title: id, width: 2, height: 2, source: { kind: 'snapshot', tileDocumentId: id } })) }] as never });
+    rememberProjectPhotoSelection('set-starters', ids);
     const mounted = render(<AskExperience {...props({ view: noSource(), onInput })} canAdmitProjectSet projectSetLabel={label} onMakeConsistent={onMakeConsistent} />);
     const starters = await waitFor(() => {
       const found = mounted.container.querySelector('[data-ask-set-starters="true"]');

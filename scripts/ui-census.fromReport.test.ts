@@ -43,7 +43,7 @@ function report(overrides: Partial<Report> = {}): Report {
     contexts[key] = {
       hub: {
         landing: { ...probe(), truncated: [{ text: 'x' }] },
-        Projects: probe(), Recents: probe(), Start: probe(), Review: probe(), ask: probe(), marketplace: probe(), askLeftHub: true,
+        Projects: probe(), Recents: probe(), Start: probe(), ask: probe(), marketplace: probe(), askLeftHub: true,
       },
       editor: {
         essentials: probe(), ask: probe(),

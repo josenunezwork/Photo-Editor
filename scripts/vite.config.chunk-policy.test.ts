@@ -416,16 +416,16 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
 
   it('co-locates the frozen Replay set minus the shared Hub contracts by artifact mode', () => {
     // The retained projection excludes removed UI sources while pinning its exact membership.
-    expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(87);
-    expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(87);
+    expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(86);
+    expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(86);
     const replaySourceMapDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(replaySourceMapDigest).toBe('92331712167476f77d449cf819c14dc70c28dd8ccf0113c9cb46e7a02c6381b4');
+    expect(replaySourceMapDigest).toBe('f898304d582c3a3871c2a2468d66bb9f4c201ff2cc000495fcde965c8e9b3f8c');
     const commonDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(commonDigest).toBe('eef3b00e022b01727241f3a2d6e3cb27f0ce29334e0dee07e355b5acdcfa2009');
+    expect(commonDigest).toBe('e8f2ecdf9b11886581fa2ea7dbe1020e12b8b562db329e030139c7b6220ab7bc');
     const agenticDeltaDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS].sort().join('\n')}\n`)
       .digest('hex');
@@ -437,8 +437,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
       ].sort().join('\n')}\n`)
       .digest('hex');
-    expect(agenticDigest).toBe('e8c0957844dab6c2f40182bfbae234a78f91b97de6ac7e7d6d964aceccaed770');
-    expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(86);
+    expect(agenticDigest).toBe('76a31e720833872509e0698b176e5e49b75e73b05861c3b7779d3b35b13ae30b');
+    expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(85);
     for (const path of AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS) {
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(WORKER_SHARED_SOURCE_OVERRIDES[path] ?? 'agent-run');

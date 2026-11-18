@@ -19,6 +19,7 @@ import * as library from '@/lib/library/libraryDb';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
+import { ACTIVITY_COPY } from './automationJobsCopy';
 import { AutomationJobsDialog } from './AutomationJobsDialog';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY as CONTROL_COPY, automationJobControlAnnouncement } from './automationJobControlOutcomeCopy';
 import { automationJobsArtifactPageSummary } from './automationJobsCopy';
@@ -39,7 +40,6 @@ vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', () => ({
 }));
 vi.mock('./AutomationJobCriticDisclosure', () => ({
   default: () => null,
-  automationJobCriticDigestLoadedNotifier: () => undefined,
   useAutomationJobTerminalCriticSummary: () => null,
 }));
 
@@ -250,7 +250,7 @@ describe('cancelling a live batch', () => {
       ),
     );
     screen.getByRole('button', { name: 'Next Artifacts' }).focus();
-    const close = screen.getByRole('button', { name: 'Close automation jobs' });
+    const close = screen.getByRole('button', { name: ACTIVITY_COPY.close });
     close.focus();
 
     await act(async () => {

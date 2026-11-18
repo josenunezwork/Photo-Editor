@@ -30,6 +30,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const engine = useProjectMethodAuthoringConnection();
   const canWrite = engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
+  const anchorHelpId = useId();
   const onDeviceDetails = useRef<HTMLDetailsElement>(null);
   const marginSlider = useRef<HTMLInputElement>(null);
   const useOnDevice = () => {
@@ -57,10 +58,15 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           </label>)}
         </fieldset>
       </div>
-      <label className="flex w-fit items-center gap-1.5 text-[12px] text-primary">
-        <input checked={settings.anchorClipped === true} onChange={event => onSettingsChange({ ...settings, anchorClipped: event.currentTarget.checked })} type="checkbox" />
-        {COPY.anchorClipped}
-      </label>
+      <div className="grid gap-1">
+        <label className="flex w-fit items-center gap-1.5 text-[12px] text-primary">
+          <input aria-describedby={anchorHelpId} checked={settings.anchorClipped === true}
+            onChange={event => onSettingsChange({ ...settings, anchorClipped: event.currentTarget.checked })} type="checkbox" />
+          {COPY.anchorClipped}
+        </label>
+        <p className="text-[11px] text-secondary" id={anchorHelpId}>{COPY.anchorClippedHelp}
+          {__AGENTIC_PROVIDERS__ ? ` ${COPY.anchorClippedEngineHelp}` : ''}</p>
+      </div>
     </fieldset>
     <p className="text-[12px] text-secondary" role="status">{projectMethodSettingsSummary(settings)}</p>
     <div className="flex flex-wrap items-center gap-2">

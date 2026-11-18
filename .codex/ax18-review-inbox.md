@@ -405,7 +405,7 @@ no new state, one imported function. Put it in the report; **do not write it in 
 
 > **DEVIATION (implementation, 2026-08-28):** The opening premise and §2 point 4 assumed every
 > parked Assignment already had a reachable decision-owning surface. On this base `AssignmentsStrip`
-> is deliberately shipped unmounted (`src/ui/hub/AssignmentsStrip.tsx:46-49`), while the only
+> is deliberately shipped unmounted ([AssignmentsStrip at implementation](https://github.com/josenunezwork/Photo-Editor/blob/8256b93edd52b50cf8270948b4f477cfabe265bf/src/ui/hub/AssignmentsStrip.tsx#L46-L49)), while the only
 > id-specific bridge, `startAgentAssignmentSegment`, appends a pending segment and updates the record
 > before it opens Agent Run (`src/app/agentAssignmentSegmentBridge.ts:66-113`). AX18 is forbidden to
 > change Assignment lifecycle, so an `{ kind: 'assignment', assignmentId }` destination retains the

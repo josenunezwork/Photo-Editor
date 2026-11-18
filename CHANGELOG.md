@@ -15,6 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Saved looks show which photos have already been processed and can be applied to photos added later.
+- Project look review shows the result size and compares each prepared photo with its original. Keep one photo or all the ready ones, and undo an individual Keep to restore the original. If browser storage is short, the review shows how many fit and lets you check again after freeing space.
 - Make These Consistent shows each sample result as soon as it is ready instead of all at the end. Replacing a sample keeps the results and decisions of the others and tries only the new one. A sample the method could not start on shows its reason without a list of unmeasured checks. With no image engine connected, the engine choice is one line and a way to connect, not its sharing and spending terms; the on-device choice says it uses its own settings rather than the description.
 - Appearance follows the system for new installations, with remembered System, Light and Dark choices in View → Appearance. Light chrome uses neutral greys and a dark grey canvas surround.
 - Empty Recents opens the photo picker directly. Commands that need a selected area explain the M shortcut and drag gesture. Empty projects give Add Photos the primary action.
@@ -27,13 +29,15 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 - **Make These Consistent** asks how every photo should look and puts the on-device settings first when the image engine is unavailable.
-- Sample suggestions show how many photos have been read and prefer photos where the device can find the product.
+- The sample picker opens as soon as thumbnails are available. It checks uncertain thumbnails against the originals in the background and explains why a photo needs a check.
 - **Check the Samples** fits three cards across on desktop, shows whole photos without cropping, and keeps Save in reach. Checks start collapsed, and you name the look when you save it.
 - The project header gives **Make These Consistent** the main action. **Options → Run Recipe…** opens saved recipes, and saved Ask context is under **Options**.
 - **Ask** opens beside the project grid with the selected photos. The selection bar puts **Ask** and **Make These Consistent** ahead of **Selection Actions**.
 - Project screens share one image engine status and setup. Before requesting a look, you can see the total and per-step spending limits. The engine respects a lower session limit, and you can stop the request and return to your on-device settings.
 - The project toolbar labels photo sets as photos and shows the visible count when the grid hides items. Thumbnail size, crop and shortcuts are available from toolbar controls.
-- Project cards show a mosaic of the set, a photo count and what is waiting for review.
+- Project cards and pages show the next thing waiting and open directly at the relevant review section or culling view. Kept looks still count as photos, and the project shows one import result at a time.
+- The Project Hub uses a compact photo-opening row above saved projects. Activity appears while work is running or has stopped and links to its project or results. Opening Ask from the Hub keeps the current project selected.
+- Hub search has one clear button. Live notifications appear in the Hub, and the notification history stays beside the editor.
 - The project footer summarizes the set in one line. **Details** opens the device information, and the storage bar appears when space needs attention.
 - The older AI Treatment, Full Project Request, Batch Treatment Scope, Local Region Cleanup and Adaptive Batch screens have retired. **Run Recipe** and **Jobs** remain available for recipe batches.
 - **Panning, zooming and brushing large photographs stay smooth at display frame rate.** Working on 12–48 MP photographs with adjustment layers keeps pan, zoom, brush, eraser and healing gestures fluid without stroke-start pauses, mid-gesture autosave stalls, or full-layer readbacks, while preserving identical composite pixels and exact one-step Undo.

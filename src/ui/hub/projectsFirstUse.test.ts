@@ -9,7 +9,7 @@ describe('Projects first use', () => {
     expect(canvas).not.toMatch(/import\s*\{[^}]*ProjectsSection[^}]*\}\s*from/);
     expect(canvas).toContain("await import('@/ui/hub/ProjectsSection')");
     expect(canvas).toContain('projectsSlot={<Suspense fallback={<ProjectsLoading />}><ProjectsSection /></Suspense>}');
-    expect(hub).toContain("hubSection === 'projects' || hubSection === 'review'");
+    expect(hub).toContain("{hubSection === 'projects' ? (");
     expect(hub).toContain("hubAdaptiveLandingPending && hydrationStatus !== 'error' ? <ProjectsLoading /> : projectsSlot");
   });
 });

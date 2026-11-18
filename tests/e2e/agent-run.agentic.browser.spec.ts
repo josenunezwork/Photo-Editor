@@ -882,17 +882,17 @@ test('the agentic artifact queues a recipe without provider traffic', async ({ p
   await expect(queue).toBeEnabled();
   await queue.click();
   await expect(planner.getByRole('heading', { name: RECIPE_COPY.queued })).toBeVisible({ timeout: 60_000 });
-  await expect(planner).toContainText('Job ID');
+  await expect(planner).toContainText('Activity ID');
 
-  await planner.getByRole('button', { name: 'View Jobs' }).click();
-  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await planner.getByRole('button', { name: RECIPE_COPY.viewActivity }).click();
+  const jobs = page.getByRole('dialog', { name: 'Activity' });
   await expect(jobs).toBeVisible();
   const job = jobs.getByRole('article').filter({ hasText: 'Social Pack Starter' });
   await expect(job).toBeVisible({ timeout: 60_000 });
   await expect(job).toContainText('Project: Agentic Batch Treatment');
   await expect(job).toContainText(/Queued|Running|Done|Failed|Cancelled|Interrupted|Paused/);
   // Jobs replaces Run Recipe. Escape returns to the project's Options button.
-  await expect(jobs.getByRole('button', { name: 'Close automation jobs' })).toBeVisible();
+  await expect(jobs.getByRole('button', { name: 'Close activity' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(jobs).toHaveCount(0);
   await expect(planner).toHaveCount(0);
@@ -930,11 +930,13 @@ test('CP3 §12 Jobs launcher in the agentic artifact: an honest empty inbox, a k
   await openAgenticEditor(page);
 
   const launcher = page.locator('[data-automation-jobs-launcher="true"]');
+  await expect(launcher).toHaveCount(0);
+  await openAgenticLayeredSample(page);
   await expect(launcher).toBeVisible({ timeout: 30_000 });
   await expect(launcher).toHaveAccessibleName('Open automation jobs');
   await launcher.focus();
   await page.keyboard.press('Space');
-  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  const jobs = page.getByRole('dialog', { name: 'Activity' });
   await expect(jobs).toBeVisible();
   await expect(jobs.locator('#automation-jobs-empty-heading')).toBeVisible();
   await expect(jobs.getByRole('article')).toHaveCount(0);
@@ -1413,8 +1415,8 @@ test('CP3 §12 Jobs control in the agentic artifact: a real Batch Treatment paus
   await queue.click();
   await expect(planner.getByRole('heading', { name: RECIPE_COPY.queued })).toBeVisible({ timeout: 60_000 });
 
-  await planner.getByRole('button', { name: 'View Jobs' }).click();
-  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await planner.getByRole('button', { name: RECIPE_COPY.viewActivity }).click();
+  const jobs = page.getByRole('dialog', { name: 'Activity' });
   await expect(jobs).toBeVisible();
   const row = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
   await expect(row).toBeVisible({ timeout: 60_000 });
@@ -1519,9 +1521,8 @@ test('CP3 §12 Jobs control in the agentic artifact: a real Batch Treatment paus
   await expect(detail.getByRole('button', { name: 'Project options' })).toBeFocused();
   await expect(page.locator(`[data-project-detail="${project.id}"]`)).toBeVisible();
 
-  const launcher = page.locator('[data-automation-jobs-launcher="true"]');
-  await expect(launcher).toBeVisible({ timeout: 30_000 });
-  await launcher.click();
+  await detail.getByRole('button', { name: 'Project options' }).click();
+  await page.getByRole('menuitem', { name: 'Recipe History…' }).click();
   await expect(jobs).toBeVisible();
   const returned = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
   await expect(returned).toBeVisible();

@@ -659,6 +659,24 @@ describe('Project Detail title row and Options', () => {
     expect(projectPhotoSelection(shown.id)).toEqual(['ref-2']);
   });
 
+  it('opens Recipe History for the project even when its photo grid is empty', async () => {
+    const shown = project('recipe-history-project', []);
+    renderDetail(shown);
+    const user = userEvent.setup();
+    const request = vi.fn();
+    window.addEventListener('gimpshop:open-automation-jobs', request, { once: true });
+    try {
+      await user.click(screen.getByRole('button', { name: 'Project options' }));
+      await user.click(screen.getByRole('menuitem', { name: PROJECT_DETAIL_COPY.recipeHistory }));
+      expect(request).toHaveBeenCalledWith(expect.objectContaining({
+        detail: { opener: 'recipe-history', projectId: shown.id },
+      }));
+      expect(useLibraryStore.getState().projectAutomationProjectId).toBeNull();
+    } finally {
+      window.removeEventListener('gimpshop:open-automation-jobs', request);
+    }
+  });
+
   it.each([false, true])('refuses the recipe menu action on an empty or ingesting project (ingesting: %s)', async (ingesting) => {
     const user = userEvent.setup();
     const pending = deferredHandle();

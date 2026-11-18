@@ -9,11 +9,14 @@ import type { ProjectImportResultReview, ProjectImportResults } from '@/ui/proje
 
 export interface ProjectImportResultDialogProps {
   result: ProjectImportResult;
+  reports?: readonly ProjectImportResult[];
   review: ProjectImportResultReview;
   workflow: Pick<ProjectImportResults, 'close' | 'dismiss' | 'restoreFocus'>;
 }
 /** The private Radix focus return is visit-gated; it cannot restore into a departed Hub. */
-export function ProjectImportResultDialog({ result, review, workflow }: ProjectImportResultDialogProps) {
+export function ProjectImportResultDialog({ result: initialResult, reports = [initialResult], review, workflow }: ProjectImportResultDialogProps) {
+  const [selectedResultId, setSelectedResultId] = useState(initialResult.id);
+  const result = reports.find(report => report.id === selectedResultId) ?? initialResult;
   const [page, setPage] = useState(0);
   const closeButton = useRef<HTMLButtonElement>(null);
   const pages = Math.max(1, Math.ceil(result.rows.length / PROJECT_IMPORT_RESULT_LIMITS.page));
@@ -33,6 +36,13 @@ export function ProjectImportResultDialog({ result, review, workflow }: ProjectI
         <div className={DIALOG_HEADER_CLASS}><DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title></div>
         <div className={DIALOG_BODY_CLASS}>
           <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">{COPY.description}</DialogPrimitive.Description>
+          {reports.length > 1 ? <label className="mt-3 grid gap-1 text-[12px] text-secondary">
+            {COPY.chooseResult}
+            <select className="focus-ring min-h-8 rounded border border-border bg-input px-2 text-primary" value={result.id}
+              onChange={event => { setSelectedResultId(Number(event.currentTarget.value)); setPage(0); }}>
+              {[...reports].reverse().map(report => <option key={report.id} value={report.id}>{COPY.resultOption(report)}</option>)}
+            </select>
+          </label> : null}
           <p className="mt-3 [overflow-wrap:anywhere] text-[13px] text-primary">{COPY.notice(result)}</p>
           <dl className="mt-3 grid grid-cols-2 gap-3 text-[12px] sm:grid-cols-4">
             {totals.map(({ label, value }) =>

@@ -3,7 +3,7 @@
  * carries only the project id across that boundary.
  */
 export const PROJECT_METHODS_LAUNCH = 'Make These Consistent';
-export const PROJECT_METHODS_LAUNCH_HINT = 'Prove one method on a few samples, then run it on the rest. Nothing changes until you keep a result.';
+export const PROJECT_METHODS_LAUNCH_HINT = 'Try a look on a few photos, then apply it to the rest. Nothing changes until you keep it.';
 
 let pending: string | null = null;
 const listeners = new Set<() => void>();
@@ -25,8 +25,11 @@ export interface ProjectMethodNewPhotoScope {
   readonly methodId?: string;
   readonly photoIds: readonly string[];
 }
+export type ProjectMethodReviewSection = 'progress' | 'ready' | 'stopped' | 'checks';
+
 export interface OpenProjectMethodsFlow {
   readonly reviewJobId: string | null;
+  readonly reviewSection?: ProjectMethodReviewSection;
   readonly newPhotos?: ProjectMethodNewPhotoScope;
 }
 const openFlows = new Map<string, OpenProjectMethodsFlow>();
@@ -44,4 +47,24 @@ export function takeClosedProjectMethodRun(projectId: string): string | null {
 export function subscribeProjectMethodsRequest(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
+}
+
+let pendingReview: { projectId: string; jobId: string } | null = null;
+const reviewListeners = new Set<() => void>();
+
+export function requestProjectMethodReview(projectId: string, jobId: string): void {
+  pendingReview = { projectId, jobId };
+  for (const listener of reviewListeners) listener();
+}
+
+export function takeProjectMethodReview(projectId: string): string | null {
+  if (pendingReview?.projectId !== projectId) return null;
+  const { jobId } = pendingReview;
+  pendingReview = null;
+  return jobId;
+}
+
+export function subscribeProjectMethodReview(listener: () => void): () => void {
+  reviewListeners.add(listener);
+  return () => { reviewListeners.delete(listener); };
 }

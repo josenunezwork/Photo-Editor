@@ -1,9 +1,7 @@
 import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext';
 import { cancelProjectCreationRequest, requestProjectCreation } from '@/ui/projects/projectCreationRequest';
 import { ProjectsLoading } from './ProjectsLoading';
-import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import {
-  Suspense,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -14,7 +12,7 @@ import {
 } from 'react';
 
 import { clsx } from 'clsx';
-import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Inbox, Search, Sparkles, X } from 'lucide-react';
+import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Search, Sparkles, X } from 'lucide-react';
 
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -53,15 +51,10 @@ const sectionIcons: readonly (typeof FolderKanban)[] = [
   FolderKanban,
   History,
   Sparkles,
-  Inbox,
 ];
 
 /** Ties the refused Ask button to the sr-only sentence naming what is blocking it. */
 const ASK_ENTRY_BUSY_DESCRIPTION_ID = 'project-hub-ask-busy';
-
-const AgentReviewInboxPanel = retryableSurface(
-  () => import('@/ui/automation/agentRun/AgentReviewInboxPanel'),
-  'Review Inbox', 'inline');
 
 /** DOM id of the search results listbox — referenced by the combobox's `aria-controls`. */
 const HUB_SEARCH_LIST_ID = 'hub-search-results';
@@ -644,14 +637,18 @@ export function ProjectHub(props: ProjectHubProps) {
     HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ??
     HUB_SECTION_METAS[0];
   const askEntryClass = clsx('focus-ring inline-flex min-h-7 shrink-0 items-center rounded bg-ask-muted px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
-  const askDestination = hubSection === 'projects' && hubProjectId !== null
+  const askProjectId = hubSection === 'projects' ? hubProjectId : null;
+  const askDestination = askProjectId !== null
     ? ASK_ENTRY_COPY.hubProjectDestination
     : ASK_ENTRY_COPY.hubDestination;
   const openHubAsk = () => {
     const library = useLibraryStore.getState();
-    if (library.hubSection === 'projects' && library.hubProjectId !== null) {
-      if (openHubAskEntry(__AGENT_RUNS__, library.hubProjectId)) {
-        rememberAskTriageProject(library.hubProjectId, useEditorStore.getState().document?.id ?? null);
+    const currentProjectId = library.hubSection === 'projects' ? library.hubProjectId : null;
+    // A control from the previous route must not open Ask in the wrong workspace.
+    if (currentProjectId !== askProjectId) return;
+    if (askProjectId !== null) {
+      if (openHubAskEntry(__AGENT_RUNS__, askProjectId)) {
+        rememberAskTriageProject(askProjectId, useEditorStore.getState().document?.id ?? null);
       }
       return;
     }
@@ -770,7 +767,7 @@ export function ProjectHub(props: ProjectHubProps) {
               placeholder={PROJECT_HUB_SEARCH_COPY.placeholder}
               ref={searchInputRef}
               role="combobox"
-              type="search"
+              type="text"
               value={query}
             />
             {query ? (
@@ -984,15 +981,9 @@ export function ProjectHub(props: ProjectHubProps) {
           <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={continueTabs} />
           <ProjectCleanupNotice />
 
-          {hubSection === 'projects' || hubSection === 'review' ? (
+          {hubSection === 'projects' ? (
             <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section={hubSection}>
-              {hubSection === 'review' ? (
-                <Suspense fallback={null}>
-                  <AgentReviewInboxPanel />
-                </Suspense>
-              ) : (
-                hubAdaptiveLandingPending && hydrationStatus !== 'error' ? <ProjectsLoading /> : projectsSlot
-              )}
+              {hubAdaptiveLandingPending && hydrationStatus !== 'error' ? <ProjectsLoading /> : projectsSlot}
             </div>
           ) : hubSection === 'recents' ? (
             <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section="recents">

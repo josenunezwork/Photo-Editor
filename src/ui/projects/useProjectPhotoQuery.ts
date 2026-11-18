@@ -10,11 +10,13 @@ import { readProjectGridView, writeProjectGridView } from './projectGridViewStat
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 
 /** Criteria are local project view preferences and survive editor visits. */
-export function useProjectPhotoQuery(projectId: string, documents: readonly LibraryDocumentRef[], sort: DocumentSortOrder) {
-  const [scope, setScope] = useState(() => ({ projectId, ...readProjectGridView(projectId), resetVersion: 0 }));
+export function useProjectPhotoQuery(projectId: string, documents: readonly LibraryDocumentRef[], sort: DocumentSortOrder, initialQuery?: ProjectPhotoQuery) {
+  const initialScope = () => ({ projectId, ...readProjectGridView(projectId),
+    ...(initialQuery ? { query: initialQuery, expanded: true } : {}), resetVersion: 0 });
+  const [scope, setScope] = useState(initialScope);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   if (scope.projectId !== projectId) {
-    setScope({ projectId, ...readProjectGridView(projectId), resetVersion: 0 });
+    setScope(initialScope());
   }
   useEffect(() => {
     if (scope.projectId === projectId) writeProjectGridView(projectId, { query: scope.query, expanded: scope.expanded });

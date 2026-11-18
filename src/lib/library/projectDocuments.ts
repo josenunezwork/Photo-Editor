@@ -11,9 +11,9 @@ import { assertEmbeddedSourceBindings, cloneEmbeddedSources, embeddedSourceBytes
  * a clean save/close — these snapshots are keyed by a stable, generated tile
  * document id and persist until their project deletes them.
  *
- * Pixel bytes dominate a snapshot, so the two byte budgets mirror
- * `sessionRecovery.ts` exactly: 256 MiB per snapshot record, 512 MiB aggregate
- * across every stored snapshot.
+ * Pixel bytes dominate a snapshot. Editable captures have a separate
+ * transient budget; durable writes respect origin headroom or the fallback
+ * aggregate limit when the browser cannot estimate quota.
  */
 
 import type { Document } from '@/model/Document';
@@ -926,6 +926,7 @@ async function loadResourceBuffer(
   tileDocumentId: string,
   resourceId: string,
   knownRecord?: TileDocumentRecord<ProjectDocumentSnapshotPayload> | null,
+  maxPixels = Infinity,
 ): Promise<PixelBuffer | null> {
   const record = knownRecord === undefined
     ? await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId)
@@ -933,7 +934,7 @@ async function loadResourceBuffer(
   const resourceRefs = record?.payload?.resourceRefs;
   if (resourceRefs !== undefined) {
     const ref = resourceRefs[resourceId];
-    if (!isValidSnapshotResourceRef(ref)) {
+    if (!isValidSnapshotResourceRef(ref) || ref.width * ref.height > maxPixels) {
       return null;
     }
     const loaded = await snapshotStore.loadCasResource(ref.contentHash);
@@ -950,7 +951,7 @@ async function loadResourceBuffer(
 
   const loaded = await snapshotStore.loadLayer(tileDocumentId, resourceId);
 
-  if (!loaded) {
+  if (!loaded || loaded.manifest.width * loaded.manifest.height > maxPixels) {
     return null;
   }
 
@@ -965,10 +966,11 @@ async function loadResourceBuffer(
 export async function loadProjectDocumentSnapshotResource(
   tileDocumentId: string,
   resourceId: string,
+  maxPixels?: number,
 ): Promise<PixelBuffer | null> {
   if (!idbAvailable()) return null;
   await snapshotMutationQueue;
-  return loadResourceBuffer(tileDocumentId, resourceId);
+  return loadResourceBuffer(tileDocumentId, resourceId, undefined, maxPixels);
 }
 
 /**

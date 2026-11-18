@@ -57,7 +57,7 @@ import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 
 export type AskSetResolvedScope = 'project' | 'selection' | 'tabs';
 
-export type AskSetTileStatus = 'preparing' | 'ready' | 'kept' | 'undone' | 'error';
+export type AskSetTileStatus = 'preparing' | 'ready' | 'needs-engine' | 'kept' | 'undone' | 'error';
 
 interface AskSetUndoReceipt {
   readonly tabUndo?: {
@@ -954,7 +954,7 @@ export function useAskSetController(options: {
           projectId: entry.projectId,
           projectRefId: entry.projectRefId,
           tabId: entry.tabId,
-          status: engineOnly ? 'ready' : 'preparing',
+          status: engineOnly ? 'needs-engine' : 'preparing',
           beforeUrl: entry.initialThumb,
           afterUrl: null,
           checked: false,
@@ -965,9 +965,7 @@ export function useAskSetController(options: {
           matteConfidence: 'none',
           warmthScore: 0,
           brightnessScore: 0.2,
-          note: engineOnly
-            ? COPY.engineNotice(compiled.engineStepWords!)
-            : COPY.notePreparing,
+          note: engineOnly ? '' : COPY.notePreparing,
           busyAction: null,
           canUndo: false,
         };
@@ -982,9 +980,7 @@ export function useAskSetController(options: {
 
       if (rawTargets.length === 0 || unkeptTargetCount === 0 || engineOnly) {
         markPreparing(false);
-        if (engineOnly && compiled.engineStepWords) {
-          reply?.(COPY.engineNotice(compiled.engineStepWords), false);
-        }
+        if (engineOnly) reply(COPY.noDraft, false);
         return;
       }
 
@@ -2202,7 +2198,7 @@ export function useAskSetController(options: {
 
   const handleFollowUp = useCallback(
     async (text: string, onAccepted?: () => AskSetReplyHandler | void): Promise<boolean> => {
-      if (!open || !intent || tilesRef.current.length === 0) return false;
+      if (!open || !intent || isEngineOnlySetIntent(intent) || tilesRef.current.length === 0) return false;
 
       const pendingReference = pendingReferenceRef.current;
       if (pendingReference?.referenceLook) {

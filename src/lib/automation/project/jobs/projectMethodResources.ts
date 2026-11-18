@@ -5,10 +5,65 @@ import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type CompletedDocumentResourceCommandOptions } from '@/state/editorStore';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
+import { estimateProjectSnapshotBytes, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from '@/lib/library/projectDocuments';
 
 export type ProjectMethodResourcePort = Pick<Compositor, 'uploadAndVerifyPixelsToLayerChecked' | 'disposeLayerResource' | 'invalidate'> & {
   uploadMaskDataTopDown(layerId: string, width: number, height: number, data: Float32Array): void;
 };
+
+interface ResultLayout {
+  readonly width: number;
+  readonly height: number;
+  readonly hasShadow: boolean;
+  readonly source: { readonly width: number; readonly height: number };
+}
+
+export function projectMethodResultDocument(before: Document, layout: ResultLayout,
+  transform?: LocalMethodCandidate['transform'], effects?: LocalMethodCandidate['effects']) {
+  const { width, height, source, hasShadow } = layout;
+  const background = createRasterLayer({ name: COPY.background, width, height });
+  const offset = transform ? { x: transform.translateX, y: transform.translateY } : { x: 0, y: 0 };
+  const subject = createRasterLayer({ name: COPY.subject, width: source.width, height: source.height, offset, hasMask: true });
+  if (effects) subject.effects = structuredClone([...effects]);
+  if (transform) subject.size = { w: source.width * transform.scale, h: source.height * transform.scale };
+  let shadow = hasShadow ? createRasterLayer({ name: COPY.shadow, width: source.width, height: source.height, offset, hasMask: true }) : null;
+  if (shadow) shadow.size = { ...subject.size };
+  const hidden = before.layers.map(layer => ({ ...layer, visible: false }));
+  const document: Document = { ...before, width, height, activeLayerId: subject.id,
+    layers: [...hidden, background, ...(shadow ? [shadow] : []), subject] };
+  let shadowAtOutputSize = false;
+  // Two native-size planes for a black shadow can put an otherwise editable camera photo over the limit.
+  // Its visible coverage can live on the output grid while the subject and original stay at native size.
+  if (shadow && source.width * source.height > width * height
+    && estimateProjectSnapshotBytes(document, 'editable') > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) {
+    shadowAtOutputSize = true;
+    shadow = createRasterLayer({ name: COPY.shadow, width, height, hasMask: true });
+    document.layers = [...hidden, background, shadow, subject];
+  }
+  return { document, background, subject, shadow, shadowAtOutputSize };
+}
+
+/** Sample the translated, linearly filtered mask at the same output pixel centers as the compositor. */
+function renderShadowMask(alpha: Uint8Array, c: LocalMethodCandidate): Float32Array {
+  const { width, height, source, transform: { scale, translateX, translateY } } = c;
+  const mask = new Float32Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const sy = (y + 0.5 - translateY) / scale;
+    if (sy < 0 || sy >= source.height) continue;
+    const v = Math.max(0, Math.min(source.height - 1, sy - 0.5));
+    const y0 = Math.floor(v), y1 = Math.min(y0 + 1, source.height - 1), fy = v - y0;
+    for (let x = 0; x < width; x += 1) {
+      const sx = (x + 0.5 - translateX) / scale;
+      if (sx < 0 || sx >= source.width) continue;
+      const u = Math.max(0, Math.min(source.width - 1, sx - 0.5));
+      const x0 = Math.floor(u), x1 = Math.min(x0 + 1, source.width - 1), fx = u - x0;
+      const top = alpha[y0 * source.width + x0]! * (1 - fx) + alpha[y0 * source.width + x1]! * fx;
+      const bottom = alpha[y1 * source.width + x0]! * (1 - fx) + alpha[y1 * source.width + x1]! * fx;
+      mask[y * width + x] = (top * (1 - fy) + bottom * fy) / 255;
+    }
+  }
+  return mask;
+}
 
 /** Called at Keep, never during staging. Sources stay intact; framing is a transform and tone stays nodes. */
 export function applyProjectMethodCandidate(candidate: LocalMethodCandidate, before: Document, renderer: ProjectMethodResourcePort,
@@ -20,26 +75,22 @@ export function applyProjectMethodCandidate(candidate: LocalMethodCandidate, bef
   if (c.source.rgba.length !== n * 4 || c.mask.length !== n || c.shadowAlpha && c.shadowAlpha.length !== n
     || !Number.isSafeInteger(c.width) || !Number.isSafeInteger(c.height) || c.width < 1 || c.height < 1
     || !Number.isFinite(c.transform.scale) || c.transform.scale <= 0 || !c.background) throw new Error(COPY.invalidResources);
-  const background = createRasterLayer({ name: COPY.background, width: c.width, height: c.height });
-  const subject = createRasterLayer({ name: COPY.subject, width: c.source.width, height: c.source.height,
-    offset: { x: c.transform.translateX, y: c.transform.translateY }, hasMask: true });
-  subject.effects = structuredClone([...c.effects]);
-  subject.size = { w: c.source.width * c.transform.scale, h: c.source.height * c.transform.scale };
-  const shadow = c.shadowAlpha ? createRasterLayer({ name: COPY.shadow, width: c.source.width, height: c.source.height,
-    offset: { ...subject.offset }, hasMask: true }) : null;
-  if (shadow) shadow.size = { ...subject.size };
+  const { document: after, background, subject, shadow, shadowAtOutputSize } =
+    projectMethodResultDocument(before, { ...c, hasShadow: c.shadowAlpha !== null }, c.transform, c.effects);
+  const shadowWidth = shadowAtOutputSize ? width : sourceWidth;
+  const shadowHeight = shadowAtOutputSize ? height : sourceHeight;
   const ids = [background.id, ...(shadow ? [shadow.id] : []), subject.id];
   let retained: { background: Uint8Array; source: Uint8Array; mask: Float32Array; shadowPixels: Uint8Array | null; shadowMask: Float32Array | null } | null;
   const backgroundPixels = new Uint8Array(c.width * c.height * 4);
   const backgroundRgba = new Uint8Array([...c.background, 255]);
   for (let i = 0; i < c.width * c.height; i++) backgroundPixels.set(backgroundRgba, i * 4);
-  const shadowPixels = shadow ? new Uint8Array(n * 4) : null;
-  if (shadowPixels) for (let i = 0; i < n; i++) shadowPixels[i * 4 + 3] = 255;
+  const shadowPixels = shadow ? new Uint8Array(shadowWidth * shadowHeight * 4) : null;
+  if (shadowPixels) for (let i = 3; i < shadowPixels.length; i += 4) shadowPixels[i] = 255;
   const native = preparedPixels ?? prepareProjectMethodNativePixels(c);
   retained = { background: backgroundPixels, source: native.foreground.slice(), mask: native.alpha.slice(),
-    shadowPixels, shadowMask: c.shadowAlpha ? Float32Array.from(c.shadowAlpha, v => v / 255) : null };
-  const after: Document = { ...before, width: c.width, height: c.height, activeLayerId: subject.id,
-    layers: [...before.layers.map(layer => ({ ...layer, visible: false })), background, ...(shadow ? [shadow] : []), subject] };
+    shadowPixels, shadowMask: c.shadowAlpha
+      ? shadowAtOutputSize ? renderShadowMask(c.shadowAlpha, c) : Float32Array.from(c.shadowAlpha, v => v / 255)
+      : null };
   const dispose = () => { for (const id of ids) renderer.disposeLayerResource(id); renderer.invalidate(); };
   const upload = () => {
     if (!retained) throw new Error(COPY.retiredResources);
@@ -47,8 +98,8 @@ export function applyProjectMethodCandidate(candidate: LocalMethodCandidate, bef
       || !renderer.uploadAndVerifyPixelsToLayerChecked(subject.id, sourceWidth, sourceHeight, retained.source)) throw new Error(COPY.pixelsUnverified);
     renderer.uploadMaskDataTopDown(subject.id, sourceWidth, sourceHeight, retained.mask);
     if (shadow && retained.shadowPixels && retained.shadowMask) {
-      if (!renderer.uploadAndVerifyPixelsToLayerChecked(shadow.id, sourceWidth, sourceHeight, retained.shadowPixels)) throw new Error(COPY.shadowUnverified);
-      renderer.uploadMaskDataTopDown(shadow.id, sourceWidth, sourceHeight, retained.shadowMask);
+      if (!renderer.uploadAndVerifyPixelsToLayerChecked(shadow.id, shadowWidth, shadowHeight, retained.shadowPixels)) throw new Error(COPY.shadowUnverified);
+      renderer.uploadMaskDataTopDown(shadow.id, shadowWidth, shadowHeight, retained.shadowMask);
     }
     renderer.invalidate();
   };

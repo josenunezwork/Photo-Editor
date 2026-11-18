@@ -5,7 +5,8 @@ import type { AskSetTileView } from './useAskSetController';
 
 function view(statuses: AskSetTileView['status'][], preparing = true) {
   return { preparing, keepingAll: false, keepProgress: null,
-    tiles: statuses.map(status => ({ status, skipped: false, isReferenceSource: false, matteConfidence: 'high' as const })) };
+    tiles: statuses.map(status => ({ status, afterUrl: status === 'ready' ? 'blob:preview' : null,
+      skipped: false, isReferenceSource: false, matteConfidence: 'high' as const })) };
 }
 
 describe('set progress', () => {

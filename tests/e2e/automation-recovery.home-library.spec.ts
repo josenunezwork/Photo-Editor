@@ -97,7 +97,7 @@ test.describe('automation quarantine recovery', () => {
     const jobsLauncher = page.getByRole('button', { name: /Open automation jobs/ });
     await expect(jobsLauncher).toBeVisible();
     await jobsLauncher.click();
-    const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+    const jobs = page.getByRole('dialog', { name: 'Activity' });
     await expect(jobs).toBeVisible();
 
     await quarantineOpenDocument(page);

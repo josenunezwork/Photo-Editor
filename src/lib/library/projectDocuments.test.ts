@@ -517,6 +517,12 @@ describe('project document snapshots', () => {
       projectSnapshotLayerSourceResourceId(background.id),
     )).not.toBeNull();
     expect(await loadProjectDocumentSnapshotResource(saved.tileDocumentId, 'missing')).toBeNull();
+    expect(await loadProjectDocumentSnapshotResource(
+      saved.tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, composite.width * composite.height - 1,
+    )).toBeNull();
+    expect((await loadProjectDocumentSnapshotResource(
+      saved.tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, composite.width * composite.height,
+    ))?.data).toEqual(composite.data);
   });
 
   it('rejects a composite whose dimensions disagree with the document', async () => {

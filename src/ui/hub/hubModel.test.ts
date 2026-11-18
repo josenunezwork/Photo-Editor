@@ -26,12 +26,11 @@ function makeTab(overrides: Partial<DocumentTabSummary> = {}): DocumentTabSummar
 }
 
 describe('HUB_SECTION_METAS', () => {
-  it('lists exactly Projects, Recents, Start, Review in display order', () => {
+  it('lists exactly Projects, Recents, Start in display order', () => {
     expect(HUB_SECTION_METAS.map((meta) => meta.section)).toEqual([
       'projects',
       'recents',
       'start',
-      'review',
     ]);
   });
 
@@ -40,7 +39,6 @@ describe('HUB_SECTION_METAS', () => {
       'Projects',
       'Recents',
       'Start',
-      'Review',
     ]);
   });
 });
@@ -61,7 +59,7 @@ describe('initialHubSection', () => {
 
   it('never makes Review the automatic landing section', () => {
     for (const projectCount of [0, 1, 12]) {
-      expect(initialHubSection(projectCount)).not.toBe('review');
+      expect(initialHubSection(projectCount)).toBe(projectCount > 0 ? 'projects' : 'start');
     }
   });
 });
@@ -114,10 +112,9 @@ describe('showHubQuickActions', () => {
     expect(showHubQuickActions('start')).toBe(false);
   });
 
-  it('shows the header quick actions on Projects, Recents, and Review', () => {
+  it('shows the header quick actions on Projects and Recents', () => {
     expect(showHubQuickActions('projects')).toBe(true);
     expect(showHubQuickActions('recents')).toBe(true);
-    expect(showHubQuickActions('review')).toBe(true);
   });
 });
 
@@ -163,21 +160,20 @@ describe('nextHubSection', () => {
   it('moves to the next section on ArrowDown/ArrowRight, wrapping at the end', () => {
     expect(nextHubSection('projects', 'ArrowDown')).toBe('recents');
     expect(nextHubSection('recents', 'ArrowRight')).toBe('start');
-    expect(nextHubSection('start', 'ArrowDown')).toBe('review');
-    expect(nextHubSection('review', 'ArrowDown')).toBe('projects');
+    expect(nextHubSection('start', 'ArrowDown')).toBe('projects');
   });
 
   it('moves to the previous section on ArrowUp/ArrowLeft, wrapping at the start', () => {
     expect(nextHubSection('start', 'ArrowUp')).toBe('recents');
     expect(nextHubSection('recents', 'ArrowLeft')).toBe('projects');
-    expect(nextHubSection('projects', 'ArrowUp')).toBe('review');
+    expect(nextHubSection('projects', 'ArrowUp')).toBe('start');
   });
 
   it('jumps to the first/last section on Home/End', () => {
     expect(nextHubSection('start', 'Home')).toBe('projects');
-    expect(nextHubSection('projects', 'End')).toBe('review');
+    expect(nextHubSection('projects', 'End')).toBe('start');
     expect(nextHubSection('recents', 'Home')).toBe('projects');
-    expect(nextHubSection('recents', 'End')).toBe('review');
+    expect(nextHubSection('recents', 'End')).toBe('start');
   });
 });
 

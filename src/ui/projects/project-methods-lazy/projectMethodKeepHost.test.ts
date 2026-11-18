@@ -1,0 +1,54 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import * as snapshots from '@/lib/library/projectDocuments';
+import type { LibraryProject } from '@/lib/library/types';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { projectMethodKeepPorts } from './projectMethodKeepHost';
+
+const MiB = 1024 * 1024;
+const project = { id: 'project', name: 'Photos', documents: [], createdAt: 1, updatedAt: 1 } satisfies LibraryProject;
+const actions = { projectMethodRenderer: () => ({ maxTextureSize: 16384 }) } as unknown as CanvasActions;
+const handleTarget = { documentRefId: 'photo', headTileDocumentId: null, revisionAtAdd: null, versionCount: 0,
+  sourceJson: JSON.stringify({ width: 8495, height: 5663 }) };
+
+async function profile() {
+  const { definition } = await sampleTestVersion();
+  if (definition.schema !== 'general-image-method-v6') throw new Error('Expected an editable photo look');
+  return { ...definition.artifact.targetProfile, width: 1200, height: 1200, shadow: 'keep' as const };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+it('requires space for both snapshots of a file-handle photo while checking the capture limit separately', async () => {
+  const headroom = vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(700 * MiB);
+  const ports = projectMethodKeepPorts(actions);
+  const output = await profile();
+  // The original takes about 367 MiB and the editable result takes about 572 MiB.
+  expect(await ports.refusePublication?.(project, handleTarget, output)).toBe('keep-storage');
+  headroom.mockResolvedValue(950 * MiB);
+  expect(await ports.refusePublication?.(project, handleTarget, output)).toBeNull();
+});
+
+it('leaves the publication decision to Keep when storage headroom is unavailable', async () => {
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(null);
+  expect(await projectMethodKeepPorts(actions).refusePublication?.(project, handleTarget, await profile())).toBeNull();
+});
+
+it('only budgets the result when an editable original is already stored', async () => {
+  const size = { width: 8495, height: 5663 };
+  const document = createDocument({ name: 'Photo', ...size, layers: [createRasterLayer({ name: 'Photo', ...size })] });
+  const headers = vi.spyOn(snapshots, 'loadProjectDocumentSnapshotHeader').mockResolvedValue({
+    document, fidelity: 'editable', resourceIds: [], layerSourceResourceIds: new Map(), layerMaskResourceIds: new Map(),
+  });
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(700 * MiB);
+  const ports = projectMethodKeepPorts(actions);
+  const target = { ...handleTarget, headTileDocumentId: 'tile' };
+  const output = await profile();
+  expect(await ports.refusePublication?.(project, target, output)).toBeNull();
+  headers.mockResolvedValue(null);
+  expect(await ports.estimatePublication(project.id, target, output)).toBeNull();
+  headers.mockRejectedValue(new Error('Corrupt header'));
+  expect(await ports.estimatePublication(project.id, target, output)).toBeNull();
+});

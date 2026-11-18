@@ -359,9 +359,11 @@ export function isProjectPhoto(ref: LibraryDocumentRef): boolean {
   if (ref.capture) return true;
   const handle = ref.source.kind === 'handle' ? ref.source.handle : ref.originalHandle;
   // Saved titles are editable and import often strips the extension. A retained original name also survives a rename.
-  const name = handle?.name ?? ref.title;
-  // A dropped photo keeps no file name; a single-layer document that is not a layered project file is still a photo.
-  return PHOTO_FILE_EXTENSION.test(name) || (ref.layerCount === 1 && !LAYERED_PROJECT_EXTENSION.test(name));
+  const firstVersion = ref.versions?.[0];
+  const name = handle?.name ?? firstVersion?.title ?? ref.title;
+  // Keeping a look adds layers to the head. A handleless import keeps its original structure in the first saved version.
+  const initialLayers = firstVersion?.layerCount ?? ref.layerCount;
+  return PHOTO_FILE_EXTENSION.test(name) || (initialLayers === 1 && !LAYERED_PROJECT_EXTENSION.test(name));
 }
 
 export function projectCardDocumentSummary(documents: readonly LibraryDocumentRef[]) {
