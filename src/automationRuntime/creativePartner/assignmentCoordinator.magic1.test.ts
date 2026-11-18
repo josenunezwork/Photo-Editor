@@ -498,14 +498,26 @@ describe('A reopened photo: the earlier Keep reaches the interpreter', () => {
   });
 });
 
-describe('A reopened photo: taking back the earlier Keep', () => {
-  it('"undo the warm look" drafts the counter-step, says so, and "undo that" then steps it back', async () => {
+describe('Undo words that name a look', () => {
+  it('"undo the warm look" undoes a warm draft step and refers to a warm Keep; a named other effect does neither', async () => {
+    const f = fixture();
+    await f.say('Make it warmer');
+    await f.say('get rid of the vignette effect');
+    expect(f.warmth()).toBe(480);
+    await f.say('undo the warm look');
+    expect(f.warmth() ?? 0).toBe(0);
+    await f.say('Make it warmer');
+    f.keep();
+    expect(f.controller.host.refersToKeep?.('undo the warm look')).toBe(true);
+    expect(f.controller.host.refersToKeep?.('drop the grain filter')).toBe(false);
+    expect(f.controller.host.refersToKeep?.('undo the bright look')).toBe(false);
+  });
+
+  it('never drafts a counter-step for an earlier visit\'s Keep: the host takes it off exactly', async () => {
     const f = fixture();
     f.controller.host.rememberEarlierKeep?.(() => ({ operations: [{ kind: 'temperature', temperaturePermille: 480, tintPermille: 0 }], wordings: ['Make it warmer'], onPhoto: true }));
-    await f.say('undo the warm look');
-    expect(f.warmth()).toBe(-480);
-    expect(f.view().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.earlierKeepUndone('Make it warmer'));
-    await f.say('undo that');
-    expect(f.warmth() ?? 0).toBe(0);
+    f.controller.client.dispatch({ type: 'submit', text: 'undo the warm look', context: f.view().inputContext });
+    await until(f.controller, view => view.execution === 'idle' || view.execution === 'awaiting-choice' || view.refusal !== null);
+    expect(f.view().currentDraft).toBeNull();
   });
 });

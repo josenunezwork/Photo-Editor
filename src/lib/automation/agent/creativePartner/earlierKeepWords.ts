@@ -5,7 +5,8 @@
  */
 
 const SAME_AS_EARLIER_RE = /^(?:(?:do |apply |use |give (?:it|me) )?(?:the )?same(?: look| edit| thing| again)? (?:as|like) (?:(?:the|my) )?(?:last time|before|earlier|previously|last (?:edit|look|visit))|(?:(?:do|apply|use) )?(?:the )?same (?:look|edit|thing) again|like last time)$/u;
-const EARLIER_COMPARISON_RE = /\s*\b(?:than|from|like|compared (?:to|with)) (?:(?:the|my|your) )?(?:last time|before|earlier|previously|last (?:edit|look|visit))\b/gu;
+// Only at the end of a clause: "warmer than before the crop" means something else, so it is left as it is.
+const EARLIER_COMPARISON_RE = /\s*\b(?:than|from|like|compared (?:to|with)) (?:(?:the|my|your) )?(?:last time|before|earlier|previously|last (?:edit|look|visit))$/u;
 const EARLIER_POSSESSIVE_RE = /\blast time'?s\b/gu;
 
 export type CreativeAssignmentEarlierReferenceV1 = Readonly<{

@@ -38,12 +38,12 @@ import type { CropOperationValueV1 } from '@/lib/automation/agent/creativePartne
 import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import {
   creativeAssignmentClauseBudgetOverflowV1, creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1,
-  creativeAssignmentSubmittedClauseIdsV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, scaleCreativeAssignmentChangeV1,
+  creativeAssignmentSubmittedClauseIdsV1, creativeAssignmentUndoWordsV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, scaleCreativeAssignmentChangeV1,
   type CreativeAssignmentConversationV1, type CreativeAssignmentEarlierKeepV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   describeAlreadySatisfiedReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentKeptUndoneReplyV1, describeCreativeAssignmentClauseBudgetHintV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
-  describeCreativeAssignmentHintV1, describeCreativeAssignmentInspectionV1, describeCreativeAssignmentUnchangedHintV1, retainedReplyTargetV1, CREATIVE_ASSIGNMENT_REPLY_COPY_V1,
+  describeCreativeAssignmentHintV1, describeCreativeAssignmentInspectionV1, describeCreativeAssignmentUnchangedHintV1, retainedReplyTargetV1,
 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
 import { projectCreativeAssignmentCompletenessV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
@@ -938,16 +938,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }
       draftSelections.set(selected.draft, selections);
       if (mode.kind === 'text' && talk && ownExecutable.length > 0) {
-        const followKind = creativeAssignmentFollowUpV1(input.text)?.kind;
+        const followKind = creativeAssignmentContextualFollowUpV1(input.text, request)?.kind;
         if (followKind === 'undo' && steps.length > keptDepth) {
           const undone = steps.pop()!;
           scopedUndo = preserveScopedUndoReplyV1(undone.after, settledGraph, options.targetForSubjectBackgroundRegion);
           reply = describeCreativeAssignmentDraftReplyV1({ text: undone.text, before: undone.after, after: settledGraph, undone: true, targetForRegion: options.targetForSubjectBackgroundRegion });
-        } else if (followKind === 'undo' && steps.length === 0 && talk.earlierKeep?.onPhoto) {
-          // Taking back an earlier visit's Keep is this visit's first change: "more" or "undo that" refer to it from now on.
-          steps.push(Object.freeze({ basis: Object.freeze({ before: startGraph, after: settledGraph, wordings: Object.freeze([input.text]) }),
-            before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }));
-          reply = Object.freeze({ kind: 'draft' as const, text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.earlierKeepUndone(talk.earlierKeep.wordings.at(-1) ?? null), parts: Object.freeze([]) });
         } else if (followKind === 'first' && steps.length > keptDepth) {
           const first = steps[keptDepth]!;
           steps.splice(keptDepth + 1);
@@ -1817,7 +1812,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       return startCropReposition(crop);
     }, refersToKeep(text: string): boolean {
       return !state.disposed && keptIsNewest && unkeptStep() === null && !interruption.hasPending() && !state.publicationAttempt
-        && creativeAssignmentFollowUpV1(text)?.kind === 'undo';
+        && creativeAssignmentUndoWordsV1(text, conversation());
     }, rememberEarlierKeep(read: (() => CreativeAssignmentEarlierKeepV1 | null) | null): void {
       readEarlierKeep = state.disposed ? null : read;
     }, peekRestorableKeep(): CreativeAssignmentRestorableKeepV1 | null {

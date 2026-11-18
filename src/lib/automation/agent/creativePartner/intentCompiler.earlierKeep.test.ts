@@ -48,10 +48,13 @@ describe('words that point back at an earlier visit', () => {
   it('leaves ordinary wording alone, including the undo phrase "back to before"', () => {
     expect(readCreativeAssignmentEarlierReferenceV1('warmer')).toBeNull();
     expect(readCreativeAssignmentEarlierReferenceV1('go back to before')).toBeNull();
+    // More words after the reference change its meaning: nothing is stripped.
+    expect(readCreativeAssignmentEarlierReferenceV1('warmer than before the crop')).toBeNull();
   });
-  it('reads "undo the warm look" and "a bit more than last time" as follow-ups', () => {
-    expect(creativeAssignmentFollowUpV1('undo the warm look')?.kind).toBe('undo');
+  it('reads "remove the edit from last time" and "a bit more than last time" as follow-ups', () => {
     expect(creativeAssignmentFollowUpV1('remove the edit from last time')?.kind).toBe('undo');
+    // A named look is an undo only in context, against what it would undo.
+    expect(creativeAssignmentFollowUpV1('undo the warm look')).toBeNull();
     expect(creativeAssignmentFollowUpV1('a bit more than last time')).toEqual({ kind: 'more', small: true });
   });
 });
@@ -86,8 +89,28 @@ describe('a reopened photo builds on what it kept', () => {
     expect(value(result, 'temperature', 'temperaturePermille')).toBe(480);
     expect(value(result, 'exposure', 'exposureMilliEv')).toBeGreaterThan(0);
   });
-  it('counters the kept warmth for "undo the warm look"', () => {
-    expect(value(interpret('undo the warm look', WARM_KEPT(true)), 'temperature', 'temperaturePermille')).toBe(-480);
+  it('never drafts a counter-step for "undo the warm look": stacked inverses do not restore the photo', () => {
+    const result = interpret('undo the warm look', WARM_KEPT(true));
+    expect(result.graph.operations).toEqual([]);
+    expect(supports(result)).toEqual([['undo the warm look', 'unsupported']]);
+  });
+  it.each(['get rid of the vignette effect', 'drop the grain filter', 'remove the sepia look'])('"%s" never takes back a remembered warm Keep', text => {
+    const withMemory = interpret(text, WARM_KEPT(true));
+    expect(value(withMemory, 'temperature', 'temperaturePermille')).toBeUndefined();
+    expect(supports(withMemory)).toEqual(supports(interpret(text, null)));
+  });
+  it('"undo the warm look" does not take back a remembered Keep that moved other qualities', () => {
+    const brightAndSaturated: CreativeAssignmentEarlierKeepV1 = { operations: [
+      { kind: 'exposure', exposureMilliEv: 300 }, { kind: 'vibrance', vibrancePermille: 0, saturationPermille: 200 },
+    ], wordings: ['brighter and more saturated'], onPhoto: true };
+    const result = interpret('undo the warm look', brightAndSaturated);
+    expect(result.graph.operations).toEqual([]);
+    expect(supports(result)).toEqual(supports(interpret('undo the warm look', null)));
+  });
+  it('keeps a remembered clarity radius when stepping its amount', () => {
+    const clarity: CreativeAssignmentEarlierKeepV1 = { operations: [{ kind: 'clarity', amountPermille: 200, radiusPixels: 24 }], wordings: ['more clarity'], onPhoto: true };
+    expect(value(interpret('a bit more', clarity), 'clarity', 'radiusPixels')).toBe(24);
+    expect(value(interpret('a bit more', clarity), 'clarity', 'amountPermille')).toBe(50);
   });
   it('has nothing to undo when the photo no longer carries the kept look', () => {
     const result = interpret('undo the warm look', WARM_KEPT(false));

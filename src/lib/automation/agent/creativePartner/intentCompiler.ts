@@ -316,7 +316,8 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     [/^(?:undo|revert|reverse)(?: (?:that|it|this|the last(?: change| one)?|last change))?$/u, 'undo'],
     [/^(?:(?:go|step) back(?: one(?: step)?)?|(?:take (?:that|it)|put it|change it) back)$/u, 'undo'],
     [/^(?:back|back to how it was|back to before|go back to before|(?:no,? )?not that(?: one)?)$/u, 'undo'],
-    [/^(?:undo|remove|drop|lose|reverse|revert|take off|get rid of) (?:the|that|my|this) (?:[a-z]+ )?(?:look|edit|change|effect|filter|adjustment|grade)$/u, 'undo'],
+    // A named look ("undo the warm look") is read in context: see `readNamedUndoV1`.
+    [/^(?:undo|remove|drop|lose|reverse|revert|take off|get rid of) (?:the|that|my|this) (?:look|edit|change)$/u, 'undo'],
     [/^undo (?:what (?:i|you|we) did|everything (?:i|you|we) did)$/u, 'undo'],
     [/^(?:(?:go |step |take it )?back to (?:the )?first(?: one| draft| edit| look)?|(?:the )?first (?:one|draft))$/u, 'first'],
     [/^(?:start (?:over|again|from scratch)|reset(?: (?:it|that|this|all|everything))?|(?:go )?back to (?:the )?original(?: photo)?)$/u, 'reset'],
@@ -529,10 +530,47 @@ export function creativeAssignmentFollowUpV1(wording: string): Readonly<{ kind: 
   return { kind: more ? 'more' : 'less', small };
 }
 
+const NAMED_UNDO_RE = /^(?:undo|remove|drop|lose|reverse|revert|take off|get rid of) (?:the|that|my|this) ([a-z]+(?: [a-z]+)?) (?:look|edit|change|effect|filter|adjustment|grade)$/u;
+
+/** The operation kinds a quality word or look name moves ("warm" moves temperature), or null for an unknown word. */
+function namedOperationKinds(words: string): ReadonlySet<OperationKind> | null {
+  const look = creativeAssignmentLookV1(CREATIVE_ASSIGNMENT_VOCABULARY_V1.lookAliases[words] ?? words);
+  if (look?.operations) return new Set(look.operations.map(operation => operation.kind));
+  const kinds = new Set<OperationKind>();
+  for (const token of read(words).tokens) {
+    const known = CREATIVE_ASSIGNMENT_VOCABULARY_V1.adjectives[token] ?? CREATIVE_ASSIGNMENT_VOCABULARY_V1.nouns[token];
+    if (!known) return null;
+    for (const [kind] of CREATIVE_ASSIGNMENT_STEPS_V1[known[0]].steps) kinds.add(kind);
+  }
+  return kinds.size > 0 ? kinds : null;
+}
+
+/**
+ * "Undo the warm look", "get rid of the vignette effect": an undo only when the named quality is one the
+ * change it would undo actually moved. Otherwise the words keep their ordinary reading, so asking to remove
+ * one effect never takes back a different one.
+ */
+function readNamedUndoV1(wording: string, conversation: CreativeAssignmentConversationV1 | null | undefined): boolean {
+  const named = NAMED_UNDO_RE.exec(stripClauseEdges(withoutCreativeAssignmentEarlierReferenceV1(wording).toLowerCase().trim()));
+  const kinds = named ? namedOperationKinds(named[1]!) : null;
+  if (!kinds) return false;
+  const referent = conversation?.lastStep ?? conversation?.lastChange ?? null;
+  const moved: OperationKind[] = referent
+    ? creativeAssignmentFieldChangesV1(referent.before, referent.after).map(change => change.kind)
+    : conversation?.earlierKeep ? earlierKeptOperations(conversation.earlierKeep).map(operation => operation.kind) : [];
+  return moved.some(kind => kinds.has(kind));
+}
+/** Whether these words take back the newest change, reading a named look ("undo the warm look") against it. */
+export function creativeAssignmentUndoWordsV1(wording: string, conversation: CreativeAssignmentConversationV1 | null): boolean {
+  if (creativeAssignmentFollowUpV1(wording)?.kind === 'undo') return true;
+  return readNamedUndoV1(wording, conversation);
+}
+
 /** Interpret intensity words only for the private background blur they continue. */
 export function creativeAssignmentContextualFollowUpV1(wording: string, request: InterpretInput): Readonly<{ kind: CreativeAssignmentFollowUpKindV1; small: boolean }> | null {
   const ordinary = creativeAssignmentFollowUpV1(wording);
   if (ordinary) return ordinary;
+  if (readNamedUndoV1(wording, request.conversation)) return { kind: 'undo', small: false };
   if (request.attempt.origin !== 'local' || !/^(?:strong|a lot)$/u.test(stripClauseEdges(wording))) return null;
   const last = request.conversation?.lastChange;
   if (!last || !last.wordings.some(words => readSubjectBackgroundRequest(words, 'local')?.some(item => item.target === 'background' && item.operations.some(operation => operation.kind === 'gaussian-blur')))) return null;
@@ -676,7 +714,7 @@ function earlierKeptOperations(earlier: CreativeAssignmentEarlierKeepV1): readon
 
 /**
  * A follow-up to what an earlier visit kept. The aim is the kept look moved by the follow-up's
- * share of it ("a bit more" is a quarter again; "undo" is none of it). When the photo still
+ * share of it ("a bit more" is a quarter again, "half that" is half of it). When the photo still
  * carries the kept look, the draft stacks only the difference on top of it; when it does not,
  * the draft carries the whole aimed-for value.
  */
@@ -684,6 +722,9 @@ function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean,
   const kept = earlierKeptOperations(earlier);
   if (kept.length === 0) return one({ operation: null, scope: wholePhoto(), support: 'unsupported' });
   if (kind === 'undo' && !earlier.onPhoto) return one({ operation: null, scope: wholePhoto(), support: 'already-satisfied' });
+  // A counter-adjustment stacked on the kept nodes would not restore the photo (brightness, saturation and curves do
+  // not cancel). Ask's host takes the kept nodes off exactly instead; the planner never pretends to.
+  if (kind === 'undo') return one({ operation: null, scope: wholePhoto(), support: 'unsupported' });
   const scale = CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1;
   const factor = kind === 'much-more' ? scale.muchMore : kind === 'much-less' ? scale.muchLess
     : kind === 'more' ? small ? scale.littleMore : scale.more : small ? scale.littleLess : scale.less;
@@ -691,22 +732,20 @@ function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean,
   for (const operation of kept) {
     const keptValues = valuesOf(operation)!;
     const neutral = NEUTRAL[operation.kind];
-    // Shape fields (a radius, a threshold) stay as kept; only the amounts move.
-    const values: Values = { ...(valuesOf(findOperation(request.graph, operation.kind, wholePhoto())) ?? { ...keptValues, ...neutral }) };
-    let exact = true;
+    // Shape fields (a radius, a threshold) stay as kept; only the amounts start from no change.
+    const neutralAmounts = Object.fromEntries(CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind].map(field => [field, neutral[field] ?? 0]));
+    const values: Values = { ...(valuesOf(findOperation(request.graph, operation.kind, wholePhoto())) ?? { ...neutral, ...keptValues, ...neutralAmounts }) };
     for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
       const from = neutral[field] ?? 0, to = keptValues[field] ?? from, delta = to - from;
       if (delta === 0) continue;
-      let aim = kind === 'undo' ? from : kind === 'half' ? from + delta / 2 : kind === 'double' ? from + delta * 2 : to + delta * factor;
+      let aim = kind === 'half' ? from + delta / 2 : kind === 'double' ? from + delta * 2 : to + delta * factor;
       // Less never crosses past no change into the opposite look.
       if ((aim - from) * delta < 0) aim = from;
       const stacked = (values[field] ?? 0) + aim - (earlier.onPhoto ? to : from);
       values[field] = clampField(request.attempt.origin, operation.kind, field, stacked);
-      if (values[field] !== Math.round(stacked)) exact = false;
     }
     const value = operationOf(request.attempt.origin, operation.kind, values);
-    // An inverse the native range cannot hold would leave part of the kept look behind: say so rather than approximate.
-    if (!value || kind === 'undo' && !exact) { items.push({ operation: null, scope: wholePhoto(), support: 'unsupported' }); continue; }
+    if (!value) { items.push({ operation: null, scope: wholePhoto(), support: 'unsupported' }); continue; }
     items.push({ operation: value, scope: wholePhoto(), support: supportAt(request, value, wholePhoto()) });
   }
   return items;
@@ -1781,7 +1820,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     if (item.remove) { if (slot >= 0) operations.splice(slot, 1); }
     else if (slot >= 0) operations[slot] = operation; else operations.push(operation);
   }
-  const followKind = route === 'local' && activeWords.length === 1 ? creativeAssignmentFollowUpV1(activeWords[0]!)?.kind : undefined;
+  const followKind = route === 'local' && activeWords.length === 1 ? creativeAssignmentContextualFollowUpV1(activeWords[0]!, request)?.kind : undefined;
   if (followKind === 'first' || followKind === 'reset' || followKind === 'undo') {
     for (let i = clauses.length - 1; i >= 0; i -= 1) {
       const c = clauses[i]!;
