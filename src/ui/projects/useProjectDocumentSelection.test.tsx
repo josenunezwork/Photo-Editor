@@ -63,3 +63,93 @@ it('rates a 1,000-photo selection in one store write and undoes it in one more',
   expect(result.current.markReceipt).toBeNull();
   expect(result.current.markNotice).toBeTruthy();
 });
+
+it('clears product details on selected photos through Selection Actions and restores them on Undo', async () => {
+  const { IDBFactory } = await import('fake-indexeddb');
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  const { loadProject, saveProject } = await import('@/lib/library/libraryDb');
+  const { useLibraryStore } = await import('@/state/libraryStore');
+  const { useEditorStore } = await import('@/state/editorStore');
+  const { fireEvent, render, screen } = await import('@testing-library/react');
+  const { ProjectDocumentSelectionToolbar } = await import('./ProjectDocumentSelectionToolbar');
+  const { PROJECT_DOCUMENT_SELECTION_COPY } = await import('./projectDetailCopy');
+
+  const documents: LibraryDocumentRef[] = [
+    { ...photo('first'), product: { sku: '61362GY-A', title: 'Gray Locker' } },
+    { ...photo('second') },
+    { ...photo('third'), product: { sku: '62362TN-A', title: 'Tan Locker' } },
+  ];
+  const project = { id: 'project-prod', name: 'Lockers', createdAt: 10, updatedAt: 10, documents };
+  await saveProject(project);
+  useEditorStore.setState({ hubOpen: true });
+  useLibraryStore.setState({
+    hydrated: true,
+    projects: [project],
+    hubSection: 'projects',
+    hubProjectId: 'project-prod',
+    cullRequest: null,
+    projectAutomationProjectId: null,
+  });
+
+  const { result } = renderHook(() =>
+    useProjectDocumentSelection('project-prod', documents, {
+      claim: () => true,
+      release: () => {},
+      busy: () => false,
+    }),
+  );
+
+  const triggerRef = { current: null };
+  const inspectionTriggerRef = { current: null };
+  render(
+    <ProjectDocumentSelectionToolbar
+      busy={false}
+      canExport={true}
+      enabled={true}
+      hidden={0}
+      inspecting={false}
+      inspectionId="insp"
+      inspectionTriggerRef={inspectionTriggerRef}
+      isCurrentView={() => true}
+      onAddToProject={() => {}}
+      onClear={() => {}}
+      onClearProductDetails={() => result.current.run({ kind: 'clear-product' }, [documents[0]!, documents[1]!])}
+      onCreateProject={() => {}}
+      onCull={() => {}}
+      onExport={() => {}}
+      onFlag={() => {}}
+      onInspect={() => {}}
+      onOpenSelected={() => {}}
+      onRating={() => {}}
+      onRemove={() => {}}
+      onRename={() => {}}
+      onReveal={() => {}}
+      onSelectShown={() => {}}
+      shown={3}
+      total={2}
+      triggerRef={triggerRef}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
+  fireEvent.click(await screen.findByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.clearProductDetails }));
+
+  await vi.waitFor(() => expect(result.current.result).not.toBeNull());
+  expect(result.current.result!.outcomes.map(o => o.status)).toEqual(['changed', 'no-op']);
+  expect((await loadProject('project-prod'))?.documents[0]?.product).toBeUndefined();
+  expect((await loadProject('project-prod'))?.documents[2]?.product).toEqual({
+    sku: '62362TN-A',
+    title: 'Tan Locker',
+  });
+
+  await act(async () => {
+    await result.current.undoMarks();
+  });
+  expect((await loadProject('project-prod'))?.documents[0]?.product).toEqual({
+    sku: '61362GY-A',
+    title: 'Gray Locker',
+  });
+  expect(result.current.result).toBeNull();
+  expect(result.current.markNotice).toBe(PROJECT_DOCUMENT_SELECTION_COPY.productDetailsUndone);
+  vi.unstubAllGlobals();
+});

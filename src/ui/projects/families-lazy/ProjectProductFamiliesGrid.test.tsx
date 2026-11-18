@@ -279,6 +279,69 @@ it('persists Not this product and drag-between-families overrides without bubbli
   expect(outerDropSpy).not.toHaveBeenCalled();
 });
 
+it('reserves the uniform two-line SKU footer slot across grouped tiles when matched product metadata is present', () => {
+  const matchedLocker: LibraryDocumentRef = {
+    ...makePhoto('l1', '01-61362GY-A_f1.jpg', 1000, 1000),
+    product: {
+      sku: '61362GY-A',
+      title: 'Standard Metal Locker - Single Tier - Gray',
+    },
+  };
+  const unmatchedPeer = makePhoto('l2', '02-62362TN-A_f.jpg', 1000, 1000);
+  const consistentShape = makeShape(0.75, 0.5);
+  vi.mocked(cachedProductShape).mockReturnValue(consistentShape);
+
+  const { rerender } = render(
+    <ProjectProductFamiliesGrid
+      methodsRefusal={null}
+      onActivatePhoto={vi.fn()}
+      onMakeFamilyConsistent={vi.fn()}
+      onOpenPhoto={vi.fn()}
+      onQuickLookPhoto={vi.fn()}
+      onRenamePhoto={vi.fn()}
+      onToggleCheckPhoto={vi.fn()}
+      photos={[matchedLocker, unmatchedPeer]}
+      projectId="proj"
+      selectedIds={new Set()}
+      selectionMode={false}
+      square={false}
+      tileSize={{ width: 168, height: 140 }}
+      working={false}
+    />,
+  );
+
+  const matchedFooter = document.querySelector<HTMLElement>('[data-project-doc-footer="l1"]')!;
+  const unmatchedFooter = document.querySelector<HTMLElement>('[data-project-doc-footer="l2"]')!;
+  expect(matchedFooter.className).toContain('h-10');
+  expect(unmatchedFooter.className).toContain('h-10');
+
+  const skuBadge = document.querySelector<HTMLElement>('[data-project-doc-sku="l1"]')!;
+  expect(skuBadge.textContent).toBe('61362GY-A');
+  expect(skuBadge.getAttribute('title')).toBe('61362GY-A · Standard Metal Locker - Single Tier - Gray');
+  expect(document.querySelector('[data-project-doc-sku="l2"]')).toBeNull();
+
+  rerender(
+    <ProjectProductFamiliesGrid
+      methodsRefusal={null}
+      onActivatePhoto={vi.fn()}
+      onMakeFamilyConsistent={vi.fn()}
+      onOpenPhoto={vi.fn()}
+      onQuickLookPhoto={vi.fn()}
+      onRenamePhoto={vi.fn()}
+      onToggleCheckPhoto={vi.fn()}
+      photos={[unmatchedPeer]}
+      projectId="proj"
+      selectedIds={new Set()}
+      selectionMode={false}
+      square={false}
+      tileSize={{ width: 168, height: 140 }}
+      working={false}
+    />,
+  );
+
+  expect(document.querySelector<HTMLElement>('[data-project-doc-footer="l2"]')?.className).toContain('h-7');
+});
+
 it('pairs two ungrouped photos in one all-or-nothing batch write and surfaces failure if a target is missing', async () => {
   const firstLoose = makePhoto('u1', '67-band-room-installation.jpg', 1800, 1200);
   const secondLoose = makePhoto('u2', '70-club-house-corridor.jpg', 1800, 1200);

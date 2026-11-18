@@ -20,7 +20,7 @@ import { flagBadge, ratingLabel } from '@/ui/projects/detailModel';
 import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
-import { projectPhotoCardMetaLine, projectPhotoCardTooltip } from '@/ui/projects/projectPhotoCardMeta';
+import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import { customFamilyForPair, groupProductFamilies, type ProductFamilyGroup } from './productFamilies';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import type { ScannedProductShape } from './productFamilyShapes';
@@ -33,6 +33,7 @@ export interface ProjectProductFamiliesGridProps {
   readonly photos: readonly LibraryDocumentRef[];
   readonly selectedIds: ReadonlySet<string>;
   readonly selectionMode: boolean;
+  readonly showProductSlot?: boolean;
   readonly tileSize: { readonly width: number; readonly height: number };
   readonly square: boolean;
   readonly working: boolean;
@@ -100,6 +101,7 @@ export function ProjectProductFamiliesGrid({
   photos,
   selectedIds,
   selectionMode,
+  showProductSlot,
   tileSize,
   square,
   working,
@@ -118,6 +120,8 @@ export function ProjectProductFamiliesGrid({
 }: ProjectProductFamiliesGridProps) {
   const setDocumentProductFamily = useLibraryStore(state => state.setDocumentProductFamily);
   const setDocumentsProductFamily = useLibraryStore(state => state.setDocumentsProductFamily);
+  const hasProductsInPhotos = useMemo(() => photos.some(photo => Boolean(projectPhotoProductLabel(photo))), [photos]);
+  const reserveProductSlot = showProductSlot ?? hasProductsInPhotos;
 
   const initialShapes = useMemo(() => {
     const map = new Map<string, ScannedProductShape>();
@@ -369,6 +373,7 @@ export function ProjectProductFamiliesGrid({
   const renderVariantTile = (photo: LibraryDocumentRef, owningFamily: ProductFamilyGroup | null) => {
     const selected = selectedIds.has(photo.id);
     const cardMeta = projectPhotoCardMetaLine(photo);
+    const productLabel = projectPhotoProductLabel(photo);
     const isPlaceholder = photo.source.kind === 'placeholder';
     const rating = documentRating(photo);
     const flag = documentFlag(photo);
@@ -469,14 +474,39 @@ export function ProjectProductFamiliesGrid({
             </span>
           ) : null}
         </div>
-        <div className="flex h-7 min-w-0 items-center gap-1 px-2">
-          <span
-            className="min-w-0 flex-1 truncate text-[11px] font-medium text-primary"
-            title={projectPhotoCardTooltip(photo)}
-          >
-            {photo.title}
-          </span>
-          {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted">{cardMeta}</span> : null}
+        <div
+          className={`flex min-w-0 items-center gap-1.5 px-2 ${reserveProductSlot ? 'h-10' : 'h-7'}`}
+          data-project-doc-footer={photo.id}
+        >
+          {reserveProductSlot ? (
+            <div className="min-w-0 flex-1">
+              <span
+                className="block truncate text-[11px] font-medium leading-4 text-primary"
+                data-project-doc-title={photo.id}
+                title={projectPhotoCardTooltip(photo)}
+              >
+                {photo.title}
+              </span>
+              {productLabel ? (
+                <span
+                  className="block truncate text-[10px] leading-3.5 text-secondary"
+                  data-project-doc-sku={photo.id}
+                  title={photo.product?.title ? `${productLabel} · ${photo.product.title}` : productLabel}
+                >
+                  {productLabel}
+                </span>
+              ) : null}
+            </div>
+          ) : (
+            <span
+              className="min-w-0 flex-1 truncate text-[11px] font-medium text-primary"
+              data-project-doc-title={photo.id}
+              title={projectPhotoCardTooltip(photo)}
+            >
+              {photo.title}
+            </span>
+          )}
+          {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
         </div>
         <div className="flex min-w-0 items-center justify-between gap-1 border-t border-border px-1.5 py-1">
           {owningFamily ? (

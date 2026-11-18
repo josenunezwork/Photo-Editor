@@ -12,7 +12,7 @@
  * testable with fakes and the Project panel stays UI-only.
  */
 
-import type { LibraryDocumentRef } from './types';
+import type { LibraryDocumentProductMetadata, LibraryDocumentRef } from './types';
 import { batchExportFirstFailureDetail, PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from './batchExportCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -38,7 +38,7 @@ function linkedFileExportExtension(fileName: string): string {
 const UNSAFE_FILENAME_CHARS = /[\u0000-\u001f\u007f\\/:*?"<>|]+/g;
 const EDGE_UNSAFE_OR_DOT_SPACE = /^[\u0000-\u001f\u007f\\/:*?"<>|.\s]+|[\u0000-\u001f\u007f\\/:*?"<>|.\s]+$/g;
 const TRAILING_EXTENSION = /\.[A-Za-z0-9]{1,16}$/;
-const WINDOWS_RESERVED_STEM = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+const WINDOWS_RESERVED_STEM = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\s*\..*)?$/i;
 
 /**
  * Sanitize a document title into a safe base filename (no extension). Strips a
@@ -47,7 +47,9 @@ const WINDOWS_RESERVED_STEM = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
  * system cannot hold with `_`, and falls back to `document` when empty.
  */
 export function batchExportBaseName(title: string): string {
-  const withoutExtension = title.trim().replace(TRAILING_EXTENSION, '');
+  const withoutExtension = title
+    .replace(EDGE_UNSAFE_OR_DOT_SPACE, '')
+    .replace(TRAILING_EXTENSION, '');
   const trimmedEdges = withoutExtension.replace(EDGE_UNSAFE_OR_DOT_SPACE, '');
   const sanitized = trimmedEdges.replace(UNSAFE_FILENAME_CHARS, '_');
   if (sanitized.length === 0) return 'document';
@@ -61,10 +63,11 @@ export interface BatchExportPlanEntry {
   fileName: string;
 }
 
-/** The minimum a queue entry needs to be named: an id to key it and a title. */
+/** The minimum a queue entry needs to be named: an id to key it, a title, and optional matched product details. */
 export interface NamedExportSubject {
   id: string;
   title: string;
+  product?: LibraryDocumentProductMetadata;
 }
 
 /**
@@ -90,12 +93,12 @@ export function decollideExportStems(
     let fileName = `${base}${extension}`;
     let suffix = 2;
 
-    while (usedLower.has(fileName.toLowerCase())) {
+    while (usedLower.has(fileName.normalize('NFC').toLowerCase())) {
       fileName = `${base} (${suffix.toString()})${extension}`;
       suffix += 1;
     }
 
-    usedLower.add(fileName.toLowerCase());
+    usedLower.add(fileName.normalize('NFC').toLowerCase());
     plan.push({ id: entry.id, title: entry.title, fileName });
   }
 

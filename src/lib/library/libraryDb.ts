@@ -51,6 +51,7 @@ import type { ProjectNameReservation } from './projectNames';
 
 import type {
   LibraryCaptureMetadata,
+  LibraryDocumentProductMetadata,
   LibraryDocumentRef,
   LibraryDocumentSource,
   LibraryDocumentVersion,
@@ -183,6 +184,12 @@ export const MAX_DOCUMENT_VERSIONS = 20;
  * tweak can never retroactively invalidate records already on disk.
  */
 const MAX_CAPTURE_STRING_CHARS = 128;
+/** Load-guard caps on stored CSV product identity fields, kept inline so eager Library code never imports the lazy matcher. */
+export const MAX_PRODUCT_SKU_CHARS = 128;
+export const MAX_PRODUCT_HANDLE_CHARS = 256;
+export const MAX_PRODUCT_TITLE_CHARS = 256;
+export const MAX_PRODUCT_IMAGE_POSITION = 9_999;
+const PRODUCT_METADATA_KEYS = new Set(['sku', 'handle', 'title', 'imagePosition']);
 /** Write-guard cap on a manual product-family id or display label. */
 const MAX_PRODUCT_FAMILY_CHARS = 240;
 const PRODUCT_FAMILY_OVERRIDE_STORAGE_ERROR = 'Cannot store a malformed product family override.';
@@ -375,6 +382,9 @@ function assertProjectStorable(project: LibraryProject): void {
   }
 
   for (const doc of project.documents) {
+    if (!hasValidLoadedProduct(doc)) {
+      throw new Error('Cannot store a malformed library project.');
+    }
     if (!hasValidStorableProductFamily(doc)) {
       throw new Error(PRODUCT_FAMILY_OVERRIDE_STORAGE_ERROR);
     }
@@ -511,34 +521,54 @@ interface ProjectRows {
   corruptMaintenanceCount: number;
 }
 
-function withoutInvalidProductFamily(doc: LibraryDocumentRef): LibraryDocumentRef {
-  if (!('productFamily' in doc)) return doc;
+function hasValidLoadedProduct(doc: LibraryDocumentRef): boolean {
+  if (!('product' in doc)) return true;
+  const descriptor = Object.getOwnPropertyDescriptor(doc, 'product');
+  return Boolean(descriptor?.enumerable && 'value' in descriptor && isValidProductMetadata(descriptor.value));
+}
+
+function hasValidLoadedProductFamily(doc: LibraryDocumentRef): boolean {
+  if (!('productFamily' in doc)) return true;
   const descriptor = Object.getOwnPropertyDescriptor(doc, 'productFamily');
-  if (descriptor?.enumerable && 'value' in descriptor && isProductFamilyOverride(descriptor.value)) {
-    return doc;
+  return Boolean(descriptor?.enumerable && 'value' in descriptor && isProductFamilyOverride(descriptor.value));
+}
+
+function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
+  const validProduct = hasValidLoadedProduct(doc);
+  const validProductFamily = hasValidLoadedProductFamily(doc);
+  if (validProduct && validProductFamily) return doc;
+  const { product: _ignoredProduct, productFamily: _ignoredFamily, ...rest } = doc;
+  if (validProduct && doc.product !== undefined) {
+    return { ...rest, product: doc.product };
   }
-  const { productFamily: _ignored, ...rest } = doc;
+  if (validProductFamily && doc.productFamily !== undefined) {
+    return { ...rest, productFamily: doc.productFamily };
+  }
   return rest;
 }
 
 /**
- * Strips any `productFamily` value this build does not recognize from the in-memory
- * projection without touching the stored row, so an unknown or malformed optional
- * override never hides a project, blocks a mutation, or drops tile references.
+ * Strips any stored `product` or `productFamily` entry that fails its closed-key
+ * and bounds contract from the in-memory projection without rewriting storage on
+ * read, so malformed optional metadata never hides a project, blocks a mutation,
+ * or drops tile references.
  */
-function withoutInvalidProductFamilies(project: LibraryProject): LibraryProject {
+function sanitizeLoadedProject(project: LibraryProject): LibraryProject {
   let changed = false;
   const documents = project.documents.map((doc) => {
-    const next = withoutInvalidProductFamily(doc);
+    const next = sanitizeLoadedDocument(doc);
     if (next !== doc) changed = true;
     return next;
   });
   return changed ? { ...project, documents } : project;
 }
 
+function hydrateProjectThumbnails(tx: IDBTransaction, rows: readonly LibraryProject[]): LibraryProject[] {
+  return referenceProjectThumbnails(tx, rows).map(sanitizeLoadedProject);
+}
+
 function loadedProjectRow(tx: IDBTransaction, row: LibraryProject): LibraryProject {
-  const normalized = withoutInvalidProductFamilies(row);
-  return referenceProjectThumbnails(tx, [normalized])[0] ?? normalized;
+  return hydrateProjectThumbnails(tx, [row])[0] ?? sanitizeLoadedProject(row);
 }
 
 function classifyProjectRows(values: readonly unknown[]): ProjectRows {
@@ -547,7 +577,7 @@ function classifyProjectRows(values: readonly unknown[]): ProjectRows {
   let corruptMaintenanceCount = 0;
   for (const value of values) {
     if (isLibraryProject(value)) {
-      projects.push(withoutInvalidProductFamilies(value));
+      projects.push(sanitizeLoadedProject(value));
       continue;
     }
     const record = decodeTileMaintenanceRecord(value);
@@ -712,7 +742,7 @@ async function transactProjectRows<T>(
       imageCleanup,
     ]);
     const rows = classifyProjectRows(values as unknown[]);
-    rows.projects = referenceProjectThumbnails(tx, rows.projects);
+    rows.projects = hydrateProjectThumbnails(tx, rows.projects);
     if (readContext) {
       rows.creativeExamples = creativeValues;
       rows.creativeContinuity = continuityValues;
@@ -766,7 +796,7 @@ export async function runCreativeExampleTransactionV1<T>(
         collectionRows(collectionStoreSet, readImageStorage),
       ]);
       return work(
-        (projectValues as unknown[]).filter(isLibraryProject).map(withoutInvalidProductFamilies),
+        (projectValues as unknown[]).filter(isLibraryProject).map(sanitizeLoadedProject),
         exampleValues as unknown[],
         store,
         continuityValues as unknown[],
@@ -1683,7 +1713,7 @@ async function loadProjectsFromStorage(): Promise<LibraryProject[]> {
   await libraryMutationQueue;
   return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
     const values = await idbRequestResult<unknown[]>(tx.objectStore(PROJECTS_STORE).getAll(), 'Library store operation failed.');
-    const projects = referenceProjectThumbnails(tx, values.filter(isLibraryProject).map(withoutInvalidProductFamilies));
+    const projects = hydrateProjectThumbnails(tx, values.filter(isLibraryProject));
     return projects.sort((a, b) => b.updatedAt - a.updatedAt);
   });
 }
@@ -2377,6 +2407,44 @@ function isOptionalCaptureMetadata(value: unknown): value is LibraryCaptureMetad
         && capture.orientation <= 8));
 }
 
+function isOptionalProductString(value: unknown, maxChars: number): value is string | undefined {
+  return value === undefined
+    || (typeof value === 'string' && value.length > 0 && value.length <= maxChars && !/[\u0000-\u001f\u007f]/u.test(value));
+}
+
+/**
+ * Closed-key and bounds guard for matched product metadata. Enforced on write so
+ * extra spreadsheet columns cannot be stored in IndexedDB, and used on load to
+ * ignore malformed `product` fields without discarding the photo or project.
+ */
+export function isValidProductMetadata(value: unknown): value is LibraryDocumentProductMetadata {
+  if (!isRecord(value)) return false;
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  const keys = Reflect.ownKeys(value);
+  if (
+    keys.length === 0
+    || !keys.every((key) => {
+      if (typeof key !== 'string' || !PRODUCT_METADATA_KEYS.has(key)) return false;
+      const descriptor = descriptors[key];
+      return descriptor !== undefined && descriptor.enumerable && 'value' in descriptor;
+    })
+  ) {
+    return false;
+  }
+  const product = value as Partial<LibraryDocumentProductMetadata>;
+  if (!isOptionalProductString(product.sku, MAX_PRODUCT_SKU_CHARS)
+    || !isOptionalProductString(product.handle, MAX_PRODUCT_HANDLE_CHARS)
+    || !isOptionalProductString(product.title, MAX_PRODUCT_TITLE_CHARS)
+    || (product.imagePosition !== undefined
+      && (typeof product.imagePosition !== 'number'
+        || !Number.isInteger(product.imagePosition)
+        || product.imagePosition < 1
+        || product.imagePosition > MAX_PRODUCT_IMAGE_POSITION))) {
+    return false;
+  }
+  return product.sku !== undefined || product.handle !== undefined || product.title !== undefined;
+}
+
 /** Optional version history: absent, or an array of well-shaped entries. */
 function isOptionalVersions(value: unknown): value is readonly LibraryDocumentVersion[] | undefined {
   return value === undefined || (Array.isArray(value) && value.every(isLibraryDocumentVersion));
@@ -2448,9 +2516,9 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
   }
 
   const ref = value as Partial<StoredLibraryDocumentRef>;
-  // Optional `productFamily` is intentionally not gated here: an unrecognized or
-  // malformed override is ignored on load (`withoutInvalidProductFamily`) and
-  // refused on write (`assertProjectStorable`), never costing a photo or project.
+  // Optional `product` and `productFamily` are intentionally not gated here: an
+  // unrecognized or malformed value is ignored on load (`sanitizeLoadedProject`)
+  // and refused on write (`assertProjectStorable`), never costing a photo or project.
   return isNonEmptyString(ref.id)
     && typeof ref.title === 'string'
     && validDimension(ref.width)

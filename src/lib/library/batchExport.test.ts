@@ -46,6 +46,14 @@ describe('batchExportBaseName', () => {
     expect(batchExportBaseName('///')).toBe('document');
     expect(batchExportBaseName('...')).toBe('document');
   });
+
+  it('trims leading and trailing dots and spaces and escapes dotted Windows device stems', () => {
+    expect(batchExportBaseName('  ..67-band-room-2..  ')).toBe('67-band-room-2');
+    expect(batchExportBaseName('  ..room2  ')).toBe('room2');
+    expect(batchExportBaseName('.hidden.jpg')).toBe('hidden');
+    expect(batchExportBaseName('PRN.v1.jpg')).toBe('_PRN.v1');
+    expect(batchExportBaseName('COM0.jpg')).toBe('_COM0');
+  });
 });
 
 describe('planUniqueExportNames', () => {
@@ -81,6 +89,14 @@ describe('planUniqueExportNames', () => {
   it('keeps a multi-part extension whole', () => {
     expect(planUniqueExportNames([{ id: 'a', title: 'tokens' }], '.tokens.json')[0]?.fileName)
       .toBe('tokens.tokens.json');
+  });
+
+  it('de-collides canonically equivalent Unicode forms case-insensitively', () => {
+    const plan = planUniqueExportNames(
+      [{ id: 'a', title: 'cafe\u0301.jpg' }, { id: 'b', title: 'CAF\u00c9.jpg' }],
+      '.jpg',
+    );
+    expect(plan.map((entry) => entry.fileName)).toEqual(['cafe\u0301.jpg', 'CAF\u00c9 (2).jpg']);
   });
 });
 

@@ -72,8 +72,9 @@ export function useProjectGridInteraction(ports: GridPorts) {
   const size = PROJECT_GRID_SIZES[scope.size];
 
   // ── Window over the shown photos ──
+  const hasProducts = useMemo(() => ports.shown.some(photo => Boolean(photo.product?.sku || photo.product?.handle)), [ports.shown]);
   const columns = viewport ? projectGridColumns(viewport.width, size.width) : 1;
-  const metricsKey = `${scope.size}:${scope.square ? Math.round(viewport?.width ?? 0) : 'fixed'}:${columns}`;
+  const metricsKey = `${scope.size}:${scope.square ? Math.round(viewport?.width ?? 0) : 'fixed'}:${columns}:${hasProducts ? 'sku' : 'plain'}`;
   const tileHeight = measured?.key === metricsKey && measured.tile > 0
     ? measured.tile
     : estimatedProjectGridTileHeight(size.height, scope.square, viewport?.width ?? 0, columns);
