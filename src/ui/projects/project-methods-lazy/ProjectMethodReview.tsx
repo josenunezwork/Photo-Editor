@@ -82,15 +82,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     } catch { return null; }
   }, [versionJson]);
 
-  const refresh = useCallback(async (recoverUndo = false) => {
+  const refresh = useCallback(async (recoverIntents = false) => {
     const version = ++refreshVersion.current;
     const latest = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
     const finished = latest && !projectMethodReviewIsLive(latest);
     try {
       const next = await projectMethodResultRows(automationJobsDatabase, jobId, {
         finishedTargets: finished ? latest.plan.projectMethod?.targets : undefined,
-        reconcileUndo: finished && recoverUndo ? item => reconcileProjectMethodUndo(jobId, item, { database: automationJobsDatabase, getProject: loadProjectStrict }) : undefined,
-        reconcileKeep: finished && recoverUndo ? ordinal => reconcileProjectMethodKeep(jobId, ordinal, { database: automationJobsDatabase, getProject: loadProjectStrict }) : undefined,
+        reconcileUndo: finished && recoverIntents ? item => reconcileProjectMethodUndo(jobId, item, { database: automationJobsDatabase, getProject: loadProjectStrict }, true) : undefined,
+        reconcileKeep: finished && recoverIntents ? ordinal => reconcileProjectMethodKeep(jobId, ordinal, { database: automationJobsDatabase, getProject: loadProjectStrict }, true) : undefined,
       });
       if (version === refreshVersion.current) setRows(next);
     } catch { /* The job record remains the durable source. */ }

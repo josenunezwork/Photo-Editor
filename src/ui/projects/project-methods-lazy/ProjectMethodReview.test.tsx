@@ -386,7 +386,7 @@ it('shows Undo when reopening a committed Keep with a lost acknowledgement', asy
   reconcileKeep.mockResolvedValue('kept');
   renderReview();
   expect(await screen.findByRole('button', { name: COPY.undo })).toBeTruthy();
-  expect(reconcileKeep).toHaveBeenCalledWith('job', 0, expect.anything());
+  expect(reconcileKeep).toHaveBeenCalledWith('job', 0, expect.anything(), true);
   expect(keep).not.toHaveBeenCalled();
 });
 
@@ -540,7 +540,7 @@ it('reconciles a stale Undo record when the review opens', async () => {
   reconcileUndo.mockResolvedValue('kept');
   renderReview();
   expect(await screen.findByRole('button', { name: COPY.undo })).toBeTruthy();
-  expect(reconcileUndo).toHaveBeenCalledWith('job', items.value[0], expect.anything());
+  expect(reconcileUndo).toHaveBeenCalledWith('job', items.value[0], expect.anything(), true);
   expect(undo).not.toHaveBeenCalled();
 });
 
