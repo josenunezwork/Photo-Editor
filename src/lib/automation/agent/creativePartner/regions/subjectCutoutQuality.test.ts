@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { createSelectionFromNormalizedMask, growSelection } from '@/model/Selection';
 import { assessSubjectMatteConfidenceV1 } from './subjectCutoutRefinement';
-import { measureSubjectCutoutQuality } from './subjectCutoutQuality';
+import { measureStudioRimAgreement, measureSubjectCutoutQuality, studioBaseHasResidual, STUDIO_GLASS_MIN_RIM_AGREEMENT } from './subjectCutoutQuality';
 
 function fixture(jaggedPhoto = false) {
   const width = 160, height = 160, rgba = new Uint8Array(width * height * 4).fill(255), subjectAlpha = new Uint8Array(width * height);
@@ -11,7 +14,53 @@ function fixture(jaggedPhoto = false) {
   return { width, height, rgba, subjectAlpha, method: 'plain-background' as const, hasFace: false };
 }
 
+function glassBottle(slab = false) {
+  const width = 192, height = 256;
+  const rgba = new Uint8Array(width * height * 4), subjectAlpha = new Uint8Array(width * height);
+  const halfWidth = (y: number) => y < 78 ? 18 : Math.min(43, 18 + Math.floor((y - 78) / 2));
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = y * width + x;
+    const on = y >= 25 && y < 220 && x >= 96 - halfWidth(y) && x < 96 + halfWidth(y);
+    const rim = x < 99 - halfWidth(y) || x > 92 + halfWidth(y) || y < 28 || y > 216;
+    const sweep = 234 + Math.round(12 * y / height) + (x + 2 * y) % 3 - 1;
+    const value = sweep - (on ? (rim ? 12 : 4) : slab && y >= 220 && y < 235 && x >= 39 && x < 153 ? 8 : 0);
+    rgba.set(on && y >= 155 && y < 188 && x >= 67 && x < 125 ? [193, 132, 104, 255] : [value, value, value, 255], i * 4);
+    subjectAlpha[i] = on ? 255 : 0;
+  }
+  return { width, height, rgba, subjectAlpha };
+}
+
 describe('source-supported cutout quality', () => {
+  it('admits a single clear bottle with a faint source-supported rim on a quiet sweep', () => {
+    const f = glassBottle();
+    const { evidence } = deriveClassicalSubject(f);
+    expect(evidence).toMatchObject({ reason: null, borderContact: 0 });
+    expect(evidence.alpha?.[130 * f.width + 96]).toBe(255);
+    expect(evidence.alpha?.[232 * f.width + 96]).toBe(0);
+  });
+
+  it('refuses a faint rectangular slab attached to the bottom of a clear bottle', () => {
+    const f = glassBottle(true);
+    const sweep = estimateStudioSweepField({ ...f, data: f.rgba })!;
+    expect(studioBaseHasResidual(f.width, f.height, f.rgba, f.subjectAlpha, sweep)).toBe(true);
+    const { evidence } = deriveClassicalSubject(f);
+    expect(evidence.reason).toBe('not-separated');
+    expect(evidence.alpha).toBeNull();
+  });
+
+  it('requires the faint rim to be aligned and refuses shifted or dilated contours', () => {
+    const { width, height, rgba, subjectAlpha } = glassBottle();
+    const sweep = estimateStudioSweepField({ width, height, data: rgba })!;
+    expect(sweep.noiseSigma).toBeLessThanOrEqual(2);
+    const shifted = new Uint8Array(subjectAlpha.length);
+    shifted.set(subjectAlpha.subarray(0, subjectAlpha.length - 8), 8);
+    const selection = createSelectionFromNormalizedMask(width, height, Float32Array.from(subjectAlpha, v => v / 255));
+    const grown = Uint8Array.from(growSelection(selection, 6).data, v => Math.round(v * 255));
+    const agreement = (alpha: Uint8Array) => measureStudioRimAgreement(width, height, rgba, alpha, sweep);
+    expect(agreement(subjectAlpha)).toBeGreaterThanOrEqual(STUDIO_GLASS_MIN_RIM_AGREEMENT);
+    expect(agreement(shifted)).toBeLessThan(STUDIO_GLASS_MIN_RIM_AGREEMENT);
+    expect(agreement(grown)).toBeLessThan(STUDIO_GLASS_MIN_RIM_AGREEMENT);
+  });
   it('grades jagged cuts through smooth source material without penalizing real serrated edges', () => {
     const clean = fixture(), serrated = fixture(true);
     expect(assessSubjectMatteConfidenceV1(clean)).toBe('high');

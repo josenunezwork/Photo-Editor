@@ -640,7 +640,90 @@ export function studioSweepCutout(source: PixelBuffer, sweep = estimateStudioSwe
   return { alpha, unfeathered, sweep };
 }
 
-function computePlainBackgroundCutoutPair(source: PixelBuffer): { alpha: Uint8Array; unfeathered: Uint8Array } | null {
+function medianSpan(profile: Int32Array, row: number, radius: number): number {
+  const samples = profile.slice(Math.max(0, row - radius), Math.min(profile.length, row + radius + 1));
+  samples.sort();
+  return samples[samples.length >> 1]!;
+}
+
+/**
+ * Recovers the glass wall where the sweep flood leaks into a bottle. The narrower neck and
+ * aligned, transmitting body provide a second witness before exterior bays can be filled.
+ */
+export function studioGlassContour(source: PixelBuffer, studio: NonNullable<ReturnType<typeof studioSweepCutout>>):
+{ alpha: Uint8Array; widenedBase: boolean } | null {
+  const { width, height, data } = source;
+  const { unfeathered, sweep } = studio;
+  if (sweep.noiseSigma > 2.5) return null;
+  const { components, labels } = labelComponents(Uint8Array.from(unfeathered, a => a >= 128 ? 1 : 0), width, height, 8);
+  const largest = components.reduce<(typeof components)[number] | null>((a, b) => !a || b.pixels > a.pixels ? b : a, null);
+  if (!largest || largest.touchesFrame || components.some(part => part !== largest && part.pixels > largest.pixels * 0.01)) return null;
+  const box = largest.box;
+  if (box.height < height * 0.3 || box.height < box.width * 1.65) return null;
+  const left = new Int32Array(box.height), right = new Int32Array(box.height);
+  for (let row = 0; row < box.height; row++) {
+    const offset = (box.y + row) * width;
+    let l = box.x, r = box.x + box.width - 1;
+    while (l <= r && labels[offset + l] !== largest.id) l++;
+    while (r >= l && labels[offset + r] !== largest.id) r--;
+    left[row] = l; right[row] = r;
+  }
+  const sampleRow = (fraction: number) => Math.round((box.height - 1) * fraction);
+  const window = Math.max(4, Math.round(box.height * 0.025));
+  const neck = sampleRow(0.18), body = sampleRow(0.56);
+  const neckL = medianSpan(left, neck, window), neckR = medianSpan(right, neck, window);
+  const bodyL = medianSpan(left, body, window), bodyR = medianSpan(right, body, window);
+  const bodyWidth = bodyR - bodyL + 1;
+  if (neckR - neckL > bodyWidth * 0.74 || Math.abs(neckL + neckR - bodyL - bodyR) > bodyWidth * 0.13) return null;
+
+  const backdrop = new Float64Array(3);
+  let clear = 0, samples = 0;
+  for (let row = sampleRow(0.4); row < sampleRow(0.92); row += 2) {
+    const y = box.y + row;
+    for (let x = bodyL + 8; x < bodyR - 8; x += 2) {
+      sampleStudioSweepAt(sweep, x, y, backdrop);
+      const p = (y * width + x) * 4;
+      const r = data[p]! - backdrop[0]!, g = data[p + 1]! - backdrop[1]!, b = data[p + 2]! - backdrop[2]!;
+      if (Math.max(Math.abs(r), Math.abs(g), Math.abs(b)) <= 16 && Math.max(r, g, b) - Math.min(r, g, b) <= 8) clear++;
+      samples++;
+    }
+  }
+  if (!samples || clear / samples < 0.24) return null;
+
+  const normalized = new Float32Array(unfeathered.length);
+  const sideStart = sampleRow(0.48), sideEnd = sampleRow(0.94);
+  const sideLeft0 = medianSpan(left, sideStart, window), sideLeft1 = medianSpan(left, sideEnd, window);
+  const sideRight0 = medianSpan(right, sideStart, window), sideRight1 = medianSpan(right, sideEnd, window);
+  let supportedLeft = 0, supportedRight = 0;
+  for (let row = sideStart; row <= sideEnd; row++) {
+    const t = (row - sideStart) / (sideEnd - sideStart);
+    const l = sideLeft0 + (sideLeft1 - sideLeft0) * t, r = sideRight0 + (sideRight1 - sideRight0) * t;
+    if (Math.abs(left[row]! - l) <= 4) supportedLeft++;
+    if (Math.abs(right[row]! - r) <= 4) supportedRight++;
+  }
+  const supportRequired = (sideEnd - sideStart + 1) * 0.5;
+  let expandedBaseRows = 0;
+  for (let row = 0; row < box.height; row++) {
+    const y = box.y + row;
+    const radius = Math.min(window, row, box.height - 1 - row);
+    let l = medianSpan(left, row, radius), r = medianSpan(right, row, radius);
+    if (row > sampleRow(0.83) && r - l + 1 > bodyWidth * 1.12) expandedBaseRows++;
+    // Continue a straight wall through local weak spots without straightening the shoulders or foot.
+    if (row >= sideStart && row <= sideEnd) {
+      const t = (row - sideStart) / (sideEnd - sideStart);
+      const weight = Math.min(1, (row - sideStart) / window, (sideEnd - row) / window);
+      if (supportedLeft >= supportRequired) l = Math.round(l * (1 - weight) + weight * (sideLeft0 + (sideLeft1 - sideLeft0) * t));
+      if (supportedRight >= supportRequired) r = Math.round(r * (1 - weight) + weight * (sideRight0 + (sideRight1 - sideRight0) * t));
+    }
+    normalized.fill(1, y * width + l, y * width + r + 1);
+  }
+  const alpha = Uint8Array.from(featherSelection(createSelectionFromNormalizedMask(width, height, normalized), 1).data,
+    value => Math.round(value * 255));
+  return { alpha, widenedBase: expandedBaseRows >= Math.max(3, box.height * 0.025) };
+}
+
+function computePlainBackgroundCutoutPair(source: PixelBuffer):
+{ alpha: Uint8Array; unfeathered: Uint8Array; sweep?: StudioSweepField } | null {
   const { width, height, data } = source;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 3 || height < 3 || data.length !== width * height * 4) return null;
   const edge: number[] = [];
@@ -648,8 +731,7 @@ function computePlainBackgroundCutoutPair(source: PixelBuffer): { alpha: Uint8Ar
   for (let y = 1; y < height - 1; y += 1) edge.push(y * width, y * width + width - 1);
   const statistics = cutoutBorderStatistics(source);
   if (!statistics) {
-    const sweepResult = studioSweepCutout(source);
-    return sweepResult ? { alpha: sweepResult.alpha, unfeathered: sweepResult.unfeathered } : null;
+    return studioSweepCutout(source);
   }
   const { sigma } = statistics;
   const threshold = Math.min(48, Math.max(12, 6 * sigma));
@@ -673,8 +755,7 @@ function computePlainBackgroundCutoutPair(source: PixelBuffer): { alpha: Uint8Ar
     const fallback = cutoutPairFromMask(inverted, width, height);
     if (fallback) return fallback;
   }
-  const sweepResult = studioSweepCutout(source);
-  return sweepResult ? { alpha: sweepResult.alpha, unfeathered: sweepResult.unfeathered } : null;
+  return studioSweepCutout(source);
 }
 
 function cutoutPairFromMask(inverted: Float32Array, width: number, height: number): { alpha: Uint8Array; unfeathered: Uint8Array } | null {
@@ -697,7 +778,7 @@ export function chooseMarketplaceCutout(
   source: PixelBuffer,
   portraitAlpha: Uint8Array | null,
   options?: Readonly<{ hasFace?: boolean }>,
-): { alpha: Uint8Array; method: 'portrait' | 'plain-background'; seedAlpha?: Uint8Array; details?: CutoutDetailMask } | null {
+): { alpha: Uint8Array; method: 'portrait' | 'plain-background'; seedAlpha?: Uint8Array; details?: CutoutDetailMask; sweep?: StudioSweepField } | null {
   const portraitValid = portraitAlpha !== null && assessCutout(portraitAlpha, source.width, source.height).valid;
   if (portraitValid && portraitAlpha) {
     // When a studio-sweep product carries a printed face or mascot on its label, the portrait model
@@ -721,5 +802,5 @@ export function chooseMarketplaceCutout(
     return { alpha: portraitAlpha, method: 'portrait' };
   }
   const plain = computePlainBackgroundCutoutPair(source);
-  return plain ? { alpha: plain.alpha, method: 'plain-background', seedAlpha: plain.unfeathered } : null;
+  return plain ? { alpha: plain.alpha, method: 'plain-background', seedAlpha: plain.unfeathered, sweep: plain.sweep } : null;
 }

@@ -13,6 +13,30 @@ import {
 } from './subjectBackgroundFill';
 
 describe('subjectBackgroundFill', () => {
+  it('unmixes sweep transmission at a faint glass rim while preserving enclosed opaque detail', () => {
+    const width = 200, height = 240;
+    const rgba = new Uint8Array(width * height * 4), subjectAlpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const left = y < 70 ? 82 : Math.max(55, 82 - Math.floor((y - 70) / 2));
+      const on = y >= 22 && y < 210 && x >= left && x < width - left;
+      const rim = x === left || x === width - left - 1 || y === 22 || y === 209;
+      const light = 230 + Math.round(y / 24);
+      const value = light - (on ? (rim ? 10 : 3) : 0);
+      rgba.set(on && y >= 155 && y < 185 && x >= 75 && x < 125 ? [249, 249, 249, 255] : [value, value, value, 255], i * 4);
+      subjectAlpha[i] = on ? (rim ? 128 : 255) : 0;
+    }
+    const sweep = estimateStudioSweepField({ width, height, data: rgba });
+    expect(sweep?.noiseSigma).toBeLessThanOrEqual(2);
+    const options = { width, height, rgba, subjectAlpha, sweep, shadow: 'none' as const, refractiveTrimap: true };
+    const result = replaceSubjectBackground(options);
+    const edge = (120 * width + 57) * 4;
+    const expected = encodeLinear(SRGB8_TO_LINEAR[225]! / SRGB8_TO_LINEAR[235]!);
+    expect(Math.abs(result.rgba[edge]! - expected)).toBeLessThanOrEqual(1);
+    const label = (170 * width + 100) * 4;
+    expect(result.rgba.slice(label, label + 4)).toEqual(rgba.slice(label, label + 4));
+    expect(result.rgba[(220 * width + 100) * 4]).toBe(255);
+  });
   it('parses policy hex colours and rejects invalid forms', () => {
     expect(parseHexBackgroundColor('#ffffff')).toEqual([255, 255, 255]);
     expect(parseHexBackgroundColor('#F5F2EB')).toEqual([245, 242, 235]);
