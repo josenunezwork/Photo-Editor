@@ -87,12 +87,12 @@ describe('Ask edit memory for a saved photo', () => {
 
   it('takes an earlier Keep off only for undo words that fit it, and only when History holds no Ask Keep', () => {
     keep('visit-1', graph(480), photo([]), photo([node('ask-1', 0.24)]));
-    const base = { keptUndoAvailable: false, hasBriefOrDraft: false, undoStack: [] as Command[], storageKey: KEY, document: photo([node('reopened', 0.24)]) };
+    const base = { keptUndoAvailable: false, hasDraft: false, undoStack: [] as Command[], storageKey: KEY, document: photo([node('reopened', 0.24)]) };
     expect(askEarlierKeepUndoTarget({ ...base, text: 'undo the warm look' })).toEqual({ nodes: [{ layerId: 'base', nodeId: 'reopened' }], words: 'Make it warmer' });
     expect(askEarlierKeepUndoTarget({ ...base, text: 'undo' })?.nodes).toHaveLength(1);
     expect(askEarlierKeepUndoTarget({ ...base, text: 'get rid of the vignette effect' })).toBeNull();
     expect(askEarlierKeepUndoTarget({ ...base, text: 'undo the bright look' })).toBeNull();
-    expect(askEarlierKeepUndoTarget({ ...base, text: 'undo', hasBriefOrDraft: true })).toBeNull();
+    expect(askEarlierKeepUndoTarget({ ...base, text: 'undo', hasDraft: true })).toBeNull();
     expect(askEarlierKeepUndoTarget({ ...base, text: 'undo', keptUndoAvailable: true })).toBeNull();
     const askKeep: Command = { label: 'Ask Keep', do: () => {}, undo: () => {} };
     recordAskKeepCommand(askKeep);

@@ -20,7 +20,7 @@ import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
-import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, readAskEarlierKeep, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
+import { askEarlierKeepNodes, askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, readAskEarlierKeep, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
@@ -1152,7 +1152,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const takeOffEarlierKeep = (live: CreativePartnerCanvasSessionV1, input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>): boolean => {
     const current = live.client.getView();
     const { document, history: { undoStack }, deleteEffects } = useEditorStore.getState();
-    const target = askEarlierKeepUndoTarget({ text: input.text, keptUndoAvailable: keptUndo.available, hasBriefOrDraft: current.brief !== null || current.currentDraft !== null,
+    const target = askEarlierKeepUndoTarget({ text: input.text, keptUndoAvailable: keptUndo.available, hasDraft: current.currentDraft !== null,
       undoStack, storageKey: workspaceRef.current.storageKey, document });
     if (!target) return false;
     const generation = initialRequest.captureDraftGeneration();
@@ -1649,8 +1649,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const storageKey = workspaceRef.current.storageKey, graph = keepingView.currentDraft?.graph, after = useEditorStore.getState().document;
       if (!storageKey || !graph || !after) return;
       if (askKeepBakesPixels(graph)) {
-        // The pixels now carry every look kept so far: a remembered look applied again would double it.
-        clearAskPhotoEditMemory(storageKey);
+        // A crop keeps earlier adjustment nodes live, but if a pixel-writing Keep left the remembered nodes gone,
+        // the pixels may carry that look now: forget it, so "same as before" can never apply it a second time.
+        if (!askEarlierKeepNodes(storageKey, after)) clearAskPhotoEditMemory(storageKey);
         askVisit.current = createId('ask-visit');
         return;
       }

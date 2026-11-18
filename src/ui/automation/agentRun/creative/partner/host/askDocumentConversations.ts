@@ -280,18 +280,18 @@ export function askEarlierKeepNodes(storageKey: string | null, document: Documen
 
 /**
  * What "undo" or "undo the warm look" takes off when an earlier visit's Keep is still on the photo and this visit
- * has nothing of its own to step back. Null whenever History still holds an Ask Keep: that one is undone exactly
+ * has no draft of its own to step back. A request that drafted nothing (a question, a refusal) does not count. Null whenever History still holds an Ask Keep: that one is undone exactly
  * through History, before anything remembered is considered.
  */
 export function askEarlierKeepUndoTarget(input: Readonly<{
   text: string;
   keptUndoAvailable: boolean;
-  hasBriefOrDraft: boolean;
+  hasDraft: boolean;
   undoStack: readonly Command[];
   storageKey: string | null;
   document: Document | null;
 }>): Readonly<{ nodes: readonly Readonly<{ layerId: string; nodeId: string }>[]; words: string | null }> | null {
-  if (input.keptUndoAvailable || input.hasBriefOrDraft || askKeepInHistory(input.undoStack)) return null;
+  if (input.keptUndoAvailable || input.hasDraft || askKeepInHistory(input.undoStack)) return null;
   const earlier = readAskEarlierKeep(input.storageKey, input.document);
   if (!earlier?.onPhoto || !creativeAssignmentUndoWordsV1(input.text, { lastChange: null, lastStep: null, earlierKeep: earlier })) return null;
   const nodes = askEarlierKeepNodes(input.storageKey, input.document);
