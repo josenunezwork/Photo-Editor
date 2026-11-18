@@ -89,7 +89,7 @@ import {
   type StudioPublicationTransitionQuarantine,
 } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { observeProjectAskPhotoMemory } from '@/ui/projects/projectAskPhotoMemory';
+import { observeProjectAskPhotoMemory } from '@/ui/projects/projectAskPhotoHistory';
 import { nextRedoLabel, nextUndoLabel } from '@/state/history';
 import {
   APP_SHELL_HISTORY_COPY,

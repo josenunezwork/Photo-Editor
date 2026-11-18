@@ -12,6 +12,7 @@ import type { GeneralImageKeptUndoMemory } from '@/ui/automation/agentRun/genera
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { Command } from '@/state/history';
+import { projectAskPhotoBakeScopes } from '@/ui/projects/projectAskPhotoMemory';
 
 /** Bound to the Keep's own Undo offer so paging retains it and offer retirement or tab close releases it. */
 export interface AskKeptUndoReceipt {
@@ -182,7 +183,7 @@ const UNREMEMBERED_KINDS: ReadonlySet<string> = new Set(['crop', 'straighten', '
 const MEMORY_WORDING_LIMIT = 8;
 const MEMORY_EFFECT_LIMIT = 24;
 
-/** Pixel-writing Keeps use History to retire lost nodes and can leave no editable look to record. */
+/** Pixel-writing Keeps start a new memory visit so later Keeps carry only editable adjustments. */
 export function askKeepBakesPixels(graph: CreativeAssignmentGraphV1): boolean {
   return graph.operations.some(operation => operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'denoise');
 }
@@ -197,7 +198,7 @@ function documentEffects(document: Document): ReadonlyMap<string, AdjustmentNode
  * The record of one Keep: the kept whole-photo amounts, the words that asked, and the adjustment nodes the
  * Keep wrote or changed. A later Keep in the same visit also carries the nodes the visit's earlier Keep
  * wrote, because the visit's graph holds both. Null when the Keep left no node the next visit can find,
- * such as a crop that baked everything into pixels.
+ * such as a crop without an editable adjustment.
  */
 export function askPhotoKeepMemory(input: Readonly<{
   visit: string;
@@ -214,7 +215,10 @@ export function askPhotoKeepMemory(input: Readonly<{
   });
   if (operations.length === 0) return null;
   const earlier = new Map((input.before ? [...documentEffects(input.before)] : []).map(([id, node]) => [id, askAdjustmentPrint(node)]));
-  const carried = new Set(readAskPhotoEditMemory(input.storageKey).find(keep => keep.visit === input.visit && !keep.baked)?.effects.map(effect => effect.id) ?? []);
+  const bakeScopes = projectAskPhotoBakeScopes(input.after.id);
+  const carried = new Set(readAskPhotoEditMemory(input.storageKey)
+    .find(keep => keep.visit === input.visit && !keep.bakedIn?.some(scope => bakeScopes.includes(scope)))
+    ?.effects.map(effect => effect.id) ?? []);
   const effects: StoredAskKeptEffect[] = [];
   for (const [id, node] of documentEffects(input.after)) {
     const print = askAdjustmentPrint(node);
@@ -242,7 +246,8 @@ export function readAskEarlierKeep(storageKey: string | null, document: Document
     operations.push(value);
   }
   const found = keptNodesOnPhoto(keep, document);
-  if (keep.baked && (found === 'altered' || found.length === 0)) {
+  if ((found === 'altered' || found.length === 0)
+    && keep.bakedIn?.some(scope => projectAskPhotoBakeScopes(document.id).includes(scope))) {
     return Object.freeze({ operations: Object.freeze(operations), wordings: Object.freeze([...keep.wordings]), onPhoto: true, baked: true });
   }
   if (found === 'altered') return null;

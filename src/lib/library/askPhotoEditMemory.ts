@@ -18,6 +18,7 @@ const OPERATION_LIMIT = 8;
 const FIELD_LIMIT = 12;
 const WORDING_LIMIT = 8;
 const EFFECT_LIMIT = 24;
+const BAKE_SCOPE_LIMIT = 45;
 
 /** One kept operation: its kind and its numeric fields, exactly as the draft graph held them. */
 export type StoredAskKeptOperation = Readonly<{ kind: string; values: Readonly<Record<string, number>> }>;
@@ -29,8 +30,8 @@ export interface StoredAskKeep {
   readonly operations: readonly StoredAskKeptOperation[];
   readonly wordings: readonly string[];
   readonly effects: readonly StoredAskKeptEffect[];
-  /** A History command replaced pixels and retired at least one of this Keep's live nodes. */
-  readonly baked?: true;
+  /** The live documents or exact saved snapshots whose pixels carry this Keep. */
+  readonly bakedIn?: readonly string[];
 }
 interface PhotoMemory { key: string; keeps: readonly StoredAskKeep[] }
 
@@ -44,7 +45,8 @@ function isKeptOperation(value: unknown): value is StoredAskKeptOperation {
 const isKeptEffect = (value: unknown): value is StoredAskKeptEffect => isRecord(value) && shortText(value.id, 160) && shortText(value.type, 40) && shortText(value.print, 80);
 function isKeep(value: unknown): value is StoredAskKeep {
   return isRecord(value) && shortText(value.visit, 80)
-    && (value.baked === undefined || value.baked === true)
+    && (value.bakedIn === undefined || Array.isArray(value.bakedIn) && value.bakedIn.length <= BAKE_SCOPE_LIMIT
+      && value.bakedIn.every(scope => shortText(scope, 240)))
     && Array.isArray(value.effects) && value.effects.length > 0 && value.effects.length <= EFFECT_LIMIT && value.effects.every(isKeptEffect)
     && Array.isArray(value.operations) && value.operations.length <= OPERATION_LIMIT && value.operations.every(isKeptOperation)
     && Array.isArray(value.wordings) && value.wordings.length <= WORDING_LIMIT && value.wordings.every(wording => shortText(wording, 2000));
@@ -55,7 +57,7 @@ function copyKeep(keep: StoredAskKeep): StoredAskKeep {
     visit: keep.visit, wordings: [...keep.wordings],
     effects: keep.effects.map(effect => ({ id: effect.id, type: effect.type, print: effect.print })),
     operations: keep.operations.map(operation => ({ kind: operation.kind, values: { ...operation.values } })),
-    ...(keep.baked ? { baked: true } : {}),
+    ...(keep.bakedIn?.length ? { bakedIn: [...keep.bakedIn] } : {}),
   };
 }
 
@@ -111,19 +113,44 @@ export function recordAskPhotoKeep(key: string, keep: StoredAskKeep): boolean {
   } catch { return false; }
 }
 
-export function markAskPhotoKeepsBaked(key: string, rasterizedAdjustments: readonly AdjustmentNode[]): void {
+function updateAskPhotoKeeps(key: string, update: (keep: StoredAskKeep) => StoredAskKeep): readonly string[] {
   try {
     const photos = readAll();
     const photo = photos?.find(entry => entry.key === key);
-    if (!photos || !photo || photo.keeps.every(keep => keep.baked)) return;
-    const ids = new Set(rasterizedAdjustments.map(node => node.id));
-    const prints = new Set(rasterizedAdjustments.map(askAdjustmentPrint));
-    const keeps = photo.keeps.map(keep => !keep.baked && keep.effects.some(effect => ids.has(effect.id) || prints.has(effect.print))
-      ? { ...keep, baked: true as const } : keep);
-    if (keeps.some((keep, index) => keep !== photo.keeps[index])) {
+    if (!photos || !photo) return [];
+    const keeps = photo.keeps.map(update);
+    const changed = keeps.filter((keep, index) => keep !== photo.keeps[index]).map(keep => keep.visit);
+    if (changed.length) {
       writeAll([...photos.filter(entry => entry !== photo), { key, keeps }]);
     }
+    return changed;
   } catch { /* History owns the edit even when photo memory storage is unavailable. */ }
+  return [];
+}
+
+export const askLiveBakeScope = (documentId: string): string => `live:${documentId}`;
+export const askSavedBakeScope = (tileDocumentId: string): string => `snapshot:${tileDocumentId}`;
+
+function addBakeScope(keep: StoredAskKeep, scope: string): StoredAskKeep {
+  if (keep.bakedIn?.includes(scope)) return keep;
+  return { ...keep, bakedIn: [...(keep.bakedIn ?? []), scope].slice(-BAKE_SCOPE_LIMIT) };
+}
+
+export function markAskPhotoKeepsBaked(key: string, scope: string, rasterizedAdjustments: readonly AdjustmentNode[]): readonly string[] {
+  const ids = new Set(rasterizedAdjustments.map(node => node.id));
+  const prints = new Set(rasterizedAdjustments.map(askAdjustmentPrint));
+  return updateAskPhotoKeeps(key, keep => keep.effects.some(effect => ids.has(effect.id) || prints.has(effect.print))
+    ? addBakeScope(keep, scope) : keep);
+}
+
+export function unmarkAskPhotoKeepsBaked(key: string, scope: string, visits: readonly string[]): void {
+  updateAskPhotoKeeps(key, keep => visits.includes(keep.visit) && keep.bakedIn?.includes(scope)
+    ? { ...keep, bakedIn: keep.bakedIn.filter(entry => entry !== scope) } : keep);
+}
+
+export function rememberAskPhotoBakedSnapshot(key: string, visits: readonly string[], tileDocumentId: string): void {
+  if (visits.length) updateAskPhotoKeeps(key, keep => visits.includes(keep.visit)
+    ? addBakeScope(keep, askSavedBakeScope(tileDocumentId)) : keep);
 }
 
 export function clearAskPhotoEditMemory(key: string): boolean {

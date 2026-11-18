@@ -1,8 +1,7 @@
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
-import { markAskPhotoKeepsBaked } from '@/lib/library/askPhotoEditMemory';
+import { askLiveBakeScope, askSavedBakeScope, markAskPhotoKeepsBaked, unmarkAskPhotoKeepsBaked } from '@/lib/library/askPhotoEditMemory';
 import type { LibraryProject } from '@/lib/library/types';
-import { useEditorStore } from '@/state/editorStore';
-import { useLibraryStore } from '@/state/libraryStore';
+import type { Command } from '@/state/history';
 import { getProjectDocumentLink } from './projectDocumentLinkage';
 
 export function projectAskPhotoStorageKey(documentId: string, projects: readonly LibraryProject[]): string | null {
@@ -12,16 +11,24 @@ export function projectAskPhotoStorageKey(documentId: string, projects: readonly
   return project ? askPhotoConversationKey(project.id, project.createdAt, link.refId) : null;
 }
 
-/** Observe History beside the editor so a command also reaches memory while Ask is closed. */
-export function observeProjectAskPhotoMemory(): () => void {
-  return useEditorStore.subscribe((next, previous) => {
-    if (next.history === previous.history || next.documentReplacementEpoch !== previous.documentReplacementEpoch) return;
-    const command = next.history.undoStack.at(-1);
-    if (!command?.rasterizedAdjustments?.length || command === previous.history.undoStack.at(-1)
-      || next.history.redoStack.length > previous.history.redoStack.length) return;
-    const documentId = next.document?.id;
-    if (!documentId || documentId !== previous.document?.id) return;
-    const key = projectAskPhotoStorageKey(documentId, useLibraryStore.getState().projects);
-    if (key) markAskPhotoKeepsBaked(key, command.rasterizedAdjustments);
-  });
+export function projectAskPhotoBakeScopes(documentId: string): readonly string[] {
+  const live = askLiveBakeScope(documentId);
+  const tileDocumentId = getProjectDocumentLink(documentId)?.tileDocumentIdAtOpen;
+  return tileDocumentId ? [live, askSavedBakeScope(tileDocumentId)] : [live];
+}
+
+const marks = new WeakMap<Command, { key: string; scope: string; visits: readonly string[] }>();
+
+export function updateProjectAskPhotoHistory(command: Command, undone: boolean, documentId: string, projects: readonly LibraryProject[]): void {
+  if (undone) {
+    const mark = marks.get(command);
+    if (mark) unmarkAskPhotoKeepsBaked(mark.key, mark.scope, mark.visits);
+    marks.delete(command);
+    return;
+  }
+  const key = projectAskPhotoStorageKey(documentId, projects);
+  if (!key || !command.rasterizedAdjustments?.length) return;
+  const scope = askLiveBakeScope(documentId);
+  const visits = markAskPhotoKeepsBaked(key, scope, command.rasterizedAdjustments);
+  if (visits.length) marks.set(command, { key, scope, visits });
 }

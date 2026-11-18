@@ -16,6 +16,7 @@ export interface ProjectDocumentLink {
   projectId: string;
   refId: string;
   revisionAtOpen?: number;
+  tileDocumentIdAtOpen?: string;
 }
 
 const links = new Map<string, ProjectDocumentLink>();
@@ -25,7 +26,7 @@ const links = new Map<string, ProjectDocumentLink>();
  * `{ projectId, refId }` pair). Overwrites any prior entry for the same id.
  */
 export function rememberProjectDocumentLink(documentId: string, link: ProjectDocumentLink): void {
-  links.set(documentId, { projectId: link.projectId, refId: link.refId, ...(link.revisionAtOpen !== undefined ? { revisionAtOpen: link.revisionAtOpen } : {}) });
+  links.set(documentId, { ...link });
 }
 
 /**

@@ -311,7 +311,9 @@ export function ProjectPanel() {
       // Record the in-memory linkage so "Save version" can archive THIS ref's
       // head instead of minting a sibling. Linked files retain their original handle.
       const openedId = useEditorStore.getState().document?.id;
-      if (openedId) rememberProjectDocumentLink(openedId, { projectId: project.id, refId: ref.id, revisionAtOpen: useEditorStore.getState().document?.revision });
+      if (openedId) rememberProjectDocumentLink(openedId, { projectId: project.id, refId: ref.id,
+        revisionAtOpen: useEditorStore.getState().document?.revision,
+        tileDocumentIdAtOpen: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : undefined });
       // Best-effort open-tracking analytics (never blocks or fails the open).
       void touchProjectOpened(project.id, ref.id);
     } catch (error) {

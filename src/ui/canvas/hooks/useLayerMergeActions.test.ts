@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
@@ -13,7 +13,7 @@ import type { RectShape } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { askEarlierKeepNodes, readAskEarlierKeep } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
-import { observeProjectAskPhotoMemory } from '@/ui/projects/projectAskPhotoMemory';
+import { observeProjectAskPhotoMemory } from '@/ui/projects/projectAskPhotoHistory';
 import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
 import { useLayerMergeActions, type LayerMergeActionsPorts } from './useLayerMergeActions';
@@ -81,20 +81,25 @@ describe('useLayerMergeActions', () => {
       return result;
     }
 
-    it.each(['same as before', 'a bit warmer than last time'])('reads “%s” from the pixels after menu Flatten Image', (words) => {
+    function flattenWithMenu() {
+      const compositor = { invalidate: vi.fn(), readCompositePixelsSrgb: vi.fn(() => ({
+        width: 16, height: 8, data: new Uint8Array(16 * 8 * 4),
+      })), uploadPixelsToLayer: vi.fn() } as unknown as Compositor;
+      const { result } = renderHook(() => useLayerMergeActions(ports({
+        compositorRef: { current: compositor },
+        commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
+      })));
+      result.current.flattenImage();
+    }
+
+    it.each(['same as before', 'a bit warmer than last time'])('reads “%s” from the pixels after menu Flatten Image', async (words) => {
       const { key, close } = openRememberedPhoto();
       try {
-        const compositor = { invalidate: vi.fn(), readCompositePixelsSrgb: vi.fn(() => ({
-          width: 16, height: 8, data: new Uint8Array(16 * 8 * 4),
-        })), uploadPixelsToLayer: vi.fn() } as unknown as Compositor;
-        const { result } = renderHook(() => useLayerMergeActions(ports({
-          compositorRef: { current: compositor },
-          commitCompletedDocumentResourceCommand: useEditorStore.getState().commitCompletedDocumentResourceCommand,
-        })));
-        result.current.flattenImage();
+        flattenWithMenu();
         const state = useEditorStore.getState();
         expect(state.history.undoStack.map(command => command.label)).toEqual(['Flatten image']);
         expect(state.document?.layers.map(layer => layer.effects)).toEqual([[]]);
+        await waitFor(() => expect(readAskEarlierKeep(key, state.document)?.baked).toBe(true));
         const planned = interpret(words, key);
         if (words === 'same as before') {
           expect(planned.graph.operations).toEqual([]);
@@ -108,6 +113,70 @@ describe('useLayerMergeActions', () => {
         state.redo();
         state.clearHistory();
         expect(readAskEarlierKeep(key, useEditorStore.getState().document)?.onPhoto).toBe(true);
+      } finally { close(); }
+    });
+
+    it.each(['delete', 'disable'] as const)('does not treat the look as baked when Undo restores the node and the person then chooses to %s it', async (action) => {
+      const { key, document, warmth, close } = openRememberedPhoto();
+      try {
+        flattenWithMenu();
+        await waitFor(() => expect(readAskEarlierKeep(key, useEditorStore.getState().document)?.baked).toBe(true));
+        const state = useEditorStore.getState();
+        state.undo();
+        const layer = document.layers[0]!.id;
+        if (action === 'delete') {
+          state.deleteEffect(layer, warmth.id);
+          expect(readAskEarlierKeep(key, useEditorStore.getState().document)).toMatchObject({ onPhoto: false });
+          expect(interpret('same as before', key).graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: 480 }]);
+        } else {
+          state.toggleEffect(layer, warmth.id);
+          expect(readAskEarlierKeep(key, useEditorStore.getState().document)).toBeNull();
+        }
+      } finally { close(); }
+    });
+
+    it('processes Undo even when it arrives before the first History import settles', async () => {
+      const { key, document, warmth, close } = openRememberedPhoto();
+      try {
+        flattenWithMenu();
+        const state = useEditorStore.getState();
+        state.undo();
+        state.redo();
+        await waitFor(() => expect(readAskEarlierKeep(key, useEditorStore.getState().document)?.baked).toBe(true));
+        state.undo();
+        state.deleteEffect(document.layers[0]!.id, warmth.id);
+        expect(interpret('same as before', key).graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: 480 }]);
+      } finally { close(); }
+    });
+
+    it('ignores the baked look when the original project snapshot is reopened after discarding Flatten Image', async () => {
+      const { key, document, warmth, close } = openRememberedPhoto();
+      try {
+        flattenWithMenu();
+        await waitFor(() => expect(readAskEarlierKeep(key, useEditorStore.getState().document)?.baked).toBe(true));
+        const reopened = { ...document, id: 'fresh-runtime-id' };
+        rememberProjectDocumentLink(reopened.id, { projectId: 'project', refId: 'photo', tileDocumentIdAtOpen: 'saved-photo' });
+        try {
+          useEditorStore.getState().setDocument(reopened);
+          useEditorStore.getState().deleteEffect(reopened.layers[0]!.id, warmth.id);
+          expect(interpret('same as before', key).graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: 480 }]);
+        } finally { forgetProjectDocumentLink(reopened.id); }
+      } finally { close(); }
+    });
+
+    it('lets Redo publish when a linked project lookup throws', async () => {
+      const { key, close } = openRememberedPhoto();
+      try {
+        flattenWithMenu();
+        await waitFor(() => expect(readAskEarlierKeep(key, useEditorStore.getState().document)?.baked).toBe(true));
+        const state = useEditorStore.getState();
+        state.undo();
+        const lookup = vi.spyOn(useLibraryStore, 'getState').mockImplementationOnce(() => { throw new Error('Library unavailable'); });
+        try {
+          expect(state.redo).not.toThrow();
+          expect(lookup).toHaveBeenCalled();
+          expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Flatten image');
+        } finally { lookup.mockRestore(); }
       } finally { close(); }
     });
 
