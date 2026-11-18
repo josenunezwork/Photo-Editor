@@ -7,7 +7,10 @@ import {
   type TestInfo,
 } from '@playwright/test';
 
-import { GEMINI_PLANNING_PROFILE_ROUTES } from '@/lib/automation/provider/providerDefaults';
+import {
+  GEMINI_PLANNING_PROFILE_ROUTES,
+  GEMINI_PLANNING_PROFILE_STATUS,
+} from '@/lib/automation/provider/providerDefaults';
 import type { ProjectIntentCompanionPlanRequest } from '@/lib/automation/provider/projectIntentCompanion';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import { automationJobPhotoCountsLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
@@ -1707,7 +1710,7 @@ test('AI Treatment consumes provider consent after one successful planning attem
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
-  await page.addInitScript(() => {
+  await page.addInitScript(({ model, planningProfiles }) => {
     type ReceiptWindow = Window & {
       __holdPlanningReceiptCopy?: boolean;
       __planningReceiptClipboard?: string;
@@ -1751,14 +1754,8 @@ test('AI Treatment consumes provider consent after one successful planning attem
       if (url.endsWith('/__gimpshop/local-ai/status')) {
         return new Response(
           JSON.stringify({
-            model: 'Gemini test route',
-            planningProfiles: {
-              fast: {
-                model: 'gemini-3.5-flash-lite',
-                thinkingLevel: 'minimal',
-              },
-              reasoning: { model: 'gemini-3.6-flash', thinkingLevel: 'medium' },
-            },
+            model,
+            planningProfiles,
             provider: 'Gemini',
             ready: true,
           }),
@@ -1767,6 +1764,9 @@ test('AI Treatment consumes provider consent after one successful planning attem
       }
       return nativeFetch(input, init);
     };
+  }, {
+    model: FAST_ROUTE.model,
+    planningProfiles: GEMINI_PLANNING_PROFILE_STATUS,
   });
 
   await openFreshEditor(page);
@@ -1782,7 +1782,7 @@ test('AI Treatment consumes provider consent after one successful planning attem
   expect(target).not.toBeUndefined();
   if (!project || !target) return;
   const { canaryPlanJson, planJson } = await page.evaluate(
-    async ({ documentRefId, projectId, projectUpdatedAt }) => {
+    async ({ documentRefId, modelLabel, projectId, projectUpdatedAt }) => {
       const planModule = await import('/src/lib/automation/project/aiTreatmentPlan.ts');
       const recipe = {
         description: 'Apply a safe whole-image cleanup and export a new PNG.',
@@ -1808,7 +1808,7 @@ test('AI Treatment consumes provider consent after one successful planning attem
       const planJson = planModule.serializeAiTreatmentPlanArtifact(
         planModule.createAiTreatmentPlanArtifact({
           goal: 'Apply a natural whole-image cleanup.',
-          modelLabel: 'gemini-3.5-flash-lite',
+          modelLabel,
           projectId,
           projectUpdatedAt,
           providerLabel: 'Gemini',
@@ -1826,7 +1826,7 @@ test('AI Treatment consumes provider consent after one successful planning attem
       const canaryPlanJson = planModule.serializeAiTreatmentPlanArtifact(
         planModule.createAiTreatmentPlanArtifact({
           goal: 'Apply a natural whole-image cleanup.',
-          modelLabel: 'gemini-3.5-flash-lite',
+          modelLabel,
           projectId,
           projectUpdatedAt,
           providerLabel: 'Gemini',
@@ -1845,6 +1845,7 @@ test('AI Treatment consumes provider consent after one successful planning attem
     },
     {
       documentRefId: target.id,
+      modelLabel: FAST_ROUTE.model,
       projectId: project.id,
       projectUpdatedAt: project.updatedAt,
     },
@@ -1859,7 +1860,7 @@ test('AI Treatment consumes provider consent after one successful planning attem
     const responsePlanJson = planningPosts === 1 ? planJson : canaryPlanJson;
     await route.fulfill({
       contentType: 'application/x-ndjson',
-      body: `${JSON.stringify({ type: 'activity', activity: { stage: 'plan-validated', round: 1, maxRounds: 3 } })}\n${JSON.stringify({ type: 'plan', plan: JSON.parse(responsePlanJson) })}\n`,
+      body: `${JSON.stringify({ type: 'activity', activity: { stage: 'plan-validated', round: 1, maxRounds: FAST_ROUTE.maxRounds } })}\n${JSON.stringify({ type: 'plan', plan: JSON.parse(responsePlanJson) })}\n`,
       status: 200,
     });
   });
@@ -2260,6 +2261,10 @@ test('AI Treatment consumes provider consent after one successful planning attem
   );
   expect(copiedReceipt).not.toBe(beforeCopy);
   expect(copiedReceipt).toContain('"kind":"gimpshop-planning-receipt"');
+  expect(JSON.parse(copiedReceipt)).toMatchObject({
+    planner: { modelLabel: FAST_ROUTE.model },
+    activity: { thinkingLevel: FAST_ROUTE.thinkingLevel },
+  });
   expect(copiedReceipt).not.toContain('Apply a natural whole-image cleanup.');
   expect(copiedReceipt).not.toContain(target.id);
   const receiptDownload = page.waitForEvent('download');
