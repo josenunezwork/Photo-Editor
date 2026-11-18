@@ -117,15 +117,15 @@ describe('useLibraryStore', () => {
     expect(state.recentAssets[asset.id]).toEqual(asset);
   });
 
-  it('keeps a staged drop name free when the ordinary create workflow saves during the read', async () => {
+  it('keeps the manual project name and gives the staged drop a suffix when it saves', async () => {
     const reservation = reserveDropProjectName({ folderName: 'Shoot', now: new Date(), existingNames: [] });
     try {
       const ordinary = await useLibraryStore.getState().createProject('Shoot');
-      expect(ordinary.name).toBe('Shoot (2)');
-      expect((await loadProject(ordinary.id))?.name).toBe('Shoot (2)');
+      expect(ordinary.name).toBe('Shoot');
+      expect((await loadProject(ordinary.id))?.name).toBe('Shoot');
       const dropped = await useLibraryStore.getState().createProject(reservation.name, [], reservation);
-      expect(dropped.name).toBe('Shoot');
-      expect((await loadProject(dropped.id))?.name).toBe('Shoot');
+      expect(dropped.name).toBe('Shoot (2)');
+      expect((await loadProject(dropped.id))?.name).toBe('Shoot (2)');
     } finally {
       reservation.release();
     }

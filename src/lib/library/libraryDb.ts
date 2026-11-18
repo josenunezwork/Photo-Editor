@@ -40,7 +40,7 @@ import {
 } from './documentThumbnailStore';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
-import { isProjectNameReserved, resolveReservedProjectName, type ProjectNameReservation } from './projectNames';
+import type { ProjectNameReservation } from './projectNames';
 
 import type {
   LibraryCaptureMetadata,
@@ -925,7 +925,7 @@ export async function replaceProjectWithTileIntegrity(
   assertProjectStorable(project);
   return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
     const before = rows.projects.find((candidate) => candidate.id === project.id);
-    const next = before?.name === project.name ? project : withAvailableProjectName(project, rows.projects, nameReservation);
+    const next = before?.name === project.name ? project : withResolvedDropName(project, rows.projects, nameReservation);
     const beforeIds = before ? collectProjectTileIds(before) : new Set<string>();
     const afterIds = collectProjectTileIds(next);
     const added = new Set([...afterIds].filter((id) => !beforeIds.has(id)));
@@ -939,13 +939,13 @@ export async function replaceProjectWithTileIntegrity(
   }));
 }
 
-function withAvailableProjectName(
+function withResolvedDropName(
   project: LibraryProject,
   projects: readonly LibraryProject[],
   reservation?: ProjectNameReservation,
 ): LibraryProject {
-  if (!isProjectNameReserved(project.name)) return project;
-  const name = resolveReservedProjectName(project.name, projects.filter((candidate) => candidate.id !== project.id), reservation);
+  if (reservation?.name !== project.name) return project;
+  const name = reservation.resolve(projects.filter((candidate) => candidate.id !== project.id).map((candidate) => candidate.name));
   return name === project.name ? project : { ...project, name };
 }
 
@@ -992,13 +992,8 @@ export async function mutateProject(
       const identity: unknown = await idbRequestResult(store.get(projectIncarnationKey(id)), 'Failed to read project identity.');
       if (!isRecord(identity) || identity.incarnation !== expectedIncarnation) return { status: 'no-op', project: value };
     }
-    const transformed = transform(value);
-    if (transformed === null || transformed === value) return { status: 'no-op', project: value };
-    let next = transformed;
-    if (value.name !== next.name && isProjectNameReserved(next.name)) {
-      const rows = await idbRequestResult(store.getAll(), 'Failed to read project names.');
-      next = withAvailableProjectName(next, rows.filter(isLibraryProject));
-    }
+    const next = transform(value);
+    if (next === null || next === value) return { status: 'no-op', project: value };
     if (next.id !== id) {
       throw new Error('A library project mutation cannot change the project id.');
     }
@@ -1461,7 +1456,7 @@ export async function duplicateProjectWithTileIntegrity(
   return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
     const source = rows.projects.find((candidate) => candidate.id === sourceProjectId);
     if (!source) return null;
-    const duplicate = withAvailableProjectName(buildDuplicate(source), rows.projects);
+    const duplicate = buildDuplicate(source);
     assertProjectStorable(duplicate);
     if (rows.projects.some((project) => project.id === duplicate.id)) {
       throw new Error(`Library project "${duplicate.id}" already exists.`);
@@ -1488,11 +1483,10 @@ export async function createProjectSubsetWithTileIntegrity(
         assertProjectStorable(project);
         const ids = collectProjectTileIds(project);
         assertCanAddTileReferences(ids, rows.maintenance);
-        const next = withAvailableProjectName(project, rows.projects);
-        store.add(next);
+        store.add(project);
         store.put({ id: projectIncarnationKey(project.id), incarnation });
         cancelMaintenanceForReferences(store, ids);
-        return next;
+        return project;
       },
     ))),
   });
@@ -1883,16 +1877,15 @@ export async function installRemoteProjectLocalOnlyV1(
   return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
     const existing = rows.projects.find((candidate) => candidate.id === project.id);
     if (existing) return { status: 'conflict', project: existing, reason: 'project-changed' };
-    const next = withAvailableProjectName(localOnly, rows.projects);
-    const afterIds = collectProjectTileIds(next);
+    const afterIds = collectProjectTileIds(localOnly);
     assertCanAddTileReferences(afterIds, rows.maintenance);
-    store.put(next);
+    store.put(localOnly);
     store.put({ id: projectIncarnationKey(project.id), incarnation: crypto.randomUUID() });
     store.delete(projectSyncConsentKeyV1(project.id));
     store.delete(projectSyncOperationKeyV2(project.id));
     store.delete(projectSyncWriteReplayKeyV2(project.id));
     cancelMaintenanceForReferences(store, afterIds);
-    return { status: 'changed', project: next, authority: null };
+    return { status: 'changed', project: localOnly, authority: null };
   }));
 }
 

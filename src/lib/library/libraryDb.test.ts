@@ -185,15 +185,17 @@ describe('libraryDb projects', () => {
     vi.stubGlobal('indexedDB', new IDBFactory());
   });
 
-  it('honors a pending drop name across duplicate, subset, download, upsert and rename', async () => {
+  it('lets Library writes use a reserved name and moves the drop to the next free name', async () => {
     const source = makeProject({ id: 'source', name: 'Shoot' });
     await saveProject(source);
     const sourceIncarnation = await readProjectIncarnationV1(source.id);
     const base = 'Shoot copy';
     const reservation = reserveProjectName(base, []);
     try {
+      const renamed = await mutateProject(source.id, (project) => ({ ...project, name: base }));
+      expect(renamed).toMatchObject({ status: 'changed', project: { name: base } });
       const duplicate = await duplicateProjectWithTileIntegrity(source.id, (project) => ({ ...project, id: 'duplicate', name: base }));
-      expect(duplicate?.name).toBe('Shoot copy (2)');
+      expect(duplicate?.name).toBe(base);
       const subset = await createProjectSubsetWithTileIntegrity({
         sourceProjectId: source.id,
         sourceIncarnation: sourceIncarnation!,
@@ -202,19 +204,33 @@ describe('libraryDb projects', () => {
         name: base,
         members: [{ sourceId: source.documents[0]!.id, destinationId: 'subset-doc' }],
       });
-      expect(subset).toMatchObject({ status: 'created', project: { name: 'Shoot copy (3)' } });
+      expect(subset).toMatchObject({ status: 'created', project: { name: base } });
       const installed = await installRemoteProjectLocalOnlyV1(makeProject({ id: 'download', name: base, documents: [] }));
-      expect(installed).toMatchObject({ status: 'changed', project: { name: 'Shoot copy (4)' } });
+      expect(installed).toMatchObject({ status: 'changed', project: { name: base } });
       const upserted = await replaceProjectWithTileIntegrity(makeProject({ id: 'upsert', name: base, documents: [] }));
-      expect(upserted.name).toBe('Shoot copy (5)');
-      const renamed = await mutateProject(source.id, (project) => ({ ...project, name: base }));
-      expect(renamed).toMatchObject({ status: 'changed', project: { name: 'Shoot copy (6)' } });
+      expect(upserted.name).toBe(base);
       const dropped = await saveProject(makeProject({ id: 'drop', name: base, documents: [] }), reservation);
-      expect(dropped.name).toBe(base);
+      expect(dropped.name).toBe('Shoot copy (2)');
       expect((await loadProjects()).map((project) => project.name).sort()).toEqual([
-        base, 'Shoot copy (2)', 'Shoot copy (3)', 'Shoot copy (4)', 'Shoot copy (5)', 'Shoot copy (6)',
+        base, base, base, base, base, 'Shoot copy (2)',
       ]);
     } finally {
+      reservation.release();
+    }
+  });
+
+  it('takes the next free suffix from the original drop name when the reserved suffix is taken', async () => {
+    await saveProject(makeProject({ id: 'base', name: 'Shoot', documents: [] }));
+    const reservation = reserveProjectName('Shoot', ['Shoot']);
+    const otherDrop = reserveProjectName('Shoot', ['Shoot']);
+    try {
+      expect(reservation.name).toBe('Shoot (2)');
+      expect(otherDrop.name).toBe('Shoot (3)');
+      await saveProject(makeProject({ id: 'manual', name: reservation.name, documents: [] }));
+      const saved = await saveProject(makeProject({ id: 'drop', name: reservation.name, documents: [] }), reservation);
+      expect(saved.name).toBe('Shoot (4)');
+    } finally {
+      otherDrop.release();
       reservation.release();
     }
   });
