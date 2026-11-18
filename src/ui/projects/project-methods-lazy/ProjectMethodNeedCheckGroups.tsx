@@ -9,6 +9,7 @@
  * Pointer: grouping and near-miss ordering live in `./projectMethodNeedCheckModel`.
  */
 import { useEffect, useMemo, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { queryOnlyReadPermission } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { runLocalMethod, type LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -207,7 +208,7 @@ export function ProjectMethodNeedCheckGroups({
           >
             <summary className="focus-ring flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded select-none [&::-webkit-details-marker]:hidden">
               <span className="flex items-center gap-1.5 text-[12px] font-semibold text-primary">
-                <span aria-hidden="true" className="inline-block text-[11px] text-secondary transition-transform group-open:rotate-90">▸</span>
+                <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open:rotate-90" />
                 <span>{COPY.needCheckGroupHeading(group.title, group.rows.length)}</span>
               </span>
               <span className="text-[12px] text-secondary">{group.fix}</span>
