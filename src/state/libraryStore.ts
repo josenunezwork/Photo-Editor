@@ -618,6 +618,19 @@ function upsertProject(projects: LibraryProject[], next: LibraryProject): Librar
   return sortByUpdatedDesc([...without, next]);
 }
 
+function mergeHydratedProjects(stored: LibraryProject[], before: LibraryProject[], current: LibraryProject[]): LibraryProject[] {
+  if (before === current) return sortByUpdatedDesc(stored);
+  const byId = new Map(stored.map(project => [project.id, project]));
+  const baseline = new Map(before.map(project => [project.id, project]));
+  for (const project of current) {
+    const read = byId.get(project.id);
+    if (project !== baseline.get(project.id) && (!read || project.updatedAt >= read.updatedAt)) {
+      byId.set(project.id, project);
+    }
+  }
+  return sortByUpdatedDesc([...byId.values()]);
+}
+
 /** Keeps edit ordering monotonic even when rapid callers captured the same clock tick. */
 function bumpedUpdatedAt(project: LibraryProject, now: number): number {
   return Math.max(now, project.updatedAt + 1);
@@ -723,13 +736,20 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       return { projects: new WeakRef(state.projects), recentAssets: new WeakRef(state.recentAssets) };
     })() : null;
     const cleanupAtStart = get().pendingProjectCleanup;
-    const projectsAtStart = get().projects;
-    const deletionsAtStart = projectDeletionRevision;
+    let projectsAtStart = get().projects;
+    let deletionsAtStart = projectDeletionRevision;
     if (!isCurrent) set({ hydrationStatus: 'loading', hydrationFailure: null });
     try {
-      const [projects, recentAssets, pendingProjectCleanup] = await Promise.all([
+      const [stored, recentAssets, pendingProjectCleanup] = await Promise.all([
         loadProjectsStrict(), loadRecentAssetsStrict(), loadPendingProjectSeriesCleanupV1(),
       ]);
+      let projects = stored;
+      // A lifecycle change can remove a row absent from the boot cache. Re-read before merging.
+      while (!isCurrent && projectDeletionRevision !== deletionsAtStart) {
+        projectsAtStart = get().projects;
+        deletionsAtStart = projectDeletionRevision;
+        projects = await loadProjectsStrict();
+      }
       const byId: Record<string, RecentAsset> = {};
       for (const asset of recentAssets) {
         byId[asset.id] = asset;
@@ -743,8 +763,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           hydrated: true,
           hydrationStatus: 'ready',
           hydrationFailure: null,
-          projects: projectDeletionRevision === deletionsAtStart && state.projects === projectsAtStart
-            ? sortByUpdatedDesc(projects) : state.projects,
+          projects: mergeHydratedProjects(projects, projectsAtStart, state.projects),
           recentAssets: byId,
           // A deletion/retry can settle while hydration reads an older journal.
           pendingProjectCleanup: state.pendingProjectCleanup === cleanupAtStart
