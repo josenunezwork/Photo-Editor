@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from '@/lib/automation/generalImage/methodAuthoringProtocol';
+import { ENGINE_CONNECTION_COPY as ENGINE, ENGINE_CONNECTION_STATES } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GeneralImageWorkerHttpError } from '@/lib/automation/generalImage/errors';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -13,7 +15,6 @@ import { ProjectMethodRecoveredReceipt, readLastProjectMethodRun, rememberProjec
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import type { ProjectMethodPreview } from './projectMethodAuthoringPreviews';
-import { ENGINE_CONNECTION_COPY as CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
@@ -41,7 +42,7 @@ const project = { id: 'catalogue', documents: [...ids, 'not-selected'].map(id =>
   source: { kind: 'snapshot', tileDocumentId: id } })) } as LibraryProject;
 const previews: ProjectMethodPreview[] = ids.map((refId, index) => ({ refId, title: `Photo ${refId}`, byteDigest: refId,
   copy: { id: `sample-${index + 1}`, role: 'sample', width: 2, height: 2, dataUrl: `data:image/jpeg;base64,AAA${index}` } }));
-let connection = { phase: 'connected', worker: { workerId: 'fixture' } };
+let connection = { phase: 'connected', worker: candidateFixtureStatus };
 const connectionListeners = new Set<() => void>();
 const request = 'Centre each product';
 const defaultCap = PROJECT_METHOD_AUTHORING.capMicros;
@@ -62,7 +63,7 @@ function EngineCard(props: Omit<ProjectMethodEngineCardProps, 'engine' | 'onRunC
 }
 
 beforeEach(() => {
-  connection = { phase: 'connected', worker: { workerId: 'fixture' } };
+  connection = { phase: 'connected', worker: candidateFixtureStatus };
   sessionCap = undefined;
   mocks.discover.mockResolvedValue(undefined);
   mocks.connect.mockResolvedValue(undefined);
@@ -103,30 +104,52 @@ it('sends nothing on opening or reviewing and sends exactly the displayed copies
   expect(screen.getByText(COPY.engineSpend({ calls: 1, actualMicros: 1234, unsettledMicros: 0 }))).toBeTruthy();
 });
 
-it('explains a disconnected engine and reveals setup before offering a connection check', () => {
-  connection = { phase: 'absent', worker: { workerId: 'fixture' } };
+it('opens setup for an unreachable engine without offering a send or connecting', async () => {
+  connection = { phase: 'absent', worker: candidateFixtureStatus };
   render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
-  expect(screen.getByText(CONNECTION_COPY.absent)).toBeTruthy();
-  // No engine, so no cost sheet and nothing that could confirm a send: one line and the way to connect.
+  await screen.findByText(ENGINE.absent);
+  expect(screen.getByText(ENGINE.absent)).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
   expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: CONNECTION_COPY.showSetup }));
-  expect(screen.getByText(CONNECTION_COPY.command)).toBeTruthy();
-  expect(screen.queryByText(CONNECTION_COPY.imageServiceSetup)).toBeNull();
-  expect(screen.getByRole('button', { name: CONNECTION_COPY.checkAgain })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: ENGINE.showSetup }));
+  expect(screen.getByText(ENGINE.command)).toBeTruthy();
+  expect(screen.getByRole('button', { name: ENGINE.checkAgain })).toBeTruthy();
   expect(mocks.connect).not.toHaveBeenCalled();
   expect(mocks.author).not.toHaveBeenCalled();
 });
 
-it('offers local settings while a paired engine lacks method authoring', async () => {
-  mocks.ready.mockResolvedValueOnce(false);
-  render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
-  expect(screen.getByText(COPY.engineChecking)).toBeTruthy();
-  expect(screen.queryByText(COPY.engineUnavailable)).toBeNull();
-  expect(await screen.findByText(COPY.engineUnavailable)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: CONNECTION_COPY.checkAgain })).toBeNull();
+it('shows checking until method readiness settles, then takes the user to on-device settings', async () => {
+  let settle!: (ready: boolean) => void;
+  mocks.ready.mockReturnValueOnce(new Promise<boolean>(resolve => { settle = resolve; }));
+  await openRequest();
+  expect(await screen.findByText(ENGINE.methodChecking)).toBeTruthy();
+  expect(screen.queryByText(ENGINE.methodUnavailable)).toBeNull();
+  settle(false);
+  await screen.findByText(ENGINE.methodUnavailable);
+  expect(screen.getByText(ENGINE.methodUnavailable)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: ENGINE.checkAgain })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: ENGINE.useOnDevice }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('slider', { name: COPY.margin })));
   expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
+});
+
+it('discloses and sends the same lower cap when the tab already has a spending limit', async () => {
+  sessionCap = 900_000;
+  await confirmRun();
+  expect(screen.getByText(COPY.engineCap(900_000))).toBeTruthy();
+  await waitFor(() => expect(mocks.author).toHaveBeenCalledOnce());
+  expect(mocks.author.mock.calls[0]?.[0]).toMatchObject({ capMicros: 900_000, confirmed: true, recipient: 'openai' });
+});
+
+it.each([0, 499_999])('blocks a send that cannot cover one reservation with a tab limit of %i', async maxModelCostMicros => {
+  sessionCap = maxModelCostMicros;
+  render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
+  expect(await screen.findByText(COPY.engineNoBudget)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.engineReviewShare })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
+  expect(mocks.prepare).not.toHaveBeenCalled();
+  expect(mocks.author).not.toHaveBeenCalled();
 });
 
 async function confirmRun(onAuthored = vi.fn()) {
@@ -148,7 +171,7 @@ it('leads with on-device settings and lets the person try without a name when th
   expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
   expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
   const trySamples = screen.getByRole('button', { name: COPY.tryOnSamples });
-  expect(trySamples.compareDocumentPosition(screen.getByText(COPY.engineTitle)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(trySamples.compareDocumentPosition(await screen.findByText(ENGINE.absent)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByText(COPY.handSummary('white', 7.5, 'keep', false))).toBeTruthy();
   expect(trySamples).toHaveProperty('disabled', false);
   fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '11.5' } });
@@ -277,11 +300,13 @@ it('blocks Escape and the close button while writing and recovers the last recei
   expect(mocks.author).toHaveBeenCalledOnce();
 });
 
-it('offers reconnection from the recovered receipt and retains the possible charge while disconnected', () => {
-  connection = { phase: 'found', worker: { workerId: 'replacement' } };
+it('offers reconnection from the recovered receipt and retains the possible charge while disconnected', async () => {
+  connection = { phase: 'found', worker: candidateFixtureStatus };
   render(<Receipt run={{ runId: crypto.randomUUID(), calls: 1, spend: null }} />);
   expect(screen.getByText(COPY.engineInterruptedCharge(1, 500_000))).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: COPY.engineConnect }));
+  fireEvent.click(await screen.findByRole('button', { name: ENGINE_CONNECTION_STATES.found.label }));
+  fireEvent.click(screen.getByRole('button', { name: ENGINE.connect }));
+  await screen.findByText(ENGINE.found);
   expect(mocks.connect).toHaveBeenCalledOnce();
   expect(mocks.author).not.toHaveBeenCalled();
 });
@@ -316,11 +341,11 @@ it('retains the sent-call charge when a receipt is missing but calls were tracke
   expect(screen.queryByText(COPY.engineNoPaidCalls)).toBeNull();
 });
 
-it('shows the shared checking state while discovery is in flight', () => {
+it('shows the shared checking state while discovery is in flight', async () => {
   connection = { ...connection, phase: 'checking' };
   render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
-  expect(screen.getByText(CONNECTION_COPY.checking)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: CONNECTION_COPY.showSetup })).toBeNull();
+  expect(await screen.findByText(ENGINE.checking)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: ENGINE.showSetup })).toBeNull();
   expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
 });
 
@@ -334,7 +359,7 @@ it('keeps the standalone request step on this device', async () => {
   expect(mocks.author).not.toHaveBeenCalled();
 });
 
-it.each([[250_000, 250_000], [750_000, 750_000], [3_000_000, 2_000_000]])(
+it.each([[500_000, 500_000], [750_000, 750_000], [3_000_000, 2_000_000]])(
   'shows and sends the tighter cap when Engine Options is set to %i', async (limit, expected) => {
     sessionCap = limit;
     await confirmRun();
@@ -371,7 +396,6 @@ it('discards the reviewed copies when the preview review is cancelled', async ()
 });
 
 it.each([
-  { limit: 250_000, calls: 0, actualMicros: 0, copy: COPY.engineCannotReserve },
   { limit: defaultCap, calls: 0, actualMicros: 0, copy: COPY.enginePreflightRefused },
   { limit: defaultCap, calls: 1, actualMicros: 510_000, copy: COPY.engineRefusal['cap-exceeded'] },
 ])('explains a spending stop with $calls paid calls and a $limit cap', async ({ limit, calls, actualMicros, copy }) => {

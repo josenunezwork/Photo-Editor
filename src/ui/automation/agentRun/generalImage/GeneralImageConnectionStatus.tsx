@@ -1,64 +1,154 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import * as Popover from '@radix-ui/react-popover';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { generalImageConnection } from './generalImageConnection';
 import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, engineImageServiceOff } from './generalImageConnectionCopy';
 
-export function GeneralImageConnectionStatus({ working, onConnected, active = true, setupRequest = 0, compact = false, methodAuthoring = false }: Readonly<{ working: boolean; onConnected?: () => void; active?: boolean; setupRequest?: number; compact?: boolean; methodAuthoring?: boolean }>) {
+export interface GeneralImageConnectionStatusProps {
+  readonly working?: boolean;
+  readonly onConnected?: () => void;
+  readonly active?: boolean;
+  readonly setupRequest?: number;
+  readonly compact?: boolean;
+  readonly variant?: 'header' | 'badge' | 'inline';
+  readonly methodStatus?: 'checking' | 'unavailable' | 'ready';
+  readonly onUseOnDevice?: () => void;
+}
+
+export function GeneralImageConnectionStatus({
+  working = false, onConnected, active = true, setupRequest = 0, compact = false,
+  variant = 'inline', methodStatus, onUseOnDevice,
+}: GeneralImageConnectionStatusProps) {
   const state = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
-  const [connecting, setConnecting] = useState(false);
-  const [setupOpen, setSetupOpen] = useState(false);
-  const [copyOutcome, setCopyOutcome] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [open, setOpen] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(setupRequest > 0);
+  const [copyOutcome, setCopyOutcome] = useState<'copied' | 'failed' | null>(null);
+  const [checked, setChecked] = useState(false);
+  const setupId = useId();
+  const disclosureId = useId();
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const header = variant === 'header';
+  const badge = variant !== 'inline';
+  const monitoring = badge ? open : active || working;
+
   useEffect(() => {
-    if (!active && !working) return;
-    void generalImageConnection.discover();
-  }, [active, working]);
+    if (!badge && monitoring) void generalImageConnection.discover();
+  }, [active, badge, monitoring, working]);
   useEffect(() => {
-    if ((!active && !working) || (state.phase !== 'connected' && state.phase !== 'interrupted')) return;
+    if (!monitoring || (state.phase !== 'connected' && state.phase !== 'interrupted')) return;
     const refresh = () => { if (!document.hidden) void generalImageConnection.discover(); };
     window.addEventListener('focus', refresh);
     const timer = window.setInterval(refresh, 15_000);
     return () => { window.removeEventListener('focus', refresh); window.clearInterval(timer); };
-  }, [active, working, state.phase]);
+  }, [monitoring, state.phase]);
   useEffect(() => { if (setupRequest > 0) setSetupOpen(true); }, [setupRequest]);
-  const phase = engineConnectionState(state, working);
-  const { sentence, next, live } = ENGINE_CONNECTION_STATES[phase];
-  const status = methodAuthoring && connecting ? COPY.checking
-    : methodAuthoring && phase === 'interrupted' ? COPY.connectionLost : sentence;
-  const imageServiceOff = !methodAuthoring && engineImageServiceOff(state);
-  const showSetup = next === 'setup' || imageServiceOff;
-  return <div data-engine-connection={phase} className="grid gap-1 px-3 py-1 text-[11px] leading-4 text-secondary">
-    <p role="status" className="flex min-w-0 items-center gap-1.5" aria-description={compact && imageServiceOff ? COPY.imageServiceOff : undefined}>
-      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${live ? 'bg-ask' : 'bg-muted'}`} />
-      <span className={compact ? 'truncate' : undefined} title={compact ? imageServiceOff ? `${status}. ${COPY.imageServiceOff}` : status : undefined}>{status}</span></p>
-    {/* The task header carries only its status; Back to Ask returns to the full connection setup in More Options. */}
+
+  const phase = checking || methodStatus === 'checking' ? 'checking' : engineConnectionState(state, working || state.working === true);
+  const unavailable = (phase === 'connected' || phase === 'runtime-unavailable') && methodStatus === 'unavailable';
+  const ready = !checking && state.phase === 'connected' && methodStatus === 'ready';
+  const info = ENGINE_CONNECTION_STATES[phase];
+  const sentence = ready ? COPY.methodReady : unavailable ? COPY.methodUnavailable
+    : methodStatus === 'checking' && state.phase === 'connected' && !checking ? COPY.methodChecking : info.sentence;
+  const imageServiceOff = phase === 'connected' && methodStatus === undefined && engineImageServiceOff(state);
+  const showSetup = !unavailable && !ready && (info.next === 'setup' || imageServiceOff);
+  const setupVisible = showSetup && (setupOpen || phase === 'origin-refused');
+
+  const check = async (connect = false) => {
+    statusRef.current?.focus();
+    setChecking(true);
+    setChecked(true);
+    setCopyOutcome(null);
+    try {
+      if (connect) {
+        await generalImageConnection.connect();
+        if (generalImageConnection.get().phase === 'connected') onConnected?.();
+      } else {
+        await generalImageConnection.discover();
+      }
+    } finally { setChecking(false); }
+  };
+
+  const checkConnection = <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check()}>{COPY.checkAgain}</button>;
+  const dot = <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${(info.live && !unavailable) || ready ? 'bg-ask' : 'bg-muted'}`} />;
+  const details = <div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
+    <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5"
+      aria-description={compact && imageServiceOff ? COPY.imageServiceOff : undefined}>
+      {dot}<span className={compact ? 'truncate' : undefined}
+        title={compact ? imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence : undefined}>{sentence}</span>
+    </p>
     {!compact ? <>
-    {next === 'connect' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={connecting} onClick={() => {
-      setConnecting(true);
-      void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') onConnected?.(); }).finally(() => setConnecting(false));
-    }}>{COPY.connect}</button> : null}
-    {showSetup ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-expanded={setupOpen} onClick={() => { if (!setupOpen) void generalImageConnection.discover(); setSetupOpen(open => !open); }}>{COPY.showSetup}</button> : null}
-    {imageServiceOff ? <p>{COPY.imageServiceOff}</p> : null}
-    {phase === 'model-missing' ? <p>{COPY.providerSetup}</p> : null}
-    {showSetup && setupOpen ? <div className="grid gap-2 rounded border border-border bg-panel-raised p-2" data-engine-setup="true">
-      <p>{COPY.setup}</p><p>{COPY.prerequisites}</p>{COPY.repositoryLocation ? <p>{COPY.repositoryLocation}</p> : null}
-      <CopyCommand command={COPY.command} label={COPY.copy} onOutcome={setCopyOutcome} />
-      {!methodAuthoring ? <><p>{COPY.imageServiceSetup}</p>
-        <p>{COPY.doctor}</p><CopyCommand command={COPY.doctorCommand} label={COPY.copyDoctor} onOutcome={setCopyOutcome} /></> : null}
-      {copyOutcome === 'copied' ? <p role="status">{COPY.copied}</p> : null}
-      {copyOutcome === 'failed' ? <p role="status">{COPY.copyFailed}</p> : null}
-    </div> : null}
-    {(showSetup && setupOpen) || phase === 'model-missing' || next === 'check' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
-      disabled={methodAuthoring && connecting} onClick={() => {
-        if (methodAuthoring) setConnecting(true);
-        void generalImageConnection.discover().finally(() => { if (methodAuthoring) setConnecting(false); });
-      }}>{COPY.checkAgain}</button> : null}
+      {info.next === 'connect' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check(true)}>{COPY.connect}</button> : null}
+      {unavailable && onUseOnDevice ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => {
+        setOpen(false);
+        onUseOnDevice();
+      }}>{COPY.useOnDevice}</button> : null}
+      {imageServiceOff ? <p>{COPY.imageServiceOff}</p> : null}
+      {phase === 'model-missing' ? <p>{COPY.providerSetup}</p> : null}
+      {showSetup && phase !== 'origin-refused' && !(setupRequest > 0 && setupOpen) ? <button
+        type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-controls={setupVisible ? setupId : undefined} aria-expanded={setupOpen}
+        onClick={() => { setSetupOpen(value => !value); setCopyOutcome(null); }}>{setupVisible ? COPY.hideSetup : COPY.showSetup}</button> : null}
+      {setupVisible ? <div className="grid gap-2 rounded border border-border bg-panel-raised p-2" data-engine-setup="true" id={setupId}>
+        {phase !== 'origin-refused' ? <><p className="font-medium text-primary">{COPY.setup}</p><p>{COPY.prerequisites}</p></> : null}
+        {COPY.repositoryLocation ? <p>{COPY.repositoryLocation}</p> : null}
+        <CopyCommand command={COPY.command} label={phase === 'origin-refused' ? COPY.copyRestart : COPY.copy} onOutcome={setCopyOutcome}>
+          {checkConnection}
+        </CopyCommand>
+        {copyOutcome === 'copied' ? <p role="status">{COPY.copied}</p> : null}
+        {copyOutcome === 'failed' ? <p role="status">{COPY.copyFailed}</p> : null}
+        {methodStatus === undefined && variant !== 'inline' || active ? <details className="min-w-0">
+          <summary className="focus-ring w-fit cursor-pointer text-primary">{COPY.troubleshooting}</summary>
+          <div className="mt-2 grid gap-2">
+            <p>{COPY.imageServiceSetup}</p>
+            <p>{COPY.doctor}</p>
+            <CopyCommand command={COPY.doctorCommand} label={COPY.copyDoctor} onOutcome={setCopyOutcome} />
+          </div>
+        </details> : null}
+      </div> : null}
+      {info.next === 'check' ? checkConnection : null}
     </> : null}
   </div>;
+
+  if (!badge) return <div className="px-3 py-1">{details}</div>;
+  const label = header && !checked && phase === 'checking' ? COPY.idle
+    : unavailable ? COPY.methodBlocked : info.label;
+  if (ready || (phase === 'checking' && !open && !(header && !checked))) {
+    return <div data-engine-status-badge className="w-fit">{details}</div>;
+  }
+
+  const badgeClass = 'focus-ring inline-flex h-8 w-fit shrink-0 items-center gap-1.5 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary';
+  const labelContent = <>{dot}<span aria-live="polite">{label}</span></>;
+  if (!header) {
+    // Keep the disclosure inside the method dialog’s scroll area so its controls stay reachable.
+    return <div className="grid gap-2">
+      <button type="button" data-engine-status-badge className={badgeClass} aria-expanded={open}
+        aria-controls={open ? disclosureId : undefined} onClick={() => setOpen(value => !value)}>{labelContent}</button>
+      {open ? <div role="region" aria-label={COPY.idle} id={disclosureId}
+        className="w-full max-w-sm rounded-floating border border-border bg-panel-raised p-3">{details}</div> : null}
+    </div>;
+  }
+
+  return <Popover.Root open={open} onOpenChange={next => {
+    setOpen(next);
+    if (next) void check();
+  }}>
+    <Popover.Trigger type="button" data-engine-status-badge className={badgeClass}>{labelContent}</Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content align="end" aria-label={COPY.idle} sideOffset={5} collisionPadding={12}
+        className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-border bg-panel-raised p-3 shadow-lg"
+        onOpenAutoFocus={event => { event.preventDefault(); statusRef.current?.focus(); }}>
+        {details}
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>;
 }
 
-function CopyCommand({ command, label, onOutcome }: Readonly<{ command: string; label: string; onOutcome: (outcome: 'copied' | 'failed') => void }>) {
-  return <div className="grid gap-1"><code className="break-words whitespace-pre-wrap text-primary">{command}</code>
-    <button type="button" aria-label={label} className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => {
-      void navigator.clipboard.writeText(command).then(() => onOutcome('copied'), () => onOutcome('failed'));
-    }}>{label}</button></div>;
+function CopyCommand({ command, label, onOutcome, children }: Readonly<{ command: string; label: string; onOutcome: (outcome: 'copied' | 'failed') => void; children?: ReactNode }>) {
+  return <div className="grid min-w-0 gap-1">
+    <code className="break-words whitespace-pre-wrap text-primary">{command}</code>
+    <div className="flex flex-wrap items-center gap-2"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={async () => {
+      try { await navigator.clipboard.writeText(command); onOutcome('copied'); }
+      catch { onOutcome('failed'); }
+    }}>{label}</button>{children}</div>
+  </div>;
 }

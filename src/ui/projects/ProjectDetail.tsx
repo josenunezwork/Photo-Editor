@@ -132,6 +132,7 @@ import { ProjectDocumentSelectionInspector } from './ProjectDocumentSelectionIns
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
+import { ProjectEngineStatusLazy } from './ProjectEngineStatusLazy';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
 import { useProjectCollectionAppendWorkflow } from './useProjectCollectionAppendWorkflow';
 import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
@@ -1684,7 +1685,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             </button>
           </Tooltip>
         ) : null}
-        {project.documents.length >= 3 ? <Tooltip content={PROJECT_METHODS_LAUNCH_HINT} side="bottom">
+        {project.documents.length >= 3 ? <Tooltip content={PROJECT_METHODS_LAUNCH_HINT} open={methodsOpen ? false : undefined} side="bottom">
           <button className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary"
             data-project-methods-open="true" onClick={() => setMethodsOpen({ reviewJobId: null })} type="button">{PROJECT_METHODS_LAUNCH}</button>
         </Tooltip> : null}
@@ -1723,6 +1724,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           }}
           triggerRef={archiveExportTriggerRef}
         />
+        {__AGENTIC_PROVIDERS__ ? <ProjectEngineStatusLazy header /> : null}
       </div>
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">

@@ -5,6 +5,7 @@ import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/worke
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { BUTTON } from './projectMethodsStyles';
 
 const key = (projectId: string) => `gimpshop.projectMethodAuthoring.v1:${projectId}`;
@@ -108,7 +109,7 @@ export function ProjectMethodRecoveredReceipt({ projectId, run, showSettled, onD
       {pendingReceipt && !finishing && (!connected || lookupIssue) ? <p>{COPY.engineReceiptUnavailable}</p> : null}
       {pendingReceipt && !spend && connected && !lookupIssue ? <p>{COPY.engineRecovering}</p> : null}
     </div>
-    {canConnect ? <button className={`${BUTTON} w-fit`} onClick={() => void generalImageConnection.connect()} type="button">{connection.phase === 'found' ? COPY.engineConnect : COPY.engineCheck}</button> : null}
+    {canConnect ? <ProjectEngineStatusLazy /> : null}
     {connected && lookupIssue && pendingReceipt ? <button className={`${BUTTON} w-fit`} onClick={() => { setLookupIssue(null); setAttempt(attempt + 1); }} type="button">{COPY.engineReceiptRetry}</button> : null}
     {!pendingReceipt ? <button className={`${BUTTON} w-fit`} onClick={onDismiss} type="button">{COPY.engineDismissReceipt}</button> : null}
   </div>;

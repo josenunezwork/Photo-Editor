@@ -1798,7 +1798,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         photoPreviewUrl={photoPreviewUrl}
         onReply={retainReply}
         onCheckEngine={generalImageTasksAvailable && !generalImageOpen ? text => { if (!onDeviceServes(text)) void generalImageConnection.discover(); } : undefined}
-        onConnectEngine={generalImageTasksAvailable && connection.phase !== 'connected' && connection.phase !== 'checking' && !generalImageOpen && !engineOffered ? text => {
+        onConnectEngine={generalImageTasksAvailable && engineSetupRequest === 0 && connection.phase !== 'connected' && connection.phase !== 'checking' && !generalImageOpen && !engineOffered ? text => {
           changeDraft({ text, context: draftRef.current.context ?? sessionRef.current?.client.getView().inputContext ?? null });
           setConnectionGoal(text);
           setEngineSetupRequest(value => value + 1);

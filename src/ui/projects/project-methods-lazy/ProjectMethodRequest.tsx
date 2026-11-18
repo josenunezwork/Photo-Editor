@@ -28,7 +28,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 
 export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection();
-  const canWrite = engine.client !== null;
+  const canWrite = engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
   const onDeviceDetails = useRef<HTMLDetailsElement>(null);
   const marginSlider = useRef<HTMLInputElement>(null);
