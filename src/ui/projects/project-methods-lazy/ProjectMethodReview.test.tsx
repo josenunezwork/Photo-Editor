@@ -3,11 +3,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import * as snapshots from '@/lib/library/projectDocuments';
+import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_SUBJECT_REASONS } from './projectMethodsCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
@@ -35,8 +37,8 @@ const item = (ordinal: number, status: string, extra: object = {}) => ({ jobId: 
   status, startedAt: 1, endedAt: 2, exportCount: 0, skipReason: null, ...extra });
 
 const completedJob = (id: string) => ({ id, status: 'succeeded', lease: null, updatedAt: 1, plan: { projectMethod: { targets: [] } } }) as unknown as AutomationJobRecord;
-async function capacityJob(ordinals: readonly number[] = [0, 2]) {
-  const version = await sampleTestVersion();
+async function capacityJob(ordinals: readonly number[] = [0, 2], look?: GeneralImageMethodVersion) {
+  const version = look ?? await sampleTestVersion();
   for (const ordinal of ordinals) items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {} });
   const job = { ...completedJob('job'), plan: { projectMethod: {
     versionJson: JSON.stringify(version), targets: project.documents.map(ref => ({ documentRefId: ref.id })),
@@ -47,6 +49,17 @@ async function capacityJob(ordinals: readonly number[] = [0, 2]) {
 const setConnection = (phase: string) => act(() => {
   engine.phase = phase;
   for (const listener of engine.listeners) listener();
+});
+
+it('passes the chosen portrait dimensions from the saved look to the review capacity preflight', async () => {
+  const size = { width: 1600, height: 2000 };
+  const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Portrait', request: 'Portrait product', size });
+  await capacityJob([0], version);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  renderReview();
+  expect(await screen.findByText(COPY.resultSize(size.width, size.height))).toBeTruthy();
+  await waitFor(() => expect(ports.estimatePublication).toHaveBeenCalledExactlyOnceWith('p', { documentRefId: 'a' },
+    expect.objectContaining(size)));
 });
 const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>> = {}) => {
   const footer = document.createElement('footer');

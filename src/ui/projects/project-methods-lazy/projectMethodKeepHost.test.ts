@@ -36,6 +36,20 @@ it('leaves the publication decision to Keep when storage headroom is unavailable
   expect(await projectMethodKeepPorts(actions).refusePublication?.(project, handleTarget, await profile())).toBeNull();
 });
 
+it('estimates the chosen result dimensions and can refuse the larger result on the same photo', async () => {
+  const ports = projectMethodKeepPorts(actions);
+  const output = await profile();
+  const square = await ports.estimatePublication(project.id, handleTarget, output);
+  const portrait = { ...output, width: 1600, height: 2000 };
+  const larger = await ports.estimatePublication(project.id, handleTarget, portrait);
+  expect(typeof square).toBe('number');
+  if (typeof square !== 'number') throw new Error('Expected a byte estimate');
+  expect(larger).toBeGreaterThan(square);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(square);
+  expect(await ports.refusePublication?.(project, handleTarget, output)).toBeNull();
+  expect(await ports.refusePublication?.(project, handleTarget, portrait)).toBe('keep-storage');
+});
+
 it('only budgets the result when an editable original is already stored', async () => {
   const size = { width: 8495, height: 5663 };
   const document = createDocument({ name: 'Photo', ...size, layers: [createRasterLayer({ name: 'Photo', ...size })] });
