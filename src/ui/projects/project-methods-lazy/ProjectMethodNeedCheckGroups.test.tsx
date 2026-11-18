@@ -4,7 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
-import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
+import {
+  PROJECT_METHODS_COPY as COPY,
+  PROJECT_METHOD_NEED_CHECK_GROUPS,
+  PROJECT_METHOD_SUBJECT_REASONS,
+  projectMethodReasonText,
+} from './projectMethodsCopy';
 
 afterEach(() => {
   cleanup();
@@ -172,5 +177,54 @@ describe('ProjectMethodNeedCheckGroups', () => {
     // Per-card Open in Editor remains intact.
     fireEvent.click(croppedGroup.getAllByRole('button', { name: COPY.openInEditor })[0]!);
     expect(onOpenInEditor).toHaveBeenCalledExactlyOnceWith('c2', expect.any(HTMLButtonElement));
+  });
+
+  it('omits per-card sentences that repeat the group explanation and keeps lines specific to an individual photo', () => {
+    const project = makeProject(['enlarge-1', 'multi-generic', 'multi-incomplete', 'exact-fix', 'oversize-file']);
+    const enlargeSentence = projectMethodReasonText(['source-enlargement-required']);
+    const incompleteSentence = projectMethodReasonText(['incomplete-pair']);
+    const oversizeSentence = projectMethodReasonText(['source-resource-limit']);
+    const rows: ProjectMethodResultRow[] = [
+      row(0, 'enlarge-1', {
+        reason: enlargeSentence,
+        failure: { failures: ['source-enlargement-required'] },
+      }),
+      row(1, 'multi-generic', {
+        reason: PROJECT_METHOD_SUBJECT_REASONS.multiple,
+        failure: { failures: ['more-than-one-product'] },
+      }),
+      row(2, 'multi-incomplete', {
+        reason: incompleteSentence,
+        failure: { failures: ['incomplete-pair'] },
+      }),
+      row(3, 'exact-fix', {
+        reason: PROJECT_METHOD_NEED_CHECK_GROUPS['other-check'].fix,
+      }),
+      row(4, 'oversize-file', {
+        reason: oversizeSentence,
+        failure: { failures: ['source-resource-limit'] },
+      }),
+    ];
+
+    render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-dedupe"
+        onOpenInEditor={vi.fn()}
+        project={project}
+        rows={rows}
+        terminal
+      />,
+    );
+
+    const cardFor = (id: string) => within(screen.getByRole('heading', { name: `Photo ${id}` }).closest('li')!);
+    expect(cardFor('enlarge-1').queryByText(enlargeSentence)).toBeNull();
+    expect(cardFor('multi-generic').queryByText(PROJECT_METHOD_SUBJECT_REASONS.multiple)).toBeNull();
+    expect(cardFor('exact-fix').queryByText(PROJECT_METHOD_NEED_CHECK_GROUPS['other-check'].fix)).toBeNull();
+
+    // Photo-specific sub-reasons remain visible on only the cards they describe.
+    expect(cardFor('multi-incomplete').getByText(incompleteSentence)).toBeTruthy();
+    expect(cardFor('oversize-file').getByText(oversizeSentence)).toBeTruthy();
   });
 });

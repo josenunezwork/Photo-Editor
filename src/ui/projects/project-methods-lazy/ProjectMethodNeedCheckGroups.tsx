@@ -20,7 +20,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
-import { groupNeedCheckRows } from './projectMethodNeedCheckModel';
+import { groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
@@ -133,14 +133,11 @@ export function ProjectMethodNeedCheckGroups({
     return () => { active = false; };
   }, [drafts, jobId, lookDefinition, parameters, project, readCandidate, readDraftSource, rows, terminal]);
 
-  const renderCard = (row: ProjectMethodResultRow) => {
+  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup) => {
     const ref = refs.get(row.documentRefId);
     const title = ref?.title ?? row.documentRefId;
     const draft = drafts.get(row.ordinal) ?? null;
-    const reason = row.peerBusy ? COPY.peerBusy : row.missing ? COPY.noResult
-      : row.state === 'uncertain' ? COPY.uncertain
-        : row.state === 'needs-check' ? row.reason ?? COPY.checkFailed
-          : terminal ? COPY.notProcessed : row.state === 'running' ? COPY.processing : COPY.waiting;
+    const detail = needCheckCardDetail(row, group, terminal);
 
     return (
       <li
@@ -160,7 +157,9 @@ export function ProjectMethodNeedCheckGroups({
             <OriginalThumbnail title={title} value={ref?.thumbnail} />
           )}
         </figure>
-        <p className="text-[12px] text-secondary" role={row.peerBusy ? 'status' : undefined}>{reason}</p>
+        {detail ? (
+          <p className="text-[12px] text-secondary" role={row.peerBusy ? 'status' : undefined}>{detail}</p>
+        ) : null}
         {terminal ? (
           <div className="flex flex-wrap gap-2">
             <button
@@ -207,7 +206,10 @@ export function ProjectMethodNeedCheckGroups({
             open
           >
             <summary className="focus-ring flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded select-none [&::-webkit-details-marker]:hidden">
-              <span className="flex items-center gap-1.5 text-[12px] font-semibold text-primary">
+              <span
+                className="flex items-center gap-1.5 text-[12px] font-semibold text-primary"
+                role={group.kind === 'peer-busy' ? 'status' : undefined}
+              >
                 <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open:rotate-90" />
                 <span>{COPY.needCheckGroupHeading(group.title, group.rows.length)}</span>
               </span>
@@ -242,7 +244,7 @@ export function ProjectMethodNeedCheckGroups({
                 </div>
               ) : null}
               <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                {group.rows.map(renderCard)}
+                {group.rows.map(row => renderCard(row, group))}
               </ul>
             </div>
           </details>
