@@ -1839,7 +1839,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           <button
             aria-disabled={ingestBusy || undefined}
             aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
-            className={`focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded border px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 ${hasPhotos ? 'border-border bg-panel-raised text-primary hover:bg-hover' : 'border-action-border bg-action text-white hover:bg-action-hover'}`}
+            className={`focus-ring inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded border px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-10 ${hasPhotos ? 'border-border bg-panel-raised text-primary hover:bg-hover' : 'border-action-border bg-action text-white hover:bg-action-hover'}`}
             data-project-add-photos="true"
             onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
             type="button"
