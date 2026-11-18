@@ -40,6 +40,7 @@ export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   legacyUncertain: 'The current edit could not be confirmed. Recover the known outcome before opening Agent Run.',
   admitFailed: 'This photo could not be prepared for Ask. Your current photo and edits are unchanged.',
   actionFailed: 'This action could not finish. Review the current photo before continuing.',
+  undoUnavailable: 'Undo is unavailable for this edit right now.',
   sourceChecking: 'Checking this photo…',
   cancelPendingRequest: 'Cancel Pending Request',
   pendingRequestMeaning: 'Cancel withdraws the pending request. The photo check may still finish.',

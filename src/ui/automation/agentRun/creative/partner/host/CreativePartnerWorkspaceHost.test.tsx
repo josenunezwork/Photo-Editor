@@ -985,7 +985,7 @@ describe('Ask production workspace host', () => {
     expect(restoreUndoneKeep).not.toHaveBeenCalled();
   });
 
-  it('starts draft admission only after a disk-backed crop Undo finishes hydrating', async () => {
+  it.each([true, false])('waits for disk-backed crop Undo to hydrate (read succeeds: %s)', async (hydrationSucceeded) => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     let view: CreativeAssignmentViewV1 = checked;
     const listeners = new Set<() => void>();
@@ -1038,9 +1038,19 @@ describe('Ask production workspace host', () => {
     await new Promise(resolve => setTimeout(resolve, 320));
     expect(fixture.admitSource).not.toHaveBeenCalled();
     expect(restoreUndoneKeep).not.toHaveBeenCalled();
-    await act(async () => { resolveHydration(true); });
-    await waitFor(() => expect(restoreUndoneKeep).toHaveBeenCalledOnce());
-    expect(fixture.admitSource).toHaveBeenCalledExactlyOnceWith(uncropped);
+    const keptState = useEditorStore.getState();
+    await act(async () => { resolveHydration(hydrationSucceeded); });
+    if (hydrationSucceeded) {
+      await waitFor(() => expect(restoreUndoneKeep).toHaveBeenCalledOnce());
+      expect(fixture.admitSource).toHaveBeenCalledExactlyOnceWith(uncropped);
+    } else {
+      expect(screen.queryByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept)).toBeNull();
+      expect(screen.getByText(HOST_COPY.undoUnavailable)).toBeTruthy();
+      expect(fixture.admitSource).not.toHaveBeenCalled();
+      expect(restoreUndoneKeep).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(keptState.document);
+      expect(useEditorStore.getState().history).toBe(keptState.history);
+    }
   });
 
   it('restores a kept draft after switching to another photo tab and back to the photo that kept it', async () => {

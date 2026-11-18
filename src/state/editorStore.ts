@@ -2538,7 +2538,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const scheduleSpilledReplayContinuation = (
     commands: readonly Command[],
     resume: (releaseUnreplayed: () => void) => void,
-    onAborted?: () => void,
+    onAborted?: (cause: 'superseded' | 'load-failed') => void,
   ): void => {
     const expectedDocument = get().document;
     const expectedHistory = get().history;
@@ -2556,20 +2556,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         void command.spill?.beginSpill();
       }
     };
-    const abort = () => {
+    const abort = (cause: 'superseded' | 'load-failed') => {
       releaseUnreplayed();
-      onAborted?.();
+      onAborted?.(cause);
     };
 
     void Promise.all(
       commands.map((command) => (command.spill?.needsHydration() ? command.spill.hydrate() : Promise.resolve(true))),
     ).then((outcomes) => {
       if (requestEpoch !== pendingHistoryHydrationEpoch) {
-        abort();
+        abort('superseded');
         return;
       }
       if (!outcomes.every(Boolean)) {
-        abort();
+        abort('load-failed');
         return;
       }
       const current = get();
@@ -2581,12 +2581,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || current.effectDraft !== null
         || current.opacityDraft !== null
       ) {
-        abort();
+        abort('superseded');
         return;
       }
       resume(releaseUnreplayed);
     }, () => {
-      abort();
+      abort('load-failed');
     });
   };
 
@@ -3761,7 +3761,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           if (resumed.code !== 'undone') releaseUnreplayed();
           settleHydration(resumed.code === 'hydrating' ? Object.freeze({ code: 'refused', reason: 'unavailable' }) : resumed);
         },
-        () => settleHydration(Object.freeze({ code: 'refused', reason: 'not-top' })),
+        (cause) => settleHydration(Object.freeze({ code: 'refused', reason: cause === 'load-failed' ? 'unavailable' : 'not-top' })),
       );
       return Object.freeze({ code: 'hydrating', settled });
     }

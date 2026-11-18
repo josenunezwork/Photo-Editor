@@ -1081,7 +1081,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (!mounted.current) return;
       const answer = settled.reason === 'pending-edit-saved'
         ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pendingEditSaved(settled.redoChanged)
-        : CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept;
+        : settled.reason === 'unavailable' ? COPY.undoUnavailable : CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept;
       setFailure(answer);
       if (hadSubmittedWords) setMessages(current => retainAskReply(current, answer, false));
       return;

@@ -29,6 +29,28 @@ async function loadStore() {
 }
 
 describe('expected-command Undo of a disk-backed command', () => {
+  it.each(['failed', 'rejected'])('reports a %s disk read as unavailable without moving History', async (readResult) => {
+    const { useEditorStore } = await loadStore();
+    const before = createBlankDocument(4, 4, 'Uncropped');
+    useEditorStore.getState().setDocument(before);
+    const disk = checkpointSpill();
+    const undo = vi.fn();
+    const spill = readResult === 'rejected'
+      ? { ...disk.spill, hydrate: () => Promise.reject(new Error('Disk read failed.')) }
+      : disk.spill;
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Crop', before, { ...before, width: 2, height: 2 }, () => {}, undo, undefined, 1024, { spillController: spill },
+    );
+    const { document, history } = useEditorStore.getState();
+    const outcome = useEditorStore.getState().undoExpectedCommand(history.undoStack.at(-1)!);
+    if (outcome.code !== 'hydrating') throw new Error('Expected hydration.');
+    if (readResult === 'failed') disk.finishHydration(false);
+    await expect(outcome.settled).resolves.toEqual({ code: 'refused', reason: 'unavailable' });
+    expect(undo).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history).toBe(history);
+  });
+
   it('releases a loaded checkpoint again when an edit lands while it hydrates', async () => {
     const { useEditorStore } = await loadStore();
     const before = createBlankDocument(4, 4, 'Uncropped');
