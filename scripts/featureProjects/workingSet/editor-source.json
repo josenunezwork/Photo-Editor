@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0ffbd6681b852c1e2c3388151a7af2645c5f01ef",
-  "editorRevision": "0ffbd6681b852c1e2c3388151a7af2645c5f01ef",
+  "qualifiedBase": "b663688be64ccfcd2b895e1a6e359e391a422dd4",
+  "editorRevision": "b663688be64ccfcd2b895e1a6e359e391a422dd4",
   "files": [
     {
       "path": "index.html",
@@ -14996,18 +14996,13 @@
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/CatalogueTile.tsx",
-      "sha256": "72d130f959e1a52620e005a9275d3b84d6030b263f5bd6dbe6748c42a8506fe0",
-      "bytes": 4164
+      "sha256": "48a716eab63077b9916fda8ff54d5edbc182986419cc9f764205c9c1197e0e98",
+      "bytes": 4865
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueAnalysis.ts",
-      "sha256": "d3337d0ffa7c0ff0a4025aeff29a16d327b57851e21cfcebe64982f26451ab0a",
-      "bytes": 4461
-    },
-    {
-      "path": "src/ui/projects/catalogue-check-lazy/catalogueCheck.worker.ts",
-      "sha256": "7d821cac8b0f1b94498ee70b2628fda1c83e59dd9fdb010eacc01372d1507a44",
-      "bytes": 3904
+      "sha256": "55df7e7f710f4eb5ff3b096b63b7891a8395d24307030449085765e743013515",
+      "bytes": 4825
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueCheckCopy.ts",
@@ -15028,6 +15023,11 @@
       "path": "src/ui/projects/catalogue-check-lazy/catalogueMeasurement.ts",
       "sha256": "9da85236badd845765a87a9f6f861cf4b126ca3b09cf79e1dc5a0fc0aaf4077c",
       "bytes": 1994
+    },
+    {
+      "path": "src/ui/projects/catalogue-check-lazy/catalogueWorkerRequests.ts",
+      "sha256": "42290a03302d65790729fc87e47153b3fbcfadcfa1102973e2c147d7e9ff9ef2",
+      "bytes": 3125
     },
     {
       "path": "src/ui/projects/cullModeCopy.ts",
@@ -15261,8 +15261,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts",
-      "sha256": "508e036705382f19a365ebbe58a09f26da63494b686f3267ac13f4a409953d63",
-      "bytes": 1142
+      "sha256": "b07ba2e0f7359b67c754ee1c09afe19b116dd28a942d3b52e5306bb8138c6202",
+      "bytes": 1573
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodSavedLooks.ts",
