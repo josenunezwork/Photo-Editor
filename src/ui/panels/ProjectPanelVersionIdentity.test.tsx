@@ -107,6 +107,7 @@ import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocument
 import { ProjectPanel } from './ProjectPanel';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { PROJECT_VERSION_SAVE_COPY } from '@/ui/projects/projectVersionSaveCopy';
+import { readProjectCollectionSave } from '@/ui/projects/projectCollectionSaveState';
 
 const originalLibraryActions = {
   addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
@@ -203,6 +204,26 @@ afterEach(() => {
 });
 
 describe('ProjectPanel save-version document identity', () => {
+  it('records a verified editable savepoint after the snapshot head is attached', async () => {
+    const open = createBlankDocument(800, 600, 'Hero retouch');
+    useEditorStore.setState({ document: open });
+    rememberProjectDocumentLink(open.id, projectDocumentLink(CAMPAIGN.id, HEAD_REF, open.revision, CAMPAIGN.createdAt));
+    const tileDocumentId = 'tiles/new-head';
+    const savedProject = { ...CAMPAIGN, updatedAt: 3, documents: [{
+      ...HEAD_REF, source: { kind: 'snapshot' as const, tileDocumentId, fidelity: 'editable' as const },
+    }] };
+    pushDocumentVersionIfCapacity.mockImplementation(async () => {
+      useLibraryStore.setState({ projects: [savedProject] });
+      return { status: 'changed', project: savedProject };
+    });
+    const capture = vi.fn(async () => ({ estimatedBytes: 4096, fidelity: 'editable', tileDocumentId })) as unknown as CanvasActions['captureLibrarySnapshot'];
+    mocks.actions.current = makeActions(capture);
+    render(<ProjectPanel />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+    await waitFor(() => expect(readProjectCollectionSave(open, [savedProject])).toMatchObject({ tileDocumentId }));
+    clearProjectDocumentLinks();
+  });
+
   it.each(['assessment', 'capture'] as const)('keeps a version save through a thumbnail refresh during %s', async (phase) => {
     const open = createBlankDocument(800, 600, 'Hero retouch');
     useEditorStore.setState({ document: open });

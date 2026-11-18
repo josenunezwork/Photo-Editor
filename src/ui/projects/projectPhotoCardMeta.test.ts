@@ -20,7 +20,7 @@ describe('projectPhotoCardMeta', () => {
   });
 
   it('appends saved version counts on the single metadata line and spells full dimensions in the tooltip', () => {
-    const item = { title: 'watch-0', width: 6016, height: 4016, versions: [version('1'), version('2')] };
+    const item = { title: 'watch-0', width: 6016, height: 4016, versions: [version('1')] };
     expect(projectPhotoCardMetaLine(item)).toBe('24 MP · V2');
     expect(projectPhotoCardTooltip(item)).toBe('watch-0 · 6016 × 4016 px · 2 saved versions');
   });

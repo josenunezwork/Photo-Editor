@@ -21,6 +21,7 @@ import { requestProjectVersionInspection } from './projectVersionInspectionReque
 import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
 import { isProjectPhotoConflictMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { PROJECT_VERSION_SAVE_COPY as COPY } from './projectVersionSaveCopy';
+import { recordProjectCollectionSave } from './projectCollectionSaveState';
 
 export interface ProjectVersionSaveView {
   projectId: string; refId: string; projectName: string; title: string; revision: number;
@@ -185,7 +186,11 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
       if (result?.status === 'changed') {
         const ref = result.project.documents.find(candidate => candidate.id === attempt.view.refId);
         const attached = ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === saved.tileDocumentId;
-        if (attached) advanceProjectDocumentLink(document, result.project, ref);
+        if (attached) {
+          advanceProjectDocumentLink(document, result.project, ref);
+          recordProjectCollectionSave(document, { projectId: result.project.id, projectName: result.project.name,
+            refId: ref.id, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity, savedAt: result.project.updatedAt });
+        }
         publish(attempt, { ...attempt.view, phase: attached ? 'saved' : 'unconfirmed',
           message: attached ? COPY.saved(ref.versions?.length ?? 0) : COPY.unconfirmed });
         return;

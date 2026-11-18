@@ -4,7 +4,7 @@ import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 /**
  * Compact one-line camera metadata for a project grid card (`24 MP` or `640 × 480`,
- * plus `V<n>` when saved versions exist) so cards stay photo-first without a tall
+ * plus `V<n>` when the photo has an earlier version) so cards stay photo-first without a tall
  * multi-row metadata block.
  */
 export function projectPhotoCardMetaLine(
@@ -18,8 +18,8 @@ export function projectPhotoCardMetaLine(
     : pixels >= 100_000
       ? formatMegapixels(pixels)
       : dimensionText(Math.round(ref.width), Math.round(ref.height), '');
-  const versionCount = ref.versions?.length ?? 0;
-  const versionTag = versionCount > 0 ? `V${versionCount.toString()}` : null;
+  const earlierVersions = ref.versions?.length ?? 0;
+  const versionTag = earlierVersions > 0 ? `V${(earlierVersions + 1).toString()}` : null;
   if (sizeLabel && versionTag) return `${sizeLabel} · ${versionTag}`;
   return sizeLabel ?? versionTag;
 }
@@ -33,7 +33,7 @@ export function projectPhotoCardTooltip(
   }
   const versionCount = ref.versions?.length ?? 0;
   if (versionCount > 0) {
-    parts.push(countNoun(versionCount, 'saved version'));
+    parts.push(countNoun(versionCount + 1, 'saved version'));
   }
   return parts.join(' · ');
 }
