@@ -52,7 +52,11 @@ import {
 } from './libraryDb';
 import { reserveProjectName } from './projectNames';
 import { TILE_EXPLICIT_DELETE_GRACE_MS, TILE_PROVISIONING_GRACE_MS, TILE_REPAIR_ORPHAN_GRACE_MS } from './tileIntegrity';
+import { useLibraryStore } from '@/state/libraryStore';
+import { groupProductFamilies } from '@/ui/projects/families-lazy/productFamilies';
 import type {
+  LibraryDocumentRef,
+  LibraryProductFamilyOverride,
   LibraryProject,
   LibraryProjectBriefV1,
   LibraryProjectDecisionV1,
@@ -1123,6 +1127,216 @@ describe('libraryDb projects', () => {
       });
       expect(await loadProject(id)).toBeNull();
     }
+  });
+
+  it('treats malformed or unknown-key product-family overrides as absent on load while preserving projects, photos, and tile references', async () => {
+    const project = makeProject({
+      id: 'families',
+      documents: [
+        {
+          ...(makeProject().documents[0] as LibraryDocumentRef),
+          id: 'assigned',
+          productFamily: { kind: 'family', id: 'stem:door-engraving', label: 'Door Engraving' },
+        },
+        {
+          ...(makeProject().documents[0] as LibraryDocumentRef),
+          id: 'pulled-out',
+          productFamily: { kind: 'loose' },
+        },
+      ],
+    });
+    await saveProject(project);
+    expect(await resolved(await loadProject('families'))).toEqual(project);
+
+    const invalid: Record<string, unknown> = {
+      'bad-family-string': 'door-engraving',
+      'bad-family-null': null,
+      'bad-family-array': ['loose'],
+      'bad-family-kind': { kind: 'unknown' },
+      'bad-family-empty-id': { kind: 'family', id: '', label: 'Door' },
+      'bad-family-empty-label': { kind: 'family', id: 'door', label: '' },
+      'bad-family-extra-loose': { kind: 'loose', id: 'extra' },
+      'bad-family-future-key': { kind: 'family', id: 'stem:other', label: 'Other', confidence: 0.9 },
+      'bad-family-long-id': { kind: 'family', id: 'x'.repeat(241), label: 'Door' },
+      'bad-family-long-label': { kind: 'family', id: 'door', label: 'x'.repeat(241) },
+    };
+
+    const physicalTiles: string[] = ['library/doc-1'];
+    for (const [id, productFamily] of Object.entries(invalid)) {
+      const tileBad = `library/${id}-a`;
+      const tilePeer = `library/${id}-b`;
+      physicalTiles.push(tileBad, tilePeer);
+      await putRaw('projects', {
+        ...makeProject({ id }),
+        documents: [
+          {
+            ...makeProject().documents[0],
+            id: 'variant-a',
+            title: '01-custom-door-engraving-silver.jpg',
+            source: { kind: 'snapshot', tileDocumentId: tileBad },
+            productFamily,
+          },
+          {
+            ...makeProject().documents[0],
+            id: 'variant-b',
+            title: '31-custom-door-engraving-black.jpg',
+            source: { kind: 'snapshot', tileDocumentId: tilePeer },
+            productFamily: { kind: 'family', id: 'stem:door-engraving', label: 'Door Engraving' },
+          },
+        ],
+      });
+
+      const loaded = await loadProject(id);
+      expect(loaded).not.toBeNull();
+      expect(loaded!.documents.map((doc) => doc.id)).toEqual(['variant-a', 'variant-b']);
+      expect('productFamily' in loaded!.documents[0]!).toBe(false);
+      expect(loaded!.documents[1]!.productFamily).toEqual({
+        kind: 'family',
+        id: 'stem:door-engraving',
+        label: 'Door Engraving',
+      });
+
+      // Reads never rewrite or delete the stored record on disk.
+      const rawRow = (await readRawProjects()).find(
+        (candidate) => Boolean(candidate && typeof candidate === 'object' && (candidate as { id?: unknown }).id === id),
+      ) as { documents: Array<Record<string, unknown>> } | undefined;
+      expect(rawRow?.documents[0]?.productFamily).toEqual(productFamily);
+
+      // The bad override is ignored in the grouped view, both after load and if passed unnormalized.
+      const groupedFromLoaded = groupProductFamilies(loaded!.documents);
+      expect(groupedFromLoaded.families.map((family) => ({
+        id: family.id,
+        ids: family.photos.map((photo) => photo.id),
+      }))).toEqual([{ id: 'stem:door-engraving', ids: ['variant-a', 'variant-b'] }]);
+      expect(groupedFromLoaded.loose).toEqual([]);
+
+      const groupedFromRaw = groupProductFamilies([
+        {
+          ...loaded!.documents[0]!,
+          productFamily: productFamily as LibraryProductFamilyOverride,
+        },
+        loaded!.documents[1]!,
+      ]);
+      expect(groupedFromRaw.families.map((family) => ({
+        id: family.id,
+        ids: family.photos.map((photo) => photo.id),
+      }))).toEqual([{ id: 'stem:door-engraving', ids: ['variant-a', 'variant-b'] }]);
+    }
+
+    const loadedIds = new Set((await loadProjects()).map((item) => item.id));
+    for (const id of Object.keys(invalid)) {
+      expect(loadedIds.has(id)).toBe(true);
+    }
+
+    // Tile integrity keeps every photo's snapshot referenced across reconciliation passes and grace expiry.
+    const t0 = 10_000;
+    const firstPass = await reconcileTileIntegrity(physicalTiles, t0);
+    expect(firstPass.referencedTileIds).toEqual([...physicalTiles].sort());
+    expect(firstPass.orphanTileIds).toEqual([]);
+    const secondPass = await reconcileTileIntegrity(physicalTiles, t0 + TILE_REPAIR_ORPHAN_GRACE_MS + 1_000);
+    expect(secondPass.orphanTileIds).toEqual([]);
+    expect(await claimTileDeletion('worker-1', t0 + TILE_REPAIR_ORPHAN_GRACE_MS + 2_000)).toBeNull();
+
+    // Unrelated mutations on a project that had an unrecognized override succeed cleanly.
+    const rated = await mutateProject('bad-family-future-key', (current) => ({
+      ...current,
+      updatedAt: current.updatedAt + 1,
+      documents: current.documents.map((doc) => (doc.id === 'variant-a' ? { ...doc, rating: 4 } : doc)),
+    }));
+    expect(rated.status).toBe('changed');
+  });
+
+  it('refuses writes carrying a malformed or unknown-key product-family override', async () => {
+    const base = makeProject({
+      id: 'write-guarded',
+      documents: [
+        {
+          ...(makeProject().documents[0] as LibraryDocumentRef),
+          id: 'doc-1',
+          title: '01-custom-door-engraving-silver.jpg',
+        },
+      ],
+    });
+    const savedBase = await saveProject(base);
+    useLibraryStore.setState({ projects: [savedBase] });
+
+    const invalidOverrides: unknown[] = [
+      'door-engraving',
+      null,
+      ['loose'],
+      { kind: 'unknown' },
+      { kind: 'family', id: '', label: 'Door' },
+      { kind: 'family', id: 'door', label: '' },
+      { kind: 'loose', id: 'extra' },
+      { kind: 'family', id: 'stem:door', label: 'Door', extra: true },
+      { kind: 'family', id: 'x'.repeat(241), label: 'Door' },
+      { kind: 'family', id: 'door', label: 'x'.repeat(241) },
+    ];
+
+    for (const bad of invalidOverrides) {
+      await expect(
+        saveProject({
+          ...base,
+          id: 'fresh-invalid',
+          documents: [{ ...base.documents[0]!, productFamily: bad as LibraryProductFamilyOverride }],
+        }),
+      ).rejects.toThrow('Cannot store a malformed product family override.');
+      expect(await loadProject('fresh-invalid')).toBeNull();
+
+      await expect(
+        mutateProject('write-guarded', (current) => ({
+          ...current,
+          updatedAt: current.updatedAt + 1,
+          documents: [{ ...current.documents[0]!, productFamily: bad as LibraryProductFamilyOverride }],
+        })),
+      ).rejects.toThrow('Cannot store a malformed product family override.');
+
+      await expect(
+        appendProjectDocument(
+          'write-guarded',
+          {
+            ...base.documents[0]!,
+            id: 'doc-2',
+            source: { kind: 'snapshot', tileDocumentId: 'library/doc-2' },
+            productFamily: bad as LibraryProductFamilyOverride,
+          },
+          5_000,
+        ),
+      ).rejects.toThrow('Cannot store a malformed product family override.');
+
+      await expect(
+        useLibraryStore.getState().setDocumentProductFamily(
+          'write-guarded',
+          'doc-1',
+          (bad === null ? undefined : bad) as LibraryProductFamilyOverride,
+        ),
+      ).rejects.toThrow('Cannot store a malformed product family override.');
+
+      await expect(
+        useLibraryStore.getState().setDocumentProductFamily(
+          'missing-project',
+          'missing-doc',
+          (bad === null ? undefined : bad) as LibraryProductFamilyOverride,
+        ),
+      ).rejects.toThrow('Cannot store a malformed product family override.');
+    }
+
+    // Valid overrides and clearing with `null` still succeed through the store write path.
+    const assigned = await useLibraryStore.getState().setDocumentProductFamily(
+      'write-guarded',
+      'doc-1',
+      { kind: 'family', id: 'stem:door-engraving', label: 'Door Engraving' },
+    );
+    expect(assigned.status).toBe('changed');
+    expect((await loadProject('write-guarded'))?.documents[0]?.productFamily).toEqual({
+      kind: 'family',
+      id: 'stem:door-engraving',
+      label: 'Door Engraving',
+    });
+
+    const cleared = await useLibraryStore.getState().setDocumentProductFamily('write-guarded', 'doc-1', null);
+    expect(cleared.status).toBe('changed');
+    expect('productFamily' in ((await loadProject('write-guarded'))!.documents[0]!)).toBe(false);
   });
 
   it('drops a project whose sync meta is malformed', async () => {

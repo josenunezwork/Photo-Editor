@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a80d32d270e7f88210e1227fe2b150c65e024d35",
-  "editorRevision": "a80d32d270e7f88210e1227fe2b150c65e024d35",
+  "qualifiedBase": "37ea8a04e514249a585b676fd6c5e72e20fc93ae",
+  "editorRevision": "37ea8a04e514249a585b676fd6c5e72e20fc93ae",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "1d92cdd9dea6aab0c7bce11cbea4a064d51b00827a71868a2f0ada97942480ae",
-      "bytes": 115629
+      "sha256": "b98634e6a07f22363c585e157c48dfefdb8645e437627d268021de64fea85a34",
+      "bytes": 115743
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "a6d6e251d92ff7470fe7c62f2bfad2dc6eb8faf72267e255b8c651a89a857d65",
-      "bytes": 57867
+      "sha256": "496f3095581ce37b449024a3a51daa0eb946c8e50fefbd67b718d811ba9b58d5",
+      "bytes": 58161
     },
     {
       "path": "scripts/ci-browser-proof.ts",
@@ -2486,8 +2486,8 @@
     },
     {
       "path": "scripts/sw-build.ts",
-      "sha256": "96bffe9a9c412a0d076fe520ad81fb37f9d44ab32b8e959d3cfc28402668dee8",
-      "bytes": 39528
+      "sha256": "c618b9f742e989c63580592cb1cbdd093ba62a62752ea73e5ca10d4ca9e5b50b",
+      "bytes": 39748
     },
     {
       "path": "scripts/ui-census-coverage.d.mts",
@@ -7706,8 +7706,8 @@
     },
     {
       "path": "src/lib/library/libraryDb.ts",
-      "sha256": "5ee7ce7fc3a19add0a9c31abe7178264b5ad5a2310a07349a85adc031ad2ca85",
-      "bytes": 119365
+      "sha256": "1e5c1c36b04bee3ca1f0541a9fb44571876bf97807e239d5bb3de0cbe08f0fe0",
+      "bytes": 122535
     },
     {
       "path": "src/lib/library/libraryMaintenance.ts",
@@ -7891,8 +7891,8 @@
     },
     {
       "path": "src/lib/library/types.ts",
-      "sha256": "c77288f92c77a8800c1c9687ae5ef1c461922e381485697f4acf70f9ab89b7a8",
-      "bytes": 13082
+      "sha256": "03af596ae315e3a7413d93c1bc8b25fe38cec76e09a02bfaef9ab8323c65ed13",
+      "bytes": 13606
     },
     {
       "path": "src/lib/marketplace/busySceneCutout.ts",
@@ -9241,8 +9241,8 @@
     },
     {
       "path": "src/state/libraryStore.ts",
-      "sha256": "8d77de3d429790a0f1e04079e0f2dedc66dcd50499dc7b954ec9abd5d92caf83",
-      "bytes": 63365
+      "sha256": "7d65da6c14ba377641ab8ce5efcb0e9d3ec6a4ca15525fad275ec71af7af5d3f",
+      "bytes": 64918
     },
     {
       "path": "src/state/projectTriageStore.ts",
@@ -14766,8 +14766,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "fabfecdd369c8fb93b2cbf629d7fc1200f245f6503746a1012df52272c09bb3e",
-      "bytes": 169134
+      "sha256": "a53619757adcdeed92d64e9db16da5e3f7e0ae6fb8d7b82e14760ae1fadc4747",
+      "bytes": 172601
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -14816,8 +14816,8 @@
     },
     {
       "path": "src/ui/projects/ProjectGridViewControls.tsx",
-      "sha256": "522f071e928f6aed75b31356d903b2df4f9d50e14a0d204bf0fc871bd9617479",
-      "bytes": 2495
+      "sha256": "4eb03d7ada2c8c458bc8ae939c004076fb543a2b2771d74a67d6a874d1b97d48",
+      "bytes": 3024
     },
     {
       "path": "src/ui/projects/ProjectImportResultNotice.tsx",
@@ -15063,6 +15063,31 @@
       "path": "src/ui/projects/duplicates-lazy/projectDuplicateScan.ts",
       "sha256": "f53c9d591e6e3195e03887737ba7d38af40beda144da67116c162c1a832ea659",
       "bytes": 6070
+    },
+    {
+      "path": "src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx",
+      "sha256": "b47311e0c5a4040d67579a68295f69c5faad0a6e73e27222f33ef4ee3c256b53",
+      "bytes": 29454
+    },
+    {
+      "path": "src/ui/projects/families-lazy/productFamilies.ts",
+      "sha256": "0f1e3326e0d01075b36196b495935994a32726e8a8dbead030967e513bb3c1a2",
+      "bytes": 19726
+    },
+    {
+      "path": "src/ui/projects/families-lazy/productFamilyCopy.ts",
+      "sha256": "def486f53ad4c4e77172f249e5c197f9eefe9cdb76e83e53167e6d4d5c356c0a",
+      "bytes": 2147
+    },
+    {
+      "path": "src/ui/projects/families-lazy/productFamilyShapes.ts",
+      "sha256": "13782b6fa4311398e85cf4dfbc8bf94d5838a4b26a3981c12a077b9ff0579264",
+      "bytes": 9811
+    },
+    {
+      "path": "src/ui/projects/families-lazy/projectFamilyScan.ts",
+      "sha256": "e60a8709f3947762cb7b169ec62dff29c83a35973490287e3fd2878872e3b988",
+      "bytes": 5465
     },
     {
       "path": "src/ui/projects/folderScanCopy.ts",
@@ -15456,13 +15481,13 @@
     },
     {
       "path": "src/ui/projects/projectGridCopy.ts",
-      "sha256": "cee5b44badf075926576dc68eb22335bddc1a44586698a92521203a4ff70c2cb",
-      "bytes": 1440
+      "sha256": "37feb3571e91bf977659bc3a8ffed396301a0eacd60dd80eb9a00850be810d38",
+      "bytes": 1476
     },
     {
       "path": "src/ui/projects/projectGridViewState.ts",
-      "sha256": "cb18f3afccc38388344e76248ae07176f32551a886655e298008f2793a379e4b",
-      "bytes": 9533
+      "sha256": "93003f8405d2a49aef12fa41b5cad3706c69fc6f1efe52c12607fe666a87168d",
+      "bytes": 9601
     },
     {
       "path": "src/ui/projects/projectImportResultCopy.ts",
@@ -15761,8 +15786,8 @@
     },
     {
       "path": "src/ui/projects/useProjectGridInteraction.ts",
-      "sha256": "62313fe90da2e6bebe9d520f7f1ded5b9c56a86589a75d63c147623716b6d440",
-      "bytes": 23910
+      "sha256": "48b0cadd4c5de1675ea3369c5ca8307186b8effc3957e9b3a0b16675c65b0c4f",
+      "bytes": 24240
     },
     {
       "path": "src/ui/projects/useProjectGridMetadata.ts",
@@ -15886,8 +15911,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "8f5ae9d0c09848b5d6cc082389bd01a0555259ffbf5325c01a8688892bb7e0e8",
-      "bytes": 123689
+      "sha256": "b1f16002c75be5c4b0c85d3af7ed4a3e69a5735aa9b1bf1911d8e93967dde1f6",
+      "bytes": 124046
     }
   ]
 }

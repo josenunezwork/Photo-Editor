@@ -6,11 +6,20 @@ import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 
 const BUTTON = 'focus-ring inline-flex h-8 shrink-0 items-center justify-center rounded border border-border bg-input text-[12px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
 
-export function ProjectGridViewControls({ size, square, onSizeChange, onSquareChange }: {
+export function ProjectGridViewControls({
+  size,
+  square,
+  groupByProduct = false,
+  onSizeChange,
+  onSquareChange,
+  onGroupByProductChange,
+}: {
   size: number;
   square: boolean;
+  groupByProduct?: boolean;
   onSizeChange: (size: number) => void;
   onSquareChange: (square: boolean) => void;
+  onGroupByProductChange?: (groupByProduct: boolean) => void;
 }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   return <>
@@ -30,6 +39,12 @@ export function ProjectGridViewControls({ size, square, onSizeChange, onSquareCh
           </label>
           <label className="flex items-center gap-2"><input className="focus-ring accent-accent" type="checkbox" checked={square}
             onChange={event => onSquareChange(event.currentTarget.checked)} />{COPY.square}</label>
+          {onGroupByProductChange ? <label className="flex items-center gap-2">
+            <input className="focus-ring accent-accent" type="checkbox" checked={groupByProduct}
+              data-project-group-by-product="true"
+              onChange={event => onGroupByProductChange(event.currentTarget.checked)} />
+            {COPY.groupByProduct}
+          </label> : null}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

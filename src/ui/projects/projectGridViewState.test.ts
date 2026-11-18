@@ -10,9 +10,9 @@ describe('project grid view preferences', () => {
   beforeEach(() => localStorage.clear());
   it('retains criteria, sort, selection, scroll and tile preferences independently per project', () => {
     writeProjectGridView('a', { query: { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 450 });
-    writeProjectGridView('a', { square: true, size: 2 });
-    expect(readProjectGridView('a')).toMatchObject({ query: { title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 450, square: true, size: 2 });
-    expect(readProjectGridView('b')).toMatchObject({ query: EMPTY_PROJECT_PHOTO_QUERY, sort: 'added', selected: [], scrollTop: 0 });
+    writeProjectGridView('a', { square: true, groupByProduct: true, size: 2 });
+    expect(readProjectGridView('a')).toMatchObject({ query: { title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 450, square: true, groupByProduct: true, size: 2 });
+    expect(readProjectGridView('b')).toMatchObject({ query: EMPTY_PROJECT_PHOTO_QUERY, sort: 'added', selected: [], scrollTop: 0, groupByProduct: false });
   });
   it('rejects broken or unbounded saved preferences', () => {
     localStorage.setItem('gimpshop.projectGrid.v1:a', '{');
