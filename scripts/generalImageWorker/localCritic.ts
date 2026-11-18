@@ -1,11 +1,16 @@
 /**
  * Deterministic check of an image-service result on the worker, run before the result leaves it and before any paid review.
  *
- * It measures the defects image models commonly add — padding or letterbox bands, a baked transparency checkerboard,
- * transparent holes, a blank frame, changes, colour cast and lost detail outside the allowed region — and repairs the ones
- * that have one safe answer: a padded frame whose content is the whole photo scaled down is cropped and scaled back so it
- * lines up with the photo again, and pixels outside the allowed region are restored by the caller's own mask rule. The
- * verdict is `broken` only for defects no prompt intends; a clean verdict never stands in for a review of the goal.
+ * It measures the defects image models commonly add — padding or letterbox bands, a painted transparency checkerboard,
+ * transparent holes, a blank frame, changes, colour cast and lost detail outside the allowed region. It changes pixels in
+ * one case only: a padded frame whose content is the whole photo drawn smaller is cropped and scaled back into place, and
+ * only when the request is known not to have asked for any framing (a requested border, mat, letterbox or zoom-out looks
+ * exactly like padding). Pixels outside the allowed region are restored by the caller's own mask rule. The verdict is
+ * `broken` only for defects no prompt intends; a clean verdict never stands in for a review of the goal.
+ *
+ * Measurements run on a point-sampled copy of at most about one megapixel, so a full-size draft costs a fraction of a
+ * second; the crop itself, when it happens, runs at full resolution. The source's analysis is cached, since every result
+ * of a task is checked against the same source.
  */
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
@@ -18,25 +23,52 @@ import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
 
 type Pixels = Pick<GeneralImagePixels, 'width' | 'height' | 'rgbaBase64'>;
 
+/**
+ * Whether the request asked for framing. `unknown` (an older page, or a path that does not say) is treated like
+ * `intended`: a frame is reported, never cropped.
+ */
+export type GeneralImageFrameIntent = 'not-intended' | 'intended' | 'unknown';
+
+/** Words that ask for a frame, border, letterbox, a squarer or wider canvas, or room around the subject. Over-matching only costs a crop. */
+const FRAMING_WORDS = /\b(?:re)?fram(?:e|ed|es|ing)\b|\bborders?\b|\bbordered\b|\bmat(?:s|te|ted)?\b|\bletter-?box(?:ed|ing)?\b|\bpillar-?box(?:ed|ing)?\b|\bbars?\b|\bpad(?:s|ded|ding)?\b|\bsquare\b|\bzoom(?:ed|ing|s)?\s+out\b|\broom\b|\bmargins?\b|\bcanvas\b|\bextend(?:s|ed|ing)?\b|\bextension\b|\bexpand(?:s|ed|ing)?\b|\bout-?paint(?:s|ed|ing)?\b|\bwiden(?:s|ed|ing)?\b|\bwider\b|\bwhitespace\b|\bwhite space\b/i;
+
+/** Conservative English check of an image prompt: true when it may have asked for framing. */
+export function generalImageFramingRequested(prompt: string): boolean {
+  return FRAMING_WORDS.test(prompt);
+}
+
 /** Per-channel difference above which a pixel counts as changed; JPEG-grade noise from a provider stays below it. */
 const CHANGED_DELTA = 12;
+/** Measurements run on a point-sampled copy of at most this many pixels. */
+const ANALYSIS_PIXELS = 1_048_576;
 /** A frame line must be this uniform: share of its pixels within the band tolerance. */
 const BAND_LINE_SHARE = 0.97;
 const BAND_TOLERANCE = 10;
 /** A band thinner than this is ordinary edge content, not padding. */
 const BAND_MIN_FRACTION = 0.004;
 const BAND_MAX_FRACTION = 0.45;
-/** The cropped-back frame must line up with the photo far better than the padded one did. */
+/** The cropped-back frame must line up with the photo far better than the same rectangle does in place. */
 const FRAME_ALIGNMENT_GAIN = 0.6;
 const FRAME_ALIGNMENT_MIN_DROP = 3;
 const ALIGNMENT_GRID = 32;
-/** Share of the image a new checkerboard must cover to count as baked transparency. */
-const CHECKER_BROKEN_FRACTION = 0.01;
+/**
+ * A painted checkerboard is square cells alternating along both rows and columns between the grey pairs editors use to
+ * show transparency (white/#CCC, #CCC/#999, #999/#666, white/#E6E6E6). A real stripe, fence or tiled floor fails one of these.
+ */
+const PAINTED_PAIRS: readonly (readonly [number, number])[] = [[255, 204], [204, 153], [153, 102], [255, 230]];
+const PAIR_TOLERANCE = 8;
+const CHECKER_MIN_RUN = 3;
+const CHECKER_MAX_RUN = 64;
+/** Refusal needs a large painted area, most of what changed; a smaller one is reported as uncertain. */
+const CHECKER_BROKEN_FRACTION = 0.05;
+const CHECKER_BROKEN_CHANGED_SHARE = 0.25;
+const CHECKER_REPORTED_FRACTION = 0.01;
 const ALPHA_LOST_FRACTION = 0.01;
 const CAST_DRIFT_LEVELS = 6;
 const DETAIL_LOSS_RATIO = 0.7;
 const BLANK_STDDEV = 2;
 const BLANK_SOURCE_STDDEV = 10;
+const SOURCE_CACHE_ENTRIES = 4;
 
 export interface GeneralImageLocalCriticInput {
   /** The pixels the edit started from, at result size. */
@@ -45,8 +77,10 @@ export interface GeneralImageLocalCriticInput {
   readonly result: Pixels;
   /** The region the edit may change, restored outside by `restore`; null when the whole image may change. */
   readonly mask: Pixels | null;
-  /** The caller's own outside-region rule, applied after the frame repair; null when it cannot apply. */
+  /** The caller's own outside-region rule, applied after any frame repair. */
   readonly restore?: (pixels: GeneralImagePixels) => GeneralImagePixels | null;
+  /** Defaults to `unknown`, which never crops. */
+  readonly frameIntent?: GeneralImageFrameIntent;
 }
 
 export interface GeneralImageLocalCriticOutcome {
@@ -55,64 +89,87 @@ export interface GeneralImageLocalCriticOutcome {
 }
 
 interface Bands { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
+interface Sampled { readonly bytes: Uint8Array; readonly width: number; readonly height: number }
 
 const luminance = (bytes: Uint8Array, offset: number): number => 0.299 * bytes[offset]! + 0.587 * bytes[offset + 1]! + 0.114 * bytes[offset + 2]!;
 const round = (value: number, places = 4): number => { const scale = 10 ** places; return Math.round(value * scale) / scale; };
+const percent = (value: number): string => `${(100 * value).toFixed(1)}%`;
+const factorFor = (width: number, height: number): number => Math.max(1, Math.ceil(Math.sqrt(width * height / ANALYSIS_PIXELS)));
+
+/** Every `factor`-th pixel along both axes; point sampling keeps painted cell edges and band edges sharp. */
+function sample(bytes: Uint8Array, width: number, height: number, factor: number): Sampled {
+  if (factor === 1) return { bytes, width, height };
+  const sampledWidth = Math.ceil(width / factor), sampledHeight = Math.ceil(height / factor), out = new Uint8Array(sampledWidth * sampledHeight * 4);
+  for (let y = 0; y < sampledHeight; y++) for (let x = 0; x < sampledWidth; x++) out.set(bytes.subarray(((y * factor) * width + x * factor) * 4, ((y * factor) * width + x * factor) * 4 + 4), (y * sampledWidth + x) * 4);
+  return { bytes: out, width: sampledWidth, height: sampledHeight };
+}
+
+const paintedPair = (a: number, b: number): boolean => {
+  const high = Math.max(a, b), low = Math.min(a, b);
+  return PAINTED_PAIRS.some(([pairHigh, pairLow]) => Math.abs(high - pairHigh) <= PAIR_TOLERANCE && Math.abs(low - pairLow) <= PAIR_TOLERANCE);
+};
 
 /**
- * Marks pixels that belong to a run-length checkerboard along rows: neutral runs of 4–64 px alternating between two grey
- * levels 12–120 apart with matching lengths, the pattern image models paint when asked for transparency.
+ * Run lengths of painted-checker runs along one axis (0 where none): neutral runs alternating with a neighbour run of a
+ * painted partner grey and matching length.
  */
-export function generalImageCheckerMask(bytes: Uint8Array, width: number, height: number): Uint8Array {
-  const marks = new Uint8Array(width * height);
+function checkerRuns(bytes: Uint8Array, width: number, height: number, alongRows: boolean): Uint8Array {
+  const runs = new Uint8Array(width * height);
+  const lines = alongRows ? height : width, length = alongRows ? width : height;
+  const pixelAt = (line: number, index: number) => alongRows ? line * width + index : index * width + line;
   const starts: number[] = [], lengths: number[] = [], levels: number[] = [];
-  for (let y = 0; y < height; y++) {
+  for (let line = 0; line < lines; line++) {
     starts.length = 0; lengths.length = 0; levels.length = 0;
-    let x = 0;
-    while (x < width) {
-      const offset = (y * width + x) * 4;
-      const r = bytes[offset]!, g = bytes[offset + 1]!, b = bytes[offset + 2]!, a = bytes[offset + 3]!;
-      const neutral = a >= 200 && Math.max(r, g, b) - Math.min(r, g, b) <= 8;
-      if (!neutral) { starts.push(x); lengths.push(1); levels.push(-1); x++; continue; }
+    let index = 0;
+    while (index < length) {
+      const offset = pixelAt(line, index) * 4;
+      const r = bytes[offset]!, g = bytes[offset + 1]!, b = bytes[offset + 2]!;
+      if (bytes[offset + 3]! < 200 || Math.max(r, g, b) - Math.min(r, g, b) > 8) { starts.push(index); lengths.push(1); levels.push(-1); index++; continue; }
       const level = luminance(bytes, offset);
-      let end = x + 1;
-      while (end < width) {
-        const next = (y * width + end) * 4;
-        const nr = bytes[next]!, ng = bytes[next + 1]!, nb = bytes[next + 2]!;
+      let end = index + 1;
+      while (end < length) {
+        const next = pixelAt(line, end) * 4, nr = bytes[next]!, ng = bytes[next + 1]!, nb = bytes[next + 2]!;
         if (bytes[next + 3]! < 200 || Math.max(nr, ng, nb) - Math.min(nr, ng, nb) > 8 || Math.abs(luminance(bytes, next) - level) > 4) break;
         end++;
       }
-      starts.push(x); lengths.push(end - x); levels.push(level); x = end;
+      starts.push(index); lengths.push(end - index); levels.push(level); index = end;
     }
-    for (let index = 0; index < starts.length; index++) {
-      const length = lengths[index]!, level = levels[index]!;
-      if (level < 0 || length < 4 || length > 64) continue;
+    for (let run = 0; run < starts.length; run++) {
+      const runLength = lengths[run]!, level = levels[run]!;
+      if (level < 0 || runLength < CHECKER_MIN_RUN || runLength > CHECKER_MAX_RUN) continue;
       const alternates = (other: number): boolean => {
-        if (other < 0 || other >= starts.length) return false;
-        const otherLevel = levels[other]!, otherLength = lengths[other]!, gap = Math.abs(otherLevel - level);
-        return otherLevel >= 0 && gap >= 12 && gap <= 120 && Math.abs(otherLength - length) <= Math.max(2, 0.15 * length);
+        if (other < 0 || other >= starts.length || levels[other]! < 0) return false;
+        return paintedPair(level, levels[other]!) && Math.abs(lengths[other]! - runLength) <= Math.max(1, 0.2 * runLength);
       };
-      // An edge run of the row may meet content or the border on one side, so one alternating neighbour is enough there.
-      const before = alternates(index - 1), after = alternates(index + 1);
-      const edge = index === 0 || index === starts.length - 1 || levels[index - 1]! < 0 || levels[index + 1]! < 0;
-      if (before && after || edge && (before || after)) marks.fill(1, y * width + starts[index]!, y * width + starts[index]! + length);
+      // One alternating neighbour is enough: cells cut short at the pattern's edge still count, and the column test, the
+      // painted greys and the square cells keep stripes and real patterns out.
+      if (alternates(run - 1) || alternates(run + 1)) for (let offset = 0; offset < runLength; offset++) runs[pixelAt(line, starts[run]! + offset)] = runLength;
     }
+  }
+  return runs;
+}
+
+/** Pixels in a painted checkerboard: alternating along rows and along columns, with square cells. */
+export function generalImageCheckerMask(bytes: Uint8Array, width: number, height: number): Uint8Array {
+  const rows = checkerRuns(bytes, width, height, true), columns = checkerRuns(bytes, width, height, false), marks = new Uint8Array(width * height);
+  for (let pixel = 0; pixel < marks.length; pixel++) {
+    const across = rows[pixel]!, down = columns[pixel]!;
+    if (across > 0 && down > 0 && Math.abs(across - down) <= Math.max(1, 0.25 * Math.max(across, down))) marks[pixel] = 1;
   }
   return marks;
 }
 
-/** True when a row or column of the result is padding: one flat colour, transparent, or checkerboard, and unlike the source. */
-function padLine(result: Uint8Array, source: Uint8Array, checker: Uint8Array, offsets: (index: number) => number, count: number): boolean {
-  let r = 0, g = 0, b = 0, transparent = 0, checkered = 0, difference = 0;
+/** True when a row or column of the result is padding: one flat colour or transparent, and unlike the source. */
+function padLine(result: Uint8Array, source: Uint8Array, offsets: (index: number) => number, count: number): boolean {
+  let r = 0, g = 0, b = 0, transparent = 0, difference = 0;
   for (let index = 0; index < count; index++) {
-    const pixel = offsets(index), offset = pixel * 4;
+    const offset = offsets(index) * 4;
     r += result[offset]!; g += result[offset + 1]!; b += result[offset + 2]!;
     if (result[offset + 3]! < 16) transparent++;
-    if (checker[pixel]) checkered++;
     difference += Math.max(Math.abs(result[offset]! - source[offset]!), Math.abs(result[offset + 1]! - source[offset + 1]!), Math.abs(result[offset + 2]! - source[offset + 2]!), Math.abs(result[offset + 3]! - source[offset + 3]!));
   }
   if (difference / count < 8) return false;
-  if (transparent >= BAND_LINE_SHARE * count || checkered >= 0.9 * count) return true;
+  if (transparent >= BAND_LINE_SHARE * count) return true;
   r /= count; g /= count; b /= count;
   let flat = 0;
   for (let index = 0; index < count; index++) {
@@ -122,10 +179,10 @@ function padLine(result: Uint8Array, source: Uint8Array, checker: Uint8Array, of
   return flat >= BAND_LINE_SHARE * count;
 }
 
-/** Thickness of the padding band on each side of the result, zero where it is thinner than ordinary edge content. */
-export function measureGeneralImageFrameBands(result: Uint8Array, source: Uint8Array, width: number, height: number, checker = generalImageCheckerMask(result, width, height)): Bands {
-  const row = (y: number) => padLine(result, source, checker, x => y * width + x, width);
-  const column = (x: number) => padLine(result, source, checker, y => y * width + x, height);
+/** Thickness of the padding band on each side, zero where it is thinner than ordinary edge content or wider than a band. */
+export function measureGeneralImageFrameBands(result: Uint8Array, source: Uint8Array, width: number, height: number): Bands {
+  const row = (y: number) => padLine(result, source, x => y * width + x, width);
+  const column = (x: number) => padLine(result, source, y => y * width + x, height);
   const run = (limit: number, test: (index: number) => boolean): number => { let index = 0; while (index < limit && test(index)) index++; return index; };
   const maxRows = Math.floor(BAND_MAX_FRACTION * height), maxColumns = Math.floor(BAND_MAX_FRACTION * width);
   const minRows = Math.max(2, Math.ceil(BAND_MIN_FRACTION * height)), minColumns = Math.max(2, Math.ceil(BAND_MIN_FRACTION * width));
@@ -162,10 +219,9 @@ function resampleRect(bytes: Uint8Array, width: number, height: number, left: nu
 /** Mean luminance on a coarse grid over a rectangle; how well two views line up is the mean absolute difference of their grids. */
 function luminanceGrid(bytes: Uint8Array, width: number, left: number, top: number, rectWidth: number, rectHeight: number): Float64Array {
   const grid = new Float64Array(ALIGNMENT_GRID * ALIGNMENT_GRID), counts = new Float64Array(grid.length);
-  const step = Math.max(1, Math.floor(Math.min(rectWidth, rectHeight) / (ALIGNMENT_GRID * 8)));
-  for (let y = 0; y < rectHeight; y += step) {
+  for (let y = 0; y < rectHeight; y++) {
     const cellY = Math.min(ALIGNMENT_GRID - 1, Math.floor(y * ALIGNMENT_GRID / rectHeight));
-    for (let x = 0; x < rectWidth; x += step) {
+    for (let x = 0; x < rectWidth; x++) {
       const cell = cellY * ALIGNMENT_GRID + Math.min(ALIGNMENT_GRID - 1, Math.floor(x * ALIGNMENT_GRID / rectWidth));
       grid[cell]! += luminance(bytes, ((top + y) * width + left + x) * 4); counts[cell]!++;
     }
@@ -175,36 +231,28 @@ function luminanceGrid(bytes: Uint8Array, width: number, left: number, top: numb
 }
 const gridDistance = (a: Float64Array, b: Float64Array): number => { let sum = 0; for (let index = 0; index < a.length; index++) sum += Math.abs(a[index]! - b[index]!); return sum / a.length; };
 
-interface FrameAssessment { readonly bands: Bands; readonly repaired: Uint8Array | null; readonly aspectError: number; readonly alignmentInPlace: number; readonly alignmentAfter: number }
-
-/**
- * A banded result is padding when its inner rectangle, scaled back to the full frame, lines up with the source far better
- * than the same rectangle does where it stands: the model drew the whole photo smaller, and that rectangle is the repair.
- * Content that already lines up in place (a subject kept where it was on a new backdrop) is never moved. Alignment decides,
- * not aspect, because a photo letterboxed inside a square output and stretched back is scaled unevenly yet still lines up.
- * Bands that fail the alignment test are left alone as content (a new white backdrop looks the same at the edge).
- */
-function assessFrame(result: Uint8Array, source: Uint8Array, width: number, height: number, checker: Uint8Array): FrameAssessment {
-  const bands = measureGeneralImageFrameBands(result, source, width, height, checker);
-  const none = { bands, repaired: null, aspectError: 0, alignmentInPlace: 0, alignmentAfter: 0 };
-  if (bands.top + bands.bottom + bands.left + bands.right === 0) return none;
-  const rectWidth = width - bands.left - bands.right, rectHeight = height - bands.top - bands.bottom;
-  if (rectWidth < 2 || rectHeight < 2) return none;
-  const aspectError = Math.abs((rectWidth / rectHeight) / (width / height) - 1);
-  const scaled = resampleRect(result, width, height, bands.left, bands.top, rectWidth, rectHeight);
-  const alignmentInPlace = gridDistance(luminanceGrid(result, width, bands.left, bands.top, rectWidth, rectHeight), luminanceGrid(source, width, bands.left, bands.top, rectWidth, rectHeight));
-  const alignmentAfter = gridDistance(luminanceGrid(scaled, width, 0, 0, width, height), luminanceGrid(source, width, 0, 0, width, height));
-  const padding = alignmentAfter <= FRAME_ALIGNMENT_GAIN * alignmentInPlace && alignmentInPlace - alignmentAfter >= FRAME_ALIGNMENT_MIN_DROP;
-  return { bands, repaired: padding ? scaled : null, aspectError, alignmentInPlace, alignmentAfter };
-}
-
 const luminanceStdDev = (bytes: Uint8Array): number => {
   let sum = 0, squares = 0, count = 0;
-  const stride = Math.max(4, Math.floor(bytes.length / 4 / 250_000) * 4);
-  for (let offset = 0; offset < bytes.length; offset += stride) { const value = luminance(bytes, offset); sum += value; squares += value * value; count++; }
+  for (let offset = 0; offset < bytes.length; offset += 4) { const value = luminance(bytes, offset); sum += value; squares += value * value; count++; }
   const mean = sum / count;
   return Math.sqrt(Math.max(0, squares / count - mean * mean));
 };
+
+interface SourceAnalysis { readonly sampled: Sampled; readonly checker: Uint8Array; readonly grid: Float64Array; readonly deviation: number }
+const sourceCache = new Map<string, SourceAnalysis>();
+/** One task checks every result against the same source; the cache keeps its sampled copy and checker mask. */
+function analyseSource(source: Pixels, factor: number): SourceAnalysis | null {
+  const key = `${source.width}x${source.height}:${source.rgbaBase64}`;
+  const cached = sourceCache.get(key);
+  if (cached) { sourceCache.delete(key); sourceCache.set(key, cached); return cached; }
+  const bytes = decodeGeneralImagePixels(source);
+  if (!bytes) return null;
+  const sampled = sample(bytes, source.width, source.height, factor);
+  const analysis = { sampled, checker: generalImageCheckerMask(sampled.bytes, sampled.width, sampled.height), grid: luminanceGrid(sampled.bytes, sampled.width, 0, 0, sampled.width, sampled.height), deviation: luminanceStdDev(sampled.bytes) };
+  sourceCache.set(key, analysis);
+  while (sourceCache.size > SOURCE_CACHE_ENTRIES) sourceCache.delete(sourceCache.keys().next().value!);
+  return analysis;
+}
 
 interface OutsideMeasurement { readonly changedFraction: number; readonly cast: readonly [number, number, number]; readonly detailRatio: number | null }
 
@@ -212,7 +260,7 @@ interface OutsideMeasurement { readonly changedFraction: number; readonly cast: 
 function measureOutside(result: Uint8Array, source: Uint8Array, support: Uint8Array, width: number, height: number): OutsideMeasurement | null {
   let outside = 0, changed = 0, red = 0, green = 0, blue = 0, resultEnergy = 0, sourceEnergy = 0;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const pixel = y * width + x, offset = pixel * 4;
+    const offset = (y * width + x) * 4;
     if (support[offset + 3]! !== 0) continue;
     outside++;
     const dr = result[offset]! - source[offset]!, dg = result[offset + 1]! - source[offset + 1]!, db = result[offset + 2]! - source[offset + 2]!;
@@ -240,41 +288,72 @@ function countChanged(result: Uint8Array, source: Uint8Array, checker: Uint8Arra
   return { changed, checker: checkered, alphaLost };
 }
 
-const percent = (value: number): string => `${(100 * value).toFixed(1)}%`;
+/** Full-resolution band thickness near a sampled estimate; the estimate scaled up when the full-size edge reads differently. */
+function refineBands(estimate: Bands, factor: number, raw: Uint8Array, source: Uint8Array, width: number, height: number): Bands {
+  if (factor === 1) return estimate;
+  const full = measureGeneralImageFrameBands(raw, source, width, height);
+  const pick = (sampled: number, measured: number, limit: number) => sampled === 0 ? 0 : Math.abs(measured - sampled * factor) <= 2 * factor ? measured : Math.min(limit, sampled * factor);
+  return { top: pick(estimate.top, full.top, height), bottom: pick(estimate.bottom, full.bottom, height), left: pick(estimate.left, full.left, width), right: pick(estimate.right, full.right, width) };
+}
 
 /**
- * Checks one result and returns the repaired pixels with the report; null when the result, source or mask cannot be read at
- * the same size, in which case the caller keeps its own path unchanged.
+ * Checks one result and returns the (possibly repaired) pixels with the report; null when the result, source or mask cannot
+ * be read at the same size, in which case the caller keeps its own path unchanged.
  */
 export function runGeneralImageLocalCritic(input: GeneralImageLocalCriticInput): GeneralImageLocalCriticOutcome | null {
   const { width, height } = input.source;
   if (input.result.width !== width || input.result.height !== height || input.mask && (input.mask.width !== width || input.mask.height !== height)) return null;
-  const source = decodeGeneralImagePixels(input.source), raw = decodeGeneralImagePixels(input.result), support = input.mask ? decodeGeneralImagePixels(input.mask) : null;
-  if (!source || !raw || input.mask && !support) return null;
+  const factor = factorFor(width, height), frameIntent = input.frameIntent ?? 'unknown';
+  const raw = decodeGeneralImagePixels(input.result), supportFull = input.mask ? decodeGeneralImagePixels(input.mask) : null;
+  const source = analyseSource(input.source, factor);
+  if (!raw || !source || input.mask && !supportFull) return null;
+  const sw = source.sampled.width, sh = source.sampled.height, sampledTotal = sw * sh;
+  const support = supportFull ? sample(supportFull, width, height, factor).bytes : null;
   const defects = new Set<GeneralImageLocalCriticDefect>(), repairs: GeneralImageLocalCriticRepair[] = [], notes: string[] = [];
-  const measurements: Record<string, number> = {};
-  const total = width * height;
+  const measurements: Record<string, number> = { analysisScale: factor };
 
-  const sourceChecker = generalImageCheckerMask(source, width, height);
-  const rawChecker = generalImageCheckerMask(raw, width, height);
-  const frame = assessFrame(raw, source, width, height, rawChecker);
-  const banded = frame.bands.top + frame.bands.right + frame.bands.bottom + frame.bands.left > 0;
-  if (banded) {
-    Object.assign(measurements, { frameTop: frame.bands.top, frameRight: frame.bands.right, frameBottom: frame.bands.bottom, frameLeft: frame.bands.left, frameAspectError: round(frame.aspectError), frameAlignmentInPlace: round(frame.alignmentInPlace, 2), frameAlignmentAfter: round(frame.alignmentAfter, 2) });
+  // Padding: flat or transparent edge bands whose inner rectangle, stretched to the whole frame, lines up with the photo far
+  // better than it does where it stands — the model drew the whole photo smaller. Alignment decides, not aspect, because a
+  // photo letterboxed inside a square output and stretched back is scaled unevenly yet still lines up. Content that already
+  // lines up in place (a subject kept where it was on a new backdrop) is not padding.
+  const rawSampled = sample(raw, width, height, factor);
+  const bands = measureGeneralImageFrameBands(rawSampled.bytes, source.sampled.bytes, sw, sh);
+  let padded = false;
+  if (bands.top + bands.right + bands.bottom + bands.left > 0) {
+    const rectWidth = sw - bands.left - bands.right, rectHeight = sh - bands.top - bands.bottom;
+    if (rectWidth >= 2 && rectHeight >= 2) {
+      const content = luminanceGrid(rawSampled.bytes, sw, bands.left, bands.top, rectWidth, rectHeight);
+      const inPlace = gridDistance(content, luminanceGrid(source.sampled.bytes, sw, bands.left, bands.top, rectWidth, rectHeight)), scaledBack = gridDistance(content, source.grid);
+      padded = scaledBack <= FRAME_ALIGNMENT_GAIN * inPlace && inPlace - scaledBack >= FRAME_ALIGNMENT_MIN_DROP;
+      Object.assign(measurements, { frameTop: bands.top * factor, frameRight: bands.right * factor, frameBottom: bands.bottom * factor, frameLeft: bands.left * factor, frameAlignmentInPlace: round(inPlace, 2), frameAlignmentAfter: round(scaledBack, 2) });
+    }
   }
-  const sides = `${frame.bands.top} px top, ${frame.bands.right} right, ${frame.bands.bottom} bottom, ${frame.bands.left} left`;
-  let working = raw;
-  if (frame.repaired) {
-    working = frame.repaired; defects.add('frame'); repairs.push('frame-cropped');
-    notes.push(`The result was padded (${sides}); the padding was cropped and the photo scaled back into place.`);
+  let working = raw, cropped = false;
+  if (padded) {
+    defects.add('frame');
+    const sides = `${measurements.frameTop} px top, ${measurements.frameRight} right, ${measurements.frameBottom} bottom, ${measurements.frameLeft} left`;
+    if (frameIntent === 'not-intended') {
+      const sourceFull = decodeGeneralImagePixels(input.source);
+      if (!sourceFull) return null;
+      const full = refineBands(bands, factor, raw, sourceFull, width, height);
+      Object.assign(measurements, { frameTop: full.top, frameRight: full.right, frameBottom: full.bottom, frameLeft: full.left });
+      working = resampleRect(raw, width, height, full.left, full.top, width - full.left - full.right, height - full.top - full.bottom);
+      cropped = true; repairs.push('frame-cropped');
+      notes.push(`The result was padded (${full.top} px top, ${full.right} right, ${full.bottom} bottom, ${full.left} left); the padding was cropped and the photo scaled back into place.`);
+    } else notes.push(`The result looks padded (${sides}); the request may have asked for a frame, so it was left unchanged.`);
   }
 
-  const outside = support ? measureOutside(working, source, support, width, height) : null;
-  let pixels = encodeGeneralImagePixels(width, height, working);
+  const workingSampled = cropped ? sample(working, width, height, factor).bytes : rawSampled.bytes;
+  const outside = support ? measureOutside(workingSampled, source.sampled.bytes, support, sw, sh) : null;
+  let pixels = cropped ? encodeGeneralImagePixels(width, height, working) : { width, height, rgbaBase64: input.result.rgbaBase64 };
   if (!pixels) return null;
-  if (input.restore) { const restored = input.restore(pixels); if (!restored) return null; pixels = restored; }
-  const final = input.restore ? decodeGeneralImagePixels(pixels) : working;
-  if (!final || final.length !== source.length) return null;
+  let finalSampled = workingSampled;
+  if (input.restore) {
+    const restored = input.restore(pixels);
+    const restoredBytes = restored ? decodeGeneralImagePixels(restored) : null;
+    if (!restored || !restoredBytes || restoredBytes.length !== raw.length) return null;
+    pixels = restored; finalSampled = sample(restoredBytes, width, height, factor).bytes;
+  }
 
   if (outside) {
     const cast = Math.max(...outside.cast.map(Math.abs));
@@ -288,20 +367,20 @@ export function runGeneralImageLocalCritic(input: GeneralImageLocalCriticInput):
     if (outside.detailRatio !== null && outside.detailRatio < DETAIL_LOSS_RATIO) { defects.add('softness'); notes.push(`Detail outside the region fell to ${percent(outside.detailRatio)} of the photo's before it was restored; the edited region may be as soft.`); }
   }
 
-  const finalChecker = generalImageCheckerMask(final, width, height);
-  const counts = countChanged(final, source, finalChecker, sourceChecker);
-  const checkerFraction = counts.checker / total, alphaLostFraction = counts.alphaLost / total;
-  const deviation = luminanceStdDev(final), sourceDeviation = luminanceStdDev(source);
-  Object.assign(measurements, { changedFraction: round(counts.changed / total), checkerFraction: round(checkerFraction), alphaLostFraction: round(alphaLostFraction), luminanceStdDev: round(deviation, 2) });
-  if (checkerFraction >= CHECKER_BROKEN_FRACTION) { defects.add('checkerboard'); notes.push(`${percent(checkerFraction)} of the result is a painted transparency checkerboard.`); }
+  const finalChecker = generalImageCheckerMask(finalSampled, sw, sh);
+  const counts = countChanged(finalSampled, source.sampled.bytes, finalChecker, source.checker);
+  const checkerFraction = counts.checker / sampledTotal, checkerChangedShare = counts.changed > 0 ? counts.checker / counts.changed : 0, alphaLostFraction = counts.alphaLost / sampledTotal;
+  const deviation = luminanceStdDev(finalSampled);
+  Object.assign(measurements, { changedFraction: round(counts.changed / sampledTotal), checkerFraction: round(checkerFraction), checkerChangedShare: round(checkerChangedShare), alphaLostFraction: round(alphaLostFraction), luminanceStdDev: round(deviation, 2) });
+  const painted = checkerFraction >= CHECKER_BROKEN_FRACTION && checkerChangedShare >= CHECKER_BROKEN_CHANGED_SHARE;
+  if (checkerFraction >= CHECKER_REPORTED_FRACTION) { defects.add('checkerboard'); notes.push(`${percent(checkerFraction)} of the result is a two-tone grey checkerboard${painted ? ', painted where the photo was' : ''}.`); }
   if (alphaLostFraction >= ALPHA_LOST_FRACTION) { defects.add('transparent'); notes.push(`${percent(alphaLostFraction)} of the photo's opaque pixels became transparent.`); }
-  const blank = deviation < BLANK_STDDEV && sourceDeviation >= BLANK_SOURCE_STDDEV;
+  const blank = deviation < BLANK_STDDEV && source.deviation >= BLANK_SOURCE_STDDEV;
   if (blank) { defects.add('blank'); notes.push('The result is a single flat colour.'); }
 
   // Only defects no prompt intends refuse a result; the rest go to the paid critic exactly as before.
-  const broken = checkerFraction >= CHECKER_BROKEN_FRACTION || blank;
-  const open = [...defects].filter(defect => !(defect === 'frame' && frame.repaired) && !(defect === 'outside-change' && input.restore));
-  // Flat edges that fail the padding test are content (a plain backdrop), so they are measured but never held against the result.
+  const broken = painted || blank;
+  const open = [...defects].filter(defect => !(defect === 'frame' && cropped) && !(defect === 'outside-change' && input.restore));
   const verdict: GeneralImageLocalCriticReport['verdict'] = broken ? 'broken' : open.length === 0 ? 'clean' : 'uncertain';
   const summary = (notes.length === 0 ? 'The local check found no frame, checkerboard, transparency or outside-region defect.' : notes.join(' ')).slice(0, GENERAL_IMAGE_LOCAL_CRITIC_SUMMARY_CHARACTERS);
   return { pixels, report: Object.freeze({ verdict, defects: Object.freeze([...defects]), repairs: Object.freeze(repairs), measurements: Object.freeze(measurements), summary }) };

@@ -2,30 +2,30 @@ import { describe, expect, it } from 'vitest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageLocalCriticReport } from '@/lib/automation/generalImage/localCriticProtocol';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
-import { runGeneralImageLocalCritic } from './localCritic';
+import { generalImageFramingRequested, runGeneralImageLocalCritic } from './localCritic';
 
 const W = 120, H = 80;
-function photo(): Uint8Array {
-  const bytes = new Uint8Array(W * H * 4);
-  let state = 11;
-  for (let i = 0; i < W * H; i++) {
+function photo(width = W, height = H, seed = 11): Uint8Array {
+  const bytes = new Uint8Array(width * height * 4);
+  let state = seed;
+  for (let i = 0; i < width * height; i++) {
     state = (state * 1103515245 + 12345) >>> 0;
-    const x = i % W, y = (i - x) / W;
+    const x = i % width, y = (i - x) / width;
     // A smooth scene (sky to ground gradient, a dark object) with fine texture, so alignment and detail are both measurable.
-    const object = (x - 70) ** 2 + (y - 45) ** 2 < 300 ? -60 : 0;
-    const value = Math.round(90 + y * 1.2 + 25 * Math.sin(0.9 * x + 0.4 * y) + object + ((state >>> 16) % 9) - 4);
+    const object = (x - 0.58 * width) ** 2 + (y - 0.56 * height) ** 2 < (0.22 * height) ** 2 ? -60 : 0;
+    const value = Math.round(90 + y * 96 / height + 25 * Math.sin(0.9 * x * 120 / width + 0.4 * y * 80 / height) + object + ((state >>> 16) % 9) - 4);
     bytes.set([Math.min(255, Math.max(0, value + 20)), Math.min(255, Math.max(0, value)), Math.min(255, Math.max(0, value - 25)), 255], i * 4);
   }
   return bytes;
 }
-const pixels = (bytes: Uint8Array): GeneralImagePixels => encodeGeneralImagePixels(W, H, bytes)!;
-/** The photo drawn smaller inside a white canvas, the padding an image model adds when its output shape differs. */
-function padded(source: Uint8Array, left: number, top: number, width: number, height: number, fill: readonly number[] = [255, 255, 255, 255]): Uint8Array {
-  const out = new Uint8Array(W * H * 4);
-  for (let i = 0; i < W * H; i++) out.set(fill, i * 4);
+const pixels = (bytes: Uint8Array, width = W, height = H): GeneralImagePixels => encodeGeneralImagePixels(width, height, bytes)!;
+/** The photo drawn smaller inside a filled canvas: padding added by mistake, or a mat, border or letterbox asked for. */
+function padded(source: Uint8Array, left: number, top: number, width: number, height: number, fill: readonly number[] = [255, 255, 255, 255], frameWidth = W, frameHeight = H): Uint8Array {
+  const out = new Uint8Array(frameWidth * frameHeight * 4);
+  for (let i = 0; i < frameWidth * frameHeight; i++) out.set(fill, i * 4);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const sx = Math.min(W - 1, Math.floor((x + 0.5) * W / width)), sy = Math.min(H - 1, Math.floor((y + 0.5) * H / height));
-    out.set(source.subarray((sy * W + sx) * 4, (sy * W + sx) * 4 + 4), ((top + y) * W + left + x) * 4);
+    const sx = Math.min(frameWidth - 1, Math.floor((x + 0.5) * frameWidth / width)), sy = Math.min(frameHeight - 1, Math.floor((y + 0.5) * frameHeight / height));
+    out.set(source.subarray((sy * frameWidth + sx) * 4, (sy * frameWidth + sx) * 4 + 4), ((top + y) * frameWidth + left + x) * 4);
   }
   return out;
 }
@@ -34,6 +34,14 @@ function rectMask(x0: number, y0: number, x1: number, y1: number): Uint8Array {
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) mask.set([255, 255, 255, 255], (y * W + x) * 4);
   return mask;
 }
+/** Two-tone cells painted over a rectangle; `cellHeight` differing from `cellWidth` or 0 makes stripes. */
+function paint(target: Uint8Array, width: number, x0: number, y0: number, x1: number, y1: number, light: readonly number[], dark: readonly number[], cellWidth: number, cellHeight = cellWidth): Uint8Array {
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const on = (Math.floor(x / cellWidth) + (cellHeight === 0 ? 0 : Math.floor(y / cellHeight))) % 2 === 0;
+    target.set(on ? [...light, 255] : [...dark, 255], (y * width + x) * 4);
+  }
+  return target;
+}
 /** The worker's own outside-region rule: restore the source outside the mask and keep source alpha. */
 const restoreWith = (source: Uint8Array, mask: Uint8Array) => (candidate: GeneralImagePixels): GeneralImagePixels | null => {
   const bytes = decodeGeneralImagePixels(candidate)!;
@@ -41,44 +49,54 @@ const restoreWith = (source: Uint8Array, mask: Uint8Array) => (candidate: Genera
   return encodeGeneralImagePixels(W, H, bytes);
 };
 const meanDifference = (a: Uint8Array, b: Uint8Array): number => { let sum = 0; for (let i = 0; i < a.length; i += 4) sum += Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!); return sum / (a.length / 4 * 3); };
+const greyscale = (bytes: Uint8Array): Uint8Array => { const out = new Uint8Array(bytes.length); for (let i = 0; i < bytes.length; i += 4) { const l = Math.round(0.299 * bytes[i]! + 0.587 * bytes[i + 1]! + 0.114 * bytes[i + 2]!); out.set([l, l, l, bytes[i + 3]!], i); } return out; };
 const roundTrip = (report: unknown) => expect(parseGeneralImageLocalCriticReport(JSON.parse(JSON.stringify(report)))).toEqual(report);
 
-describe('local critic', () => {
-  it('crops a padded result back into place and reports the measured bands', () => {
+describe('local critic: frames', () => {
+  it('crops a padded result back into place only when the request asked for no framing', () => {
     const source = photo(), result = padded(source, 12, 8, 96, 64);
     const before = meanDifference(result, source);
-    const outcome = runGeneralImageLocalCritic({ source: pixels(source), result: pixels(result), mask: null })!;
-    expect(outcome.report.defects).toContain('frame');
-    expect(outcome.report.repairs).toEqual(['frame-cropped']);
-    expect(outcome.report.verdict).not.toBe('broken');
-    expect(outcome.report.measurements).toMatchObject({ frameTop: 8, frameBottom: 8, frameLeft: 12, frameRight: 12 });
-    const repaired = decodeGeneralImagePixels(outcome.pixels)!;
-    expect(meanDifference(repaired, source)).toBeLessThan(before / 4);
+    const outcome = runGeneralImageLocalCritic({ source: pixels(source), result: pixels(result), mask: null, frameIntent: 'not-intended' })!;
+    expect(outcome.report).toMatchObject({ verdict: 'clean', defects: ['frame'], repairs: ['frame-cropped'], measurements: { frameTop: 8, frameBottom: 8, frameLeft: 12, frameRight: 12 } });
+    expect(meanDifference(decodeGeneralImagePixels(outcome.pixels)!, source)).toBeLessThan(before / 4);
     roundTrip(outcome.report);
   });
 
-  it('crops transparent letterbox bands too, and keeps a stretched letterbox that still lines up', () => {
-    const source = photo(), result = padded(source, 0, 10, W, 60, [0, 0, 0, 0]);
-    const outcome = runGeneralImageLocalCritic({ source: pixels(source), result: pixels(result), mask: null })!;
-    expect(outcome.report.repairs).toEqual(['frame-cropped']);
-    expect(outcome.report.measurements).toMatchObject({ frameTop: 10, frameBottom: 10, frameLeft: 0, frameRight: 0 });
-    expect(outcome.report.measurements.alphaLostFraction).toBe(0);
+  it.each(['intended', 'unknown', undefined] as const)('leaves a requested or possibly requested frame alone and reports it uncertain (%s)', frameIntent => {
+    // A white mat, a cinematic letterbox and a transparent pad all look like padding; only the request can tell them apart.
+    const source = photo();
+    for (const result of [padded(source, 12, 8, 96, 64), padded(source, 0, 10, W, 60, [0, 0, 0, 255]), padded(source, 0, 10, W, 60, [0, 0, 0, 0])]) {
+      const outcome = runGeneralImageLocalCritic({ source: pixels(source), result: pixels(result), mask: null, ...(frameIntent ? { frameIntent } : {}) })!;
+      expect(outcome.report).toMatchObject({ verdict: 'uncertain', defects: expect.arrayContaining(['frame']), repairs: [] });
+      expect(decodeGeneralImagePixels(outcome.pixels)).toEqual(result);
+    }
   });
 
-  it('leaves a new flat backdrop alone: edge bands that are not a scaled photo are content', () => {
+  it('crops transparent letterbox bands when framing was not asked for', () => {
+    const source = photo(), result = padded(source, 0, 10, W, 60, [0, 0, 0, 0]);
+    const outcome = runGeneralImageLocalCritic({ source: pixels(source), result: pixels(result), mask: null, frameIntent: 'not-intended' })!;
+    expect(outcome.report.repairs).toEqual(['frame-cropped']);
+    expect(outcome.report.measurements).toMatchObject({ frameTop: 10, frameBottom: 10, frameLeft: 0, frameRight: 0, alphaLostFraction: 0 });
+  });
+
+  it('leaves a new flat backdrop alone even when framing was not asked for', () => {
     const source = photo(), result = new Uint8Array(W * H * 4);
     for (let i = 0; i < W * H; i++) result.set([250, 250, 250, 255], i * 4);
     for (let y = 30; y < 62; y++) for (let x = 50; x < 92; x++) result.set(source.subarray((y * W + x) * 4, (y * W + x) * 4 + 4), (y * W + x) * 4);
-    const outcome = runGeneralImageLocalCritic({ source: pixels(source), result: pixels(result), mask: null })!;
-    expect(outcome.report.repairs).toEqual([]);
-    expect(outcome.report.defects).toEqual([]);
-    expect(outcome.report.measurements.frameLeft).toBeGreaterThan(0);
+    const outcome = runGeneralImageLocalCritic({ source: pixels(source), result: pixels(result), mask: null, frameIntent: 'not-intended' })!;
+    expect(outcome.report).toMatchObject({ repairs: [], defects: [] });
     expect(decodeGeneralImagePixels(outcome.pixels)).toEqual(result);
   });
 
+  it('reads framing words in a prompt conservatively', () => {
+    for (const prompt of ['Add a white border', 'put it on a mat', 'Frame the photo', 'cinematic letterbox bars', 'pad to square', 'Zoom out and give it room', 'add margin around the product', 'extend the canvas', 'outpaint the sky', 'reframe wider']) expect(generalImageFramingRequested(prompt)).toBe(true);
+    for (const prompt of ['Make the sky bluer', 'Remove the person on the left', 'warm the skin tones', 'sharpen the bottle label']) expect(generalImageFramingRequested(prompt)).toBe(false);
+  });
+});
+
+describe('local critic: painted checkerboards', () => {
   it('refuses a painted transparency checkerboard as broken', () => {
-    const source = photo(), result = source.slice();
-    for (let y = 20; y < 60; y++) for (let x = 30; x < 90; x++) { const light = (Math.floor(x / 8) + Math.floor(y / 8)) % 2 === 0; result.set(light ? [255, 255, 255, 255] : [204, 204, 204, 255], (y * W + x) * 4); }
+    const source = photo(), result = paint(source.slice(), W, 30, 20, 90, 60, [255, 255, 255], [204, 204, 204], 8);
     const outcome = runGeneralImageLocalCritic({ source: pixels(source), result: pixels(result), mask: null })!;
     expect(outcome.report.verdict).toBe('broken');
     expect(outcome.report.defects).toContain('checkerboard');
@@ -87,6 +105,33 @@ describe('local critic', () => {
     roundTrip(outcome.report);
   });
 
+  it.each([
+    ['navy and white stripes', [30, 50, 140], [200, 200, 200], 10],
+    ['yellow and blue stripes', [230, 200, 40], [40, 90, 200], 12],
+    ['a brown and green fence', [150, 110, 70], [60, 120, 40], 8],
+  ] as const)('does not refuse a black-and-white conversion of %s', (_name, a, b, period) => {
+    const width = 600, height = 400, source = paint(photo(width, height), width, 0, 0, width, 60, a, b, period, 0);
+    const outcome = runGeneralImageLocalCritic({ source: pixels(source, width, height), result: pixels(greyscale(source), width, height), mask: null })!;
+    expect(outcome.report.verdict).not.toBe('broken');
+  });
+
+  it('does not refuse painted-grey stripes or a two-tone tiled floor in other greys', () => {
+    const stripes = paint(photo().slice(), W, 0, 0, W, H, [255, 255, 255], [204, 204, 204], 8, 0);
+    expect(runGeneralImageLocalCritic({ source: pixels(photo()), result: pixels(stripes), mask: null })!.report.defects).not.toContain('checkerboard');
+    const floor = paint(photo().slice(), W, 0, 30, W, H, [180, 180, 180], [120, 120, 120], 10);
+    expect(runGeneralImageLocalCritic({ source: pixels(photo()), result: pixels(floor), mask: null })!.report.verdict).not.toBe('broken');
+  });
+
+  it('reports a small painted checker as uncertain, not broken', () => {
+    const source = photo(), result = source.slice();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const offset = (y * W + x) * 4; result.set([source[offset + 2]!, source[offset + 1]!, source[offset]!, 255], offset); }
+    paint(result, W, 0, 0, 24, 8, [255, 255, 255], [204, 204, 204], 4);
+    const outcome = runGeneralImageLocalCritic({ source: pixels(source), result: pixels(result), mask: null })!;
+    expect(outcome.report).toMatchObject({ verdict: 'uncertain', defects: expect.arrayContaining(['checkerboard']) });
+  });
+});
+
+describe('local critic: whole frame and outside the region', () => {
   it('refuses a blank frame as broken', () => {
     const source = photo(), result = new Uint8Array(W * H * 4).fill(128);
     const outcome = runGeneralImageLocalCritic({ source: pixels(source), result: pixels(result), mask: null })!;
@@ -103,8 +148,7 @@ describe('local critic', () => {
     expect(outcome.report.verdict).toBe('uncertain');
     expect(outcome.report.measurements.outsideChangedFraction).toBeGreaterThan(0.5);
     expect(outcome.report.measurements.outsideCastDrift).toBeGreaterThan(20);
-    const final = decodeGeneralImagePixels(outcome.pixels)!;
-    expect(final[0]).toBe(source[0]);
+    expect(decodeGeneralImagePixels(outcome.pixels)![0]).toBe(source[0]);
     roundTrip(outcome.report);
   });
 
@@ -141,6 +185,22 @@ describe('local critic', () => {
   it('declines results it cannot read at the source size', () => {
     const source = photo();
     expect(runGeneralImageLocalCritic({ source: pixels(source), result: encodeGeneralImagePixels(W / 2, H, new Uint8Array(W / 2 * H * 4))!, mask: null })).toBeNull();
+  });
+});
+
+describe('local critic at draft size', () => {
+  it('measures a 3.8 MP result on a sampled copy, crops at full resolution and stays fast', () => {
+    const width = 2400, height = 1600, source = photo(width, height);
+    const result = padded(source, 96, 64, 2208, 1472, [255, 255, 255, 255], width, height);
+    const started = performance.now();
+    const outcome = runGeneralImageLocalCritic({ source: pixels(source, width, height), result: pixels(result, width, height), mask: null, frameIntent: 'not-intended' })!;
+    const elapsed = performance.now() - started;
+    expect(outcome.report.measurements).toMatchObject({ analysisScale: 2, frameTop: 64, frameBottom: 64, frameLeft: 96, frameRight: 96 });
+    expect(meanDifference(decodeGeneralImagePixels(outcome.pixels)!, source)).toBeLessThan(meanDifference(result, source) / 4);
+    const checkered = paint(source.slice(), width, 600, 400, 1800, 1200, [255, 255, 255], [204, 204, 204], 16);
+    expect(runGeneralImageLocalCritic({ source: pixels(source, width, height), result: pixels(checkered, width, height), mask: null })!.report.verdict).toBe('broken');
+    // A generous bound for a shared machine; the real-photo measurement is in the lane report.
+    expect(elapsed).toBeLessThan(3000);
   });
 });
 
