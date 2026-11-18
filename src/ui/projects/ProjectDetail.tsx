@@ -1528,9 +1528,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       {methodsOpen ? <ProjectMethodsDialog actions={actions} onClose={() => setMethodsOpen(null)} project={project} reviewJobId={methodsOpen.reviewJobId}
         onReviewJob={jobId => rememberProjectMethodsFlow(project.id, { reviewJobId: jobId })}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
-        onOpenInAsk={__AGENT_RUNS__ ? refId => {
+        onOpenInAsk={__AGENT_RUNS__ ? refIds => {
           // Opening sends nothing; Ask shows its own sharing choice before a photo leaves the device.
-          rememberProjectPhotoSelection(project.id, [refId]);
+          rememberProjectPhotoSelection(project.id, refIds);
           setMethodsOpen(null);
           if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk();
         } : undefined} /> : null}

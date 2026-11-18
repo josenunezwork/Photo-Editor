@@ -12,6 +12,7 @@ import type { AutomationJobSubmission } from '@/lib/automation/project/jobs/type
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
 
 export type ProjectMethodSourceReader = (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
 
@@ -173,19 +174,29 @@ export interface ProjectMethodResultRow {
   readonly documentRefId: string;
   readonly state: 'pending' | 'running' | 'changed' | 'needs-check' | 'kept' | 'undone' | 'uncertain';
   readonly reason: string | null;
+  /** For a photo that needs a check: the first failed check and what was measured. */
+  readonly exception: MethodException | null;
 }
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string): Promise<ProjectMethodResultRow[]> {
   const { items } = await database.listItems(jobId);
   return items.map(item => {
     const keep = item.methodKeep?.state;
-    let failures: string[] = [];
-    try { failures = item.methodFailureJson ? (JSON.parse(item.methodFailureJson) as { failures?: string[] }).failures ?? [] : []; } catch { failures = []; }
+    let failures: string[] = [], receipt: unknown = null;
+    try {
+      receipt = item.methodFailureJson ? JSON.parse(item.methodFailureJson) as unknown : null;
+      failures = (receipt as { failures?: string[] } | null)?.failures ?? [];
+    } catch { failures = []; receipt = null; }
     const state: ProjectMethodResultRow['state'] = keep === 'kept' ? 'kept' : keep === 'undone' ? 'undone' : keep ? 'uncertain'
       : item.status === 'succeeded' ? 'changed' : item.status === 'skipped' ? 'needs-check' : item.status === 'running' ? 'running'
         : item.status === 'uncertain' ? 'uncertain' : 'pending';
     return { ordinal: item.ordinal, documentRefId: item.documentRefId, state,
-      reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures) : item.skipReason) : null };
+      reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures) : item.skipReason) : null,
+      exception: state === 'needs-check' ? methodExceptionFromReceipt(item.documentRefId, receipt, receipt ? [] : ['source-unavailable']) : null };
   });
+}
+/** The photos this run could not finish, in run order: what "Send these to the engine" would name. */
+export function projectMethodExceptions(rows: readonly ProjectMethodResultRow[]): MethodException[] {
+  return rows.flatMap(row => row.state === 'needs-check' && row.exception ? [row.exception] : []);
 }
 /** Keep All Passing names exactly the results that passed every required check and are not yet kept. */
 export function passingOrdinals(rows: readonly ProjectMethodResultRow[]): number[] {

@@ -27,7 +27,7 @@ export interface ProjectMethodsDialogProps {
   readonly selectedIds: readonly string[];
   readonly actions: CanvasActions | null;
   readonly reviewJobId?: string | null;
-  readonly onOpenInAsk?: (documentRefId: string) => void;
+  readonly onOpenInAsk?: (documentRefIds: readonly string[]) => void;
   /** Records the reviewed run so a remounted project page reopens it. */
   readonly onReviewJob?: (jobId: string) => void;
   readonly onClose: () => void;
