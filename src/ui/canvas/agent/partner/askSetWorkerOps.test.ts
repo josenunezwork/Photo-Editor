@@ -325,3 +325,35 @@ it('rejects point-guided masks that still span two touching products, a detected
   expect(cluttered.matteConfidence).toBe('low');
   expect(cluttered.matteReason).toBe('cluttered-surroundings');
 });
+
+it('rejects a point-guided cutout that shrank a pale studio-sweep bottle down to its label', async () => {
+  const width = 180, height = 220;
+  const rgba = new Uint8Array(width * height * 4).fill(246);
+  for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+  // Whole bottle spans y 24..196; label-only mask covers only y 88..132.
+  const labelOnlyAlpha = new Uint8Array(width * height);
+  for (let y = 24; y < 196; y += 1) {
+    for (let x = 62; x < 118; x += 1) {
+      const inLabel = y >= 88 && y < 132;
+      rgba.set(inLabel ? [196, 22, 26, 255] : [214, 216, 220, 255], (y * width + x) * 4);
+      if (inLabel) labelOnlyAlpha[y * width + x] = 255;
+    }
+  }
+  const shrunk = await analyzeSetTileInWorker({
+    tileId: 'shrunk-bottle',
+    width,
+    height,
+    rgba,
+    cutoutAlpha: labelOnlyAlpha,
+    cutoutWidth: width,
+    cutoutHeight: height,
+    cutoutMethod: 'contrast',
+    cutoutPoint: { x: 0.5, y: 0.5 },
+    hasFace: false,
+    needsCutout: true,
+    frameSubjectRequested: false,
+    previewMaxEdge: 120,
+  });
+  expect(shrunk.matteConfidence).toBe('low');
+  expect(shrunk.matteReason).toBe('incomplete-subject');
+});
