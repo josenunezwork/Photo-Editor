@@ -42,6 +42,7 @@ export interface ProductFamilyGroup {
   readonly label: string;
   readonly photos: readonly LibraryDocumentRef[];
   readonly framingFinding: FamilyFramingFinding | null;
+  readonly custom: boolean;
 }
 
 export interface ProductFamiliesProjection {
@@ -333,6 +334,7 @@ export function groupProductFamilies(
     label: string;
     category: ProductFamilyCategory;
     members: Item[];
+    autoCount: number;
   }
 
   const familyMap = new Map<string, WorkingFamily>();
@@ -349,7 +351,7 @@ export function groupProductFamilies(
           : key.startsWith('sku:') || key.startsWith('folder:')
             ? cliToneLabel(key)
             : bucket[0]!.stem.label;
-        familyMap.set(key, { id: key, label, category: bucket[0]!.stem.category, members: [...bucket] });
+        familyMap.set(key, { id: key, label, category: bucket[0]!.stem.category, members: [...bucket], autoCount: bucket.length });
         for (const item of bucket) assigned.add(item.photo.id);
       }
       continue;
@@ -363,7 +365,7 @@ export function groupProductFamilies(
         : key.startsWith('sku:') || key.startsWith('folder:')
           ? cliToneLabel(key)
           : studio[0]!.stem.label;
-      familyMap.set(key, { id: key, label, category: studio[0]!.stem.category, members: [...studio] });
+      familyMap.set(key, { id: key, label, category: studio[0]!.stem.category, members: [...studio], autoCount: studio.length });
       for (const item of studio) assigned.add(item.photo.id);
     }
     if (nonStudio.length >= 2 || (nonStudio.length === 1 && studio.length === 0 && forcedTargetIds.has(key))) {
@@ -374,7 +376,7 @@ export function groupProductFamilies(
           ? cliToneLabel(key)
           : nonStudio[0]!.stem.label;
       const label = studio.length >= 2 ? `${baseLabel} (Scenes)` : baseLabel;
-      familyMap.set(sceneKey, { id: sceneKey, label, category: nonStudio[0]!.stem.category, members: [...nonStudio] });
+      familyMap.set(sceneKey, { id: sceneKey, label, category: nonStudio[0]!.stem.category, members: [...nonStudio], autoCount: nonStudio.length });
       for (const item of nonStudio) assigned.add(item.photo.id);
     }
   }
@@ -405,7 +407,9 @@ export function groupProductFamilies(
       }
     }
     if (bestKey) {
-      familyMap.get(bestKey)!.members.push(item);
+      const targetFamily = familyMap.get(bestKey)!;
+      targetFamily.members.push(item);
+      targetFamily.autoCount += 1;
       assigned.add(item.photo.id);
     }
   }
@@ -431,6 +435,7 @@ export function groupProductFamilies(
       label: `Product ${(index + 1).toString()}`,
       category: 'generic',
       members: clique,
+      autoCount: clique.length,
     });
     for (const item of clique) assigned.add(item.photo.id);
   });
@@ -442,7 +447,7 @@ export function groupProductFamilies(
     if (!target) continue;
     let family = familyMap.get(target.id);
     if (!family) {
-      family = { id: target.id, label: target.label, category: item.stem.category, members: [] };
+      family = { id: target.id, label: target.label, category: item.stem.category, members: [], autoCount: 0 };
       familyMap.set(target.id, family);
     }
     family.members.push(item);
@@ -471,6 +476,7 @@ export function groupProductFamilies(
       label: family.label,
       photos: sortedMembers.map(member => member.photo),
       framingFinding,
+      custom: family.autoCount < 2,
     });
   }
 

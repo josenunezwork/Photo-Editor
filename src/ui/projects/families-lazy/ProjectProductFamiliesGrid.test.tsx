@@ -385,3 +385,76 @@ it('shows a toast line with Undo after family overrides and restores exact prior
     { refId: 'u1', productFamily: { kind: 'loose' } },
   ]);
 });
+
+it('shows Group Automatically only for overridden photos and custom families, clearing back to null', async () => {
+  const autoA = makePhoto('d1', '01-custom-door-engraving-silver.jpg');
+  const autoB = makePhoto('d2', '28-custom-door-engraving-green.jpg');
+  const movedIntoAuto: LibraryDocumentRef = {
+    ...makePhoto('x1', '99-special-finish.jpg'),
+    productFamily: { kind: 'family', id: 'stem:door-engraving', label: 'Door Engraving' },
+  };
+  const customA: LibraryDocumentRef = {
+    ...makePhoto('c1', '67-band-room-installation.jpg', 1800, 1200),
+    productFamily: { kind: 'family', id: 'manual:c1', label: 'Custom Pair' },
+  };
+  const customB: LibraryDocumentRef = {
+    ...makePhoto('c2', '70-club-house-corridor.jpg', 1800, 1200),
+    productFamily: { kind: 'family', id: 'manual:c1', label: 'Custom Pair' },
+  };
+  const forcedLoose: LibraryDocumentRef = {
+    ...makePhoto('d3', '31-custom-door-engraving-black.jpg'),
+    productFamily: { kind: 'loose' },
+  };
+  vi.mocked(cachedProductShape).mockReturnValue(null);
+  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map());
+
+  const user = userEvent.setup();
+  render(
+    <ProjectProductFamiliesGrid
+      methodsRefusal={null}
+      onActivatePhoto={vi.fn()}
+      onMakeFamilyConsistent={vi.fn()}
+      onOpenPhoto={vi.fn()}
+      onQuickLookPhoto={vi.fn()}
+      onRenamePhoto={vi.fn()}
+      onToggleCheckPhoto={vi.fn()}
+      photos={[autoA, autoB, movedIntoAuto, customA, customB, forcedLoose]}
+      projectId="proj"
+      selectedIds={new Set()}
+      selectionMode={false}
+      square={false}
+      tileSize={{ width: 168, height: 140 }}
+      working={false}
+    />,
+  );
+
+  const autoRow = screen.getByRole('region', { name: 'Door Engraving' });
+  const customRow = screen.getByRole('region', { name: 'Custom Pair' });
+
+  // Automatic family row has no row-level Group Automatically button; custom family row does.
+  expect(within(autoRow).queryByRole('button', { name: COPY.groupFamilyAutomaticallyLabel('Door Engraving') })).toBeNull();
+  const customRowButton = within(customRow).getByRole('button', { name: COPY.groupFamilyAutomaticallyLabel('Custom Pair') });
+
+  // Automatic member `d1` does NOT offer Group Automatically in its Move menu.
+  await user.click(screen.getByRole('button', { name: COPY.movePhotoLabel(autoA.title) }));
+  expect(screen.queryByRole('menuitem', { name: COPY.groupAutomatically })).toBeNull();
+  await user.keyboard('{Escape}');
+
+  // Overridden member `x1` inside an automatic family DOES offer Group Automatically and clears to `null`.
+  await user.click(screen.getByRole('button', { name: COPY.movePhotoLabel(movedIntoAuto.title) }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.groupAutomatically }));
+  expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'x1', null);
+
+  // Forced-loose photo `d3` in Not grouped ALSO offers Group Automatically and clears to `null`.
+  await user.click(screen.getByRole('button', { name: COPY.movePhotoLabel(forcedLoose.title) }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.groupAutomatically }));
+  expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'd3', null);
+
+  // Row-level Group Automatically on the custom family clears every overridden member in one batch write.
+  await user.click(customRowButton);
+  expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(1);
+  expect(setDocumentsProductFamilyMock).toHaveBeenCalledWith('proj', [
+    { refId: 'c1', productFamily: null },
+    { refId: 'c2', productFamily: null },
+  ]);
+});

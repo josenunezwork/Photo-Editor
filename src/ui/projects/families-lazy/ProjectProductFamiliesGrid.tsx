@@ -368,6 +368,7 @@ export function ProjectProductFamiliesGrid({
     const rating = documentRating(photo);
     const flag = documentFlag(photo);
     const flagLabel = flagBadge(photo);
+    const hasOverride = isProductFamilyOverride(photo.productFamily);
     const otherFamilies = projection.families.filter(candidate => candidate.id !== owningFamily?.id);
     const looseCandidates = owningFamily === null
       ? projection.loose.filter(candidate => candidate.id !== photo.id).slice(0, 12)
@@ -486,7 +487,7 @@ export function ProjectProductFamiliesGrid({
               <span className="truncate">{COPY.notThisProduct}</span>
             </button>
           ) : <span />}
-          {otherFamilies.length > 0 || looseCandidates.length > 0 || owningFamily !== null ? (
+          {otherFamilies.length > 0 || looseCandidates.length > 0 || owningFamily !== null || hasOverride ? (
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
                 <button
@@ -496,7 +497,7 @@ export function ProjectProductFamiliesGrid({
                     + (owningFamily ? 'w-6' : 'px-1.5')
                   }
                   data-product-family-move={photo.id}
-                  disabled={working}
+                  disabled={working || saving}
                   title={owningFamily ? COPY.moveTo : undefined}
                   type="button"
                 >
@@ -510,6 +511,15 @@ export function ProjectProductFamiliesGrid({
                   className="z-50 max-h-64 min-w-[200px] max-w-[280px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl"
                   sideOffset={4}
                 >
+                  {hasOverride ? (
+                    <DropdownMenu.Item
+                      className="focus-ring flex cursor-pointer select-none items-center rounded px-2 py-1.5 text-[12px] text-primary outline-none hover:bg-hover focus:bg-hover"
+                      data-product-family-auto-item={photo.id}
+                      onSelect={() => void applyOverride(photo.id, null)}
+                    >
+                      {COPY.groupAutomatically}
+                    </DropdownMenu.Item>
+                  ) : null}
                   {owningFamily ? (
                     <DropdownMenu.Item
                       className="focus-ring flex cursor-pointer select-none items-center rounded px-2 py-1.5 text-[12px] text-primary outline-none hover:bg-hover focus:bg-hover"
@@ -648,6 +658,9 @@ export function ProjectProductFamiliesGrid({
           const isDropTarget = dropTargetId === family.id;
           const finding = family.framingFinding;
           const canMakeConsistent = family.photos.filter(photo => photo.source.kind !== 'placeholder').length >= 3;
+          const overriddenMembers = family.custom
+            ? family.photos.filter(photo => isProductFamilyOverride(photo.productFamily))
+            : [];
           return (
             <section
               aria-label={family.label}
@@ -701,6 +714,18 @@ export function ProjectProductFamiliesGrid({
                 <div className="flex items-center gap-2">
                   {isDropTarget ? (
                     <span className="text-[11px] text-primary">{COPY.dropOnFamilyHint}</span>
+                  ) : null}
+                  {family.custom && overriddenMembers.length > 0 ? (
+                    <button
+                      aria-label={COPY.groupFamilyAutomaticallyLabel(family.label)}
+                      className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                      data-product-family-group-auto={family.id}
+                      disabled={working || saving}
+                      onClick={() => void applyOverrides(overriddenMembers.map(member => ({ refId: member.id, productFamily: null })))}
+                      type="button"
+                    >
+                      {COPY.groupAutomatically}
+                    </button>
                   ) : null}
                   {canMakeConsistent ? (
                     finding ? (
