@@ -231,6 +231,37 @@ describe('Project Analysis companion request', () => {
     expect(JSON.parse(String(init.body))).toEqual(base);
   });
 
+  it('requires affirmative consent separately for overview and reviewed-detail dispatch', async () => {
+    const fetcher = vi.fn(async () => response({ plan: plan(), type: 'plan' }));
+    const options = { documentRef: nonceDocument, fetcher, locationRef: localOrigin };
+    const reviewed = {
+      ...base,
+      phase: 'reviewed-details',
+      bundle: {
+        ...base.bundle,
+        details: [{ imageDataUrl: pixel, token: 'S1-A1' }],
+      },
+    };
+
+    await expect(requestProjectAnalysisCompanionPlan(
+      { ...base, allowRemoteContent: false } as never,
+      options,
+    )).rejects.toThrow(/explicit allowRemoteContent consent/u);
+    expect(fetcher).not.toHaveBeenCalled();
+
+    await expect(requestProjectAnalysisCompanionPlan(base as never, options))
+      .resolves.toMatchObject({ kind: 'plan' });
+    await expect(requestProjectAnalysisCompanionPlan(
+      { ...reviewed, allowRemoteContent: false } as never,
+      options,
+    )).rejects.toThrow(/explicit allowRemoteContent consent/u);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await expect(requestProjectAnalysisCompanionPlan(reviewed as never, options))
+      .resolves.toMatchObject({ kind: 'plan' });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it('fails closed before dispatch for invalid requests and a missing nonce', async () => {
     const fetcher = vi.fn();
     await expect(

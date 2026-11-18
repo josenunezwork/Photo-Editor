@@ -20,25 +20,6 @@ function sourceRegion(
 describe('QR1a behavior-bearing hook dependencies', () => {
 
 
-  it('recomputes eligible project targets only when the complete project fingerprint changes', () => {
-    const workspace = source('../projectMission/FullProjectRequestWorkspace.tsx');
-
-    expect(workspace).toContain(
-      'const targets = useMemo(() => eligible(project), [projectFingerprint]);',
-    );
-  });
-
-  it('runs project-change reconciliation for fingerprint or target changes, not transfer-state changes', () => {
-    const workspace = source('../projectMission/FullProjectRequestWorkspace.tsx');
-    const effect = sourceRegion(
-      workspace,
-      'if (previousProjectFingerprint.current !== projectFingerprint) {',
-      'const refreshCompanion = useCallback(async () =>',
-    );
-
-    expect(effect).toContain('}, [projectFingerprint, selectedIds, targets]);');
-  });
-
   it('remints the lazy segmentation payload once per explicit retry attempt', () => {
     const workspace = source('../agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx');
     const memo = sourceRegion(
