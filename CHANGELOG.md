@@ -37,6 +37,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The project toolbar labels photo sets as photos and shows the visible count when the grid hides items. Thumbnail size, crop and shortcuts are available from toolbar controls.
 - Project cards and pages show the next thing waiting and open directly at the relevant review section or culling view. Kept looks still count as photos, and the project shows one import result at a time.
 - The Project Hub uses a compact photo-opening row above saved projects. Activity appears while work is running or has stopped and links to its project or results. Opening Ask from the Hub keeps the current project selected.
+- Hub search has one clear button. Live notifications appear in the Hub, and the notification history stays beside the editor.
 - The project footer summarizes the set in one line. **Details** opens the device information, and the storage bar appears when space needs attention.
 - The older AI Treatment, Full Project Request, Batch Treatment Scope, Local Region Cleanup and Adaptive Batch screens have retired. **Run Recipe** and **Jobs** remain available for recipe batches.
 - **Panning, zooming and brushing large photographs stay smooth at display frame rate.** Working on 12–48 MP photographs with adjustment layers keeps pan, zoom, brush, eraser and healing gestures fluid without stroke-start pauses, mid-gesture autosave stalls, or full-layer readbacks, while preserving identical composite pixels and exact one-step Undo.
