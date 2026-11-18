@@ -20,19 +20,16 @@ const project: LibraryProject = { id: 'catalogue', name: 'Catalogue', createdAt:
 
 it('shows all storefront tiles before analysis and fills Findings while the check is still running', async () => {
   type Check = Awaited<ReturnType<typeof checkCatalogue>>;
-  const result = Promise.withResolvers<Check>();
-  const started = Promise.withResolvers<Parameters<typeof checkCatalogue>[2]>();
-  vi.mocked(checkCatalogue).mockImplementation((_project, _signal, progress) => {
-    started.resolve(progress);
-    return result.promise;
-  });
+  let complete!: (result: Check) => void;
+  const pending = new Promise<Check>(resolve => { complete = resolve; });
+  vi.mocked(checkCatalogue).mockReturnValue(pending);
   const user = userEvent.setup();
   const onSelect = vi.fn();
   const onMakeConsistent = vi.fn();
   render(<TooltipProvider><CatalogueCheckDialog project={project} onClose={vi.fn()} onSelect={onSelect}
     onMakeConsistent={onMakeConsistent} /></TooltipProvider>);
 
-  const progress = await started.promise;
+  const progress = vi.mocked(checkCatalogue).mock.calls[0][2];
   const storefront = screen.getByRole('region', { name: COPY.storefront });
   expect(within(storefront).getAllByRole('listitem')).toHaveLength(project.documents.length);
   await user.click(screen.getByRole('button', { name: COPY.findings }));
@@ -44,7 +41,7 @@ it('shows all storefront tiles before analysis and fills Findings while the chec
   expect(screen.getByText(COPY.progress(1, 3))).toBeTruthy();
   expect(within(group).queryByRole('button', { name: COPY.select })).toBeNull();
 
-  await act(async () => result.resolve({ checked: 3, different: 2, findings: [{ kind: 'background', ids: ['a', 'b'] }] }));
+  await act(async () => complete({ checked: 3, different: 2, findings: [{ kind: 'background', ids: ['a', 'b'] }] }));
   expect(within(group).getAllByRole('listitem')).toHaveLength(2);
   await user.click(within(group).getByRole('button', { name: COPY.select }));
   await user.click(within(group).getByRole('button', { name: COPY.makeConsistent }));
