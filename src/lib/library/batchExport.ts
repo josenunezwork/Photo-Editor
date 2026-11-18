@@ -12,6 +12,7 @@
  * testable with fakes and the Project panel stays UI-only.
  */
 
+import { readPhotoReplacement } from './projectPhotoHead';
 import type { LibraryDocumentRef } from './types';
 import { batchExportFirstFailureDetail, PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from './batchExportCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -296,7 +297,9 @@ async function executeProjectExport(
           if (writer) skip(entry, DELIVERY_COPY.unreadable);
           else failed.push({ id: ref.id, title: ref.title, reason: DELIVERY_COPY.unreadable });
         } else {
-          const fileName = !deps.extension && !deps.planFileNames && (ref.source.kind === 'handle' || ref.originalHandle)
+          const hasLinkedOriginal = ref.source.kind === 'handle'
+            || (Boolean(ref.originalHandle) && !readPhotoReplacement(ref));
+          const fileName = !deps.extension && !deps.planFileNames && hasLinkedOriginal
             ? entry.fileName.slice(0, -PNG_EXTENSION.length) + linkedFileExportExtension(file.name)
             : entry.fileName;
           if (!sourceCurrent()) { stopped = true; break; }

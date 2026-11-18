@@ -258,4 +258,13 @@ it('keeps the resolved original suffix after a linked item gets a saved snapshot
   const edited = new File(['edited-png'], 'original-edited.png', { type: 'image/png' });
   await runProjectExport([ref], { resolveFile: async () => edited, download });
   expect(download).toHaveBeenLastCalledWith(edited, 'Photo.png');
+
+  const replaced = {
+    ...ref,
+    versions: [{ id: 'ver-rep', tileDocumentId: 'tile-old', savedAt: 5, estimatedBytes: 100, revisionAtSave: 1 }],
+    replacedSource: { tileDocumentId: 'tile-new', archivedVersionId: 'ver-rep', priorVersionIds: ['ver-rep'] },
+  };
+  const replacedHeadPng = new File(['upgraded-png'], 'Photo.png', { type: 'image/png' });
+  await runProjectExport([replaced], { resolveFile: async () => replacedHeadPng, download });
+  expect(download).toHaveBeenLastCalledWith(replacedHeadPng, 'Photo.png');
 });
