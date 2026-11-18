@@ -23,6 +23,7 @@ import { parseOpenRasterArchive } from '@/lib/project/openRaster';
 import { decodePngToPixels } from './syncArchive';
 import { discardFreshProjectDocumentSnapshotV1, saveProjectDocumentSnapshotAtIdV1 } from './projectDocuments';
 import {
+  discardIngestedSnapshots,
   INGEST_WRITE_BATCH,
   ingestFilesToProject,
   ingestStoppedSummary,
@@ -215,6 +216,29 @@ describe('handle vs snapshot strategy', () => {
     expect(ref.width).toBe(8);
     expect(ref.height).toBe(6);
     expect(ref.layerCount).toBe(1);
+  });
+
+  it('hands each written photo\'s snapshot receipt to the caller, who can discard it if the photos are never kept', async () => {
+    parsePhotoshopBufferMock.mockReturnValue({
+      header: { width: 8, height: 6 },
+      document: { width: 8, height: 6, name: 'shot', revision: 1, layers: [] },
+      compositeAsset: pixels(8, 6, 1),
+      layerAssets: {},
+      maskAssets: {},
+    } as never);
+    const receipt = { tileDocumentId: 'tile-7', estimatedBytes: 64, fidelity: 'editable' as const };
+    saveSnapshotMock.mockResolvedValue(receipt as never);
+    const { deps } = captureRefs();
+    const written: { ref: LibraryDocumentRef; receipt?: unknown }[] = [];
+
+    await ingestFilesToProject([{ file: makeFile('a.psd') }], 'p1', deps, {
+      onWritten: (entries) => { written.push(...entries); },
+    });
+
+    expect(written).toHaveLength(1);
+    expect(written[0]!.receipt).toBe(receipt);
+    await discardIngestedSnapshots(written.flatMap((entry) => (entry.receipt ? [entry.receipt] : [])) as never);
+    expect(discardSnapshotMock).toHaveBeenCalledWith(receipt);
   });
 
   it('decodes .gimpshop layer and composite PNGs for the snapshot fallback', async () => {

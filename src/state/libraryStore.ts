@@ -324,8 +324,11 @@ interface LibraryState {
 
   /** Guarded hydration returns publication success and requires unchanged cache owners; refusal leaves boot status intact. */
   hydrateLibrary: (isCurrent?: () => boolean) => Promise<boolean | void>;
-  /** Creates, persists, and caches a new empty project; returns the record. */
-  createProject: (name: string) => Promise<LibraryProject>;
+  /**
+   * Creates, persists, and caches a new project; returns the record. `documents` are written in the
+   * same save, so a project made from already-read photos is never seen empty or half filled.
+   */
+  createProject: (name: string, documents?: readonly LibraryDocumentRef[]) => Promise<LibraryProject>;
   /** Renames a project (bumps `updatedAt`) and persists it. No-op if missing. */
   renameProject: (id: string, name: string) => Promise<ProjectMutationResult>;
   /**
@@ -706,14 +709,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }
   },
 
-  createProject: async (name) => {
+  createProject: async (name, documents = []) => {
     const now = Date.now();
     const project: LibraryProject = {
       id: createId('library-project'),
       name,
       createdAt: now,
       updatedAt: now,
-      documents: [],
+      documents: [...documents],
     };
     await saveProject(project);
     set((state) => ({ projects: upsertProject(state.projects, project) }));

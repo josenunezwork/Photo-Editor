@@ -12,13 +12,18 @@ import {
   getHandleFromDataTransferItem,
   listOpenableFilesInDirectory,
 } from '@/lib/platform/fsAccess';
-import type { IngestSource } from '@/lib/library/bulkIngest';
+import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
+import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
+import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
+import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { openHubAskEntry } from '@/lib/shell/askEntryRouting';
 import {
   browserStoragePersisted,
   LIBRARY_STORAGE_COPY,
   requestBrowserStoragePersistence,
 } from '@/lib/library/storageUsage';
-import type { ProjectColorTag } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -41,7 +46,9 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
+import { writeProjectGridView } from '@/ui/projects/projectGridViewState';
 import { HubPhotoEntry } from './HubPhotoEntry';
+import { DROP_STAGING_PROJECT_ID, reserveDropProjectName, subscribeDropProjectRequest, takeDropProjectRequest, type DropProjectRequest } from './hubDropProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
 import { projectImportFeedback, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
@@ -95,6 +102,20 @@ interface CardIngestRequest {
 interface CardIngestState {
   phase: CardIngestPhase;
   progress: CardIngestProgress | null;
+}
+
+/** The project a hub drop makes, from reading its photos to the moment Ask opens on it. */
+interface DropLanding {
+  /** Which drop this is; a later drop replaces the notice and an earlier one no longer updates it. */
+  readonly id: number;
+  /** `null` until the photos are read and the project is saved with them. */
+  readonly projectId: string | null;
+  readonly name: string;
+  readonly total: number;
+  readonly added: number;
+  /** `adding`: photos are being read, no project exists yet; `returned`: saved, the photos wait to be selected; `landed`: nothing further happens on its own. */
+  readonly phase: 'adding' | 'returned' | 'landed';
+  readonly openInTabs: () => void;
 }
 
 /**
@@ -193,6 +214,8 @@ export function ProjectsSection() {
   const [ingestState, setIngestState] = useState<Record<string, CardIngestState>>({});
   const dragDepthRef = useRef<Map<string, number>>(new Map());
   const ingestOwnersRef = useRef<Map<string, CardIngestRequest>>(new Map());
+  const [dropLanding, setDropLanding] = useState<DropLanding | null>(null);
+  const dropLandingSequenceRef = useRef(0);
   // Whether the browser has agreed to keep this origin's storage (`null` = the
   // API is absent, so there is nothing to ask). The Library described itself as
   // "durable" over an origin the app had never once asked the browser to keep —
@@ -458,6 +481,148 @@ export function ProjectsSection() {
     }
   };
 
+  /**
+   * Several photos dropped on the hub become one new project. Every photo is read
+   * first (linked when the browser gave file handles) into a list held here; the
+   * project is then saved with those photos in one write, so nothing that fails,
+   * or that the person turns into tabs instead, leaves an empty or half-filled
+   * project behind. Once saved, the photos are selected on its grid and Ask opens
+   * beside it on that selection: navigation only, nothing is captured or sent.
+   */
+  const startDropProject = async (drop: DropProjectRequest) => {
+    void ProjectDetailLazy.preload();
+    const landingId = ++dropLandingSequenceRef.current;
+    const reservation = reserveDropProjectName({
+      folderName: drop.folderName,
+      now: new Date(),
+      existingNames: useLibraryStore.getState().projects.map((project) => project.name),
+    });
+    const controller = new AbortController();
+    let publishedId: string | null = null;
+    const openInTabs = () => {
+      controller.abort();
+      if (publishedId !== null && useAgentWorkspaceStore.getState().hubAskProjectId === publishedId) {
+        useAgentWorkspaceStore.getState().retireHubProjectAsk();
+      }
+      setDropLanding((current) => (current?.id === landingId ? null : current));
+      drop.openInTabs();
+    };
+    const toastAction = { label: START_SECTION_COPY.openInTabs, run: openInTabs };
+    const clearLanding = () => setDropLanding((current) => (current?.id === landingId ? null : current));
+    setDropLanding({ id: landingId, projectId: null, name: reservation.name, total: drop.files.length, added: 0, phase: 'adding', openInTabs });
+
+    const staged: LibraryDocumentRef[] = [];
+    // Pixels saved for photos without a file handle; reclaimed if the project is never saved.
+    const receipts: AuthoritativeSavedProjectDocumentSnapshot[] = [];
+    const sources: IngestSource[] = drop.files.map((file, index) => {
+      const handle = drop.handles[index];
+      return handle ? { file, handle } : { file };
+    });
+    let bulkIngest: typeof import('@/lib/library/bulkIngest') | null = null;
+    const abandon = async () => {
+      reservation.release();
+      if (bulkIngest && receipts.length > 0) await bulkIngest.discardIngestedSnapshots(receipts.splice(0));
+    };
+    let summary: IngestSummary;
+    try {
+      bulkIngest = await import('@/lib/library/bulkIngest');
+      // The project id is not known yet: the import writes into the staging list instead. The list
+      // refuses what one project could not hold, so the import stops with its own sentence and
+      // reclaims the pixels of the photos past the limit.
+      const stage = async (_projectId: string, refs: readonly LibraryDocumentRef[]) => {
+        if (staged.length + refs.length > MAX_LIBRARY_PROJECT_DOCUMENTS) throw new Error(LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
+        staged.push(...refs);
+      };
+      summary = await bulkIngest.ingestFilesToProject(sources, DROP_STAGING_PROJECT_ID, {
+        addDocumentToProject: (projectId, ref) => stage(projectId, [ref]),
+        addDocumentsToProject: stage,
+      }, {
+        signal: controller.signal,
+        onWritten: (written) => { for (const entry of written) if (entry.receipt) receipts.push(entry.receipt); },
+      });
+    } catch {
+      await abandon();
+      if (controller.signal.aborted) return;
+      clearLanding();
+      projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
+      return;
+    }
+    // Chose tabs while the photos were being read: no project, and no pixels kept for it.
+    if (controller.signal.aborted) {
+      await abandon();
+      return;
+    }
+    if (staged.length === 0) {
+      await abandon();
+      clearLanding();
+      projectImportFeedback(() => actions?.showToast(`${START_SECTION_COPY.dropProjectFailed} ${bulkIngest.ingestSummaryToast(summary)}`, 'error', toastAction));
+      return;
+    }
+
+    let project: LibraryProject;
+    try {
+      project = await useLibraryStore.getState().createProject(reservation.name, staged);
+    } catch (error) {
+      const cause = await bulkIngest.ingestSaveFailureSentence(error);
+      await abandon();
+      clearLanding();
+      projectImportFeedback(() => actions?.showToast(cause ? `${START_SECTION_COPY.dropProjectFailed} ${cause}` : START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
+      return;
+    }
+    reservation.release();
+    publishedId = project.id;
+    // The person chose tabs during the save itself: the project is complete, so it stays, but they
+    // are not taken to it.
+    if (controller.signal.aborted) return;
+
+    // Every staged photo was saved, so the import's own count is the project's count.
+    const added = staged.length;
+    const summarize = bulkIngest.ingestSummaryToast;
+    if (added < summary.total || summary.skipped.length > 0 || summary.stopped) {
+      publishImportResult(captureImportResult(project.id, 'detail-drop'), { kind: 'returned', summary, sources, scanLimitReached: false });
+      projectImportFeedback(() => actions?.showToast(summarize(summary), 'info', toastAction));
+    }
+    // A newer drop owns the notice and the landing; this project is saved and listed, nothing more.
+    if (dropLandingSequenceRef.current !== landingId) return;
+    const navigation = useLibraryStore.getState();
+    const stillOnProjects = useEditorStore.getState().hubOpen && navigation.hubSection === 'projects' && navigation.hubProjectId === null;
+    if (stillOnProjects) navigation.selectHubProject(project.id);
+    setDropLanding((current) => (current?.id === landingId
+      ? { ...current, projectId: project.id, added, phase: stillOnProjects ? 'returned' : 'landed' }
+      : current));
+  };
+  const startDropProjectRef = useRef(startDropProject);
+  useLayoutEffect(() => { startDropProjectRef.current = startDropProject; });
+  // The drop can land while this section is still loading the Library, so the
+  // request waits in `hubDropProject` until the projects are known.
+  useEffect(() => {
+    if (!hydrated) return;
+    const take = () => {
+      const drop = takeDropProjectRequest();
+      if (drop) void startDropProjectRef.current(drop);
+    };
+    take();
+    return subscribeDropProjectRequest(take);
+  }, [hydrated]);
+  // Runs after the commit that shows the imported photos, so both stored grid
+  // view state and any mounted grid hold the selection before Ask opens beside it.
+  useEffect(() => {
+    if (dropLanding?.phase !== 'returned') return;
+    const project = allProjects.find((candidate) => candidate.id === dropLanding.projectId);
+    if (!project) return;
+    setDropLanding({ ...dropLanding, phase: 'landed' });
+    const library = useLibraryStore.getState();
+    // A person who moved elsewhere during the import keeps where they went.
+    if (!useEditorStore.getState().hubOpen || library.hubSection !== 'projects' || library.hubProjectId !== project.id) return;
+    const ids = project.documents.map((document) => document.id);
+    writeProjectGridView(project.id, { selected: ids, selectionMode: true });
+    selectProjectReviewPhotos(project.id, ids);
+    openHubAskEntry(__AGENT_RUNS__, project.id);
+  }, [allProjects, dropLanding]);
+  useEffect(() => {
+    if (dropLanding?.phase === 'landed' && dropLanding.projectId !== null && hubProjectId !== dropLanding.projectId) setDropLanding(null);
+  }, [dropLanding, hubProjectId]);
+
   useEffect(() => {
     if (hydrationStatus === 'loading' && !hydrated) {
       void hydrateLibrary();
@@ -603,6 +768,18 @@ export function ProjectsSection() {
       <ProjectDeletionNotice />
       {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={setLifecycleView} /> : null}
       <ProjectImportResultNotice workflow={importResults} />
+      {dropLanding && (dropLanding.projectId === null ? !selectedProject : selectedProject?.id === dropLanding.projectId) ? (
+        <section aria-label={START_SECTION_COPY.dropProjectRegion} data-hub-drop-project={dropLanding.phase}
+          className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-panel px-4 py-1.5 text-[12px]">
+          <p className="min-w-0 flex-1 text-primary" role="status">
+            {dropLanding.phase === 'adding'
+              ? START_SECTION_COPY.dropProjectAdding(dropLanding.total, dropLanding.name)
+              : START_SECTION_COPY.dropProjectAdded(dropLanding.added, dropLanding.name)}
+          </p>
+          <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
+            data-hub-drop-open-tabs="true" onClick={dropLanding.openInTabs} type="button">{START_SECTION_COPY.openInTabs}</button>
+        </section>
+      ) : null}
       {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={reviewedImportResult.id}
         result={reviewedImportResult} review={importResultReview}
         workflow={{ close: importResults.close, dismiss: importResults.dismiss, restoreFocus: importResults.restoreFocus }} /> : null}

@@ -34,6 +34,8 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selec
   readonly simplifiedEmpty?: boolean;
   /** The task owns Ask's body and composer, so parent navigation cannot conceal it. */
   readonly taskWorkspaceActive?: boolean;
+  /** In the Project Hub there are no manual editor panels to reveal. */
+  readonly hideEditorPanels?: boolean;
 }
 
 /**
@@ -71,11 +73,11 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selec
  * with them: making 1440 × 700 a modal sheet is a far larger product change than the
  * fit problem asks for.
  */
-export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, projectScopeLabel, simplifiedEmpty = false, taskWorkspaceActive = false, engineStatus }: AskHeaderProps) {
+export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, projectScopeLabel, simplifiedEmpty = false, taskWorkspaceActive = false, hideEditorPanels = false, engineStatus }: AskHeaderProps) {
   const scopeLabel = projectScopeLabel ?? (selectedArea?.getView().target === 'selected-area' ? ASK_COPY.selectedArea : !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto);
   const escapes = <>
     {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
-    <AskEditorPanelsButton onShowEditorPanels={onShowEditorPanels} />
+    {hideEditorPanels ? null : <AskEditorPanelsButton onShowEditorPanels={onShowEditorPanels} />}
     {onClose ? <button type="button" className={ASK_CONTROL_CLASS} aria-label={ASK_COPY.close} title={ASK_COPY.close} onClick={onClose}><X size={16} aria-hidden="true" /></button> : null}
   </>;
 
@@ -94,8 +96,8 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
   // request; the scope stays in the accessibility tree until then. Both are one truncated line each.
   const identityText = 'truncate text-[11px] leading-4 text-secondary';
   const identityLine = simplifiedEmpty && !projectScopeLabel ? 'sr-only' : identityText;
-  return <header data-ask-header="true" className={`grid shrink-0 gap-2 border-b border-border bg-panel px-3 py-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padY}`}>
-    <div className="flex flex-wrap items-center justify-between gap-2">
+  return <header data-ask-header="true" className={`grid grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-b border-border bg-panel px-3 py-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padY}`}>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
       {/* Task identity, scope and the photo this assignment is bound to are one block beside the escapes. */}
       <div className="min-h-[52px] min-w-0 flex-1"><h2 id={titleId} className="text-[13px] font-semibold leading-5 text-primary">{ASK_COPY.title}</h2>
         <p className={identityLine}>{scopeLabel}</p>

@@ -337,7 +337,11 @@ export function AgentWorkspaceShell({
     modalActive ? AGENT_RUN_SHEET_FOCUS_SELECTOR : AGENT_RUN_FOCUS_SELECTOR,
   );
 
-  const requestClose = useCallback(() => { showEditorPanels(); }, [showEditorPanels]);
+  const hubOpen = useEditorStore((state) => (state.automationDocumentIsolationActive ? false : state.hubOpen));
+  const requestClose = useCallback(() => {
+    if (hubOpen) onClose();
+    else showEditorPanels();
+  }, [hubOpen, onClose, showEditorPanels]);
 
   useEffect(() => {
     if (!modalActive) return;

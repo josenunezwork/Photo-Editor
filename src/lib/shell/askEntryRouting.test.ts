@@ -8,7 +8,7 @@ import { openAskEntry, openAskOnEngineLinkArrival } from './askEntryRouting';
 import { consumeEngineOfferFromLocation, takeEngineLinkArrival } from './engineOffer';
 
 beforeEach(() => {
-  useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false, editorPanelsVisible: false, projectScopeId: null });
+  useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false, editorPanelsVisible: false, projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null });
   useEditorStore.setState({ document: null, hubOpen: false });
   useLibraryStore.setState({ hubProjectId: null });
 });

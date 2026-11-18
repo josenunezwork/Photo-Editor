@@ -58,6 +58,7 @@ export function AgentWorkspaceModalFrame({
     if (!modalActive) return;
     const root = frameRef.current;
     if (!root) return;
+    openerRef.current = null;
     const carried = returnFocusRef.current;
     const active = document.activeElement;
     if (carried?.isConnected && !root.contains(carried)) openerRef.current = carried;
@@ -171,13 +172,20 @@ export function AgentWorkspaceModalFrame({
     const restoreTargets = [
       opener,
       document.querySelector<HTMLElement>('[data-agent-run-topbar-shortcut]'),
+      document.querySelector<HTMLElement>('[data-hub-open-ask]'),
       document.querySelector<HTMLElement>(`button[aria-label="${ASK_ENTRY_COPY.open}"]`),
       document.querySelector<HTMLElement>('#canvas-workspace'),
     ];
     window.requestAnimationFrame(() => {
-      const focusLost = document.activeElement === document.body || document.activeElement === null;
+      const active = document.activeElement;
+      const focusHiddenInsideFrame =
+        frameRef.current !== null &&
+        active instanceof Element &&
+        frameRef.current.contains(active) &&
+        Boolean(active.closest('.hidden, [hidden], [inert], [aria-hidden="true"]'));
+      const focusLost = active === document.body || active === null || focusHiddenInsideFrame;
       const restoreTarget = restoreTargets.find(
-        (target): target is HTMLElement => Boolean(target?.isConnected && !target.closest('[inert]')),
+        (target): target is HTMLElement => Boolean(target?.isConnected && !target.closest('.hidden, [hidden], [inert], [aria-hidden="true"]')),
       );
       if (focusLost && restoreTarget) {
         restoreTarget.focus({ preventScroll: true });

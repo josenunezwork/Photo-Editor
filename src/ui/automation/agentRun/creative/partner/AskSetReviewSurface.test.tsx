@@ -298,3 +298,67 @@ it('keeps Before at its source dimensions when After has a square frame', () => 
     expect(within(overlay).getByText(ASK_SET_REVIEW_COPY.inspectDimensions(120, 80))).toBeTruthy();
   } finally { HTMLElement.prototype.scrollTo = originalScroll; }
 });
+
+it('renders inside the active sheet instead of portalling into an inert canvas behind a narrow modal', () => {
+  const workspace = document.createElement('div');
+  workspace.id = 'canvas-workspace';
+  workspace.setAttribute('inert', '');
+  document.body.append(workspace);
+
+  const onKeepAll = vi.fn();
+  const onStop = vi.fn();
+  const sheetHost = document.createElement('div');
+  document.body.append(sheetHost);
+  try {
+    const mounted = render(
+      <AskSetReviewSurface
+        view={makeView({ preparing: true })}
+        onToggleChecked={() => undefined}
+        onKeepTile={() => undefined}
+        onKeepAll={onKeepAll}
+        onToggleSkipTile={() => undefined}
+        onUndoTile={() => undefined}
+        onInspectTile100={() => undefined}
+        onCloseInspection={() => undefined}
+        onChangeScope={() => undefined}
+        onChangeFidelity={() => undefined}
+        onStop={onStop}
+        onClose={() => undefined}
+      />,
+      { container: sheetHost },
+    );
+
+    expect(workspace.querySelector('[data-ask-set-review="true"]')).toBeNull();
+    const review = sheetHost.querySelector('[data-ask-set-review="true"]');
+    expect(review).not.toBeNull();
+    expect(review?.closest('[inert]')).toBeNull();
+    const stop = within(sheetHost).getByRole('button', { name: ASK_SET_REVIEW_COPY.stopPreparing });
+    expect(stop.closest('[inert]')).toBeNull();
+    fireEvent.click(stop);
+    expect(onStop).toHaveBeenCalledOnce();
+
+    mounted.rerender(
+      <AskSetReviewSurface
+        view={makeView({ preparing: false })}
+        inline
+        onToggleChecked={() => undefined}
+        onKeepTile={() => undefined}
+        onKeepAll={onKeepAll}
+        onToggleSkipTile={() => undefined}
+        onUndoTile={() => undefined}
+        onInspectTile100={() => undefined}
+        onCloseInspection={() => undefined}
+        onChangeScope={() => undefined}
+        onChangeFidelity={() => undefined}
+        onStop={onStop}
+        onClose={() => undefined}
+      />,
+    );
+    const keepAll = within(sheetHost).getByRole('button', { name: 'Keep All (2)' });
+    expect(keepAll.closest('[inert]')).toBeNull();
+    fireEvent.click(keepAll);
+    expect(onKeepAll).toHaveBeenCalledOnce();
+  } finally {
+    sheetHost.remove();
+  }
+});

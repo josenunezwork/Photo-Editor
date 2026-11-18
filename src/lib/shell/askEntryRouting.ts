@@ -7,10 +7,20 @@ import { takeEngineLinkArrival } from './engineOffer';
 export function openAskEntry(available: boolean): boolean {
   const workspace = useAgentWorkspaceStore.getState();
   if (!available || workspace.liveRunGuard) return false;
-  useAgentWorkspaceStore.setState({ projectScopeId: useEditorStore.getState().hubOpen ? useLibraryStore.getState().hubProjectId : null });
+  useAgentWorkspaceStore.setState({
+    hubAskProjectId: null,
+    editorAskBeforeHub: null,
+    projectScopeId: useEditorStore.getState().hubOpen ? useLibraryStore.getState().hubProjectId : null,
+  });
   workspace.setSurface('ask');
   workspace.openWorkspace();
   return true;
+}
+
+/** Opens Ask seated beside a project in the Hub without overwriting the editor's Ask context. */
+export function openHubAskEntry(available: boolean, projectId: string): boolean {
+  if (!available) return false;
+  return useAgentWorkspaceStore.getState().openHubProjectAsk(projectId);
 }
 
 /**

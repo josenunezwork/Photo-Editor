@@ -1,4 +1,5 @@
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
+import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { ASK_SET_REVIEW_COPY } from './askSetCopy';
 import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCandidateCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
@@ -12,7 +13,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
-import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
 import { AskOptionAction } from './askOptionsClose';
 import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
@@ -1818,4 +1819,33 @@ it.each(['more-than-one-product', 'no-subject', 'too-large'] as const)('uses onl
   render(<AskExperience {...props({ view, subjectBackgroundFailure: SUBJECT_BACKGROUND_REFUSAL_COPY[reason],
     messages: [{ id: 'one', role: 'user', text: 'make the background white' }] })} />);
   expect(getAskAreaRawState().pendingRequest?.prompt).toBe(reason === 'more-than-one-product' ? SUBJECT_BACKGROUND_REFUSAL_COPY[reason] : prompt);
+});
+
+describe('set starting points', () => {
+  it('offers on-device starting points for a project set and sends one as the set request', () => {
+    const onInput = vi.fn();
+    const label = ASK_SET_REVIEW_COPY.selectionScopeHint('November 17, 2026', 5);
+    const mounted = render(<AskExperience {...props({ view: noSource(), onInput })} canAdmitProjectSet projectSetLabel={label} />);
+    const starters = mounted.container.querySelector('[data-ask-set-starters="true"]');
+    expect(starters).not.toBeNull();
+    expect(within(starters as HTMLElement).getAllByRole('button').map(button => button.textContent)).toEqual(ASK_SET_STARTERS.map(starter => starter.label));
+    fireEvent.click(within(starters as HTMLElement).getByRole('button', { name: 'Warmer' }));
+    expect(onInput).toHaveBeenCalledWith({ type: 'submit', text: 'Make it warmer', context: null });
+  });
+
+  it('shows no set starting points without a set, during set review, or after a request', () => {
+    const view = noSource();
+    const mounted = render(<AskExperience {...props({ view })} />);
+    expect(mounted.container.querySelector('[data-ask-set-starters]')).toBeNull();
+    mounted.rerender(<AskExperience {...props({ view })} canAdmitProjectSet setReviewOpen />);
+    expect(mounted.container.querySelector('[data-ask-set-starters]')).toBeNull();
+    mounted.rerender(<AskExperience {...props({ view, messages: [{ id: 'm', role: 'user', text: 'warmer' }] })} canAdmitProjectSet />);
+    expect(mounted.container.querySelector('[data-ask-set-starters]')).toBeNull();
+  });
+
+  it.each(ASK_SET_STARTERS.map(starter => [starter.label, starter.text]))('reads “%s” as direct on-device set adjustments', (_label, text) => {
+    const compiled = readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 5 });
+    expect(compiled?.directAdjustmentWords).toBeTruthy();
+    expect(compiled?.engineStepWords).toBeNull();
+  });
 });

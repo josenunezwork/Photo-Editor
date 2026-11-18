@@ -17,6 +17,8 @@ import { createBlankDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TAB_SESSION_BYTES, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { takeDropProjectRequest } from '@/ui/hub/hubDropProject';
 import { createHistoryState } from '@/state/history';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
 import { recentAssetId } from '@/lib/library/libraryDb';
@@ -1888,5 +1890,176 @@ describe('stable document-tab facade dependencies', () => {
       expect(canvasView.indexOf(facade, holder), facade).toBeGreaterThan(holder);
     }
     expect(/^ {2}const (documentTabsRef|activeDocumentTabIdRef|tabTransitionRef|tabOperationBusyRef) = \{$/m.test(canvasView)).toBe(false);
+  });
+});
+
+describe('hub drop of several photos', () => {
+  function renderDropHook(isOpenable: (file: File) => boolean = (file) => /\.(png|jpe?g|psd)$/u.test(file.name)) {
+    const openImage = vi.fn().mockResolvedValue(true);
+    const openPhotoshop = vi.fn().mockResolvedValue(true);
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+      isOpenable, isOpenableName: (name) => /\.(png|jpe?g|psd)$/u.test(name), isPhotoshop: (file) => file.name.endsWith('.psd'), isProjectArchive: () => false,
+      librarySnapshotIdentityMatches: () => true, openImage, openOpenRaster: vi.fn(), openPhotoshop, openProject: vi.fn(), pendingHandlesRef: { current: new Map() },
+      latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast,
+      snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+    }));
+    return { result, openImage, openPhotoshop, showToast };
+  }
+  const photos = (count: number) => Array.from({ length: count }, (_, index) => new File(['jpg'], `photo-${index.toString()}.jpg`, { type: 'image/jpeg' }));
+
+  beforeEach(() => {
+    resetTabAndEditorStores();
+    takeDropProjectRequest();
+    useLibraryStore.setState({ hubSection: 'start', hubProjectId: 'previous' });
+  });
+
+  it('turns five photos dropped on the hub into one project request instead of five tabs', async () => {
+    useEditorStore.getState().setHubOpen(true);
+    const { result, openImage } = renderDropHook();
+    const files = photos(5);
+    const handle = { kind: 'file', name: 'photo-0.jpg' } as FileSystemFileHandle;
+
+    await result.current.handleCanvasDrop(files, [Promise.resolve(handle), ...files.slice(1).map(() => Promise.resolve(null))]);
+
+    expect(openImage).not.toHaveBeenCalled();
+    expect(useLibraryStore.getState().hubSection).toBe('projects');
+    expect(useLibraryStore.getState().hubProjectId).toBeNull();
+    const request = takeDropProjectRequest();
+    expect(request?.files).toEqual(files);
+    expect(request?.handles).toEqual([handle, null, null, null, null]);
+    expect(request?.folderName).toBeNull();
+
+    request?.openInTabs();
+    await waitFor(() => expect(openImage).toHaveBeenCalledTimes(5));
+  });
+
+  it('decides from the hub as it was at the drop, not after the handles resolve', async () => {
+    useEditorStore.getState().setHubOpen(true);
+    const { result, openImage } = renderDropHook();
+    let release!: (value: null) => void;
+    const late = new Promise<null>((resolveHandle) => { release = resolveHandle; });
+    const dropping = result.current.handleCanvasDrop(photos(2), [late, Promise.resolve(null)]);
+    useEditorStore.getState().setHubOpen(false);
+    release(null);
+    await dropping;
+
+    expect(openImage).not.toHaveBeenCalled();
+    expect(takeDropProjectRequest()?.files).toHaveLength(2);
+  });
+
+  it('keeps the tabs path for a closed hub, a single photo and a drop holding a layered document', async () => {
+    const { result, openImage, openPhotoshop } = renderDropHook();
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8));
+    useEditorStore.getState().setHubOpen(false);
+    expect(useEditorStore.getState().hubOpen).toBe(false);
+    await result.current.handleCanvasDrop(photos(3), []);
+    expect(openImage).toHaveBeenCalledTimes(3);
+    expect(takeDropProjectRequest()).toBeNull();
+
+    useEditorStore.getState().setHubOpen(true);
+    openImage.mockClear();
+    await result.current.handleCanvasDrop(photos(1), []);
+    expect(openImage).toHaveBeenCalledTimes(1);
+
+    openImage.mockClear();
+    await result.current.handleCanvasDrop([...photos(2), new File(['psd'], 'layers.psd')], []);
+    expect(openImage).toHaveBeenCalledTimes(2);
+    expect(openPhotoshop).toHaveBeenCalledTimes(1);
+    expect(takeDropProjectRequest()).toBeNull();
+  });
+
+  it('names the project after a single dropped folder of photos', async () => {
+    useEditorStore.getState().setHubOpen(true);
+    const { result, openImage } = renderDropHook();
+    const fileHandle = (name: string) => ({ kind: 'file', name, getFile: async () => new File(['jpg'], name) }) as unknown as FileSystemFileHandle;
+    const folder = {
+      kind: 'directory',
+      name: 'Spring catalogue',
+      async *values() { yield fileHandle('one.jpg'); yield fileHandle('notes.txt'); yield fileHandle('two.png'); },
+    } as unknown as FileSystemDirectoryHandle;
+
+    await result.current.handleCanvasDrop([new File([], 'Spring catalogue')], [Promise.resolve(folder)]);
+
+    expect(openImage).not.toHaveBeenCalled();
+    const request = takeDropProjectRequest();
+    expect(request?.folderName).toBe('Spring catalogue');
+    expect(request?.files.map((file) => file.name)).toEqual(['one.jpg', 'two.png']);
+
+    const singlePhotoFolder = {
+      kind: 'directory',
+      name: 'Solo',
+      async *values() { yield fileHandle('only.jpg'); },
+    } as unknown as FileSystemDirectoryHandle;
+    await result.current.handleCanvasDrop([new File([], 'Solo')], [Promise.resolve(singlePhotoFolder)]);
+    expect(openImage).toHaveBeenCalledTimes(1);
+    expect(takeDropProjectRequest()).toBeNull();
+  });
+
+  it('resolves dropped folders and loose files together before choosing the route and preserves every file handle', async () => {
+    useEditorStore.getState().setHubOpen(true);
+    const { result, openImage, openPhotoshop, showToast } = renderDropHook();
+    const makeHandle = (name: string) => {
+      const file = new File(['jpg'], name, { type: 'image/jpeg' });
+      return { kind: 'file', name, file, getFile: async () => file } as unknown as FileSystemFileHandle & { readonly file: File };
+    };
+    const folderHandles = Array.from({ length: 10 }, (_, idx) => makeHandle(`folder-${idx.toString()}.jpg`));
+    const folder = {
+      kind: 'directory',
+      name: 'Batch',
+      async *values() {
+        for (const entry of folderHandles) yield entry;
+      },
+    } as unknown as FileSystemDirectoryHandle;
+    const looseOne = makeHandle('loose-1.jpg');
+
+    // Case 1: folder of 10 JPEGs + 1 loose JPEG (index-aligned DataTransfer.files placeholder for directory).
+    await result.current.handleCanvasDrop(
+      [new File([], 'Batch'), looseOne.file],
+      [Promise.resolve(folder), Promise.resolve(looseOne)],
+    );
+
+    expect(openImage).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    const firstRequest = takeDropProjectRequest();
+    expect(firstRequest?.folderName).toBeNull();
+    expect(firstRequest?.files.map((file) => file.name)).toEqual([
+      ...folderHandles.map((entry) => entry.name),
+      'loose-1.jpg',
+    ]);
+    expect(firstRequest?.handles).toEqual([...folderHandles, looseOne]);
+
+    // Case 2: folder of 10 JPEGs + 2 loose JPEGs where browser omitted directory from DataTransfer.files.
+    const looseTwo = new File(['jpg'], 'loose-2.jpg', { type: 'image/jpeg' });
+    await result.current.handleCanvasDrop(
+      [looseOne.file, looseTwo],
+      [Promise.resolve(folder), Promise.resolve(looseOne), Promise.resolve(null)],
+    );
+
+    const secondRequest = takeDropProjectRequest();
+    expect(secondRequest?.files.map((file) => file.name)).toEqual([
+      ...folderHandles.map((entry) => entry.name),
+      'loose-1.jpg',
+      'loose-2.jpg',
+    ]);
+    expect(secondRequest?.handles).toEqual([...folderHandles, looseOne, null]);
+
+    // Case 3: folder containing a PSD + loose JPEG keeps the multi-tab path instead of dropping the PSD.
+    const psdHandle = makeHandle('comp.psd');
+    const mixedFolder = {
+      kind: 'directory',
+      name: 'Mixed',
+      async *values() { yield folderHandles[0]!; yield psdHandle; },
+    } as unknown as FileSystemDirectoryHandle;
+    await result.current.handleCanvasDrop(
+      [new File([], 'Mixed'), looseOne.file],
+      [Promise.resolve(mixedFolder), Promise.resolve(looseOne)],
+    );
+    expect(takeDropProjectRequest()).toBeNull();
+    expect(openImage).toHaveBeenCalledTimes(2);
+    expect(openPhotoshop).toHaveBeenCalledTimes(1);
   });
 });

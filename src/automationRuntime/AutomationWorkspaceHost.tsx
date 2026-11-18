@@ -46,7 +46,7 @@ export function automationJobsLauncherPositionClass(aiTreatmentVisible: boolean,
   // The Hub draws no canvas stack (no zoom bar, no bell, no status row), so the
   // launcher takes the plain corner there instead of floating 6.5rem up over Start.
   if (hubOpen && !aiTreatmentVisible) {
-    return 'bottom-3 right-3 sm:bottom-4 sm:right-4';
+    return 'bottom-3 right-[calc(var(--editor-right-gutter,0px)+0.75rem)] sm:bottom-4 sm:right-[calc(var(--editor-right-gutter,0px)+1rem)]';
   }
   return aiTreatmentVisible
     ? 'right-[calc(var(--editor-right-gutter,0px)+0.75rem)] top-[calc(var(--topbar-h)+var(--optionsbar-h)+0.75rem)]'

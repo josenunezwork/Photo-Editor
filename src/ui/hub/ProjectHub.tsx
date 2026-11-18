@@ -25,9 +25,10 @@ import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { HUB_SEARCH_PAGE_SIZE, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
-import { openAskEntry } from '@/lib/shell/askEntryRouting';
+import { openAskEntry, openHubAskEntry } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
+import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
 
 import { ContinueStrip } from './ContinueStrip';
 import { DocumentNavigator } from '@/ui/layout/DocumentNavigator';
@@ -530,16 +531,18 @@ export function ProjectHub(props: ProjectHubProps) {
       // Yield to anything that already consumed this Esc — a Radix dialog layered
       // above the hub (e.g. Delete Project) calls preventDefault to close itself;
       // without this guard the same keystroke would also pop detail→grid (IMP10).
-      if (event.defaultPrevented) {
+      if (event.defaultPrevented || isAutomationWorkspaceTarget(event.target) || document.querySelector('[data-ask-set-review]')) {
         return;
       }
       if (useLibraryStore.getState().hubProjectId !== null) {
         event.preventDefault();
+        useAgentWorkspaceStore.getState().retireHubProjectAsk();
         selectHubProject(null);
         return;
       }
       if (hasLiveDocument) {
         event.preventDefault();
+        useAgentWorkspaceStore.getState().retireHubProjectAsk();
         setHubOpen(false);
       }
     };
@@ -642,6 +645,19 @@ export function ProjectHub(props: ProjectHubProps) {
     HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ??
     HUB_SECTION_METAS[0];
   const askEntryClass = clsx('focus-ring inline-flex min-h-7 shrink-0 items-center rounded bg-ask-muted px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
+  const openHubAsk = () => {
+    const library = useLibraryStore.getState();
+    if (library.hubSection === 'projects' && library.hubProjectId !== null) {
+      if (openHubAskEntry(__AGENT_RUNS__, library.hubProjectId)) {
+        rememberAskTriageProject(library.hubProjectId, useEditorStore.getState().document?.id ?? null);
+      }
+      return;
+    }
+    if (openAskEntry(__AGENT_RUNS__)) {
+      rememberAskTriageProject(library.hubProjectId, useEditorStore.getState().document?.id ?? null);
+      useEditorStore.getState().leaveHubForAsk();
+    }
+  };
 
   return (
     <section
@@ -676,10 +692,7 @@ export function ProjectHub(props: ProjectHubProps) {
             <button type="button" aria-describedby={ASK_ENTRY_BUSY_DESCRIPTION_ID} aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask
               className={askEntryClass}
               disabled title={ASK_ENTRY_COPY.legacyBusy}
-              onClick={() => { if (openAskEntry(__AGENT_RUNS__)) {
-                rememberAskTriageProject(useLibraryStore.getState().hubProjectId, useEditorStore.getState().document?.id ?? null);
-                useEditorStore.getState().leaveHubForAsk();
-              } }}>{ASK_ENTRY_COPY.label}</button>
+              onClick={openHubAsk}>{ASK_ENTRY_COPY.label}</button>
             <p className="sr-only" id={ASK_ENTRY_BUSY_DESCRIPTION_ID}>{ASK_ENTRY_COPY.legacyBusy}</p>
           </>
         ) : (
@@ -697,10 +710,7 @@ export function ProjectHub(props: ProjectHubProps) {
               onFocus={warmEditorEntry}
               onPointerDown={warmEditorEntry}
               onPointerEnter={warmEditorEntry}
-              onClick={() => { if (openAskEntry(__AGENT_RUNS__)) {
-                rememberAskTriageProject(useLibraryStore.getState().hubProjectId, useEditorStore.getState().document?.id ?? null);
-                useEditorStore.getState().leaveHubForAsk();
-              } }}>{ASK_ENTRY_COPY.label}</button>
+              onClick={openHubAsk}>{ASK_ENTRY_COPY.label}</button>
           </Tooltip>
         )) : null}
 

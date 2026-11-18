@@ -23,6 +23,8 @@ export interface AskSetEngineCostSummary {
 export interface AskSetReviewSurfaceProps {
   readonly view: AskSetSessionView;
   readonly engineCost?: AskSetEngineCostSummary | null;
+  /** Renders inside the active Ask sheet instead of portalling into the inert canvas behind it. */
+  readonly inline?: boolean;
   readonly onToggleChecked: (tileId: string, checked: boolean) => void;
   readonly onKeepTile: (tileId: string) => void;
   readonly onKeepAll: () => void;
@@ -334,6 +336,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const {
     view,
     engineCost = null,
+    inline = false,
     onToggleChecked,
     onKeepTile,
     onKeepAll,
@@ -350,12 +353,13 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!view.open || typeof document === 'undefined') {
+    if (!view.open || inline || typeof document === 'undefined') {
       setPortalHost(null);
       return;
     }
-    setPortalHost(document.getElementById('canvas-workspace'));
-  }, [view.open]);
+    const host = document.getElementById('canvas-workspace');
+    setPortalHost(host && !host.closest('[inert], [hidden], [aria-hidden="true"]') ? host : null);
+  }, [inline, view.open]);
 
   if (!view.open || !view.intent) return null;
 
@@ -381,12 +385,19 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       data-ask-set-review="true"
       data-ask-set-first-ms={view.firstPreviewMs !== null ? String(view.firstPreviewMs) : ''}
       data-ask-set-ready-ms={view.allPreviewsMs !== null ? String(view.allPreviewsMs) : ''}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && !event.defaultPrevented && !view.keepingAll) {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}
       onPointerDown={event => event.stopPropagation()}
       onPointerMove={event => event.stopPropagation()}
       onWheel={event => event.stopPropagation()}
       className={
         portalHost
-          ? 'pointer-events-auto absolute inset-0 z-30 flex min-h-0 flex-col overflow-hidden bg-app text-primary'
+          ? 'pointer-events-auto absolute inset-0 z-[35] flex min-h-0 flex-col overflow-hidden bg-app text-primary'
           : 'flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border bg-app text-primary'
       }
     >

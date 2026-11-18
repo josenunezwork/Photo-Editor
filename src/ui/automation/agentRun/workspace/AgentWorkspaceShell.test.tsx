@@ -916,3 +916,40 @@ it('focuses the composer when a photo opens Ask automatically and on a later man
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Mock Ask composer' }));
   } finally { frames.restore(); opener.remove(); document.removeEventListener('focusin', observeFocus); }
 });
+
+it('closes narrow Hub Ask on idle Escape and returns focus to the Hub Ask button when preserved in a hidden host', async () => {
+  useEditorStore.setState({ hubOpen: true, document: null });
+  useAgentWorkspaceStore.setState({ open: true, retained: true, surface: 'ask', editorPanelsVisible: false });
+  useAgentWorkspaceStore.getState().openHubProjectAsk('dropped-project');
+
+  function NarrowHubHarness() {
+    const open = useAgentWorkspaceStore(state => state.hubAskProjectId !== null);
+    const close = () => useAgentWorkspaceStore.getState().retireHubProjectAsk();
+    return (
+      <>
+        <section id="project-hub">
+          <button aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask type="button">{ASK_ENTRY_COPY.label}</button>
+        </section>
+        <div className={open ? 'contents' : 'hidden'}>
+          <FramedShell active={open} onClose={close} presentation="sheet" />
+        </div>
+      </>
+    );
+  }
+
+  try {
+    render(<TooltipProvider><NarrowHubHarness /></TooltipProvider>);
+    const composer = await screen.findByRole('textbox', { name: 'Mock Ask composer' });
+    await waitFor(() => expect(document.activeElement).toBe(composer));
+
+    fireEvent.keyDown(composer, { key: 'Escape', bubbles: true });
+
+    expect(useAgentWorkspaceStore.getState().hubAskProjectId).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Ask' })).toBeNull();
+    const hubAskButton = screen.getByRole('button', { name: ASK_ENTRY_COPY.open });
+    await waitFor(() => expect(document.activeElement).toBe(hubAskButton));
+  } finally {
+    useEditorStore.setState({ hubOpen: false });
+    useAgentWorkspaceStore.setState({ open: false, hubAskProjectId: null, editorAskBeforeHub: null, projectScopeId: null });
+  }
+});

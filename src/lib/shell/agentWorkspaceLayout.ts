@@ -316,6 +316,15 @@ export function isAgentWorkspaceRegionId(value: unknown): value is AgentWorkspac
     && (AGENT_WORKSPACE_REGION_IDS as readonly string[]).includes(value);
 }
 
+export interface SavedEditorAskContext {
+  readonly open: boolean;
+  readonly surface: 'legacy' | 'ask';
+  readonly showAskOnPhotoOpen: boolean;
+  readonly editorPanelsVisible: boolean;
+  readonly askDockExpanded: boolean;
+  readonly projectScopeId: string | null;
+}
+
 interface AgentWorkspaceLayoutState {
   /** Whether the dedicated agent workspace occupies the right column. */
   open: boolean;
@@ -324,6 +333,12 @@ interface AgentWorkspaceLayoutState {
   pendingPhotoId: string | null;
   /** Session-only project scope captured by an explicit Ask navigation from the Library. */
   projectScopeId: string | null;
+  /** Session-only project whose Ask seat is open beside the Project Hub; retired when leaving that project or the Hub. */
+  hubAskProjectId: string | null;
+  /** Editor Ask state captured when Hub Ask opens, restored when Hub Ask ends. */
+  editorAskBeforeHub: SavedEditorAskContext | null;
+  /** Active transient Keep/Inspect leases started from Hub Ask so temporary document tabs do not retire Hub Ask. */
+  hubAskTransientLeaseCount: number;
   showAskOnPhotoOpen: boolean;
   /** Ask and the legacy workspace share one shell; this preference grants no work. */
   surface: 'legacy' | 'ask';
@@ -405,6 +420,8 @@ interface AgentWorkspaceLayoutActions {
   setShowAskOnPhotoOpen: (show: boolean) => void;
   openWorkspace: () => void;
   closeWorkspace: () => void;
+  openHubProjectAsk: (projectId: string) => boolean;
+  retireHubProjectAsk: () => void;
   setSurface: (surface: 'legacy' | 'ask') => void;
   showEditorPanels: () => void;
   returnToWorkspace: () => void;
@@ -436,6 +453,9 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   automatic: false,
   pendingPhotoId: null,
   projectScopeId: null,
+  hubAskProjectId: null,
+  editorAskBeforeHub: null,
+  hubAskTransientLeaseCount: 0,
   showAskOnPhotoOpen: loadShowAskOnPhotoOpen(),
   surface: 'ask',
   editorPanelsVisible: false,
@@ -453,7 +473,26 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   askLegacyNavigation: null,
   parkable: false,
   parkRun: null,
-  reservePhoto: (pendingPhotoId) => set({ pendingPhotoId, projectScopeId: null }),
+  reservePhoto: (pendingPhotoId) => set((state) => {
+    const before = state.editorAskBeforeHub;
+    return {
+      ...(before
+        ? {
+            open: before.open,
+            surface: before.surface,
+            showAskOnPhotoOpen: before.showAskOnPhotoOpen,
+            editorPanelsVisible: before.editorPanelsVisible,
+            askDockExpanded: before.askDockExpanded,
+          }
+        : state.hubAskProjectId !== null
+          ? { open: false, editorPanelsVisible: false, askDockExpanded: false }
+          : {}),
+      hubAskProjectId: null,
+      editorAskBeforeHub: null,
+      pendingPhotoId,
+      projectScopeId: null,
+    };
+  }),
   revealPhoto: (documentId) => set(state => state.pendingPhotoId === documentId && state.showAskOnPhotoOpen
     ? { pendingPhotoId: null, open: true, retained: true, automatic: true, editorPanelsVisible: false, askDockExpanded: false } : {}),
   setShowAskOnPhotoOpen: (showAskOnPhotoOpen) => {
@@ -462,12 +501,55 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   },
   openWorkspace: () => {
     persistAgentWorkspaceLayoutValue(ASK_PHOTO_OPEN_KEY, 'true');
-    set((state) => ({ open: true, retained: true, automatic: false, pendingPhotoId: null, showAskOnPhotoOpen: true, editorPanelsVisible: false, focusRequest: state.focusRequest + 1, askDockExpanded: state.open ? state.askDockExpanded : false }));
+    set((state) => ({ hubAskProjectId: null, editorAskBeforeHub: null, open: true, retained: true, automatic: false, pendingPhotoId: null, showAskOnPhotoOpen: true, editorPanelsVisible: false, focusRequest: state.focusRequest + 1, askDockExpanded: state.open && state.hubAskProjectId === null ? state.askDockExpanded : false }));
   },
   closeWorkspace: () => {
     persistAgentWorkspaceLayoutValue(ASK_PHOTO_OPEN_KEY, 'false');
-    set({ open: false, pendingPhotoId: null, showAskOnPhotoOpen: false, editorPanelsVisible: false, askDockExpanded: false });
+    set({ hubAskProjectId: null, editorAskBeforeHub: null, open: false, pendingPhotoId: null, showAskOnPhotoOpen: false, editorPanelsVisible: false, askDockExpanded: false });
   },
+  openHubProjectAsk: (projectId) => {
+    let opened = false;
+    set((state) => {
+      if (state.liveRunGuard) return {};
+      opened = true;
+      const editorAskBeforeHub = state.editorAskBeforeHub ?? Object.freeze({
+        open: state.open,
+        surface: state.surface,
+        showAskOnPhotoOpen: state.showAskOnPhotoOpen,
+        editorPanelsVisible: state.editorPanelsVisible,
+        askDockExpanded: state.askDockExpanded,
+        projectScopeId: state.projectScopeId,
+      });
+      return {
+        editorAskBeforeHub,
+        hubAskProjectId: projectId,
+        projectScopeId: projectId,
+        open: true,
+        retained: true,
+        automatic: false,
+        pendingPhotoId: null,
+        surface: 'ask',
+        editorPanelsVisible: false,
+        askDockExpanded: false,
+        focusRequest: state.focusRequest + 1,
+      };
+    });
+    return opened;
+  },
+  retireHubProjectAsk: () => set((state) => {
+    if (state.hubAskProjectId === null && state.editorAskBeforeHub === null) return {};
+    const before = state.editorAskBeforeHub;
+    return {
+      hubAskProjectId: null,
+      editorAskBeforeHub: null,
+      open: before ? before.open : false,
+      surface: before ? before.surface : state.surface,
+      showAskOnPhotoOpen: before ? before.showAskOnPhotoOpen : state.showAskOnPhotoOpen,
+      editorPanelsVisible: before ? before.editorPanelsVisible : false,
+      askDockExpanded: before ? before.askDockExpanded : false,
+      projectScopeId: before ? before.projectScopeId : null,
+    };
+  }),
   setSurface: (surface) => set((state) => ({ surface, automatic: false, pendingPhotoId: null, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
   // The rail and full dock share a seat. This temporary choice never overwrites the saved panel layout.
   showEditorPanels: () => set((state) => {
@@ -548,6 +630,20 @@ export function acquireAgentAutopilotPreparationV1(): () => void {
         ),
       };
     });
+  };
+}
+
+export function acquireHubAskTransientLease(): () => void {
+  let released = false;
+  useAgentWorkspaceStore.setState((state) => ({
+    hubAskTransientLeaseCount: state.hubAskTransientLeaseCount + 1,
+  }));
+  return () => {
+    if (released) return;
+    released = true;
+    useAgentWorkspaceStore.setState((state) => ({
+      hubAskTransientLeaseCount: Math.max(0, state.hubAskTransientLeaseCount - 1),
+    }));
   };
 }
 

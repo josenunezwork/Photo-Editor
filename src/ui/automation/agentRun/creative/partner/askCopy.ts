@@ -296,6 +296,15 @@ export const ASK_STARTERS: readonly AskStarter[] = Object.freeze([
   { id: 'sepia', label: 'Sepia', text: 'sepia', group: 'finishing', property: 'sepia' },
 ]);
 
+const ASK_SET_STARTER_IDS: ReadonlySet<string> = new Set(['brighter', 'warmer', 'contrast', 'golden-hour', 'cinematic', 'noir']);
+
+/**
+ * Starting points offered when Ask covers a set of project photos and no single photo. Each one's words
+ * compile to direct, on-device adjustments for every photo in the set; `enhance` is left out because a set
+ * reads it as an image-engine step.
+ */
+export const ASK_SET_STARTERS: readonly AskStarter[] = Object.freeze(ASK_STARTERS.filter(starter => ASK_SET_STARTER_IDS.has(starter.id)));
+
 export const ASK_SUBJECT_STARTERS: readonly AskStarter[] = Object.freeze([
   { id: 'blur-background', label: 'Blur background', text: 'Blur the background', group: 'background' },
   { id: 'darken-background', label: 'Darken background', text: 'Darken the background', group: 'background' },

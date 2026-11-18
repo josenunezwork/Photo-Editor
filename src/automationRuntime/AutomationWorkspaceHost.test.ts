@@ -132,10 +132,12 @@ describe('openJobProjectDestination', () => {
     }
   });
 
-  it('takes the plain corner in the Hub, which draws no canvas stack to sit above', () => {
-    // The stage gutters are 0 there and the 6.5rem stack term would float the
-    // launcher over Start content; a live treatment still keeps its top escape.
-    expect(automationJobsLauncherPositionClass(false, true)).toBe('bottom-3 right-3 sm:bottom-4 sm:right-4');
+  it('takes the plain corner in the Hub while honouring any open Ask column gutter', () => {
+    // No canvas stack sits below it in the Hub, while `--editor-right-gutter` shifts
+    // it clear of project-scoped Ask when Ask is open beside the Hub.
+    expect(automationJobsLauncherPositionClass(false, true)).toBe(
+      'bottom-3 right-[calc(var(--editor-right-gutter,0px)+0.75rem)] sm:bottom-4 sm:right-[calc(var(--editor-right-gutter,0px)+1rem)]',
+    );
     expect(automationJobsLauncherPositionClass(true, true)).toBe(automationJobsLauncherPositionClass(true));
   });
 

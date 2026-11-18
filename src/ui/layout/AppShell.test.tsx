@@ -161,6 +161,7 @@ import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { consumeEngineOfferFromLocation } from '@/lib/shell/engineOffer';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { createHistoryState, type Command } from '@/state/history';
 import {
   APP_SHELL_HISTORY_COPY,
@@ -1856,4 +1857,95 @@ it('rechecks live navigation before a chunk completes in the same event', async 
     act(() => { useEditorStore.setState({ hubOpen: true }); finish!(true); });
     expect(useAgentWorkspaceStore.getState().open).toBe(false);
   } finally { load.mockRestore(); }
+});
+
+it('seats project-scoped Ask beside the open Project Hub and hides it when leaving that project', async () => {
+  setViewportWidth(1440);
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 });
+  useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'dropped-project' });
+  useEditorStore.setState({ hubOpen: true, zenMode: false, showPanels: true });
+  useAgentWorkspaceStore.setState({ open: false, surface: 'ask', projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null, width: 380 });
+  useAgentWorkspaceStore.getState().openHubProjectAsk('dropped-project');
+  try {
+    render(<AppShell />);
+    const shell = await screen.findByTestId('mock-agent-workspace-shell');
+    const host = shell.closest<HTMLElement>('[data-agent-workspace-preserved]');
+    expect(host?.dataset.agentWorkspacePreserved).toBe('visible');
+    expect(shell.dataset.active).toBe('true');
+    expect(document.querySelector('main')?.style.gridTemplateColumns).toBe('minmax(0, 1fr) 4px 380px');
+
+    act(() => {
+      setViewportWidth(1280);
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 720 });
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(shell.dataset.active).toBe('true');
+    expect(document.querySelector('main')?.dataset.agentWorkspace).toBe('column');
+    expect(document.querySelector('main')?.style.gridTemplateColumns).toBe('minmax(0, 1fr) 4px 380px');
+
+    act(() => useLibraryStore.setState({ hubProjectId: null }));
+    await waitFor(() => expect(host?.dataset.agentWorkspacePreserved).toBe('hidden'));
+    expect(shell.dataset.active).toBe('false');
+    expect(document.querySelector('main')?.style.gridTemplateColumns).toBe('minmax(0, 1fr)');
+  } finally {
+    useLibraryStore.setState({ hubSection: 'start', hubProjectId: null });
+    useAgentWorkspaceStore.setState({ projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null });
+  }
+});
+
+it('ends Hub Ask when backing out and restores the editor’s Ask context when returning to an editor tab', async () => {
+  setViewportWidth(1440);
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 });
+  const editorPhoto = createBlankDocument(16, 16, 'Editor photo');
+  useEditorStore.setState({ document: editorPhoto, hubOpen: false, zenMode: false, showPanels: true });
+  useAgentWorkspaceStore.setState({ open: true, retained: true, surface: 'ask', projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null, showAskOnPhotoOpen: true, width: 380 });
+  try {
+    render(<AppShell />);
+    const shell = await screen.findByTestId('mock-agent-workspace-shell');
+    expect(shell.dataset.active).toBe('true');
+
+    // Enter Hub, create/select a dropped project, and open Hub Ask on it.
+    act(() => {
+      useEditorStore.setState({ hubOpen: true });
+      useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'dropped-project' });
+    });
+    const { openHubAskEntry } = await import('@/lib/shell/askEntryRouting');
+    act(() => { openHubAskEntry(true, 'dropped-project'); });
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({
+      hubAskProjectId: 'dropped-project',
+      projectScopeId: 'dropped-project',
+    });
+
+    // Back out of the dropped project's grid, then return to the editor tab.
+    act(() => useLibraryStore.setState({ hubProjectId: null }));
+    act(() => useEditorStore.setState({ hubOpen: false }));
+
+    await waitFor(() => expect(shell.dataset.active).toBe('true'));
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({
+      open: true,
+      hubAskProjectId: null,
+      projectScopeId: null,
+      showAskOnPhotoOpen: true,
+    });
+
+    // Also verify when editor Ask was closed before entering the Hub.
+    act(() => {
+      useAgentWorkspaceStore.getState().closeWorkspace();
+      useEditorStore.setState({ hubOpen: true });
+      useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'second-dropped-project' });
+      openHubAskEntry(true, 'second-dropped-project');
+    });
+    expect(shell.dataset.active).toBe('true');
+    act(() => useLibraryStore.setState({ hubProjectId: null }));
+    act(() => useEditorStore.setState({ hubOpen: false }));
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({
+      open: false,
+      hubAskProjectId: null,
+      projectScopeId: null,
+      showAskOnPhotoOpen: false,
+    });
+  } finally {
+    useLibraryStore.setState({ hubSection: 'start', hubProjectId: null });
+    useAgentWorkspaceStore.setState({ projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null });
+  }
 });
