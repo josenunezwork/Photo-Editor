@@ -2,6 +2,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
+import { APPROVED_REMOTE_MODEL_ARTIFACTS, REMOTE_MODEL_ROOT } from './remote-model-artifacts';
+
 // Every provider host the repo defines an endpoint constant for — api.anthropic.com
 // (anthropicNodeTransport.ts) is node-only today, so naming it here cannot fail a
 // current build; it is listed so the guard is not blind if that responder ever
@@ -20,12 +22,9 @@ const PROVIDER_BROWSER_TRANSPORT = /(?:https?:)?\/\/(?:api\.openai\.com|generati
 // deliberately shape-based (length, charset, no control characters) so the app
 // never has to embed a literal this rule would then flag.
 const KEY_SHAPED_LITERAL = /(?<![A-Za-z0-9_-])(?:sk-[A-Za-z0-9_-]{24,}|AIza[A-Za-z0-9_-]{35})(?![A-Za-z0-9_-])/;
-// The segmentation model and LiteRT runtime are shipped in this artifact. A
-// browser bundle must never fall back to a model CDN or LiteRT telemetry /
-// provider endpoint: those would export a local edit's inference boundary.
-// Keep this targeted so harmless source comments (for example, an upstream
-// GitHub issue link inside Emscripten's generated loader) do not fail builds.
-const REMOTE_MODEL_OR_CDN = /(?:https?:)?\/\/(?:cdn\.jsdelivr\.net|unpkg\.com|cdn\.skypack\.dev|esm\.sh|storage\.googleapis\.com|storage\.cloud\.google\.com|huggingface\.co|hf\.co|tfhub\.dev|kaggle\.com)(?:\/[^\s"']*)?/i;
+// Only the reviewed first-use artifact may name a remote model. The emitted CSP is
+// checked separately against the exact mode policy below.
+const REMOTE_MODEL_OR_CDN = /(?:https?:)?\/\/(?:[a-z0-9-]+\.)*(?:cdn\.jsdelivr\.net|unpkg\.com|cdn\.skypack\.dev|esm\.sh|storage\.googleapis\.com|storage\.cloud\.google\.com|huggingface\.co|hf\.co|tfhub\.dev|kaggle\.com)(?:\/[^\s"'`<>]*)?/gi;
 const LITERT_TELEMETRY_OR_PROVIDER = /(?:https?:)?\/\/(?:play\.google\.com\/log|www\.google-analytics\.com|analytics\.google\.com|firebaseinstallations\.googleapis\.com|firebaselogging-pa\.googleapis\.com|clients\d+\.google\.com)(?:\/[^\s"']*)?/i;
 // Credential-name strings pre-date this dev seam in legacy browser validation.
 // This guard is intentionally scoped to companion-only route/session markers;
@@ -123,7 +122,12 @@ export function inspectClientPrivacyDist({ dist, mode }: PrivacyInspection): rea
     if (KEY_SHAPED_LITERAL.test(content)) {
       errors.push(`Shipped artifact embeds a provider credential: ${relative(dist, artifact)}`);
     }
-    if (REMOTE_MODEL_OR_CDN.test(content)) {
+    const artifactPath = relative(dist, artifact).replaceAll('\\', '/');
+    const networkPolicy = artifactPath === '_headers' ? buildCspHeaderValue(mode)
+      : artifactPath === 'index.html' ? buildCspMetaValue(mode) : null;
+    const withoutPolicy = networkPolicy ? content.replace(networkPolicy, '') : content;
+    const mayDownloadModel = artifactPath.startsWith(REMOTE_MODEL_ROOT) && /\.[cm]?js$/i.test(artifactPath);
+    if ([...withoutPolicy.matchAll(REMOTE_MODEL_OR_CDN)].some(([url]) => !mayDownloadModel || !Object.hasOwn(APPROVED_REMOTE_MODEL_ARTIFACTS, url))) {
       errors.push(`Shipped artifact exposes a remote model or CDN fallback: ${relative(dist, artifact)}`);
     }
     if (LITERT_TELEMETRY_OR_PROVIDER.test(content)) {

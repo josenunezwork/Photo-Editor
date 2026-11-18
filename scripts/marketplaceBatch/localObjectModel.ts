@@ -42,7 +42,7 @@ export async function ensureSalientObjectModel(options: EnsureModelOptions = {})
     if (intact(cached)) return cached;
     await rm(path, { force: true });
   } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-  const response = await (options.fetch ?? fetch)(SALIENT_OBJECT_MODEL.url, { redirect: 'follow', credentials: 'omit', referrerPolicy: 'no-referrer', ...(options.signal ? { signal: options.signal } : {}) });
+  const response = await (options.fetch ?? fetch)(SALIENT_OBJECT_MODEL.url, { method: 'GET', redirect: 'follow', credentials: 'omit', referrerPolicy: 'no-referrer', ...(options.signal ? { signal: options.signal } : {}) });
   if (!response.ok) throw new Error(`The local object segmentation model could not be downloaded (${response.status}).`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!intact(bytes)) throw new LocalObjectModelCorruptError();

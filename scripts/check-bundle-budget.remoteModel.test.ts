@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
-import { APPROVED_REMOTE_MODEL_ARTIFACTS, evaluateRemoteModelArtifacts } from './check-bundle-budget';
+import { APPROVED_REMOTE_MODEL_ARTIFACTS, evaluateRemoteModelArtifacts } from './remote-model-artifacts';
 
 describe('first-use remote model allowlist', () => {
   it('pins exactly the runtime model, by URL and hash', () => {
@@ -20,10 +20,11 @@ describe('first-use remote model allowlist', () => {
     const errors = evaluateRemoteModelArtifacts({
       'segmentation-lazy/local-segmentation-abc.js': 'fetch("https://huggingface.co/someone/model/resolve/main/model.onnx")',
       'assets/vendor-abc.js': 'load("https://example.com/m/RMBG-1.4.tflite")',
+      'segmentation-lazy/query.js': `fetch("${SALIENT_OBJECT_MODEL.url}?extra=1")`,
       // The pinned file under a moving revision is a different, unapproved URL.
       'segmentation-lazy/other-abc.js': `x("${SALIENT_OBJECT_MODEL.url.replace(/resolve\/[0-9a-f]{40}/, 'resolve/main')}")`,
     });
-    expect(errors).toHaveLength(3);
+    expect(errors).toHaveLength(4);
     for (const error of errors) expect(error).toContain('unapproved remote model file');
   });
 });

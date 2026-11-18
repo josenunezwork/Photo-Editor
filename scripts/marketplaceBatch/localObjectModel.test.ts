@@ -17,9 +17,18 @@ describe('the command-line model cache', () => {
 
   it('downloads only the pinned URL, without credentials, and never caches bytes that fail the hash', async () => {
     const directory = await cacheDirectory();
-    const fetch = vi.fn(async () => new Response(new Uint8Array(1024)));
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(new Uint8Array(1024)));
     await expect(ensureSalientObjectModel({ directory, fetch: fetch as unknown as typeof globalThis.fetch })).rejects.toBeInstanceOf(LocalObjectModelCorruptError);
-    expect(fetch).toHaveBeenCalledWith(SALIENT_OBJECT_MODEL.url, expect.objectContaining({ credentials: 'omit', referrerPolicy: 'no-referrer' }));
+    expect(fetch).toHaveBeenCalledOnce();
+    const [url, init] = fetch.mock.calls[0]!;
+    const request = new Request(url, init);
+    expect(request.url).toBe(SALIENT_OBJECT_MODEL.url);
+    expect(new URL(request.url).search).toBe('');
+    expect(request.method).toBe('GET');
+    expect(request.body).toBeNull();
+    expect([...request.headers]).toEqual([]);
+    expect(request.credentials).toBe('omit');
+    expect(request.referrerPolicy).toBe('no-referrer');
     expect(await readdir(directory)).toEqual([]);
   });
 

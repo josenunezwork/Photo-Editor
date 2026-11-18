@@ -19,10 +19,19 @@ describe('the browser model download', () => {
 
   it('fetches the pinned URL without credentials or referrer and never caches bytes that fail the hash', async () => {
     const { caches, cache } = fakeCaches();
-    const fetch = vi.fn(async () => new Response(new Uint8Array(32)));
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(new Uint8Array(32)));
     await expect(loadSalientObjectModelBytes({ caches, fetch: fetch as unknown as typeof globalThis.fetch })).rejects.toBeInstanceOf(LocalObjectModelCorruptError);
     expect(caches.open).toHaveBeenCalledWith(LOCAL_MODEL_CACHE);
-    expect(fetch).toHaveBeenCalledWith(SALIENT_OBJECT_MODEL.url, expect.objectContaining({ credentials: 'omit', referrerPolicy: 'no-referrer' }));
+    expect(fetch).toHaveBeenCalledOnce();
+    const [url, init] = fetch.mock.calls[0]!;
+    const request = new Request(url, init);
+    expect(request.url).toBe(SALIENT_OBJECT_MODEL.url);
+    expect(new URL(request.url).search).toBe('');
+    expect(request.method).toBe('GET');
+    expect(request.body).toBeNull();
+    expect([...request.headers]).toEqual([]);
+    expect(request.credentials).toBe('omit');
+    expect(request.referrerPolicy).toBe('no-referrer');
     expect(cache.put).not.toHaveBeenCalled();
   });
 

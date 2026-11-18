@@ -44,7 +44,7 @@ export async function loadSalientObjectModelBytes(options: { readonly fetch?: ty
     }
   }
   options.signal?.throwIfAborted();
-  const response = await (options.fetch ?? fetch)(SALIENT_OBJECT_MODEL.url, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', mode: 'cors', ...(options.signal ? { signal: options.signal } : {}) });
+  const response = await (options.fetch ?? fetch)(SALIENT_OBJECT_MODEL.url, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', mode: 'cors', ...(options.signal ? { signal: options.signal } : {}) });
   if (!response.ok) throw new Error(`The local object segmentation model could not be downloaded (${response.status}).`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!await intact(bytes)) throw new LocalObjectModelCorruptError();
