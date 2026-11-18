@@ -31,6 +31,8 @@ export interface AskSetReviewSurfaceProps {
   readonly onToggleSkipTile: (tileId: string) => void;
   readonly onUndoTile: (tileId: string) => void;
   readonly onInspectTile100: (tileId: string) => void;
+  /** Redo a needs-check tile's cutout from a point in its source photo, normalized 0–1. */
+  readonly onFixTileAtPoint?: (tileId: string, point: { readonly x: number; readonly y: number }) => void;
   readonly onCloseInspection: () => void;
   readonly onChangeScope: (scope: AskSetResolvedScope) => void;
   readonly onChangeFidelity: (fidelity: SnapshotFidelity) => void;
@@ -38,22 +40,68 @@ export interface AskSetReviewSurfaceProps {
   readonly onClose: () => void;
 }
 
+type PhotoPoint = { readonly x: number; readonly y: number };
+
+/** Maps a click to normalized photo coordinates, honouring object-contain letterboxing; null outside or before decode. */
+function photoPointFromClick(img: HTMLImageElement | null, clientX: number, clientY: number): PhotoPoint | null {
+  if (!img) return null;
+  const rect = img.getBoundingClientRect();
+  const { naturalWidth, naturalHeight } = img;
+  if (rect.width <= 0 || rect.height <= 0 || naturalWidth <= 0 || naturalHeight <= 0) return null;
+  const scale = Math.min(rect.width / naturalWidth, rect.height / naturalHeight);
+  const width = naturalWidth * scale, height = naturalHeight * scale;
+  const x = (clientX - rect.left - (rect.width - width) / 2) / width;
+  const y = (clientY - rect.top - (rect.height - height) / 2) / height;
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
+}
+
+/** A needs-check draft on a plain backdrop whose cutout a point can redo: ready, not skipped, and not busy. */
+function canPointFix(tile: AskSetTileView | undefined): boolean {
+  return Boolean(
+    tile && tile.pointRepairable && tile.status === 'ready' && tile.matteConfidence === 'low' && !tile.skipped && tile.busyAction === null,
+  );
+}
+
 function InspectionOverlay({
   inspection,
+  disabled,
   onClose,
   tiles,
   onInspect,
+  onPointFix,
 }: {
   readonly tiles: readonly AskSetTileView[];
+  readonly disabled: boolean;
   readonly onInspect: (tileId: string) => void;
+  readonly onPointFix?: (tileId: string, point: PhotoPoint) => void;
   readonly inspection: AskSetInspectionView;
   readonly onClose: () => void;
 }) {
   const headingId = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const imageRef = useRef<HTMLImageElement>(null);
   const [showingBefore, setShowingBefore] = useState(false);
+  const [loadedImageKey, setLoadedImageKey] = useState<string | null>(null);
   const pan = useScrollViewportPan(scrollRef, !inspection.loading);
   const index = tiles.findIndex(tile => tile.id === inspection.tileId);
+  const tile = index >= 0 ? tiles[index] : undefined;
+  const activeUrl = showingBefore ? inspection.beforeUrl : inspection.afterUrl;
+  const activeImageKey = activeUrl ? `${inspection.tileId}:${showingBefore ? 'before' : 'after'}:${activeUrl}` : null;
+  useEffect(() => {
+    const img = imageRef.current;
+    if (activeImageKey && img?.complete && img.naturalWidth > 0) setLoadedImageKey(activeImageKey);
+  }, [activeImageKey]);
+  const beforeLoaded = Boolean(showingBefore && activeImageKey && loadedImageKey === activeImageKey);
+  const needsCheck = Boolean(!disabled && onPointFix && tile?.pointRepairable && tile.status === 'ready' && tile.matteConfidence === 'low' && !tile.skipped);
+  const pointable = !disabled && Boolean(onPointFix) && canPointFix(tile) && beforeLoaded && !inspection.loading;
+  // Once a point fixes this tile's cutout, show the new After rather than leaving the person on Before.
+  const checkRef = useRef({ tileId: inspection.tileId, needsCheck });
+  const fixed = tile?.matteConfidence === 'high';
+  useEffect(() => {
+    const previous = checkRef.current;
+    if (previous.tileId === inspection.tileId && previous.needsCheck && fixed) setShowingBefore(false);
+    checkRef.current = { tileId: inspection.tileId, needsCheck };
+  }, [fixed, inspection.tileId, needsCheck]);
   const previous = tiles.slice(0, index).reverse().find(tile => Boolean(tile.beforeUrl && tile.afterUrl));
   const next = tiles.slice(index + 1).find(tile => Boolean(tile.beforeUrl && tile.afterUrl));
   useEffect(() => { scrollRef.current?.focus(); }, []);
@@ -71,7 +119,7 @@ function InspectionOverlay({
         ? Math.max(0, imageHeight * region.top - el.clientHeight / 2)
         : vertical === 'bottom'
           ? Math.max(0, imageHeight * region.bottom - el.clientHeight / 2)
-          : Math.max(0, (imageHeight - el.clientHeight) / 2);
+          : Math.max(0, imageHeight * ((region.top + region.bottom) / 2) - el.clientHeight / 2);
     el.scrollTo({ left: targetX, top: targetY });
   }, [imageWidth, imageHeight, inspection.beforeRegion, inspection.afterRegion, showingBefore]);
 
@@ -81,9 +129,7 @@ function InspectionOverlay({
     if (!inspection.loading && imageWidth > 0) {
       jumpRef.current('center');
     }
-  }, [inspection.loading, imageWidth, inspection.tileId]);
-
-  const activeUrl = showingBefore ? inspection.beforeUrl : inspection.afterUrl;
+  }, [inspection.loading, imageWidth, inspection.tileId, showingBefore]);
 
   return (
     <section
@@ -138,14 +184,30 @@ function InspectionOverlay({
           </button>
         </div>
       </header>
+      {needsCheck ? (
+        <div role="status" data-ask-set-point-hint="true" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary">
+          <span>{tile?.busyAction === 'fixing' ? tile.note : COPY.inspectPointHint(showingBefore)}</span>
+          {!showingBefore && tile?.busyAction !== 'fixing' ? (
+            <button type="button" className={ASK_CONTROL_CLASS} onClick={() => setShowingBefore(true)}>
+              {COPY.inspectShowBefore}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <div
         ref={scrollRef}
-        className="focus-ring min-h-0 flex-1 cursor-grab touch-none select-none overflow-auto bg-canvas p-4 active:cursor-grabbing"
+        className={`focus-ring min-h-0 flex-1 touch-none select-none overflow-auto bg-canvas p-4 ${pointable ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
         tabIndex={0}
         role="group"
         aria-label={COPY.inspectViewport}
         onPointerDown={pan.onPointerDown} onPointerMove={pan.onPointerMove}
         onPointerUp={pan.onPointerUp} onPointerCancel={pan.onPointerCancel}
+        onClick={event => {
+          // A drag pans; only a still click on the Before photo points at the product.
+          if (pan.consumeClick() || !pointable || !tile) return;
+          const point = photoPointFromClick(imageRef.current, event.clientX, event.clientY);
+          if (point) onPointFix?.(tile.id, point);
+        }}
         data-ask-set-inspection-viewport="true"
       >
         {inspection.loading ? (
@@ -158,8 +220,12 @@ function InspectionOverlay({
           </p>
         ) : activeUrl ? (
           <img
+            key={activeImageKey ?? undefined}
+            ref={imageRef}
             draggable={false}
             src={activeUrl}
+            onLoad={() => setLoadedImageKey(activeImageKey)}
+            onError={() => setLoadedImageKey(null)}
             alt={`#${inspection.ordinal} ${inspection.name} (${showingBefore ? COPY.beforeTag : COPY.afterTag})`}
             width={imageWidth}
             height={imageHeight}
@@ -175,21 +241,34 @@ function InspectionOverlay({
 function SetTileCard({
   tile,
   disabled,
+  keepLocked,
   onToggleChecked,
   onKeep,
   onToggleSkip,
   onUndo,
   onInspect100,
+  onPointFix,
 }: {
   readonly tile: AskSetTileView;
   readonly disabled: boolean;
+  /** True while the set is still preparing: its tone target can still redraw this draft. */
+  readonly keepLocked: boolean;
   readonly onToggleChecked: (checked: boolean) => void;
   readonly onKeep: () => void;
   readonly onToggleSkip: () => void;
   readonly onUndo: () => void;
   readonly onInspect100: () => void;
+  readonly onPointFix?: (point: PhotoPoint) => void;
 }) {
+  const beforeImageRef = useRef<HTMLImageElement>(null);
+  const [loadedBeforeUrl, setLoadedBeforeUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const img = beforeImageRef.current;
+    if (tile.beforeUrl && img?.complete && img.naturalWidth > 0) setLoadedBeforeUrl(tile.beforeUrl);
+  }, [tile.beforeUrl]);
+  const beforeLoaded = Boolean(tile.beforeUrl && loadedBeforeUrl === tile.beforeUrl);
   const needsCheck = tile.matteConfidence === 'low' && !tile.skipped && tile.status !== 'kept';
+  const pointable = Boolean(onPointFix && beforeLoaded) && canPointFix(tile) && !disabled && !keepLocked;
   const cardBorder = tile.status === 'kept'
     ? 'border-ask'
     : needsCheck
@@ -246,15 +325,38 @@ function SetTileCard({
         <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
           {tile.beforeUrl ? (
             <img
+              ref={beforeImageRef}
               src={tile.beforeUrl}
               alt=""
               decoding="async"
+              onLoad={() => setLoadedBeforeUrl(tile.beforeUrl)}
+              onError={() => setLoadedBeforeUrl(null)}
               className="h-full w-full object-contain"
             />
           ) : null}
           <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
             {COPY.beforeTag}
           </span>
+          {pointable ? (
+            <button
+              type="button"
+              data-ask-set-point={tile.ordinal}
+              aria-label={COPY.pointFixLabel(tile.ordinal, tile.name)}
+              title={COPY.pointFixLabel(tile.ordinal, tile.name)}
+              onClick={event => {
+                // Keyboard activation has no pointer position; the middle of the photo is the usual product spot.
+                const point = event.detail === 0
+                  ? { x: 0.5, y: 0.5 }
+                  : photoPointFromClick(beforeImageRef.current, event.clientX, event.clientY);
+                if (point) onPointFix?.(point);
+              }}
+              className="focus-ring absolute inset-0 cursor-crosshair rounded"
+            >
+              <span className="pointer-events-none absolute left-1 top-1 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
+                {COPY.pointHint}
+              </span>
+            </button>
+          ) : null}
         </div>
         <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
           {tile.afterUrl ? (
@@ -309,7 +411,7 @@ function SetTileCard({
               type="button"
               data-ask-set-keep={tile.ordinal}
               aria-label={`${tile.smallerVersionAvailable ? COPY.keepSmallerVersion : COPY.keepOne} #${tile.ordinal} ${tile.name}`}
-              disabled={disabled || tile.status !== 'ready' || tile.skipped || tile.busyAction !== null}
+              disabled={disabled || keepLocked || tile.status !== 'ready' || tile.skipped || tile.busyAction !== null}
               onClick={onKeep}
               className={ASK_CONTROL_CLASS}
             >
@@ -343,6 +445,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     onToggleSkipTile,
     onUndoTile,
     onInspectTile100,
+    onFixTileAtPoint,
     onCloseInspection,
     onChangeScope,
     onChangeFidelity,
@@ -535,11 +638,13 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 key={tile.id}
                 tile={tile}
                 disabled={view.keepingAll}
+                keepLocked={view.preparing}
                 onToggleChecked={checked => onToggleChecked(tile.id, checked)}
                 onKeep={() => onKeepTile(tile.id)}
                 onToggleSkip={() => onToggleSkipTile(tile.id)}
                 onUndo={() => onUndoTile(tile.id)}
                 onInspect100={() => onInspectTile100(tile.id)}
+                onPointFix={view.intent?.backgroundFill && onFixTileAtPoint ? point => onFixTileAtPoint(tile.id, point) : undefined}
               />
             ))}
           </div>
@@ -547,7 +652,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       </div>
 
       {view.inspection ? (
-        <InspectionOverlay inspection={view.inspection} tiles={view.tiles} onInspect={onInspectTile100} onClose={onCloseInspection} />
+        <InspectionOverlay
+          inspection={view.inspection}
+          disabled={view.keepingAll || view.preparing}
+          tiles={view.tiles}
+          onInspect={onInspectTile100}
+          onPointFix={view.intent.backgroundFill ? onFixTileAtPoint : undefined}
+          onClose={onCloseInspection}
+        />
       ) : null}
     </section>
   );

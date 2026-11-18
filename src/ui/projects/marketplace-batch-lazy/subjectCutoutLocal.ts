@@ -3,6 +3,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { assessCutout, chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import {
+  guidedMaskIsolatesSingleProduct,
   isBusySceneOrMultiObject,
   segmentBusySceneSubject,
   type SubjectCutoutHint,
@@ -12,6 +13,7 @@ import { cutoutBorderStatistics, cutoutDetailMask, preserveAttachedCutoutParts, 
 import { maskSanity } from '@/lib/marketplace/maskSanity';
 import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import {
+  assessSubjectMatteConfidenceV1,
   assessSubjectMattePlacementV1,
   refineSubjectCutout,
   subjectCutoutGrid,
@@ -78,10 +80,10 @@ function hasHint(hint: SubjectCutoutHint | undefined): boolean {
  */
 function constrainAlphaWithHint(
   alpha: Uint8Array,
-  width: number,
-  height: number,
+  source: { readonly width: number; readonly height: number; readonly data: Uint8Array },
   hint: SubjectCutoutHint,
 ): Uint8Array | null {
+  const { width, height } = source;
   const n = width * height;
   if (alpha.length !== n) return null;
 
@@ -93,11 +95,14 @@ function constrainAlphaWithHint(
     const { labels, components } = labelComponents(solid, width, height, 8);
     const targetId = labels[py * width + px]!;
     if (!targetId) return null;
-    if (components.length <= 1) return alpha;
-    const keep = dilate(Uint8Array.from(labels, id => (id === targetId ? 1 : 0)), width, height, 2);
-    const out = new Uint8Array(n);
-    for (let i = 0; i < n; i += 1) out[i] = keep[i] ? alpha[i]! : 0;
-    return out;
+    let out = alpha;
+    if (components.length > 1) {
+      const keep = dilate(Uint8Array.from(labels, id => (id === targetId ? 1 : 0)), width, height, 2);
+      out = new Uint8Array(n);
+      for (let i = 0; i < n; i += 1) out[i] = keep[i] ? alpha[i]! : 0;
+    }
+    // Reject any connected matte that still spans multiple touching products so busy-scene isolation can split them.
+    return guidedMaskIsolatesSingleProduct(source, out, hint.point) ? out : null;
   }
 
   if (hint.regionMask && hint.regionMask.length > 0) {
@@ -238,7 +243,7 @@ export async function computeSubjectCutout(
       const candidate = contrastSubjectCutout(sourceBuffer, alpha);
       if (candidate) {
         const refined = refineSubjectCutout(pixels, candidate.alpha, candidate);
-        const constrained = guided && pixels.hint ? constrainAlphaWithHint(refined, pixels.width, pixels.height, pixels.hint) : refined;
+        const constrained = guided && pixels.hint ? constrainAlphaWithHint(refined, sourceBuffer, pixels.hint) : refined;
         if (constrained && maskSanity(constrained, pixels).sane) return withFace({ alpha: constrained, seedAlpha: constrained, method: 'contrast' }, validRegion && !pixels.hint?.point);
       }
       if (unavailable) throw new Error('subject-cutout-unavailable');
@@ -247,12 +252,24 @@ export async function computeSubjectCutout(
     if (guided) {
       const hinted = segmentBusySceneSubject(sourceBuffer, alpha, pixels.hint);
       signal.throwIfAborted();
-      if (hinted?.status === 'cutout' && maskSanity(hinted.alpha, pixels).sane) {
+      if (
+        hinted?.status === 'cutout'
+        && maskSanity(hinted.alpha, pixels).sane
+        && (!pixels.hint?.point || guidedMaskIsolatesSingleProduct(sourceBuffer, hinted.alpha, pixels.hint.point))
+      ) {
         return withFace({ alpha: hinted.alpha, seedAlpha: hinted.alpha, method: 'contrast' }, hinted.guidedByRegion === true);
       }
       if (hinted?.status === 'ambiguous') {
         refusalReason = hinted.reason;
         return null;
+      }
+      const fallback = pixels.hint?.point ? contrastSubjectCutout(sourceBuffer, alpha) : null;
+      if (fallback) {
+        const refined = refineSubjectCutout(pixels, fallback.alpha, fallback);
+        const constrained = constrainAlphaWithHint(refined, sourceBuffer, pixels.hint!);
+        if (constrained && maskSanity(constrained, pixels).sane) {
+          return withFace({ alpha: constrained, seedAlpha: constrained, method: 'contrast' });
+        }
       }
       if (unavailable) throw new Error('subject-cutout-unavailable');
       return null;
@@ -309,8 +326,18 @@ export async function computeSubjectCutout(
     }
 
     if (guided && pixels.hint) {
-      const constrained = constrainAlphaWithHint(detailed, pixels.width, pixels.height, pixels.hint);
+      const constrained = constrainAlphaWithHint(detailed, sourceBuffer, pixels.hint);
       if (!constrained) return finish(recoverContrast());
+      // When the person model bridged products or background into one weak blob, let the pointed
+      // busy-scene solver separate the clicked product from image edges instead.
+      if (
+        !hasFace
+        && pixels.hint.point
+        && assessSubjectMatteConfidenceV1({ ...pixels, subjectAlpha: constrained, method: 'plain-background', hasFace: false }) === 'low'
+      ) {
+        const recovered = recoverContrast();
+        if (recovered || refusalReason) return finish(recovered);
+      }
       detailed = constrained;
       usedRegion = validRegion && !pixels.hint.point;
     } else if (
@@ -371,7 +398,7 @@ export async function computeSubjectCutout(
   }
 
   if (guided && pixels.hint) {
-    const constrained = constrainAlphaWithHint(chosen.alpha, pixels.width, pixels.height, pixels.hint);
+    const constrained = constrainAlphaWithHint(chosen.alpha, sourceBuffer, pixels.hint);
     if (!constrained) return finish(recoverContrast());
     return finish(withFace({ ...chosen, alpha: constrained, seedAlpha: constrained }, validRegion && !pixels.hint.point));
   }

@@ -264,3 +264,110 @@ it('does not claim guidance when the busy solver discards the region at its work
   expect(cutout?.method).toBe('contrast');
   expect(Boolean(cutout?.guidedByRegion)).toBe(false);
 });
+
+it('falls through to point-guided busy-scene isolation when the person model bridges multiple products into one weak blob', async () => {
+  const width = 300, height = 200, rgba = new Uint8Array(width * height * 4), bridged = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const rail = (y >= 88 && y < 98) || (y >= 170 && y < 182);
+      const rgb = rail ? [162, 145, 118] : y < 24 ? [84, 66, 46] : [42, 36, 32];
+      rgba.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], (y * width + x) * 4);
+    }
+  }
+  for (let y = 38; y < 166; y += 1) {
+    for (let x = 44; x < 96; x += 1) rgba.set([212, 46, 40, 255], (y * width + x) * 4);
+    for (let x = 124; x < 176; x += 1) rgba.set([36, 140, 218, 255], (y * width + x) * 4);
+    for (let x = 36; x < 184; x += 1) bridged[y * width + x] = 255;
+  }
+  runtime.alpha = bridged;
+  runtime.segmentSelectionSet.mockResolvedValueOnce([{ candidate: {} }]);
+  const clicked = await computeSubjectCutout(
+    { width, height, rgba, documentId: 'bridged-shelf', hint: { point: { x: 150 / width, y: 100 / height } } },
+    new AbortController().signal,
+  );
+  expect(clicked?.method).toBe('contrast');
+  expect(clicked?.alpha[100 * width + 150]).toBe(255);
+  expect(clicked?.alpha[100 * width + 70]).toBe(0);
+});
+
+it('separates two touching products when pointed even when model or plain-background cutout connects them', async () => {
+  const width = 240, height = 180;
+  const shelfRgba = new Uint8Array(width * height * 4);
+  const plainRgba = new Uint8Array(width * height * 4).fill(255);
+  const connected = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const rail = (y >= 82 && y < 92) || (y >= 152 && y < 162);
+      const rgb = rail ? [162, 145, 118] : y < 22 ? [84, 66, 46] : [42, 36, 32];
+      shelfRgba.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], (y * width + x) * 4);
+    }
+  }
+  for (let y = 34; y < 150; y += 1) {
+    for (let x = 44; x < 108; x += 1) {
+      shelfRgba.set([212, 46, 40, 255], (y * width + x) * 4);
+      plainRgba.set([212, 46, 40, 255], (y * width + x) * 4);
+      connected[y * width + x] = 255;
+    }
+    for (let x = 108; x < 172; x += 1) {
+      shelfRgba.set([36, 140, 218, 255], (y * width + x) * 4);
+      plainRgba.set([36, 140, 218, 255], (y * width + x) * 4);
+      connected[y * width + x] = 255;
+    }
+  }
+
+  runtime.alpha = connected;
+  runtime.segmentSelectionSet.mockResolvedValueOnce([{ candidate: {} }]);
+  const fromModel = await computeSubjectCutout(
+    { width, height, rgba: shelfRgba, documentId: 'touching-model', hint: { point: { x: 76 / width, y: 92 / height } } },
+    new AbortController().signal,
+  );
+  expect(fromModel?.alpha[92 * width + 76]).toBe(255);
+  expect(fromModel?.alpha[92 * width + 140]).toBe(0);
+
+  runtime.alpha = null;
+  const fromPlain = await computeSubjectCutout(
+    { width, height, rgba: plainRgba, documentId: 'touching-plain', hint: { point: { x: 76 / width, y: 92 / height } } },
+    new AbortController().signal,
+  );
+  expect(fromPlain?.alpha[92 * width + 76]).toBe(255);
+  expect(fromPlain?.alpha[92 * width + 140]).toBe(0);
+});
+
+it('preserves the whole pale bottle on a studio backdrop instead of shrinking to its vivid label when clicked', async () => {
+  const width = 200, height = 260;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      // Slight studio backdrop variation with a subtle rim reflection so plain-background flood defers to contrast recovery.
+      const edgeRim = y >= 90 && y < 170 && x === width - 1;
+      const bg = edgeRim ? 182 : 246;
+      rgba.set([bg, bg, bg, 255], (y * width + x) * 4);
+    }
+  }
+  // Pale frosted/clear bottle body (x 72..128, y 28..232) with a dark cap and a vivid red central label.
+  for (let y = 48; y < 232; y += 1) {
+    for (let x = 72; x < 128; x += 1) {
+      rgba.set([222, 224, 226, 255], (y * width + x) * 4);
+    }
+  }
+  for (let y = 24; y < 48; y += 1) {
+    for (let x = 88; x < 112; x += 1) {
+      rgba.set([188, 24, 28, 255], (y * width + x) * 4);
+    }
+  }
+  for (let y = 104; y < 156; y += 1) {
+    for (let x = 72; x < 128; x += 1) {
+      rgba.set([196, 22, 26, 255], (y * width + x) * 4);
+    }
+  }
+
+  const clicked = await computeSubjectCutout(
+    { width, height, rgba, documentId: 'pale-bottle', hint: { point: { x: 0.5, y: 0.5 } } },
+    new AbortController().signal,
+  );
+  expect(clicked).not.toBeNull();
+  // Label centre AND pale glass above and below the label stay opaque.
+  expect(clicked?.alpha[130 * width + 100]).toBe(255);
+  expect(clicked?.alpha[72 * width + 100]).toBe(255);
+  expect(clicked?.alpha[196 * width + 100]).toBe(255);
+});

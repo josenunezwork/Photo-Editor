@@ -76,6 +76,7 @@ function makeView(overrides: Partial<AskSetSessionView> = {}): AskSetSessionView
         ordinal: 2,
         name: 'busy-portrait.jpg',
         matteConfidence: 'low',
+        pointRepairable: true,
         checked: false,
         note: 'Matte uncertain — check edges',
       }),
@@ -297,6 +298,113 @@ it('keeps Before at its source dimensions when After has a square frame', () => 
     expect(overlay.querySelector('img')?.getAttribute('height')).toBe('80');
     expect(within(overlay).getByText(ASK_SET_REVIEW_COPY.inspectDimensions(120, 80))).toBeTruthy();
   } finally { HTMLElement.prototype.scrollTo = originalScroll; }
+});
+
+function surfaceProps(view: AskSetSessionView) {
+  return { view, onKeepTile: vi.fn(), onKeepAll: vi.fn(), onToggleChecked: vi.fn(), onToggleSkipTile: vi.fn(),
+    onUndoTile: vi.fn(), onInspectTile100: vi.fn(), onFixTileAtPoint: vi.fn(), onCloseInspection: vi.fn(),
+    onChangeScope: vi.fn(), onChangeFidelity: vi.fn(), onStop: vi.fn(), onClose: vi.fn() };
+}
+
+function placeImage(img: HTMLImageElement, box: { left: number; top: number; width: number; height: number }, natural: { width: number; height: number }) {
+  Object.defineProperties(img, { naturalWidth: { value: natural.width }, naturalHeight: { value: natural.height } });
+  img.getBoundingClientRect = () => ({ ...box, right: box.left + box.width, bottom: box.top + box.height, x: box.left, y: box.top, toJSON: () => box });
+}
+
+it('locks per-photo Keep while the set is still preparing', () => {
+  const inspection = { tileId: 't-2', ordinal: 2, name: 'busy-portrait.jpg', loading: false, width: 400, height: 300,
+    beforeUrl: 'blob:before', afterUrl: 'blob:after', error: null };
+  const props = surfaceProps(makeView({ preparing: true, inspection }));
+  render(<AskSetReviewSurface {...props} />);
+  const keep = screen.getByRole('button', { name: /Keep #1/u }) as HTMLButtonElement;
+  expect(keep.disabled).toBe(true);
+  fireEvent.click(keep);
+  expect(props.onKeepTile).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.pointFixLabel(2, 'busy-portrait.jpg') })).toBeNull();
+  expect(document.querySelector('[data-ask-set-point-hint]')).toBeNull();
+});
+
+it('redoes a needs-check cutout from the product point clicked on its Before photo, letterbox excluded', () => {
+  const props = surfaceProps(makeView());
+  render(<AskSetReviewSurface {...props} />);
+  const tile1 = document.querySelector('[data-ask-set-tile="1"]') as HTMLElement;
+  expect(within(tile1).queryByRole('button', { name: ASK_SET_REVIEW_COPY.pointFixLabel(1, 'shoe-01.jpg') })).toBeNull();
+  const tile2 = document.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
+  // Before the thumbnail decodes, pointing is withheld so clicks cannot map against unknown dimensions.
+  expect(within(tile2).queryByRole('button', { name: ASK_SET_REVIEW_COPY.pointFixLabel(2, 'busy-portrait.jpg') })).toBeNull();
+  const beforeImg = tile2.querySelector('img') as HTMLImageElement;
+  placeImage(beforeImg, { left: 100, top: 50, width: 200, height: 150 }, { width: 400, height: 200 });
+  fireEvent.load(beforeImg);
+  const point = within(tile2).getByRole('button', { name: ASK_SET_REVIEW_COPY.pointFixLabel(2, 'busy-portrait.jpg') });
+  expect(within(tile2).getByText(ASK_SET_REVIEW_COPY.pointHint)).toBeTruthy();
+  // A 2:1 photo letterboxed in a 200 × 150 box occupies y 25–125.
+  fireEvent.click(point, { detail: 1, clientX: 150, clientY: 50 + 25 + 75 });
+  expect(props.onFixTileAtPoint).toHaveBeenCalledExactlyOnceWith('t-2', { x: 0.25, y: 0.75 });
+  fireEvent.click(point, { detail: 1, clientX: 150, clientY: 60 });
+  expect(props.onFixTileAtPoint).toHaveBeenCalledTimes(1);
+  fireEvent.click(point, { detail: 0 });
+  expect(props.onFixTileAtPoint).toHaveBeenLastCalledWith('t-2', { x: 0.5, y: 0.5 });
+});
+
+it('offers no point repair on a busy-scene needs-check draft, on its card or in the 100% view', () => {
+  const inspection = { tileId: 't-2', ordinal: 2, name: 'busy-portrait.jpg', loading: false, width: 400, height: 300,
+    beforeUrl: 'blob:before', afterUrl: 'blob:after', error: null };
+  const base = makeView({ inspection });
+  const view = { ...base, tiles: base.tiles.map(tile => (tile.id === 't-2' ? { ...tile, pointRepairable: false } : tile)) };
+  const props = surfaceProps(view);
+  render(<AskSetReviewSurface {...props} />);
+  const tile2 = document.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
+  expect(tile2.getAttribute('data-ask-set-needs-check')).toBe('true');
+  const beforeImg = tile2.querySelector('img') as HTMLImageElement;
+  placeImage(beforeImg, { left: 100, top: 50, width: 200, height: 150 }, { width: 400, height: 200 });
+  fireEvent.load(beforeImg);
+  expect(within(tile2).queryByRole('button', { name: ASK_SET_REVIEW_COPY.pointFixLabel(2, 'busy-portrait.jpg') })).toBeNull();
+  const overlay = document.querySelector('[data-ask-set-inspection]') as HTMLElement;
+  expect(within(overlay).queryByText(ASK_SET_REVIEW_COPY.inspectPointHint(false))).toBeNull();
+});
+
+it('points at the product on the 100% Before view only after Before loads, and never on After or after a pan', () => {
+  vi.stubGlobal('PointerEvent', MouseEvent);
+  const originalScroll = HTMLElement.prototype.scrollTo;
+  HTMLElement.prototype.scrollTo = vi.fn();
+  try {
+    const inspection = { tileId: 't-2', ordinal: 2, name: 'busy-portrait.jpg', loading: false, width: 400, height: 300,
+      beforeUrl: 'blob:before', afterUrl: 'blob:after', error: null };
+    const base = makeView({ inspection });
+    const props = surfaceProps(base);
+    const mounted = render(<AskSetReviewSurface {...props} />);
+    const overlay = document.querySelector('[data-ask-set-inspection]') as HTMLElement;
+    const viewport = screen.getByLabelText(ASK_SET_REVIEW_COPY.inspectViewport);
+    expect(within(overlay).getByText(ASK_SET_REVIEW_COPY.inspectPointHint(false))).toBeTruthy();
+    placeImage(overlay.querySelector('img') as HTMLImageElement, { left: 0, top: 0, width: 400, height: 300 }, { width: 400, height: 300 });
+    fireEvent.click(viewport, { clientX: 200, clientY: 150 });
+    expect(props.onFixTileAtPoint).not.toHaveBeenCalled();
+    fireEvent.click(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectShowBefore }));
+    expect(within(overlay).getByText(ASK_SET_REVIEW_COPY.inspectPointHint(true))).toBeTruthy();
+    const beforeImg = overlay.querySelector('img') as HTMLImageElement;
+    placeImage(beforeImg, { left: 0, top: 0, width: 400, height: 300 }, { width: 400, height: 300 });
+    // Clicking during a slow After → Before swap before the Before image finishes loading does nothing.
+    expect(viewport.className).not.toContain('cursor-crosshair');
+    fireEvent.click(viewport, { clientX: 100, clientY: 225 });
+    expect(props.onFixTileAtPoint).not.toHaveBeenCalled();
+    fireEvent.load(beforeImg);
+    expect(viewport.className).toContain('cursor-crosshair');
+    fireEvent.pointerDown(viewport, { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(viewport, { clientX: 140, clientY: 130 });
+    fireEvent.pointerUp(viewport);
+    fireEvent.click(viewport, { clientX: 140, clientY: 130 });
+    expect(props.onFixTileAtPoint).not.toHaveBeenCalled();
+    fireEvent.click(viewport, { clientX: 100, clientY: 225 });
+    expect(props.onFixTileAtPoint).toHaveBeenCalledExactlyOnceWith('t-2', { x: 0.25, y: 0.75 });
+    // The fix passing shows the new After.
+    const fixedTiles = base.tiles.map(tile => tile.id === 't-2' ? { ...tile, matteConfidence: 'high' as const, checked: true } : tile);
+    mounted.rerender(<AskSetReviewSurface {...props} view={{ ...base, tiles: fixedTiles }} />);
+    expect(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.afterTag }).getAttribute('aria-pressed')).toBe('false');
+    expect(overlay.querySelector('[data-ask-set-point-hint]')).toBeNull();
+  } finally {
+    HTMLElement.prototype.scrollTo = originalScroll;
+    vi.unstubAllGlobals();
+  }
 });
 
 it('renders inside the active sheet instead of portalling into an inert canvas behind a narrow modal', () => {

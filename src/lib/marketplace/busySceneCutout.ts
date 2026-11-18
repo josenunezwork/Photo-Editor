@@ -782,6 +782,365 @@ function otsuThreshold(values: readonly number[]): number {
 /** A matching two-piece set stays together even when a smooth backdrop changes colour across the frame. */
 // ── 4. Product Routing and Busy-Scene Segmentation ─────────────────────────────────────────────────────────────────
 
+interface WorkingLabGrid {
+  readonly w: number;
+  readonly h: number;
+  readonly n: number;
+  readonly L: Float32Array;
+  readonly A: Float32Array;
+  readonly B: Float32Array;
+  readonly sL: Float32Array;
+  readonly sA: Float32Array;
+  readonly sB: Float32Array;
+  readonly grad: Float32Array;
+  readonly sharp: Float32Array;
+  readonly p95Grad: number;
+  readonly meanSharp: number;
+}
+
+function buildWorkingLabGrid(rgba: Uint8Array, srcW: number, srcH: number, maxWork = 320): WorkingLabGrid {
+  const scale = Math.min(1, maxWork / Math.max(srcW, srcH));
+  const w = Math.max(16, Math.round(srcW * scale));
+  const h = Math.max(16, Math.round(srcH * scale));
+  const n = w * h;
+
+  const labBuf = new Float32Array(n * 3);
+  const L = new Float32Array(n);
+  const A = new Float32Array(n);
+  const B = new Float32Array(n);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      for (let dy = 0; dy < 2; dy += 1) {
+        for (let dx = 0; dx < 2; dx += 1) {
+          const sx = Math.min(srcW - 1, Math.floor(((x + 0.25 + dx * 0.5) * srcW) / w));
+          const sy = Math.min(srcH - 1, Math.floor(((y + 0.25 + dy * 0.5) * srcH) / h));
+          const p = (sy * srcW + sx) * 4;
+          r += rgba[p]!;
+          g += rgba[p + 1]!;
+          b += rgba[p + 2]!;
+        }
+      }
+      const i = y * w + x;
+      srgbToLab(r >> 2, g >> 2, b >> 2, labBuf, i * 3);
+      L[i] = labBuf[i * 3]!;
+      A[i] = labBuf[i * 3 + 1]!;
+      B[i] = labBuf[i * 3 + 2]!;
+    }
+  }
+
+  const sL = new Float32Array(n);
+  const sA = new Float32Array(n);
+  const sB = new Float32Array(n);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      let l = 0;
+      let a = 0;
+      let b = 0;
+      let cnt = 0;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= h) continue;
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx;
+          if (nx < 0 || nx >= w) continue;
+          const j = ny * w + nx;
+          l += L[j]!;
+          a += A[j]!;
+          b += B[j]!;
+          cnt += 1;
+        }
+      }
+      const i = y * w + x;
+      sL[i] = l / cnt;
+      sA[i] = a / cnt;
+      sB[i] = b / cnt;
+    }
+  }
+
+  const grad = new Float32Array(n);
+  const sharp = new Float32Array(n);
+  let totalSharp = 0;
+  const gradSorted: number[] = [];
+  for (let y = 0; y < h; y += 1) {
+    const ym = Math.max(0, y - 1);
+    const yp = Math.min(h - 1, y + 1);
+    for (let x = 0; x < w; x += 1) {
+      const xm = Math.max(0, x - 1);
+      const xp = Math.min(w - 1, x + 1);
+      const i = y * w + x;
+      const gxL = sL[y * w + xp]! - sL[y * w + xm]!;
+      const gyL = sL[yp * w + x]! - sL[ym * w + x]!;
+      const gxA = sA[y * w + xp]! - sA[y * w + xm]!;
+      const gyA = sA[yp * w + x]! - sA[ym * w + x]!;
+      const gxB = sB[y * w + xp]! - sB[y * w + xm]!;
+      const gyB = sB[yp * w + x]! - sB[ym * w + x]!;
+      const g = Math.sqrt(gxL * gxL + gyL * gyL + 0.65 * (gxA * gxA + gyA * gyA + gxB * gxB + gyB * gyB));
+      grad[i] = g;
+      gradSorted.push(g);
+      const lap = Math.abs(4 * L[i]! - L[ym * w + x]! - L[yp * w + x]! - L[y * w + xm]! - L[y * w + xp]!);
+      sharp[i] = lap;
+      totalSharp += lap;
+    }
+  }
+  gradSorted.sort((a, b) => a - b);
+  const p95Grad = gradSorted[Math.floor(gradSorted.length * 0.95)]!;
+  const meanSharp = Math.max(1, totalSharp / n);
+  return { w, h, n, L, A, B, sL, sA, sB, grad, sharp, p95Grad, meanSharp };
+}
+
+function hasSecondLateralObjectInMask(
+  targetMask: Uint8Array,
+  targetPixels: number,
+  px: number,
+  py: number,
+  grid: Pick<WorkingLabGrid, 'w' | 'h' | 'n' | 'sL' | 'sA' | 'sB' | 'grad'>,
+): boolean {
+  const { w, h, n, sL, sA, sB, grad } = grid;
+  const fgSeeds = new Uint8Array(n);
+  const seedIdx = py * w + px;
+  const seedL = sL[seedIdx]!;
+  const seedA = sA[seedIdx]!;
+  const seedB = sB[seedIdx]!;
+  for (let dy = -2; dy <= 2; dy += 1) {
+    for (let dx = -2; dx <= 2; dx += 1) {
+      const nx = px + dx;
+      const ny = py + dy;
+      if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+      const j = ny * w + nx;
+      if (!targetMask[j]) continue;
+      if ((dx === 0 && dy === 0) || Math.hypot(sL[j]! - seedL, sA[j]! - seedA, sB[j]! - seedB) <= 12) {
+        fgSeeds[j] = 1;
+      }
+    }
+  }
+  fgSeeds[seedIdx] = 1;
+
+  // Confine barrier paths strictly inside `targetMask` so background shortcuts cannot bridge two products.
+  const mL = new Float32Array(n);
+  const mA = new Float32Array(n);
+  const mB = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    if (targetMask[i]) {
+      mL[i] = sL[i]!;
+      mA[i] = sA[i]!;
+      mB[i] = sB[i]!;
+    } else {
+      mL[i] = 1e4;
+      mA[i] = 1e4;
+      mB[i] = 1e4;
+    }
+  }
+  const dFg = computeLabMbd(mL, mA, mB, w, h, fgSeeds);
+
+  for (const barrier of [38, 26]) {
+    const coreRaw = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) {
+      if (targetMask[i] && dFg[i]! < barrier) coreRaw[i] = 1;
+    }
+    const coreLabeled = labelComponents(coreRaw, w, h, 8);
+    const coreId = coreLabeled.labels[seedIdx]!;
+    if (!coreId) continue;
+    const corePart = coreLabeled.components.find(c => c.id === coreId)!;
+    if (corePart.pixels < targetPixels * 0.15) continue;
+
+    let coreSumL = 0;
+    const inCore = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) {
+      if (coreLabeled.labels[i] === coreId) {
+        inCore[i] = 1;
+        coreSumL += sL[i]!;
+      }
+    }
+    const coreMeanL = coreSumL / corePart.pixels;
+
+    const rem = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) {
+      if (targetMask[i] && !inCore[i]) rem[i] = 1;
+    }
+    const remLabeled = labelComponents(rem, w, h, 8);
+    const minObjPixels = Math.max(12, Math.round(n * 0.005));
+
+    for (const rPart of remLabeled.components) {
+      if (rPart.pixels < minObjPixels || rPart.pixels < targetPixels * 0.18) continue;
+      const rFill = rPart.pixels / Math.max(1, rPart.box.width * rPart.box.height);
+      if (rFill < 0.45) continue;
+
+      let rSumL = 0;
+      let outerPerim = 0;
+      let totalPerim = 0;
+      let seamGradSum = 0;
+      let seamCount = 0;
+      let seamMinL = Infinity;
+
+      for (let y = rPart.box.y; y < rPart.box.y + rPart.box.height; y += 1) {
+        const row = y * w;
+        for (let x = rPart.box.x; x < rPart.box.x + rPart.box.width; x += 1) {
+          const i = row + x;
+          if (remLabeled.labels[i] !== rPart.id) continue;
+          rSumL += sL[i]!;
+          let touchesOut = false;
+          let touchesCore = false;
+          for (let d = 0; d < 4; d += 1) {
+            const nx = x + (d === 0 ? -1 : d === 1 ? 1 : 0);
+            const ny = y + (d === 2 ? -1 : d === 3 ? 1 : 0);
+            if (nx < 0 || nx >= w || ny < 0 || ny >= h) {
+              touchesOut = true;
+              continue;
+            }
+            const j = ny * w + nx;
+            if (!targetMask[j]) touchesOut = true;
+            else if (inCore[j]) {
+              touchesCore = true;
+              if (sL[j]! < seamMinL) seamMinL = sL[j]!;
+            }
+          }
+          if (touchesOut || touchesCore) totalPerim += 1;
+          if (touchesOut) outerPerim += 1;
+          if (touchesCore) {
+            seamCount += 1;
+            seamGradSum += grad[i]!;
+            if (sL[i]! < seamMinL) seamMinL = sL[i]!;
+          }
+        }
+      }
+
+      if (totalPerim === 0 || outerPerim / totalPerim < 0.25) continue;
+      const meanSeamGrad = seamCount > 0 ? seamGradSum / seamCount : 0;
+      if (meanSeamGrad < 12) continue;
+      const rMeanL = rSumL / rPart.pixels;
+      const hasShadowCrevice = seamMinL <= Math.min(coreMeanL, rMeanL) - 12;
+      if (barrier < 38 && !hasShadowCrevice) continue;
+
+      const overlapX = Math.max(
+        0,
+        Math.min(corePart.box.x + corePart.box.width, rPart.box.x + rPart.box.width)
+          - Math.max(corePart.box.x, rPart.box.x),
+      );
+      const xOverlapRatio = overlapX / Math.max(1, Math.min(corePart.box.width, rPart.box.width));
+      const overlapY = Math.max(
+        0,
+        Math.min(corePart.box.y + corePart.box.height, rPart.box.y + rPart.box.height)
+          - Math.max(corePart.box.y, rPart.box.y),
+      );
+      const yOverlapRatio = overlapY / Math.max(1, Math.min(corePart.box.height, rPart.box.height));
+
+      // Vertically aligned caps, lids, labels and shoe soles share horizontal span; side-by-side products do not.
+      if (xOverlapRatio < 0.45 || (yOverlapRatio < 0.25 && hasShadowCrevice)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Verifies that a point-guided mask covers the clicked point and isolates a single product rather
+ * than keeping disconnected bystanders, pinched multi-object blobs, or two flush touching products.
+ */
+export function guidedMaskIsolatesSingleProduct(
+  source: PixelBuffer,
+  alpha: Uint8Array,
+  point: { readonly x: number; readonly y: number },
+): boolean {
+  const srcW = source.width;
+  const srcH = source.height;
+  const rgba = source.data instanceof Uint8Array
+    ? source.data
+    : new Uint8Array(source.data.buffer, source.data.byteOffset, source.data.byteLength);
+  if (
+    !Number.isSafeInteger(srcW)
+    || !Number.isSafeInteger(srcH)
+    || srcW < 16
+    || srcH < 16
+    || rgba.length !== srcW * srcH * 4
+    || alpha.length !== srcW * srcH
+    || !Number.isFinite(point.x)
+    || !Number.isFinite(point.y)
+  ) {
+    return false;
+  }
+
+  const srcPx = Math.max(0, Math.min(srcW - 1, Math.round(point.x * (srcW - 1))));
+  const srcPy = Math.max(0, Math.min(srcH - 1, Math.round(point.y * (srcH - 1))));
+  if (alpha[srcPy * srcW + srcPx]! < 96) return false;
+
+  const grid = buildWorkingLabGrid(rgba, srcW, srcH);
+  const { w, h, n, sL, sA, sB, grad } = grid;
+  const px = Math.max(0, Math.min(w - 1, Math.round(point.x * (w - 1))));
+  const py = Math.max(0, Math.min(h - 1, Math.round(point.y * (h - 1))));
+
+  const mask = new Uint8Array(n);
+  for (let y = 0; y < h; y += 1) {
+    const sy = Math.min(srcH - 1, Math.floor(((y + 0.5) * srcH) / h));
+    for (let x = 0; x < w; x += 1) {
+      const sx = Math.min(srcW - 1, Math.floor(((x + 0.5) * srcW) / w));
+      if (alpha[sy * srcW + sx]! >= 96) mask[y * w + x] = 1;
+    }
+  }
+  mask[py * w + px] = 1;
+
+  const { labels, components } = labelComponents(mask, w, h, 8);
+  const targetId = labels[py * w + px]!;
+  if (!targetId) return false;
+  const targetPart = components.find(c => c.id === targetId)!;
+  const targetMask = Uint8Array.from(labels, id => (id === targetId ? 1 : 0));
+
+  if (components.length > 1) {
+    const nearTarget = dilate(targetMask, w, h, 2);
+    let outsidePixels = 0;
+    for (const part of components) {
+      if (part.id === targetId) continue;
+      let detached = 0;
+      for (let y = part.box.y; y < part.box.y + part.box.height; y += 1) {
+        const row = y * w;
+        for (let x = part.box.x; x < part.box.x + part.box.width; x += 1) {
+          const i = row + x;
+          if (labels[i] === part.id && !nearTarget[i]) detached += 1;
+        }
+      }
+      outsidePixels += detached;
+      if (detached >= Math.max(8, Math.round(n * 0.0025))) return false;
+    }
+    if (outsidePixels >= Math.max(12, Math.round(targetPart.pixels * 0.05))) return false;
+  }
+
+  if (targetPart.box.width >= w * 0.65 && computeConvexSolidity(targetMask, w, h, targetPart.pixels) < 0.78) {
+    return false;
+  }
+
+  const unpinched = splitPinchedComponents(targetMask, sL, sA, sB, grad, w, h);
+  const pinchLabeled = labelComponents(unpinched, w, h, 8);
+  if (pinchLabeled.components.length > 1) {
+    let pointedPinchId = pinchLabeled.labels[py * w + px]!;
+    if (!pointedPinchId) {
+      for (let dy = -2; dy <= 2 && !pointedPinchId; dy += 1) {
+        for (let dx = -2; dx <= 2 && !pointedPinchId; dx += 1) {
+          const nx = px + dx;
+          const ny = py + dy;
+          if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
+            pointedPinchId = pinchLabeled.labels[ny * w + nx]!;
+          }
+        }
+      }
+    }
+    for (const part of pinchLabeled.components) {
+      if (part.id === pointedPinchId) continue;
+      if (part.pixels >= Math.max(12, Math.round(n * 0.003)) && part.pixels >= targetPart.pixels * 0.10) {
+        return false;
+      }
+    }
+  }
+
+  if (hasSecondLateralObjectInMask(targetMask, targetPart.pixels, px, py, grid)) {
+    return false;
+  }
+
+  return true;
+}
+
 function isMatchedProductPair(source: PixelBuffer, candidate: ContrastSubjectCutout): boolean {
   const { width, height, alpha } = candidate;
   const binary = Uint8Array.from(alpha, v => v >= 128 ? 1 : 0);
@@ -980,96 +1339,8 @@ export function segmentBusySceneSubject(
     }
   }
 
-  const maxWork = 320;
-  const scale = Math.min(1, maxWork / Math.max(srcW, srcH));
-  const w = Math.max(16, Math.round(srcW * scale));
-  const h = Math.max(16, Math.round(srcH * scale));
-  const n = w * h;
-
-  const labBuf = new Float32Array(n * 3);
-  const L = new Float32Array(n);
-  const A = new Float32Array(n);
-  const B = new Float32Array(n);
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      for (let dy = 0; dy < 2; dy += 1) {
-        for (let dx = 0; dx < 2; dx += 1) {
-          const sx = Math.min(srcW - 1, Math.floor(((x + 0.25 + dx * 0.5) * srcW) / w));
-          const sy = Math.min(srcH - 1, Math.floor(((y + 0.25 + dy * 0.5) * srcH) / h));
-          const p = (sy * srcW + sx) * 4;
-          r += rgba[p]!;
-          g += rgba[p + 1]!;
-          b += rgba[p + 2]!;
-        }
-      }
-      const i = y * w + x;
-      srgbToLab(r >> 2, g >> 2, b >> 2, labBuf, i * 3);
-      L[i] = labBuf[i * 3]!;
-      A[i] = labBuf[i * 3 + 1]!;
-      B[i] = labBuf[i * 3 + 2]!;
-    }
-  }
-
-  const sL = new Float32Array(n);
-  const sA = new Float32Array(n);
-  const sB = new Float32Array(n);
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      let l = 0;
-      let a = 0;
-      let b = 0;
-      let cnt = 0;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        const ny = y + dy;
-        if (ny < 0 || ny >= h) continue;
-        for (let dx = -1; dx <= 1; dx += 1) {
-          const nx = x + dx;
-          if (nx < 0 || nx >= w) continue;
-          const j = ny * w + nx;
-          l += L[j]!;
-          a += A[j]!;
-          b += B[j]!;
-          cnt += 1;
-        }
-      }
-      const i = y * w + x;
-      sL[i] = l / cnt;
-      sA[i] = a / cnt;
-      sB[i] = b / cnt;
-    }
-  }
-
-  const grad = new Float32Array(n);
-  const sharp = new Float32Array(n);
-  let totalSharp = 0;
-  const gradSorted: number[] = [];
-  for (let y = 0; y < h; y += 1) {
-    const ym = Math.max(0, y - 1);
-    const yp = Math.min(h - 1, y + 1);
-    for (let x = 0; x < w; x += 1) {
-      const xm = Math.max(0, x - 1);
-      const xp = Math.min(w - 1, x + 1);
-      const i = y * w + x;
-      const gxL = sL[y * w + xp]! - sL[y * w + xm]!;
-      const gyL = sL[yp * w + x]! - sL[ym * w + x]!;
-      const gxA = sA[y * w + xp]! - sA[y * w + xm]!;
-      const gyA = sA[yp * w + x]! - sA[ym * w + x]!;
-      const gxB = sB[y * w + xp]! - sB[y * w + xm]!;
-      const gyB = sB[yp * w + x]! - sB[ym * w + x]!;
-      const g = Math.sqrt(gxL * gxL + gyL * gyL + 0.65 * (gxA * gxA + gyA * gyA + gxB * gxB + gyB * gyB));
-      grad[i] = g;
-      gradSorted.push(g);
-      const lap = Math.abs(4 * L[i]! - L[ym * w + x]! - L[yp * w + x]! - L[y * w + xm]! - L[y * w + xp]!);
-      sharp[i] = lap;
-      totalSharp += lap;
-    }
-  }
-  gradSorted.sort((a, b) => a - b);
-  const p95Grad = gradSorted[Math.floor(gradSorted.length * 0.95)]!;
-  const meanSharp = Math.max(1, totalSharp / n);
+  const grid = buildWorkingLabGrid(rgba, srcW, srcH);
+  const { w, h, n, sL, sA, sB, grad, sharp, p95Grad, meanSharp } = grid;
 
   let regionOn: Uint8Array | null = null;
   if (hint?.regionMask && hint.regionMask.length > 0) {
@@ -1150,7 +1421,7 @@ export function segmentBusySceneSubject(
         for (let i = 0; i < n; i += 1) {
           if (!bgSeeds[i] && dFg[i]! * bias < dBg[i]! + 2.0) raw[i] = 1;
         }
-        const closed = erode(dilate(raw, w, h, 1), w, h, 1);
+        const closed = splitPinchedComponents(erode(dilate(raw, w, h, 1), w, h, 1), sL, sA, sB, grad, w, h);
         const { labels, components } = labelComponents(closed, w, h, 8);
         const targetId = labels[py * w + px]!;
         if (!targetId) continue;
@@ -1163,6 +1434,7 @@ export function segmentBusySceneSubject(
         }
         const cov = filledPixels / n;
         if (cov < 0.0015 || cov > 0.72) continue;
+        if (hasSecondLateralObjectInMask(filled, filledPixels, px, py, grid)) continue;
 
         let edgeSum = 0;
         let edgeCnt = 0;
