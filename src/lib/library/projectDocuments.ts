@@ -197,6 +197,7 @@ export interface ProjectDocumentSnapshotHeader {
   fidelity: SnapshotFidelity;
   document: Document;
   resourceIds: readonly string[];
+  compositeResource?: ProjectDocumentSnapshotResourceRef;
   /** Layer id -> tile resource id. Flattened heads point here at `__composite__`. */
   layerSourceResourceIds: ReadonlyMap<string, string>;
   /** Layer id -> mask resource id (editable heads only). */
@@ -1056,6 +1057,7 @@ export async function loadProjectDocumentSnapshotHeader(
     fidelity,
     document,
     resourceIds: [...record.resourceIds],
+    compositeResource: payload.resourceRefs?.[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID],
     layerSourceResourceIds,
     layerMaskResourceIds,
   };

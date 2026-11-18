@@ -545,3 +545,10 @@ describe('Photoshop first-use cache policy', () => {
     ]))).toEqual(['./', './index.html', './assets/index-123.js']);
   });
 });
+
+it('excludes the first-use duplicate review chunk from install precache', () => {
+  expect(JSON.parse(standalonePrecachePaths(['app.js'], [], [], { projectDuplicates: ['review.js'] })))
+    .toEqual(['./', './index.html', './assets/app.js']);
+  expect(JSON.parse(buildPrecacheManifest(['project-duplicates-lazy/review.js'])))
+    .toEqual(['./', './index.html']);
+});

@@ -172,7 +172,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         completed = await runProjectDocumentBatch(projectId, targets, operation, {
           current: request.current,
           project: () => useLibraryStore.getState().projects.find(project => project.id === projectId),
-          mutate: id => useLibraryStore.getState().removeDocumentFromProject(projectId, id),
+          mutate: (id, guard) => useLibraryStore.getState().removeDocumentFromProject(projectId, id, guard),
           progress: done => { if (request.current()) setProgress({ projectId, done, total: targets.length }); },
         });
       }
@@ -216,11 +216,16 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     }
   };
   const capture = (ordered: readonly LibraryDocumentRef[]) => ordered.filter(ref => ids.has(ref.id));
+  const requestRemoval = (targets: ProjectDocumentTarget[]) => {
+    if (targets.length === 0 || owner.current || ports.current.busy() || !isProjectDetail(projectId)) return false;
+    setRemoval({ projectId, targets });
+    return true;
+  };
   const run = (operation: ProjectDocumentBatchOperation, refs: readonly LibraryDocumentRef[], exportRun?: ProjectSelectionExport) => {
     const targets = captureProjectDocumentTargets(refs);
     if (targets.length === 0) return;
     if (operation.kind === 'remove') {
-      if (!owner.current && isProjectDetail(projectId)) setRemoval({ projectId, targets });
+      requestRemoval(targets);
     } else if (operation.kind === 'export') void execute(operation, targets, refs, exportRun);
     else void execute(operation, targets);
   };
@@ -232,6 +237,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     const refs = result.outcomes.filter(outcome => failed.has(outcome.target.id)).flatMap(outcome => {
       const ref = byId.get(outcome.target.id); return ref ? [ref] : [];
     });
+    if (result.operation.kind === 'remove' && result.outcomes.some(outcome => outcome.target.removalGuard)) return;
     if (result.operation.kind === 'export' && reviewExport) reviewExport(refs);
     else run(result.operation, refs, exportRun);
   };
@@ -314,7 +320,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       };
     }),
     clear: () => setSelection(value => ({ ...value, ids: new Set(), anchorId: null, rangeIds: new Set<string>() })),
-    capture, run, retry,
+    capture, run, retry, requestRemoval,
     reserveWork,
     isCurrentView: () => mounted.current && visit === visitRef.current && isProjectDetail(projectId)
       && useLibraryStore.getState().projects.some(project => project.id === projectId),

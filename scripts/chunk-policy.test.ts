@@ -597,6 +597,7 @@ const REVIEWED_WORKFLOW_FAMILIES = [
   ['text-format', chunkPolicy.TEXT_FORMAT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.textFormatOnDemandChunkRoot],
   ['color-comparison', chunkPolicy.COLOR_COMPARISON_ON_DEMAND_CHUNK_NAMES, chunkPolicy.colorComparisonOnDemandChunkRoot],
   ['library-organization', chunkPolicy.LIBRARY_ORGANIZATION_ON_DEMAND_CHUNK_NAMES, chunkPolicy.libraryOrganizationOnDemandChunkRoot],
+  ['project-duplicates', chunkPolicy.PROJECT_DUPLICATES_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectDuplicatesOnDemandChunkRoot],
   ['selection-refinement', chunkPolicy.SELECTION_REFINEMENT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.selectionRefinementOnDemandChunkRoot],
   ['mask-reuse', chunkPolicy.MASK_REUSE_ON_DEMAND_CHUNK_NAMES, chunkPolicy.maskReuseOnDemandChunkRoot],
   ['gradient-ramp', chunkPolicy.GRADIENT_RAMP_ON_DEMAND_CHUNK_NAMES, chunkPolicy.gradientRampOnDemandChunkRoot],

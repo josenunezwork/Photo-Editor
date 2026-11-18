@@ -1,5 +1,5 @@
 import type { ProjectExportDeliveryKind } from '@/lib/library/batchExport';
-import type { ProjectMutationResult } from '@/lib/library/libraryDb';
+import type { ProjectDocumentRemovalGuard, ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 
@@ -7,6 +7,7 @@ export interface ProjectDocumentTarget {
   id: string;
   title: string;
   sourceKind: LibraryDocumentRef['source']['kind'];
+  removalGuard?: ProjectDocumentRemovalGuard;
 }
 export type ProjectDocumentBatchOperation =
   | { kind: 'rating'; value: number | null }
@@ -39,7 +40,7 @@ export function projectDocumentFailureMessage(error: unknown): string {
 export async function runProjectDocumentBatch(projectId: string, targets: readonly ProjectDocumentTarget[], operation: Exclude<ProjectDocumentBatchOperation, { kind: 'export' }>, ports: {
   current: () => boolean;
   project: () => LibraryProject | undefined;
-  mutate: (id: string) => Promise<ProjectMutationResult>;
+  mutate: (id: string, guard?: ProjectDocumentRemovalGuard) => Promise<ProjectMutationResult>;
   progress: (done: number) => void;
 }): Promise<ProjectDocumentBatchResult> {
   const outcomes: ProjectDocumentOutcome[] = [];
@@ -52,7 +53,7 @@ export async function runProjectDocumentBatch(projectId: string, targets: readon
     else if (operation.kind === 'remove' && ref.source.kind !== target.sourceKind) outcomes.push({ target, status: 'unconfirmed', reason: COPY.sourceChanged });
     else {
       try {
-        const result = await ports.mutate(target.id);
+        const result = await (target.removalGuard ? ports.mutate(target.id, target.removalGuard) : ports.mutate(target.id));
         if (result.status === 'missing') { outcomes.push({ target, status: 'missing' }); break; }
         const present = result.project.documents.some(document => document.id === target.id);
         outcomes.push({ target, status: result.status === 'no-op' && !present ? 'absent' : result.status });

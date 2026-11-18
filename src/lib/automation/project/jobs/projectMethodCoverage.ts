@@ -34,14 +34,17 @@ function itemCoverage(item: AutomationJobItem, ref: LibraryDocumentRef, active: 
 }
 
 /** Uses only saved Job metadata. Samples, detached pixels, and source files are never loaded here. */
-export async function readProjectMethodCoverage(project: LibraryProject, methodIds: readonly string[],
-  database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>): Promise<ReadonlyMap<string, ProjectMethodCoverage>> {
+async function readProjectMethodStates(project: LibraryProject, methodIds: readonly string[] | null,
+  database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>, signal?: AbortSignal) {
   const photos = projectMethodPhotos(project);
-  const states = new Map(methodIds.map(id => [id, new Map<string, number>()]));
+  const states = new Map((methodIds ?? []).map(id => [id, new Map<string, number>()]));
   const refs = new Map(photos.map(ref => [ref.id, ref]));
   const jobs = projectMethodJobs((await database.list()).jobs, project);
   for (const job of jobs) {
-    const method = states.get(job.plan.recipeId);
+    signal?.throwIfAborted();
+    const methodKey = methodIds === null ? JSON.stringify([job.plan.recipeId, job.plan.recipeVersion]) : job.plan.recipeId;
+    let method = states.get(methodKey);
+    if (!method && methodIds === null) { method = new Map(); states.set(methodKey, method); }
     const targets = job.plan.projectMethod!.targets;
     if (!method || !targets.some(target => refs.has(target.documentRefId))) continue;
     const { items, corruptCount } = await database.listItems(job.id);
@@ -56,6 +59,12 @@ export async function readProjectMethodCoverage(project: LibraryProject, methodI
       method.set(ref.id, Math.max(method.get(ref.id) ?? 0, itemCoverage(item, ref, active)));
     }
   }
+  return { photos, states };
+}
+
+export async function readProjectMethodCoverage(project: LibraryProject, methodIds: readonly string[],
+  database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>): Promise<ReadonlyMap<string, ProjectMethodCoverage>> {
+  const { photos, states } = await readProjectMethodStates(project, methodIds, database);
   return new Map([...states].map(([id, coverage]) => {
     let kept = 0, prepared = 0;
     const newPhotoIds = photos.filter(ref => {
@@ -66,4 +75,18 @@ export async function readProjectMethodCoverage(project: LibraryProject, methodI
     }).map(ref => ref.id);
     return [id, { kept, prepared, total: photos.length, newPhotoIds }];
   }));
+}
+
+export async function readProjectKeptLooks(project: LibraryProject, database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
+  signal: AbortSignal): Promise<ReadonlyMap<string, readonly string[]>> {
+  const { states } = await readProjectMethodStates(project, null, database, signal);
+  const kept = new Map<string, string[]>();
+  for (const [methodId, photos] of states) {
+    for (const [refId, state] of photos) {
+      if (state !== KEPT) continue;
+      const looks = kept.get(refId);
+      if (looks) looks.push(methodId); else kept.set(refId, [methodId]);
+    }
+  }
+  return kept;
 }
