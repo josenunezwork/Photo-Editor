@@ -1,6 +1,7 @@
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
 import { listProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
+import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import { acceptMethodSampleTrial, createMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
@@ -22,14 +23,14 @@ import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
 export type ProjectMethodSourceReader = (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
 
 /** A stored thumbnail is decoded only as a bounded local data URL; any other string could fetch. */
-export async function localThumbnailDataUrl(ref: Pick<LibraryDocumentRef, 'thumbnail'> | undefined): Promise<string | null> {
-  const value = ref ? await libraryThumbnailDataUrl(ref.thumbnail) : null;
+export async function localThumbnailDataUrl(ref: Pick<LibraryDocumentRef, 'thumbnail'>): Promise<string | null> {
+  const value = await libraryThumbnailDataUrl(ref.thumbnail).catch(() => null);
   return isBoundedLocalLibraryThumbnail(value) ? value : null;
 }
 
 // ── Samples ─────────────────────────────────────────────────────────────────
 export interface ThumbnailPixels { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
-/** Coarse local features only. Unknown material and subject confidence stay null rather than guessed. */
+/** The on-device method's classical subject check runs on the preview; the original is checked again when the method runs. */
 export function projectSampleFeatures(pixels: ThumbnailPixels | null): Pick<MethodSampleOption, 'group' | 'alpha' | 'plainBackground' | 'subjectConfidence' | 'tone' | 'materialRisk'> {
   if (!pixels || pixels.width < 2 || pixels.height < 2 || pixels.data.length !== pixels.width * pixels.height * 4) {
     return { group: 'Unknown', alpha: null, plainBackground: null, subjectConfidence: null, tone: null, materialRisk: null };
@@ -49,17 +50,17 @@ export function projectSampleFeatures(pixels: ThumbnailPixels | null): Pick<Meth
   }));
   const alpha = transparent / (width * height);
   const plainBackground = Math.max(0, Math.min(1, 1 - spread / 48));
+  const { evidence } = deriveClassicalSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
   return { group: alpha > 0.01 ? 'Transparent background' : plainBackground >= 0.7 ? 'Plain background' : 'Busy background',
-    alpha, plainBackground, subjectConfidence: null, tone: luminance / (width * height), materialRisk: null };
+    alpha, plainBackground, subjectConfidence: evidence.confidence, tone: luminance / (width * height), materialRisk: null };
 }
 
 /**
  * Selection works from the stored thumbnails, so choosing samples reads no originals and sends nothing. The witness here
  * only identifies the tile; Try reads the full original and binds the real witness.
  */
-export async function projectSampleOption(ref: LibraryDocumentRef, pixels: ThumbnailPixels | null): Promise<MethodSampleOption> {
+export async function projectSampleOption(ref: LibraryDocumentRef, thumbnail: string | null, pixels: ThumbnailPixels | null): Promise<MethodSampleOption> {
   // The digest is over the thumbnail bytes, not the storage reference, so it does not change when a project is reread.
-  const thumbnail = await libraryThumbnailDataUrl(ref.thumbnail);
   const digest = await sha256Text(`${ref.id}\n${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : ref.source.kind}\n${thumbnail ?? ''}`);
   return { sample: { id: ref.id, sourceIdentity: ref.id, revision: 'thumbnail', originalByteDigest: digest, pixelDigest: digest,
     width: Math.max(1, ref.width), height: Math.max(1, ref.height), decoder: 'thumbnail', orientation: 1, profile: 'srgb', originalProfile: null },

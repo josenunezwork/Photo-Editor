@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
@@ -35,11 +35,46 @@ beforeEach(() => {
     return trials;
   });
 });
-afterEach(() => { cleanup(); sessionStorage.clear(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 
 const cards = () => [...document.querySelectorAll('[data-project-method-sample]')].map(node => node.getAttribute('data-project-method-sample'));
 const chosen = () => [...document.querySelectorAll('[data-project-method-sample-option][aria-pressed="true"]')].map(node => node.getAttribute('data-project-method-sample-option')!);
 const next = async () => { await waitFor(() => expect(release.length).toBeGreaterThan(0)); release.shift()!(); };
+
+it('advances the reading count past a failed thumbnail and lets the person choose photos the device could not check', async () => {
+  const thumbnail = (id: string) => `data:image/png;base64,AAA${id}`;
+  const photos = { ...project, documents: project.documents.map(ref => ({ ...ref, thumbnail: thumbnail(ref.id) })) };
+  vi.stubGlobal('Image', class {
+    src = '';
+    naturalWidth = 32;
+    naturalHeight = 32;
+    async decode() {
+      if (this.src === thumbnail('a')) throw new Error('Corrupt thumbnail');
+      if (this.src === thumbnail('b')) await new Promise<void>(resolve => { release.push(resolve); });
+    }
+  });
+  vi.stubGlobal('OffscreenCanvas', class {
+    getContext() {
+      return { drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(32 * 32 * 4).fill(255) }) };
+    }
+  });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={ids} /></TooltipProvider>);
+  await screen.findByText(COPY.reading(1, 4));
+  await next();
+  const proceed = await screen.findByRole('button', { name: COPY.continue });
+  expect(screen.getByText(COPY.fewFindableSamples)).toBeTruthy();
+  expect(screen.queryByText(COPY.reading(1, 4))).toBeNull();
+  const tile = (id: string) => screen.getByRole('button', { name: COPY.chooseSample(`Photo ${id}`) });
+  expect(within(tile('a')).getByText(COPY.samplePreviewUnavailable)).toBeTruthy();
+  expect(within(tile('a')).queryByText(COPY.sampleProductNotFound)).toBeNull();
+  expect(within(tile('b')).getByText(COPY.sampleProductNotFound)).toBeTruthy();
+  const unchosen = ids.find(id => !chosen().includes(id))!;
+  fireEvent.click(tile(unchosen));
+  fireEvent.click(tile('a'));
+  expect(chosen()).toEqual(['b', 'c', 'd']);
+  fireEvent.click(proceed);
+  expect(screen.getByRole('heading', { name: COPY.requestTitle })).toBeTruthy();
+});
 
 it('shows each sample result as it arrives and, after a replacement, tries only the new sample', async () => {
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
