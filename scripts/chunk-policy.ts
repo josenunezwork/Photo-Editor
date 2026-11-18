@@ -679,6 +679,7 @@ export const CHANNEL_MIXER_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['channe
 export const LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-version-review'] as const);
 export const SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['saved-selection-management'] as const);
 export const BATCH_EXPORT_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['batch-export-review'] as const);
+export const CATALOGUE_CHECK_ON_DEMAND_CHUNK_NAMES = Object.freeze(['catalogue-check'] as const);
 export const PROJECT_METHODS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-methods'] as const);
 
 /**
@@ -1165,6 +1166,10 @@ export function savedSelectionManagementOnDemandChunkRoot(name: string): string 
 
 export function batchExportReviewOnDemandChunkRoot(name: string): string | null {
   return (BATCH_EXPORT_REVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function catalogueCheckOnDemandChunkRoot(name: string): string | null {
+  return (CATALOGUE_CHECK_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function projectMethodsOnDemandChunkRoot(name: string): string | null {

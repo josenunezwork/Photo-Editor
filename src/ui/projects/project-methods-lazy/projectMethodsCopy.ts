@@ -45,6 +45,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sampleCount: (count: number) => `${countNoun(count, 'sample')} chosen`,
   continue: 'Continue',
   tooFewPhotos: 'Add at least 3 photos to the project to try a look.',
+  tooFewInGroup: 'A new look needs 3 sample photos. You can apply a saved look to this group.',
   // Request
   requestTitle: 'How should every photo look?',
   requestLabel: 'Describe the look',

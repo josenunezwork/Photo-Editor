@@ -3,6 +3,8 @@ import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
 
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
+  check: 'Check',
+  catalogueCheck: 'Catalogue Check',
   noEarlierVersions: 'No earlier versions yet. Save an edit to this photo to keep a version.',
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',

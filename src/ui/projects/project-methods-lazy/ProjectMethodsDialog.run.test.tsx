@@ -44,7 +44,7 @@ async function catalogue() {
   return { project, ids, method, sources, version, proof };
 }
 
-function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId'>) {
+function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'targetPhotoIds'>) {
   return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
 }
 
@@ -88,6 +88,24 @@ it('opens directly at Apply, uses exactly the notice photos even with an unrelat
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, targets: photoIds.map(documentRefId => ({ documentRefId })) });
   expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual(photoIds);
+});
+
+it('keeps a two-photo finding on-device and scoped through applying a saved look', async () => {
+  const { ids, method, project } = await catalogue();
+  const targetPhotoIds = ids.slice(3);
+  mount({ project, selectedIds: ids.slice(0, 3), targetPhotoIds });
+  await screen.findByText(method.name);
+  expect(screen.queryByRole('button', { name: COPY.applyAll })).toBeNull();
+  expect((screen.getByRole('button', { name: COPY.newMethod }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.applySelected }));
+  await screen.findByText(COPY.runSelection(2));
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(ports.submit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
+  const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
+  expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, targets: targetPhotoIds.map(documentRefId => ({ documentRefId })) });
+  expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual(targetPhotoIds);
 });
 
 it('starts a fresh run of the reviewed look for just the changed photo', async () => {
