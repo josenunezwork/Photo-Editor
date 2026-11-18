@@ -12,9 +12,10 @@
  *    think by default, so a reasoning tier needs a materially larger ceiling
  *    than a production tier — the same `max_output_tokens` for both would
  *    silently truncate the reasoning route mid-answer.
- * 2. `output_config.effort` is not universal. Haiku 4.5 rejects it, so the fast
- *    tier declares `effort: null` and the transport omits the field entirely.
- *    Sending a "harmless" default there is a 400, not a no-op.
+ * 2. Every tier runs the newest Claude model, which thinks on every request and
+ *    accepts `output_config.effort` from `low` to `max`; the tiers differ by
+ *    effort and completion budget, not by model. `effort` stays nullable so a
+ *    caller pinning an older model that rejects the field can still omit it.
  *
  * Sampling parameters and `thinking.budget_tokens` are absent by construction:
  * both are removed on the current models and return 400. Adaptive thinking is
@@ -38,11 +39,11 @@ export interface AnthropicCouncilRouteV1 {
 }
 
 /**
- * The default when no route is named. Opus-tier rather than a cheaper model:
- * picking the cheap tier for an unrouted caller is a silent quality downgrade,
- * and a caller that wants cheap can say so by naming a tier.
+ * The default when no route is named: the newest Claude model. The owner asked
+ * for every role to run the provider's latest model rather than the latest of
+ * an older, cheaper line, so a caller that wants a cheaper model names it.
  */
-export const ANTHROPIC_AUTOMATION_DEFAULT_MODEL = 'claude-opus-5';
+export const ANTHROPIC_AUTOMATION_DEFAULT_MODEL = 'claude-fable-5-2';
 
 export const ANTHROPIC_COUNCIL_ROUTES_V1: Readonly<Record<AnthropicCouncilTierV1, AnthropicCouncilRouteV1>> = Object.freeze({
   reasoning: Object.freeze({
@@ -53,16 +54,17 @@ export const ANTHROPIC_COUNCIL_ROUTES_V1: Readonly<Record<AnthropicCouncilTierV1
   } as const),
   balanced: Object.freeze({
     tier: 'balanced',
-    model: 'claude-sonnet-5',
+    model: ANTHROPIC_AUTOMATION_DEFAULT_MODEL,
     maxOutputTokens: 8_000,
     effort: 'medium',
   } as const),
   fast: Object.freeze({
     tier: 'fast',
-    model: 'claude-haiku-4-5',
-    maxOutputTokens: 4_096,
-    // Haiku 4.5 rejects `output_config.effort`; see the file header.
-    effort: null,
+    model: ANTHROPIC_AUTOMATION_DEFAULT_MODEL,
+    // Thinking cannot be switched off on the newest model, so even the fast
+    // tier keeps room for it; low effort is what makes this tier quick.
+    maxOutputTokens: 6_000,
+    effort: 'low',
   } as const),
 });
 
