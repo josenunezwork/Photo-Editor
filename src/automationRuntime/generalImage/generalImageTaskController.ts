@@ -186,6 +186,7 @@ const AUTONOMOUS_QUESTION_COPY = Object.freeze({
  * best-effort pick. A provider or worker that became unavailable mid-task is one of them: the results already made are not lost with it.
  */
 const MINOR_DELIVERY_FAILURES: ReadonlySet<GeneralImageTaskTerminalReason> = new Set(['model-call-limit', 'model-allowance', 'repair-limit', 'inspection-limit', 'provider-unavailable']);
+const LOCAL_CRITIC_REFUSED = 'The image edit was refused by the local check without a paid review:';
 const IMAGE_EDIT_NO_CHANGE_FEEDBACK = 'The image edit returned no visible change inside its target; change the prompt, the target or the tool.';
 const formatSourceRect = (rect: GeneralImageInspectionRect) => `x ${rect.x}, y ${rect.y}, ${rect.width}×${rect.height} px`;
 /** A finding-scoped REPAIR whose footprint cannot reach a cited box is refused before any reservation or image call. */
@@ -2990,6 +2991,13 @@ export function createGeneralImageTaskController(
           if (repairSelection && !repairSelection.isCurrent()) { feedback = REPAIR_COPY.stale; continue; }
           if (proposal.reference && !originalReferenceCapability()) { feedback = GENERAL_IMAGE_ORIGINAL_REFERENCE_COPY.unavailable; continue; }
           if (workingBase && !preservesGeneralImageWorkingInput(source, workingBase, service.pixels, mask, repairSelection ? repairSelection.footprint : mask)) { const detail = repairSelection ? REPAIR_COPY.protection : WORKING_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, detail); journal('failure', detail); feedback = detail; continue; }
+          // A defect no prompt intends (a painted checkerboard, a blank frame) is refused here on the worker's measurements, so
+          // it never buys a paid review; every other result still goes to the critic exactly as before.
+          if (service.localCritic?.verdict === 'broken') {
+            const detail = `${LOCAL_CRITIC_REFUSED} ${service.localCritic.summary}`;
+            if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'failed-here', { reason: 'hard-check-failed', summary: detail }); pendingMethod = null; syncMethods(); }
+            recordAttempt(attemptKind, 'invalid', claimed, null, detail); journal('failure', detail); feedback = detail; continue;
+          }
           const servicePixels = !workingBase && !service.workingOutput && serviceMask !== null && proposal.maskAssetId === serviceMask.id ? clampServiceCandidateOutsideMask(serviceSource, service.pixels, serviceMask) : service.pixels;
           result = { kind: 'candidate', pixels: servicePixels, ...(service.workingOutput ? { workingOutput: service.workingOutput } : {}), report: { summary: service.summary, measurements: service.measurements } };
         } catch (error) {
