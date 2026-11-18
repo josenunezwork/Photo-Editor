@@ -11,6 +11,7 @@ const prices: Readonly<Record<string, Readonly<{ input: number; output: number }
 const MAX_CATALOG_BYTES = 1024 * 1024;
 const DEFAULT_MAX_INPUT = 64_000;
 const DEFAULT_MAX_OUTPUT = 8192;
+export const OPENAI_MODEL_TOKEN_LIMITS = Object.freeze({ input: DEFAULT_MAX_INPUT, output: DEFAULT_MAX_OUTPUT });
 export const DEFAULT_OPENAI_REASONING_EFFORT: Readonly<Partial<Record<GeneralImageModelRoute, GeneralImageReasoningEffort>>> = Object.freeze({ routine: 'low', critic: 'low' });
 
 export interface GeneralImageRoutingConfiguration {
@@ -30,13 +31,16 @@ export function upperModelCostMicros(model: string, inputTokens: number, outputT
   return Math.ceil(inputTokens * price.input + outputTokens * price.output);
 }
 function ceiling(model: string, value: number): number { const unit = model === 'gpt-6-luna' ? 1000 : 10000; return Math.ceil(value / unit) * unit; }
-function resolveFamily(ids: readonly string[], family: 'luna' | 'terra' | 'sol'): string {
+export function latestOpenAIModelAlias(ids: readonly string[], family: 'luna' | 'terra' | 'sol'): string | null {
   const matches = ids.flatMap(id => {
     const match = new RegExp(`^gpt-(\\d+)(?:\\.(\\d+))?-${family}$`).exec(id);
     return match ? [{ id, major: Number(match[1]), minor: Number(match[2] ?? 0) }] : [];
   });
   matches.sort((a, b) => b.major - a.major || b.minor - a.minor);
-  const selected = matches[0]?.id;
+  return matches[0]?.id ?? null;
+}
+function resolveFamily(ids: readonly string[], family: 'luna' | 'terra' | 'sol'): string {
+  const selected = latestOpenAIModelAlias(ids, family);
   if (!selected || !prices[selected]) throw new Error(`Current ${family} model or its price is unavailable.`);
   return selected;
 }
@@ -61,11 +65,14 @@ export function createRoutingPolicy(routine: string, repair: string, configurati
   };
   return createPlannerRoutingPolicy(policy);
 }
-export async function resolveRoutingPolicy(fetcher: typeof fetch, key: string, signal: AbortSignal, configuration: GeneralImageRoutingConfiguration = {}): Promise<GeneralImageModelRoutingPolicy> {
+export async function readOpenAIModelIds(fetcher: typeof fetch, key: string, signal: AbortSignal): Promise<readonly string[]> {
   if (!key || signal.aborted) throw new DOMException('Model catalog unavailable.', 'AbortError');
   const data = await requestProviderPreflight({ operation: { kind: 'catalog', key }, fetcher, signal, maximumResponseBytes: MAX_CATALOG_BYTES });
   if (!isRecord(data) || !Array.isArray(data.data) || data.data.length > 10000 || data.data.some(item => !isRecord(item) || typeof item.id !== 'string' || item.id.length > 128)) throw new Error('Model catalog is invalid.');
-  const ids = data.data.map(item => item.id as string);
+  return data.data.map(item => item.id as string);
+}
+export async function resolveRoutingPolicy(fetcher: typeof fetch, key: string, signal: AbortSignal, configuration: GeneralImageRoutingConfiguration = {}): Promise<GeneralImageModelRoutingPolicy> {
+  const ids = await readOpenAIModelIds(fetcher, key, signal);
   const latestRoutine = resolveFamily(ids, 'terra');
   const repair = resolveFamily(ids, 'sol');
   const critic = resolveFamily(ids, 'luna');
