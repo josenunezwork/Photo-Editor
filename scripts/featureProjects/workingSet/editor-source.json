@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ce0db8cae3b5aa2e33684e79a601c689d514d16f",
-  "editorRevision": "ce0db8cae3b5aa2e33684e79a601c689d514d16f",
+  "qualifiedBase": "ae5bd1f1408424165f3fbfc85c32efcc3152dd22",
+  "editorRevision": "ae5bd1f1408424165f3fbfc85c32efcc3152dd22",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "f4fa332ad3c9c07d8c3e5fe55d6d72c3c6da5d159cf66c4f010cbdb14a272d09",
-      "bytes": 115365
+      "sha256": "1d92cdd9dea6aab0c7bce11cbea4a064d51b00827a71868a2f0ada97942480ae",
+      "bytes": 115629
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -14766,8 +14766,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "8ef531e9fb7bccc9decf798a33d862aa624f7396c2c8f599a489214dfef5d167",
-      "bytes": 168494
+      "sha256": "112ce800055d16cc7cb8983eb547beb35bce5dc1244571d3183b0c9e7538abc0",
+      "bytes": 168495
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -15761,13 +15761,18 @@
     },
     {
       "path": "src/ui/projects/useProjectMethodCoverage.ts",
-      "sha256": "8592e3ee11c0a7580efdcdee60ee1b6bcc411f1fc5a2044f824067231477777a",
-      "bytes": 3112
+      "sha256": "8ab3611edbfcd35027604cf098c8fa6c312c70c00cbe5d7a2e316a1bbcf159c9",
+      "bytes": 1647
     },
     {
       "path": "src/ui/projects/useProjectOpenSessionWorkflow.ts",
       "sha256": "ac09711ca323274eeb24f64cd3ddbc77fcbd16b9560e2e7af233bd2ff7fa8324",
       "bytes": 16792
+    },
+    {
+      "path": "src/ui/projects/useProjectPhotoLookStates.ts",
+      "sha256": "3dfc8a381217a8ce22fbe8475b266f16240afcbb34ce20b904ffbbb6cff43796",
+      "bytes": 1816
     },
     {
       "path": "src/ui/projects/useProjectPhotoQuery.ts",
