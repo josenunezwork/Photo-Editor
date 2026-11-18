@@ -17,7 +17,7 @@ export function methodProductPointDigest(receipt: string | undefined): string | 
 export class ProjectMethodNotPublishedError extends Error {
   override readonly name = 'ProjectMethodNotPublishedError';
   /** True when a publication receipt was written and the Library transaction then committed no change. */
-  constructor(message: string, readonly markerWritten = false) { super(message); }
+  constructor(message: string, readonly markerWritten = false, readonly editorBusy = false) { super(message); }
 }
 
 export interface ProjectMethodTarget {

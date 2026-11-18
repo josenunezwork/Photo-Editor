@@ -1173,14 +1173,14 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   growActiveSelection: (radius: number) => void;
   shrinkActiveSelection: (radius: number) => void;
   borderActiveSelection: (radius: number) => void;
-  undo: () => void;
+  undo: (replay?: IsolatedHistoryReplay) => void;
   /**
    * Flushes any pending raster or slider draft first, then undoes `expectedCommand` only if it
    * still sits on top of History and owns the current document. Returns the verified preimage
    * document when replay restores that exact predecessor without intervening mutations.
    */
   undoExpectedCommand: (expectedCommand: Command) => ExpectedCommandUndoOutcome;
-  redo: () => void;
+  redo: (replay?: IsolatedHistoryReplay) => void;
   jumpToHistory: (entryIndex: number) => void;
   clearHistory: () => void;
   dismissHistoryMemoryWarning: () => void;
@@ -1342,6 +1342,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
 interface CompletedDocumentCommandWitness {
   readonly before: Document;
   readonly after: Document;
+  readonly supportsIsolatedResourceReplay?: boolean;
   readonly requiresNativeReplayPublication?: boolean;
   nativeReplayPublication?: 'undo' | 'redo' | null;
   /**
@@ -1473,9 +1474,15 @@ interface CommandDocumentPublicationAttempt {
   phase: 'executing' | 'recovering-from-notification' | 'history-published';
 }
 
+interface IsolatedHistoryReplay {
+  readonly token: DocumentIsolationToken;
+  readonly command: Command;
+}
+
 interface ActiveHistoryReplay {
   readonly command: Command;
   readonly direction: 'redo' | 'undo';
+  readonly isolationToken?: DocumentIsolationToken;
   readonly sourceHistory: HistoryState;
   readonly retainedCommands: Set<Command>;
   phase: 'replaying' | 'model-verified' | 'cursor-verified';
@@ -3484,6 +3491,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     result: { readonly command: Command; readonly history: HistoryState },
     historyBefore: HistoryState,
     documentReplacementEpochBefore: number,
+    isolationToken?: DocumentIsolationToken,
   ): Document | null => {
     const witness = completedDocumentCommandWitnesses.get(result.command);
     const resourceWitness = completedResourceCommandWitnesses.get(result.command);
@@ -3491,6 +3499,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     activeHistoryReplay = {
       command: result.command,
       direction: 'undo',
+      isolationToken,
       sourceHistory: historyBefore,
       retainedCommands: new Set([
         result.command,
@@ -3651,6 +3660,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
     }
     return verifiedPreimage;
+  };
+
+  const assertIsolatedHistoryReplay = (replay: IsolatedHistoryReplay, command: Command | undefined): void => {
+    // While a caller holds the document, permit only its exact, already resident resource command.
+    if (!isActiveIsolationToken(replay.token) || activeDocumentIsolation?.mode !== 'strict'
+      || !command || command !== replay.command || command.spill?.needsHydration()
+      || !completedDocumentCommandWitnesses.get(command)?.supportsIsolatedResourceReplay) {
+      throw new Error('The requested resource command cannot be replayed under document isolation.');
+    }
+    assertEffectDraftSettled();
   };
 
   const runExpectedCommandUndo = (expectedCommand: Command, allowHydration: boolean): ExpectedCommandUndoOutcome => {
@@ -4486,6 +4505,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const commandWitness: CompletedDocumentCommandWitness = {
         before,
         after: committedAfter,
+        supportsIsolatedResourceReplay: options?.isolationToken !== undefined && !replayRecovery,
         initialPublishedAfter: null,
         resourceReplayPublication: null,
       };
@@ -4517,6 +4537,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           return;
         }
 
+        const replayToken = activeHistoryReplay?.isolationToken;
         const assertReplayAdmitted = (): void => {
           const replay = activeHistoryReplay;
           const history = get().history;
@@ -4531,7 +4552,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               && (currentDocument === commandWitness.initialPublishedAfter || currentDocument === commandWitness.after)
             : history.redoStack[history.redoStack.length - 1] === transaction
               && currentDocument === commandWitness.before;
-          if (!ownsTransaction || !ownsReplay || !isExpectedDirection || activeDocumentIsolation !== null) {
+          if (!ownsTransaction || !ownsReplay || !isExpectedDirection
+            || (replayToken ? !commandWitness.supportsIsolatedResourceReplay || !isActiveIsolationToken(replayToken) : activeDocumentIsolation !== null)) {
             throw new Error('An undo or redo transition is already running.');
           }
         };
@@ -4546,9 +4568,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const predecessor = get().document;
         try {
           try {
-            // The active History witness owns opted-in and token-bound replay;
-            // an initial isolation token never authorizes a later callback.
-            assertDocumentMutationAllowed();
+            // The active History replay owns this direction. The original
+            // commit's isolation token never authorizes a later replay.
+            assertDocumentMutationAllowed(replayToken);
             const callbackResult: unknown = mutateResources();
             if (replayRecovery) {
               assertSynchronousDocumentResourceReplayCallbackResult(callbackResult);
@@ -4556,7 +4578,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             assertReplayAdmitted();
             let modelPublicationError: unknown | null = null;
             try {
-              setDocumentFromCommand(target, undefined, selectedLayerIds);
+              setDocumentFromCommand(target, replayToken, selectedLayerIds);
             } catch (error) {
               modelPublicationError = error;
             }
@@ -4982,10 +5004,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         get().setSelectionDirect(borderSelection(selection, radius, true), 'Border selection');
       }
     },
-    undo: () => {
+    undo: (replay) => {
       assertHistoryTransactionIdle();
+      if (replay) assertIsolatedHistoryReplay(replay, get().history.undoStack.at(-1));
       flushPendingRasterCommit();
-      assertDocumentMutationAllowed();
+      assertDocumentMutationAllowed(replay?.token);
       const opacityDraft = get().opacityDraft;
       if (opacityDraft) {
         const result = get().commitLayerOpacityChange(opacityDraft.token);
@@ -5026,13 +5049,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         { command: result.command, history: result.history },
         historyBefore,
         documentReplacementEpochBefore,
+        replay?.token,
       );
     },
     undoExpectedCommand: (expectedCommand) => runExpectedCommandUndo(expectedCommand, true),
-    redo: () => {
+    redo: (replay) => {
       assertHistoryTransactionIdle();
+      if (replay) assertIsolatedHistoryReplay(replay, get().history.redoStack.at(-1));
       flushPendingRasterCommit();
-      assertDocumentMutationAllowed();
+      assertDocumentMutationAllowed(replay?.token);
       if (get().effectDraft || get().opacityDraft) return;
       sanitizeTombstonedHistory();
       const historyBefore = get().history;
@@ -5057,6 +5082,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       activeHistoryReplay = {
         command: result.command,
         direction: 'redo',
+        isolationToken: replay?.token,
         sourceHistory: historyBefore,
         retainedCommands: new Set([
           result.command,

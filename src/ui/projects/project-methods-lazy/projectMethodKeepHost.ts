@@ -8,7 +8,7 @@ import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
@@ -43,11 +43,11 @@ export function projectMethodKeepPorts(current: CanvasActions) {
   const capture = (document: Document) => actions().captureLibrarySnapshot('editable', { documentId: document.id, expectedDocument: document, expectedRevision: document.revision });
   const thumbnail = (document: Document) => captureFittingLibraryThumbnail(async () => (await actions().snapshotComposite({ maxEdge: 192, documentId: document.id,
     expectedDocument: document, expectedRevision: document.revision }))?.dataUrl ?? null);
-  const context = (assertActive: () => boolean): ProjectMethodPhotoContext => {
+  const context = (assertActive: () => boolean, isolationToken?: DocumentIsolationToken): ProjectMethodPhotoContext => {
     const renderer = actions().projectMethodRenderer?.();
     const document = useEditorStore.getState().document;
     if (!renderer || !document) throw new Error('The renderer is unavailable.');
-    return { document, renderer, assertActive, captureSnapshot: capture, captureThumbnail: thumbnail };
+    return { document, renderer, assertActive, isolationToken, captureSnapshot: capture, captureThumbnail: thumbnail };
   };
   const leaseActive = (lease: { assertActive: () => void }) => () => { try { lease.assertActive(); return true; } catch { return false; } };
   const created = createProjectMethodLibraryPorts({
@@ -66,13 +66,14 @@ export function projectMethodKeepPorts(current: CanvasActions) {
         return run(context(() => useDocumentTabsStore.getState().activeTabId === open.tabId));
       }
       if (ref.source.kind === 'snapshot') {
-        return actions().withTransientLibrarySnapshotDocument({ tileDocumentId: ref.source.tileDocumentId, title: ref.title }, async lease => run(context(leaseActive(lease))), { preserveHubOnOpen: true });
+        return actions().withTransientLibrarySnapshotDocument({ tileDocumentId: ref.source.tileDocumentId, title: ref.title },
+          lease => run(context(leaseActive(lease), lease.mutationAuthority.isolationToken)), { isolateDocument: true, preserveHubOnOpen: true });
       }
       if (!await ensureReadPermission(ref.source.handle)) throw new Error('This photo could not be read on the device.');
       const file = await ref.source.handle.getFile();
       const borrow = actions().withTransientImageDocument;
       if (!borrow) throw new Error('This photo could not be opened on the device.');
-      return borrow(file, async lease => run(context(leaseActive(lease))));
+      return borrow(file, lease => run(context(leaseActive(lease), lease.mutationAuthority.isolationToken)), { isolateDocument: true });
     },
     openPhotoHistory(projectId, documentRefId) {
       const tabs = useDocumentTabsStore.getState();
