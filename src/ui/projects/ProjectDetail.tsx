@@ -2127,6 +2127,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         onRemove={() => selection.run({ kind: 'remove' }, captureSelectedDocuments())}
         onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
+        onClearProductDetails={() => selection.run({ kind: 'clear-product' }, captureSelectedDocuments())}
         onMakeConsistent={openMethods}
         onAskSet={__AGENT_RUNS__ ? () => {
           const ids = captureSelectedDocuments().map(ref => ref.id);

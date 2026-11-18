@@ -1014,6 +1014,52 @@ export async function saveProjectProductListMatches(
   };
 }
 
+export async function clearProjectProductDetails(
+  projectId: string,
+  photoIds: readonly string[],
+): Promise<{ result: ProjectMutationResult; receipt: ProductListSaveReceipt | null }> {
+  if (photoIds.length === 0) {
+    return { result: { status: 'missing' }, receipt: null };
+  }
+  const wanted = new Set(photoIds);
+  let capturedCreatedAt = 0;
+  let capturedChanges: ProductListSaveReceipt['changes'] = [];
+
+  const result = await mutateProject(projectId, (project) => {
+    const changes: {
+      photoId: string;
+      before: LibraryDocumentProductMetadata | undefined;
+      after: LibraryDocumentProductMetadata | undefined;
+    }[] = [];
+
+    const nextDocuments = project.documents.map((doc) => {
+      if (!wanted.has(doc.id) || doc.product === undefined) {
+        return doc;
+      }
+      changes.push({ photoId: doc.id, before: doc.product, after: undefined });
+      const { product: _cleared, ...updated } = doc;
+      return updated;
+    });
+
+    if (changes.length === 0) return null;
+    capturedCreatedAt = project.createdAt;
+    capturedChanges = changes;
+    return {
+      ...project,
+      updatedAt: Math.max(Date.now(), project.updatedAt + 1),
+      documents: nextDocuments,
+    };
+  });
+
+  return {
+    result,
+    receipt:
+      result.status === 'changed' && capturedChanges.length > 0
+        ? { projectId, createdAt: capturedCreatedAt, changes: capturedChanges }
+        : null,
+  };
+}
+
 export async function undoProjectProductListMatches(
   receipt: ProductListSaveReceipt,
 ): Promise<ProjectMutationResult> {

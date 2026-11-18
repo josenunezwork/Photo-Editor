@@ -24,8 +24,9 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, trig
     type="button">{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onRename, onAskSet, onMakeConsistent }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onClearProductDetails, onRename, onAskSet, onMakeConsistent }: {
   onRename: () => void;
+  onClearProductDetails?: () => void;
   onAskSet?: () => void;
   onMakeConsistent?: () => void;
   inspecting: boolean; inspectionId: string; inspectionTriggerRef: RefObject<HTMLButtonElement>; onInspect: () => void;
@@ -100,6 +101,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
         <button className={BUTTON} disabled={unavailable} onClick={() => runInlineAction(() => onFlag('pick'))} type="button">{COPY.pick}</button>
         <button className={BUTTON} disabled={unavailable} onClick={() => runInlineAction(() => onFlag('reject'))} type="button">{COPY.reject}</button>
         <button className={BUTTON} disabled={unavailable} onClick={() => runInlineAction(() => onFlag(null))} type="button">{COPY.clearFlag}</button>
+        {onClearProductDetails ? <button className={BUTTON} data-project-selection-clear-product="true" disabled={unavailable} onClick={() => runInlineAction(onClearProductDetails)} type="button">{COPY.clearProductDetails}</button> : null}
         <button className={BUTTON + ' hover:border-danger'} disabled={unavailable} onClick={event => runOverlayAction(() => onRemove(), event.currentTarget)} type="button">{COPY.remove}</button>
         </Popover.Content></Popover.Portal></Popover.Root>
       </div> : null}

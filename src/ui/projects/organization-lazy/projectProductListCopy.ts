@@ -24,6 +24,11 @@ export const PROJECT_PRODUCT_LIST_COPY = Object.freeze({
   fileSummary: (fileName: string, productCount: number, capped: boolean) =>
     `${fileName} · ${countNoun(productCount, 'product')} in list${capped ? ` (first ${countNoun(MAX_PRODUCT_CSV_ROWS, 'row')} read)` : ''}`,
   matchedHeading: (count: number) => `Matched (${count.toString()})`,
+  containedSkuHeading: (count: number) => `SKU contained in the name (${count.toString()})`,
+  containedSkuHint: 'Scan these filename matches and tick the ones to save.',
+  includeMatchLabel: (photoTitle: string, code: string) => `Save match “${code}” for “${photoTitle}”`,
+  selectAllMatches: 'Select All',
+  clearAllMatches: 'Clear All',
   ambiguousHeading: (count: number) => `Needs a choice (${count.toString()})`,
   ambiguousHint: 'Choose which product belongs to each photo below, or leave it unmatched.',
   unmatchedHeading: (count: number) => `No product found (${count.toString()})`,

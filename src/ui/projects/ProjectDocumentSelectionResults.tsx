@@ -101,7 +101,7 @@ export function ProjectDocumentSelectionResults({ result, removal, progress, bus
       <TargetPages items={projection.targets} render={renderOutcome} />
       <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        {onUndo && (result.operation.kind === 'rating' || result.operation.kind === 'flag')
+        {onUndo && (result.operation.kind === 'rating' || result.operation.kind === 'flag' || result.operation.kind === 'clear-product')
           ? <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onUndo} type="button">{COPY.undoMarks}</button> : null}
         <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy || !retryAvailable} onClick={onRetry} type="button">{COPY.retry}</button>
         <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={event => {

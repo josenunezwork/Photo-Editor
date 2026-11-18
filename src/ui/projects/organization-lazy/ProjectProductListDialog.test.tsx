@@ -19,6 +19,26 @@ function seedProject(): LibraryProject {
     updatedAt: 1_000,
     documents: [
       {
+        id: 'doc-img',
+        title: '09-deluxe-post-custom-shot.jpg',
+        width: 320,
+        height: 320,
+        layerCount: 1,
+        thumbnail: null,
+        addedAt: 998,
+        source: { kind: 'snapshot', tileDocumentId: 'tile-img' },
+      },
+      {
+        id: 'doc-stem',
+        title: '63362BL-A',
+        width: 320,
+        height: 320,
+        layerCount: 1,
+        thumbnail: null,
+        addedAt: 999,
+        source: { kind: 'snapshot', tileDocumentId: 'tile-stem' },
+      },
+      {
         id: 'doc-1',
         title: '01-61362GY-A_f1',
         width: 320,
@@ -65,7 +85,7 @@ afterEach(() => {
 });
 
 describe('ProjectProductListDialog', () => {
-  it('shows Matched, More than one possible product, and No product found groups, writes nothing until confirmed, and saves chosen products', async () => {
+  it('ticks exact filename and stem matches by default, separates SKU-contained-in-name rows for scanning, and saves only ticked or chosen rows', async () => {
     const onSaved = vi.fn();
     const onClose = vi.fn();
     const project = useLibraryStore.getState().projects[0]!;
@@ -85,6 +105,8 @@ describe('ProjectProductListDialog', () => {
 
     const csv = [
       'Handle,Title,Variant SKU,Image Src,Image Position',
+      'custom-pedestal,Deluxe Mailbox Post,MB-POST-09,https://shop.example/files/09-deluxe-post-custom-shot.jpg?v=2,2',
+      'std-locker-blue,Standard Metal Locker Blue,63362BL-A,,',
       'std-locker-gray,Standard Metal Locker Gray,61362GY-A,,',
       'sloping-locker-gray,Sloping Hood Locker Gray,S-61362GY-A,,',
       'absent-locker-tan,Standard Metal Locker Tan,62362TN-A,,',
@@ -95,11 +117,29 @@ describe('ProjectProductListDialog', () => {
     fireEvent.change(input, { target: { files: [file] } });
 
     await waitFor(() => {
-      expect(screen.getByText(COPY.matchedHeading(1))).toBeTruthy();
+      expect(screen.getByText(COPY.matchedHeading(2))).toBeTruthy();
     });
+    expect(screen.getByText(COPY.containedSkuHeading(1))).toBeTruthy();
     expect(screen.getByText(COPY.ambiguousHeading(1))).toBeTruthy();
     expect(screen.getByText(COPY.unmatchedHeading(1))).toBeTruthy();
     expect(screen.getByText(COPY.absentHeading(1))).toBeTruthy();
+
+    // Exact filename and stem-equals rows are ticked by default; contained-SKU rows start unticked in their own group.
+    const imgCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-img"]')!;
+    const stemCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-stem"]')!;
+    const containedCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-1"]')!;
+    expect(imgCheck.checked).toBe(true);
+    expect(stemCheck.checked).toBe(true);
+    expect(containedCheck.checked).toBe(false);
+    expect(screen.getByRole('button', { name: COPY.confirmSave(2) })).toBeTruthy();
+
+    // Untick the stem match so it will not be saved, and tick the contained-SKU match after scanning.
+    fireEvent.click(stemCheck);
+    expect(stemCheck.checked).toBe(false);
+    expect(screen.getByRole('button', { name: COPY.confirmSave(1) })).toBeTruthy();
+
+    fireEvent.click(containedCheck);
+    expect(containedCheck.checked).toBe(true);
 
     // Nothing is persisted while reviewing.
     const beforeConfirm = await loadProject('cat-dialog');
@@ -109,24 +149,32 @@ describe('ProjectProductListDialog', () => {
     const select = screen.getByLabelText(COPY.pickLabel('20-S-61362GY-A_f3')) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: 's-61362gy-a::sloping-locker-gray' } });
 
-    const confirmButton = screen.getByRole('button', { name: COPY.confirmSave(2) });
+    const confirmButton = screen.getByRole('button', { name: COPY.confirmSave(3) });
     fireEvent.click(confirmButton);
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(onClose).toHaveBeenCalledTimes(1);
 
     const afterConfirm = await loadProject('cat-dialog');
-    expect(afterConfirm?.documents[0]?.product).toEqual({
+    const byId = new Map(afterConfirm?.documents.map((doc) => [doc.id, doc.product]));
+    expect(byId.get('doc-img')).toEqual({
+      sku: 'MB-POST-09',
+      handle: 'custom-pedestal',
+      title: 'Deluxe Mailbox Post',
+      imagePosition: 2,
+    });
+    expect(byId.get('doc-stem')).toBeUndefined();
+    expect(byId.get('doc-1')).toEqual({
       sku: '61362GY-A',
       handle: 'std-locker-gray',
       title: 'Standard Metal Locker Gray',
     });
-    expect(afterConfirm?.documents[1]?.product).toEqual({
+    expect(byId.get('doc-2')).toEqual({
       sku: 'S-61362GY-A',
       handle: 'sloping-locker-gray',
       title: 'Sloping Hood Locker Gray',
     });
-    expect(afterConfirm?.documents[2]?.product).toBeUndefined();
+    expect(byId.get('doc-3')).toBeUndefined();
   });
 
   it('says plainly when a chosen file is not a product list', async () => {

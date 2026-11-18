@@ -5,6 +5,7 @@ import {
   matchPhotosToProductList,
   parseProductListCsv,
   saveProjectProductListMatches,
+  type MatchedPhotoItem,
   type ProductListAssignment,
   type ProductListMatchReport,
   type ProductListSaveReceipt,
@@ -65,8 +66,10 @@ export function ProjectProductListDialog({
   const [fileName, setFileName] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [report, setReport] = useState<ProductListMatchReport | null>(null);
+  const [checkedPhotoIds, setCheckedPhotoIds] = useState<ReadonlySet<string>>(() => new Set());
   const [ambiguousChoices, setAmbiguousChoices] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [showAllMatched, setShowAllMatched] = useState(false);
+  const [showAllContained, setShowAllContained] = useState(false);
   const [showAllAmbiguous, setShowAllAmbiguous] = useState(false);
   const [showAllUnmatched, setShowAllUnmatched] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -94,8 +97,10 @@ export function ProjectProductListDialog({
 
     setErrorMessage(null);
     setReport(null);
+    setCheckedPhotoIds(new Set());
     setAmbiguousChoices(new Map());
     setShowAllMatched(false);
+    setShowAllContained(false);
     setShowAllAmbiguous(false);
     setShowAllUnmatched(false);
     setFileName(file.name);
@@ -127,6 +132,13 @@ export function ProjectProductListDialog({
       if (!mountedRef.current || parseControllerRef.current !== controller) return;
       setPhase({ kind: 'idle' });
       if (!matchedReport) return;
+      setCheckedPhotoIds(
+        new Set(
+          matchedReport.matched
+            .filter((item) => item.matchedBy === 'image' || item.matchedBy === 'stem')
+            .map((item) => item.photo.id),
+        ),
+      );
       setReport(matchedReport);
     } catch {
       if (mountedRef.current && parseControllerRef.current === controller) {
@@ -140,10 +152,20 @@ export function ProjectProductListDialog({
     }
   };
 
+  const exactMatched = useMemo<readonly MatchedPhotoItem[]>(
+    () => (report ? report.matched.filter((item) => item.matchedBy === 'image' || item.matchedBy === 'stem') : []),
+    [report],
+  );
+  const containedMatched = useMemo<readonly MatchedPhotoItem[]>(
+    () => (report ? report.matched.filter((item) => item.matchedBy === 'sku-in-name') : []),
+    [report],
+  );
+
   const confirmedAssignments = useMemo<readonly ProductListAssignment[]>(() => {
     if (!report) return [];
     const list: ProductListAssignment[] = [];
     for (const item of report.matched) {
+      if (!checkedPhotoIds.has(item.photo.id)) continue;
       const product = candidateToProductMetadata(item.candidate, item.imagePosition);
       if (product) list.push({ photoId: item.photo.id, product });
     }
@@ -156,7 +178,7 @@ export function ProjectProductListDialog({
       if (product) list.push({ photoId: item.photo.id, product });
     }
     return list;
-  }, [ambiguousChoices, report]);
+  }, [ambiguousChoices, checkedPhotoIds, report]);
 
   const handleConfirm = async () => {
     if (saving || busy || confirmedAssignments.length === 0) return;
@@ -197,11 +219,12 @@ export function ProjectProductListDialog({
   };
 
   const working = phase.kind !== 'idle' || saving;
-  const shownMatched = report
-    ? showAllMatched
-      ? report.matched
-      : report.matched.slice(0, VISIBLE_GROUP_CAP)
-    : [];
+  const shownMatched = showAllMatched
+    ? exactMatched
+    : exactMatched.slice(0, VISIBLE_GROUP_CAP);
+  const shownContained = showAllContained
+    ? containedMatched
+    : containedMatched.slice(0, VISIBLE_GROUP_CAP);
   const shownAmbiguous = report
     ? showAllAmbiguous
       ? report.ambiguous
@@ -212,6 +235,76 @@ export function ProjectProductListDialog({
       ? report.unmatched
       : report.unmatched.slice(0, VISIBLE_GROUP_CAP)
     : [];
+
+  const togglePhotoChecked = (photoId: string, checked: boolean) => {
+    setCheckedPhotoIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(photoId);
+      else next.delete(photoId);
+      return next;
+    });
+  };
+
+  const setGroupChecked = (items: readonly MatchedPhotoItem[], checked: boolean) => {
+    setCheckedPhotoIds((prev) => {
+      const next = new Set(prev);
+      for (const item of items) {
+        if (checked) next.add(item.photo.id);
+        else next.delete(item.photo.id);
+      }
+      return next;
+    });
+  };
+
+  const renderMatchedCard = (item: MatchedPhotoItem) => {
+    const code = item.candidate.sku ?? item.candidate.handle ?? '';
+    const checked = checkedPhotoIds.has(item.photo.id);
+    return (
+      <article
+        className="min-w-0 rounded border border-border bg-inset transition-colors duration-150 ease-pro hover:bg-hover"
+        data-product-list-matched={item.photo.id}
+        key={item.photo.id}
+      >
+        <label className="flex min-w-0 cursor-pointer items-center gap-2.5 p-2">
+          <input
+            aria-label={COPY.includeMatchLabel(item.photo.title, code)}
+            checked={checked}
+            className="focus-ring h-4 w-4 shrink-0 accent-accent"
+            data-product-list-check={item.photo.id}
+            disabled={saving}
+            onChange={(event) => togglePhotoChecked(item.photo.id, event.currentTarget.checked)}
+            type="checkbox"
+          />
+          <LibraryThumbnailImage
+            className="h-full w-full object-contain"
+            fallback={<span className="text-[10px] text-secondary">{COPY.noPreview}</span>}
+            value={item.photo.thumbnail}
+            wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate text-[12px] font-semibold text-primary" title={code}>
+                {code}
+              </span>
+              {item.imagePosition !== undefined && item.imagePosition > 1 ? (
+                <span className="numeric shrink-0 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] text-secondary">
+                  {COPY.imageOrderBadge(item.imagePosition)}
+                </span>
+              ) : null}
+            </div>
+            {item.candidate.title ? (
+              <p className="truncate text-[11px] text-secondary" title={item.candidate.title}>
+                {item.candidate.title}
+              </p>
+            ) : null}
+            <p className="truncate text-[10px] text-muted" title={item.photo.title}>
+              {item.photo.title}
+            </p>
+          </div>
+        </label>
+      </article>
+    );
+  };
 
   return (
     <Dialog
@@ -343,60 +436,79 @@ export function ProjectProductListDialog({
             </div>
 
             <section aria-labelledby={`${headingPrefix}-matched`} data-product-list-group="matched">
-              <h3 className="text-[12px] font-semibold text-primary" id={`${headingPrefix}-matched`}>
-                {COPY.matchedHeading(report.matched.length)}
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-[12px] font-semibold text-primary" id={`${headingPrefix}-matched`}>
+                  {COPY.matchedHeading(exactMatched.length)}
+                </h3>
+                {exactMatched.length > 0 ? (
+                  <button
+                    className="focus-ring rounded px-1.5 py-0.5 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"
+                    data-product-list-toggle-group="matched"
+                    disabled={saving}
+                    onClick={() => {
+                      const allChecked = exactMatched.every((item) => checkedPhotoIds.has(item.photo.id));
+                      setGroupChecked(exactMatched, !allChecked);
+                    }}
+                    type="button"
+                  >
+                    {exactMatched.every((item) => checkedPhotoIds.has(item.photo.id))
+                      ? COPY.clearAllMatches
+                      : COPY.selectAllMatches}
+                  </button>
+                ) : null}
+              </div>
               {shownMatched.length > 0 ? (
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {shownMatched.map((item) => {
-                    const code = item.candidate.sku ?? item.candidate.handle ?? '';
-                    return (
-                      <article
-                        className="flex min-w-0 items-center gap-2.5 rounded border border-border bg-inset p-2"
-                        data-product-list-matched={item.photo.id}
-                        key={item.photo.id}
-                      >
-                        <LibraryThumbnailImage
-                          className="h-full w-full object-contain"
-                          fallback={<span className="text-[10px] text-secondary">{COPY.noPreview}</span>}
-                          value={item.photo.thumbnail}
-                          wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="truncate text-[12px] font-semibold text-primary" title={code}>
-                              {code}
-                            </span>
-                            {item.imagePosition !== undefined && item.imagePosition > 1 ? (
-                              <span className="numeric shrink-0 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] text-secondary">
-                                {COPY.imageOrderBadge(item.imagePosition)}
-                              </span>
-                            ) : null}
-                          </div>
-                          {item.candidate.title ? (
-                            <p className="truncate text-[11px] text-secondary" title={item.candidate.title}>
-                              {item.candidate.title}
-                            </p>
-                          ) : null}
-                          <p className="truncate text-[10px] text-muted" title={item.photo.title}>
-                            {item.photo.title}
-                          </p>
-                        </div>
-                      </article>
-                    );
-                  })}
+                  {shownMatched.map(renderMatchedCard)}
                 </div>
               ) : null}
-              {report.matched.length > shownMatched.length ? (
+              {exactMatched.length > shownMatched.length ? (
                 <button
                   className="focus-ring mt-2 rounded text-[11px] text-secondary underline hover:text-primary"
                   onClick={() => setShowAllMatched(true)}
                   type="button"
                 >
-                  {COPY.showMore(shownMatched.length, report.matched.length)}
+                  {COPY.showMore(shownMatched.length, exactMatched.length)}
                 </button>
               ) : null}
             </section>
+
+            {containedMatched.length > 0 ? (
+              <section aria-labelledby={`${headingPrefix}-contained`} data-product-list-group="sku-in-name">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-[12px] font-semibold text-primary" id={`${headingPrefix}-contained`}>
+                    {COPY.containedSkuHeading(containedMatched.length)}
+                  </h3>
+                  <button
+                    className="focus-ring rounded px-1.5 py-0.5 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"
+                    data-product-list-toggle-group="sku-in-name"
+                    disabled={saving}
+                    onClick={() => {
+                      const allChecked = containedMatched.every((item) => checkedPhotoIds.has(item.photo.id));
+                      setGroupChecked(containedMatched, !allChecked);
+                    }}
+                    type="button"
+                  >
+                    {containedMatched.every((item) => checkedPhotoIds.has(item.photo.id))
+                      ? COPY.clearAllMatches
+                      : COPY.selectAllMatches}
+                  </button>
+                </div>
+                <p className="mt-0.5 text-[11px] text-secondary">{COPY.containedSkuHint}</p>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {shownContained.map(renderMatchedCard)}
+                </div>
+                {containedMatched.length > shownContained.length ? (
+                  <button
+                    className="focus-ring mt-2 rounded text-[11px] text-secondary underline hover:text-primary"
+                    onClick={() => setShowAllContained(true)}
+                    type="button"
+                  >
+                    {COPY.showMore(shownContained.length, containedMatched.length)}
+                  </button>
+                ) : null}
+              </section>
+            ) : null}
 
             <section aria-labelledby={`${headingPrefix}-ambiguous`} data-product-list-group="ambiguous">
               <h3 className="text-[12px] font-semibold text-primary" id={`${headingPrefix}-ambiguous`}>
