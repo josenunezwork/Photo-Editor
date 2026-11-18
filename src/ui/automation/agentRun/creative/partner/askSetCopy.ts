@@ -111,6 +111,7 @@ export const ASK_SET_REVIEW_COPY = {
   storageUnavailable: 'Could not check storage on this device. Nothing was kept. Try again.',
   storageBeforeKeep: (fits: number, total: number) => `Storage can safely fit an estimated ${fits} of ${countNoun(total, 'selected photo')}. Nothing was kept. Untick photos or free space in Projects, then try Keep All again. Existing versions stay available.`,
   engineNotice: (words: string) => `“${words}” needs the optional image engine. Nothing leaves this device unless you send it.`,
+  engineAbsent: 'The image engine isn’t included in this build.',
   engineCost: (totalPhotos: number, totalFormattedCost: string | null) =>
     totalFormattedCost
       ? `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: about ${totalFormattedCost} before sending.`

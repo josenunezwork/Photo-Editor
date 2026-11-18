@@ -74,6 +74,18 @@ describe('Project Hub Ask entry explanation', () => {
     const describedBy = entry.getAttribute('aria-describedby') ?? '';
     expect(container.querySelector(`#${describedBy}`)?.textContent).toBe(ASK_ENTRY_COPY.legacyBusy);
   });
+
+  it('describes and opens the project destination when a project grid is showing', async () => {
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'catalogue' });
+    render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    const entry = screen.getByRole('button', { name: ASK_ENTRY_COPY.open });
+    fireEvent.focus(entry);
+    expect((await screen.findAllByText(ASK_ENTRY_COPY.hubProjectDestination)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(ASK_ENTRY_COPY.hubDestination)).toBeNull();
+    fireEvent.click(entry);
+    expect(useEditorStore.getState()).toMatchObject({ hubOpen: true, document: null });
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', hubAskProjectId: 'catalogue' });
+  });
 });
 
 describe('Project Hub nav rail', () => {

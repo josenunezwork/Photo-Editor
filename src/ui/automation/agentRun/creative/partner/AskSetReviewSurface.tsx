@@ -633,12 +633,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         >
           <div className="grid gap-0.5">
             <p className="text-primary">{COPY.engineNotice(engineWords)}</p>
-            <p className="text-[11px] text-secondary">
-              {COPY.engineCost(activeEnginePhotos, formattedEngineCost)}
-            </p>
-            {overEngineBudget ? (
-              <p className="text-[11px] font-medium text-primary">{COPY.engineOverBudget}</p>
-            ) : null}
+            {engineCost?.onOpenEngine ? <>
+              <p className="text-[11px] text-secondary">
+                {COPY.engineCost(activeEnginePhotos, formattedEngineCost)}
+              </p>
+              {overEngineBudget ? (
+                <p className="text-[11px] font-medium text-primary">{COPY.engineOverBudget}</p>
+              ) : null}
+            </> : <p className="text-[11px] text-secondary">{COPY.engineAbsent}</p>}
           </div>
           {engineCost?.onOpenEngine ? (
             <button

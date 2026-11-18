@@ -1,6 +1,7 @@
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import { libraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { openHubAskEntry } from '@/lib/shell/askEntryRouting';
 import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
@@ -195,6 +196,36 @@ it('does not carry a chosen scope into another project', async () => {
   await act(() => result.current.startSetDraft(compile('make all photos warmer')));
   expect(result.current.view.scope).toBe('selection');
   expect(result.current.view.tiles.map(tile => tile.id)).toEqual(['photo-2']);
+});
+
+it('uses the grid selection after explicitly reopening project Ask', async () => {
+  const workspace = useAgentWorkspaceStore.getState();
+  const { hubOpen } = useEditorStore.getState();
+  const { hubSection } = useLibraryStore.getState();
+  useEditorStore.setState({ hubOpen: true });
+  useLibraryStore.setState({ hubSection: 'projects' });
+  rememberProjectPhotoSelection(project.id, ['photo-1']);
+  expect(openHubAskEntry(true, project.id)).toBe(true);
+  const { result, unmount } = renderHook(() => useAskSetController({ actions: null }));
+  try {
+    await act(() => result.current.startSetDraft(compile('make these consistent')));
+    await act(async () => result.current.changeScope('project'));
+    expect(result.current.view.tiles).toHaveLength(3);
+    act(() => result.current.close());
+
+    act(() => {
+      rememberProjectPhotoSelection(project.id, ['photo-2']);
+      expect(openHubAskEntry(true, project.id)).toBe(true);
+    });
+    await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+    expect(result.current.view.scope).toBe('selection');
+    expect(result.current.view.tiles.map(tile => tile.id)).toEqual(['photo-2']);
+  } finally {
+    unmount();
+    useAgentWorkspaceStore.setState(workspace);
+    useEditorStore.setState({ hubOpen });
+    useLibraryStore.setState({ hubSection });
+  }
 });
 
 it('sends preparation and follow-up replies to their request callbacks and button replies to separate actions', async () => {

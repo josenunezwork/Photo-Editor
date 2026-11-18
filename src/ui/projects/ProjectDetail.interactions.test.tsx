@@ -6,9 +6,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { IngestSummary } from '@/lib/library/bulkIngest';
+import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { browserStoragePersisted, estimateBrowserStorage, storageMeterMeta } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getHandleFromDataTransferItem, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -57,6 +60,7 @@ import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY as FOOTER_COPY, projectVersionDescription } from './projectDetailCopy';
 import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING, projectIngestScanning } from './folderScanCopy';
 import { ProjectDetail } from './ProjectDetail';
+import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
 import { discardProjectNotesDraft } from './projectNotesDraftSession';
 
 /** Rename, colour, delete and the secondary actions live in the page's one Project options menu. */
@@ -67,6 +71,7 @@ async function chooseProjectOption(user: ReturnType<typeof userEvent.setup>, nam
 
 const initialLibrary = useLibraryStore.getState();
 const initialEditor = useEditorStore.getState();
+const initialAsk = useAgentWorkspaceStore.getState();
 const ingest = vi.mocked(ingestFilesToProject);
 const getHandle = vi.mocked(getHandleFromDataTransferItem);
 
@@ -394,6 +399,7 @@ afterEach(() => {
   discardProjectNotesDraft('project-2');
   useLibraryStore.setState(initialLibrary);
   useEditorStore.setState(initialEditor);
+  useAgentWorkspaceStore.setState(initialAsk);
 });
 
 describe('Project Detail notes recovery', () => {
@@ -944,13 +950,47 @@ describe('photo manager grid', () => {
     expect(pressedIds()).toEqual(['ref-1', 'ref-2']);
     expect(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.select }).getAttribute('aria-pressed')).toBe('false');
 
+    const bar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
+    const consistency = within(bar).getByRole('button', { name: PROJECT_METHODS_LAUNCH });
+    const reason = within(bar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.consistencySelectionMinimum);
+    expect(consistency.getAttribute('aria-disabled')).toBe('true');
+    expect(consistency.getAttribute('aria-describedby')).toBe(reason.id);
+    fireEvent.click(consistency);
+    expect(screen.queryByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeNull();
+    expect(within(bar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(2, 0))).toBeTruthy();
+    expect(within(bar).queryByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeNull();
+
     const selectShown = screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }) as HTMLButtonElement;
     expect(selectShown.disabled).toBe(false);
     fireEvent.click(selectShown);
     expect(pressedIds()).toEqual(['ref-1', 'ref-2', 'ref-3', 'ref-4', 'ref-5']);
+    expect(consistency.getAttribute('aria-disabled')).toBeNull();
+    expect(within(bar).queryByText(PROJECT_DOCUMENT_SELECTION_COPY.consistencySelectionMinimum)).toBeNull();
 
     fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'No matching photo' } });
     expect((screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(bar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(5, 5))).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeTruthy();
+  });
+
+  it.each([1, 3])('seats Ask beside the project grid with exactly %i selected photos', (count) => {
+    const docs = Array.from({ length: 4 }, (_, index) => ({
+      ...versionedDocument(), id: `ref-${index + 1}`, title: `Photo ${index + 1}`, addedAt: 100 - index,
+    }));
+    const shown = project('project-1', docs);
+    useLibraryStore.setState({ projects: [shown] });
+    useEditorStore.setState({ document: null });
+    renderDetail(shown);
+
+    const tile = (id: string) => document.querySelector<HTMLButtonElement>(`[data-project-photo-target="${id}"]`)!;
+    fireEvent.click(tile('ref-1'));
+    if (count > 1) fireEvent.click(tile(`ref-${count}`), { shiftKey: true });
+    const bar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
+    fireEvent.click(within(bar).getByRole('button', { name: ASK_ENTRY_COPY.label }));
+
+    expect(useEditorStore.getState()).toMatchObject({ hubOpen: true, document: null });
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', hubAskProjectId: shown.id, projectScopeId: shown.id });
+    expect(projectPhotoSelection(shown.id)).toEqual(docs.slice(0, count).map(doc => doc.id));
   });
 });
 

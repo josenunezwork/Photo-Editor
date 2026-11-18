@@ -8,9 +8,12 @@ import { ProjectContextReturnAdapter, ProjectContextReturnMount } from './Projec
 import { useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
+import { useEditorStore } from '@/state/editorStore';
 import { CONTEXT_COPY as COPY } from './contextCopy';
 
 let owner: ProjectContextController;
+const initialAsk = useAgentWorkspaceStore.getState();
+const initialEditor = useEditorStore.getState();
 const install = vi.fn(() => true);
 beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory()); install.mockClear();
@@ -26,7 +29,11 @@ beforeEach(async () => {
   owner = createProjectContextController({ projectId: 'project', assignmentId: null, installContext: install, invalidateContext: vi.fn() });
   await owner.refresh();
 });
-afterEach(() => { cleanup(); owner.dispose(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  cleanup(); owner.dispose(); vi.unstubAllGlobals();
+  useAgentWorkspaceStore.setState(initialAsk);
+  useEditorStore.setState(initialEditor);
+});
 
 it('reopens saved choices inertly then admits fresh context on the explicit preview action', async () => {
   const preview = vi.fn();
@@ -51,13 +58,28 @@ it('queues only the named project without replacing another assignment or instal
 
 it('Project Detail reads stored context inertly and opens Ask with identities only after Preview', async () => {
   const navigate = vi.fn();
+  useEditorStore.setState({ hubOpen: true, document: null });
   render(<ProjectContextReturnMount project={{ id: 'project', name: 'Evening Portraits' }} onNavigateToAsk={navigate} />);
   await screen.findByText(/Keep the sky\?/);
   expect(useProjectContextHandoffStore.getState().pending).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.preview }));
-  expect(navigate).toHaveBeenCalledOnce();
+  expect(navigate).not.toHaveBeenCalled();
+  expect(useEditorStore.getState()).toMatchObject({ hubOpen: true, document: null });
+  expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, hubAskProjectId: 'project' });
   expect(useProjectContextHandoffStore.getState().pending).toMatchObject({ recipient: 'creative-partner-ask-v1', projectId: 'project', mode: 'preview', records: [{ revision: 1 }] });
   expect(install).not.toHaveBeenCalled();
+});
+
+it('returns to the active project Ask seat without leaving the grid', async () => {
+  useProjectContextHandoffStore.setState({ assignmentOccupied: true });
+  useAgentWorkspaceStore.getState().openHubProjectAsk('project');
+  const focusRequest = useAgentWorkspaceStore.getState().focusRequest;
+  const navigate = vi.fn();
+  render(<ProjectContextReturnMount project={{ id: 'project', name: 'Evening Portraits' }} onNavigateToAsk={navigate} />);
+  await screen.findByText(/Keep the sky\?/);
+  fireEvent.click(screen.getByRole('button', { name: COPY.returnActive }));
+  expect(navigate).not.toHaveBeenCalled();
+  expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, hubAskProjectId: 'project', focusRequest: focusRequest + 1 });
 });
 
 it('Project Detail queues while Ask has an active assignment and never opens or replaces it', async () => {

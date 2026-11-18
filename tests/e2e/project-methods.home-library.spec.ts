@@ -4,6 +4,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
+import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
 
 // Real product photographs are git-ignored; the journey runs only where they are present on this device.
@@ -174,27 +176,43 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await undone.getByRole('button', { name: COPY.undo }).click();
   await expect(undone).toHaveAttribute('data-project-method-result-state', 'undone', { timeout: 120_000 });
   expect((await storedRefs(page, project.id)).find(ref => ref.id === keptIds[0])).toEqual(before.find(ref => ref.id === keptIds[0]));
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
 
-  // Rerun the saved method later on two new photos.
+  const exception = needsCheck.first();
+  const exceptionId = await exception.getAttribute('data-project-method-result');
+  await exception.getByRole('button', { name: COPY.openInAsk }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(detail).toBeVisible();
+  await expect(detail.locator('[data-project-photo-target][aria-pressed="true"]')).toHaveAttribute('data-project-photo-target', exceptionId!);
+  const ask = page.locator('[data-creative-partner-host="true"]');
+  await expect(ask.locator('[data-ask-project-set-hint="true"]')).toHaveText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 1));
+  await ask.getByRole('button', { name: 'Close Ask', exact: true }).click();
+  await detail.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.clearSelection }).click();
+
+  // Two new photos alone are below the selection minimum. Include one earlier photo and rerun just that selection.
   await dropPhotos(page, detail, photos.slice(8, 10));
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(10, { timeout: 180_000 });
   const ids = (await storedRefs(page, project.id)).map(ref => ref.id).filter(id => !before.some(ref => ref.id === id));
   expect(ids).toHaveLength(2);
   await page.locator(`[data-project-photo-target="${ids[0]}"]`).click();
-  await page.locator(`[data-project-photo-target="${ids[1]}"]`).click({ modifiers: ['Shift'] });
-  await expect(page.locator('[data-project-selection-count]')).toContainText('2');
-  await page.locator('[data-project-selection-methods]').click();
+  const toggle = process.platform === 'darwin' ? 'Meta' : 'Control';
+  await page.locator(`[data-project-photo-target="${ids[1]}"]`).click({ modifiers: [toggle] });
+  const selectionCount = page.locator('[data-project-selection-count]');
+  const selectionMethods = page.locator('[data-project-selection-methods]');
+  await expect(selectionCount).toHaveText(PROJECT_DOCUMENT_SELECTION_COPY.selected(2, 0));
+  await expect(selectionMethods).toBeDisabled();
+  await expect(selectionMethods).toHaveAccessibleDescription(PROJECT_DOCUMENT_SELECTION_COPY.consistencySelectionMinimum);
+  await page.locator(`[data-project-photo-target="${before[0]!.id}"]`).click({ modifiers: [toggle] });
+  await expect(selectionCount).toHaveText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0));
+  await selectionMethods.click();
   const rerun = page.getByRole('dialog', { name: COPY.title });
   const savedRow = rerun.locator('[data-project-method-saved]');
   await expect(savedRow).toHaveCount(1);
   await expect(savedRow).toContainText('White Catalogue');
   await savedRow.getByRole('button', { name: COPY.rerun }).first().click();
-  await rerun.getByRole('radio', { name: COPY.runSelection(2) }).check();
+  await rerun.getByRole('radio', { name: COPY.runSelection(3) }).check();
   await rerun.getByRole('button', { name: COPY.run }).click();
   await expect(rerun.locator('[data-project-method-review]')).toHaveAttribute('data-project-method-review', 'ready', { timeout: 900_000 });
-  await expect(rerun.locator('[data-project-method-result]')).toHaveCount(2);
+  await expect(rerun.locator('[data-project-method-result]')).toHaveCount(3);
   await page.screenshot({ path: testInfo.outputPath('rerun-1440.png') });
 
   expect(external).toEqual([]);

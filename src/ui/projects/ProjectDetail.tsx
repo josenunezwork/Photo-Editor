@@ -1,7 +1,7 @@
 import { ProjectJobOutcome } from './ProjectJobOutcome';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
-import { projectPhotoSelection, rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeProjectMethodsRequest } from './projectMethodsRequest';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { clearProjectTriage } from './projectTriageActions';
@@ -17,7 +17,7 @@ import { projectContinueTarget, projectContinueSources, reopenProjectSources } f
 import { useProjectEditingSession } from './useProjectEditingSession';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
-import { openAskEntry } from '@/lib/shell/askEntryRouting';
+import { openHubAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
@@ -1567,10 +1567,15 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         onReviewJob={jobId => rememberProjectMethodsFlow(project.id, { reviewJobId: jobId })}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
         onOpenInAsk={__AGENT_RUNS__ ? refIds => {
-          // Opening sends nothing; Ask shows its own sharing choice before a photo leaves the device.
-          rememberProjectPhotoSelection(project.id, refIds);
-          setMethodsOpen(null);
-          if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk();
+          const current = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
+          if (!refIds.length || !current || refIds.some(id => !current.documents.some(ref => ref.id === id && ref.source.kind !== 'placeholder'))) {
+            actions?.showToast(PROJECT_DOCUMENT_SELECTION_COPY.askPhotosUnavailable, 'error');
+            return;
+          }
+          if (openHubAskEntry(__AGENT_RUNS__, project.id)) {
+            selectProjectReviewPhotos(project.id, refIds);
+            setMethodsOpen(null);
+          }
         } : undefined} /> : null}
       {/* Hidden multi-file input — Safari/Firefox fallback for "Add files…". */}
       <input
@@ -1923,7 +1928,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           const captured = new Set(ids);
           for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
           rememberProjectPhotoSelection(project.id, ids);
-          if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk();
+          openHubAskEntry(__AGENT_RUNS__, project.id);
         } : undefined}
       />
       {snapshotOpen.view ? <Dialog open title={PROJECT_SNAPSHOT_OPEN_COPY.title} description={PROJECT_SNAPSHOT_OPEN_COPY.description}

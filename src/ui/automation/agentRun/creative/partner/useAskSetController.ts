@@ -1,7 +1,7 @@
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import type { AskSetInspectionRegion } from './askSetInspectionRegions';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
-import { acquireHubAskTransientLease } from '@/lib/shell/agentWorkspaceLayout';
+import { acquireHubAskTransientLease, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { readEffectiveAskProjectScopeId, useEffectiveAskProjectScopeId } from './host/askProjectContext';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -525,7 +525,7 @@ export function useAskSetController(options: {
   const [open, setOpen] = useState(false);
   const [intent, setIntent] = useState<AskSetCompiledIntent | null>(null);
   const [scope, setScope] = useState<AskSetResolvedScope>('project');
-  const chosenScopeRef = useRef<{ projectId: string | null; scope: AskSetResolvedScope } | null>(null);
+  const chosenScopeRef = useRef<{ projectId: string | null; scope: AskSetResolvedScope; hubFocusRequest: number | null } | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [fidelity, setFidelity] = useState<SnapshotFidelity>('editable');
   const [preparing, setPreparing] = useState(false);
@@ -807,6 +807,9 @@ export function useAskSetController(options: {
       const project = activeProjectId
         ? library.projects.find(item => item.id === activeProjectId) ?? null
         : null;
+      const workspace = useAgentWorkspaceStore.getState();
+      const hubFocusRequest = project && workspace.hubAskProjectId === project.id ? workspace.focusRequest : null;
+      const previousChoice = chosenScopeRef.current;
       const selectedIds = project ? new Set(projectPhotoSelection(project.id)) : new Set<string>();
       const tabsState = useDocumentTabsStore.getState();
       const docTabs = tabsState.tabs.flatMap(tab => {
@@ -819,7 +822,8 @@ export function useAskSetController(options: {
         if (compiled.scope === 'tabs') chosenScope = 'tabs';
         else if (compiled.scope === 'selection' && project && selectedIds.size > 0) chosenScope = 'selection';
         else if (compiled.scope === 'project' && project) chosenScope = 'project';
-        else if (chosenScopeRef.current?.projectId === (project?.id ?? null)) chosenScope = chosenScopeRef.current.scope;
+        // Opening Ask from the grid is a fresh subject choice. Scope changes inside that review can still persist.
+        else if (previousChoice?.projectId === (project?.id ?? null) && previousChoice.hubFocusRequest === hubFocusRequest) chosenScope = previousChoice.scope;
         else if (project && selectedIds.size > 0) chosenScope = 'selection';
         else if (project && project.documents.some(d => d.source.kind !== 'placeholder')) chosenScope = 'project';
         else chosenScope = 'tabs';
@@ -876,7 +880,7 @@ export function useAskSetController(options: {
       followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
 
       if (requestedScopeOverride || compiled.scope !== 'auto') {
-        chosenScopeRef.current = { projectId: project?.id ?? null, scope: chosenScope };
+        chosenScopeRef.current = { projectId: project?.id ?? null, scope: chosenScope, hubFocusRequest };
       }
       scopeRef.current = chosenScope;
       sessionProjectIdRef.current = chosenScope === 'tabs' ? null : (project?.id ?? null);
