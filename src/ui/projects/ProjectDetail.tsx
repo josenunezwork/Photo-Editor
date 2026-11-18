@@ -96,7 +96,7 @@ import {
   type DocumentSortOrder,
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
-import { useProjectPhotoLookStates } from './useProjectMethodCoverage';
+import { useProjectPhotoLookStates } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectGridViewControls } from './ProjectGridViewControls';
 import { projectPhotoHitNeedsReset, type ProjectPhotoQuery } from './projectPhotoQueryModel';
