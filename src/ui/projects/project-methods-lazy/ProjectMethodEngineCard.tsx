@@ -105,6 +105,16 @@ export function ProjectMethodEngineCard({ project, samples, request, readSource,
     finally { finish(controller); }
   };
 
+  // With no engine to send to there is nothing to consent to yet: say so in one line instead of a cost sheet
+  // above a button that cannot be pressed. The sharing and spending terms appear once an engine can take them.
+  if (!client && !activity && !refusal && !receipt && !interrupted) {
+    const canConnect = __AGENTIC_PROVIDERS__ && connection.phase !== 'checking';
+    return <div className="grid content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-engine-choice="idle">
+      <p className="text-[12px] font-medium text-primary">{COPY.engineTitle}</p>
+      <p className="text-[11px] text-secondary" role="status">{connection.phase === 'connected' ? COPY.engineUnavailable : canConnect ? COPY.engineNotConnected : COPY.engineAbsent}</p>
+      {canConnect ? <button className={`${BUTTON} w-fit`} onClick={() => void generalImageConnection.connect()} type="button">{connection.phase === 'found' ? COPY.engineConnect : COPY.engineCheck}</button> : null}
+    </div>;
+  }
   return <div className="grid content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-engine-choice="true">
     <p className="text-[12px] font-medium text-primary">{COPY.engineTitle}</p>
     <p className="text-[11px] text-secondary">{COPY.engineSends(samples.length, PROJECT_METHOD_AUTHORING.previewEdge)}</p>

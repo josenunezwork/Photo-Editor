@@ -76,17 +76,23 @@ test('samples → proof → saved method → run → review → Keep → Undo �
       if (picks.length >= 3) break;
       if (!picks.includes(id) && !tried.has(id)) { await dialog.locator(`[data-project-method-sample-option="${id}"]`).click(); picks.push(id); tried.add(id); }
     }
-    await dialog.getByRole('button', { name: COPY.continue }).click();
-    // The engine choice names exactly what it would send and spends nothing from here.
-    const engine = dialog.locator('[data-project-method-engine-choice]');
-    await expect(engine).toContainText(COPY.engineCap);
-    await expect(engine.getByRole('listitem')).toHaveCount(picks.length);
-    await expect(engine.getByRole('button', { name: COPY.engineConfirm })).toBeDisabled();
-    if (round === 0) {
-      await dialog.getByRole('textbox', { name: COPY.requestLabel }).fill('White background, product centred, same margin on every photo');
-      await dialog.getByRole('textbox', { name: COPY.nameLabel }).fill('White Catalogue');
+    const tryNew = dialog.locator('[data-project-method-try-new]');
+    if (await tryNew.count()) {
+      // A replaced sample: the samples that already have results keep them and only the newcomers are tried.
+      await tryNew.click();
+    } else {
+      await dialog.getByRole('button', { name: COPY.continue }).click();
+      // With no engine connected the choice is one line: no cost sheet, and nothing that could confirm a send.
+      const engine = dialog.locator('[data-project-method-engine-choice]');
+      await expect(engine).toContainText(COPY.engineTitle);
+      await expect(engine).not.toContainText(COPY.engineCap);
+      await expect(engine.getByRole('button', { name: COPY.engineConfirm })).toHaveCount(0);
+      if (round === 0) {
+        await dialog.getByRole('textbox', { name: COPY.requestLabel }).fill('White background, product centred, same margin on every photo');
+        await dialog.getByRole('textbox', { name: COPY.nameLabel }).fill('White Catalogue');
+      }
+      await dialog.getByRole('button', { name: COPY.tryOnSamples }).click();
     }
-    await dialog.getByRole('button', { name: COPY.tryOnSamples }).click();
     const cards = dialog.locator('[data-project-method-sample]');
     await expect(cards).toHaveCount(picks.length, { timeout: 600_000 });
     await expect(dialog.getByText(/Trying the method on this device/)).toHaveCount(0, { timeout: 600_000 });

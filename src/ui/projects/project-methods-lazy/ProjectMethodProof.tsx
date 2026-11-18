@@ -56,7 +56,8 @@ export function ProjectMethodSampleCard({ trial, photo: ref, accepted, rejected,
       </figure>
     </div>
     {view ? <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-secondary">
-      {view.checks.map(check => <li key={check.metric}><span className="text-primary">{check.label}</span>: {check.statusLabel}</li>)}
+      {/* A photo the method could not start on has nothing measured; its reason already says why. */}
+      {view.checks.filter(check => passed || check.status !== 'unavailable').map(check => <li key={check.metric}><span className="text-primary">{check.label}</span>: {check.statusLabel}</li>)}
     </ul> : null}
     {passed ? <div className="flex flex-wrap items-center gap-2">
       <button aria-pressed={accepted} className={accepted ? PRIMARY : BUTTON} onClick={onAccept} type="button">{accepted ? COPY.accepted : COPY.accept}</button>

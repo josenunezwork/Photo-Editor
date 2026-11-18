@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Make These Consistent shows each sample result as soon as it is ready instead of all at the end. Replacing a sample keeps the results and decisions of the others and tries only the new one. A sample the method could not start on shows its reason without a list of unmeasured checks. With no image engine connected, the engine choice is one line and a way to connect, not its sharing and spending terms; the on-device choice says it uses its own settings rather than the description.
 - Appearance follows the system for new installations, with remembered System, Light and Dark choices in View → Appearance. Light chrome uses neutral greys and a dark grey canvas surround.
 - Empty Recents opens the photo picker directly. Commands that need a selected area explain the M shortcut and drag gesture. Empty projects give Add Photos the primary action.
 

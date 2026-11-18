@@ -71,7 +71,11 @@ it('explains a disconnected engine and keeps the confirmation disabled', () => {
   connection = { phase: 'absent', worker: { workerId: 'fixture' } };
   render(<ProjectMethodEngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
   expect(screen.getByText(COPY.engineNotConnected)).toBeTruthy();
-  expect(screen.getByRole('button', { name: COPY.engineConfirm })).toHaveProperty('disabled', true);
+  // No engine, so no cost sheet and nothing that could confirm a send: one line and the way to connect.
+  expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
+  expect(screen.queryByText(COPY.engineCap)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.engineCheck }));
+  expect(mocks.connect).toHaveBeenCalledTimes(1);
   expect(mocks.author).not.toHaveBeenCalled();
 });
 
