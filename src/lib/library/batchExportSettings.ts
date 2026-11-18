@@ -11,6 +11,7 @@ export type BatchExportFormat = 'jpeg' | 'png' | 'webp';
 export type BatchExportLongEdgePreset = 'full' | '4096' | '2048' | '1600' | '1080' | 'custom';
 export type BatchExportNamingPattern =
   | 'title'
+  | 'sku'
   | 'project-seq'
   | 'title-seq'
   | 'prefix-title'
@@ -32,6 +33,7 @@ export interface BatchExportSettings {
   readonly namingPattern: BatchExportNamingPattern;
   readonly customPrefix: string;
   readonly sourceChoice: BatchExportSourceChoice;
+  readonly includeExportListCsv?: boolean;
 }
 
 export const BATCH_EXPORT_SETTINGS_STORAGE_KEY = 'gimpshop.batchExportSettings.v1';
@@ -61,6 +63,7 @@ const ADMITTED_LONG_EDGE_PRESETS: readonly BatchExportLongEdgePreset[] = [
 ];
 const ADMITTED_NAMING_PATTERNS: readonly BatchExportNamingPattern[] = [
   'title',
+  'sku',
   'project-seq',
   'title-seq',
   'prefix-title',
@@ -107,7 +110,8 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
       : DEFAULT_BATCH_EXPORT_SETTINGS.customPrefix;
   const sourceChoice =
     ADMITTED_SOURCE_CHOICES.find((item) => item === raw.sourceChoice)
-    ?? DEFAULT_BATCH_EXPORT_SETTINGS.sourceChoice;
+      ?? DEFAULT_BATCH_EXPORT_SETTINGS.sourceChoice;
+  const includeExportListCsv = raw.includeExportListCsv === true;
 
   return Object.freeze({
     format,
@@ -117,6 +121,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     namingPattern,
     customPrefix,
     sourceChoice,
+    ...(includeExportListCsv ? { includeExportListCsv: true } : {}),
   });
 }
 
@@ -169,6 +174,113 @@ export function batchExportFormatSupportsQuality(format: BatchExportFormat): boo
   return format === 'jpeg' || format === 'webp';
 }
 
+export const BATCH_EXPORT_LIST_FILE_NAME = 'export-list.csv';
+
+export interface BatchExportListRow {
+  readonly fileName: string;
+  readonly sku: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Preserves shop SKU hyphens and underscores while stripping path separators,
+ * control bytes, and reserved filename characters.
+ */
+export function batchExportSkuStem(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f\s]+/gu, '-')
+    .replace(/-+/gu, '-')
+    .replace(/^[._-]+|[._-]+$/gu, '')
+    .slice(0, 120);
+}
+
+function reserveDashSuffixedName(
+  stem: string,
+  extension: string,
+  startSuffix: number,
+  usedLower: Set<string>,
+): string {
+  if (startSuffix <= 1) {
+    const primary = `${stem}${extension}`;
+    if (!usedLower.has(primary.toLowerCase())) {
+      usedLower.add(primary.toLowerCase());
+      return primary;
+    }
+  }
+  let suffix = Math.max(2, startSuffix);
+  for (;;) {
+    const candidate = `${stem}-${suffix.toString()}${extension}`;
+    if (!usedLower.has(candidate.toLowerCase())) {
+      usedLower.add(candidate.toLowerCase());
+      return candidate;
+    }
+    suffix += 1;
+  }
+}
+
+function planSkuBatchExportNames(
+  subjects: readonly NamedExportSubject[],
+  extension: string,
+): BatchExportPlanEntry[] {
+  const fileNames = new Array<string>(subjects.length);
+  const usedLower = new Set<string>();
+  const groups = new Map<
+    string,
+    { index: number; stem: string; position?: number }[]
+  >();
+  const fallbacks: { index: number; stem: string }[] = [];
+
+  subjects.forEach((subject, index) => {
+    const rawCode = subject.product?.sku ?? subject.product?.handle;
+    const skuStem = rawCode ? batchExportSkuStem(rawCode) : '';
+    if (skuStem.length > 0) {
+      const key = skuStem.toLowerCase();
+      const bucket = groups.get(key) ?? [];
+      bucket.push({
+        index,
+        stem: skuStem,
+        ...(subject.product?.imagePosition !== undefined
+          ? { position: subject.product.imagePosition }
+          : {}),
+      });
+      groups.set(key, bucket);
+    } else {
+      fallbacks.push({ index, stem: batchExportBaseName(subject.title) });
+    }
+  });
+
+  for (const members of groups.values()) {
+    members.sort((left, right) => {
+      if (left.position !== undefined && right.position !== undefined && left.position !== right.position) {
+        return left.position - right.position;
+      }
+      if (left.position !== undefined && right.position === undefined) return -1;
+      if (left.position === undefined && right.position !== undefined) return 1;
+      return left.index - right.index;
+    });
+    members.forEach((member, rank) => {
+      fileNames[member.index] = reserveDashSuffixedName(
+        member.stem,
+        extension,
+        rank + 1,
+        usedLower,
+      );
+    });
+  }
+
+  for (const item of fallbacks) {
+    fileNames[item.index] = reserveDashSuffixedName(item.stem, extension, 1, usedLower);
+  }
+
+  return subjects.map((subject, index) => ({
+    id: subject.id,
+    title: subject.title,
+    fileName: fileNames[index] ?? `${batchExportBaseName(subject.title)}${extension}`,
+  }));
+}
+
 function buildStem(
   title: string,
   projectName: string,
@@ -188,6 +300,7 @@ function buildStem(
       return `${safePrefix}_${safeTitle}`;
     case 'prefix-seq':
       return `${safePrefix}_${sequenceLabel}`;
+    case 'sku':
     case 'title':
       return safeTitle;
   }
@@ -198,8 +311,11 @@ export function planConfiguredBatchExportNames(
   projectName: string,
   settings: BatchExportSettings,
 ): BatchExportPlanEntry[] {
-  const padWidth = Math.max(3, String(subjects.length).length);
   const extension = `.${exportExtension(settings.format)}`;
+  if (settings.namingPattern === 'sku') {
+    return planSkuBatchExportNames(subjects, extension);
+  }
+  const padWidth = Math.max(3, String(subjects.length).length);
   const stemmed = subjects.map((subject, index) => ({
     id: subject.id,
     title: buildStem(subject.title, projectName, String(index + 1).padStart(padWidth, '0'), settings),
@@ -210,4 +326,29 @@ export function planConfiguredBatchExportNames(
     title: subjects[index]?.title ?? entry.title,
     fileName: entry.fileName,
   }));
+}
+
+function quoteCsvCell(value: string): string {
+  const safeText = /^[\s]*[=+@\t\r-]/u.test(value) ? `'${value}` : value;
+  return `"${safeText.replaceAll('"', '""')}"`;
+}
+
+/**
+ * Formats the optional exported-files manifest CSV (`File Name`, `SKU`, `Width`,
+ * `Height`, `Pixel Size`) with RFC 4180 quoting and spreadsheet formula protection.
+ */
+export function serializeBatchExportListCsv(rows: readonly BatchExportListRow[]): string {
+  const header = ['File Name', 'SKU', 'Width', 'Height', 'Pixel Size'].map(quoteCsvCell).join(',');
+  const body = rows.map((row) =>
+    [
+      row.fileName,
+      row.sku,
+      row.width.toString(),
+      row.height.toString(),
+      `${row.width.toString()}x${row.height.toString()}`,
+    ]
+      .map(quoteCsvCell)
+      .join(','),
+  );
+  return [header, ...body].join('\r\n') + '\r\n';
 }

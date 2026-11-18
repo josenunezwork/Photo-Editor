@@ -6,6 +6,7 @@ import {
   planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
   resolveBatchExportLongEdgePx,
+  serializeBatchExportListCsv,
   writeRememberedBatchExportSettings,
   type BatchExportSettings,
 } from './batchExportSettings';
@@ -123,5 +124,68 @@ describe('batchExportSettings', () => {
       'studio_sample_card_001.jpg',
       'Studio_Sample_Card_002.jpg',
     ]);
+  });
+
+  it('names files by SKU with -2, -3 suffixes in CSV imagePosition order and serializes formula-safe export list CSVs', () => {
+    const subjects = [
+      {
+        id: 'detail-shot',
+        title: '05-vertical-mailbox-detail',
+        product: { sku: 'MB-3705D', imagePosition: 2 },
+      },
+      {
+        id: 'hero-shot',
+        title: '05-vertical-mailbox-main',
+        product: { sku: 'MB-3705D', imagePosition: 1 },
+      },
+      {
+        id: 'extra-shot',
+        title: '05-vertical-mailbox-back',
+        product: { sku: 'MB-3705D' },
+      },
+      {
+        id: 'unmatched-room',
+        title: '67-band-room-1',
+      },
+    ];
+
+    const planned = planConfiguredBatchExportNames(subjects, 'Mailboxes', {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS,
+      format: 'jpeg',
+      namingPattern: 'sku',
+    });
+
+    expect(planned).toEqual([
+      { id: 'detail-shot', title: '05-vertical-mailbox-detail', fileName: 'MB-3705D-2.jpg' },
+      { id: 'hero-shot', title: '05-vertical-mailbox-main', fileName: 'MB-3705D.jpg' },
+      { id: 'extra-shot', title: '05-vertical-mailbox-back', fileName: 'MB-3705D-3.jpg' },
+      { id: 'unmatched-room', title: '67-band-room-1', fileName: '67_band_room_1.jpg' },
+    ]);
+
+    const storage = memoryStorage();
+    writeRememberedBatchExportSettings(
+      {
+        ...DEFAULT_BATCH_EXPORT_SETTINGS,
+        namingPattern: 'sku',
+        includeExportListCsv: true,
+      },
+      storage,
+    );
+    expect(readRememberedBatchExportSettings(storage)).toMatchObject({
+      namingPattern: 'sku',
+      includeExportListCsv: true,
+    });
+
+    const csv = serializeBatchExportListCsv([
+      { fileName: 'MB-3705D.jpg', sku: 'MB-3705D', width: 1000, height: 1000 },
+      { fileName: 'evil.jpg', sku: '=CMD|\' /C calc\'!A0', width: 320, height: 320 },
+    ]);
+    expect(csv).toBe(
+      [
+        '"File Name","SKU","Width","Height","Pixel Size"',
+        '"MB-3705D.jpg","MB-3705D","1000","1000","1000x1000"',
+        '"evil.jpg","\'=CMD|\' /C calc\'!A0","320","320","320x320"',
+      ].join('\r\n') + '\r\n',
+    );
   });
 });

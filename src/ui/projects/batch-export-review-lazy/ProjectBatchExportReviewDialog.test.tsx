@@ -180,4 +180,40 @@ describe('ProjectBatchExportReviewDialog', () => {
       expect.objectContaining({ sourceChoice: 'originals' }),
     );
   });
+
+  it('offers Name files by SKU and optional exported-files CSV list', () => {
+    const onConfirm = vi.fn();
+    const skuDocs: LibraryDocumentRef[] = [
+      { ...docs[0]!, product: { sku: '61362GY-A', title: 'Standard Metal Locker' } },
+      { ...docs[1]!, product: { sku: '61362GY-A', imagePosition: 2 } },
+    ];
+
+    render(
+      <TooltipPrimitive.Provider>
+        <ProjectBatchExportReviewDialog
+          documents={skuDocs}
+          hasEdits={false}
+          onCancel={vi.fn()}
+          onConfirm={onConfirm}
+          open={true}
+          projectName="Spring Lockers"
+        />
+      </TooltipPrimitive.Provider>,
+    );
+
+    fireEvent.change(screen.getByLabelText(COPY.namingLabel), { target: { value: 'sku' } });
+    expect(screen.getByText(COPY.skuNamingHelp)).toBeTruthy();
+    expect(screen.getByText('61362GY-A-2.jpg (+1 more file)')).toBeTruthy();
+
+    const csvCheckbox = document.querySelector<HTMLInputElement>('[data-batch-export-include-csv="true"]')!;
+    fireEvent.click(csvCheckbox);
+    fireEvent.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        namingPattern: 'sku',
+        includeExportListCsv: true,
+      }),
+    );
+  });
 });

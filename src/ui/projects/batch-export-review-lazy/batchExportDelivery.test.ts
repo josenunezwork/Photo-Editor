@@ -117,6 +117,44 @@ describe('batch folder delivery', () => {
       ['photo.jpg', 'original'], ['PHOTO (2).JPG', null], ['photo (3).jpg', 'one'], ['photo (4).jpg', 'two'],
     ]);
   });
+
+  it('records de-collided filenames and writes the optional export-list.csv manifest at finish', async () => {
+    const existing = new Map<string, string | null>([['61362GY-A.jpg', 'already-here']]);
+    const directory = {
+      async *keys() { yield* existing.keys(); },
+      async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
+        if (!existing.has(name) && !options?.create) throw new DOMException('Missing', 'NotFoundError');
+        if (!existing.has(name)) existing.set(name, '');
+        return {
+          getFile: async () => new File([existing.get(name) ?? ''], name, { lastModified: 1 }),
+          createWritable: async () => {
+            let pending = '';
+            return {
+              write: async (file: Blob) => { pending = await file.text(); },
+              close: async () => { existing.set(name, pending); },
+              abort: async () => {},
+            };
+          },
+        };
+      },
+    } as unknown as FileSystemDirectoryHandle;
+
+    const writtenNames: [string, string][] = [];
+    const folder = await createFolderDelivery(directory, {
+      onFileWritten: (planned, actual) => writtenNames.push([planned, actual]),
+      buildManifest: () =>
+        new File(
+          [writtenNames.map(([, actual]) => `${actual},61362GY-A,800x800`).join('\n')],
+          'export-list.csv',
+          { type: 'text/csv' },
+        ),
+    });
+    await folder.write(new File(['img'], '61362GY-A.jpg'), '61362GY-A.jpg', () => true);
+    await folder.finish?.(() => true);
+
+    expect(writtenNames).toEqual([['61362GY-A.jpg', '61362GY-A (2).jpg']]);
+    expect(existing.get('export-list.csv')).toBe('61362GY-A (2).jpg,61362GY-A,800x800');
+  });
 });
 
 const photos: LibraryDocumentRef[] = ['first', 'unreadable', 'broken', 'last'].map(id => ({

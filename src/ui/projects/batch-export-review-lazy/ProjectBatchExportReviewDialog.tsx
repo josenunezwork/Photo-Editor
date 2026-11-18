@@ -82,7 +82,7 @@ export function ProjectBatchExportReviewDialog({
   );
 
   const previewNames = useMemo(
-    () => planConfiguredBatchExportNames(documents.slice(0, 2), projectName, effectiveSettings),
+    () => planConfiguredBatchExportNames(documents, projectName, effectiveSettings),
     [documents, effectiveSettings, projectName],
   );
 
@@ -306,6 +306,9 @@ export function ProjectBatchExportReviewDialog({
               </option>
             ))}
           </select>
+          {draft.namingPattern === 'sku' ? (
+            <p className="text-[11px] text-secondary">{COPY.skuNamingHelp}</p>
+          ) : null}
         </div>
 
         {usesPrefix ? (
@@ -340,6 +343,28 @@ export function ProjectBatchExportReviewDialog({
             </p>
           </div>
         ) : null}
+
+        <label className="flex items-start gap-2 rounded border border-border bg-panel-raised px-2.5 py-2">
+          <input
+            checked={Boolean(draft.includeExportListCsv)}
+            className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent"
+            data-batch-export-include-csv="true"
+            onChange={(event) => {
+              const checked = event.currentTarget.checked;
+              setDraft((current) => ({
+                ...current,
+                includeExportListCsv: checked ? true : undefined,
+              }));
+            }}
+            type="checkbox"
+          />
+          <span className="min-w-0">
+            <span className="block text-[12px] font-medium text-primary">
+              {COPY.includeExportListLabel}
+            </span>
+            <span className="block text-[11px] text-secondary">{COPY.includeExportListHelp}</span>
+          </span>
+        </label>
       </div>
     </Dialog>
   );

@@ -12,7 +12,7 @@
  * testable with fakes and the Project panel stays UI-only.
  */
 
-import type { LibraryDocumentRef } from './types';
+import type { LibraryDocumentProductMetadata, LibraryDocumentRef } from './types';
 import { batchExportFirstFailureDetail, PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from './batchExportCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -62,10 +62,11 @@ export interface BatchExportPlanEntry {
   fileName: string;
 }
 
-/** The minimum a queue entry needs to be named: an id to key it and a title. */
+/** The minimum a queue entry needs to be named: an id to key it, a title, and optional matched product details. */
 export interface NamedExportSubject {
   id: string;
   title: string;
+  product?: LibraryDocumentProductMetadata;
 }
 
 /**
