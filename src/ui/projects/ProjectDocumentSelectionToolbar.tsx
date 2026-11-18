@@ -14,14 +14,14 @@ const QUIET_BUTTON = BUTTON_BASE + ' border-transparent text-secondary hover:bg-
 const ASK_BUTTON = BUTTON_BASE + ' border-ask-border bg-ask-muted font-medium text-primary hover:bg-ask-hover';
 
 /**
- * Select Documents / Finish Selecting. It sits in the project page's filter row; the toolbar below
+ * Selection mode toggle in the project page's filter row. The toolbar below
  * appears only once a selection mode or selection exists, and its Clear falls back to this button.
  */
-export function ProjectDocumentSelectionToggle({ enabled, busy, triggerRef, onToggle }: {
-  enabled: boolean; busy: boolean; triggerRef: RefObject<HTMLButtonElement>; onToggle: () => void;
+export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, triggerRef, onToggle }: {
+  enabled: boolean; busy: boolean; photosOnly: boolean; triggerRef: RefObject<HTMLButtonElement>; onToggle: () => void;
 }) {
   return <button aria-pressed={enabled} className={BUTTON + ' h-8'} disabled={busy} onClick={onToggle} ref={triggerRef}
-    type="button">{enabled ? COPY.finish : COPY.select}</button>;
+    type="button">{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</button>;
 }
 
 export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onRename, onAskSet, onMakeConsistent }: {

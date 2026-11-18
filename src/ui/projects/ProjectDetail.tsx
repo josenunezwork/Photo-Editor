@@ -165,6 +165,7 @@ import {
   photoQueryCullTooltip,
   documentSourceBadge,
   notesDefaultOpen,
+  projectContainsOnlyPhotos,
   projectFooterSummary,
   shouldShowNotesCounter,
   shouldShowSourceBadge,
@@ -1510,7 +1511,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   // The Project options menu's secondary actions keep the names, refusals and data hooks they had as buttons.
   const exportRefusal = openSessionBlocked ? PROJECT_BUSY_REFUSAL : project.documents.length === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.addDocument : null;
   const addCurrentLabel = PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName);
-  const selectionToggle = <ProjectDocumentSelectionToggle busy={working} enabled={selection.enabled} onToggle={selection.toggleMode} triggerRef={selectionTriggerRef} />;
+  const photosOnly = useMemo(() => projectContainsOnlyPhotos(project.documents), [project.documents]);
+  const selectionToggle = <ProjectDocumentSelectionToggle busy={working} enabled={selection.enabled} photosOnly={photosOnly}
+    onToggle={selection.toggleMode} triggerRef={selectionTriggerRef} />;
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const projectOptionActions: ProjectOptionsAction[] = [
     {
@@ -1809,13 +1812,11 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       <ProjectTriageResults projectId={project.id} createdAt={project.createdAt} documents={project.documents} disabled={working}
         onSelect={photos => { selection.clear(); selection.selectShown(photos); if (!selection.enabled) selection.toggleMode(); }} />
 
-      {/* Filter, count, cull, sort and Select Documents share one row; every shown-document action
-          reads the same projection. */}
       <div className="mt-3">
         {project.documents.length > 0 ? (
           <ProjectPhotoFilterBar key={project.id} query={photoQuery.query} active={photoQuery.active} expanded={photoQuery.expanded}
             dateError={photoQuery.dateError} cameraOptions={photoQuery.cameraOptions} shown={visibleDocuments.length}
-            total={project.documents.length} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
+            total={project.documents.length} photosOnly={photosOnly} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
             onChange={patch => { tileCull.cancelFocus(); photoQuery.change(patch); }}
             onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion}>
             {visibleDocuments.length > 0 ? (

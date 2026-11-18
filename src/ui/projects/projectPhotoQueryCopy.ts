@@ -7,6 +7,7 @@ import {
 
 export const PROJECT_PHOTO_QUERY_COPY = {
   titleLabel: 'Filter document titles', titlePlaceholder: 'Find a document in this project…',
+  photoTitlePlaceholder: 'Find a photo…',
   filters: 'Filters', clear: 'Clear Filters', group: 'Project photo filters',
   quickFilters: 'Common photo filters', moreFilters: 'More Filters',
   picks: 'Picks', rejects: 'Rejects', fourStars: '4★ & Up',
@@ -26,7 +27,7 @@ export const PROJECT_PHOTO_QUERY_COPY = {
 } as const;
 
 export function projectPhotoShownCount(shown: number, total: number): string {
-  return `${shown.toString()} of ${countNoun(total, 'document')} shown`;
+  return shown < total ? `${shown.toString()} of ${total.toString()} shown` : '';
 }
 
 export function projectPhotoMinimumRating(rating: number): string {

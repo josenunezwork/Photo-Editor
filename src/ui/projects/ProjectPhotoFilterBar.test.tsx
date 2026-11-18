@@ -4,21 +4,39 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
-import { PROJECT_PHOTO_QUERY_COPY as COPY } from './projectPhotoQueryCopy';
+import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoShownCount } from './projectPhotoQueryCopy';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 
 afterEach(cleanup);
 
-function Filters() {
+function Filters({ photosOnly = true, shown = 2 }: { photosOnly?: boolean; shown?: number }) {
   const [query, setQuery] = useState({ ...EMPTY_PROJECT_PHOTO_QUERY });
   const [expanded, setExpanded] = useState(false);
-  return <ProjectPhotoFilterBar active={false} cameraOptions={[]} dateError={null} expanded={expanded}
+  return <ProjectPhotoFilterBar active={Boolean(query.title)} cameraOptions={[]} dateError={null} expanded={expanded}
     onChange={patch => setQuery(current => ({ ...current, ...patch }))} onClear={vi.fn()}
-    onExpandedChange={setExpanded} query={query} resetVersion={0} shown={2} sourceInventory={projectSourceInventory([])}
+    onExpandedChange={setExpanded} photosOnly={photosOnly} query={query} resetVersion={0} shown={shown} sourceInventory={projectSourceInventory([])}
     titleInputRef={createRef<HTMLInputElement>()} total={2} />;
 }
 
 describe('compact photo filters', () => {
+  it('names the project contents and shows a count only when results are missing', () => {
+    const { container, rerender } = render(<Filters />);
+    const search = screen.getByRole('textbox', { name: COPY.titleLabel });
+    const count = container.querySelector('[data-project-photo-count]');
+    expect(search.getAttribute('placeholder')).toBe(COPY.photoTitlePlaceholder);
+    expect(count?.textContent).toBe('');
+
+    fireEvent.change(search, { target: { value: 'photo' } });
+    expect(screen.getByRole('button', { name: COPY.clear })).toBeTruthy();
+    expect(count?.textContent).toBe('');
+
+    rerender(<Filters shown={1} />);
+    expect(count?.textContent).toBe(projectPhotoShownCount(1, 2));
+    rerender(<Filters photosOnly={false} shown={0} />);
+    expect(search.getAttribute('placeholder')).toBe(COPY.titlePlaceholder);
+    expect(count?.textContent).toBe(projectPhotoShownCount(0, 2));
+  });
+
   it('opens common chips while keeping the full form hidden until requested', () => {
     render(<Filters />);
     fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
