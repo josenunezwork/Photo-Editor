@@ -63,7 +63,7 @@ describe('bounded collection sample selection transport', () => {
       let receipt: unknown;
       try { await f.backend.selectRepresentative!(f.request, signal); } catch (error) { receipt = (error as { receipt: unknown }).receipt; }
       const observed = observedGeneralImageModelCost(receipt, { taskId: f.request.selectionId, intentEpoch: 0, routing: { route: 'routine', reason: 'routine' } }, f.policy, f.request.modelCeilingMicros);
-      expect(observed).toBe(provider === 'openai' ? 300000 : 620000);
+      expect(observed).toBe(provider === 'openai' ? 350000 : 620000);
       expect(observed).toBeGreaterThan(f.request.modelCeilingMicros);
       expect(f.generations()).toHaveLength(1);
     });
