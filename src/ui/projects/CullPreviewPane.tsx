@@ -2,13 +2,14 @@ import { useCallback, useRef, type ReactNode } from 'react';
 
 import { ImageIcon, Loader2 } from 'lucide-react';
 
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import { CullPreviewCanvas } from './CullPreviewCanvas';
 import { documentSourceBadge } from './detailModel';
 import type { useCullPaneZoom } from './useCullPaneZoom';
 import type { useCullPreviewWorkflow } from './useCullPreviewWorkflow';
+import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 import {
   CULL_PREVIEW_LOADING,
   CULL_PREVIEW_LOAD,
@@ -61,6 +62,8 @@ export function CullPreviewPane({
     previewControlRef.current = element;
     if (!element && previous && document.activeElement === previous) onFocusedControlRemoved(previous);
   }, [onFocusedControlRemoved]);
+  const storedThumbnail = useLibraryThumbnailSource(current.thumbnail);
+  const hasStoredThumbnail = hasLibraryThumbnail(current.thumbnail);
   const isSnapshot = current.source.kind === 'snapshot';
   const isHandle = current.source.kind === 'handle';
   const isPlaceholder = current.source.kind === 'placeholder';
@@ -100,12 +103,12 @@ export function CullPreviewPane({
             viewportRef={previewViewportRef}
             zoomed={zoomed}
           />
-        ) : isBoundedLocalLibraryThumbnail(current.thumbnail) ? (
+        ) : storedThumbnail ? (
           <img
             alt=""
             className="absolute inset-0 h-full w-full rounded object-contain opacity-90 shadow-2xl shadow-black/50"
             data-cull-preview-thumbnail="true"
-            src={current.thumbnail}
+            src={storedThumbnail}
           />
         ) : (
           <div className="grid h-40 w-56 place-items-center rounded bg-input text-muted">
@@ -120,8 +123,8 @@ export function CullPreviewPane({
               ? focused ? CULL_PREVIEW_ZOOMED : CULL_PREVIEW_ZOOMED_INACTIVE
               : isSnapshot || preview.pixels.previewKind === 'saved-composite'
                 ? CULL_PREVIEW_SAVED_COMPOSITE : focused ? CULL_PREVIEW_RASTER : CULL_PREVIEW_FITTED
-            : isHandle ? isBoundedLocalLibraryThumbnail(current.thumbnail) ? CULL_PREVIEW_THUMBNAIL : CULL_PREVIEW_NOT_LOADED
-              : isSnapshot && isBoundedLocalLibraryThumbnail(current.thumbnail)
+            : isHandle ? hasStoredThumbnail ? CULL_PREVIEW_THUMBNAIL : CULL_PREVIEW_NOT_LOADED
+              : isSnapshot && hasStoredThumbnail
                 ? preview.loading ? CULL_PREVIEW_STORED_THUMBNAIL : CULL_PREVIEW_SNAPSHOT_THUMBNAIL
                 : isSnapshot && !preview.loading ? CULL_PREVIEW_UNAVAILABLE
                 : null}

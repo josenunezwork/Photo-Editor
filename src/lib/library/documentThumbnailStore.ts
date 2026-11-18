@@ -4,13 +4,19 @@
  * counted against the per-project byte cap, which stopped a project at about a
  * hundred photos, and every rating or flag rewrote all of them.
  *
- * Callers still see `LibraryDocumentRef.thumbnail` as a bounded data URL. The
- * stored row has `thumbnail: null` and a `thumbnailRev` naming the record that
- * holds it; the row and the record are always written in one transaction. The
- * row read inside a transaction is therefore the authority on which thumbnail
- * is current. The in-memory cache only saves re-encoding bytes that are known
- * by revision, so another tab's newer thumbnail is never mistaken for an older
- * one this tab remembers.
+ * The stored row has `thumbnail: null` and a `thumbnailRev` naming the record
+ * that holds it; the row and the record are always written in one transaction.
+ * The row read inside a transaction is therefore the authority on which
+ * thumbnail is current.
+ *
+ * Reads never decode those records. A stored thumbnail reaches callers as a
+ * short reference string (`libraryThumbnailReference`) in place of the data
+ * URL, so a project of thousands of photos costs a few hundred bytes per photo
+ * in memory instead of tens of kilobytes. Screens turn a reference into an
+ * object URL only for the tiles on screen; the few readers that need the data
+ * URL itself (Cloud backup, automation output) resolve it on demand. Writing a
+ * ref back with its reference unchanged keeps the stored record; a reference
+ * from another photo or project copies that record.
  *
  * Old rows that still carry an inline thumbnail move it here on their next
  * write. The copy is checked to rebuild the exact same data URL before the
@@ -48,8 +54,6 @@ const THUMBNAIL_HEADER = /^data:image\/(?:png|jpe?g|webp);base64$/iu;
 const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/u;
 /** Generous bound on a stored record; the data URL itself is capped far below this when written. */
 const MAX_STORED_THUMBNAIL_BYTES = 256 * 1024;
-/** Below this many unknown thumbnails, single reads are cheaper than reading the whole project. */
-const SINGLE_READ_LIMIT = 16;
 
 export function documentThumbnailKey(projectId: string, refId: string): string {
   return JSON.stringify(['document-thumbnail', projectId, refId]);
@@ -100,31 +104,76 @@ export function encodeStoredThumbnail(projectId: string, refId: string, dataUrl:
   return decodeStoredThumbnail(record, projectId, refId, rev) === dataUrl ? record : null;
 }
 
-/** The data URL a stored record holds, or `null` for anything malformed, not owned by this ref, or not the expected revision. */
-export function decodeStoredThumbnail(value: unknown, projectId: string, refId: string, rev: string): string | null {
+/** The record itself when it is well formed and owned by this ref, at `rev` when one is given. */
+function validStoredThumbnail(value: unknown, projectId: string, refId: string, rev?: string): StoredDocumentThumbnail | null {
   if (!value || typeof value !== 'object') return null;
   const record = value as Partial<StoredDocumentThumbnail>;
   if (record.projectId !== projectId || record.refId !== refId || record.id !== documentThumbnailKey(projectId, refId)) return null;
-  if (record.rev !== rev) return null;
+  if (typeof record.rev !== 'string' || (rev !== undefined && record.rev !== rev)) return null;
   if (typeof record.header !== 'string' || !THUMBNAIL_HEADER.test(record.header)) return null;
-  if (!(record.bytes instanceof ArrayBuffer) || record.bytes.byteLength === 0 || record.bytes.byteLength > MAX_STORED_THUMBNAIL_BYTES) return null;
+  // Compared by tag as well as by class, so a buffer cloned in another realm (a worker, a test DOM) still counts.
+  if (!record.bytes || !(record.bytes instanceof ArrayBuffer || Object.prototype.toString.call(record.bytes) === '[object ArrayBuffer]')
+    || record.bytes.byteLength === 0 || record.bytes.byteLength > MAX_STORED_THUMBNAIL_BYTES) return null;
+  return record as StoredDocumentThumbnail;
+}
+
+/** The data URL a stored record holds, or `null` for anything malformed, not owned by this ref, or not the expected revision. */
+export function decodeStoredThumbnail(value: unknown, projectId: string, refId: string, rev: string): string | null {
+  const record = validStoredThumbnail(value, projectId, refId, rev);
+  return record ? storedThumbnailDataUrl(record) : null;
+}
+
+export function storedThumbnailDataUrl(record: StoredDocumentThumbnail): string {
   return `${record.header},${bytesToBase64(new Uint8Array(record.bytes))}`;
 }
 
-// Decoded data URLs by key, each tagged with the revision it was decoded from.
-// Keyed by the IndexedDB factory so a replaced factory (a new test database, or
-// another storage partition) starts empty.
-const caches = new WeakMap<object, Map<string, { rev: string; url: string }>>();
-const fallbackCacheOwner = {};
+const REFERENCE_PREFIX = 'gimpshop-library-thumbnail:';
 
-function decodedCache(): Map<string, { rev: string; url: string }> {
-  const owner = (globalThis.indexedDB as object | undefined) ?? fallbackCacheOwner;
-  let cache = caches.get(owner);
-  if (!cache) {
-    cache = new Map();
-    caches.set(owner, cache);
+/**
+ * The string a caller sees in place of a stored thumbnail. It names the record
+ * by project, photo and revision, so it can be resolved outside the
+ * transaction that read it, and it never passes `isBoundedLocalLibraryThumbnail`,
+ * so no reader can mistake it for image bytes.
+ */
+export function libraryThumbnailReference(projectId: string, refId: string, rev: string): string {
+  return `${REFERENCE_PREFIX}${[projectId, refId, rev].map(encodeURIComponent).join('/')}`;
+}
+
+export interface LibraryThumbnailReference {
+  readonly projectId: string;
+  readonly refId: string;
+  readonly rev: string;
+}
+
+export function parseLibraryThumbnailReference(value: unknown): LibraryThumbnailReference | null {
+  if (typeof value !== 'string' || !value.startsWith(REFERENCE_PREFIX)) return null;
+  const parts = value.slice(REFERENCE_PREFIX.length).split('/');
+  if (parts.length !== 3) return null;
+  try {
+    const [projectId, refId, rev] = parts.map(decodeURIComponent) as [string, string, string];
+    return projectId && refId && rev ? { projectId, refId, rev } : null;
+  } catch {
+    return null;
   }
-  return cache;
+}
+
+export function isLibraryThumbnailReference(value: unknown): value is string {
+  return parseLibraryThumbnailReference(value) !== null;
+}
+
+/** The MIME type a stored record's header names. */
+export function storedThumbnailMimeType(record: StoredDocumentThumbnail): string {
+  const type = record.header.slice('data:'.length, record.header.indexOf(';')).toLowerCase();
+  return type === 'image/jpg' ? 'image/jpeg' : type;
+}
+
+/**
+ * A stored record as read outside a write transaction, for display or for a
+ * reader that needs bytes. Any revision of the named photo's record is
+ * accepted: a newer thumbnail another tab committed is the one to show.
+ */
+export function readableStoredThumbnail(value: unknown, reference: LibraryThumbnailReference): StoredDocumentThumbnail | null {
+  return validStoredThumbnail(value, reference.projectId, reference.refId);
 }
 
 /** What a transaction read for one ref: its current data URL and, when stored here, the revision. */
@@ -151,30 +200,6 @@ function transactionState(tx: IDBTransaction): Map<string, ProjectThumbnailState
   return state;
 }
 
-/** Cache updates wait for their transaction to commit; an aborted write leaves the cache as it was. */
-const pendingByTransaction = new WeakMap<IDBTransaction, Map<string, { rev: string; url: string } | null>>();
-
-function pendingFor(tx: IDBTransaction): Map<string, { rev: string; url: string } | null> {
-  let pending = pendingByTransaction.get(tx);
-  if (!pending) {
-    const created = new Map<string, { rev: string; url: string } | null>();
-    pending = created;
-    pendingByTransaction.set(tx, created);
-    // Chained onto the envelope's own completion handler, which is installed
-    // before any work runs and which this must not replace.
-    const settle = tx.oncomplete;
-    tx.oncomplete = function onComplete(this: IDBTransaction, event: Event) {
-      const cache = decodedCache();
-      for (const [key, value] of created) {
-        if (value) cache.set(key, value);
-        else cache.delete(key);
-      }
-      settle?.call(this, event);
-    };
-  }
-  return pending;
-}
-
 function idCounts(documents: readonly LibraryDocumentRef[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const doc of documents) counts.set(doc.id, (counts.get(doc.id) ?? 0) + 1);
@@ -199,57 +224,20 @@ export function isUniqueDocumentId(project: LibraryProject, refId: string): bool
 }
 
 /**
- * Puts stored thumbnails back on rows read in `tx` and records what was read,
- * so writes later in the same transaction compare against this durable state
- * rather than against memory.
+ * Replaces each stored thumbnail on rows read in `tx` with its reference and
+ * records what was read, so writes later in the same transaction compare
+ * against this durable state rather than against memory. No thumbnail record
+ * is read.
  */
-export async function hydrateProjectThumbnails(tx: IDBTransaction, rows: readonly LibraryProject[]): Promise<LibraryProject[]> {
-  const cache = decodedCache();
-  const wanted: { project: LibraryProject; doc: LibraryDocumentRef; key: string; rev: string }[] = [];
-  for (const project of rows) {
-    for (const doc of project.documents) {
-      const rev = revOf(doc);
-      if (doc.thumbnail !== null || rev === undefined) continue;
-      const key = documentThumbnailKey(project.id, doc.id);
-      if (cache.get(key)?.rev !== rev) wanted.push({ project, doc, key, rev });
-    }
-  }
-  if (wanted.length > 0) {
-    const store = tx.objectStore(DOCUMENT_THUMBNAILS_STORE);
-    const records = new Map<string, unknown>();
-    if (wanted.length <= SINGLE_READ_LIMIT) {
-      const values = await Promise.all(wanted.map(({ key }) => idbRequestResult<unknown>(store.get(key), 'Failed to read a Library thumbnail.')));
-      wanted.forEach(({ key }, position) => records.set(key, values[position]));
-    } else {
-      const projectIds = [...new Set(wanted.map(({ project }) => project.id))];
-      const index = store.index(DOCUMENT_THUMBNAILS_PROJECT_INDEX);
-      const values = await Promise.all(projectIds.map((projectId) =>
-        idbRequestResult<unknown[]>(index.getAll(projectId), 'Failed to read Library thumbnails.')));
-      for (const list of values) {
-        for (const value of list) {
-          if (value && typeof value === 'object' && typeof (value as { id?: unknown }).id === 'string') records.set((value as { id: string }).id, value);
-        }
-      }
-    }
-    for (const { project, doc, key, rev } of wanted) {
-      const url = decodeStoredThumbnail(records.get(key), project.id, doc.id, rev);
-      if (url) cache.set(key, { rev, url });
-      else cache.delete(key);
-    }
-  }
-
+export function referenceProjectThumbnails(tx: IDBTransaction, rows: readonly LibraryProject[]): LibraryProject[] {
   const state = transactionState(tx);
   return rows.map((project) => {
     const refs = new Map<string, StoredRefState>();
     let changed = false;
     const documents = project.documents.map((doc) => {
-      const rev = revOf(doc) ?? null;
-      let url = doc.thumbnail;
-      if (url === null && rev !== null) {
-        const cached = cache.get(documentThumbnailKey(project.id, doc.id));
-        url = cached?.rev === rev ? cached.url : null;
-      }
-      refs.set(doc.id, { url, rev: doc.thumbnail === null ? rev : null });
+      const rev = doc.thumbnail === null ? revOf(doc) ?? null : null;
+      const url = rev === null ? doc.thumbnail : libraryThumbnailReference(project.id, doc.id, rev);
+      refs.set(doc.id, { url, rev });
       if (url === doc.thumbnail && !('thumbnailRev' in doc)) return doc;
       changed = true;
       return { ...withoutRev(doc), thumbnail: url };
@@ -257,6 +245,24 @@ export async function hydrateProjectThumbnails(tx: IDBTransaction, rows: readonl
     state.set(project.id, { refs, idCounts: idCounts(project.documents), documentCount: project.documents.length });
     return changed ? { ...project, documents } : project;
   });
+}
+
+/**
+ * The project as callers see it after it was written in `tx`: each thumbnail
+ * that went to its own record is replaced by its reference, so a write result
+ * holds no image bytes either.
+ */
+export function referencedAsWritten(tx: IDBTransaction, project: LibraryProject): LibraryProject {
+  const written = readByTransaction.get(tx)?.get(project.id);
+  if (!written) return withoutStorageRevisions(project);
+  let changed = false;
+  const documents = project.documents.map((doc) => {
+    const state = written.refs.get(doc.id);
+    if (!state?.rev || written.idCounts.get(doc.id) !== 1 || state.url === doc.thumbnail) return withoutRev(doc);
+    changed = true;
+    return { ...withoutRev(doc), thumbnail: state.url };
+  });
+  return withoutStorageRevisions(changed ? { ...project, documents } : project);
 }
 
 /** How many photos the row read in `tx` held, or 0 for a project this transaction did not read. */
@@ -277,7 +283,6 @@ function newRev(): string {
  */
 export function stripProjectThumbnails(tx: IDBTransaction, project: LibraryProject): LibraryProject {
   const read = transactionState(tx).get(project.id);
-  const pending = pendingFor(tx);
   let store: IDBObjectStore | undefined;
   const thumbnails = () => (store ??= tx.objectStore(DOCUMENT_THUMBNAILS_STORE));
   const counts = idCounts(project.documents);
@@ -299,34 +304,38 @@ export function stripProjectThumbnails(tx: IDBTransaction, project: LibraryProje
         written.set(doc.id, prior);
         return { ...doc, thumbnail: null, thumbnailRev: prior.rev };
       }
+      const reference = parseLibraryThumbnailReference(doc.thumbnail);
+      if (reference) {
+        // The same photo written back from an older read keeps what is stored
+        // now: a newer thumbnail from another tab wins over a stale reference.
+        if (prior?.rev && reference.projectId === project.id && reference.refId === doc.id) {
+          written.set(doc.id, prior);
+          return { ...doc, thumbnail: null, thumbnailRev: prior.rev };
+        }
+        const rev = newRev();
+        copyStoredThumbnail(thumbnails(), reference, project.id, doc.id, rev);
+        written.set(doc.id, { url: libraryThumbnailReference(project.id, doc.id, rev), rev });
+        return { ...doc, thumbnail: null, thumbnailRev: rev };
+      }
       const rev = newRev();
       const record = encodeStoredThumbnail(project.id, doc.id, doc.thumbnail, rev);
       if (!record) {
-        if (prior?.rev) {
-          thumbnails().delete(key);
-          pending.set(key, null);
-        }
+        if (prior?.rev) thumbnails().delete(key);
         written.set(doc.id, { url: doc.thumbnail, rev: null });
         return doc;
       }
       thumbnails().put(record);
-      pending.set(key, { rev, url: doc.thumbnail });
-      written.set(doc.id, { url: doc.thumbnail, rev });
+      written.set(doc.id, { url: libraryThumbnailReference(project.id, doc.id, rev), rev });
       return { ...doc, thumbnail: null, thumbnailRev: rev };
     }
-    if (prior?.rev) {
-      thumbnails().delete(key);
-      pending.set(key, null);
-    }
+    if (prior?.rev) thumbnails().delete(key);
     written.set(doc.id, { url: null, rev: null });
     return doc;
   });
   if (read) {
     for (const [refId, prior] of read.refs) {
       if (written.has(refId) || duplicates.has(refId) || !prior.rev) continue;
-      const key = documentThumbnailKey(project.id, refId);
-      thumbnails().delete(key);
-      pending.set(key, null);
+      thumbnails().delete(documentThumbnailKey(project.id, refId));
     }
   }
   // Later writes of this project in the same transaction compare against what was just written.
@@ -336,20 +345,44 @@ export function stripProjectThumbnails(tx: IDBTransaction, project: LibraryProje
 
 /** Deletes every stored thumbnail of a project whose row is being removed. */
 export function deleteProjectThumbnails(tx: IDBTransaction, projectId: string): void {
-  const pending = pendingFor(tx);
   transactionState(tx).delete(projectId);
   const index = tx.objectStore(DOCUMENT_THUMBNAILS_STORE).index(DOCUMENT_THUMBNAILS_PROJECT_INDEX);
   const request = index.openCursor(projectId);
   request.onsuccess = () => {
     const cursor = request.result;
     if (!cursor) return;
-    pending.set(String(cursor.primaryKey), null);
     cursor.delete();
     cursor.continue();
   };
 }
 
-/** Test seam: forget every decoded thumbnail this tab holds. */
-export function resetDocumentThumbnailCacheForTests(): void {
-  decodedCache().clear();
+/**
+ * Whether `value`, as read in `tx`, already holds exactly `dataUrl`: equal
+ * strings, or a reference whose stored bytes rebuild that data URL. Rewriting
+ * an identical thumbnail would only churn its revision.
+ */
+export async function sameStoredThumbnail(tx: IDBTransaction, value: string | null, dataUrl: string): Promise<boolean> {
+  if (value === dataUrl) return true;
+  const reference = parseLibraryThumbnailReference(value);
+  if (!reference) return false;
+  const record = readableStoredThumbnail(await idbRequestResult<unknown>(
+    tx.objectStore(DOCUMENT_THUMBNAILS_STORE).get(documentThumbnailKey(reference.projectId, reference.refId)),
+    'Failed to read a Library thumbnail.',
+  ), reference);
+  return record !== null && storedThumbnailDataUrl(record) === dataUrl;
+}
+
+/**
+ * Copies the record a reference names to another photo's key under `rev`, in
+ * the same transaction, so a photo duplicated or collected into another
+ * project keeps its thumbnail. A source that no longer exists leaves the copy
+ * without one, which is what that photo's reference would have shown anyway.
+ */
+function copyStoredThumbnail(store: IDBObjectStore, reference: LibraryThumbnailReference, projectId: string, refId: string, rev: string): void {
+  const request = store.get(documentThumbnailKey(reference.projectId, reference.refId));
+  request.onsuccess = () => {
+    const source = readableStoredThumbnail(request.result, reference);
+    if (!source) return;
+    store.put({ id: documentThumbnailKey(projectId, refId), projectId, refId, rev, header: source.header, bytes: source.bytes } satisfies StoredDocumentThumbnail);
+  };
 }

@@ -6,14 +6,21 @@ const source = readFileSync(new URL('./general-image-worker.ts', import.meta.url
 describe('General Image launcher collection journal lifecycle', () => {
   it('isolates alternate ports from the default worker containers and journal', () => {
     expect(source).not.toContain('if (port !== 48732) throw');
-    expect(source).toContain('namespace: `engine-${port}`');
-    expect(source).toContain('const collectionJournal = await (port === 48732');
-    expect(source).toContain("openCollectionJournal(join(process.cwd(), '.artifacts', 'image-engine', String(port), 'collection-journal.jsonl'))");
+    expect(source).toContain('...(port === 48732 ? {} : { namespace: `engine-${port}` })');
+    expect(source).toContain([
+      'const stateDirectory = port === 48732',
+      "  ? join(homedir(), 'Library', 'Application Support', 'GIMPshop Web')",
+      "  : join(process.cwd(), '.artifacts', 'image-engine', String(port));",
+    ].join('\n'));
     expect(source).toContain('port < 1 || port > 65535');
   });
-  it('opens a separate fixed operator app-state journal before injecting service options', () => {
+  it('opens separate fixed operator and alternate-port journals before injecting service options', () => {
     expect(source).toContain("import { openCollectionJournal } from './generalImageWorker/collectionJournal'");
-    expect(source).toContain("openCollectionJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'collection-journal', 'journal.jsonl'))");
+    expect(source).toContain([
+      'const collectionJournal = await openCollectionJournal(port === 48732',
+      "  ? join(stateDirectory, 'collection-journal', 'journal.jsonl')",
+      "  : join(stateDirectory, 'collection-journal.jsonl')).catch(() => {",
+    ].join('\n'));
     // The retired Set journal is neither opened nor removed; a file left from an earlier worker stays untouched.
     expect(source).not.toMatch(/cohort/i);
     const collectionIndex = source.indexOf('const collectionJournal =');

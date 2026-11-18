@@ -284,3 +284,14 @@ No commits: deliberately report-only. No repository files changed; final status 
 Not verified: paid method authoring, actual authoring invoice, browser/CLI shared-method parity, new skill UI, exact full-size Keep/Undo for the proposed artifact, native SAM/Python/Docker readiness, real product colour accuracy, semantic label/product preservation, cross-driver byte identity, large-catalogue throughput or release readiness. No shared branch state, deployment or sibling worktree was changed.
 
 Co-Authored-By: Codex <noreply@openai.com>
+
+## Decision 2026-11-17: on-device salient-object model parked (branch cx/cut-local-sod, not merged)
+
+Decided by the planning session under the owner's delegation. The cut-local-sod lane (Claude Opus 5.5) built a first-use on-device object segmentation fallback for saved-method subject evidence: IS-Net "general-use", Apache-2.0 weights, LiteRT conversion `litert-community/DIS-ISNet-LiteRT@1b966dbe2f33bd5ca1299cf94fbab59265210b6b` `dis.tflite`, 176,223,448 bytes, SHA-256 `0c3c93b6a2a65e7c69137ec82596944e6bfb97d982c75bab03acb0738dbaa087`, on the already-shipped `@litertjs/core`, no new npm dependency. It works in browser and CLI and refuses people, busy scenes and undecided mattes. It is not merged because:
+
+- Benefit on the 71-photo corpus is 4/71 → 5/71 (one clear glass bottle); every food photo is judged busy before the model sees it.
+- Cost is a 176 MB first-use download (no smaller commercial-licence LiteRT file exists; the ONNX conversion is AGPL-3.0) and ~5 s per refused photo on CPU.
+- The standalone build's connect-src blocks the download, so production would need a CSP change to allow huggingface.co and its CDN hosts; the file is too large to self-host on Cloudflare (25 MiB per file).
+- IS-Net was trained on DIS5K; whether its terms allow commercial use of derived weights is unchecked.
+
+Revisit when a smaller (≤ 50 MB) commercially-clean model exists, or when the corpus shows ≥ 5 photos the model would rescue. Reusable from the branch if revisited: the Node LiteRT runner (`scripts/marketplaceBatch/liteRtNode.ts`), the WebGPU-vs-CPU agreement check, and the service-worker rule that keeps downloaded model caches across deploys.

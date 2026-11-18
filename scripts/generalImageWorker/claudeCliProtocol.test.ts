@@ -7,7 +7,8 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/aut
 import { admitClaudeStream, CLAUDE_CLI_DEFAULT_MODEL, claudeCliModelUsage, diagnoseClaudeFailureStream, projectClaudeRequest } from './claudeCliProtocol';
 import { generalImageModelInputParts, prepareGeneralImageModelContract } from './modelContract';
 
-const MODEL = CLAUDE_CLI_DEFAULT_MODEL;
+// The captured CLI streams were recorded on this model; the default has since moved on.
+const MODEL = 'claude-opus-5-5';
 const request: GeneralImageModelRequest = {
   version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: 'a'.repeat(64), routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 210_000, planAllowed: true,
   goal: 'Recolor the chair', assets: [{ id: 'source', name: 'source', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', shareEvidence: false, remainingInspections: 4, observations: [], userDirections: [], previousProgram: null, remainingExperiments: 8, imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Recolor the chair.', status: 'open' }], step: 1,
@@ -230,4 +231,8 @@ describe('oversized requests', () => {
   it('refuse before any process starts and name a request too large to send', () => {
     expect(() => projectClaudeRequest({ ...request, feedback: 'f'.repeat(13 * 1024 * 1024) })).toThrow(expect.objectContaining({ reason: 'provider-refused', refusalCause: 'request-too-large' }));
   });
+});
+
+describe('Claude CLI default model', () => {
+  it('is the newest Claude model', () => { expect(CLAUDE_CLI_DEFAULT_MODEL).toBe('claude-fable-5-2'); });
 });

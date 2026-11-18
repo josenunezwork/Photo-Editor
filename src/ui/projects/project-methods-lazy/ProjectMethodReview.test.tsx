@@ -16,6 +16,8 @@ vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabas
 } }));
 vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: vi.fn() }));
 vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports }));
+const engine = vi.hoisted(() => ({ setup: null as null | { maxModelCostMicros: number; allowImageServices: boolean; maxImageCostMicros: number } }));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageSessionSetup', () => ({ generalImageSessionSetup: { get: () => engine.setup, subscribe: () => () => undefined } }));
 const { ProjectMethodReview } = await import('./ProjectMethodReview');
 
 const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: ['a', 'b', 'c'].map(id => ({ id, title: `Photo ${id}`, width: 10, height: 10,
@@ -27,7 +29,7 @@ beforeEach(() => {
   items.value = [item(0, 'succeeded'), item(1, 'skipped', { needsCheck: true, skipReason: 'x', methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) }), item(2, 'succeeded')];
   useAutomationJobsStore.setState({ jobs: [{ id: 'job', status: 'succeeded', lease: null, updatedAt: 1, plan: { projectMethod: { targets: [] } } } as unknown as AutomationJobRecord] });
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); keep.mockClear(); useAutomationJobsStore.setState({ jobs: [] }); });
+afterEach(() => { engine.setup = null; cleanup(); vi.unstubAllGlobals(); keep.mockClear(); useAutomationJobsStore.setState({ jobs: [] }); });
 
 it('opening a photo that needs a check sends nothing and keeps nothing; Keep All Passing names only passing results', async () => {
   const fetchSpy = vi.fn();
@@ -39,7 +41,7 @@ it('opening a photo that needs a check sends nothing and keeps nothing; Keep All
   expect(within(exception).getByText(`${COPY.needsCheck}: The product touches the edge of the photo.`)).toBeTruthy();
   expect(within(exception).queryByRole('checkbox')).toBeNull();
   fireEvent.click(within(exception).getByRole('button', { name: COPY.openInAsk }));
-  expect(onOpenInAsk).toHaveBeenCalledWith('b');
+  expect(onOpenInAsk).toHaveBeenCalledWith(['b']);
   expect(fetchSpy).not.toHaveBeenCalled();
   expect(keep).not.toHaveBeenCalled();
   expect(ports.publish).not.toHaveBeenCalled();
@@ -66,4 +68,35 @@ it('never renders a stored thumbnail that is not a bounded local image', async (
   const sources = [...document.querySelectorAll('img')].map(img => img.getAttribute('src'));
   expect(sources).not.toContain('https://example.test/thumb.png');
   expect(sources.length).toBeGreaterThan(0);
+});
+
+it('lists the photos that failed a check with the measured value, plans N engine requests at the per-photo cap, and sends nothing until pressed', async () => {
+  const fetchSpy = vi.fn();
+  vi.stubGlobal('fetch', fetchSpy);
+  engine.setup = { maxModelCostMicros: 300_000, allowImageServices: true, maxImageCostMicros: 110_000 };
+  const failed = (value: number) => JSON.stringify({ failures: ['background-residual:outside-method-threshold'],
+    checks: [{ metric: 'subject-fill', required: true, status: 'pass', value: 0, reason: null }, { metric: 'background-residual', required: true, status: 'fail', value, reason: 'outside-method-threshold' }] });
+  items.value = [item(0, 'skipped', { needsCheck: true, skipReason: 'x', methodFailureJson: failed(7.25) }), item(1, 'succeeded'), item(2, 'skipped', { needsCheck: true, skipReason: 'x', methodFailureJson: failed(5) })];
+  const onOpenInAsk = vi.fn();
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" onOpenInAsk={onOpenInAsk} project={project} />);
+  const block = await waitFor(() => { const el = document.querySelector('[data-project-method-escalation]'); if (!el) throw new Error('missing'); return el as HTMLElement; });
+  expect(block.getAttribute('data-project-method-escalation')).toBe('2');
+  expect(within(block).getByText(COPY.needEngine(2))).toBeTruthy();
+  expect(within(block).getByText(COPY.escalationCost(2, 410_000, 820_000))).toBeTruthy();
+  const a = document.querySelector('[data-project-method-result="a"]') as HTMLElement;
+  expect(within(a).getByText(COPY.measured('background-residual', 7.25))).toBeTruthy();
+  expect(onOpenInAsk).not.toHaveBeenCalled();
+  expect(fetchSpy).not.toHaveBeenCalled();
+  fireEvent.click(within(block).getByRole('button', { name: COPY.sendToEngine(2) }));
+  expect(onOpenInAsk).toHaveBeenCalledTimes(1);
+  expect(onOpenInAsk).toHaveBeenCalledWith(['a', 'c']);
+  expect(fetchSpy).not.toHaveBeenCalled();
+  expect(keep).not.toHaveBeenCalled();
+});
+
+it('names no cost when no engine limit has been chosen in this tab', async () => {
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" onOpenInAsk={vi.fn()} project={project} />);
+  const block = await waitFor(() => { const el = document.querySelector('[data-project-method-escalation]'); if (!el) throw new Error('missing'); return el as HTMLElement; });
+  expect(within(block).getByText(COPY.escalationNoCap)).toBeTruthy();
+  expect(within(block).getByRole('button', { name: COPY.sendToEngine(1) })).toBeTruthy();
 });

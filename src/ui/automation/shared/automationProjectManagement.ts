@@ -1,5 +1,5 @@
 import { PROJECT_MANAGEMENT_COPY as COPY } from './automationProjectManagementCopy';
-import { loadProjectStrict, readProjectIncarnationV1, restoreProjectDocumentVersion } from '@/lib/library/libraryDb';
+import { loadProjectStrict, readProjectIncarnationV1, refsWithLibraryThumbnailDataUrls, restoreProjectDocumentVersion } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '@/lib/library/projectPhotoNames';
 import { automationProjectExportNames } from './automationProjectExportNames';
@@ -110,8 +110,11 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
       if (query.camera !== 'any' && query.camera !== 'unknown' && !query.camera.startsWith('camera:')) throw new Error(COPY.cameraInvalid);
       const refs = sortDocuments(filterProjectPhotos(project.documents, query), request.sort ?? 'added');
       const offset = request.offset ?? 0, limit = request.limit ?? 50;
+      // Thumbnails are stored apart from the project; only the requested page's are read.
+      const page = refs.slice(offset, offset + limit);
+      const shown = request.thumbnails ? await refsWithLibraryThumbnailDataUrls(page) : page;
       return { ...base, total: refs.length, nextOffset: offset + limit < refs.length ? offset + limit : null,
-        documents: refs.slice(offset, offset + limit).map(ref => summary(ref, project.id, request.thumbnails)) };
+        documents: shown.map(ref => summary(ref, project.id, request.thumbnails)) };
     }
     case 'add-photos-to-project': {
       const added: string[] = [], skipped: { name: string; reason: string }[] = [];

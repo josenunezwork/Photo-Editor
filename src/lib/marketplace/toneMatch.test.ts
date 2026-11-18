@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { estimateStudioSweepField } from './plainBackgroundCutout';
 import {
   applyToneChannelLutsInPlace,
@@ -45,6 +46,14 @@ function makeSyntheticScene(options: {
 }
 
 describe('shared set tone matching', () => {
+  it('measures a subject-neutral sample as plain data that canonical JSON can hash', () => {
+    // Method proofs hash the tone sample; a shared array between two fields is refused as an alias.
+    const sample = measureProductToneSample(makeSyntheticScene({ id: 'neutral', bgRgb: [150, 150, 150], fgRgb: [140, 140, 140], withMask: false }));
+    expect(sample.neutralSource).toBe('subject-neutral');
+    expect(sample.neutralPoint).toEqual(sample.subjectNeutralPoint);
+    expect(() => canonicalStableJson(sample, { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 })).not.toThrow();
+  });
+
   it('matches exposure and neutral point across foreground subjects without clipping highlights', () => {
     const refA = makeSyntheticScene({ id: 'a', bgRgb: [232, 232, 232], fgRgb: [148, 148, 148], highlightRgb: [252, 253, 254] });
     const refB = makeSyntheticScene({ id: 'b', bgRgb: [234, 234, 234], fgRgb: [152, 152, 152], highlightRgb: [250, 251, 254] });

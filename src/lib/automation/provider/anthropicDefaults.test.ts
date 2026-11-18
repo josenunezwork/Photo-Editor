@@ -20,10 +20,12 @@ describe('anthropic council routing', () => {
     expect(Object.keys(COUNCIL_ROLE_TIERS_V1).sort()).toEqual([...COUNCIL_ROLE_IDS_V1].sort());
   });
 
-  it('declares one route per tier, each naming a distinct model', () => {
+  it('declares one route per tier, every one on the newest Claude model', () => {
     expect(Object.keys(ANTHROPIC_COUNCIL_ROUTES_V1).sort()).toEqual([...ANTHROPIC_COUNCIL_TIERS_V1].sort());
-    const models = ANTHROPIC_COUNCIL_TIERS_V1.map((tier) => ANTHROPIC_COUNCIL_ROUTES_V1[tier].model);
-    expect(new Set(models).size).toBe(models.length);
+    expect(ANTHROPIC_AUTOMATION_DEFAULT_MODEL).toBe('claude-fable-5-2');
+    for (const tier of ANTHROPIC_COUNCIL_TIERS_V1) {
+      expect(ANTHROPIC_COUNCIL_ROUTES_V1[tier].model).toBe(ANTHROPIC_AUTOMATION_DEFAULT_MODEL);
+    }
     for (const tier of ANTHROPIC_COUNCIL_TIERS_V1) {
       const route = ANTHROPIC_COUNCIL_ROUTES_V1[tier];
       expect(route.tier).toBe(tier);
@@ -45,13 +47,9 @@ describe('anthropic council routing', () => {
       .toBeGreaterThan(ANTHROPIC_COUNCIL_ROUTES_V1.fast.maxOutputTokens);
   });
 
-  /**
-   * The fast tier's model rejects `output_config.effort` outright — sending a
-   * "harmless" default there is a 400, not a no-op — so its route must declare
-   * no effort at all and the transport must omit the field.
-   */
-  it('declares no effort on the tier whose model does not accept one', () => {
-    expect(ANTHROPIC_COUNCIL_ROUTES_V1.fast.effort).toBeNull();
+  /** One model serves every tier, so effort is what separates them. */
+  it('separates the tiers by effort', () => {
+    expect(ANTHROPIC_COUNCIL_ROUTES_V1.fast.effort).toBe('low');
     expect(ANTHROPIC_COUNCIL_ROUTES_V1.reasoning.effort).toBe('high');
     expect(ANTHROPIC_COUNCIL_ROUTES_V1.balanced.effort).toBe('medium');
   });

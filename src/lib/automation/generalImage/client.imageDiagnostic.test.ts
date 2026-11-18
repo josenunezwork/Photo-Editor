@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerClient } from './client';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION as revision, GeneralImageImageServiceError } from './errors';
 import { encodeGeneralImagePixels } from './pixels';
+import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { READY_MODEL_CALL_CAPACITY } from '@/test/generalImageStatusFixture';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageServiceRequest } from './types';
 const pixels = encodeGeneralImagePixels(1, 1, new Uint8Array([10, 20, 30, 1]))!;
 const input: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Change the wall', source: { ...pixels, id: 'source', name: 'Source', role: 'source' }, mask: null, maxCostMicros: 1000 };
@@ -30,6 +33,28 @@ describe('image-edit-only response diagnostic negotiation', () => {
     const result = { pixels, summary: 'Changed', measurements: {}, chargedMicros: 1000, costStatus: 'upper-bound' };
     const oldSuccess = vi.fn(async () => new Response(JSON.stringify(result))); vi.stubGlobal('fetch', oldSuccess);
     expect(await client.imageEdit(input, new AbortController().signal)).toEqual(result); expect(oldSuccess).toHaveBeenCalledOnce();
+  });
+  it('asks for the local critic only after the worker status advertised it, so an older worker keeps its exact feature match', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, modelCallCapacity: READY_MODEL_CALL_CAPACITY };
+    const result = { pixels, summary: 'Changed', measurements: {}, chargedMicros: 1000, costStatus: 'upper-bound' };
+    for (const [advertised, expected] of [[false, `features=${revision}`], [true, `features=${revision},${GENERAL_IMAGE_LOCAL_CRITIC_FEATURE}`]] as const) {
+      const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes('/v1/status') ? { ...status, ...(advertised && url.includes(GENERAL_IMAGE_LOCAL_CRITIC_FEATURE) ? { localCritic: { version: GENERAL_IMAGE_LOCAL_CRITIC_FEATURE, ready: true } } : {}) } : result)));
+      vi.stubGlobal('fetch', fetcher);
+      const client = createGeneralImageWorkerClient(uri);
+      expect(await client.status(new AbortController().signal)).toMatchObject(advertised ? { localCritic: { ready: true } } : {});
+      await client.imageEdit(input, new AbortController().signal);
+      expect((fetcher.mock.calls.at(-1) as unknown as [string])[0]).toBe(`http://127.0.0.1:48732/v1/image-edit?${expected}`);
+    }
+  });
+  it('carries the worker\'s local critic report on a success and refuses a malformed one', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const localCritic = { verdict: 'broken', defects: ['checkerboard'], repairs: [], measurements: { checkerFraction: 0.2 }, summary: 'Checkerboard.' };
+    const result = { pixels, summary: 'Changed', measurements: {}, chargedMicros: 1000, costStatus: 'upper-bound', localCritic };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(result))));
+    expect(await createGeneralImageWorkerClient(uri).imageEdit(input, new AbortController().signal)).toEqual(result);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ...result, localCritic: { ...localCritic, verdict: 'fine' } }))));
+    await expect(createGeneralImageWorkerClient(uri).imageEdit(input, new AbortController().signal)).rejects.toBeInstanceOf(Error);
   });
   it('quarantines malformed diagnostics without exposing raw fields or retrying', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

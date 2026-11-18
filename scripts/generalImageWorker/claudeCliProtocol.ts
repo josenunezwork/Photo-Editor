@@ -6,7 +6,7 @@ import { GeneralImageModelTurnError, type GeneralImageModelTurnFailureReason } f
 import type { GeneralImageModelRequest, GeneralImageModelUsage, GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
-export const CLAUDE_CLI_DEFAULT_MODEL = 'claude-opus-5-5';
+export const CLAUDE_CLI_DEFAULT_MODEL = 'claude-fable-5-2';
 const ACKNOWLEDGEMENT = 'Structured output provided successfully';
 /** StructuredOutput calls one CLI turn may make: the process allows the same count (MAX_STRUCTURED_OUTPUT_RETRIES, --max-turns). */
 export const CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS = 3;

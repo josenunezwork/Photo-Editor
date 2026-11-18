@@ -56,7 +56,7 @@ const locationRef = { origin: 'http://127.0.0.1:5173' } as Location;
 function response(overrides: Record<string, unknown> = {}) {
   return {
     actionDigest: FINISH_ACTION_DIGEST, actionId: 'action-local', basedOnObservationDigest: hash('b'),
-    model: 'gemini-3.6-flash', profile: AGENT_RUN_PROFILE,
+    model: 'gemini-4-carbon', profile: AGENT_RUN_PROFILE,
     proposal: { kind: 'finish', outcomeCode: 'completed' }, runId: 'run-local', turn: 1,
     version: AGENT_RUN_PROTOCOL_VERSION, ...overrides,
   };
@@ -94,10 +94,10 @@ describe('Agent Run local companion browser boundary', () => {
   it('requires the explicit fixed Gemini Agent Run route before reporting readiness', async () => {
     const disabled: typeof fetch = async () => new Response(JSON.stringify({ ready: false }));
     const malformed: typeof fetch = async () => new Response(JSON.stringify({ model: 'gemini-3.5-flash-lite', profile: AGENT_RUN_PROFILE, ready: true }));
-    const ready: typeof fetch = async () => new Response(JSON.stringify({ model: 'gemini-3.6-flash', profile: AGENT_RUN_PROFILE, provider: 'hidden provider object', ready: true }));
+    const ready: typeof fetch = async () => new Response(JSON.stringify({ model: 'gemini-4-carbon', profile: AGENT_RUN_PROFILE, provider: 'hidden provider object', ready: true }));
     await expect(getAgentCompanionStatus({ documentRef, fetcher: disabled, locationRef })).resolves.toEqual({ ready: false });
     await expect(getAgentCompanionStatus({ documentRef, fetcher: malformed, locationRef })).resolves.toEqual({ ready: false, reason: 'incompatible' });
-    await expect(getAgentCompanionStatus({ documentRef, fetcher: ready, locationRef })).resolves.toEqual({ model: 'gemini-3.6-flash', profile: 'agentic-reasoning-v1', ready: true });
+    await expect(getAgentCompanionStatus({ documentRef, fetcher: ready, locationRef })).resolves.toEqual({ model: 'gemini-4-carbon', profile: 'agentic-reasoning-v1', ready: true });
   });
 
   it('fails readiness closed for malformed, non-OK, oversized, unavailable, and timed-out status replies', async () => {
@@ -105,7 +105,7 @@ describe('Agent Run local companion browser boundary', () => {
       headers: { 'content-length': String(MAX_AGENT_JSON_BYTES + 1) },
     });
     const malformed: typeof fetch = async () => new Response('{not-json');
-    const nonOk: typeof fetch = async () => new Response(JSON.stringify({ ready: true, model: 'gemini-3.6-flash', profile: AGENT_RUN_PROFILE }), { status: 503 });
+    const nonOk: typeof fetch = async () => new Response(JSON.stringify({ ready: true, model: 'gemini-4-carbon', profile: AGENT_RUN_PROFILE }), { status: 503 });
     const unavailable: typeof fetch = (() => { throw new Error('no local server'); }) as unknown as typeof fetch;
     await expect(getAgentCompanionStatus({ documentRef, fetcher: oversizedHeader, locationRef })).resolves.toEqual({ ready: false });
     await expect(getAgentCompanionStatus({ documentRef, fetcher: malformed, locationRef })).resolves.toEqual({ ready: false });
@@ -315,7 +315,7 @@ describe('Agent Run local companion browser boundary', () => {
     await expect(attempt(response({ model: 'gemini-3.5-flash-lite' }))).rejects.toMatchObject({ code: 'invalid-response' });
     // A narration-free proposal stays on the established byte-identical V1 digest.
     const received = await attempt(response());
-    expect(received).toMatchObject({ actionDigest: FINISH_ACTION_DIGEST, model: 'gemini-3.6-flash' });
+    expect(received).toMatchObject({ actionDigest: FINISH_ACTION_DIGEST, model: 'gemini-4-carbon' });
     expect('intent' in received).toBe(false);
     expect('expectation' in received).toBe(false);
   });

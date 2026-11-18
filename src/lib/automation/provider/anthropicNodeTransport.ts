@@ -32,8 +32,13 @@ export { ANTHROPIC_AUTOMATION_DEFAULT_MODEL } from './anthropicDefaults';
 
 /** The external Node runner's defaults; no Anthropic credential reaches the browser bundle. */
 export const ANTHROPIC_AUTOMATION_DEFAULT_ENDPOINT = 'https://api.anthropic.com/v1/messages';
-/** Pinned wire version. Changing it is an API migration, not a tuning knob. */
-export const ANTHROPIC_AUTOMATION_API_VERSION = '2023-06-01';
+/**
+ * Pinned wire version. Changing it is an API migration, not a tuning knob.
+ * 2026-10-21 rejects `temperature`/`top_p`/`top_k` (never sent here), a
+ * `document` block in an assistant turn and cited text in a user turn (this
+ * transport builds neither), so the move from 2023-06-01 changed no body.
+ */
+export const ANTHROPIC_AUTOMATION_API_VERSION = '2026-10-21';
 
 const ANTHROPIC_JSON_MAX_DEPTH = 32;
 const ANTHROPIC_JSON_MAX_NODES = 10_000;
@@ -394,9 +399,12 @@ export function anthropicMessagesRequestBody(
     ...(tools.length > 0 ? {
       // `parallel_tool_calls: false` on the internal wire is expressed here;
       // the Messages API carries the flag on tool_choice, not at top level.
+      // A forced choice (`any`) is a 400 on the newest Claude models, so a
+      // required call is asked for as `auto`; the caller's instructions name
+      // the tool and a text-only answer still fails the caller's own check.
       tool_choice: {
         disable_parallel_tool_use: true,
-        type: request.tool_choice === 'required' ? 'any' : 'auto',
+        type: 'auto',
       },
       tools: tools.map((tool) => ({
         description: tool.description,

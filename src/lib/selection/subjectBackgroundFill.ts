@@ -4,6 +4,7 @@ import { labelComponents, nearestSiteIndex, squaredDistanceTransform } from '@/l
 import { sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { resampleSourceOpaque } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
+import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
 
 export { extractGroundedContactShadowAlpha8, tightenSubjectEdgeSpill, upsampleAlpha8Bilinear } from './subjectMattePreparation';
 
@@ -22,6 +23,8 @@ export interface SubjectBackgroundFillOptions {
   readonly shadow?: ContactShadowPolicy;
   /** Optional smooth studio-sweep illumination model (working or source resolution). */
   readonly sweep?: StudioSweepField | null;
+  /** Enables boundary transmission for a separately verified studio-glass contour. */
+  readonly refractiveTrimap?: boolean;
   /** Optional per-channel 256-entry sRGB8 tone LUTs applied to foreground product pixels only. */
   readonly toneLuts?: readonly [Uint8Array, Uint8Array, Uint8Array] | null;
 }
@@ -93,9 +96,10 @@ export function decontaminateSubjectForeground(input: {
   readonly subjectAlpha: Uint8Array;
   readonly background?: readonly [number, number, number];
   readonly sweep?: StudioSweepField | null;
+  readonly refractiveTrimap?: boolean;
   readonly toneLuts?: readonly [Uint8Array, Uint8Array, Uint8Array] | null;
 }): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null } {
-  const { width, height, rgba, subjectAlpha, sweep = null, toneLuts = null } = input;
+  const { width, height, rgba, subjectAlpha, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
   const bg = input.background ?? [255, 255, 255];
   const n = width * height;
   if (rgba.length !== n * 4 || subjectAlpha.length !== n) {
@@ -124,16 +128,20 @@ export function decontaminateSubjectForeground(input: {
   // while leaving opaque labels, caps, dark refractive rims and coloured surfaces untouched.
   if (sweep && glassFactor && glassModified) {
     const sxScale = sweep.width / width, syScale = sweep.height / height;
+    const rim = refractiveTrimap ? measureRefractiveRimProfiles(width, height, subjectAlpha) : null;
+    const bLin = new Float64Array(3);
     for (let y = 0; y < height; y += 1) {
       const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * syScale));
       for (let x = 0; x < width; x += 1) {
         const i = y * width + x;
-        if (subjectAlpha[i]! < 200) continue;
+        const sa = subjectAlpha[i]!;
+        if (!sa) continue;
+        const boundary = rim !== null && withinRefractiveRim(rim, x, y);
+        if (sa < 200 && !boundary) continue;
         const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sxScale));
         sampleStudioSweepAt(sweep, wx, wy, bPix);
         const p = i * 4;
         let srgbDiff = 0, rMax = 0, rMin = Infinity;
-        const bLin = [0, 0, 0];
         for (let c = 0; c < 3; c += 1) {
           const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
           bLin[c] = Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
@@ -144,7 +152,19 @@ export function decontaminateSubjectForeground(input: {
           rMin = Math.min(rMin, ratio);
         }
         const relChroma = rMax - rMin;
-        if (srgbDiff <= sweep.sweepThreshold + 24 && relChroma <= 0.075 && rMin >= 0.62) {
+        if (rim && rMax > 1.025) continue;
+        if (boundary && srgbDiff <= sweep.sweepThreshold + 12 && relChroma <= 0.075 && rMin >= 1 - 0.45 * alpha[i]!) {
+          const a = alpha[i]!;
+          // The rim sample already mixes covered glass with uncovered sweep. Solve that mix once
+          // before the compositor applies coverage against the new backdrop.
+          for (let c = 0; c < 3; c++) {
+            const ratio = SRGB8_TO_LINEAR[rgba[p + c]!]! / bLin[c]!;
+            const transmission = Math.min(1, 1 + (ratio - 1) / a);
+            foreground[p + c] = encodeLinear(transmission * targetLin[c]!);
+          }
+          glassFactor[i] = 1;
+          glassModified[i] = 1;
+        } else if (sa >= 200 && srgbDiff <= sweep.sweepThreshold + 24 && relChroma <= 0.075 && rMin >= 0.62) {
           const glassBlend = (1 - smoothstep(sweep.sweepThreshold, sweep.sweepThreshold + 24, srgbDiff))
             * (1 - smoothstep(0.04, 0.075, relChroma));
           if (glassBlend > 0.015) {
@@ -167,6 +187,7 @@ export function decontaminateSubjectForeground(input: {
       const i = y * width + x;
       const saCenter = subjectAlpha[i]!;
       if (saCenter === 0 || saCenter === 255) continue;
+      if (refractiveTrimap && glassFactor?.[i] === 1) continue;
       const a = alpha[i]!;
       if (a <= 0 || a >= 1) continue;
       let nearestCore = -1, bestCoreDist = Infinity;
@@ -326,7 +347,8 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
   const { width, height, rgba, subjectAlpha, shadow = 'keep', sweep = null, toneLuts = null } = options;
   const background = options.background ?? [255, 255, 255];
   const n = width * height;
-  const { foreground, alpha } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts });
+  const { foreground, alpha } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts,
+    refractiveTrimap: options.refractiveTrimap });
   const bgLin = [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!] as const;
   const out = new Uint8Array(n * 4);
 
@@ -468,6 +490,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
 
   const { foreground: sourceFg, alpha: sourceAlpha, glassModified } = decontaminateSubjectForeground({
     width: sw, height: sh, rgba, subjectAlpha, background, sweep, toneLuts: input.toneLuts ?? null,
+    refractiveTrimap: input.refractiveTrimap,
   });
 
   const { width: dw, height: dh } = targetSize;
@@ -567,6 +590,11 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
     for (let dy = 0; dy < dh; dy += 1) {
       const sy = Math.round((dy + 0.5 - transform.translateY) / transform.scale - 0.5);
       if (sy < 0 || sy >= sh) continue;
+      // A glass wall can carry sweep tint right up to the foot. Ease in the grounded
+      // shadow there so its upper edge cannot create a straight line across the sweep.
+      const grounding = input.refractiveTrimap
+        ? smoothstep(0.92, 1, (sy - sourceBbox.y) / sourceBbox.height) : 1;
+      if (grounding === 0) continue;
       const wy = Math.min(sweep.height - 1, Math.floor((sy + 0.5) * sweep.height / sh));
       for (let dx = 0; dx < dw; dx += 1) {
         const di = dy * dw + dx;
@@ -591,7 +619,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
         const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
         const cleanFade = smoothstep(deadband, deadband * 2.8, rawDrop);
-        darkening[di] = rawDrop * reachFade * cleanFade * (1 - outAlpha[di]!);
+        darkening[di] = rawDrop * reachFade * cleanFade * grounding * (1 - outAlpha[di]!);
       }
     }
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh);

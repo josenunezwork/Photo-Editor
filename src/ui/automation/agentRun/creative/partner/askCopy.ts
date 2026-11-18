@@ -111,6 +111,7 @@ export const ASK_COPY = Object.freeze({
   // MAGIC1 A1: the bar over the photo, and Ask's own line in the conversation.
   draftMoreParts: (count: number) => `…and ${count.toString()} more`,
   draftBar: 'Draft on your photo', before: 'Before', holdBefore: 'Hold to See Before', discard: 'Discard', checking: 'Checking…',
+  keys: 'Keys',
   beforeHeld: 'Showing the photo before this draft. Release to keep it.', beforeShown: 'The photo before this draft',
   replyUndone: 'Undone. The photo is back to how it was.',
   // MAGIC1 A2: strength on the bar, and the likely next words after a draft.
@@ -296,14 +297,19 @@ export const ASK_STARTERS: readonly AskStarter[] = Object.freeze([
   { id: 'sepia', label: 'Sepia', text: 'sepia', group: 'finishing', property: 'sepia' },
 ]);
 
-const ASK_SET_STARTER_IDS: ReadonlySet<string> = new Set(['brighter', 'warmer', 'contrast', 'golden-hour', 'cinematic', 'noir']);
+const ASK_SET_STARTER_IDS: readonly string[] = ['warmer', 'brighter', 'contrast', 'golden-hour', 'cinematic', 'noir'];
 
 /**
- * Starting points offered when Ask covers a set of project photos and no single photo. Each one's words
- * compile to direct, on-device adjustments for every photo in the set; `enhance` is left out because a set
- * reads it as an image-engine step.
+ * Starting points offered when Ask covers a set of project photos and no single photo. Each one's words compile to
+ * on-device work for every photo in the set: a white background from each photo's own cutout, the others as direct
+ * adjustments. `enhance` is left out because a set reads it as an image-engine step. The first three are shown as
+ * picture tiles; the rest as a row of words.
  */
-export const ASK_SET_STARTERS: readonly AskStarter[] = Object.freeze(ASK_STARTERS.filter(starter => ASK_SET_STARTER_IDS.has(starter.id)));
+export const ASK_SET_STARTERS: readonly AskStarter[] = Object.freeze([
+  Object.freeze({ id: 'set-white-background', label: 'White background', text: 'Put them on a white background', group: 'background' as const }),
+  ...ASK_SET_STARTER_IDS.map(id => ASK_STARTERS.find(starter => starter.id === id)!),
+]);
+export const ASK_SET_TILE_STARTER_COUNT = 3;
 
 export const ASK_SUBJECT_STARTERS: readonly AskStarter[] = Object.freeze([
   { id: 'blur-background', label: 'Blur background', text: 'Blur the background', group: 'background' },

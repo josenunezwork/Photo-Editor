@@ -456,6 +456,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodReferenceWitnessTypes.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodUnavailable.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/modelRouting.ts' },
+  // Set review's Compare view and the set measurements behind it download on the first switch to Compare.
+  { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx' },
+  { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetCompare.ts' },
+  { chunk: 'ask-set-compare', match: 'exact', path: 'src/lib/marketplace/setSummary.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetController.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx' },
@@ -543,6 +547,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     match: 'exact' as const,
     path,
   })),
+  // These helpers call back into editor-core's effect registry and editor store.
+  // Leaving them in the shared shell chunk makes it and editor-core import each
+  // other, so keymap can read the Ask shortcuts before they initialize.
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/effect/effectHistoryCopy.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerDuplicateRequest.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   // Layered Export opens only from File > Export Layered, after a click, behind the same
   // retryable seat as Export; its copy stays precached because useDocumentIO reads it.

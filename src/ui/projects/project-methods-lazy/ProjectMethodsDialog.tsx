@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { methodSampleSelectionView, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
 import type { ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
@@ -10,7 +11,7 @@ import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { acceptProjectSample, localThumbnail, deleteProjectMethodVersion, projectMethodRunSubmission, projectSampleOption, proveProjectMethod,
+import { acceptProjectSample, localThumbnailDataUrl, deleteProjectMethodVersion, projectMethodRunSubmission, projectSampleOption, proveProjectMethod,
   projectMethodSubjectEvidence, readSavedProjectMethods, saveProvenProjectMethod, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
   type ProjectMethodSourceReader, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
@@ -27,7 +28,7 @@ export interface ProjectMethodsDialogProps {
   readonly selectedIds: readonly string[];
   readonly actions: CanvasActions | null;
   readonly reviewJobId?: string | null;
-  readonly onOpenInAsk?: (documentRefId: string) => void;
+  readonly onOpenInAsk?: (documentRefIds: readonly string[]) => void;
   /** Records the reviewed run so a remounted project page reopens it. */
   readonly onReviewJob?: (jobId: string) => void;
   readonly onClose: () => void;
@@ -100,7 +101,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       const built: MethodSampleOption[] = [];
       for (const id of scopeIds) {
         const ref = project.documents.find(item => item.id === id);
-        if (ref) built.push(await projectSampleOption(ref, await thumbnailPixels(localThumbnail(ref))));
+        if (ref) built.push(await projectSampleOption(ref, await thumbnailPixels(await localThumbnailDataUrl(ref))));
       }
       if (!live.current) return;
       const picks = built.length >= 3 ? suggestProjectSamples(built) : [];
@@ -253,7 +254,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 className={`focus-ring grid w-full gap-1 rounded border p-1.5 text-left ${chosen ? 'border-accent bg-accent-surface' : 'border-border bg-panel-raised hover:bg-hover'}`}
                 data-project-method-sample-option={id}
                 onClick={() => setSamples(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])} type="button">
-                <span className="grid h-[96px] place-items-center overflow-hidden rounded bg-input">{localThumbnail(ref) ? <img alt="" className="max-h-full max-w-full object-contain" src={localThumbnail(ref)!} /> : null}</span>
+                <span className="grid h-[96px] place-items-center overflow-hidden rounded bg-input"><LibraryThumbnailImage className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" /></span>
                 <span className="truncate text-[11px] text-primary">{ref?.title ?? id}</span>
                 <span className="text-[10px] text-secondary">{option.group}{suggested.includes(id) ? ` · ${COPY.suggested}` : ''}</span>
               </button></li>;

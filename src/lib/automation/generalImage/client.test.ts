@@ -9,6 +9,7 @@ import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from './localRepairInputTypes
 import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTypes';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
+import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, createGeneralImageWorkerClient, createProjectMethodAuthoringClient, parseGeneralImagePairing } from './client';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
@@ -39,15 +40,16 @@ describe('paired image worker transport', () => {
     let requests = 0;
     const fetcher = vi.fn(async (_input: RequestInfo | URL, _options?: RequestInit) => {
       requests += 1;
-      return new Response(JSON.stringify(requests === 1 ? base : { ...base, originalReference, modelCallCapacity }));
+      return new Response(JSON.stringify(requests <= 2 ? base : { ...base, originalReference, modelCallCapacity }));
     });
     vi.stubGlobal('fetch', fetcher);
     const client = createGeneralImageWorkerClient(uri);
     expect(fetcher).not.toHaveBeenCalled();
     expect(await client.status(new AbortController().signal)).toMatchObject({ runtime: 'unavailable', providerReady: false, originalReference, modelCallCapacity });
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenCalledTimes(3);
     const sharedFeatures = [GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA, GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA];
     const expectedFeatures = [
+      [...sharedFeatures, GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_LOCAL_CRITIC_FEATURE, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA],
       [...sharedFeatures, GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA],
       [...sharedFeatures, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA],
     ];
@@ -64,7 +66,7 @@ describe('paired image worker transport', () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify(base)));
     vi.stubGlobal('fetch', fetcher);
     await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
   it('rejects malformed wire responses before returning to the controller', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

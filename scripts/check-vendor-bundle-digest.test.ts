@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+import { GEMINI_LATEST_MODEL } from '@/lib/automation/provider/providerDefaults';
 
 import {
   HOSTED_AGENT_TURN_CORE_PATH,
@@ -21,5 +23,12 @@ describe('the vendored provider-turn bundle', () => {
     expect(HOSTED_AGENT_TURN_CORE_PATH).toBe(
       'supabase/functions/agent-provider-turn/vendor/hosted_agent_turn_core.mjs',
     );
+  });
+
+  it('exports the current Gemini model from the generated bundle', async () => {
+    const { HOSTED_AGENT_TURN_MODEL } = await vi.importActual<
+      typeof import('../supabase/functions/agent-provider-turn/vendor/hosted_agent_turn_core')
+    >(`../${HOSTED_AGENT_TURN_CORE_PATH}`);
+    expect(HOSTED_AGENT_TURN_MODEL).toBe(GEMINI_LATEST_MODEL);
   });
 });

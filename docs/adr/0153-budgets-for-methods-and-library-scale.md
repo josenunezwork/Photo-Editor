@@ -36,3 +36,16 @@ agentic 845 → 850 kB).
 On-demand Agent Run 455 → 460 kB (measured 455.06 kB) for product-group tone in whole-set Ask review (ADR 0155) and
 the Ask Keep-undo fixes; non-Agent on-demand 845 → 855 kB (measured 846.26 kB; agentic 850 → 860 kB) for Cull compare
 and ZIP/folder export, both loaded on first use.
+
+## Fourth amendment (2026-11-17)
+
+Install precache 1545 → 1555 kB (measured 1547.24 kB) for the engine request's on-device quick version (shown on the
+photo within half a second while the engine works, never keepable) and keyboard-driven Ask and engine review. Both
+are part of the offline-capable engine panel and Ask surfaces; nothing dormant joined the precache.
+
+## Fifth amendment (2026-11-17)
+
+On-demand Agent Run 460 → 470 kB (measured 461.90 kB) for Ask's per-photo edit memory ("than last time", "same as
+before", exact removal of an earlier Keep); non-Agent on-demand 855 → 865 kB (measured 855.87 kB; agentic 860 → 870
+kB) for the clear-glass cutout and the method exceptions/escalation block. All of it loads on first use; entry, boot
+and install precache are unchanged.

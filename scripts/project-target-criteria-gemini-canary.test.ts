@@ -88,7 +88,7 @@ describe('Project Mission criteria Gemini canary', () => {
       expect(await main(LIVE_ARGS, {}, (line) => output.push(line), injected)).toBe(0);
       expect(requests).toEqual([createProjectTargetCriteriaGeminiCanaryRequest(expect.any(String))]);
       const request = requests[0] as ReturnType<typeof createProjectTargetCriteriaGeminiCanaryRequest>;
-      expect(request).toMatchObject({ input: [{ content: [{ text: FIXED_TEXT, type: 'input_text' }], role: 'user' }], max_output_tokens: 1024, model: 'gemini-3.5-flash-lite', parallel_tool_calls: false, store: false, tool_choice: 'required' });
+      expect(request).toMatchObject({ input: [{ content: [{ text: FIXED_TEXT, type: 'input_text' }], role: 'user' }], max_output_tokens: 1024, model: 'gemini-4-carbon', parallel_tool_calls: false, store: false, tool_choice: 'required' });
       expect(request.instructions).toBe(projectTargetCriteriaPlanningInstruction('initial'));
       expect(fetchCalls).toHaveBeenCalledTimes(1);
       expect(output).toEqual([canaryOutput('accepted-metadata-landscape', 1, ['criteria-expected'])]);
@@ -118,7 +118,7 @@ describe('Project Mission criteria Gemini canary', () => {
       expect(await main(LIVE_ARGS, {}, (line) => output.push(line), injected)).toBe(0);
       expect(fetcher).toHaveBeenCalledTimes(1);
       const calls = fetcher.mock.calls as unknown as Array<[unknown, RequestInit]>;
-      expect(String(calls[0][0])).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
+      expect(String(calls[0][0])).toBe('https://generativelanguage.googleapis.com/v1/models/gemini-4-carbon:generateContent');
       const body = JSON.parse(calls[0][1].body as string) as {
         contents: Array<{ parts: Array<{ text?: string }> }>;
         generationConfig: Record<string, unknown>;
@@ -129,7 +129,7 @@ describe('Project Mission criteria Gemini canary', () => {
       expect(body.contents).toEqual([{ parts: [{ text: FIXED_TEXT }], role: 'user' }]);
       expect(JSON.stringify(body.contents)).not.toMatch(/(?:inlineData|fileData|image|project|document|path|title|identifier)/i);
       expect(body.systemInstruction.parts).toEqual([{ text: projectTargetCriteriaPlanningInstruction('initial') }]);
-      expect(body.generationConfig).toEqual({ maxOutputTokens: 1024, thinkingConfig: { thinkingLevel: 'minimal' } });
+      expect(body.generationConfig).toEqual({ maxOutputTokens: 1024, thinkingConfig: { thinkingLevel: 'low' } });
       expect(body.store).toBe(false);
       expect(body.toolConfig.functionCallingConfig).toEqual({ allowedFunctionNames: ['gimpshop_submit_project_target_criteria'], mode: 'ANY' });
       expect(output).toEqual([canaryOutput('accepted-metadata-landscape', 1, ['criteria-expected'])]);

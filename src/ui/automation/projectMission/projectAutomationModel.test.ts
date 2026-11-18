@@ -632,7 +632,7 @@ describe('project automation model', () => {
       maxOutputTokens: 2048,
       observedRound: 1,
       finalStage: 'plan-validated',
-      thinkingLevel: 'minimal',
+      thinkingLevel: 'low',
     });
     expect(approved.planFingerprint).not.toBe(
       projectAutomationSubmission(approvedPlan, 'treatment-run-123')
@@ -755,7 +755,7 @@ describe('project automation model', () => {
       maxOutputTokens: 2048,
       observedRound: 2,
       finalStage: 'plan-validated',
-      thinkingLevel: 'minimal',
+      thinkingLevel: 'low',
     });
     expect(
       aiTreatmentPlanningActivityProvenance('reasoning', {

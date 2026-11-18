@@ -1,13 +1,10 @@
 import { isRecord } from '@/lib/guards';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { MethodAuthoringBeforePaidDispatch, prepareMethodAuthoringContract, type MethodAuthorTransport, type MethodAuthorUsage } from './methodAuthoring';
-import { latestOpenAIModelAlias, OPENAI_MODEL_TOKEN_LIMITS, openAIModelCostMicros, readOpenAIModelIds } from './providerRouting';
+import { latestOpenAIModelAlias, OPENAI_MODEL_TOKEN_LIMITS, parseProviderUsage, readOpenAIModelIds, upperModelCostMicros } from './providerRouting';
 import { boundedGeminiJson } from './geminiProviderRouting';
 
 const { reserveMicros } = PROJECT_METHOD_AUTHORING;
-const usageCount = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 10_000_000;
-
 /** A separate Responses route has no image broker, tools, task targets or implicit retry. */
 export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeof fetch }): MethodAuthorTransport {
   const fetcher = options.fetcher ?? fetch;
@@ -21,10 +18,8 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
         const contract = prepareMethodAuthoringContract(admission, images, 'preflight');
         const model = resolved ?? latestOpenAIModelAlias(await readOpenAIModelIds(fetcher, options.key, signal), 'sol');
         if (!model) throw new MethodAuthoringBeforePaidDispatch('The latest Sol model has no reviewed authoring price.');
-        // Both Sol aliases use the same conservative ceiling for admission and settlement.
-        const pricingModel = model === 'gpt-6.2-sol' ? 'gpt-6.1-sol' : model;
         const { input: maxInputTokens, output: maxOutputTokens } = OPENAI_MODEL_TOKEN_LIMITS;
-        const upperCostMicros = (inputTokens: number) => openAIModelCostMicros(pricingModel, inputTokens, maxOutputTokens);
+        const upperCostMicros = (inputTokens: number) => upperModelCostMicros(model, inputTokens, maxOutputTokens);
         if (upperCostMicros(maxInputTokens) > reserveMicros) throw new MethodAuthoringBeforePaidDispatch('The resolved author model exceeds the reservation.', true);
         resolved ??= model;
         const content = [{ type: 'input_text', text: contract.metadata }, ...contract.images.flatMap(image => [
@@ -58,14 +53,13 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
         let usage: MethodAuthorUsage | undefined;
         // Keep observed overages truthful; token limits are an admission bound, not a billing assertion.
         if (isRecord(raw) && responseModel && raw.service_tier === 'default' && isRecord(raw.usage)) {
-          const input = raw.usage.input_tokens, output = raw.usage.output_tokens, details = raw.usage.input_tokens_details;
-          const cached = isRecord(details) ? details.cached_tokens ?? 0 : 0;
-          const written = isRecord(details) ? details.cache_write_tokens ?? 0 : 0;
-          if (usageCount(input) && usageCount(output) && (details === undefined || isRecord(details))
-            && usageCount(cached) && usageCount(written) && cached + written <= input) {
-            usage = { inputTokens: input, outputTokens: output, cachedInputTokens: cached, cacheWriteTokens: written };
-            exceededTokenLimits = input > maxInputTokens || output > maxOutputTokens;
-            actualMicros = openAIModelCostMicros(pricingModel, input, output);
+          const details = raw.usage.input_tokens_details;
+          const reported = details === undefined || isRecord(details) ? parseProviderUsage(raw.usage, model, 10_000_000, 10_000_000) : null;
+          if (reported) {
+            const { estimatedCostMicros, ...tokens } = reported;
+            usage = tokens;
+            exceededTokenLimits = reported.inputTokens > maxInputTokens || reported.outputTokens > maxOutputTokens;
+            actualMicros = estimatedCostMicros;
           }
         }
         let result: unknown = null;

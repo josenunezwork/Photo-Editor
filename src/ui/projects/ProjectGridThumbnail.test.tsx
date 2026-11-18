@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, expect, it, vi } from 'vitest';
+import { loadProject, saveProject } from '@/lib/library/libraryDb';
+import { resetLibraryThumbnailUrlsForTests } from '@/lib/library/libraryThumbnailUrls';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { clearProjectThumbnailCacheForTests, readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
@@ -71,4 +74,40 @@ it('shows stored previews, skips hidden queued tiles, and retains completed deri
   await act(async () => { finish(result); await rendering; });
   expect(mocks.render).toHaveBeenCalledOnce();
   expect(mocks.replace).toHaveBeenCalledWith('project', photo, result.durableUrl);
+});
+
+it('reads a stored thumbnail only when its tile mounts, as an object URL, before any sharp render', async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  const createObjectURL = vi.fn(() => 'blob:stored-thumbnail');
+  const original = { createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL };
+  Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+  const jobs: Array<() => Promise<void>> = [];
+  mocks.queue.mockImplementation((work: () => Promise<void>) => { jobs.push(work); return Promise.resolve(); });
+  let notify!: (entries: Array<{ isIntersecting: boolean; target: Element }>) => void;
+  let watched!: Element;
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: typeof notify) { notify = callback; }
+    observe(element: HTMLElement) {
+      watched = element;
+      Object.defineProperties(element, { clientWidth: { value: 240 }, clientHeight: { value: 160 } });
+    }
+    unobserve() {}
+    disconnect() {}
+  });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  const stored: LibraryDocumentRef = { id: 'photo', title: 'Photo', addedAt: 1, width: 6000, height: 4000, layerCount: 1,
+    thumbnail: 'data:image/png;base64,AAAA', source: { kind: 'snapshot', tileDocumentId: 'stored' } };
+  await saveProject({ id: 'project', name: 'Catalogue', createdAt: 1, updatedAt: 2, documents: [stored] });
+  const photo = (await loadProject('project'))!.documents[0]!;
+  expect(createObjectURL).not.toHaveBeenCalled();
+
+  const view = render(<ProjectGridThumbnail projectId="project" photo={photo} square={false} />);
+  act(() => notify([{ isIntersecting: true, target: watched }]));
+  // Until the stored thumbnail arrives, the tile waits for it instead of decoding the full photo.
+  expect(jobs).toHaveLength(0);
+  await waitFor(() => expect(view.container.querySelector('img')?.getAttribute('src')).toBe('blob:stored-thumbnail'));
+  expect(createObjectURL).toHaveBeenCalledOnce();
+  expect(jobs).toHaveLength(0);
+  resetLibraryThumbnailUrlsForTests();
+  Object.assign(URL, original);
 });

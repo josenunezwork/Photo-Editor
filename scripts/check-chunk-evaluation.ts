@@ -9,6 +9,31 @@ export interface ChunkEvaluationOrder {
   readonly worker?: boolean;
 }
 
+/** Rejects static paths that lead from editor-core back to itself before a binding read makes them fatal. */
+export function editorCoreImportCycle(manifest: Manifest): string[] | undefined {
+  const core = Object.keys(manifest).find(key => /^assets\/editor-core-[^/]+\.js$/u.test(manifest[key].file));
+  if (core === undefined) throw new Error('Expected an editor-core chunk in the production manifest.');
+  const visited = new Set<string>();
+
+  function pathToCore(key: string): string[] | undefined {
+    const chunk = manifest[key];
+    if (key === core) return [chunk.file];
+    if (visited.has(key)) return undefined;
+    visited.add(key);
+    for (const dependency of chunk.imports ?? []) {
+      const path = pathToCore(dependency);
+      if (path) return [chunk.file, ...path];
+    }
+    return undefined;
+  }
+
+  for (const dependency of manifest[core].imports ?? []) {
+    const path = pathToCore(dependency);
+    if (path) return [manifest[core].file, ...path];
+  }
+  return undefined;
+}
+
 /** Importing each chunk first exercises both sides of cycles hidden by a warm module registry. */
 export function chunkEvaluationOrders(manifest: Manifest): ChunkEvaluationOrder[] {
   // Ask's workers are emitted under agent-lazy/; any `.worker.ts` entry is evaluated as a worker, never as the app.
@@ -26,7 +51,10 @@ export function chunkEvaluationOrders(manifest: Manifest): ChunkEvaluationOrder[
 /** Uses emitted bytes without the app's preload links, which would hide a first-import failure. */
 export async function checkChunkEvaluation(dist: string): Promise<void> {
   const started = performance.now();
-  const orders = chunkEvaluationOrders(JSON.parse(readFileSync(resolve(dist, '.vite/manifest.json'), 'utf8')) as Manifest);
+  const manifest = JSON.parse(readFileSync(resolve(dist, '.vite/manifest.json'), 'utf8')) as Manifest;
+  const cycle = editorCoreImportCycle(manifest);
+  if (cycle) throw new Error(`Static editor-core import cycle\n${cycle.join(' → ')}`);
+  const orders = chunkEvaluationOrders(manifest);
   const server = createServer((request, response) => {
     const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
     if (pathname === '/') {

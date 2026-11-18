@@ -6,7 +6,7 @@ import { createGeminiVariantRanker, geminiVariantRankerCeilingMicros, parseGemin
 const solid = (value: number, width = 8, height = 8): GeneralImagePixels => ({ width, height, rgbaBase64: Buffer.alloc(width * height * 4, value).toString('base64') });
 const input = { prompt: 'Add a soft contact shadow under the vase.', source: solid(100), mask: null, candidates: [solid(110), solid(120), solid(130)] };
 const usage = { serviceTier: 'standard', promptTokenCount: 4000, candidatesTokenCount: 40, thoughtsTokenCount: 200, totalTokenCount: 4240 };
-const answer = (ranking: unknown, patch: Record<string, unknown> = {}) => ({ modelVersion: 'gemini-3.8-flash', candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: JSON.stringify({ ranking, rationale: 'Candidate 2 has the most natural shadow.' }) }] } }], usageMetadata: usage, ...patch });
+const answer = (ranking: unknown, patch: Record<string, unknown> = {}) => ({ modelVersion: 'gemini-4-carbon', candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: JSON.stringify({ ranking, rationale: 'Candidate 2 has the most natural shadow.' }) }] } }], usageMetadata: usage, ...patch });
 function harness(payload: unknown, tokens = 4000, status = 200) {
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(':countTokens') ? new Response(JSON.stringify({ totalTokens: tokens })) : new Response(JSON.stringify(payload), { status }));
   return { ranker: createGeminiVariantRanker({ apiKey: 'test-key', fetcher }), fetcher };
@@ -16,16 +16,16 @@ const signal = new AbortController().signal;
 describe('Gemini variant ranker', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-11-04T12:00:00Z')); });
   afterEach(() => vi.useRealTimers());
-  it('reserves a small flash ceiling', () => {
-    expect(geminiVariantRankerCeilingMicros()).toBe(20_000);
+  it('reserves a bounded ceiling on the newest Gemini model', () => {
+    expect(geminiVariantRankerCeilingMicros()).toBe(105_000);
   });
   it('ranks with one bounded generateContent call and settles to reported usage', async () => {
     const { ranker, fetcher } = harness(answer([2, 3, 1]));
     const result = await ranker.rank(input, signal, Date.now() + 60_000);
-    expect(result).toMatchObject({ order: [1, 2, 0], costStatus: 'reported', chargedMicros: Math.ceil(4000 * 0.75 + 240 * 3.75) });
+    expect(result).toMatchObject({ order: [1, 2, 0], costStatus: 'reported', chargedMicros: Math.ceil(4000 * 4 + 240 * 20) });
     expect(fetcher).toHaveBeenCalledTimes(2);
     const body = JSON.parse(String(fetcher.mock.calls[1]![1]!.body));
-    expect(fetcher.mock.calls[1]![0]).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
+    expect(fetcher.mock.calls[1]![0]).toBe('https://generativelanguage.googleapis.com/v1/models/gemini-4-carbon:generateContent');
     expect(body.store).toBe(false); expect(body.tools).toBeUndefined();
     expect(body.contents[0].parts.filter((part: Record<string, unknown>) => part.inlineData)).toHaveLength(4);
     expect(body.generationConfig.maxOutputTokens).toBe(2048);
@@ -37,21 +37,21 @@ describe('Gemini variant ranker', () => {
   });
   it('reports the billed charge on an unusable ranking and never retries', async () => {
     const { ranker, fetcher } = harness(answer([1, 1, 2]));
-    await expect(ranker.rank(input, signal, Date.now() + 60_000)).rejects.toMatchObject({ dispatch: 'sent', reason: 'invalid-ranking', chargedMicros: 3900 });
+    await expect(ranker.rank(input, signal, Date.now() + 60_000)).rejects.toMatchObject({ dispatch: 'sent', reason: 'invalid-ranking', chargedMicros: 20_800 });
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
   it('keeps the full ceiling when billing is unknown', async () => {
     const { ranker } = harness(answer([1, 2, 3], { usageMetadata: undefined }));
-    await expect(ranker.rank(input, signal, Date.now() + 60_000)).rejects.toMatchObject({ dispatch: 'sent', reason: 'usage-invalid', chargedMicros: 20_000 });
+    await expect(ranker.rank(input, signal, Date.now() + 60_000)).rejects.toMatchObject({ dispatch: 'sent', reason: 'usage-invalid', chargedMicros: 105_000 });
     const inconsistent = harness(answer([1, 2, 3], { usageMetadata: { ...usage, thoughtsTokenCount: undefined } }));
-    await expect(inconsistent.ranker.rank(input, signal, Date.now() + 60_000)).rejects.toMatchObject({ dispatch: 'sent', reason: 'usage-invalid', chargedMicros: 20_000 });
+    await expect(inconsistent.ranker.rank(input, signal, Date.now() + 60_000)).rejects.toMatchObject({ dispatch: 'sent', reason: 'usage-invalid', chargedMicros: 105_000 });
     const failed = harness({}, 4000, 429);
-    await expect(failed.ranker.rank(input, signal, Date.now() + 60_000)).rejects.toMatchObject({ dispatch: 'sent', reason: 'http-429', chargedMicros: 20_000 });
+    await expect(failed.ranker.rank(input, signal, Date.now() + 60_000)).rejects.toMatchObject({ dispatch: 'sent', reason: 'http-429', chargedMicros: 105_000 });
   });
   it('settles a ranking whose usage omits thinking, as Gemini reports it (w14 truck rank-1)', async () => {
     const truck = { promptTokenCount: 5836, candidatesTokenCount: 54, totalTokenCount: 5890, promptTokensDetails: [{ modality: 'TEXT', tokenCount: 436 }, { modality: 'IMAGE', tokenCount: 5400 }], serviceTier: 'standard' };
     const { ranker } = harness(answer([3, 1, 2], { usageMetadata: truck, responseId: 'r' }), 5836);
-    await expect(ranker.rank(input, signal, Date.now() + 60_000)).resolves.toMatchObject({ order: [2, 0, 1], costStatus: 'reported', chargedMicros: Math.ceil(5836 * 0.75 + 54 * 3.75) });
+    await expect(ranker.rank(input, signal, Date.now() + 60_000)).resolves.toMatchObject({ order: [2, 0, 1], costStatus: 'reported', chargedMicros: Math.ceil(5836 * 4 + 54 * 20) });
   });
   it('adds native edge tiles for downscaled views and drops them when the count is over bound', async () => {
     const big = { ...input, source: solid(100, 1000, 800), candidates: [solid(110, 1000, 800), solid(120, 1000, 800), solid(130, 1000, 800)] };

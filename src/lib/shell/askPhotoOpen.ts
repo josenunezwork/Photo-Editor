@@ -1,3 +1,4 @@
+import { anyProjectPhotoSelected, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useAgentWorkspaceStore } from './agentWorkspaceLayout';
 
 /** Reserves presentation before the importer publishes its first fitted frame. */
@@ -16,4 +17,21 @@ export function loadAskAtIdle(load: () => Promise<unknown>, settled: (available:
     cancelled = true;
     if (idle) window.cancelIdleCallback(token); else window.clearTimeout(token);
   };
+}
+
+/**
+ * Selecting photos in a project is the moment before Ask is opened on them, so Ask's code is warmed then, at idle,
+ * and opening it shows the set at once instead of a loading line. Loading code captures and sends nothing. A failed
+ * load is tried again on the next selection change.
+ */
+export function preloadAskOnProjectSelection(load: () => Promise<unknown>): () => void {
+  let loaded = false;
+  let pending: (() => void) | null = null;
+  const consider = () => {
+    if (loaded || pending || !anyProjectPhotoSelected()) return;
+    pending = loadAskAtIdle(load, available => { pending = null; loaded = available; });
+  };
+  const unsubscribe = subscribeProjectPhotoSelection(consider);
+  consider();
+  return () => { unsubscribe(); pending?.(); pending = null; };
 }

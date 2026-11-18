@@ -691,8 +691,8 @@ describe('reviewed workflow on-demand families', () => {
 
 describe('marketplace shared numerical leaf', () => {
   it('routes only the reviewed chunks to one non-Agent root', () => {
-    expect([...chunkPolicy.MARKETPLACE_BATCH_ON_DEMAND_CHUNK_NAMES]).toEqual(['marketplace-batch', 'marketplace-color-difference', 'set-photo-math', 'agent-ask-set']);
-    for (const name of ['marketplace-batch', 'marketplace-color-difference', 'set-photo-math', 'agent-ask-set']) {
+    expect([...chunkPolicy.MARKETPLACE_BATCH_ON_DEMAND_CHUNK_NAMES]).toEqual(['marketplace-batch', 'marketplace-color-difference', 'set-photo-math', 'agent-ask-set', 'ask-set-compare']);
+    for (const name of ['marketplace-batch', 'marketplace-color-difference', 'set-photo-math', 'agent-ask-set', 'ask-set-compare']) {
       expect(chunkPolicy.marketplaceBatchOnDemandChunkRoot(name)).toBe('marketplace-batch-lazy');
       expect(chunkPolicy.marketplaceBatchOnDemandChunkRoot(name + '-extra')).toBeNull();
     }

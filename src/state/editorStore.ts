@@ -1296,6 +1296,8 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   duplicateEffect: (layerId: string, nodeId: string) => void;
   setEffectStackEnabled: (layerId: string, enabled: boolean) => void;
   deleteEffect: (layerId: string, nodeId: string) => void;
+  /** Removes several effect nodes as one History command; false when none of them is on the document. */
+  deleteEffects: (label: string, removals: readonly Readonly<{ layerId: string; nodeId: string }>[]) => boolean;
   reorderEffect: (layerId: string, nodeId: string, targetNodeId: string, position?: EffectDropPosition) => void;
   setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
   resetEffectParams: (layerId: string, nodeId: string) => void;
@@ -7007,6 +7009,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         effectSoloTarget: state.effectSoloTarget?.nodeId === nodeId ? null : state.effectSoloTarget,
         selectedEffectId: state.selectedEffectId === nodeId ? null : state.selectedEffectId,
       }));
+    },
+    deleteEffects: (label, requested) => {
+      const before = get().document;
+      const removals = requested.filter(removal => findLayerById(before?.layers, removal.layerId)?.effects.some(effect => effect.id === removal.nodeId));
+      if (removals.length === 0) return false;
+      runDocumentCommand(
+        label,
+        (document) => removals.reduce((next, removal) => removeEffect(next, removal.layerId, removal.nodeId), document),
+        () => { for (const removal of removals) get().resourceBridge?.invalidateEffectCache(removal.nodeId); },
+      );
+      const removed = new Set(removals.map(removal => removal.nodeId));
+      set((state) => ({
+        effectSoloTarget: state.effectSoloTarget && removed.has(state.effectSoloTarget.nodeId) ? null : state.effectSoloTarget,
+        selectedEffectId: state.selectedEffectId && removed.has(state.selectedEffectId) ? null : state.selectedEffectId,
+      }));
+      return get().document !== before;
     },
     reorderEffect: (layerId, nodeId, targetNodeId, position) => {
       runDocumentCommand('Reorder effect', (document) => reorderEffect(document, layerId, nodeId, targetNodeId, position));

@@ -22,6 +22,7 @@ import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { projectAutomationSelection } from './projectAutomationSelection';
 import { PROJECT_AUTOMATION_LOCAL_COPY, PROJECT_AUTOMATION_SCOPE_COPY } from './projectAutomationWorkspaceCopy';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useProjectWithThumbnailDataUrls } from '@/ui/projects/useLibraryThumbnailSource';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE } from '@/lib/automation/recipe/status';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
@@ -273,10 +274,13 @@ export function ProjectAutomationWorkspace({
 }: ProjectAutomationWorkspaceProps) {
   const adaptiveRuntime = useAutomationRuntime();
   const [selectedPhotoIds] = useState(() => projectPhotoSelection(projectId));
-  const project = useLibraryStore(
+  const storeProject = useLibraryStore(
     (state) =>
       state.projects.find((candidate) => candidate.id === projectId) ?? null,
   );
+  // These surfaces read and send thumbnails as data URLs; project reads carry stored ones as references.
+  // The workspaces below mount once the thumbnails are resolved; the header names the project meanwhile.
+  const project = useProjectWithThumbnailDataUrls(storeProject);
   const [initialAgentLocalRegionHandoff] = useState(() =>
     peekAgentLocalRegionHandoffV1(projectId),
   );
@@ -349,15 +353,16 @@ export function ProjectAutomationWorkspace({
 
   const planValidation = useMemo(
     () =>
-      project
-        ? validateProjectAutomationPlan(project, selectedRecipe, variables, projectAutomationSelection(project, selectedPhotoIds))
+      // Recipe planning reads no thumbnails, so it works from the project as read.
+      storeProject
+        ? validateProjectAutomationPlan(storeProject, selectedRecipe, variables, projectAutomationSelection(storeProject, selectedPhotoIds))
         : { errors: ['This project is no longer available.'], plan: null },
-    [project, selectedRecipe, variables, selectedPhotoIds],
+    [storeProject, selectedRecipe, variables, selectedPhotoIds],
   );
   const plan = planValidation.plan;
   const reviewStageNumber = selectedRecipe?.parameters?.length ? 4 : 3;
-  const sourceSummary = project
-    ? summarizeProjectAutomationSources(project.documents.filter(ref => projectAutomationSelection(project, selectedPhotoIds).includes(ref.id)))
+  const sourceSummary = storeProject
+    ? summarizeProjectAutomationSources(storeProject.documents.filter(ref => projectAutomationSelection(storeProject, selectedPhotoIds).includes(ref.id)))
     : [];
   const runButtonRef = useRef<HTMLButtonElement>(null);
   const queuedHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -803,17 +808,17 @@ export function ProjectAutomationWorkspace({
               >
                 {localCleanup.active
                   ? localCleanup.remotePreviewSuggestionAvailable
-                    ? `${project ? project.name : 'Project unavailable'} · Guided local region treatment review. Manual treatment and its reviewed result stay local. An optional exact preview and query may be sent only after separate consent; nothing is queued or batched.`
-                    : `${project ? project.name : 'Project unavailable'} · Guided local region treatment review. A new PNG download may be requested; nothing is queued, batched, or sent to a provider.`
+                    ? `${storeProject ? storeProject.name : 'Project unavailable'} · Guided local region treatment review. Manual treatment and its reviewed result stay local. An optional exact preview and query may be sent only after separate consent; nothing is queued or batched.`
+                    : `${storeProject ? storeProject.name : 'Project unavailable'} · Guided local region treatment review. A new PNG download may be requested; nothing is queued, batched, or sent to a provider.`
                   : stage === 'adaptive'
-                    ? `${project ? project.name : 'Project unavailable'} · Local-only adaptive opacity canary review. Inspect one disposable copy, review its exact result, then explicitly queue new browser-download exports.`
+                    ? `${storeProject ? storeProject.name : 'Project unavailable'} · Local-only adaptive opacity canary review. Inspect one disposable copy, review its exact result, then explicitly queue new browser-download exports.`
                   : stage === 'queued' && receipt
-                    ? `${project ? project.name : 'Project unavailable'} · Adaptive or Batch Treatment submitted. Jobs shows its durable local progress, verification, and export results.`
+                    ? `${storeProject ? storeProject.name : 'Project unavailable'} · Adaptive or Batch Treatment submitted. Jobs shows its durable local progress, verification, and export results.`
                   : stage === 'plan'
-                    ? `${project ? project.name : 'Project unavailable'} · ${PROJECT_AUTOMATION_LOCAL_COPY.description}`
+                    ? `${storeProject ? storeProject.name : 'Project unavailable'} · ${PROJECT_AUTOMATION_LOCAL_COPY.description}`
                   : stage === 'intent'
-                    ? `${project ? project.name : 'Project unavailable'} · Planning-only review. Nothing is edited or queued here.`
-                    : `${project ? project.name : 'Project unavailable'} · ${PROJECT_AUTOMATION_LOCAL_COPY.providerDescription}`}
+                    ? `${storeProject ? storeProject.name : 'Project unavailable'} · Planning-only review. Nothing is edited or queued here.`
+                    : `${storeProject ? storeProject.name : 'Project unavailable'} · ${PROJECT_AUTOMATION_LOCAL_COPY.providerDescription}`}
               </Dialog.Description>
             </div>
             <button
@@ -1223,7 +1228,7 @@ export function ProjectAutomationWorkspace({
                     : canaryRunning
                       ? 'Wait for the disposable canary to finish before closing this workspace.'
                   : stage === 'adaptive'
-                    ? `${project ? project.name : 'Project unavailable'} · Review a local-only adaptive opacity canary, then explicitly queue new browser-download exports.`
+                    ? `${storeProject ? storeProject.name : 'Project unavailable'} · Review a local-only adaptive opacity canary, then explicitly queue new browser-download exports.`
                   : stage === 'intent'
                         ? 'Planning-only review. Nothing is queued or edited in this stage.'
                         : stage === 'queued'

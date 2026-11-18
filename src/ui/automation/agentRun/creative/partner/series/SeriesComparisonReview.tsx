@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef } from 'react';
+import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
 import type { SeriesReviewController, SeriesReviewControllerView } from './seriesReviewController';
 import { SERIES_COPY as COPY, seriesComparisonPositionCopy, seriesComparisonSelectedCopy, seriesTargetLabel } from './seriesCopy';
 import { seriesStatusCopy } from './seriesView';
@@ -18,11 +19,12 @@ export function SeriesComparisonReview({ controller, view, onClose, onReturnSele
   const identity = sequence?.identity;
   useLayoutEffect(() => { if (identity) heading.current?.focus(); }, [identity]);
   const target = view.targets.find(item => item.documentRefId === view.inspectedId);
+  const targetThumbnail = useLibraryThumbnailSource(target?.thumbnailUrl);
   if (!sequence || !target || sequence.targetRefIds[sequence.index] !== target.documentRefId) return null;
   const busy = view.snapshot.busy || view.comparisonInspecting;
   const previousUnavailable = busy || sequence.index === 0;
   const nextUnavailable = busy || sequence.index === sequence.targetRefIds.length - 1;
-  const sourceUrl = view.fullSourcePreviewUrl ?? target.thumbnailUrl;
+  const sourceUrl = view.fullSourcePreviewUrl ?? targetThumbnail;
   const sourceLabel = view.fullSourcePreviewUrl ? COPY.fullSourcePreview : COPY.sourceThumbnail;
   const draftUrl = view.snapshot.previewUrls[target.documentRefId];
   return <section data-series-comparison aria-labelledby={id} className="grid min-w-0 gap-3 rounded border border-border p-3 text-[12px] text-primary">

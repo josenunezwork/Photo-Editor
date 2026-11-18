@@ -197,7 +197,7 @@ describe('OpenAI browser automation runner', () => {
     expect(run.imageContext?.label).toBe('128 × 128 compositor snapshot');
     expect(run.result).toMatchObject({
       imageContextIncluded: true,
-      model: 'gpt-5-mini',
+      model: 'gpt-6.2-sol',
       responseIds: ['resp_mock_openai_smoke_1', 'resp_mock_openai_smoke_2'],
       rounds: 2,
       toolCallCount: 1,
