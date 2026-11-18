@@ -22,3 +22,10 @@ export function batchExportFirstFailureDetail(title: string, reason: string): st
 
   return `First failure: “${titleText}”. ${detail}`;
 }
+
+export const PROJECT_EXPORT_DELIVERY_COPY = {
+  unreadable: BATCH_EXPORT_FAILURE_COPY.unreadablePixels,
+  failed: 'Export failed.',
+  stopped: 'Export was stopped before this photo was saved.',
+  zipStopped: 'Export was stopped before the ZIP download started.',
+} as const;

@@ -1,0 +1,169 @@
+import { strToU8, ZipPassThrough } from 'fflate';
+
+import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
+
+const MAX_16 = 0xffff;
+const MAX_32 = 0xffffffff;
+const READ_CHUNK_BYTES = 1024 * 1024;
+const UTF8_WITH_DESCRIPTOR = 0x0808;
+const DOS_EPOCH_DATE = 0x21;
+
+interface ZipSink {
+  write: (chunk: Uint8Array<ArrayBuffer>) => Promise<void>;
+  rewind: (offset: number) => Promise<void>;
+}
+
+interface ZipEntry {
+  name: Uint8Array;
+  offset: number;
+  size: number;
+  crc: number;
+}
+
+function record(length: number, signature: number) {
+  const bytes = new Uint8Array(length);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, signature, true);
+  return { bytes, view };
+}
+
+function zip64Extra(values: readonly number[]): Uint8Array {
+  if (!values.length) return new Uint8Array(0);
+  const bytes = new Uint8Array(4 + values.length * 8);
+  const view = new DataView(bytes.buffer);
+  view.setUint16(0, 1, true);
+  view.setUint16(2, values.length * 8, true);
+  values.forEach((value, index) => view.setBigUint64(4 + index * 8, BigInt(value), true));
+  return bytes;
+}
+
+function localHeader({ name, size }: ZipEntry): Uint8Array<ArrayBuffer> {
+  const large = size >= MAX_32;
+  const extra = zip64Extra(large ? [size, size] : []);
+  const { bytes, view } = record(30 + name.length + extra.length, 0x04034b50);
+  view.setUint16(4, large ? 45 : 20, true);
+  view.setUint16(6, UTF8_WITH_DESCRIPTOR, true);
+  view.setUint16(12, DOS_EPOCH_DATE, true);
+  view.setUint32(18, large ? MAX_32 : 0, true);
+  view.setUint32(22, large ? MAX_32 : 0, true);
+  view.setUint16(26, name.length, true);
+  view.setUint16(28, extra.length, true);
+  bytes.set(name, 30);
+  bytes.set(extra, 30 + name.length);
+  return bytes;
+}
+
+function dataDescriptor({ crc, size }: ZipEntry): Uint8Array<ArrayBuffer> {
+  const large = size >= MAX_32;
+  const { bytes, view } = record(large ? 24 : 16, 0x08074b50);
+  view.setUint32(4, crc, true);
+  if (large) {
+    view.setBigUint64(8, BigInt(size), true);
+    view.setBigUint64(16, BigInt(size), true);
+  } else {
+    view.setUint32(8, size, true);
+    view.setUint32(12, size, true);
+  }
+  return bytes;
+}
+
+function centralHeader({ name, offset, size, crc }: ZipEntry): Uint8Array<ArrayBuffer> {
+  const large = size >= MAX_32;
+  const far = offset >= MAX_32;
+  const extra = zip64Extra([...(large ? [size, size] : []), ...(far ? [offset] : [])]);
+  const { bytes, view } = record(46 + name.length + extra.length, 0x02014b50);
+  view.setUint16(4, 45, true);
+  view.setUint16(6, large || far ? 45 : 20, true);
+  view.setUint16(8, UTF8_WITH_DESCRIPTOR, true);
+  view.setUint16(14, DOS_EPOCH_DATE, true);
+  view.setUint32(16, crc, true);
+  view.setUint32(20, Math.min(size, MAX_32), true);
+  view.setUint32(24, Math.min(size, MAX_32), true);
+  view.setUint16(28, name.length, true);
+  view.setUint16(30, extra.length, true);
+  view.setUint32(42, Math.min(offset, MAX_32), true);
+  bytes.set(name, 46);
+  bytes.set(extra, 46 + name.length);
+  return bytes;
+}
+
+async function writeEnd(sink: ZipSink, count: number, offset: number, size: number) {
+  if (count >= MAX_16 || offset >= MAX_32 || size >= MAX_32) {
+    const end = record(56, 0x06064b50);
+    end.view.setBigUint64(4, 44n, true);
+    end.view.setUint16(12, 45, true);
+    end.view.setUint16(14, 45, true);
+    end.view.setBigUint64(24, BigInt(count), true);
+    end.view.setBigUint64(32, BigInt(count), true);
+    end.view.setBigUint64(40, BigInt(size), true);
+    end.view.setBigUint64(48, BigInt(offset), true);
+    await sink.write(end.bytes);
+    const locator = record(20, 0x07064b50);
+    locator.view.setBigUint64(8, BigInt(offset + size), true);
+    locator.view.setUint32(16, 1, true);
+    await sink.write(locator.bytes);
+  }
+  const { bytes, view } = record(22, 0x06054b50);
+  view.setUint16(8, Math.min(count, MAX_16), true);
+  view.setUint16(10, Math.min(count, MAX_16), true);
+  view.setUint32(12, Math.min(size, MAX_32), true);
+  view.setUint32(16, Math.min(offset, MAX_32), true);
+  await sink.write(bytes);
+}
+
+/** fflate supplies incremental CRCs. Writing the ZIP records here allows ZIP64 and entry rollback. */
+export function createStoredZip(sink: ZipSink) {
+  const entries: ZipEntry[] = [];
+  let offset = 0;
+  let damaged = false;
+  return {
+    async add(name: string, blob: Blob, current: () => boolean): Promise<boolean> {
+      if (!current()) return false;
+      if (damaged) throw new Error(COPY.zipWriteFailed);
+      const entry: ZipEntry = { name: strToU8(name), size: blob.size, offset, crc: 0 };
+      if (entry.name.length > MAX_16) throw new Error(COPY.zipFileNameTooLong);
+      const checksum = new ZipPassThrough(name);
+      checksum.ondata = () => {};
+      const header = localHeader(entry);
+      let accepted = false;
+      try {
+        await sink.write(header);
+        // Wait for disk before reading another slice. Completed entries retain only their directory metadata.
+        for (let start = 0; start < blob.size; start += READ_CHUNK_BYTES) {
+          if (!current()) return false;
+          const chunk = new Uint8Array(await blob.slice(start, start + READ_CHUNK_BYTES).arrayBuffer());
+          if (!current()) return false;
+          checksum.push(chunk);
+          await sink.write(chunk);
+        }
+        checksum.push(new Uint8Array(0), true);
+        entry.crc = checksum.crc;
+        const descriptor = dataDescriptor(entry);
+        await sink.write(descriptor);
+        if (!current()) return false;
+        offset += header.length + entry.size + descriptor.length;
+        entries.push(entry);
+        accepted = true;
+        return true;
+      } finally {
+        if (!accepted) {
+          try {
+            await sink.rewind(entry.offset);
+          } catch {
+            damaged = true;
+          }
+        }
+      }
+    },
+    async finish() {
+      if (damaged) throw new Error(COPY.zipWriteFailed);
+      let centralSize = 0;
+      for (const entry of entries) {
+        const header = centralHeader(entry);
+        await sink.write(header);
+        centralSize += header.length;
+      }
+      await writeEnd(sink, entries.length, offset, centralSize);
+    },
+  };
+}

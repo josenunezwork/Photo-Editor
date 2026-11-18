@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 
-import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
+import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 
@@ -13,11 +13,17 @@ const ProjectBatchExportReviewDialog = retryableSurface(async () => {
 interface PendingReviewState {
   readonly documents: readonly LibraryDocumentRef[];
   readonly hasEdits: boolean;
+  readonly initialSettings?: BatchExportSettings;
+}
+
+interface ConfirmedReview {
+  readonly settings: BatchExportSettings;
+  readonly destination: BatchExportDestination;
 }
 
 export function useProjectBatchExportReview(projectId: string, projectName: string) {
   const [pendingState, setPendingState] = useState<PendingReviewState | null>(null);
-  const resolverRef = useRef<((settings: BatchExportSettings | null) => void) | null>(null);
+  const resolverRef = useRef<((review: ConfirmedReview | null) => void) | null>(null);
 
   useEffect(
     () => () => {
@@ -27,20 +33,20 @@ export function useProjectBatchExportReview(projectId: string, projectName: stri
     [projectId],
   );
 
-  const settle = (settings: BatchExportSettings | null) => {
+  const settle = (review: ConfirmedReview | null) => {
     const resolve = resolverRef.current;
     resolverRef.current = null;
     setPendingState(null);
-    resolve?.(settings);
+    resolve?.(review);
   };
 
   return {
     showing: pendingState !== null,
-    review: (documents: readonly LibraryDocumentRef[], hasEdits: boolean) =>
-      new Promise<BatchExportSettings | null>((resolve) => {
+    review: (documents: readonly LibraryDocumentRef[], hasEdits: boolean, initialSettings?: BatchExportSettings) =>
+      new Promise<ConfirmedReview | null>((resolve) => {
         resolverRef.current?.(null);
         resolverRef.current = resolve;
-        setPendingState({ documents, hasEdits });
+        setPendingState({ documents, hasEdits, initialSettings });
       }),
     dialog: pendingState ? (
       <Suspense fallback={null}>
@@ -48,7 +54,8 @@ export function useProjectBatchExportReview(projectId: string, projectName: stri
           documents={pendingState.documents}
           hasEdits={pendingState.hasEdits}
           onCancel={() => settle(null)}
-          onConfirm={(settings) => settle(settings)}
+          initialSettings={pendingState.initialSettings}
+          onConfirm={(settings, destination = { kind: 'downloads' }) => settle({ settings, destination })}
           onLoadClose={() => settle(null)}
           open={true}
           projectName={projectName}

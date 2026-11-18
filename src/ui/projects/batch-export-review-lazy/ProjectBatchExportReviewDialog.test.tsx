@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -41,6 +41,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
 });
 
@@ -100,6 +101,58 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect((screen.getByLabelText(COPY.longEdgeLabel) as HTMLSelectElement).value).toBe('2048');
     expect((screen.getByLabelText(COPY.namingLabel) as HTMLSelectElement).value).toBe('prefix-seq');
     expect(screen.queryByLabelText(COPY.sourceLabel)).toBeNull();
+  });
+
+  it('offers one ZIP for a larger selection', () => {
+    const onConfirm = vi.fn();
+    render(
+      <TooltipPrimitive.Provider>
+        <ProjectBatchExportReviewDialog
+          documents={[...docs, { ...docs[0]!, id: 'c' }]}
+          hasEdits={false}
+          onCancel={vi.fn()}
+          onConfirm={onConfirm}
+          open={true}
+          projectName="Autumn Catalogue"
+        />
+      </TooltipPrimitive.Provider>,
+    );
+    expect(screen.queryByRole('button', { name: COPY.confirm(3) })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.zip }));
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ format: 'jpeg' }), { kind: 'zip' });
+  });
+
+  it('opens the directory picker from the folder button and keeps the review open after cancellation', async () => {
+    const onConfirm = vi.fn();
+    const directory = { name: 'Destination' };
+    const picker = vi.fn()
+      .mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'))
+      .mockResolvedValueOnce(directory);
+    vi.stubGlobal('showDirectoryPicker', picker);
+    render(
+      <TooltipPrimitive.Provider>
+        <ProjectBatchExportReviewDialog
+          documents={[...docs, { ...docs[0]!, id: 'c' }]}
+          hasEdits={false}
+          onCancel={vi.fn()}
+          onConfirm={onConfirm}
+          open={true}
+          projectName="Autumn Catalogue"
+        />
+      </TooltipPrimitive.Provider>,
+    );
+
+    const folder = screen.getByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder });
+    fireEvent.click(folder);
+    expect(picker).toHaveBeenCalledExactlyOnceWith({ mode: 'readwrite' });
+    await waitFor(() => expect(folder.disabled).toBe(false));
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    fireEvent.click(folder);
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ format: 'jpeg' }),
+      { kind: 'folder', directory },
+    ));
   });
 
   it('presents edited vs original photo source choice when snapshot-backed photos have saved edits', () => {

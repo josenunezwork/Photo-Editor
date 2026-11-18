@@ -21,6 +21,9 @@ export const PROJECT_BATCH_EXPORT_COPY = {
     `${done.toString()} of ${countNoun(total, 'document')} processed · ${countNoun(requested, 'download request')}${title ? ` · Preparing “${title}”…` : ''}`,
   result: (requested: number, failed: number, unrequested: number) =>
     `${countNoun(requested, 'download')} started · ${countNoun(failed, 'photo')} to check · ${countNoun(unrequested, 'photo')} not exported.`,
+  deliveryProgress: (done: number, total: number, title?: string) =>
+    `${done} of ${countNoun(total, 'photo')} processed${title ? ` · Preparing “${title}”…` : ''}`,
+  deliveryNotice: 'Stop or leave this view to stop exporting. Files already saved to your folder stay there.',
   failure: (title: string, reason: string) => `“${title}”: ${reason}`,
   sourceChanged: 'This photo’s source changed. Review it before exporting again.',
   notice: 'Stop or leave this view to prevent further downloads. Preparation already in progress may finish. Check Downloads for requests already sent; those cannot be undone here.',

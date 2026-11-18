@@ -17,6 +17,13 @@ export type BatchExportNamingPattern =
   | 'prefix-seq';
 export type BatchExportSourceChoice = 'edited' | 'originals';
 
+export type BatchExportDestination =
+  | { readonly kind: 'downloads' }
+  | { readonly kind: 'folder'; readonly directory: FileSystemDirectoryHandle }
+  | { readonly kind: 'zip' };
+
+export const INDIVIDUAL_BATCH_EXPORT_LIMIT = 2;
+
 export interface BatchExportSettings {
   readonly format: BatchExportFormat;
   readonly longEdgePreset: BatchExportLongEdgePreset;

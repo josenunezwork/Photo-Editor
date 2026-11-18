@@ -82,3 +82,21 @@ it('keeps Ask progress in one line with a real Stop action', () => {
   expect(stop).toHaveBeenCalledOnce();
   expect(screen.queryByText(COPY.notice)).toBeNull();
 });
+
+it('shows written, skipped and failed ZIP totals with reasons for incomplete photos', () => {
+  const [written, skipped, failed] = result.outcomes;
+  const partial: ProjectDocumentBatchResult = {
+    ...result,
+    exportDelivery: 'zip',
+    outcomes: [
+      { ...written!, status: 'written' },
+      { ...skipped!, status: 'skipped', reason: 'Source missing' },
+      { ...failed!, status: 'unconfirmed', reason: 'Read denied' },
+    ],
+  };
+  render(<ProjectDocumentSelectionResults {...props} result={partial} />);
+  expect(screen.getByText(SELECTION_COPY.deliverySummary(1, 1, 1))).toBeTruthy();
+  expect(screen.getByText('Source missing')).toBeTruthy();
+  expect(screen.getByText('Read denied')).toBeTruthy();
+  expect(screen.getByText(SELECTION_COPY.zipNotice)).toBeTruthy();
+});

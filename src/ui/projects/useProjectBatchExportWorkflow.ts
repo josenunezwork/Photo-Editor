@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { runControlledProjectExport, type ControlledProjectExportProgress, type ControlledProjectExportResult, type ProjectExportDeps } from '@/lib/library/batchExport';
+import { runControlledProjectExport, type ControlledProjectExportProgress, type ControlledProjectExportResult, type ProjectExportDeliveryKind, type ProjectExportDeps } from '@/lib/library/batchExport';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { useEditorStore } from '@/state/editorStore';
@@ -15,6 +15,7 @@ export interface ProjectBatchExportView extends ControlledProjectExportProgress 
   phase: 'running' | 'stopping' | 'completed' | 'stopped' | 'unconfirmed';
   unrequested: number;
   firstFailure?: string;
+  delivery?: ProjectExportDeliveryKind;
 }
 export interface ProjectBatchExportOutcome extends ControlledProjectExportResult {
   current: () => boolean;
@@ -89,7 +90,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     const attempt: ExportOwner = {
       pending: true, presentation: true, stopped: false, unsubscribe: () => {}, current: () => false,
       view: { projectId: targetId, projectName: targetName, scope, total: captured.length,
-        processed: 0, requested: 0, failed: 0, current: null, phase: 'running', unrequested: captured.length },
+        processed: 0, requested: 0, failed: 0, current: null, delivery: deps.delivery?.kind, phase: 'running', unrequested: captured.length },
     };
     owner.current = attempt;
     const retire = () => {

@@ -9,7 +9,7 @@ import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDial
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
-import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
+import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
@@ -1119,33 +1119,35 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   };
   const runSelectedExportWithSettings = (
     settings: BatchExportSettings,
+    destination: BatchExportDestination = { kind: 'downloads' },
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
     // Export settings, naming and conversion load with the first export, not with Projects (ADR 0148).
     const { planConfiguredBatchExportNames } = await import('@/lib/library/batchExportSettings');
-    const plannedById = new Map(
-      planConfiguredBatchExportNames(refs, project.name, settings).map(entry => [entry.id, entry.fileName]),
-    );
+    const { exportConfiguredProjectPhoto } = await import('./batch-export-review-lazy/convertBatchExportFile');
+    const plan = planConfiguredBatchExportNames(refs, project.name, settings);
+    const plannedById = new Map(plan.map(entry => [entry.id, entry.fileName]));
+    const delivery = destination.kind === 'downloads'
+      ? { download: downloadBlob }
+      : { delivery: {
+        kind: destination.kind,
+        open: async () => {
+          const { createFolderDelivery, createZipDelivery } = await import('./batch-export-review-lazy/batchExportDelivery');
+          return destination.kind === 'folder'
+            ? createFolderDelivery(destination.directory)
+            : createZipDelivery(project.name);
+        },
+      } };
     return batchExport.run(
-      project,
-      PROJECT_BATCH_EXPORT_COPY.selected,
-      refs,
+      project, PROJECT_BATCH_EXPORT_COPY.selected, refs,
       {
-        planFileNames: documents => planConfiguredBatchExportNames(documents, project.name, settings),
-        // Export conversion reaches the PNG codec chunk; load it on first export, not with Projects.
-        resolveFile: async ref =>
-          (await import('./batch-export-review-lazy/convertBatchExportFile')).exportConfiguredProjectPhoto(
-            project.id,
-            ref,
-            plannedById.get(ref.id) ?? ref.title,
-            settings,
-            actions,
-            resolveDocumentFile,
-          ),
-        download: (file, fileName) => downloadBlob(file, fileName),
+        planFileNames: () => plan,
+        resolveFile: ref => exportConfiguredProjectPhoto(
+          project.id, ref, plannedById.get(ref.id) ?? ref.title, settings, actions, resolveDocumentFile,
+        ),
+        ...delivery,
       },
-      request,
-      progress,
+      request, progress,
     );
   };
   const selectedExport: ProjectSelectionExport = async (refs, request, progress) =>
@@ -1155,16 +1157,15 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       request,
       progress,
     );
-  const beginSelectedExportReview = () => {
-    if (!actions || documentWorkRef.current) return;
-    const refs = captureSelectedDocuments();
-    if (refs.length === 0) return;
-    void batchExportReview.review(refs, hasEdits(refs)).then(settings => {
-      if (!settings || !selection.isCurrentView()) return;
-      lastBatchExportSettingsRef.current = settings;
-      selection.run({ kind: 'export' }, refs, runSelectedExportWithSettings(settings));
+  const reviewSelectedExport = (refs: readonly LibraryDocumentRef[], initialSettings?: BatchExportSettings) => {
+    if (!actions || documentWorkRef.current || refs.length === 0) return;
+    void batchExportReview.review(refs, hasEdits(refs), initialSettings).then(review => {
+      if (!review || !selection.isCurrentView()) return;
+      lastBatchExportSettingsRef.current = review.settings;
+      selection.run({ kind: 'export' }, refs, runSelectedExportWithSettings(review.settings, review.destination));
     });
   };
+  const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
   const retrySelectedAvailable = (selection.result?.operation.kind !== 'export' || actions !== null)
     && (selection.result?.outcomes.some(outcome => outcome.status === 'unconfirmed'
       && project.documents.some(ref => ref.id === outcome.target.id)) ?? false);
@@ -1916,10 +1917,15 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         triggerRef={selection.inspectionTriggerRef} isCurrentView={selection.isCurrentView} onExclude={selection.exclude} /> : null}
       <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss}
         detailsElsewhere={selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
-          && selection.result.outcomes.every(outcome => outcome.status === 'download-requested')} />
+          && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'))} />
       <ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} progress={selection.progress}
         busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
-        onRetry={() => { if (selection.result?.operation.kind !== 'export' || actions) selection.retry(selectedExport); }}
+        onRetry={() => {
+          if (selection.result?.operation.kind === 'export' && !actions) return;
+          selection.retry(selectedExport, selection.result?.exportDelivery
+            ? refs => reviewSelectedExport(refs, lastBatchExportSettingsRef.current ?? undefined)
+            : undefined);
+        }}
         onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval} />
 
       {gridMetadata.status ? <p role={gridMetadata.status.error ? 'alert' : 'status'} className={gridMetadata.status.error ? 'mt-2 text-[12px] text-secondary' : 'sr-only'}>{gridMetadata.status.message}</p> : null}

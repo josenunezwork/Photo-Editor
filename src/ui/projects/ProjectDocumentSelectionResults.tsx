@@ -49,25 +49,36 @@ export function ProjectDocumentSelectionResults({ result, removal, progress, bus
     const outcomes = new Map<string, ProjectDocumentOutcome>(result?.outcomes.map(outcome => [outcome.target.id, outcome]) ?? []);
     const targets = result?.outcomes.map(outcome => outcome.target) ?? [];
     const count = (status: ProjectDocumentOutcome['status']) => result?.outcomes.filter(outcome => outcome.status === status).length ?? 0;
-    return { outcomes, targets, summary: COPY.summary(count('changed'), count('no-op') + count('absent'), count('unconfirmed'), count('missing'), count('not-attempted'), count('download-requested')) };
+    const written = count('written');
+    const summary = result?.exportDelivery
+      ? COPY.deliverySummary(written, count('skipped'), count('unconfirmed'))
+      : COPY.summary(count('changed'), count('no-op') + count('absent'), count('unconfirmed'), count('missing'), count('not-attempted'), count('download-requested'));
+    return { outcomes, targets, written, summary };
   }, [result]);
   const compactExport = result?.operation.kind === 'export' && result.outcomes.length > 0
-    && result.outcomes.every(outcome => outcome.status === 'download-requested');
+    && result.outcomes.every(outcome => outcome.status === 'download-requested' || outcome.status === 'written');
+  const exportNotice = result?.exportDelivery
+    ? result.exportDelivery === 'zip' && projection.written > 0 ? COPY.zipNotice : null
+    : COPY.exportNotice;
+  const renderOutcome = (target: ProjectDocumentTarget) => {
+    const outcome = projection.outcomes.get(target.id);
+    const label = outcome
+      ? result?.exportDelivery && outcome.status === 'unconfirmed' ? COPY.exportFailed : COPY[outcome.status]
+      : COPY.unconfirmed;
+    return <><span className="font-medium text-primary">“{target.title}”</span> · {label}
+      {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
+  };
   return <>
     {!compactExport && (progress || result) ? <p aria-live="polite" aria-atomic="true" className="mt-1.5 text-[12px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : result ? projection.summary : null}</p> : null}
     {result && compactExport ? <section aria-label={COPY.results} className="mt-1.5 rounded border border-success-border bg-success-surface px-2.5 py-1 text-[11px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p aria-live="polite" aria-atomic="true" className="font-medium text-primary">{PROJECT_BATCH_EXPORT_COPY.requestedPhotos(result.outcomes.length)}</p>
+        <p aria-live="polite" aria-atomic="true" className="font-medium text-primary">{result.exportDelivery ? projection.summary : PROJECT_BATCH_EXPORT_COPY.requestedPhotos(result.outcomes.length)}</p>
         <details className="min-w-0 flex-1">
           <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">{PROJECT_BATCH_EXPORT_COPY.details}</summary>
           <div className="mt-2">
             <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
-            <p className="mt-1 text-[11px] leading-5 text-secondary">{COPY.exportNotice}</p>
-            <TargetPages items={projection.targets} render={target => {
-              const outcome = projection.outcomes.get(target.id);
-              return <><span className="font-medium text-primary">“{target.title}”</span>: {outcome ? COPY[outcome.status] : COPY.unconfirmed}
-                {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
-            }} />
+            {exportNotice ? <p className="mt-1 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
+            <TargetPages items={projection.targets} render={renderOutcome} />
           </div>
         </details>
         <button className="focus-ring inline-flex h-6 items-center rounded border border-border bg-panel px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
@@ -81,12 +92,8 @@ export function ProjectDocumentSelectionResults({ result, removal, progress, bus
       <p className="mt-1 text-[11px] text-secondary">{COPY.resultKinds[result.operation.kind]}
         {result.operation.kind === 'rating' ? ' · ' + (result.operation.value === null ? COPY.unrated : COPY.ratingValue(result.operation.value)) : null}
         {result.operation.kind === 'flag' ? ' · ' + (result.operation.value === 'pick' ? COPY.pick : result.operation.value === 'reject' ? COPY.reject : COPY.clearFlag) : null}</p>
-      {result.operation.kind === 'export' ? <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.exportNotice}</p> : null}
-      <TargetPages items={projection.targets} render={target => {
-        const outcome = projection.outcomes.get(target.id);
-        return <><span className="font-medium text-primary">“{target.title}”</span>: {outcome ? COPY[outcome.status] : COPY.unconfirmed}
-          {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
-      }} />
+      {result.operation.kind === 'export' && exportNotice ? <p className="mt-2 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
+      <TargetPages items={projection.targets} render={renderOutcome} />
       <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy || !retryAvailable} onClick={onRetry} type="button">{COPY.retry}</button>

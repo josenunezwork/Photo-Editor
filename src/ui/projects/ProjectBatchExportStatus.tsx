@@ -20,6 +20,7 @@ export function ProjectBatchExportStatus({
     <p aria-live="polite" aria-atomic="true" className="min-w-0 flex-1 truncate">{COPY.progress(view.processed, view.total, view.requested, view.current?.title)}</p>
     <button type="button" className="focus-ring min-h-8 rounded border border-border px-2" disabled={view.phase === 'stopping'} onClick={onStop}>{COPY[view.phase]}</button>
   </section>;
+  if (!pending && view.delivery && detailsElsewhere) return null;
   const succeeded = view.phase === 'completed' && view.failed === 0 && view.unrequested === 0;
   if (succeeded) {
     if (detailsElsewhere) return null;
@@ -44,9 +45,11 @@ export function ProjectBatchExportStatus({
       <button aria-disabled={!pending || view.phase === 'stopping'} className="focus-ring min-h-7 rounded border border-border bg-input px-2 py-1 hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
         onClick={pending ? onStop : undefined} type="button">{COPY[view.phase]}</button>
     </div>
-    <p aria-live="polite" aria-atomic="true" className="min-w-0 max-w-full break-words">{view.phase === 'running' ? COPY.exporting : COPY[view.phase]} · {pending ? COPY.progress(view.processed, view.total, view.requested, view.current?.title)
+    <p aria-live="polite" aria-atomic="true" className="min-w-0 max-w-full break-words">{view.phase === 'running' ? COPY.exporting : COPY[view.phase]} · {pending ? (view.delivery ? COPY.deliveryProgress(view.processed, view.total, view.current?.title) : COPY.progress(view.processed, view.total, view.requested, view.current?.title))
       : view.phase === 'unconfirmed' ? COPY.unconfirmedDetail : COPY.result(view.requested, view.failed, view.unrequested)}</p>
     {view.firstFailure ? <p role="alert" className="break-words rounded border border-danger bg-danger-surface p-2 text-primary">{view.firstFailure}</p> : null}
-    <p>{pending ? COPY.notice : COPY.downloadsNotice}</p>
+    {view.delivery
+      ? pending && view.delivery === 'folder' ? <p>{COPY.deliveryNotice}</p> : null
+      : <p>{pending ? COPY.notice : COPY.downloadsNotice}</p>}
   </section>;
 }

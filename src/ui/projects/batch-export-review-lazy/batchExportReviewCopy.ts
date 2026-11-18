@@ -47,5 +47,13 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   previewMore: (example: string, remaining: number) =>
     remaining > 0 ? `${example} (+${countNoun(remaining, 'more file')})` : example,
   cancel: 'Cancel',
+  saveToFolder: 'Save to Folder…',
+  zip: 'Download as One ZIP',
+  folderError: 'Could not open that folder for writing. Try another folder or download a ZIP.',
+  folderWriteUnavailable: 'This browser could not open the file for writing.',
+  zipWriteFailed: 'The ZIP could not recover from a write failure.',
+  zipFileNameTooLong: 'The filename is too long for the ZIP.',
+  zipStorageUnavailable: 'This browser could not open temporary storage for the ZIP. Check site storage permissions and try again.',
+
   confirm: (count: number) => `Export ${countNoun(count, 'Photo', 'Photos')}`,
 });

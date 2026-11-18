@@ -140,9 +140,20 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         });
         if (!exported) return false;
         const failures = new Map(exported.summary.failed.map(failure => [failure.id, projectDocumentFailureMessage(failure.reason)]));
-        completed = { projectId, operation, outcomes: targets.map<ProjectDocumentOutcome>((target, index) => ({ target,
-          status: failures.has(target.id) ? 'unconfirmed' : index < exported.processed ? 'download-requested' : 'not-attempted',
-          ...(failures.has(target.id) ? { reason: failures.get(target.id) } : {}) })) };
+        const delivery = exported.delivery;
+        const written = new Set(delivery?.written);
+        const skipped = new Map(delivery?.skipped.map(entry => [entry.id, projectDocumentFailureMessage(entry.reason)]));
+        completed = {
+          projectId, operation,
+          ...(delivery ? { exportDelivery: delivery.kind } : {}),
+          outcomes: targets.map<ProjectDocumentOutcome>((target, index) => {
+            const failure = failures.get(target.id);
+            if (failure) return { target, status: 'unconfirmed', reason: failure };
+            if (!delivery) return { target, status: index < exported.processed ? 'download-requested' : 'not-attempted' };
+            if (written.has(target.id)) return { target, status: 'written' };
+            return { target, status: 'skipped', reason: skipped.get(target.id) };
+          }),
+        };
       } else {
         completed = await runProjectDocumentBatch(projectId, targets, operation, {
           current: request.current,
@@ -184,7 +195,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     } else if (operation.kind === 'export') void execute(operation, targets, refs, exportRun);
     else void execute(operation, targets);
   };
-  const retry = (exportRun: ProjectSelectionExport) => {
+  const retry = (exportRun: ProjectSelectionExport, reviewExport?: (refs: readonly LibraryDocumentRef[]) => void) => {
     if (!result || result.projectId !== projectId || owner.current) return;
     const failed = new Set(result.outcomes.filter(outcome => outcome.status === 'unconfirmed').map(outcome => outcome.target.id));
     const available = useLibraryStore.getState().projects.find(project => project.id === projectId)?.documents ?? [];
@@ -192,7 +203,8 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     const refs = result.outcomes.filter(outcome => failed.has(outcome.target.id)).flatMap(outcome => {
       const ref = byId.get(outcome.target.id); return ref ? [ref] : [];
     });
-    run(result.operation, refs, exportRun);
+    if (result.operation.kind === 'export' && reviewExport) reviewExport(refs);
+    else run(result.operation, refs, exportRun);
   };
   return {
     inspectionId, inspectionTriggerRef, inspecting: inspection.projectId === projectId && inspection.visit === visit && inspection.open,
