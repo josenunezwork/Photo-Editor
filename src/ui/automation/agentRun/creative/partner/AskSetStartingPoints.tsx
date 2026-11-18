@@ -84,7 +84,9 @@ export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsiste
   onMakeConsistent?: () => void;
   renderChip: (starter: AskStarter) => ReactNode;
 }>) {
-  const photos = useAskSetPhotos().filter(photo => hasLibraryThumbnail(photo.thumbnail));
+  const targets = useAskSetPhotos();
+  const photos = targets.filter(photo => hasLibraryThumbnail(photo.thumbnail));
+  const makeConsistent = targets.length >= 3 ? onMakeConsistent : undefined;
   const strip = photos.slice(0, STRIP_LIMIT);
   const hidden = photos.length - strip.length;
   const tiles = ASK_SET_STARTERS.slice(0, ASK_SET_TILE_STARTER_COUNT);
@@ -99,13 +101,14 @@ export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsiste
       </li> : null}
     </ul> : null}
     {label ? <p data-ask-project-set-hint="true" className="text-[12px] leading-4 text-secondary">{label}</p> : null}
-    {sendable || onMakeConsistent ? <div role="group" aria-label={ASK_COPY.starters} data-ask-set-starters="true" className="grid gap-1.5">
+    {sendable || makeConsistent ? <div role="group" aria-label={ASK_COPY.starters} data-ask-set-starters="true" className="grid gap-1.5">
       <div className="grid grid-cols-2 gap-1">
-        {onMakeConsistent ? <SetTile label={PROJECT_METHODS_LAUNCH} preview="consistent" photos={photos} onClick={onMakeConsistent} project /> : null}
+        {makeConsistent ? <SetTile label={PROJECT_METHODS_LAUNCH} preview="consistent" photos={photos} onClick={makeConsistent} project /> : null}
         {sendable ? tiles.map(starter => <SetTile key={starter.id} label={starter.label} preview={previewKind(starter)}
           photos={photos} onClick={() => onChoose(starter)} />) : null}
       </div>
       {sendable ? <div className="flex flex-wrap gap-1">{chips.map(renderChip)}</div> : null}
     </div> : null}
+    {onMakeConsistent && !makeConsistent ? <p className="text-[11px] leading-4 text-secondary">{COPY.consistentMinimum}</p> : null}
   </div>;
 }

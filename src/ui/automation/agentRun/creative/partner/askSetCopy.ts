@@ -190,3 +190,4 @@ export const ASK_SET_START_COPY = {
   morePhotos: (count: number) => `+${count.toString()}`,
   morePhotosLabel: (count: number) => `and ${countNoun(count, 'more photo')}`,
 };
+  consistentMinimum: 'Select at least three photos to try a look on samples before applying it to the set.',
