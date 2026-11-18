@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ce435ebfc30aaddeb33bd3e1c01d9fee5de1b17d",
-  "editorRevision": "ce435ebfc30aaddeb33bd3e1c01d9fee5de1b17d",
+  "qualifiedBase": "9ec0a6e6a454531931ab30fdddfc380f7fc1fb70",
+  "editorRevision": "9ec0a6e6a454531931ab30fdddfc380f7fc1fb70",
   "files": [
     {
       "path": "index.html",
@@ -15206,8 +15206,8 @@
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectProductListDialog.tsx",
-      "sha256": "99692f7456a64f7d37301dd2742142263f612c2043c8d4b1f49f733b852f0ed7",
-      "bytes": 29637
+      "sha256": "2b884b4e51a7994409b68a9461033d0cc26eb3942594bf35fee1adb658208388",
+      "bytes": 31273
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectSubsetDialog.tsx",
@@ -15811,8 +15811,8 @@
     },
     {
       "path": "src/ui/projects/useProjectDocumentSelection.ts",
-      "sha256": "09a949eebd617f264e5e140d15ae1d5ce8b7ba1b72c940c09ee073f372383178",
-      "bytes": 20589
+      "sha256": "a0049826fe45b84a3fba4b6e554a905c35993feaf7392cbefb9902545d0d565c",
+      "bytes": 19706
     },
     {
       "path": "src/ui/projects/useProjectDuplicateWorkflow.ts",
