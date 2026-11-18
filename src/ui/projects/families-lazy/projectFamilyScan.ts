@@ -16,20 +16,20 @@ import {
 import { readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { extractProductShape, type ProductShapeSignature } from './productFamilyShapes';
+import { extractProductShape, type ScannedProductShape } from './productFamilyShapes';
 
 const MAX_SHAPE_EDGE = 192;
 const SCAN_BATCH_SIZE = 8;
 const MAX_CACHED_SHAPES = 1024;
 
-const shapeCache = new Map<string, ProductShapeSignature | null>();
+const shapeCache = new Map<string, ScannedProductShape>();
 
-export function cachedProductShape(thumbnail: string | null | undefined): ProductShapeSignature | null | undefined {
+export function cachedProductShape(thumbnail: string | null | undefined): ScannedProductShape | undefined {
   if (!thumbnail) return null;
   return shapeCache.get(thumbnail);
 }
 
-function rememberShape(key: string, value: ProductShapeSignature | null): ProductShapeSignature | null {
+function rememberShape(key: string, value: ScannedProductShape): ScannedProductShape {
   if (shapeCache.size >= MAX_CACHED_SHAPES) {
     const oldest = shapeCache.keys().next().value;
     if (oldest !== undefined) shapeCache.delete(oldest);
@@ -62,10 +62,13 @@ async function decodeThumbnailShape(
   ref: LibraryDocumentRef,
   record: StoredDocumentThumbnail | null | undefined,
   signal: AbortSignal,
-): Promise<ProductShapeSignature | null> {
+): Promise<ScannedProductShape> {
   const value = ref.thumbnail;
   if (!value) return null;
   if (shapeCache.has(value)) return shapeCache.get(value) ?? null;
+  signal.throwIfAborted();
+
+  if (typeof createImageBitmap !== 'function') return null;
 
   const parsedRef = parseLibraryThumbnailReference(value);
   const thumbnail = parsedRef
@@ -73,25 +76,34 @@ async function decodeThumbnailShape(
     : isBoundedLocalLibraryThumbnail(value)
       ? encodeStoredThumbnail('', '', value, '')
       : null;
-  if (!thumbnail || typeof createImageBitmap !== 'function') return null;
+  if (!thumbnail) return rememberShape(value, 'decode-failed');
 
   const scale = Math.min(1, MAX_SHAPE_EDGE / Math.max(1, ref.width, ref.height));
   const targetWidth = Math.max(8, Math.round(ref.width * scale));
   const targetHeight = Math.max(8, Math.round(ref.height * scale));
-  const bitmap = await createImageBitmap(
-    new Blob([thumbnail.bytes], { type: storedThumbnailMimeType(thumbnail) }),
-    { resizeWidth: targetWidth, resizeHeight: targetHeight, resizeQuality: 'high' },
-  );
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(
+      new Blob([thumbnail.bytes], { type: storedThumbnailMimeType(thumbnail) }),
+      { resizeWidth: targetWidth, resizeHeight: targetHeight, resizeQuality: 'high' },
+    );
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return rememberShape(value, 'decode-failed');
+  }
   try {
     signal.throwIfAborted();
     const canvas = document.createElement('canvas');
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
     const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (!context) return null;
+    if (!context) return rememberShape(value, 'decode-failed');
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
     return rememberShape(value, extractProductShape(imageData));
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return rememberShape(value, 'decode-failed');
   } finally {
     bitmap.close();
   }
@@ -100,9 +112,9 @@ async function decodeThumbnailShape(
 export async function scanProjectFamilyShapes(
   documents: readonly LibraryDocumentRef[],
   signal: AbortSignal,
-  onProgress?: (shapes: ReadonlyMap<string, ProductShapeSignature | null>, done: number, total: number) => void,
-): Promise<ReadonlyMap<string, ProductShapeSignature | null>> {
-  const result = new Map<string, ProductShapeSignature | null>();
+  onProgress?: (shapes: ReadonlyMap<string, ScannedProductShape>, done: number, total: number) => void,
+): Promise<ReadonlyMap<string, ScannedProductShape>> {
+  const result = new Map<string, ScannedProductShape>();
   const pending: LibraryDocumentRef[] = [];
 
   for (const doc of documents) {
@@ -132,7 +144,7 @@ export async function scanProjectFamilyShapes(
     const measured = await Promise.all(
       batch.map(async doc => ({
         id: doc.id,
-        shape: await decodeThumbnailShape(doc, records.get(doc.thumbnail ?? ''), signal).catch(() => null),
+        shape: await decodeThumbnailShape(doc, records.get(doc.thumbnail ?? ''), signal),
       })),
     );
     signal.throwIfAborted();

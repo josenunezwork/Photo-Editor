@@ -603,13 +603,24 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
   const photoRename = useProjectPhotoRename(project, selection.reserveWork);
-  // Undo in the grid takes back the most recent rename or selection-wide rating/flag, then the other one.
-  const lastGridChangeRef = useRef<'rename' | 'marks' | null>(null);
-  useEffect(() => { if (photoRename.receipt) lastGridChangeRef.current = 'rename'; }, [photoRename.receipt]);
-  useEffect(() => { if (selection.markReceipt) lastGridChangeRef.current = 'marks'; }, [selection.markReceipt]);
+  // Undo in the grid takes back the most recent family override, selection mark or rename, then the remaining ones.
+  const familyUndoRef = useRef<(() => void) | null>(null);
+  const gridUndoOrderRef = useRef<('family' | 'marks' | 'rename')[]>([]);
+  const pushGridUndo = (kind: 'family' | 'marks' | 'rename') => {
+    gridUndoOrderRef.current = [kind, ...gridUndoOrderRef.current.filter(entry => entry !== kind)];
+  };
+  useEffect(() => { familyUndoRef.current = null; gridUndoOrderRef.current = []; }, [project.id]);
+  useEffect(() => { if (photoRename.receipt) pushGridUndo('rename'); }, [photoRename.receipt]);
+  useEffect(() => { if (selection.markReceipt) pushGridUndo('marks'); }, [selection.markReceipt]);
   const gridUndo = () => {
-    const marksFirst = selection.markReceipt !== null && (lastGridChangeRef.current === 'marks' || !photoRename.canUndo);
-    if (marksFirst) void selection.undoMarks(); else photoRename.undo();
+    const next = gridUndoOrderRef.current.find(kind =>
+      kind === 'family' ? familyUndoRef.current !== null
+        : kind === 'marks' ? selection.markReceipt !== null
+          : photoRename.canUndo)
+      ?? (familyUndoRef.current ? 'family' : selection.markReceipt !== null ? 'marks' : photoRename.canUndo ? 'rename' : null);
+    if (next === 'family') familyUndoRef.current?.();
+    else if (next === 'marks') void selection.undoMarks();
+    else if (next === 'rename') photoRename.undo();
   };
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
   const grid = useProjectGridInteraction({
@@ -2327,6 +2338,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
               else selection.selectOnly(ref.id);
             }}
             onFlagPhoto={(ref, value) => gridMetadata.flag(ref.id, value)}
+            onFamilyUndoChange={undo => { familyUndoRef.current = undo; if (undo) pushGridUndo('family'); }}
             onLoadClose={() => grid.setGroupByProduct(false)}
             onMakeFamilyConsistent={(familyPhotos, opener) => {
               if (methodsRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
