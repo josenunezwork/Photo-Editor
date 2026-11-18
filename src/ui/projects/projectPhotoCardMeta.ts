@@ -4,7 +4,7 @@ import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 type PhotoVersionSources = Pick<LibraryDocumentRef, 'versions' | 'originalHandle'>;
 
-function earlierVersionCount(ref: PhotoVersionSources): number {
+export function earlierVersionCount(ref: PhotoVersionSources): number {
   return (ref.versions?.length ?? 0) + (ref.originalHandle ? 1 : 0);
 }
 

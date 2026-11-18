@@ -508,6 +508,28 @@ describe('Project Detail confirmation recovery', () => {
     expect(remove).toHaveBeenNthCalledWith(2, 'project-1', 'ref-1');
   });
 
+  it('omits a badge for an unedited photo and explains how to save its first edit', async () => {
+    const user = userEvent.setup();
+    renderDetail(project('project-1', [{ ...versionedDocument(), versions: [] }]));
+    expect(document.querySelector('[data-project-doc-meta]')?.textContent).not.toMatch(/\bV\d+\b/);
+    await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
+    await user.click(screen.getByRole('button', { name: 'Versions of Portrait (0)' }));
+    expect(screen.getByText(PROJECT_DETAIL_COPY.noEarlierVersions)).toBeTruthy();
+    expect(document.querySelectorAll('[data-doc-version], [data-doc-version-original]')).toHaveLength(0);
+  });
+
+  it('counts the current head plus every earlier source that the Versions popover lists', async () => {
+    const user = userEvent.setup();
+    const ref = { ...versionedDocument(), originalHandle: { kind: 'file', name: 'photo.jpg' } as FileSystemFileHandle };
+    renderDetail(project('project-1', [ref]));
+    await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
+    await user.click(screen.getByRole('button', { name: 'Versions of Portrait (3)' }));
+    const popover = document.querySelector('[data-doc-versions-popover]');
+    const earlierSources = popover?.querySelectorAll('[data-doc-version], [data-doc-version-original]');
+    expect(earlierSources).toHaveLength(3);
+    expect(document.querySelector('[data-project-doc-meta]')?.textContent).toContain('V4');
+  });
+
   it('shows Original and enables review after the first linked-photo edit', async () => {
     const user = userEvent.setup();
     const ref = { ...versionedDocument(), versions: [], originalHandle: { kind: 'file', name: 'photo.jpg' } as FileSystemFileHandle };
