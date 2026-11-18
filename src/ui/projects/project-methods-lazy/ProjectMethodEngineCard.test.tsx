@@ -1,31 +1,39 @@
 // @vitest-environment jsdom
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { GeneralImageWorkerHttpError } from '@/lib/automation/generalImage/errors';
+import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
-import { ProjectMethodRecoveredReceipt } from './ProjectMethodRecoveredReceipt';
+import { ProjectMethodRecoveredReceipt, readLastProjectMethodRun, rememberProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import type { ProjectMethodPreview } from './projectMethodAuthoringPreviews';
+import { ENGINE_CONNECTION_COPY as CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import type { ProjectSampleTrial } from './projectMethodFlow';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
-const mocks = vi.hoisted(() => ({ author: vi.fn(), ready: vi.fn(), prepare: vi.fn(), receipt: vi.fn(), discover: vi.fn(), connect: vi.fn(), readSaved: vi.fn() }));
+const mocks = vi.hoisted(() => ({ author: vi.fn(), ready: vi.fn(), prepare: vi.fn(), receipt: vi.fn(), discover: vi.fn(), connect: vi.fn(), readSaved: vi.fn(), trySamples: vi.fn() }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => connection,
   subscribe: (listener: () => void) => { connectionListeners.add(listener); return () => connectionListeners.delete(listener); },
   discover: mocks.discover, connect: mocks.connect,
 } }));
-vi.mock('@/ui/automation/agentRun/generalImage/generalImageSessionSetup', () => ({ generalImageSessionSetup: { get: () => ({ pairingAddress: 'loopback-address' }), getOffer: () => null } }));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageSessionSetup', () => ({ generalImageSessionSetup: { get: () => ({ pairingAddress: 'loopback-address', maxModelCostMicros: sessionCap }), getOffer: () => null,
+  subscribe: (listener: () => void) => { setupListeners.add(listener); return () => setupListeners.delete(listener); }, } }));
 vi.mock('@/lib/automation/generalImage/client', () => ({ createProjectMethodAuthoringClient: () => ({ author: mocks.author, ready: mocks.ready, receipt: mocks.receipt }) }));
 vi.mock('./projectMethodAuthoringPreviews', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodAuthoringPreviews')>(), prepareProjectMethodPreviews: mocks.prepare,
 }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: mocks.readSaved,
+  tryProjectMethodOnSamples: mocks.trySamples,
 }));
+vi.mock('./RgbaView', () => ({ RgbaView: () => null }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({}) }));
 
 const ids = ['a', 'b', 'c'];
@@ -36,14 +44,29 @@ const previews: ProjectMethodPreview[] = ids.map((refId, index) => ({ refId, tit
 let connection = { phase: 'connected', worker: { workerId: 'fixture' } };
 const connectionListeners = new Set<() => void>();
 const request = 'Centre each product';
+const defaultCap = PROJECT_METHOD_AUTHORING.capMicros;
+let sessionCap: number | undefined;
+const setupListeners = new Set<() => void>();
 
-function EngineCard(props: Omit<ProjectMethodEngineCardProps, 'engine'>) {
+function Receipt({ run }: { readonly run: LastProjectMethodRun }) {
+  return <ProjectMethodRecoveredReceipt onDismiss={vi.fn()} projectId={project.id} run={run} showSettled />;
+}
+
+function EngineCard(props: Omit<ProjectMethodEngineCardProps, 'engine' | 'onRunChange' | 'onUseOnDevice'>) {
   const engine = useProjectMethodAuthoringConnection();
-  return <ProjectMethodEngineCard {...props} engine={engine} />;
+  const [run, setRun] = useState<LastProjectMethodRun | null>(null);
+  return <>
+    {run ? <Receipt key={run.runId} run={run} /> : null}
+    <ProjectMethodEngineCard {...props} engine={engine} onRunChange={setRun} onUseOnDevice={vi.fn()} />
+  </>;
 }
 
 beforeEach(() => {
   connection = { phase: 'connected', worker: { workerId: 'fixture' } };
+  sessionCap = undefined;
+  mocks.discover.mockResolvedValue(undefined);
+  mocks.connect.mockResolvedValue(undefined);
+  mocks.receipt.mockResolvedValue(null);
   mocks.ready.mockResolvedValue(true);
   mocks.readSaved.mockResolvedValue({ methods: [] });
   mocks.prepare.mockResolvedValue(previews);
@@ -52,14 +75,19 @@ beforeEach(() => {
     return { status: 'authored', spend: { calls: 1, actualMicros: 1234, unsettledMicros: 0 } };
   });
 });
-afterEach(() => { cleanup(); sessionStorage.clear(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear(); vi.resetAllMocks(); });
 
 it('sends nothing on opening or reviewing and sends exactly the displayed copies once on confirmation', async () => {
   const onAuthored = vi.fn();
   render(<EngineCard onAuthored={onAuthored} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
   const review = await screen.findByRole('button', { name: COPY.engineReviewShare });
+  const terms = COPY.engineSends(ids.length, PROJECT_METHOD_AUTHORING.previewEdge);
+  expect(terms).toContain('with OpenAI');
+  expect(terms).toContain('Originals and other photos stay on this device');
+  expect(screen.getAllByText(terms)).toHaveLength(1);
   expect(mocks.author).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: COPY.engineConfirm })).toHaveProperty('disabled', true);
+  expect(screen.getAllByText(terms)).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
   fireEvent.click(review);
   const shown = await screen.findAllByRole('img');
   expect(shown.map(img => img.getAttribute('src'))).toEqual(previews.map(preview => preview.copy.dataUrl));
@@ -75,24 +103,29 @@ it('sends nothing on opening or reviewing and sends exactly the displayed copies
   expect(screen.getByText(COPY.engineSpend({ calls: 1, actualMicros: 1234, unsettledMicros: 0 }))).toBeTruthy();
 });
 
-it('explains a disconnected engine and keeps the confirmation disabled', () => {
+it('explains a disconnected engine and reveals setup before offering a connection check', () => {
   connection = { phase: 'absent', worker: { workerId: 'fixture' } };
   render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
-  expect(screen.getByText(COPY.engineNotConnected)).toBeTruthy();
+  expect(screen.getByText(CONNECTION_COPY.absent)).toBeTruthy();
   // No engine, so no cost sheet and nothing that could confirm a send: one line and the way to connect.
   expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
-  expect(screen.queryByText(COPY.engineCap)).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.engineCheck }));
-  expect(mocks.connect).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: CONNECTION_COPY.showSetup }));
+  expect(screen.getByText(CONNECTION_COPY.command)).toBeTruthy();
+  expect(screen.queryByText(CONNECTION_COPY.imageServiceSetup)).toBeNull();
+  expect(screen.getByRole('button', { name: CONNECTION_COPY.checkAgain })).toBeTruthy();
+  expect(mocks.connect).not.toHaveBeenCalled();
   expect(mocks.author).not.toHaveBeenCalled();
 });
 
 it('offers local settings while a paired engine lacks method authoring', async () => {
   mocks.ready.mockResolvedValueOnce(false);
   render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
-  await waitFor(() => expect(mocks.ready).toHaveBeenCalledOnce());
-  expect(screen.getByText(COPY.engineUnavailable)).toBeTruthy();
-  expect(screen.queryByText(COPY.engineCap)).toBeNull();
+  expect(screen.getByText(COPY.engineChecking)).toBeTruthy();
+  expect(screen.queryByText(COPY.engineUnavailable)).toBeNull();
+  expect(await screen.findByText(COPY.engineUnavailable)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: CONNECTION_COPY.checkAgain })).toBeNull();
+  expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
 });
 
@@ -145,7 +178,7 @@ it('keeps the description through a lost connection and sends it only after prev
     connectionListeners.forEach(listener => listener());
   });
   expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
-  expect(screen.queryByText(COPY.engineCap)).toBeNull();
+  expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
   const localTry = screen.getByRole('button', { name: COPY.tryOnSamples });
   fireEvent.change(screen.getByRole('textbox', { name: COPY.nameLabel }), { target: { value: 'Catalogue' } });
   expect(localTry).toHaveProperty('disabled', false);
@@ -156,13 +189,12 @@ it('keeps the description through a lost connection and sends it only after prev
   });
   expect(await screen.findByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('value', request);
   expect(screen.getByText(COPY.engineSends(ids.length, PROJECT_METHOD_AUTHORING.previewEdge))).toBeTruthy();
-  expect(screen.getByText(`${COPY.engineRecipient} ${COPY.engineRest}`)).toBeTruthy();
-  expect(screen.getByText(COPY.engineCap)).toBeTruthy();
+  expect(screen.getByText(COPY.engineCap(defaultCap))).toBeTruthy();
   expect(screen.getByText(COPY.engineCapHelp)).toBeTruthy();
-  const confirm = screen.getByRole('button', { name: COPY.engineConfirm });
-  expect(confirm).toHaveProperty('disabled', true);
+  expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.engineReviewShare }));
   expect((await screen.findAllByRole('img')).map(img => img.getAttribute('src'))).toEqual(previews.map(preview => preview.copy.dataUrl));
+  const confirm = screen.getByRole('button', { name: COPY.engineConfirm });
   fireEvent.change(screen.getByRole('textbox', { name: COPY.requestLabel }), { target: { value: '  ' } });
   expect(confirm).toHaveProperty('disabled', true);
   expect(mocks.author).not.toHaveBeenCalled();
@@ -233,6 +265,7 @@ it('blocks Escape and the close button while writing and recovers the last recei
   first.unmount();
   mocks.receipt.mockResolvedValueOnce({ active: false, spend });
   render(dialog);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.continue }));
   await waitFor(() => expect(mocks.receipt).toHaveBeenCalledWith(mocks.author.mock.calls[0]?.[0].runId, expect.any(AbortSignal)));
   expect(await screen.findByText(COPY.engineLastRun)).toBeTruthy();
   expect(screen.getByText(COPY.engineSpend(spend))).toBeTruthy();
@@ -241,7 +274,7 @@ it('blocks Escape and the close button while writing and recovers the last recei
 
 it('offers reconnection from the recovered receipt and retains the possible charge while disconnected', () => {
   connection = { phase: 'found', worker: { workerId: 'replacement' } };
-  render(<ProjectMethodRecoveredReceipt run={{ runId: crypto.randomUUID(), calls: 1, spend: null }} />);
+  render(<Receipt run={{ runId: crypto.randomUUID(), calls: 1, spend: null }} />);
   expect(screen.getByText(COPY.engineInterruptedCharge(1, 500_000))).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.engineConnect }));
   expect(mocks.connect).toHaveBeenCalledOnce();
@@ -253,27 +286,202 @@ it('keeps a run active during a busy lookup and automatically recovers the finis
   mocks.receipt.mockResolvedValueOnce({ active: true, spend })
     .mockRejectedValueOnce(new GeneralImageWorkerHttpError(429, 'busy'))
     .mockResolvedValueOnce({ active: false, spend });
-  render(<ProjectMethodRecoveredReceipt run={{ runId: crypto.randomUUID(), calls: 2, spend: null }} />);
-  expect(await screen.findByText(COPY.engineWriting(2))).toBeTruthy();
+  render(<Receipt run={{ runId: crypto.randomUUID(), calls: 2, spend: null }} />);
+  expect(await screen.findByText(COPY.engineFinishing)).toBeTruthy();
   await waitFor(() => expect(mocks.receipt).toHaveBeenCalledTimes(2));
-  expect(screen.getByText(COPY.engineWriting(2))).toBeTruthy();
+  expect(screen.getByText(COPY.engineFinishing)).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.engineReceiptRetry })).toBeNull();
   expect(await screen.findByText(COPY.engineSpend(spend))).toBeTruthy();
   expect(mocks.receipt).toHaveBeenCalledTimes(3);
 });
 
-it('explains that no model calls were sent when the engine confirms a missing receipt and no calls were tracked', async () => {
+it('distinguishes an unrecorded paid call from possible preview sharing for token counting', async () => {
   mocks.receipt.mockResolvedValueOnce(null);
-  render(<ProjectMethodRecoveredReceipt run={{ runId: crypto.randomUUID(), calls: 0, spend: null }} />);
-  expect(await screen.findByText(COPY.engineNothingSent)).toBeTruthy();
+  render(<Receipt run={{ runId: crypto.randomUUID(), calls: 0, spend: null }} />);
+  expect(await screen.findByText(COPY.engineNoPaidCalls)).toBeTruthy();
   expect(screen.queryByText(COPY.engineInterrupted)).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.engineReceiptRetry })).toBeNull();
 });
 
 it('retains the sent-call charge when a receipt is missing but calls were tracked', async () => {
   mocks.receipt.mockResolvedValueOnce(null);
-  render(<ProjectMethodRecoveredReceipt run={{ runId: crypto.randomUUID(), calls: 2, spend: null }} />);
+  render(<Receipt run={{ runId: crypto.randomUUID(), calls: 2, spend: null }} />);
   expect(await screen.findByRole('button', { name: COPY.engineReceiptRetry })).toBeTruthy();
   expect(screen.getByText(COPY.engineInterruptedCharge(2, 1_000_000))).toBeTruthy();
-  expect(screen.queryByText(COPY.engineNothingSent)).toBeNull();
+  expect(screen.queryByText(COPY.engineNoPaidCalls)).toBeNull();
+});
+
+it('shows the shared checking state while discovery is in flight', () => {
+  connection = { ...connection, phase: 'checking' };
+  render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
+  expect(screen.getByText(CONNECTION_COPY.checking)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: CONNECTION_COPY.showSetup })).toBeNull();
+  expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
+});
+
+it('keeps the standalone request step on this device', async () => {
+  vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
+  await openRequest();
+  expect(screen.queryByText(COPY.engineTitle)).toBeNull();
+  expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
+  expect(screen.getByRole('slider', { name: COPY.margin })).toBeTruthy();
+  expect(mocks.discover).not.toHaveBeenCalled();
+  expect(mocks.author).not.toHaveBeenCalled();
+});
+
+it.each([[250_000, 250_000], [750_000, 750_000], [3_000_000, 2_000_000]])(
+  'shows and sends the tighter cap when Engine Options is set to %i', async (limit, expected) => {
+    sessionCap = limit;
+    await confirmRun();
+    expect(mocks.author).toHaveBeenCalledOnce();
+    expect(mocks.author.mock.calls[0]?.[0]).toMatchObject({ capMicros: expected });
+    expect(await screen.findByText(COPY.engineCap(expected))).toBeTruthy();
+    expect(COPY.engineCap(expected)).toContain('$0.50 per step');
+  },
+);
+
+it('uses a changed engine limit in the visible terms and requires a positive limit to share', async () => {
+  render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.engineReviewShare }));
+  await screen.findAllByRole('img');
+  act(() => { sessionCap = 0; setupListeners.forEach(listener => listener()); });
+  expect(screen.getByText(COPY.engineNoBudget)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
+  expect(mocks.author).not.toHaveBeenCalled();
+  act(() => { sessionCap = 800_000; setupListeners.forEach(listener => listener()); });
+  expect(screen.getByText(COPY.engineCap(800_000))).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.engineConfirm }));
+  expect(mocks.author.mock.calls[0]?.[0]).toMatchObject({ capMicros: 800_000, confirmed: true, recipient: 'openai' });
+});
+
+it('discards the reviewed copies when the preview review is cancelled', async () => {
+  render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.engineReviewShare }));
+  await screen.findAllByRole('img');
+  fireEvent.click(screen.getByRole('button', { name: COPY.engineCancelPreviews }));
+  expect(screen.queryAllByRole('img')).toHaveLength(0);
+  expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
+  expect(screen.getByRole('button', { name: COPY.engineReviewShare })).toBeTruthy();
+  expect(mocks.author).not.toHaveBeenCalled();
+});
+
+it.each([
+  { limit: 250_000, calls: 0, actualMicros: 0, copy: COPY.engineCannotReserve },
+  { limit: defaultCap, calls: 0, actualMicros: 0, copy: COPY.enginePreflightRefused },
+  { limit: defaultCap, calls: 1, actualMicros: 510_000, copy: COPY.engineRefusal['cap-exceeded'] },
+])('explains a spending stop with $calls paid calls and a $limit cap', async ({ limit, calls, actualMicros, copy }) => {
+  sessionCap = limit;
+  const spend = { calls, actualMicros, unsettledMicros: 0 };
+  mocks.author.mockResolvedValueOnce({ status: 'cap-exceeded', spend });
+  await confirmRun();
+  expect(await screen.findByText(copy)).toBeTruthy();
+  expect(screen.getByText(COPY.engineSpend(spend))).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.engineOnDevice })).toBeTruthy();
+});
+
+it('refuses to send if the run ID cannot be saved for receipt recovery', async () => {
+  vi.stubGlobal('sessionStorage', { setItem: () => { throw Error('Storage unavailable'); } });
+  await confirmRun();
+  expect(mocks.author).not.toHaveBeenCalled();
+  expect(await screen.findByText(COPY.engineReceiptStorageFailed)).toBeTruthy();
+});
+
+it('aborts Stop, recovers the charge under the same run ID, and opens the on-device settings in one click', async () => {
+  let finishAuthor!: (value: unknown) => void;
+  const spend = { calls: 1, actualMicros: 510_000, unsettledMicros: 0 };
+  mocks.author.mockImplementationOnce(async (_input, _signal, onCall) => {
+    onCall(1);
+    return new Promise(resolve => { finishAuthor = resolve; });
+  });
+  let reportCharge!: (value: unknown) => void;
+  mocks.receipt.mockImplementationOnce(() => new Promise(resolve => { reportCharge = resolve; }));
+  await openRequest();
+  const description = 'Light grey background with no shadow';
+  fireEvent.change(await screen.findByRole('textbox', { name: COPY.requestLabel }), { target: { value: description } });
+  fireEvent.change(screen.getByRole('textbox', { name: COPY.nameLabel }), { target: { value: 'My method' } });
+  await reviewAndConfirm();
+  const [input, signal] = mocks.author.mock.calls[0]!;
+  fireEvent.click(await screen.findByRole('button', { name: COPY.engineStop }));
+  expect(signal.aborted).toBe(true);
+  expect(await screen.findByText(COPY.engineStopped)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.engineDismissReceipt })).toBeNull();
+  expect(readLastProjectMethodRun(project.id)).toMatchObject({ runId: input.runId, calls: 1 });
+  await waitFor(() => expect(mocks.receipt).toHaveBeenCalledWith(input.runId, expect.any(AbortSignal)));
+  act(() => reportCharge({ active: false, spend }));
+  expect(await screen.findByText(COPY.engineSpend(spend))).toBeTruthy();
+  expect(readLastProjectMethodRun(project.id)?.spend).toEqual(spend);
+  fireEvent.click(screen.getByRole('button', { name: COPY.engineOnDevice }));
+  expect(document.activeElement).toBe(screen.getByRole('slider', { name: COPY.margin }));
+  expect(screen.getByRole('radio', { name: COPY.lightGrey })).toHaveProperty('checked', true);
+  expect(screen.getByRole('radio', { name: COPY.removeShadow })).toHaveProperty('checked', true);
+  expect(screen.getByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('value', description);
+  expect(screen.getByRole('textbox', { name: COPY.nameLabel })).toHaveProperty('value', 'My method');
+  expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
+  await act(async () => finishAuthor({ status: 'authored', spend }));
+  expect(mocks.trySamples).not.toHaveBeenCalled();
+});
+
+it('shows a settled receipt only in this project’s request view and dismisses only that project’s pointer', async () => {
+  const spend = { calls: 1, actualMicros: 9000, unsettledMicros: 0 };
+  const run = { runId: crypto.randomUUID(), calls: 1, spend };
+  const other = { runId: crypto.randomUUID(), calls: 1, spend: { ...spend, actualMicros: 1000 } };
+  rememberProjectMethodRun(project.id, run);
+  rememberProjectMethodRun('another-project', other);
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+  const proceed = await screen.findByRole('button', { name: COPY.continue });
+  expect(screen.queryByText(COPY.engineLastRun)).toBeNull();
+  fireEvent.click(proceed);
+  expect(screen.getByText(COPY.engineSpend(spend))).toBeTruthy();
+  expect(screen.queryByText(COPY.engineSpend(other.spend))).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.back }));
+  expect(screen.queryByText(COPY.engineLastRun)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.engineDismissReceipt }));
+  expect(screen.queryByText(COPY.engineLastRun)).toBeNull();
+  expect(readLastProjectMethodRun(project.id)).toBeNull();
+  expect(readLastProjectMethodRun('another-project')).toEqual(other);
+  expect(mocks.author).not.toHaveBeenCalled();
+});
+
+it('prefills mapped authoring settings on Change Method and preserves accepted results through a failed rewrite', async () => {
+  const fixture = await sampleTestVersion();
+  if (fixture.definition.schema !== 'general-image-method-v6') throw Error('Unexpected method fixture');
+  const { definition } = fixture;
+  const method = { ...definition,
+    artifact: { ...definition.artifact,
+      helpers: definition.artifact.helpers.map(helper => helper.op === 'frame-subject' ? { ...helper, margin: 0.134, edgeClipped: 'anchor-flush' } : helper),
+      targetProfile: { ...definition.artifact.targetProfile, background: '#f2f2f2', shadow: 'remove' },
+    },
+  };
+  const spend = { calls: 1, actualMicros: 1234, unsettledMicros: 0 };
+  mocks.author.mockResolvedValueOnce({ status: 'authored', method, model: 'test-model', spend });
+  const { trials: passingTrials } = await sampleTestProof(fixture);
+  mocks.trySamples.mockImplementationOnce(async (_project, _version: GeneralImageMethodVersion, _params, refIds: readonly string[], _reader,
+    onProgress: (done: number, trial: ProjectSampleTrial) => void) => {
+    const trial = passingTrials[0]!;
+    const results = refIds.map((refId, index) => index === 0 ? { refId, witness: trial.sample, trial, reason: null } : { refId, witness: null, trial: null, reason: COPY.needsCheck });
+    results.forEach((result, index) => onProgress(index + 1, result));
+    return results;
+  });
+  await openRequest();
+  fireEvent.change(await screen.findByRole('textbox', { name: COPY.requestLabel }), { target: { value: request } });
+  await reviewAndConfirm();
+  expect(await screen.findByRole('heading', { name: COPY.proofTitle })).toBeTruthy();
+  expect(screen.queryByText(COPY.engineLastRun)).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: COPY.accept }));
+  expect(await screen.findByRole('button', { name: COPY.accepted })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.adjust }));
+
+  expect(screen.getByText(COPY.engineLastRun)).toBeTruthy();
+  expect(await screen.findByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('value', request);
+  mocks.author.mockResolvedValueOnce({ status: 'provider-failed', spend });
+  await reviewAndConfirm();
+  fireEvent.click(await screen.findByRole('button', { name: COPY.engineOnDevice }));
+  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '13.4');
+  expect(screen.getByRole('radio', { name: COPY.lightGrey })).toHaveProperty('checked', true);
+  expect(screen.getByRole('radio', { name: COPY.removeShadow })).toHaveProperty('checked', true);
+  expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.engineReturnToSamples }));
+  expect(await screen.findByRole('button', { name: COPY.accepted })).toBeTruthy();
+  expect(mocks.trySamples).toHaveBeenCalledOnce();
 });
