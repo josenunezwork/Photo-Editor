@@ -34,7 +34,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   requestLabel: 'Describe the look',
   requestDefault: 'White background, product centred, same margin on every photo',
   requestSamplesNeeded: 'Go back and choose 3–5 sample photos.',
-  engineTitle: 'Set Up the Look With the Image Engine',
+  engineTitle: 'Image Engine',
   engineSends: (count: number, edge: number) => `Shares ${countNoun(count, 'sample preview')} up to ${edge} px on the long edge, along with your description above.`,
   engineCap: 'Reserves up to $2.00 · at most 4 model calls · no image generation',
   engineCapHelp: 'Up to 20 minutes. OpenAI may report a higher charge, in which case the engine stops.',
@@ -62,7 +62,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   engineMatchesCurrent: 'The engine returned the same look as the current version.',
   engineProofUnavailable: 'The editor couldn’t try the engine’s look on your samples. Try the controls on this device.',
   enginePreparing: 'Preparing previews on this device…',
-  engineWriting: (calls: number) => `Setting up your look… ${countNoun(calls, 'model call')} sent`,
+  engineWriting: (calls: number) => `Writing method — ${countNoun(calls, 'model call')} sent`,
   engineSpend: ({ calls, actualMicros, unsettledMicros }: ProjectMethodAuthoringSpend) =>
     `${countNoun(calls, 'model call')}${actualMicros || !unsettledMicros ? ` · reported spend ${authoringMoney.format(actualMicros / 1_000_000)}` : ''}${unsettledMicros ? ` · counted as ${authoringMoney.format(unsettledMicros / 1_000_000)} (usage not confirmed)` : ''}`,
   engineRefusal: {

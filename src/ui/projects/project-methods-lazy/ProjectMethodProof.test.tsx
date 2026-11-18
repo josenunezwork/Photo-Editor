@@ -40,6 +40,7 @@ it('fits the whole large original and the whole result in the same sized frames 
     for (const image of [before, after]) {
       expect(image.classList.contains('absolute')).toBe(true);
       expect(image.classList.contains('object-contain')).toBe(true);
+      expect(image.classList.contains('max-w-[142px]')).toBe(true);
     }
   };
 

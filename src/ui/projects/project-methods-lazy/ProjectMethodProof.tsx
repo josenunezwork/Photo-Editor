@@ -20,7 +20,8 @@ function detailCrops(trial: ProjectSampleTrial, size: number): { before: RgbaCro
 }
 
 const IMAGE_FRAME = 'relative h-[144px] overflow-hidden rounded border border-border bg-input';
-const FITTED_IMAGE = 'absolute inset-0 h-full w-full object-contain';
+// Give landscape, portrait and square images the same longest edge, even in wide comparison panes.
+const FITTED_IMAGE = 'absolute inset-0 m-auto h-full w-full max-w-[142px] object-contain';
 
 function SamplePhoto({ pixels, crop, label }: { readonly pixels: RgbaPixels; readonly crop?: RgbaCrop; readonly label: string }) {
   // Whole Photo uses a bounded copy of the whole raster. Only the explicit 100% view clips an unscaled patch.
