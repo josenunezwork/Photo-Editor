@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { keepProjectMethodResults, undoProjectMethodResult } from './projectMethodKeep';
-import { readProjectKeptLooks, readProjectMethodCoverage } from './projectMethodCoverage';
+import { readProjectKeptLooks, readProjectMethodCoverage, readProjectMethodKeptPhotoIds } from './projectMethodCoverage';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 
 it('counts distinct current photos per saved look using the run and Keep ledgers', async () => {
@@ -17,6 +17,8 @@ it('counts distinct current photos per saved look using the run and Keep ledgers
   expect(await keepProjectMethodResults('method-job', [0], { database, ...publication })).toEqual(['kept']);
   project.documents.push({ ...kept!, id: 'new-import' }, { ...kept!, id: 'placeholder', source: { kind: 'placeholder', reason: 'remote-pending' } });
   expect((await read()).get(version.methodId)).toEqual({ kept: 1, prepared: 1, total: 4, newPhotoIds: ['new-import'] });
+  expect(await readProjectMethodKeptPhotoIds(project, version.methodId, database)).toEqual([kept!.id]);
+  expect(await readProjectMethodKeptPhotoIds(project, 'another-look', database)).toEqual([]);
   const readKept = () => readProjectKeptLooks(project, database, new AbortController().signal);
   expect(await readKept()).toEqual(new Map([[kept!.id, [JSON.stringify([version.methodId, String(version.version)])]]]));
   expect((await read()).get('another-look')?.newPhotoIds).toEqual([kept!.id, prepared!.id, failed!.id, 'new-import']);
