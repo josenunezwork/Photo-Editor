@@ -4,14 +4,15 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { FolderKanban, MoreHorizontal, Pencil } from 'lucide-react';
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
-import type { LibraryProject, ProjectColorTag } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { pickCoverThumbnails, projectCardDocumentSummary } from './browserModel';
-import { LibraryThumbnailImage } from './LibraryThumbnailImage';
+import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
+import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
@@ -41,6 +42,26 @@ const COVER_LAYOUTS = [
   'grid-cols-[2fr_1fr] grid-rows-2',
   'grid-cols-2 grid-rows-2',
 ] as const;
+
+function ProjectCardCoverImage({ coverProjectId, document }: { coverProjectId?: string; document: LibraryDocumentRef }) {
+  const source = useLibraryThumbnailSource(document.thumbnail);
+  return source ? (
+    <img alt="" className="block h-full w-full object-cover" data-project-card-cover={coverProjectId} decoding="async" src={source} />
+  ) : null;
+}
+
+function ProjectCardMosaic({ cover, projectId }: { cover: readonly LibraryDocumentRef[]; projectId: string }) {
+  const { host, near } = useLibraryThumbnailVisibility<HTMLDivElement>();
+  return (
+    <div className={`absolute inset-0 grid gap-px ${near ? 'bg-border' : 'bg-inset'} ${COVER_LAYOUTS[cover.length]}`} data-project-card-mosaic={cover.length} ref={host}>
+      {near ? cover.map((document, index) => (
+        <div className={`min-h-0 min-w-0 overflow-hidden bg-inset ${cover.length === 3 && index === 0 ? 'row-span-2' : ''}`} key={document.id}>
+          <ProjectCardCoverImage coverProjectId={index === 0 ? projectId : undefined} document={document} />
+        </div>
+      )) : null}
+    </div>
+  );
+}
 
 interface ProjectCardProps {
   project: LibraryProject;
@@ -151,19 +172,7 @@ export function ProjectCard({
       >
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-border bg-inset">
           {cover.length > 0 ? (
-            <div className={`absolute inset-0 grid gap-px bg-border ${COVER_LAYOUTS[cover.length]}`} data-project-card-mosaic={cover.length}>
-              {cover.map((document, index) => (
-                <LibraryThumbnailImage
-                  className="block h-full w-full object-cover"
-                  data-project-card-cover={index === 0 ? project.id : undefined}
-                  decoding="async"
-                  fallback={null}
-                  key={document.id}
-                  value={document.thumbnail}
-                  wrapperClassName={`block min-h-0 min-w-0 overflow-hidden bg-inset ${cover.length === 3 && index === 0 ? 'row-span-2' : ''}`}
-                />
-              ))}
-            </div>
+            <ProjectCardMosaic cover={cover} projectId={project.id} />
           ) : (
             <div className="grid h-full w-full place-items-center text-muted">
               <FolderKanban aria-hidden="true" className="h-8 w-8" />

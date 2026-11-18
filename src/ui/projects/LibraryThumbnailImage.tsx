@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ImgHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ImgHTMLAttributes, type ReactNode } from 'react';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 
 // Lists that render every photo (the cull filmstrip, the project panel) read a
@@ -27,6 +27,17 @@ function watchNearViewport(element: Element, onChange: (near: boolean) => void):
 
 type ImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'children'>;
 
+/** The host stays mounted while its thumbnails enter and leave the viewport margin. */
+export function useLibraryThumbnailVisibility<T extends HTMLElement>() {
+  const host = useRef<T>(null);
+  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (!host.current || typeof IntersectionObserver === 'undefined') return;
+    return watchNearViewport(host.current, setNear);
+  }, []);
+  return { host, near };
+}
+
 /**
  * A Library thumbnail that reads its stored bytes only when near the screen.
  * The wrapper fills its parent by default, so it drops into a sized thumbnail box.
@@ -36,13 +47,7 @@ export function LibraryThumbnailImage({ value, fallback, wrapperClassName = 'blo
   fallback: ReactNode;
   wrapperClassName?: string;
 }) {
-  const [element, setElement] = useState<HTMLSpanElement | null>(null);
-  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
-  useEffect(() => {
-    if (!element || typeof IntersectionObserver === 'undefined') return;
-    return watchNearViewport(element, setNear);
-  }, [element]);
-  const host = useCallback((node: HTMLSpanElement | null) => setElement(node), []);
+  const { host, near } = useLibraryThumbnailVisibility<HTMLSpanElement>();
   const source = useLibraryThumbnailSource(near ? value : null);
   return (
     <span className={wrapperClassName} ref={host}>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,6 +18,7 @@ import { PROJECT_CARD_COPY } from './projectCardCopy';
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   mocks.actions.current = null;
 });
 
@@ -65,6 +66,28 @@ describe('ProjectCard cover', () => {
     const { container } = renderCard([{ ...photo(0), thumbnail: null }]);
     expect(container.querySelector('[data-project-card-mosaic]')).toBeNull();
     expect(container.querySelector('[data-project-card-cover]')).toBeNull();
+  });
+
+  it('reserves the mosaic and mounts its images only near the viewport', () => {
+    const observe = vi.fn();
+    let notify!: (entries: Array<{ target: Element; isIntersecting: boolean }>) => void;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: typeof notify) { notify = callback; }
+      observe = observe;
+      unobserve() {}
+      disconnect() {}
+    });
+    const { container } = renderCard([photo(0), photo(1), photo(2), photo(3)]);
+    const mosaic = container.querySelector('[data-project-card-mosaic="4"]')!;
+    expect(observe).toHaveBeenCalledExactlyOnceWith(mosaic);
+    expect(mosaic.querySelectorAll('img')).toHaveLength(0);
+
+    act(() => notify([{ target: mosaic, isIntersecting: true }]));
+    expect(mosaic.querySelectorAll('img')).toHaveLength(4);
+
+    act(() => notify([{ target: mosaic, isIntersecting: false }]));
+    expect(mosaic.isConnected).toBe(true);
+    expect(mosaic.querySelectorAll('img')).toHaveLength(0);
   });
 });
 
