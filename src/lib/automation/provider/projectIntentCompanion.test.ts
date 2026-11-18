@@ -23,6 +23,26 @@ const outcomeExample = (): ProviderOutcomeExemplarV1 => ({
 
 describe('Project Intent companion request', () => {
   afterEach(() => vi.useRealTimers());
+
+  it.each([undefined, false])('does not dispatch when consent is %s', async (allowRemoteContent) => {
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(requestProjectIntentCompanionPlan({ ...request(), allowRemoteContent } as never, {
+      documentRef: { querySelector: () => ({ getAttribute: () => 'nonce' }) } as never,
+      fetcher,
+      locationRef: { origin: 'http://127.0.0.1:5173' },
+    })).rejects.toThrow(/explicit allowRemoteContent consent/u);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('does not dispatch without a dev-server nonce even with consent', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(requestProjectIntentCompanionPlan(request() as never, {
+      documentRef: { querySelector: () => null } as never,
+      fetcher,
+      locationRef: { origin: 'http://127.0.0.1:5173' },
+    })).rejects.toThrow('Local AI companion is not enabled');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
   it('accepts ordered local target bindings while retaining the image consent boundary', () => {
     const result = parseProjectIntentCompanionPlanRequest(request());
     expect(result.errors).toEqual([]);

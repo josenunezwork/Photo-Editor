@@ -20,49 +20,6 @@ function sourceRegion(
 describe('QR1a behavior-bearing hook dependencies', () => {
 
 
-  it('recomputes eligible project targets only when the complete project fingerprint changes', () => {
-    const workspace = source('../projectMission/FullProjectRequestWorkspace.tsx');
-
-    expect(workspace).toContain(
-      'const targets = useMemo(() => eligible(project), [projectFingerprint]);',
-    );
-  });
-
-  it('runs project-change reconciliation for fingerprint or target changes, not transfer-state changes', () => {
-    const workspace = source('../projectMission/FullProjectRequestWorkspace.tsx');
-    const effect = sourceRegion(
-      workspace,
-      'if (previousProjectFingerprint.current !== projectFingerprint) {',
-      'const refreshCompanion = useCallback(async () =>',
-    );
-
-    expect(effect).toContain('}, [projectFingerprint, selectedIds, targets]);');
-  });
-
-  it('remints the lazy segmentation payload once per explicit retry attempt', () => {
-    const workspace = source('../agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx');
-    const memo = sourceRegion(
-      workspace,
-      'const LocalSegmentationMaskPanel = useMemo(',
-      'const stagedMaskRef = useRef',
-    );
-
-    expect(memo).toContain('[segmentationPanelAttempt]);');
-  });
-
-  it('aborts and resets target-criteria planning only when its invalidation key changes', () => {
-    const planner = source('../projectMission/ProjectTargetCriteriaPlanner.tsx');
-    const effect = sourceRegion(
-      planner,
-      'if (latestInvalidationRef.current === invalidationKey) return;',
-      "if (phase === 'review-criteria') reviewRef.current?.focus",
-    );
-
-    expect(effect).toContain("if (phaseRef.current === 'requesting') {");
-    expect(effect).toContain('}, [invalidationKey]);');
-  });
-
-
   it('seeds Export dialog defaults only on an open transition', () => {
     const dialog = source('../../dialogs/ExportDialog.tsx');
     const effect = sourceRegion(

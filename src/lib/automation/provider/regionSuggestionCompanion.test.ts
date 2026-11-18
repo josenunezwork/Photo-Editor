@@ -125,6 +125,16 @@ describe('regionSuggestionCompanion', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it.each([undefined, false])('does not fetch a region suggestion when consent is %s', async (allowRemoteContent) => {
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(requestRegionSuggestions({ ...request(), allowRemoteContent } as never, {
+      documentRef: { querySelector: () => ({ getAttribute: () => 'nonce' }) } as never,
+      fetcher,
+      locationRef: { origin: 'http://127.0.0.1:5173' },
+    })).rejects.toMatchObject({ code: 'invalid-plan' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['invalid-plan', 422],
     ['malformed-ndjson', 502],

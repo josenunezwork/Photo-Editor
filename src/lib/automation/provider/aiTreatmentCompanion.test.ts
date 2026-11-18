@@ -55,6 +55,26 @@ function imagePreparationDocument(width = 1600, height = 1000, canvasSizes: Arra
 
 describe('AI treatment local companion contract', () => {
   afterEach(() => vi.useRealTimers());
+
+  it.each([undefined, false])('does not dispatch when consent is %s', async (allowRemoteContent) => {
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(requestAiTreatmentCompanionPlan({ ...request, allowRemoteContent } as never, {
+      documentRef: { querySelector: () => ({ getAttribute: () => 'nonce' }) } as never,
+      fetcher,
+      locationRef: { origin: 'http://127.0.0.1:5173' },
+    })).rejects.toThrow(/explicit allowRemoteContent consent/u);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('does not dispatch without a dev-server nonce even with consent', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(requestAiTreatmentCompanionPlan(request, {
+      documentRef: { querySelector: () => null } as never,
+      fetcher,
+      locationRef: { origin: 'http://127.0.0.1:5173' },
+    })).rejects.toThrow('Local AI companion is not enabled');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
   it('parses a terminally validated activity and final plan without a trailing newline', async () => {
     const seen: string[] = [];
     const value = await parseAiTreatmentNdjsonPlan(ndjsonResponse(['{"type":"activity","activity":{"stage":"plan-validated","round":1,', '"maxRounds":2}}\n{"type":"plan","plan":{"ok":true}}']), (activity) => seen.push(activity.stage));
