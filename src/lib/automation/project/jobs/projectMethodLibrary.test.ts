@@ -76,6 +76,32 @@ it('does not restore over a later document command or erase later project metada
   useEditorStore.getState().undo();
   expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
 });
+it('does not split the saved photo and live History when a later command lands during Undo', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const kept = (await loadProject(s.project.id))!.documents[0]!;
+  const keepCommand = useEditorStore.getState().history.undoStack.at(-1)!;
+  const library = await import('@/lib/library/libraryDb');
+  const mutate = library.mutateProjectTileReferences;
+  const pending = vi.spyOn(library, 'mutateProjectTileReferences').mockImplementationOnce(async (...args) => {
+    const result = await mutate(...args);
+    // A committed IndexedDB write can finish before the editor consumes its acknowledgement.
+    const editor = useEditorStore.getState();
+    const current = editor.document!;
+    editor.commitDocumentChange('Later edit', current, { ...current, name: 'Later name' });
+    return result;
+  });
+
+  try {
+    await undoProjectMethodResult('method-job', 0, s.ports);
+    const editor = useEditorStore.getState();
+    expect(editor.document?.name).toBe('Later name');
+    const expected = editor.history.undoStack.includes(keepCommand) ? kept : s.project.documents[0];
+    expect((await loadProject(s.project.id))!.documents[0]).toEqual(expected);
+  } finally {
+    pending.mockRestore();
+  }
+});
 it('supports durable project Undo after the editor document is closed', async () => {
   const s = await setup();
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']); s.setOpen(false);
