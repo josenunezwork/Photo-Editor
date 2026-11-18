@@ -13,7 +13,8 @@ this directory from `deno fmt` and `deno lint` so a formatter cannot rewrite it 
 
 ## Regenerate
 
-From the repository root:
+From the repository root, with the npm dependencies from that revision's
+`package-lock.json` installed:
 
 ```bash
 npx -y deno@2.5.6 task --config supabase/functions/deno.json bundle:agent-provider-turn
@@ -32,6 +33,8 @@ declares.
 
 ## Provenance
 
-The bundle entered the tree in `bb79b680` (2026-08-13, the hosted proxy) and was last regenerated
-in `720b2f63`. Every version has carried the ADR 0029 banner naming its source module and its
-regeneration task, so the origin is readable from line 1 of the file itself.
+The bundle entered the tree in `bb79b680` (2026-08-13, the hosted proxy).
+The build immediately before the ADR 0156 refresh reproduces byte-for-byte from
+`720b2f637` using the task above. Rebuilding from a later revision includes every
+intervening change in the source import graph. To verify an older artifact, use
+the source revision that generated it.

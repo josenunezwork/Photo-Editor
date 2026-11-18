@@ -80,9 +80,9 @@ Deno.test("a request with any field outside the closed DTO is rejected", async (
 });
 
 Deno.test("the bundle collapses a full provider turn under Deno", async () => {
-  let calls = 0;
-  const fetcher = (() => {
-    calls += 1;
+  const endpoints: string[] = [];
+  const fetcher: typeof fetch = (input) => {
+    endpoints.push(String(input));
     return Promise.resolve(
       new Response(
         JSON.stringify({
@@ -101,20 +101,23 @@ Deno.test("the bundle collapses a full provider turn under Deno", async () => {
         { headers: { "content-type": "application/json" }, status: 200 },
       ),
     );
-  }) as typeof fetch;
+  };
   const result = await runHostedAgentTurnV1({
     apiKey: "test-key",
     fetcher,
     request: turnRequest(),
   });
   assert(result.ok, "expected a collapsed proposal");
-  assertEquals(calls, 1);
+  assertEquals(endpoints, [
+    `https://generativelanguage.googleapis.com/v1/models/${HOSTED_AGENT_TURN_MODEL}:generateContent`,
+  ]);
   assertEquals(result.providerRequestCount, 1);
   if (!result.ok) throw new Error("unreachable");
   assertEquals(result.proposal.proposal, {
     kind: "finish",
     outcomeCode: "completed",
   });
+  assertEquals(result.proposal.model, HOSTED_AGENT_TURN_MODEL);
   assertEquals(result.proposal.runId, "run-vendor-1");
   // The provider key must never appear in anything the function could return.
   assert(!JSON.stringify(result).includes("test-key"));
