@@ -16,13 +16,15 @@ const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept')));
 const undo = vi.hoisted(() => vi.fn());
 const reconcileUndo = vi.hoisted(() => vi.fn());
+const reconcileKeep = vi.hoisted(() => vi.fn());
 const candidate = vi.hoisted(() => vi.fn());
-const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), estimatePublication: vi.fn() }));
+const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), estimatePublication: vi.fn(), checkRekeepSource: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems: async () => ({ items: items.value, corruptCount: 0 }),
   readMethodCandidate: candidate,
 } }));
-vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: undo, reconcileProjectMethodUndo: reconcileUndo }));
+vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: undo,
+  reconcileProjectMethodKeep: reconcileKeep, reconcileProjectMethodUndo: reconcileUndo }));
 vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports }));
 const engine = vi.hoisted(() => ({ phase: 'absent', listeners: new Set<() => void>() }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
@@ -71,11 +73,12 @@ const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>>
 beforeEach(() => {
   candidate.mockResolvedValue(null);
   ports.estimatePublication.mockReset().mockResolvedValue(40);
+  ports.checkRekeepSource.mockReset().mockResolvedValue(null);
   keep.mockImplementation(async (_jobId, ordinals) => ordinals.map(() => 'kept'));
   items.value = [item(0, 'succeeded'), item(1, 'skipped', { needsCheck: true, skipReason: 'x', methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) }), item(2, 'succeeded')];
   useAutomationJobsStore.setState({ jobs: [completedJob('job')] });
 });
-afterEach(() => { cleanup(); document.querySelector('footer')?.remove(); engine.phase = 'absent'; vi.restoreAllMocks(); vi.unstubAllGlobals(); keep.mockReset(); undo.mockReset(); reconcileUndo.mockReset(); candidate.mockReset(); useAutomationJobsStore.setState({ jobs: [] }); });
+afterEach(() => { cleanup(); document.querySelector('footer')?.remove(); engine.phase = 'absent'; vi.restoreAllMocks(); vi.unstubAllGlobals(); keep.mockReset(); undo.mockReset(); reconcileKeep.mockReset(); reconcileUndo.mockReset(); candidate.mockReset(); useAutomationJobsStore.setState({ jobs: [] }); });
 
 it('groups results in order and Keep All Ready requests only the prepared ordinals', async () => {
   await capacityJob();
@@ -195,15 +198,16 @@ it.each(['changed', 'needs-check'])('omits the empty section when every row is %
   expect(screen.queryByRole('region', { name: COPY.readySection(0) })).toBeNull();
 });
 
-it('keeps and undoes only the clicked card, and updates the pinned counts', async () => {
+it('keeps and undoes only the clicked card, then includes it again in Keep All Ready', async () => {
   await capacityJob();
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  candidate.mockResolvedValue({ candidate: {}, receipt: {} });
   keep.mockImplementation(async (_jobId, ordinals) => ordinals.map(ordinal => {
     items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
     return 'kept';
   }));
   undo.mockImplementation(async (_jobId, ordinal) => {
-    items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'undone' } });
+    items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'undone', operationId: 'old-keep' } });
     return 'undone';
   });
   const footer = renderReview();
@@ -220,9 +224,43 @@ it('keeps and undoes only the clicked card, and updates the pinned counts', asyn
   await card.findByText(COPY.undone);
   expect(undo).toHaveBeenCalledWith('job', 2, ports);
   expect(footer.getByText(COPY.keptCount(0, 2))).toBeTruthy();
-  fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
-  expect(keep.mock.calls[1]![1]).toEqual([0]);
-  await footer.findByText(COPY.keptCount(1, 2));
+  await screen.findByRole('region', { name: COPY.readySection(2) });
+  expect(card.getByRole('button', { name: COPY.keep })).toHaveProperty('disabled', false);
+  fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(2) }));
+  expect(keep.mock.calls[1]![1]).toEqual([0, 2]);
+  await footer.findByText(COPY.keptCount(2, 2));
+  await screen.findByRole('region', { name: COPY.keptSection(2) });
+});
+
+it.each(['stale-source', 'storage-refused', 'keep-storage', 'keep-check-unavailable'] as const)(
+  'excludes an undone result from both actions for %s', async refusal => {
+    await capacityJob();
+    items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'undone', operationId: 'old-keep' } });
+    vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(refusal === 'keep-check-unavailable' ? null : 100);
+    if (refusal !== 'storage-refused') candidate.mockResolvedValue({ candidate: {}, receipt: {} });
+    if (refusal === 'stale-source') ports.checkRekeepSource.mockResolvedValue('stale-source');
+    if (refusal === 'keep-storage') ports.estimatePublication.mockResolvedValueOnce(110);
+    const onApplyAgain = vi.fn();
+    const footer = renderReview({ onApplyAgain });
+    const note = await screen.findByText(COPY.keepOutcome[refusal]);
+    const card = within(note.closest('li')!);
+    expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
+    if (refusal === 'stale-source') {
+      fireEvent.click(card.getByRole('button', { name: COPY.applyAgain }));
+      expect(onApplyAgain).toHaveBeenCalledExactlyOnceWith('a');
+    }
+    expect(footer.getByRole('button', { name: COPY.keepPassing(refusal === 'keep-check-unavailable' ? 0 : 1) })).toBeTruthy();
+    expect(keep).not.toHaveBeenCalled();
+  },
+);
+
+it('shows Undo when reopening a committed Keep with a lost acknowledgement', async () => {
+  items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'intent' } });
+  reconcileKeep.mockResolvedValue('kept');
+  renderReview();
+  expect(await screen.findByRole('button', { name: COPY.undo })).toBeTruthy();
+  expect(reconcileKeep).toHaveBeenCalledWith('job', 0, expect.anything());
+  expect(keep).not.toHaveBeenCalled();
 });
 
 it('names the section after the kept photos once every result has been kept', async () => {

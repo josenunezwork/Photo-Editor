@@ -215,13 +215,15 @@ export interface ProjectMethodResultRow {
   readonly state: 'pending' | 'running' | 'changed' | 'needs-check' | 'kept' | 'undone' | 'uncertain';
   readonly reason: string | null;
   readonly missing?: true;
+  readonly undoneOperationId?: string;
 }
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string, options: {
   readonly finishedTargets?: readonly { documentRefId: string }[];
   readonly reconcileUndo?: (item: AutomationJobItem) => Promise<'kept' | 'undone' | 'uncertain'>;
+  readonly reconcileKeep?: (ordinal: number) => Promise<'kept' | 'uncertain' | 'unavailable'>;
 } = {}): Promise<ProjectMethodResultRow[]> {
   const { items } = await database.listItems(jobId);
-  const { finishedTargets, reconcileUndo } = options;
+  const { finishedTargets, reconcileUndo, reconcileKeep } = options;
   const byOrdinal = new Map(items.map(item => [item.ordinal, item]));
   const review = finishedTargets?.length ? finishedTargets.map((target, ordinal) => ({
     ordinal, documentRefId: target.documentRefId, item: byOrdinal.get(ordinal),
@@ -232,7 +234,9 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
       rows.push({ ordinal, documentRefId, state: 'needs-check', reason: null, missing: true });
       continue;
     }
-    const keep = item.methodKeep?.state === 'undo-intent' && reconcileUndo ? await reconcileUndo(item) : item.methodKeep?.state;
+    let keep = item.methodKeep?.state;
+    if (keep === 'undo-intent' && reconcileUndo) keep = await reconcileUndo(item);
+    else if ((keep === 'intent' || keep === 'uncertain') && reconcileKeep && await reconcileKeep(ordinal) === 'kept') keep = 'kept';
     let failures: string[] = [];
     let subjectRoute: string | undefined;
     try {
@@ -244,11 +248,12 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
     } catch { /* Missing failure details leave the original skip reason available. */ }
     const state = projectMethodReviewItemState(item, keep);
     rows.push({ ordinal, documentRefId, state,
+      ...(state === 'undone' && item.methodKeep ? { undoneOperationId: item.methodKeep.operationId } : {}),
       reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });
   }
   return rows;
 }
-/** Keep All Ready names only the results that the Keep journal still allows the person to keep. */
-export function passingOrdinals(rows: readonly ProjectMethodResultRow[]): number[] {
-  return rows.filter(row => row.state === 'changed').map(row => row.ordinal);
+/** An undone result needs a fresh check before it can count as ready. */
+export function passingOrdinals(rows: readonly ProjectMethodResultRow[], includeUndone = false): number[] {
+  return rows.filter(row => row.state === 'changed' || includeUndone && row.state === 'undone').map(row => row.ordinal);
 }

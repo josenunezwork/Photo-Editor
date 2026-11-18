@@ -26,14 +26,17 @@ it('requires space for both snapshots of a file-handle photo while checking the 
   const ports = projectMethodKeepPorts(actions);
   const output = await profile();
   // The original takes about 367 MiB and the editable result takes about 572 MiB.
-  expect(await ports.refusePublication?.(project, handleTarget, output)).toBe('keep-storage');
+  expect(await ports.refusePublication?.(project, handleTarget, output, false)).toBe('keep-storage');
   headroom.mockResolvedValue(950 * MiB);
-  expect(await ports.refusePublication?.(project, handleTarget, output)).toBeNull();
+  expect(await ports.refusePublication?.(project, handleTarget, output, false)).toBeNull();
 });
 
 it('leaves the publication decision to Keep when storage headroom is unavailable', async () => {
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(null);
-  expect(await projectMethodKeepPorts(actions).refusePublication?.(project, handleTarget, await profile())).toBeNull();
+  const ports = projectMethodKeepPorts(actions);
+  const output = await profile();
+  expect(await ports.refusePublication?.(project, handleTarget, output, false)).toBeNull();
+  expect(await ports.refusePublication?.(project, handleTarget, output, true)).toBe('keep-check-unavailable');
 });
 
 it('estimates the chosen result dimensions and can refuse the larger result on the same photo', async () => {
@@ -46,8 +49,8 @@ it('estimates the chosen result dimensions and can refuse the larger result on t
   if (typeof square !== 'number') throw new Error('Expected a byte estimate');
   expect(larger).toBeGreaterThan(square);
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(square);
-  expect(await ports.refusePublication?.(project, handleTarget, output)).toBeNull();
-  expect(await ports.refusePublication?.(project, handleTarget, portrait)).toBe('keep-storage');
+  expect(await ports.refusePublication?.(project, handleTarget, output, false)).toBeNull();
+  expect(await ports.refusePublication?.(project, handleTarget, portrait, false)).toBe('keep-storage');
 });
 
 it('only budgets the result when an editable original is already stored', async () => {
@@ -60,7 +63,7 @@ it('only budgets the result when an editable original is already stored', async 
   const ports = projectMethodKeepPorts(actions);
   const target = { ...handleTarget, headTileDocumentId: 'tile' };
   const output = await profile();
-  expect(await ports.refusePublication?.(project, target, output)).toBeNull();
+  expect(await ports.refusePublication?.(project, target, output, false)).toBeNull();
   headers.mockResolvedValue(null);
   expect(await ports.estimatePublication(project.id, target, output)).toBeNull();
   headers.mockRejectedValue(new Error('Corrupt header'));

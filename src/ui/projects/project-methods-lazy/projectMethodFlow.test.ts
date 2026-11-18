@@ -5,7 +5,7 @@ import { listProjectMethods } from '@/lib/automation/generalImage/methodLibrary'
 import { sampleTestSources, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
-import { ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { projectMethodPublicationId, ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
@@ -239,16 +239,18 @@ describe('project method runs', () => {
     const s = await methodJobTestSetup();
     await s.coordinator.runNext();
     const ports = { database: s.database, ...s.publication };
-    s.publication.publish.mockRejectedValueOnce(new ProjectMethodNotPublishedError('too large'));
+    s.publication.publish.mockImplementationOnce(async (_request, start) => {
+      expect(await start()).toBe(true);
+      throw new ProjectMethodNotPublishedError('too large');
+    });
     expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['not-kept']);
     expect((await projectMethodResultRows(s.database, 'method-job'))[0]!.state).toBe('changed');
     expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['kept']);
     // A publication receipt proves the head may have moved: the intent stays and the Keep is never replayed.
-    s.publication.publish.mockImplementationOnce(async request => {
-      const target = s.submission.plan.projectMethod!.targets[1]!;
-      await s.database.writeMethodPublicationData({ id: `publication:method-job:1`, jobId: 'method-job', ordinal: 1, projectId: 'project', operationId: request.operationId,
-        commandId: request.operationId, priorRef: structuredClone(s.project.documents[1]!), priorSourceKind: 'snapshot', nextTileDocumentId: 'next', nextRevision: 1 });
-      expect(target).toBeDefined();
+    s.publication.publish.mockImplementationOnce(async (request, start) => {
+      expect(await start()).toBe(true);
+      expect(await s.database.writeMethodPublicationData({ id: projectMethodPublicationId(request.operationId), jobId: 'method-job', ordinal: 1, projectId: 'project', operationId: request.operationId,
+        commandId: request.operationId, priorRef: structuredClone(s.project.documents[1]!), priorSourceKind: 'snapshot', nextTileDocumentId: 'next', nextRevision: 1 })).toBe(true);
       throw new ProjectMethodNotPublishedError('claimed');
     });
     expect(await keepProjectMethodResults('method-job', [1], ports)).toEqual(['uncertain']);
