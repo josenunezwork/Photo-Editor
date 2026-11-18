@@ -230,7 +230,9 @@ it('promotes a point-guided contrast cutout only when it covers the clicked poin
     frameSubjectRequested: false,
     previewMaxEdge: 96,
   };
-  expect((await analyzeSetTileInWorker({ ...base, cutoutPoint: { x: 0.5, y: 0.5 } })).matteConfidence).toBe('high');
+  const pointed = await analyzeSetTileInWorker({ ...base, cutoutPoint: { x: 0.5, y: 0.5 } });
+  expect(pointed.matteConfidence).toBe('high');
+  expect(pointed.plainBackdrop).toBe(true);
 
   const missed = await analyzeSetTileInWorker({ ...base, cutoutPoint: { x: 0.1, y: 0.1 } });
   expect(missed.matteConfidence).toBe('low');
@@ -323,7 +325,8 @@ it('rejects point-guided masks that still span two touching products, a detected
     previewMaxEdge: 96,
   });
   expect(cluttered.matteConfidence).toBe('low');
-  expect(cluttered.matteReason).toBe('cluttered-surroundings');
+  // A cluttered surround is a busy scene, where a click never vouches for one product.
+  expect(cluttered.matteReason).toBe('busy-scene');
 });
 
 it('rejects a point-guided cutout that shrank a pale studio-sweep bottle down to its label', async () => {
@@ -356,4 +359,115 @@ it('rejects a point-guided cutout that shrank a pale studio-sweep bottle down to
   });
   expect(shrunk.matteConfidence).toBe('low');
   expect(shrunk.matteReason).toBe('incomplete-subject');
+});
+
+it('rejects a point repair that keeps only the label of a clear bottle the earlier cutout held whole', async () => {
+  const width = 180, height = 220;
+  const rgba = new Uint8Array(width * height * 4).fill(246);
+  for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+  // Clear glass sits within a few levels of the white backdrop, so only the earlier cutout shows its extent.
+  const wholeBottle = new Uint8Array(width * height);
+  const labelOnly = new Uint8Array(width * height);
+  for (let y = 24; y < 196; y += 1) {
+    for (let x = 62; x < 118; x += 1) {
+      const inLabel = y >= 88 && y < 132;
+      rgba.set(inLabel ? [196, 22, 26, 255] : [238, 240, 242, 255], (y * width + x) * 4);
+      wholeBottle[y * width + x] = 255;
+      if (inLabel) labelOnly[y * width + x] = 255;
+    }
+  }
+  const grade = (priorCutoutAlpha: Uint8Array | null) => analyzeSetTileInWorker({
+    tileId: 'clear-bottle',
+    width,
+    height,
+    rgba,
+    cutoutAlpha: labelOnly,
+    cutoutWidth: width,
+    cutoutHeight: height,
+    cutoutMethod: 'contrast',
+    cutoutPoint: { x: 0.5, y: 0.5 },
+    priorCutoutAlpha,
+    hasFace: false,
+    needsCutout: true,
+    frameSubjectRequested: false,
+    previewMaxEdge: 120,
+  });
+  const withoutPrior = await grade(null);
+  expect(withoutPrior.matteConfidence).toBe('high');
+  const shrunk = await grade(wholeBottle);
+  expect(shrunk.matteConfidence).toBe('low');
+  expect(shrunk.matteReason).toBe('incomplete-subject');
+});
+
+it('still accepts a point repair that keeps one of two products the earlier cutout joined side by side', async () => {
+  const width = 220, height = 180;
+  const rgba = new Uint8Array(width * height * 4).fill(246);
+  for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+  const joined = new Uint8Array(width * height);
+  const left = new Uint8Array(width * height);
+  for (let y = 40; y < 150; y += 1) {
+    for (let x = 30; x < 190; x += 1) {
+      joined[y * width + x] = 255;
+      if (x >= 104 && x < 116) continue;
+      rgba.set(x < 104 ? [40, 70, 150, 255] : [150, 60, 40, 255], (y * width + x) * 4);
+      if (x < 104) left[y * width + x] = 255;
+    }
+  }
+  const graded = await analyzeSetTileInWorker({
+    tileId: 'pair',
+    width,
+    height,
+    rgba,
+    cutoutAlpha: left,
+    cutoutWidth: width,
+    cutoutHeight: height,
+    cutoutMethod: 'contrast',
+    cutoutPoint: { x: 67 / (width - 1), y: 0.5 },
+    priorCutoutAlpha: joined,
+    hasFace: false,
+    needsCutout: true,
+    frameSubjectRequested: false,
+    previewMaxEdge: 120,
+  });
+  expect(graded.matteReason).not.toBe('incomplete-subject');
+  expect(graded.matteConfidence).toBe('high');
+});
+
+it('never lets a click vouch for a cutout on a busy shelf, whether it kept a band across boxes or one box', async () => {
+  const width = 240, height = 160;
+  const rgba = new Uint8Array(width * height * 4);
+  // Rows of differently coloured boxes fill the frame, so the border is no plain backdrop.
+  const palette = [[200, 40, 50], [40, 120, 200], [230, 190, 40], [60, 160, 80], [150, 60, 170]];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const c = palette[(Math.floor(x / 30) + Math.floor(y / 40) * 2) % palette.length]!;
+      rgba.set([c[0]!, c[1]!, c[2]!, 255], (y * width + x) * 4);
+    }
+  }
+  const band = new Uint8Array(width * height);
+  for (let y = 70; y < 88; y += 1) for (let x = 30; x < 180; x += 1) band[y * width + x] = 255;
+  const box = new Uint8Array(width * height);
+  for (let y = 40; y < 80; y += 1) for (let x = 90; x < 120; x += 1) box[y * width + x] = 255;
+  const grade = (cutoutAlpha: Uint8Array) => analyzeSetTileInWorker({
+    tileId: 'shelf',
+    width,
+    height,
+    rgba,
+    cutoutAlpha,
+    cutoutWidth: width,
+    cutoutHeight: height,
+    cutoutMethod: 'contrast',
+    cutoutPoint: { x: 100 / (width - 1), y: 75 / (height - 1) },
+    hasFace: false,
+    needsCutout: true,
+    frameSubjectRequested: false,
+    previewMaxEdge: 120,
+  });
+  const banded = await grade(band);
+  expect(banded.plainBackdrop).toBe(false);
+  expect(banded.matteConfidence).toBe('low');
+  expect(banded.matteReason).toBe('busy-scene');
+  const boxed = await grade(box);
+  expect(boxed.matteConfidence).toBe('low');
+  expect(boxed.matteReason).toBe('busy-scene');
 });

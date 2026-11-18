@@ -28,6 +28,8 @@ export interface AskSetTileAnalyzeInput {
   readonly cutoutHeight?: number;
   readonly cutoutMethod?: SubjectCutoutMethod | null;
   readonly cutoutPoint?: { readonly x: number; readonly y: number } | null;
+  /** The tile's cutout before a point repair, at the same size as the image, so a repair cannot shrink one product to a part of it. */
+  readonly priorCutoutAlpha?: Uint8Array | null;
   readonly cutoutRefusalReason?: 'more-than-one-product' | null;
   readonly hasFace?: boolean;
   readonly needsCutout?: boolean;
@@ -49,6 +51,8 @@ export interface AskSetTileAnalyzeOutput {
   readonly sourceBorderContact: number;
   readonly toneSample: ProductToneSample;
   readonly beforePng: Uint8Array;
+  /** The frame border is one plain backdrop, the only scene where a click can confirm a single product. */
+  readonly plainBackdrop: boolean;
 }
 
 export interface AskSetTileRenderInput {
@@ -206,11 +210,55 @@ function measureWarmthAndBrightness(rgba: Uint8Array, width: number, height: num
   return { warmthScore, brightnessScore };
 }
 
+interface PlainBackdropSample {
+  readonly w: number;
+  readonly h: number;
+  /** Maps a sample cell to its source pixel index. */
+  readonly sourceIndex: Uint32Array;
+  readonly stands: (cell: number) => boolean;
+}
+
+/**
+ * Samples the photo at most 384 px on a side and reports whether its frame border is one plain backdrop
+ * (85% of border cells within a few levels of the border's median colour); null on a busy scene.
+ */
+function samplePlainBackdrop(rgba: Uint8Array, width: number, height: number): PlainBackdropSample | null {
+  const scale = Math.min(1, 384 / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+  if (w < 8 || h < 8) return null;
+  const sourceIndex = new Uint32Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    const sy = Math.min(height - 1, Math.floor((y + 0.5) * height / h));
+    for (let x = 0; x < w; x += 1) {
+      sourceIndex[y * w + x] = sy * width + Math.min(width - 1, Math.floor((x + 0.5) * width / w));
+    }
+  }
+  const border: number[] = [];
+  for (let x = 0; x < w; x += 1) border.push(x, (h - 1) * w + x);
+  for (let y = 1; y < h - 1; y += 1) border.push(y * w, y * w + w - 1);
+  const median = [0, 1, 2].map((c) => {
+    const values = border.map((i) => rgba[sourceIndex[i]! * 4 + c]!).sort((a, b) => a - b);
+    return values[Math.floor(values.length / 2)]!;
+  });
+  const TOLERANCE = 28;
+  const stands = (cell: number): boolean => {
+    const o = sourceIndex[cell]! * 4;
+    return Math.max(
+      Math.abs(rgba[o]! - median[0]!),
+      Math.abs(rgba[o + 1]! - median[1]!),
+      Math.abs(rgba[o + 2]! - median[2]!),
+    ) > TOLERANCE;
+  };
+  let plainBorder = 0;
+  for (const i of border) if (!stands(i)) plainBorder += 1;
+  return plainBorder >= border.length * 0.85 ? { w, h, sourceIndex, stands } : null;
+}
+
 /**
  * On a plain backdrop, returns the share of the product-coloured blob touching the mask that the mask
  * actually covers. A click can make the solver keep only a vivid label of a pale product; the pale rest
  * still stands out from the backdrop and joins the same blob, so the share drops well below one.
- * Returns null when the frame border is not a plain backdrop, where the flood would cover the scene.
+ * Returns null on a busy scene, where the flood would cover the scene.
  */
 export function guidedMaskSubjectShare(
   rgba: Uint8Array,
@@ -218,43 +266,14 @@ export function guidedMaskSubjectShare(
   height: number,
   alpha: Uint8Array,
 ): number | null {
-  const scale = Math.min(1, 384 / Math.max(width, height));
-  const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
-  if (w < 8 || h < 8) return null;
-  const rgb = new Uint8Array(w * h * 3);
-  const mask = new Uint8Array(w * h);
-  for (let y = 0; y < h; y += 1) {
-    const sy = Math.min(height - 1, Math.floor((y + 0.5) * height / h));
-    for (let x = 0; x < w; x += 1) {
-      const si = sy * width + Math.min(width - 1, Math.floor((x + 0.5) * width / w));
-      const di = y * w + x;
-      rgb[di * 3] = rgba[si * 4]!;
-      rgb[di * 3 + 1] = rgba[si * 4 + 1]!;
-      rgb[di * 3 + 2] = rgba[si * 4 + 2]!;
-      mask[di] = alpha[si]! >= 128 ? 1 : 0;
-    }
-  }
-  const border: number[] = [];
-  for (let x = 0; x < w; x += 1) border.push(x, (h - 1) * w + x);
-  for (let y = 1; y < h - 1; y += 1) border.push(y * w, y * w + w - 1);
-  const median = [0, 1, 2].map((c) => {
-    const values = border.map((i) => rgb[i * 3 + c]!).sort((a, b) => a - b);
-    return values[Math.floor(values.length / 2)]!;
-  });
-  const TOLERANCE = 28;
-  const stands = (i: number): boolean => Math.max(
-    Math.abs(rgb[i * 3]! - median[0]!),
-    Math.abs(rgb[i * 3 + 1]! - median[1]!),
-    Math.abs(rgb[i * 3 + 2]! - median[2]!),
-  ) > TOLERANCE;
-  let plainBorder = 0;
-  for (const i of border) if (!stands(i)) plainBorder += 1;
-  if (plainBorder < border.length * 0.85) return null;
+  const sample = samplePlainBackdrop(rgba, width, height);
+  if (!sample) return null;
+  const { w, h, sourceIndex, stands } = sample;
   const seen = new Uint8Array(w * h);
   const stack: number[] = [];
   let maskArea = 0;
   for (let i = 0; i < w * h; i += 1) {
-    if (mask[i]) { maskArea += 1; seen[i] = 1; stack.push(i); }
+    if (alpha[sourceIndex[i]!]! >= 128) { maskArea += 1; seen[i] = 1; stack.push(i); }
   }
   if (maskArea === 0) return null;
   let blobArea = maskArea;
@@ -270,6 +289,39 @@ export function guidedMaskSubjectShare(
     }
   }
   return maskArea / blobArea;
+}
+
+/**
+ * True when the repaired cutout keeps under half of the earlier one and most of what it dropped lies
+ * within the kept part's columns, directly above or below it, as the glass around a bottle's label does.
+ */
+function priorRemainderStacksOnGuided(prior: Uint8Array, guided: Uint8Array, width: number, height: number): boolean {
+  let minX = width, maxX = -1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (guided[row + x]! >= 128) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+    }
+  }
+  if (maxX < minX) return false;
+  let priorArea = 0, kept = 0, dropped = 0, droppedInColumns = 0;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (prior[row + x]! < 128) continue;
+      priorArea += 1;
+      if (guided[row + x]! >= 128) {
+        kept += 1;
+      } else {
+        dropped += 1;
+        if (x >= minX && x <= maxX) droppedInColumns += 1;
+      }
+    }
+  }
+  return priorArea > 0 && kept / priorArea < 0.5 && droppedInColumns >= dropped * 0.5;
 }
 
 export async function analyzeSetTileInWorker(
@@ -328,6 +380,7 @@ export async function analyzeSetTileInWorker(
   ]);
 
   const sweep = estimateStudioSweepField({ width, height, data: rgba });
+  const plainBackdrop = samplePlainBackdrop(rgba, width, height) !== null;
   let matteConfidence: 'high' | 'low' | 'none' = 'none';
   let matteReason: string | null = null;
   let sourceBorderContact = 0;
@@ -364,6 +417,13 @@ export async function analyzeSetTileInWorker(
             point,
           )
         : true;
+      const prior = point !== null && input.priorCutoutAlpha?.length === width * height ? input.priorCutoutAlpha : null;
+      // A repair that keeps under half of the earlier cutout under the click, where the dropped part sits
+      // above or below the kept part rather than beside it, cut a band such as a label out of one product;
+      // clear glass around a label defeats the colour check. Neighbours beside it are separate products.
+      const shrankPriorProduct = prior !== null
+        && prior[pointPy * width + pointPx]! >= 128
+        && priorRemainderStacksOnGuided(prior, workingAlpha, width, height);
 
       if (!regionMaskIsAdmittedV1(workingAlpha, width, height) || (point !== null && workingAlpha[pointPy * width + pointPx]! < 96)) {
         matteConfidence = 'low';
@@ -375,7 +435,12 @@ export async function analyzeSetTileInWorker(
       } else if (!singlePointedProduct) {
         matteConfidence = 'low';
         matteReason = 'more-than-one-product';
-      } else if (point !== null && (guidedMaskSubjectShare(rgba, width, height, workingAlpha) ?? 1) < 0.5) {
+      } else if (point !== null && !plainBackdrop) {
+        // On a busy scene only the mask's shape could vouch for one product, and on real shelves a click
+        // yields bands and blurred blobs that pass shape tests; the person judges these drafts themselves.
+        matteConfidence = 'low';
+        matteReason = 'busy-scene';
+      } else if (shrankPriorProduct || (point !== null && (guidedMaskSubjectShare(rgba, width, height, workingAlpha) ?? 1) < 0.5)) {
         // A click must not approve a mask that kept only part of the product, such as its label.
         matteConfidence = 'low';
         matteReason = 'incomplete-subject';
@@ -446,6 +511,7 @@ export async function analyzeSetTileInWorker(
     sourceBorderContact,
     toneSample,
     beforePng,
+    plainBackdrop,
   };
 }
 

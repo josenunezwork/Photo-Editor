@@ -76,6 +76,7 @@ function makeView(overrides: Partial<AskSetSessionView> = {}): AskSetSessionView
         ordinal: 2,
         name: 'busy-portrait.jpg',
         matteConfidence: 'low',
+        pointRepairable: true,
         checked: false,
         note: 'Matte uncertain — check edges',
       }),
@@ -343,6 +344,23 @@ it('redoes a needs-check cutout from the product point clicked on its Before pho
   expect(props.onFixTileAtPoint).toHaveBeenCalledTimes(1);
   fireEvent.click(point, { detail: 0 });
   expect(props.onFixTileAtPoint).toHaveBeenLastCalledWith('t-2', { x: 0.5, y: 0.5 });
+});
+
+it('offers no point repair on a busy-scene needs-check draft, on its card or in the 100% view', () => {
+  const inspection = { tileId: 't-2', ordinal: 2, name: 'busy-portrait.jpg', loading: false, width: 400, height: 300,
+    beforeUrl: 'blob:before', afterUrl: 'blob:after', error: null };
+  const base = makeView({ inspection });
+  const view = { ...base, tiles: base.tiles.map(tile => (tile.id === 't-2' ? { ...tile, pointRepairable: false } : tile)) };
+  const props = surfaceProps(view);
+  render(<AskSetReviewSurface {...props} />);
+  const tile2 = document.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
+  expect(tile2.getAttribute('data-ask-set-needs-check')).toBe('true');
+  const beforeImg = tile2.querySelector('img') as HTMLImageElement;
+  placeImage(beforeImg, { left: 100, top: 50, width: 200, height: 150 }, { width: 400, height: 200 });
+  fireEvent.load(beforeImg);
+  expect(within(tile2).queryByRole('button', { name: ASK_SET_REVIEW_COPY.pointFixLabel(2, 'busy-portrait.jpg') })).toBeNull();
+  const overlay = document.querySelector('[data-ask-set-inspection]') as HTMLElement;
+  expect(within(overlay).queryByText(ASK_SET_REVIEW_COPY.inspectPointHint(false))).toBeNull();
 });
 
 it('points at the product on the 100% Before view only after Before loads, and never on After or after a pan', () => {

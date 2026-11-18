@@ -472,6 +472,8 @@ it('redoes a needs-check cutout from the pointed product and makes the draft rea
   const { result } = renderHook(() => useAskSetController({ actions: { applyAskSetFullSize: apply } as unknown as CanvasActions }));
   await act(() => result.current.startSetDraft(compile('put every product on white')));
   expect(result.current.view.tiles.every(tile => tile.matteConfidence === 'low' && !tile.checked)).toBe(true);
+  // A plain backdrop is the scene where a click can vouch for one product, so the review offers it.
+  expect(result.current.view.tiles.every(tile => tile.pointRepairable === true)).toBe(true);
   expect(points).toEqual([null, null, null]);
   const missed = result.current.view.tiles[2]!;
 

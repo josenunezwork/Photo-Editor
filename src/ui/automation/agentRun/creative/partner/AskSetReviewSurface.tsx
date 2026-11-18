@@ -53,9 +53,11 @@ function photoPointFromClick(img: HTMLImageElement | null, clientX: number, clie
   return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
 }
 
-/** A needs-check draft whose cutout a point can redo: ready, not skipped, and not busy. */
+/** A needs-check draft on a plain backdrop whose cutout a point can redo: ready, not skipped, and not busy. */
 function canPointFix(tile: AskSetTileView | undefined): boolean {
-  return Boolean(tile && tile.status === 'ready' && tile.matteConfidence === 'low' && !tile.skipped && tile.busyAction === null);
+  return Boolean(
+    tile && tile.pointRepairable && tile.status === 'ready' && tile.matteConfidence === 'low' && !tile.skipped && tile.busyAction === null,
+  );
 }
 
 function InspectionOverlay({
@@ -88,7 +90,7 @@ function InspectionOverlay({
     if (activeImageKey && img?.complete && img.naturalWidth > 0) setLoadedImageKey(activeImageKey);
   }, [activeImageKey]);
   const beforeLoaded = Boolean(showingBefore && activeImageKey && loadedImageKey === activeImageKey);
-  const needsCheck = Boolean(!disabled && onPointFix && tile && tile.status === 'ready' && tile.matteConfidence === 'low' && !tile.skipped);
+  const needsCheck = Boolean(!disabled && onPointFix && tile?.pointRepairable && tile.status === 'ready' && tile.matteConfidence === 'low' && !tile.skipped);
   const pointable = !disabled && Boolean(onPointFix) && canPointFix(tile) && beforeLoaded && !inspection.loading;
   // Once a point fixes this tile's cutout, show the new After rather than leaving the person on Before.
   const checkRef = useRef({ tileId: inspection.tileId, needsCheck });

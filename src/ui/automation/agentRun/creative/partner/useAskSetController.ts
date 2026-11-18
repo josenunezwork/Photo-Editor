@@ -83,6 +83,8 @@ export interface AskSetTileView {
   readonly hasFace: boolean;
   readonly isBlurry: boolean;
   readonly matteConfidence: 'high' | 'low' | 'none';
+  /** A click can redo this draft's cutout: a plain backdrop and no person or pet. */
+  readonly pointRepairable?: boolean;
   readonly warmthScore: number;
   readonly brightnessScore: number;
   readonly colorRangeFractions?: readonly number[];
@@ -1164,6 +1166,7 @@ export function useAskSetController(options: {
             skipped: false,
             hasFace,
             matteConfidence: framingConfidence,
+            pointRepairable: analyzed.plainBackdrop && !hasFace,
             warmthScore: rendered.warmthScore,
             brightnessScore: rendered.brightnessScore,
             colorRangeFractions: analyzed.statistics?.colorRangeFractions,
@@ -1981,6 +1984,11 @@ export function useAskSetController(options: {
             cutoutHeight: cut.seed?.workingHeight,
             cutoutMethod: cut.method,
             cutoutPoint: clamped,
+            priorCutoutAlpha: internal.cutout
+              && internal.cutout.workingWidth === working.width
+              && internal.cutout.workingHeight === working.height
+              ? internal.cutout.workingAlpha
+              : null,
             cutoutRefusalReason: cut.refusal,
             hasFace: cut.hasFace,
             needsCutout: true,
