@@ -1982,6 +1982,8 @@ export function CanvasView() {
     projectName: string;
     addedDocuments: ArchiveResultItem[];
     skipped: ArchiveResultItem[];
+    /** True when the import stopped early because storage ran out. */
+    stopped?: boolean;
     sourceFile?: File;
   } | null>(null);
   const [confirmDeleteEmptyImport, setConfirmDeleteEmptyImport] = useState(false);
@@ -9670,17 +9672,19 @@ export function CanvasView() {
   // project — NEVER a document tab and NEVER the compositor. Parsing +
   // materialization live in the dynamic `projectArchive` chunk (design brief: the
   // archive codec is dynamic-import-only). The archive-bomb + manifest guards in
-  // `parseProjectArchive` throw on junk/oversized files, and `importProjectArchive`
+  // `openProjectArchive` throw on junk/oversized files, and `importProjectArchive`
   // registers no project until its metadata persists, so a failure surfaces as a
-  // single error toast with no half-imported project. A clean import jumps the hub
-  // to the imported project's detail view.
+  // single error toast with no half-imported project. The archive is read one
+  // entry at a time from the File, never whole. A clean import jumps the hub to
+  // the imported project's detail view; running out of storage stops it with
+  // everything written so far kept.
   const importProjectArchiveFile = useCallback(async (file: File): Promise<void> => {
     try {
       const [
-        { parseProjectArchive, importProjectArchive },
-        { ingestFilesToProject },
+        { openProjectArchive, importProjectArchive },
+        { ingestFilesToProject, ingestSaveFailureSentence },
         { syncArchiveToSnapshot },
-        { saveProjectDocumentSnapshotDetailed },
+        { saveProjectDocumentSnapshotAtIdV1, discardFreshProjectDocumentSnapshotV1 },
       ] =
         await Promise.all([
           import('@/lib/project/projectArchive'),
@@ -9689,10 +9693,9 @@ export function CanvasView() {
           loadProjectDocuments(),
         ]);
 
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const parsed = parseProjectArchive(bytes);
+      const opened = await openProjectArchive(file);
 
-      const result = await importProjectArchive(parsed, {
+      const result = await importProjectArchive(opened, {
         existingProjectNames: useLibraryStore.getState().projects.map((project) => project.name),
         createProject: async (input) => {
           const project = await useLibraryStore.getState().createProject(input.name);
@@ -9706,7 +9709,13 @@ export function CanvasView() {
         },
         addDocumentToProject: (projectId, ref) => useLibraryStore.getState().addDocumentToProject(projectId, ref),
         archiveToSnapshot: (archiveBytes) => syncArchiveToSnapshot(archiveBytes),
-        saveSnapshot: (snapshotInput) => saveProjectDocumentSnapshotDetailed(snapshotInput),
+        // A fresh identity makes the snapshot reclaimable if its ref cannot be added.
+        saveSnapshot: (snapshotInput) => saveProjectDocumentSnapshotAtIdV1(snapshotInput, createId('library-doc')),
+        // The receipt object itself is the claim on the fresh snapshot, so it is passed through unchanged.
+        discardSnapshot: async (saved) => {
+          await discardFreshProjectDocumentSnapshotV1(saved as Parameters<typeof discardFreshProjectDocumentSnapshotV1>[0]);
+        },
+        storageFullSentence: ingestSaveFailureSentence,
         ingestFiles: (sources, projectId) =>
           ingestFilesToProject(sources, projectId, {
             addDocumentToProject: (targetId, ref) => useLibraryStore.getState().addDocumentToProject(targetId, ref),
@@ -9717,16 +9726,19 @@ export function CanvasView() {
 
       const importedName =
         useLibraryStore.getState().projects.find((project) => project.id === result.projectId)?.name
-        ?? parsed.manifest.project.name;
+        ?? opened.manifest.project.name;
       setArchiveImportResult({
         added: result.added,
         projectId: result.projectId,
         projectName: importedName,
         addedDocuments: result.addedDocuments,
         skipped: result.skipped,
+        stopped: result.storageFull !== undefined,
         sourceFile: file,
       });
-      if (result.added > 0 && result.skipped.length === 0) {
+      if (result.storageFull) {
+        showToast(`${result.storageFull} Added ${result.added.toString()} of ${result.total.toString()} to “${importedName}”.`, 'error');
+      } else if (result.added > 0 && result.skipped.length === 0) {
         showToast(`Imported “${importedName}”.`, 'success');
       }
     } catch (error) {
@@ -11188,7 +11200,7 @@ export function CanvasView() {
             }
           }}
           open
-          title={archiveImportResult.skipped.length > 0 ? 'Import Completed With Skips' : 'Import Complete'}
+          title={archiveImportResult.stopped ? 'Import Stopped' : archiveImportResult.skipped.length > 0 ? 'Import Completed With Skips' : 'Import Complete'}
         /></Suspense>
       ) : null}
       {archiveImportResult && archiveImportResult.added === 0 ? (

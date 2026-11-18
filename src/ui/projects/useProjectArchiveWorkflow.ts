@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
-import { downloadBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { downloadBlob } from '@/lib/export/encode';
 import { loadProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
@@ -16,7 +16,7 @@ type Presentation = { kind: 'delivery' }
   | { kind: 'details'; loading: boolean; Body: ComponentType<ProjectArchiveReceiptDialogProps> | null };
 interface ArchiveView { receipt: ProjectArchiveReceipt | null; busy: boolean; presentation: Presentation | null }
 interface ArchiveVisit { active: boolean; projectId: string; createdAt: number; view: ArchiveView }
-interface ArchiveAttempt { visit: ArchiveVisit; bytes: Uint8Array | null; reservation: Reservation | null; opener: HTMLButtonElement | null }
+interface ArchiveAttempt { visit: ArchiveVisit; bytes: Blob | null; reservation: Reservation | null; opener: HTMLButtonElement | null }
 const EMPTY_VIEW: ArchiveView = { receipt: null, busy: false, presentation: null };
 
 function detailCurrent(visit: ArchiveVisit): boolean {
@@ -98,7 +98,7 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
     if (!visit || !attempt || attempt.visit !== visit || visit.view.receipt !== shown || !attempt.bytes || shown.includedCount === 0) return;
     let requestStatus: ProjectArchiveReceipt['requestStatus'];
     try {
-      downloadBlob(new Blob([uint8ArrayToArrayBuffer(attempt.bytes)], { type: 'application/x-gimpshop-project' }), shown.filename);
+      downloadBlob(attempt.bytes, shown.filename);
       requestStatus = 'requested';
     } catch { requestStatus = 'uncertain'; }
     publish(visit, { ...visit.view, receipt: { ...shown, requestStatus } });
@@ -127,8 +127,8 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
         },
       });
       if (!current()) return;
-      const receipt = captureProjectArchiveReceipt(built.manifest, built.bytes.byteLength);
-      attempt.bytes = built.bytes;
+      const receipt = captureProjectArchiveReceipt(built.manifest, built.archive.size);
+      attempt.bytes = built.archive;
       publish(visit, { receipt, busy: false, presentation: null });
       if (receipt.includedCount > 0 && receipt.excludedCount === 0) {
         request(receipt);
