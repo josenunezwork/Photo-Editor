@@ -486,6 +486,7 @@ export function ProjectsSection() {
       setIngestState((current) => ingestOwnersRef.current.get(request.projectId) === request
         ? { ...current, [request.projectId]: { phase: 'adding', progress: { done: 0, total: sources.length } } }
         : current);
+      const written: { id: string; fileName?: string }[] = [];
       const summary = await ingestFilesToProject(
         sources,
         request.projectId,
@@ -497,12 +498,18 @@ export function ProjectsSection() {
               ? { ...current, [request.projectId]: { phase: request.phase, progress: { done, total } } }
               : current);
           },
+          onWritten: (entries) => {
+            for (const entry of entries) written.push({ id: entry.ref.id, ...(entry.fileName ? { fileName: entry.fileName } : {}) });
+          },
           signal: request.controller.signal,
         },
       );
 
       if (isCurrentIngest(request)) {
-        publishImportResult(request.resultTicket, { kind: 'returned', summary, sources, scanLimitReached: request.scanLimitReached });
+        publishImportResult(request.resultTicket, {
+          kind: 'returned', summary, sources, scanLimitReached: request.scanLimitReached,
+          ...(written.length > 0 ? { written } : {}),
+        });
         projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.stopped ? 'info' : summary.added > 0 ? 'success' : 'error'));
       }
     } catch {
@@ -865,9 +872,9 @@ export function ProjectsSection() {
           ) : null}
         </section>
       ) : null}
-      {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={reviewedImportResult.id}
+      {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={`${reviewedImportResult.id}-${importResultReview.mode ?? 'result'}`}
         result={reviewedImportResult} reports={shownImportResults} review={importResultReview}
-        workflow={{ close: importResults.close, dismiss: importResults.dismiss, restoreFocus: importResults.restoreFocus }} /> : null}
+        workflow={importResults} /> : null}
       {hydrationStatus === 'loading' && !hydrated ? (
         <ProjectsLoading />
       ) : hydrationStatus === 'error' ? (

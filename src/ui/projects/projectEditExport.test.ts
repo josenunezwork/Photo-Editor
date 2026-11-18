@@ -61,4 +61,45 @@ describe('project edited export', () => {
     expect(await exported?.text()).toBe('tile-head');
     expect(resolveSnapshot).toHaveBeenCalledExactlyOnceWith(evictedHistory);
   });
+
+  it('exports the current head source rather than the pre-replace originalHandle when a linked photo was replaced', async () => {
+    const getOldSmallFile = vi.fn(async () => new File(['old-small-320'], 'small.jpg', { type: 'image/jpeg' }));
+    const oldSmallHandle = {
+      kind: 'file',
+      name: 'small.jpg',
+      queryPermission: vi.fn(async () => 'granted'),
+      getFile: getOldSmallFile,
+    } as unknown as FileSystemFileHandle;
+
+    const replacedLinkedRef: LibraryDocumentRef = {
+      id: 'r-replaced',
+      title: 'SKU-61362GY',
+      width: 1200,
+      height: 1200,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      revisionAtAdd: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-upgraded-1200', fidelity: 'editable' },
+      originalHandle: oldSmallHandle,
+      versions: [{ id: 'ver-rep', tileDocumentId: 'tile-archived-320', savedAt: 10, estimatedBytes: 400, revisionAtSave: 1 }],
+      replacedSource: {
+        tileDocumentId: 'tile-upgraded-1200',
+        archivedVersionId: 'ver-rep',
+        priorVersionIds: ['ver-rep'],
+      },
+    };
+
+    expect(projectDocumentHasEdits(replacedLinkedRef, null)).toBe(false);
+
+    const resolveCurrentHeadSource = vi.fn(async (candidate: LibraryDocumentRef) =>
+      new File([candidate.source.kind === 'snapshot' ? candidate.source.tileDocumentId : 'other'], 'SKU-61362GY.png', { type: 'image/png' }),
+    );
+    const actions = { switchDocumentTab: vi.fn(), snapshotComposite: vi.fn() } as unknown as CanvasActions;
+    const exported = await projectEditExportFile('p', replacedLinkedRef, 'originals', actions, resolveCurrentHeadSource);
+
+    expect(await exported?.text()).toBe('tile-upgraded-1200');
+    expect(resolveCurrentHeadSource).toHaveBeenCalledExactlyOnceWith(replacedLinkedRef);
+    expect(getOldSmallFile).not.toHaveBeenCalled();
+  });
 });

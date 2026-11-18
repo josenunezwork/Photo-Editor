@@ -21,6 +21,7 @@ import { createId } from '@/model/Layer';
 import {
   appendProjectDocument,
   appendProjectDocuments,
+  assertProductFamilyOverride,
   LibraryProjectMissingError,
   deleteProjectWithTileIntegrity,
   duplicateProjectWithTileIntegrity,
@@ -63,6 +64,7 @@ import { markedProject, unmarkedProject, type ReviewMark, type ReviewMarkReceipt
 import type { ProjectNameReservation } from '@/lib/library/projectNames';
 import type {
   LibraryDocumentRef,
+  LibraryProductFamilyOverride,
   LibraryProject,
   LibraryProjectBriefV1,
   LibraryProjectDecisionV1,
@@ -71,6 +73,11 @@ import type {
   RecentAsset,
   SnapshotFidelity,
 } from '@/lib/library/types';
+
+export interface DocumentProductFamilyUpdate {
+  readonly refId: string;
+  readonly productFamily: LibraryProductFamilyOverride | null;
+}
 
 export type ProjectSubsetCreationOutcome =
   | { status: 'created'; id: string; name: string; count: number; cached: boolean; recovered: boolean }
@@ -373,6 +380,21 @@ interface LibraryState {
    * bumps `updatedAt`, and persists. Returns the native result after cache publication.
    */
   setDocumentFlag: (projectId: string, refId: string, flag: 'pick' | 'reject' | null) => Promise<ProjectMutationResult>;
+  /** Remembers (or, with `null`, clears) a photo's manual product-family assignment on this device. */
+  setDocumentProductFamily: (
+    projectId: string,
+    refId: string,
+    productFamily: LibraryProductFamilyOverride | null,
+  ) => Promise<ProjectMutationResult>;
+  /**
+   * Remembers (or, with `null`, clears) manual product-family assignments for one
+   * or more photos in one all-or-nothing project write. If any listed photo is
+   * absent from the project, nothing is written and `no-op` is returned.
+   */
+  setDocumentsProductFamily: (
+    projectId: string,
+    updates: readonly DocumentProductFamilyUpdate[],
+  ) => Promise<ProjectMutationResult>;
   /**
    * Rates or flags many photos in one transaction and one project write.
    * The receipt lists each photo that changed with its earlier value, for Undo;
@@ -1060,6 +1082,66 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       };
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    return result;
+  },
+
+  setDocumentProductFamily: async (projectId, refId, productFamily) =>
+    get().setDocumentsProductFamily(projectId, [{ refId, productFamily }]),
+
+  setDocumentsProductFamily: async (projectId, updates) => {
+    if (!Array.isArray(updates)) {
+      throw new Error('Cannot store a malformed product family override.');
+    }
+    const snapshots = new Map<string, LibraryProductFamilyOverride | null>();
+    for (const entry of updates) {
+      if (!entry || typeof entry !== 'object') {
+        throw new Error('Cannot store a malformed product family override.');
+      }
+      if (entry.productFamily !== null) {
+        assertProductFamilyOverride(entry.productFamily);
+      }
+      if (typeof entry.refId !== 'string' || entry.refId.length === 0 || snapshots.has(entry.refId)) {
+        throw new Error('Cannot store a malformed product family override.');
+      }
+      snapshots.set(
+        entry.refId,
+        entry.productFamily === null
+          ? null
+          : entry.productFamily.kind === 'loose'
+            ? { kind: 'loose' }
+            : { kind: 'family', id: entry.productFamily.id, label: entry.productFamily.label },
+      );
+    }
+    const now = Date.now();
+    const result = await mutateProject(projectId, (project) => {
+      if (snapshots.size === 0) {
+        return null;
+      }
+      const existingIds = new Set(project.documents.map((document) => document.id));
+      for (const targetId of snapshots.keys()) {
+        if (!existingIds.has(targetId)) {
+          return null;
+        }
+      }
+      return {
+        ...project,
+        updatedAt: bumpedUpdatedAt(project, now),
+        documents: project.documents.map((document) => {
+          if (!snapshots.has(document.id)) {
+            return document;
+          }
+          const snapshot = snapshots.get(document.id) ?? null;
+          const updated: LibraryDocumentRef = { ...document };
+          if (snapshot === null) {
+            delete updated.productFamily;
+          } else {
+            updated.productFamily = snapshot;
+          }
+          return updated;
+        }),
+      };
+    });
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
     return result;
   },
 

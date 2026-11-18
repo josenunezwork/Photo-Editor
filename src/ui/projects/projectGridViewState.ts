@@ -10,11 +10,12 @@ export interface ProjectGridViewState {
   scrollTop: number;
   size: number;
   square: boolean;
+  groupByProduct: boolean;
   dismissedNewLookPhotos?: string;
 }
 const PREFIX = 'gimpshop.projectGrid.v1:';
 const defaults = (): ProjectGridViewState => ({ query: { ...EMPTY_PROJECT_PHOTO_QUERY }, expanded: false,
-  sort: 'added', selected: [], selectionMode: false, scrollTop: 0, size: 1, square: false });
+  sort: 'added', selected: [], selectionMode: false, scrollTop: 0, size: 1, square: false, groupByProduct: false });
 
 /** This projection contains local view preferences only, never file handles or image bytes. */
 export function readProjectGridView(projectId: string): ProjectGridViewState {
@@ -28,7 +29,7 @@ export function readProjectGridView(projectId: string): ProjectGridViewState {
     if (typeof saved.scrollTop === 'number' && Number.isFinite(saved.scrollTop)) state.scrollTop = Math.max(0, saved.scrollTop);
     if (saved.size === 0 || saved.size === 1 || saved.size === 2) state.size = saved.size;
     if (typeof saved.dismissedNewLookPhotos === 'string' && /^[0-9a-f]{64}$/.test(saved.dismissedNewLookPhotos)) state.dismissedNewLookPhotos = saved.dismissedNewLookPhotos;
-    for (const key of ['expanded', 'square', 'selectionMode'] as const) if (typeof saved[key] === 'boolean') state[key] = saved[key];
+    for (const key of ['expanded', 'square', 'selectionMode', 'groupByProduct'] as const) if (typeof saved[key] === 'boolean') state[key] = saved[key];
     if (saved.query && typeof saved.query === 'object') {
       const query = saved.query as Record<string, unknown>;
       for (const key of Object.keys(state.query) as (keyof ProjectPhotoQuery)[]) {

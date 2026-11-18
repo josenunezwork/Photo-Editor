@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -359,10 +360,15 @@ describe('ProjectMethodProofSheetDialog', () => {
     );
 
     await screen.findByText(PROJECT_METHODS_COPY.coverage(4, 6, 1, 0));
-    const buttons = screen.getAllByRole('button', { name: COPY.launch });
-    expect(buttons).toHaveLength(1);
+    const user = userEvent.setup();
+    const withoutRow = document.querySelector(`[data-project-method-saved="${withoutResults.methodId}"]`) as HTMLElement;
+    await user.click(within(withoutRow).getByRole('button', { name: PROJECT_METHODS_COPY.reviewMore }));
+    expect(screen.queryByRole('menuitem', { name: COPY.launch })).toBeNull();
+    await user.keyboard('{Escape}');
 
-    fireEvent.click(buttons[0]!);
+    const withRow = document.querySelector(`[data-project-method-saved="${withResults.methodId}"]`) as HTMLElement;
+    await user.click(within(withRow).getByRole('button', { name: PROJECT_METHODS_COPY.reviewMore }));
+    await user.click(await screen.findByRole('menuitem', { name: COPY.launch }));
     const sheetDialog = await screen.findByRole('dialog', { name: COPY.title });
     await within(sheetDialog).findByText(COPY.summaryPdf(2));
   });

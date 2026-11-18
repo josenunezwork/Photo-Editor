@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, DIALOG_PINNED_FOOTER_CLASS,
-  DIALOG_CANCEL_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+  DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { PROJECT_IMPORT_UPGRADE_COPY as UPGRADE_COPY } from '@/lib/library/organization-lazy/projectImportUpgradeCopy';
 import { PROJECT_IMPORT_RESULT_COPY as COPY } from '@/ui/projects/projectImportResultCopy';
 import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
 import { PROJECT_IMPORT_RESULT_LIMITS, type ProjectImportResult } from '@/ui/projects/projectImportResultModel';
@@ -11,7 +12,7 @@ export interface ProjectImportResultDialogProps {
   result: ProjectImportResult;
   reports?: readonly ProjectImportResult[];
   review: ProjectImportResultReview;
-  workflow: Pick<ProjectImportResults, 'close' | 'dismiss' | 'restoreFocus'>;
+  workflow: Pick<ProjectImportResults, 'close' | 'dismiss' | 'restoreFocus' | 'openUpgrade' | 'dismissUpgrade' | 'startUpgrade' | 'stopUpgrade' | 'completeUpgrade' | 'undoUpgrade'>;
 }
 /** The private Radix focus return is visit-gated; it cannot restore into a departed Hub. */
 export function ProjectImportResultDialog({ result: initialResult, reports = [initialResult], review, workflow }: ProjectImportResultDialogProps) {
@@ -49,6 +50,33 @@ export function ProjectImportResultDialog({ result: initialResult, reports = [in
               <div key={label}><dt className="text-secondary">{label}</dt><dd className="numeric text-primary">{COPY.count(value)}</dd></div>)}
           </dl>
           <p className="mt-3 text-[13px] text-primary">{COPY.summary(result)}</p>
+          {result.upgrade ? <div data-project-import-dialog-upgrade={result.upgrade.phase} className="mt-3 rounded border border-border bg-panel-raised p-3 text-[12px]">
+            {result.upgrade.phase === 'available' ? <div className="flex flex-wrap items-center gap-2">
+              <p className="min-w-0 flex-1 text-primary">{result.upgrade.noticeText}</p>
+              <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS}
+                onClick={event => workflow.openUpgrade?.(result.id, event.currentTarget)}>{result.upgrade.actionLabel}</button>
+              <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS}
+                onClick={() => workflow.dismissUpgrade?.(result.id)}>{UPGRADE_COPY.keepSeparate}</button>
+            </div> : result.upgrade.phase === 'replacing' ? <p className="text-secondary" role="status">
+              {result.upgrade.stopping
+                ? UPGRADE_COPY.stoppingProgress(result.upgrade.done, result.upgrade.total)
+                : UPGRADE_COPY.replacingProgress(result.upgrade.done, result.upgrade.total)}
+            </p> : result.upgrade.phase === 'replaced' ? <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="min-w-0 flex-1 text-primary">{result.upgrade.summaryText}{result.upgrade.undoError ? ` · ${result.upgrade.undoError}` : ''}</p>
+                {result.upgrade.undoReceipt ? <>
+                  <span className="text-[11px] text-secondary">{UPGRADE_COPY.undoLifetime}</span>
+                  <button type="button" disabled={result.upgrade.undoing} className={DIALOG_CANCEL_BUTTON_CLASS}
+                    onClick={() => workflow.undoUpgrade?.(result.id)}>{result.upgrade.undoing ? UPGRADE_COPY.undoingAction : UPGRADE_COPY.undoAction}</button>
+                </> : null}
+              </div>
+              {result.upgrade.skipped.length > 0 ? <div className="space-y-1 border-t border-border pt-2 text-[11px] text-secondary">
+                <p className="font-medium text-primary">{UPGRADE_COPY.skippedHeading}</p>
+                <ul className="space-y-0.5">{result.upgrade.skipped.map(item =>
+                  <li key={item.existingId}>{UPGRADE_COPY.skippedRow(item.title, item.reason)}</li>)}</ul>
+              </div> : null}
+            </div> : <p className="text-secondary">{result.upgrade.summaryText}</p>}
+          </div> : null}
           <details className="mt-3 text-[12px] text-secondary"><summary className="focus-ring cursor-pointer">{COPY.details}</summary>
           <div className="mt-3 space-y-2 text-[12px] leading-5 text-secondary">
             {result.kind === 'incomplete' ? <><p className="text-primary">{COPY.incompleteBody}</p><p className="[overflow-wrap:anywhere]">{result.failure?.text}</p></> : <p>{COPY.evidence}</p>}

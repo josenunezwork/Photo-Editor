@@ -224,7 +224,7 @@ function scoreLibrary(
       }
     }
 
-    // One row per matching document title.
+    // One row per matching document title or matched shop SKU / product metadata.
     for (const document of project.documents) {
       const titleMatch = fuzzyMatch(trimmed, document.title);
 
@@ -242,6 +242,29 @@ function scoreLibrary(
           updatedAt: project.updatedAt,
           index: index++,
         });
+      } else if (document.product) {
+        const productText = [document.product.sku, document.product.title, document.product.handle]
+          .filter((part): part is string => Boolean(part && part.trim().length > 0))
+          .join(' · ');
+        const productMatch = productText ? fuzzyMatch(trimmed, productText) : null;
+        if (productMatch) {
+          const { snippet, snippetRanges } = notesSnippet(productText, productMatch.ranges);
+          scored.push({
+            result: {
+              kind: 'document',
+              projectId: project.id,
+              refId: document.id,
+              title: document.title,
+              titleRanges: [],
+              snippet,
+              snippetRanges,
+              projectName: project.name,
+              score: TIER_DOCUMENT_TITLE + productMatch.score,
+            },
+            updatedAt: project.updatedAt,
+            index: index++,
+          });
+        }
       }
     }
   }

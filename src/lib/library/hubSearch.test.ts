@@ -209,4 +209,35 @@ describe('searchLibraryPage', () => {
     expect(page.results).toHaveLength(40);
     expect(page.total).toBe(45);
   });
+
+  it('matches documents by stored SKU, product handle, or product title in hub search', () => {
+    const projects = [
+      project({
+        id: 'cat-1',
+        name: 'Shop Catalogue',
+        documents: [
+          doc({
+            id: 'd-locker',
+            title: 'IMG_0042',
+            product: {
+              sku: '61362GY-A',
+              handle: 'standard-metal-locker',
+              title: 'Standard Metal Locker Gray',
+            },
+          }),
+          doc({ id: 'd-other', title: 'IMG_0099' }),
+        ],
+      }),
+    ];
+
+    const bySku = searchLibrary(projects, '61362GY');
+    expect(bySku).toHaveLength(1);
+    expect(bySku[0]).toMatchObject({
+      kind: 'document',
+      projectId: 'cat-1',
+      refId: 'd-locker',
+      title: 'IMG_0042',
+    });
+    expect(bySku[0]?.snippet).toContain('61362GY-A');
+  });
 });

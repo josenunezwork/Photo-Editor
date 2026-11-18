@@ -94,6 +94,7 @@ const REVIEWED_WORKFLOW_CHUNK_NAMES = [
   'color-comparison',
   'library-organization',
   'project-duplicates',
+  'project-families',
   'selection-refinement',
   'mask-reuse',
   'gradient-ramp',
@@ -1365,6 +1366,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
   { chunk: 'project-duplicates', match: 'prefix', path: 'src/ui/projects/duplicates-lazy/' },
+  { chunk: 'project-families', match: 'prefix', path: 'src/ui/projects/families-lazy/' },
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/SelectionRefinementMount.tsx' },
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/selectionRefinementPlacement.ts' },
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
@@ -1789,5 +1791,33 @@ it('keeps worker entrypoints out of the Ask UI barrel and keeps eager scheduling
 it('keeps shared local method pixel helpers in the set worker graph', () => {
   for (const file of ['methodLocalFraming', 'methodLocalOperations', 'methodLocalPixels']) {
     expect(manualChunkForPinnedSource(`/repo/src/lib/automation/generalImage/${file}.ts`)).toBe('agent-set-pixels');
+  }
+});
+
+it('keeps static value imports of installed project screens out of first-use roots', () => {
+  const files = new Set(sourceFiles(resolve(process.cwd(), 'src')));
+  for (const importer of ['src/ui/projects/ProjectDetail.tsx', 'src/ui/hub/ProjectsSection.tsx']) {
+    const source = readFileSync(resolve(process.cwd(), importer), 'utf8');
+    const importerDir = importer.slice(0, importer.lastIndexOf('/'));
+    for (const match of source.matchAll(/^\s*import\s+(?!type\b)[\s\S]*?\s+from\s+['"]([^'"]+)['"]/gmu)) {
+      const specifier = match[1]!;
+      const stem = specifier.startsWith('@/')
+        ? `src/${specifier.slice(2)}`
+        : specifier.startsWith('./')
+          ? `${importerDir}/${specifier.slice(2)}`
+          : null;
+      if (!stem) continue;
+      const target = [stem, `${stem}.ts`, `${stem}.tsx`, `${stem}/index.ts`, `${stem}/index.tsx`].find(candidate => files.has(candidate));
+      expect(target, `${importer} -> ${specifier}`).toBeDefined();
+      for (const mode of ['standalone', 'agentic'] as const) {
+        const chunk = manualChunkForPinnedSource(`/repo/${target!}`, mode);
+        if (!chunk) continue;
+        const emitted = emittedChunkFileName(chunk);
+        expect(
+          PRECACHE_ON_DEMAND_PATH_SEGMENTS.some(segment => emitted.startsWith(segment)),
+          `${importer} statically imports ${target!} -> ${chunk} (${emitted}) in ${mode}`,
+        ).toBe(false);
+      }
+    }
   }
 });

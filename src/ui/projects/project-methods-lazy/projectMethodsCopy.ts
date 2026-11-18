@@ -64,8 +64,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     `Apply a look to the ${countNoun(count, 'photo')} at ${dimensionText(width, height, '')}…`,
   unmatchedSizeGroupHint: (donorName: string, width: number, height: number) =>
     `Starts with the same margin, background and shadow as “${donorName}” at ${dimensionText(width, height)}.`,
-  applySizeGroup: (count: number, width: number, height: number) =>
-    `Apply to the ${count} (${dimensionText(width, height, '')})`,
   runSizeGroup: (count: number, width: number, height: number) =>
     `The ${countNoun(count, 'photo')} at ${dimensionText(width, height)}`,
   // Request
@@ -212,7 +210,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   loadingSavedLook: 'Loading the saved look…',
   runSelection: (count: number) => `The ${countNoun(count, 'selected photo')}`,
   runProject: (count: number) => `All ${countNoun(count, 'photo')} in the project`,
-  runNew: (count: number) => `Apply to ${countNoun(count, 'new photo')}`,
+  runNew: (count: number) => countNoun(count, 'new photo'),
   run: 'Apply Look',
   runHelp: 'Results are prepared on this device and wait for you. No photo changes until you keep it.',
   starting: 'Starting the run on this device…',
@@ -228,6 +226,12 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   keptSection: (count: number) => `Kept (${count})`,
   preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need a check (${count})`,
+  original: 'Original',
+  resultDraft: 'Draft',
+  needCheckGroupHeading: (title: string, count: number) => `${title} (${count})`,
+  tryGroupAgain: (count: number) => `Try These ${count} Again with Other Settings…`,
+  selectGroupInProject: (count: number) => count === 1 ? 'Select This Photo in the Project' : `Select These ${count} in the Project`,
+  tryGroupTooFew: 'Trying other settings needs at least 3 photos. Select in the project or open in the editor instead.',
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
   checkFailed: 'A required check did not pass.',
@@ -247,7 +251,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   keepProgress: (done: number, total: number) => `Keeping photos… ${done} of ${total}`,
   undoing: 'Undoing…',
   exportKept: 'Export Kept Photos…',
-  exportLookPhotos: 'Export Photos with This Look…',
   keepUnavailable: 'Open the editor to keep or undo results.',
   openInEditor: 'Open in Editor',
   changeSettings: 'Change settings and run again',
@@ -295,9 +298,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   provenOn: (count: number) => `Checked on ${countNoun(count, 'sample')}`,
   coverage: (kept: number, total: number, prepared: number, fresh: number) =>
     [`Kept on ${kept} of ${countNoun(total, 'photo')}`, prepared ? `${prepared} prepared` : '', fresh ? `${fresh} new` : ''].filter(Boolean).join(' · '),
-  applyAll: 'Apply to All',
+  apply: 'Apply…',
   applySelected: 'Apply to Selection',
-  applyNew: (count: number) => `Apply to New Photos (${count})`,
+  applyNew: (count: number) => `Apply to ${countNoun(count, 'New Photo')}`,
   newScopeUnavailable: 'These photos or their saved look are no longer available.',
   rerun: 'Run…',
   rename: 'Rename…',
@@ -310,7 +313,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   deleteConfirm: (name: string, version: number) => `Delete ${name}, version ${version}? Photos you kept stay as they are. This cannot be undone.`,
   deleteAction: 'Delete Version',
   cancel: 'Cancel',
-  loadFailed: 'The editor couldn’t read your saved looks on this device.',
+  loadFailed: 'The editor couldn’t read your saved looks on this device. A look may have been saved by a newer version of the editor—reload this tab to use it.',
+  newerVersionLooks: (count: number) => count === 1
+    ? 'A saved look was made in a newer version of the editor. Reload this tab to use it.'
+    : `${countNoun(count, 'saved look')} were made in a newer version of the editor. Reload this tab to use them.`,
   methodsUnavailable: 'Saved looks are unavailable in this browser.',
   askStarter: 'Make These Consistent',
   // Shared looks
@@ -323,6 +329,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   useThisLook: 'Use This Look',
   fromProject: (name: string) => `From “${name}”`,
   otherLookSampleAlt: (name: string, projectName: string) => `Sample result for ${name} in ${projectName}`,
+  otherLookPlaceholderAlt: (name: string, projectName: string) => `Placeholder for ${name} in ${projectName}`,
   changeImportedSettings: 'Change Settings…',
   importedLookBanner: (name: string, fromProject?: string) => fromProject ? `“${name}” · From “${fromProject}”` : `“${name}”`,
   saveLookFile: 'Save Look to a File…',
@@ -394,3 +401,74 @@ export function projectMethodReasonText(failures: readonly string[], subjectRout
   }
   return 'A required check did not pass.';
 }
+
+export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
+  'would-enlarge': {
+    title: 'Too small for this size',
+    fix: 'Use a smaller result size or a wider margin so the product isn’t stretched.',
+  },
+  'cropped-at-edge': {
+    title: 'Product touches the edge of the photo',
+    fix: 'Turn on Keep cut edges flush for transparent backgrounds, or adjust framing in the editor.',
+  },
+  'framing-check': {
+    title: 'Product framing needs a check',
+    fix: 'Try another margin or shape for these photos, or adjust framing in the editor.',
+  },
+  'background-check': {
+    title: 'Some of the old background still shows',
+    fix: 'Try another background setting, or clean up around the product in the editor.',
+  },
+  'tone-check': {
+    title: 'Light or dark detail could be lost',
+    fix: 'Try gentler settings on this device, or adjust lighting in the editor.',
+  },
+  'output-size-check': {
+    title: 'Result came out at the wrong size',
+    fix: 'Try another result size for these photos, or open in the editor.',
+  },
+  'busy-background': {
+    title: 'Background is too busy',
+    fix: 'Open in the editor to separate the product from the scene, or select in the project to set aside.',
+  },
+  'multiple-products': {
+    title: 'More than one product in the photo',
+    fix: 'Open in the editor to crop to one product, or select in the project to set aside.',
+  },
+  'outline-uncertain': {
+    title: 'Product outline wasn’t clear',
+    fix: 'Text over the product or soft edges can confuse the cutout. Open in the editor or select in the project.',
+  },
+  'no-product-found': {
+    title: 'No single product found',
+    fix: 'Open in the editor if it belongs in the catalogue, or select in the project to set aside.',
+  },
+  'person-or-animal': {
+    title: 'Person or animal in the photo',
+    fix: 'Select in the project to set lifestyle photos aside, or open in the editor.',
+  },
+  'source-changed': {
+    title: 'Photo changed during the run',
+    fix: 'Try again so the look reads the latest version of the photo.',
+  },
+  'not-processed': {
+    title: 'Not reached before the run stopped',
+    fix: 'Try again to finish preparing results for the remaining photos.',
+  },
+  'source-unreadable': {
+    title: 'Couldn’t prepare a result',
+    fix: 'Open in the editor to check the original file.',
+  },
+  uncertain: {
+    title: 'Interrupted while saving',
+    fix: 'Open in the editor to check this photo before continuing.',
+  },
+  'peer-busy': {
+    title: 'Being changed in another tab',
+    fix: 'Wait a moment for the other tab to finish.',
+  },
+  'other-check': {
+    title: 'Needs a closer look',
+    fix: 'Open in the editor to check the photo, or try again with other settings.',
+  },
+});

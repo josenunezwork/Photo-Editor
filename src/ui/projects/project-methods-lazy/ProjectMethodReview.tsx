@@ -5,6 +5,7 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
   type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
+import { parseStoredMethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
@@ -27,6 +28,7 @@ import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
+import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import { ProjectMethodReviewMenu, ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
@@ -46,6 +48,8 @@ interface ProjectMethodReviewProps {
   readonly onApplyAgain?: (documentRefId: string, undoneOperationId: string) => void;
   readonly onRetryStaleLook?: () => void;
   readonly onExportKept?: (photoIds: readonly string[], lookName: string, hasTransparency: boolean) => void;
+  readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
+  readonly onSelectInProject?: (photoIds: readonly string[]) => void;
   readonly staleLookUnavailable?: boolean;
 }
 
@@ -64,7 +68,7 @@ function messageForRow(messages: ReadonlyMap<number, ResultMessage>, row: Projec
   return message?.state === row.state && message.undoneOperationId === row.undoneOperationId ? message.text : undefined;
 }
 
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onExportKept, staleLookUnavailable }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onExportKept, onTryGroupAgain, onSelectInProject, staleLookUnavailable }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
@@ -101,6 +105,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const scope = job?.plan.projectMethod;
   const targets = scope?.targets;
   const versionJson = job?.plan.projectMethod?.versionJson;
+  const proofJson = job?.plan.projectMethod?.proofJson;
   const projectId = project.id;
   const lookDefinition = useMemo(() => {
     if (!versionJson) return null;
@@ -108,6 +113,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       return parseStoredGeneralImageMethodVersion(JSON.parse(versionJson))?.definition ?? null;
     } catch { return null; }
   }, [versionJson]);
+  const proofParameters = useMemo(() => {
+    if (!proofJson) return undefined;
+    try {
+      return parseStoredMethodSampleProof(JSON.parse(proofJson))?.parameters;
+    } catch { return undefined; }
+  }, [proofJson]);
   const profile = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : null;
   const lookName = lookDefinition?.name ?? '';
   const hasTransparency = isTransparentLookBackground(profile?.background);
@@ -404,8 +415,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           : terminal ? COPY.notProcessed : row.state === 'running' ? COPY.processing : COPY.waiting;
     return <li className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state} key={row.ordinal}>
       <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
-      <LibraryThumbnailImage alt={title} className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail}
-        wrapperClassName="flex h-28 items-center justify-center overflow-hidden rounded border border-border bg-input" />
+      <figure className="grid min-w-0 grid-cols-1 gap-1">
+        <figcaption className="text-[11px] text-secondary">{COPY.original}</figcaption>
+        <LibraryThumbnailImage alt={title} className="max-h-full max-w-full object-contain"
+          fallback={<span className="px-2 text-center text-[11px] text-secondary">{COPY.samplePreviewUnavailable}</span>}
+          value={ref?.thumbnail}
+          wrapperClassName="flex h-28 items-center justify-center overflow-hidden rounded border border-border bg-input" />
+      </figure>
       <p className="text-[12px] text-secondary" role={row.peerBusy ? 'status' : undefined}>{reason}</p>
       {terminal ? <div className="flex flex-wrap gap-2">
         {openEditor(row)}
@@ -491,7 +507,20 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     </section> : null}
     {checks.length && !showOnly ? <section aria-labelledby="method-review-checks" className="grid gap-2">
       <h4 className="text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.checksSection(checks.length)}</h4>
-      <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{checks.map(checkCard)}</ul>
+      <ProjectMethodNeedCheckGroups
+        busy={busy}
+        connected={connected}
+        jobId={jobId}
+        lookDefinition={lookDefinition}
+        onOpenInAsk={onOpenInAsk ? documentRefId => { if (engineConnected()) onOpenInAsk(documentRefId); } : undefined}
+        onOpenInEditor={onOpenInEditor}
+        onSelectInProject={onSelectInProject}
+        onTryGroupAgain={onTryGroupAgain}
+        parameters={proofParameters}
+        project={project}
+        rows={checks}
+        terminal={terminal}
+      />
     </section> : null}
     {pending.length ? <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{pending.map(checkCard)}</ul> : null}
     {footerHost ? createPortal(<div className="flex w-full flex-wrap items-center justify-between gap-3" data-project-method-review-footer="true">

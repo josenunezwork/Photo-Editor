@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
@@ -72,8 +73,10 @@ it('requires fresh sample review before saving a successor after a peer saves th
   mocks.prove.mockImplementation(async (version, parameters) => ({ context: { version, parameters }, proof }));
   mocks.save.mockResolvedValueOnce('stale').mockResolvedValue('saved');
   try {
+    const user = userEvent.setup();
     render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
-    fireEvent.click(await screen.findByRole('button', { name: COPY.rename }));
+    await user.click(await screen.findByRole('button', { name: COPY.reviewMore }));
+    await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
     fireEvent.change(screen.getByRole('textbox', { name: COPY.renameTo }), { target: { value: 'Name from this tab' } });
     fireEvent.click(screen.getByRole('button', { name: COPY.renameContinue }));
     const proveAndSave = async () => {

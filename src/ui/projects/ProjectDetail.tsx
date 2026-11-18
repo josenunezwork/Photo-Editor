@@ -18,7 +18,7 @@ import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDial
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
-import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
+import type { BatchExportDestination, BatchExportListRow, BatchExportSettings } from '@/lib/library/batchExportSettings';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
@@ -56,6 +56,7 @@ import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
 import { useProjectGridInteraction } from './useProjectGridInteraction';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
+import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from './useProjectProductListWorkflow';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
@@ -96,7 +97,7 @@ import {
   type DocumentSortOrder,
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
-import { useProjectPhotoLookStates } from './useProjectMethodCoverage';
+import { useProjectPhotoLookStates } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectGridViewControls } from './ProjectGridViewControls';
 import { projectPhotoHitNeedsReset, type ProjectPhotoQuery } from './projectPhotoQueryModel';
@@ -206,6 +207,8 @@ const AgentProjectBriefEditor = retryableSurface(async () => (await import('@/ui
 const ProjectContextReturnMount = retryableSurface(async () => (await import('@/ui/projects/projectContextReturnMountLazyEntry')).loadProjectContextReturnMountV1(), 'Project Context', 'inline');
 
 const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates);
+
+const ProjectProductFamiliesGrid = retryableSurface(async () => ({ default: (await import('@/ui/projects/families-lazy/ProjectProductFamiliesGrid')).ProjectProductFamiliesGrid }), PROJECT_GRID_COPY.groupByProduct, 'inline');
 
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
@@ -479,6 +482,10 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   } | null>(null);
 
   const rollup = useMemo(() => projectRollup(project), [project]);
+  const hasProductMatches = useMemo(
+    () => project.documents.some(ref => Boolean(ref.product?.sku || ref.product?.handle)),
+    [project.documents],
+  );
 
   const triageView = useProjectTriageStore(state => state.view);
   const triageResult = triageView?.projectId === project.id && triageView.createdAt === project.createdAt && triageView.phase === 'ready' ? triageView.result : null;
@@ -586,22 +593,34 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     restore: (resolved, target) => beginRestoreVersion(resolved.ref, resolved.version, resolved.description, target),
   });
   const VersionReviewBody = versionReview.view?.Body;
+  const productList = useProjectProductListWorkflow(project, working || ingestPhase !== null, selection.reserveWork);
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
-    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || catalogueOpen;
+    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || catalogueOpen || productList.open;
   const tileCull = useProjectTileCullWorkflow({
     projectId: project.id, shown: visibleDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
   const photoRename = useProjectPhotoRename(project, selection.reserveWork);
-  // Undo in the grid takes back the most recent rename or selection-wide rating/flag, then the other one.
-  const lastGridChangeRef = useRef<'rename' | 'marks' | null>(null);
-  useEffect(() => { if (photoRename.receipt) lastGridChangeRef.current = 'rename'; }, [photoRename.receipt]);
-  useEffect(() => { if (selection.markReceipt) lastGridChangeRef.current = 'marks'; }, [selection.markReceipt]);
+  // Undo in the grid takes back the most recent family override, selection mark or rename, then the remaining ones.
+  const familyUndoRef = useRef<(() => void) | null>(null);
+  const gridUndoOrderRef = useRef<('family' | 'marks' | 'rename')[]>([]);
+  const pushGridUndo = (kind: 'family' | 'marks' | 'rename') => {
+    gridUndoOrderRef.current = [kind, ...gridUndoOrderRef.current.filter(entry => entry !== kind)];
+  };
+  useEffect(() => { familyUndoRef.current = null; gridUndoOrderRef.current = []; }, [project.id]);
+  useEffect(() => { if (photoRename.receipt) pushGridUndo('rename'); }, [photoRename.receipt]);
+  useEffect(() => { if (selection.markReceipt) pushGridUndo('marks'); }, [selection.markReceipt]);
   const gridUndo = () => {
-    const marksFirst = selection.markReceipt !== null && (lastGridChangeRef.current === 'marks' || !photoRename.canUndo);
-    if (marksFirst) void selection.undoMarks(); else photoRename.undo();
+    const next = gridUndoOrderRef.current.find(kind =>
+      kind === 'family' ? familyUndoRef.current !== null
+        : kind === 'marks' ? selection.markReceipt !== null
+          : photoRename.canUndo)
+      ?? (familyUndoRef.current ? 'family' : selection.markReceipt !== null ? 'marks' : photoRename.canUndo ? 'rename' : null);
+    if (next === 'family') familyUndoRef.current?.();
+    else if (next === 'marks') void selection.undoMarks();
+    else if (next === 'rename') photoRename.undo();
   };
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
   const grid = useProjectGridInteraction({
@@ -615,6 +634,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     flag: (ref, value) => gridMetadata.flag(ref.id, value),
   });
   const revealGridPhoto = grid.revealPhoto;
+  const groupedOrderRef = useRef<readonly LibraryDocumentRef[] | null>(null);
   const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
     || flattenedAddPending !== null || versionsPopover !== null;
   const openSession = useProjectOpenSessionWorkflow({
@@ -839,9 +859,10 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   }, [contextOpen, optionsOpen, project.id]);
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
+  const ownedDialogOpen = catalogueOpen || duplicatesOpen || productList.open || photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null;
   useEffect(() => {
-    onDialogOpenChange(catalogueOpen || duplicatesOpen || photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
-  }, [catalogueOpen, duplicatesOpen, photoRename.open, grid.quickLook, saveEditRefId, exportChoice.showing, archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
+    onDialogOpenChange(ownedDialogOpen);
+  }, [ownedDialogOpen, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Project size and browser storage ---
@@ -1249,7 +1270,23 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
 
   const captureSelectedDocuments = () => {
     const currentProject = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
-    return selection.capture(sortDocuments(currentProject?.documents ?? [], docSort));
+    const sorted = sortDocuments(currentProject?.documents ?? [], docSort);
+    const grouped = grid.scope.groupByProduct ? groupedOrderRef.current : null;
+    if (!grouped || grouped.length === 0) return selection.capture(sorted);
+    const byId = new Map(sorted.map(doc => [doc.id, doc]));
+    const ordered: LibraryDocumentRef[] = [];
+    const seen = new Set<string>();
+    for (const ref of grouped) {
+      const current = byId.get(ref.id);
+      if (current && !seen.has(current.id)) {
+        ordered.push(current);
+        seen.add(current.id);
+      }
+    }
+    for (const doc of sorted) {
+      if (!seen.has(doc.id)) ordered.push(doc);
+    }
+    return selection.capture(ordered);
   };
   const runSelectedExportWithSettings = (
     settings: BatchExportSettings,
@@ -1257,32 +1294,78 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
     // Export settings, naming and conversion load with the first export, not with Projects (ADR 0148).
-    const { planConfiguredBatchExportNames } = await import('@/lib/library/batchExportSettings');
-    const { exportConfiguredProjectPhoto } = await import('./batch-export-review-lazy/convertBatchExportFile');
+    const {
+      BATCH_EXPORT_LIST_FILE_NAME,
+      planConfiguredBatchExportNames,
+      serializeBatchExportListCsv,
+    } = await import('@/lib/library/batchExportSettings');
+    const [
+      { exportConfiguredProjectPhotoDetailed },
+      { createDownloadsDeliverer, createFolderDelivery, createZipDelivery },
+    ] = await Promise.all([
+      import('./batch-export-review-lazy/convertBatchExportFile'),
+      import('./batch-export-review-lazy/batchExportDelivery'),
+    ]);
     const plan = planConfiguredBatchExportNames(refs, project.name, settings);
     const plannedById = new Map(plan.map(entry => [entry.id, entry.fileName]));
+    const resolvedByFile = new WeakMap<File, { sku: string; width: number; height: number }>();
+    const resolvedByPlannedName = new Map<string, { sku: string; width: number; height: number }>();
+    const writtenRows: BatchExportListRow[] = [];
+    const recordWritten = (plannedName: string, actualName: string, file?: File) => {
+      const meta = (file ? resolvedByFile.get(file) : undefined) ?? resolvedByPlannedName.get(plannedName);
+      if (meta) writtenRows.push({ fileName: actualName, ...meta });
+    };
+    const buildManifest = settings.includeExportListCsv
+      ? () => writtenRows.length > 0
+        ? new File([serializeBatchExportListCsv(writtenRows)], BATCH_EXPORT_LIST_FILE_NAME, { type: 'text/csv;charset=utf-8' })
+        : null
+      : undefined;
+    const downloadsDeliverer = destination.kind === 'downloads'
+      ? createDownloadsDeliverer(downloadBlob, {
+        plannedNames: plan.map(entry => entry.fileName),
+        ...(settings.includeExportListCsv ? { onFileWritten: recordWritten, buildManifest } : {}),
+      })
+      : null;
     const delivery = destination.kind === 'downloads'
-      ? { download: downloadBlob }
+      ? { download: downloadsDeliverer!.download }
       : { delivery: {
         kind: destination.kind,
         open: async () => {
-          const { createFolderDelivery, createZipDelivery } = await import('./batch-export-review-lazy/batchExportDelivery');
+          const deliveryOptions = settings.includeExportListCsv
+            ? { onFileWritten: recordWritten, buildManifest }
+            : undefined;
           return destination.kind === 'folder'
-            ? createFolderDelivery(destination.directory)
-            : createZipDelivery(project.name);
+            ? createFolderDelivery(destination.directory, deliveryOptions)
+            : createZipDelivery(project.name, deliveryOptions);
         },
       } };
-    return batchExport.run(
+    const outcome = await batchExport.run(
       project, PROJECT_BATCH_EXPORT_COPY.selected, refs,
       {
         planFileNames: () => plan,
-        resolveFile: ref => exportConfiguredProjectPhoto(
-          project.id, ref, plannedById.get(ref.id) ?? ref.title, settings, actions, resolveDocumentFile,
-        ),
+        resolveFile: async ref => {
+          const plannedName = plannedById.get(ref.id) ?? ref.title;
+          const detailed = await exportConfiguredProjectPhotoDetailed(
+            project.id, ref, plannedName, settings, actions, resolveDocumentFile,
+          );
+          if (!detailed) return null;
+          const meta = {
+            sku: ref.product?.sku ?? ref.product?.handle ?? '',
+            width: detailed.width,
+            height: detailed.height,
+          };
+          resolvedByFile.set(detailed.file, meta);
+          resolvedByPlannedName.set(plannedName, meta);
+          return detailed.file;
+        },
         ...delivery,
       },
       request, progress,
     );
+    if (downloadsDeliverer && outcome?.termination === 'completed') {
+      downloadsDeliverer.finish();
+    }
+    return outcome;
   };
   const selectedExport: ProjectSelectionExport = async (refs, request, progress) =>
     runSelectedExportWithSettings(lastBatchExportSettingsRef.current
@@ -1372,6 +1455,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       owner.phase = 'adding';
       setIngestPhase('adding');
       setIngestProgress({ done: 0, total: sources.length });
+      const written: { id: string; fileName?: string }[] = [];
       const summary = await ingestFilesToProject(
         sources,
         owner.projectId,
@@ -1380,11 +1464,17 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           onProgress: (done, total) => {
             if (isCurrentIngest(owner)) setIngestProgress({ done, total });
           },
+          onWritten: (entries) => {
+            for (const entry of entries) written.push({ id: entry.ref.id, ...(entry.fileName ? { fileName: entry.fileName } : {}) });
+          },
           signal: owner.controller.signal,
         },
       );
       if (isCurrentIngest(owner)) {
-        importResults?.publish(owner.resultTicket, { kind: 'returned', summary, sources, scanLimitReached: owner.scanLimitReached });
+        importResults?.publish(owner.resultTicket, {
+          kind: 'returned', summary, sources, scanLimitReached: owner.scanLimitReached,
+          ...(written.length > 0 ? { written } : {}),
+        });
         projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info'));
       }
     } catch (error) {
@@ -1484,6 +1574,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       // tabs — without this, an ingest drop is double-handled by both.
       event.stopPropagation();
       setDragActive(false);
+      if (Array.from(event.dataTransfer.types ?? []).includes('application/x-gimpshop-family-photo')) return;
       if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) {
         actions?.showToast(PROJECT_INGEST_BUSY, 'info');
         return;
@@ -1599,7 +1690,17 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           { documentIds: sources.map(ref => ref.id), activeDocumentId: sources.at(-1)?.id });
       }).catch(() => {});
   };
+  const productListRefusal = working || ingestBusy ? PROJECT_BUSY_REFUSAL : !hasPhotos ? PROJECT_PRODUCT_LIST_MENU_COPY.needsPhotos : null;
   const projectOptionActions: ProjectOptionsAction[] = [
+    {
+      key: 'match-product-list',
+      label: PROJECT_PRODUCT_LIST_MENU_COPY.label,
+      ariaLabel: refusedProjectControlName('Match to a Product List', productListRefusal),
+      detail: productListRefusal ?? PROJECT_PRODUCT_LIST_MENU_COPY.detail,
+      refused: productListRefusal !== null,
+      dataAttribute: 'data-project-match-product-list',
+      onSelect: () => productList.begin(archiveExportTriggerRef.current),
+    },
     {
       key: 'find-duplicates', label: PROJECT_DETAIL_COPY.findDuplicates, dataAttribute: 'data-project-find-duplicates',
       refused: working || ingestBusy,
@@ -1707,6 +1808,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         }
       }}
       onDragOver={(event) => {
+        if (Array.from(event.dataTransfer.types ?? []).includes('application/x-gimpshop-family-photo')) return;
         event.preventDefault();
         if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) {
           setDragActive(false);
@@ -1741,7 +1843,20 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         setMethodsOpen(null);
       }} project={project} reviewJobId={methodsOpen.reviewJobId} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds}
         onLooksChanged={onLooksChanged}
-        onReviewJob={jobId => setMethodsOpen({ reviewJobId: jobId, targetPhotoIds: methodsOpen.targetPhotoIds })}
+        onReviewJob={(jobId, nextTargets) => setMethodsOpen({
+          reviewJobId: jobId,
+          targetPhotoIds: nextTargets === null ? undefined : nextTargets ?? methodsOpen.targetPhotoIds,
+        })}
+        onSelectPhotos={ids => {
+          tileCull.cancelFocus();
+          photoQuery.clear();
+          if (triageResult) clearProjectTriage();
+          selectProjectReviewPhotos(project.id, ids);
+          if (ids[0]) revealGridPhoto(ids[0], 'nearest', { afterCommit: true, minReset: photoQueryResetRef.current + 1 });
+          const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
+          if (active) rememberClosedProjectMethodRun(project.id, active.id);
+          setMethodsOpen(null);
+        }}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
         onOpenInEditor={actions && !openSessionBlocked ? (refId, opener) => {
           const ref = project.documents.find(photo => photo.id === refId);
@@ -1985,7 +2100,14 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
                   aria-label="Cull documents"
                   className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   data-cull-open="true"
-                  onClick={() => { if (visibleDocuments.length > 0) openCull(project.id, 0, visibleDocuments.map((ref) => ref.id)); }}
+                  onClick={() => {
+                    if (visibleDocuments.length === 0) return;
+                    if (grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length) {
+                      openCull(project.id, 0, groupedOrderRef.current.map((ref) => ref.id));
+                      return;
+                    }
+                    openCull(project.id, 0, visibleDocuments.map((ref) => ref.id));
+                  }}
                   type="button"
                 >
                   <Eye aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2013,7 +2135,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
               />
             </div>
             {selectionToggle}
-            <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} onSizeChange={grid.setSize} onSquareChange={grid.setSquare} />
+            <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} groupByProduct={grid.scope.groupByProduct}
+              onSizeChange={grid.setSize} onSquareChange={grid.setSquare} onGroupByProductChange={grid.setGroupByProduct} />
           </ProjectPhotoFilterBar>
         ) : selectionToggle}
       </div>
@@ -2119,6 +2242,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         onRemove={() => selection.run({ kind: 'remove' }, captureSelectedDocuments())}
         onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
+        onClearProductDetails={() => selection.run({ kind: 'clear-product' }, captureSelectedDocuments())}
         onMakeConsistent={openMethods}
         onAskSet={__AGENT_RUNS__ ? () => {
           const ids = captureSelectedDocuments().map(ref => ref.id);
@@ -2179,6 +2303,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         notice={selection.markNotice} onUndo={selection.markReceipt ? () => void selection.undoMarks() : undefined} />
 
       {gridMetadata.status ? <p role={gridMetadata.status.error ? 'alert' : 'status'} className={gridMetadata.status.error ? 'mt-2 text-[12px] text-secondary' : 'sr-only'}>{gridMetadata.status.message}</p> : null}
+      {productList.notice}
+      {productList.dialog}
       {photoRename.notice}
       {photoRename.dialog}
       {grid.quickLook ? <ProjectQuickLook count={visibleDocuments.length} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} /> : null}
@@ -2208,6 +2334,44 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             {PROJECT_PHOTO_QUERY_COPY.clear}
           </button>
         </div>
+      ) : grid.scope.groupByProduct ? (
+        <Suspense fallback={null}>
+          <ProjectProductFamiliesGrid
+            methodsRefusal={methodsRefusal}
+            onActivatePhoto={(ref, event, ordered) => {
+              if (working) return;
+              if (event.shiftKey) selection.selectRange(ref.id, ordered, event.ctrlKey || event.metaKey || selection.enabled);
+              else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
+              else selection.selectOnly(ref.id);
+            }}
+            onFlagPhoto={(ref, value) => gridMetadata.flag(ref.id, value)}
+            onFamilyUndoChange={undo => { familyUndoRef.current = undo; if (undo) pushGridUndo('family'); }}
+            onLoadClose={() => grid.setGroupByProduct(false)}
+            onMakeFamilyConsistent={(familyPhotos, opener) => {
+              if (methodsRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
+              if (opener) rememberDialogOpener(opener);
+              setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id) });
+            }}
+            onOpenPhoto={ref => gridTileHost.current?.open(ref)}
+            onOrderChange={ordered => { groupedOrderRef.current = ordered; }}
+            onQuickLookPhoto={grid.openQuickLook}
+            onRatePhoto={(ref, value) => gridMetadata.rate(ref.id, value)}
+            onRenamePhoto={ref => gridTileHost.current?.renameFromMenu(ref)}
+            onToggleCheckPhoto={(ref, extendRange, ordered) => {
+              if (extendRange) selection.selectRange(ref.id, ordered, true);
+              else selection.toggle(ref.id);
+            }}
+            onUndo={gridUndo}
+            photos={visibleDocuments}
+            projectId={project.id}
+            selectedIds={selection.ids}
+            selectionMode={selection.enabled}
+            showProductSlot={hasProductMatches}
+            square={grid.scope.square}
+            tileSize={grid.size}
+            working={working}
+          />
+        </Suspense>
       ) : (
         <div
           className="mt-1.5 grid items-start gap-2"
@@ -2244,11 +2408,22 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
                 selected={selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={grid.tabStopId === ref.id}
                 working={working} selectionMode={selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
                 triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={edited} edits={edits} detailsOpen={detailsOpen}
+                showProductSlot={hasProductMatches}
                 details={detailsOpen ? (
                     <div className="flex min-w-0 flex-col gap-1">
                       {shouldShowSourceBadge(ref) ? <span className="text-[10px] text-muted">{documentSourceBadge(ref)}</span> : null}
                       <button type="button" disabled={working} className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"
                         onClick={() => grid.beginRename(ref, [ref])}>{PROJECT_GRID_COPY.rename}</button>
+                      {ref.product?.sku || ref.product?.handle ? (
+                        <span className="truncate text-[10px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
+                          SKU {ref.product.sku ?? ref.product.handle}
+                        </span>
+                      ) : null}
+                      {ref.product?.title ? (
+                        <span className="truncate text-[10px] text-secondary" data-project-doc-detail-product-title={ref.id}>
+                          {ref.product.title}
+                        </span>
+                      ) : null}
                       {isSnapshot ? <span className="text-[10px] text-muted" data-project-doc-fidelity={ref.source.kind === 'snapshot' ? ref.source.fidelity ?? 'legacy' : undefined}>
                         {ref.source.kind === 'snapshot' && ref.source.fidelity === 'editable' ? 'Editable' : ref.source.kind === 'snapshot' && ref.source.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
                       </span> : null}
