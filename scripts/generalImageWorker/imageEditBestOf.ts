@@ -687,5 +687,7 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
     ? ` Best of ${reports.length} independent renderings. All ${screened(allFail.screened)} failed the collateral screen; rendering ${chosen.arm + 1} was kept and ${collateralText(allFail, false)}.`
     : ` Best of ${reports.length} independent renderings; rendering ${chosen.arm + 1} ${how}.`;
   const summary = chosen.result.summary.length + note.length <= 4000 ? chosen.result.summary + note : chosen.result.summary;
-  return { ...chosen.result, summary, measurements, chargedMicros: charged, costStatus };
+  // Usage and reservation describe one provider call, while the charge includes all arms and ranking.
+  const { usage, reservedMicros, ...chosenResult } = chosen.result;
+  return { ...chosenResult, summary, measurements, chargedMicros: charged, costStatus };
 }

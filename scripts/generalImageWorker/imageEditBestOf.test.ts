@@ -79,6 +79,15 @@ describe('runImageEditBestOf', () => {
     }
     expect(chosen.size).toBeGreaterThan(1);
   });
+  it('returns the summed charge without the chosen arm’s usage or reservation', async () => {
+    const usage = { textInputTokens: 41, imageInputTokens: 1120, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
+    const output = await runImageEditBestOf({ request, bundle, arm, configuration, signal, ranker: ranker([0, 1, 2]),
+      armImageEdit: async (_r, _s, index) => ({ ...result(solid(110 + index * 10), 41_942), costStatus: 'actual', usage, reservedMicros: arm.maxCostMicrosPerCall }),
+    });
+    expect(output).toMatchObject({ chargedMicros: 3 * 41_942 + 9_000, costStatus: 'upper-bound' });
+    expect(output).not.toHaveProperty('usage');
+    expect(output).not.toHaveProperty('reservedMicros');
+  });
   it('records the presented order when ranking fails and keeps the first valid arm', async () => {
     let report: ImageEditBestOfReport | null = null;
     const output = await runImageEditBestOf({ request, bundle, arm, configuration, ranker: ranker(Object.assign(new Error('x'), { chargedMicros: 20_000, reason: 'usage-invalid' })), signal, onReport: value => { report = value; }, armImageEdit: async (_r, _s, index) => result(solid(110 + index)) });
