@@ -262,4 +262,113 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     const lowOverlay = detectOverlayText(inBoundsLabel);
     expect(lowOverlay).toMatchObject({ confidence: 'low', kinds: ['in-bounds-coloured-text'] });
   });
+
+  it('produces identical templates and per-photo findings across five shuffles and counts transitive near-duplicates once', () => {
+    const baseSet: BrandMarkRaster[] = [];
+    for (let i = 0; i < 3; i++) {
+      const m = canvas(480, 480);
+      paintRect(m, 110 + i * 24, 60 + i * 16, 230 - i * 18, 320 - i * 24, [155 - i * 30, 162, 170]);
+      paintWordmark(m, 362, 444, 108, 26);
+      baseSet.push(m);
+    }
+    for (const [w, px, py, rgb] of [
+      [320, 90, 28, [128, 134, 140]],
+      [420, 112, 36, [72, 108, 148]],
+      [320, 80, 32, [152, 122, 92]],
+      [320, 106, 30, [92, 104, 118]],
+    ] as const) {
+      const img = canvas(w, w);
+      paintRect(img, px, py, Math.round(w * 0.42), Math.round(w * 0.72), rgb);
+      if (w === 420) paintPillBadge(img, 312, 383, 105, 35);
+      else if (px === 80) paintPillBadge(img, 250, 295, 68, 23);
+      else paintPillBadge(img, 238, 292, 80, 27);
+      baseSet.push(img);
+    }
+    // Three-step lighting drift on one product: A~B and B~C (< 3.5 diff), while A..C exceeds 3.5.
+    // Transitive duplicate grouping must collapse all three into a single witness regardless of order.
+    for (const delta of [0, 4, 8]) {
+      const dup = canvas(320, 320);
+      paintRect(dup, 64, 48, 192, 210, [100 + delta, 110 + delta, 120 + delta]);
+      paintWordmark(dup, 12, 292, 74, 20); // bottom-left mark carried ONLY by this 3-shot chain -> must NOT reach 3 witnesses!
+      baseSet.push(dup);
+    }
+
+    function shuffle(items: readonly BrandMarkRaster[], seed: number): BrandMarkRaster[] {
+      const copy = [...items];
+      let state = seed >>> 0;
+      for (let i = copy.length - 1; i > 0; i--) {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        const j = state % (i + 1);
+        [copy[i], copy[j]] = [copy[j]!, copy[i]!];
+      }
+      return copy;
+    }
+
+    const reference = learnBrandMarks(baseSet);
+    expect(reference.templates).toHaveLength(2);
+    expect(reference.templates.every(t => t.corner === 'bottom-right')).toBe(true);
+    const referenceFindings = baseSet.map(img => findBrandMark(img, reference));
+
+    const seeds = [1, 42, 1337, 987654321];
+    const permutations = [[...baseSet].reverse(), ...seeds.map(seed => shuffle(baseSet, seed))];
+    expect(permutations).toHaveLength(5);
+    for (const perm of permutations) {
+      const candidate = learnBrandMarks(perm);
+      expect(candidate).toEqual(reference);
+      expect(baseSet.map(img => findBrandMark(img, candidate))).toEqual(referenceFindings);
+    }
+  });
+
+  it('refuses to mask a synthetic screw inside the logo box or a product leg entering the logo box', () => {
+    // Wordmark has a shorter bottom tagline or whitespace gap so a small screw or leg tip can sit inside `templateBox`.
+    function paintGappedBadge(image: BrandMarkRaster, x0: number, y0: number, w: number, h: number) {
+      paintRect(image, x0, y0, w, Math.round(h * 0.48), [28, 64, 124]);
+      // Short centred tagline leaves plain whitespace at bottom-left and bottom-right inside `[x0..x0+w, y0..y0+h]`.
+      paintRect(image, x0 + Math.round(w * 0.30), y0 + h - 5, Math.round(w * 0.40), 5, [70, 78, 92]);
+    }
+    const studio = [0, 1, 2].map(i => {
+      const img = canvas(320, 320);
+      paintRect(img, 70 + i * 16, 36 + i * 10, 130, 210, [105 + i * 28, 118, 132]);
+      paintGappedBadge(img, 232, 286, 84, 30);
+      return img;
+    });
+    const set = learnBrandMarks(studio);
+    expect(set.templates).toHaveLength(1);
+
+    // 1. Synthetic screw/key lying inside the bottom-left whitespace of `templateBox` (234..241, 309..315).
+    const withScrew = canvas(320, 320);
+    paintRect(withScrew, 84, 40, 136, 210, [95, 110, 126]);
+    paintGappedBadge(withScrew, 232, 286, 84, 30);
+    paintRect(withScrew, 234, 309, 8, 6, [52, 56, 62]); // detached screw wholly inside `templateBox`
+    const screwFinding = findBrandMark(withScrew, set);
+    expect(screwFinding).not.toBeNull();
+    expect(screwFinding!.hasUnexplainedInk).toBe(true);
+    expect(screwFinding!.onPlainBackground).toBe(false);
+    for (let sy = 309; sy < 315; sy++) {
+      for (let sx = 234; sx < 242; sx++) {
+        const inInkBox = sx >= screwFinding!.box.x && sx < screwFinding!.box.x + screwFinding!.box.width
+          && sy >= screwFinding!.box.y && sy < screwFinding!.box.y + screwFinding!.box.height;
+        const masked = inInkBox ? screwFinding!.ink[(sy - screwFinding!.box.y) * screwFinding!.box.width + (sx - screwFinding!.box.x)]! : 0;
+        expect(masked).toBe(0);
+      }
+    }
+
+    // 2. Product leg entering the bottom-left whitespace of `templateBox` without touching the pill strokes.
+    const withLegInBox = canvas(320, 320);
+    paintRect(withLegInBox, 84, 40, 140, 220, [48, 82, 118]);
+    paintRect(withLegInBox, 216, 250, 24, 65, [48, 82, 118]); // leg reaches x=239, y=314 inside `templateBox` (232..315, 286..315)
+    paintGappedBadge(withLegInBox, 232, 286, 84, 30);
+    const legFinding = findBrandMark(withLegInBox, set);
+    if (legFinding) {
+      expect(legFinding.onPlainBackground).toBe(false);
+      for (let sy = 306; sy < 315; sy++) {
+        for (let sx = 232; sx < 240; sx++) {
+          const inInkBox = sx >= legFinding.box.x && sx < legFinding.box.x + legFinding.box.width
+            && sy >= legFinding.box.y && sy < legFinding.box.y + legFinding.box.height;
+          const masked = inInkBox ? legFinding.ink[(sy - legFinding.box.y) * legFinding.box.width + (sx - legFinding.box.x)]! : 0;
+          expect(masked).toBe(0);
+        }
+      }
+    }
+  });
 });

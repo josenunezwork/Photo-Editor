@@ -34,6 +34,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/selection/subjectMattePreparation.ts',
   'src/lib/selection/subjectBackgroundFill.ts',
   'src/lib/marketplace/layout.ts',
+  'src/lib/marketplace/brandMarks.ts',
   'src/lib/marketplace/plainBackgroundCutout.ts',
   'src/lib/marketplace/contrastSubjectCutout.ts',
   'src/lib/marketplace/busySceneCutout.ts',

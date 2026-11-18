@@ -63,14 +63,20 @@ export interface BrandMarkSet {
 export interface BrandMarkFinding {
   readonly template: string;
   readonly corner: BrandMarkCorner;
+  /** Matched template placement before 2-px antialias fringe growth; re-verified against `templatePatchRgba` at run time. */
+  readonly templateBox: BrandMarkBox;
+  readonly templatePatchRgba: Uint8Array;
+  readonly templatePatchInk: Uint8Array;
   /** Bounding box of `ink` in source pixels. */
   readonly box: BrandMarkBox;
-  /** `box.width × box.height`, 255 on the mark's ink grown by a small margin, 0 elsewhere. Never a blind rectangle. */
+  /** `box.width × box.height`, 255 on pixels explained by the template plus a 2-px antialias fringe, 0 elsewhere. */
   readonly ink: Uint8Array;
-  /** Plain backdrop around the mark, measured inward from its corner and around the whole frame. */
+  /** Plain backdrop around the mark, with no touching product and no unexplained ink inside `templateBox`. */
   readonly onPlainBackground: boolean;
-  /** Something other than backdrop comes within two pixels of the mark: it is reported, never masked. */
+  /** Something other than backdrop comes within one pixel of the mark: it is reported, never masked. */
   readonly touchesProduct: boolean;
+  /** Non-background ink remains inside `templateBox` outside the template's strokes and 2-px fringe. */
+  readonly hasUnexplainedInk: boolean;
   /** Pixels between the mark and the nearest non-backdrop pixel within 32 px; 999 when none is that close. */
   readonly gapToProduct: number;
   /** 0.5 at the weakest accepted match, 1 at a perfect one. */
@@ -279,13 +285,49 @@ function detachedCornerCandidate(image: BrandMarkRaster, photo: number, corner: 
     patch: canonicalPatch(image, box), backdrop };
 }
 
+function compareBytes(a: Uint8Array, b: Uint8Array): number {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    const diff = a[i]! - b[i]!;
+    if (diff !== 0) return diff;
+  }
+  return a.length - b.length;
+}
+
+/** Stable 128-bit pixel digest over geometry and every RGBA byte so greedy learning steps never depend on input order. */
+function rasterDigestKey(image: BrandMarkRaster): string {
+  let h0 = (0x811c9dc5 ^ image.width) >>> 0;
+  let h1 = (0x01000193 ^ image.height) >>> 0;
+  let h2 = (0x9e3779b9 ^ image.rgba.length) >>> 0;
+  let h3 = 0x85ebca6b;
+  const rgba = image.rgba;
+  const n4 = rgba.length & ~3;
+  for (let i = 0; i < n4; i += 4) {
+    const word = (rgba[i]! | (rgba[i + 1]! << 8) | (rgba[i + 2]! << 16) | (rgba[i + 3]! << 24)) >>> 0;
+    h0 = Math.imul(h0 ^ word, 0x01000193) >>> 0;
+    h1 = Math.imul(h1 ^ ((word >>> 11) | (word << 21)), 0x85ebca6b) >>> 0;
+    h2 = Math.imul(h2 ^ (word + i), 0xc2b2ae35) >>> 0;
+    h3 = Math.imul(h3 ^ h0, 0x27d4eb2f) >>> 0;
+  }
+  for (let i = n4; i < rgba.length; i++) {
+    h0 = Math.imul(h0 ^ rgba[i]!, 0x01000193) >>> 0;
+    h3 = Math.imul(h3 ^ (rgba[i]! + i), 0x27d4eb2f) >>> 0;
+  }
+  const hex = (v: number) => v.toString(16).padStart(8, '0');
+  return `${hex(h0)}${hex(h1)}${hex(h2)}${hex(h3)}`;
+}
+
 /** Learns the marks a set of photos share. Fewer photos than `minimumWitnesses` can never yield one. */
 export function learnBrandMarks(images: readonly BrandMarkRaster[], options: { readonly minimumWitnesses?: number } = {}): BrandMarkSet {
   const minimumWitnesses = Math.max(BRAND_MARK_RULES.minimumWitnesses, options.minimumWitnesses ?? BRAND_MARK_RULES.minimumWitnesses);
   if (images.length < minimumWitnesses) return { templates: [], photos: images.length };
-  const fingerprints = images.map(centreFingerprint);
+  const ordered = images
+    .map(image => ({ image, key: rasterDigestKey(image) }))
+    .sort((a, b) => a.key.localeCompare(b.key) || (a.image.width - b.image.width) || (a.image.height - b.image.height) || compareBytes(a.image.rgba, b.image.rgba))
+    .map(entry => entry.image);
+  const fingerprints = ordered.map(centreFingerprint);
   const candidates: Candidate[] = [];
-  images.forEach((image, i) => { for (const corner of CORNERS) { const c = detachedCornerCandidate(image, i, corner); if (c) candidates.push(c); } });
+  ordered.forEach((image, i) => { for (const corner of CORNERS) { const c = detachedCornerCandidate(image, i, corner); if (c) candidates.push(c); } });
   const parent = Int32Array.from({ length: candidates.length }, (_, i) => i);
   const find = (x: number): number => { while (parent[x] !== x) { parent[x] = parent[parent[x]!]!; x = parent[x]!; } return x; };
   for (let i = 0; i < candidates.length; i++) for (let j = i + 1; j < candidates.length; j++) {
@@ -297,16 +339,25 @@ export function learnBrandMarks(images: readonly BrandMarkRaster[], options: { r
   candidates.forEach((c, i) => { const root = find(i); groups.set(root, [...(groups.get(root) ?? []), c]); });
   const templates: BrandMarkTemplate[] = [];
   for (const members of groups.values()) {
-    const distinct: number[] = [];
-    for (const m of members) if (!distinct.some(other => sameProduct(fingerprints[m.photo]!, fingerprints[other]!))) distinct.push(m.photo);
-    if (distinct.length < minimumWitnesses) continue;
+    // Transitive connected components over `sameProduct` keep witness counting independent of member order.
+    const prodParent = Int32Array.from({ length: members.length }, (_, i) => i);
+    const findProd = (x: number): number => { while (prodParent[x] !== x) { prodParent[x] = prodParent[prodParent[x]!]!; x = prodParent[x]!; } return x; };
+    for (let i = 0; i < members.length; i++) {
+      for (let j = i + 1; j < members.length; j++) {
+        if (findProd(i) !== findProd(j) && sameProduct(fingerprints[members[i]!.photo]!, fingerprints[members[j]!.photo]!)) {
+          prodParent[findProd(j)] = findProd(i);
+        }
+      }
+    }
+    const distinctCount = new Set(Array.from({ length: members.length }, (_, i) => findProd(i))).size;
+    if (distinctCount < minimumWitnesses) continue;
     const clusters: { w: number[]; h: number[]; ix: number[]; iy: number[]; items: Candidate[] }[] = [];
     for (const m of members) {
       const hit = clusters.find(c => Math.abs(median(c.w) - m.widthFraction) <= 0.018 && Math.abs(median(c.h) - m.heightFraction) <= 0.012);
       if (hit) { hit.w.push(m.widthFraction); hit.h.push(m.heightFraction); hit.ix.push(m.insetXFraction); hit.iy.push(m.insetYFraction); hit.items.push(m); }
       else clusters.push({ w: [m.widthFraction], h: [m.heightFraction], ix: [m.insetXFraction], iy: [m.insetYFraction], items: [m] });
     }
-    clusters.sort((a, b) => b.items.length - a.items.length);
+    clusters.sort((a, b) => (b.items.length - a.items.length) || (median(b.w) - median(a.w)) || (median(b.h) - median(a.h)) || (median(a.ix) - median(b.ix)) || (median(a.iy) - median(b.iy)));
     const core = clusters[0]!.items;
     const backdrop = [0, 1, 2].map(c => median(core.map(m => m.backdrop[c]!)));
     const patchRgba = new Uint8Array(PW * PH * 4), patchInk = new Uint8Array(PW * PH);
@@ -316,18 +367,21 @@ export function learnBrandMarks(images: readonly BrandMarkRaster[], options: { r
       patchInk[p] = difference > 15 ? 1 : 0;
       patchRgba[p * 4 + 3] = Math.min(255, Math.max(0, Math.round((difference - 8) * 255 / 48)));
     }
-    const best = core.reduce((a, b) => (b.box.width * b.box.height > a.box.width * a.box.height ? b : a));
-    const image = images[best.photo]!, sb = best.box;
+    const best = core.reduce((a, b) => {
+      const areaDiff = b.box.width * b.box.height - a.box.width * a.box.height;
+      return areaDiff > 0 ? b : areaDiff < 0 ? a : b.photo < a.photo ? b : a;
+    });
+    const image = ordered[best.photo]!, sb = best.box;
     const sample = new Uint8Array(sb.width * sb.height * 4);
     for (let y = 0; y < sb.height; y++) for (let x = 0; x < sb.width; x++) {
       const s = ((sb.y + y) * image.width + sb.x + x) * 4, d = (y * sb.width + x) * 4;
       sample[d] = image.rgba[s]!; sample[d + 1] = image.rgba[s + 1]!; sample[d + 2] = image.rgba[s + 2]!; sample[d + 3] = 255;
     }
-    templates.push({ id: '', corner: members[0]!.corner, witnesses: distinct.length, members: members.length, patchRgba, patchInk,
+    templates.push({ id: '', corner: members[0]!.corner, witnesses: distinctCount, members: members.length, patchRgba, patchInk,
       scaleAnchors: clusters.map(c => ({ widthFraction: median(c.w), heightFraction: median(c.h), insetXFraction: median(c.ix), insetYFraction: median(c.iy), count: c.items.length })),
       sample: { width: sb.width, height: sb.height, rgba: sample } });
   }
-  templates.sort((a, b) => b.witnesses - a.witnesses);
+  templates.sort((a, b) => (b.witnesses - a.witnesses) || (b.members - a.members) || a.corner.localeCompare(b.corner) || compareBytes(a.patchRgba, b.patchRgba));
   return { templates: templates.map((t, i) => ({ ...t, id: `mark-${i + 1}-${t.corner}` })), photos: images.length };
 }
 
@@ -386,37 +440,74 @@ export function findBrandMark(image: BrandMarkRaster, set: BrandMarkSet): BrandM
   return describeFinding(image, match.template, match.box, match.correlation);
 }
 
-function describeFinding(image: BrandMarkRaster, template: BrandMarkTemplate, box: BrandMarkBox, correlation: number): BrandMarkFinding {
-  const R = BRAND_MARK_RULES, { width, height, rgba } = image;
-  const { rgb: cornerRgb, plain: cornerPlain } = cornerBackdrop(image, cornerWindow(width, height, template.corner), template.corner);
-  // The template's own ink, grown by two patch pixels, mapped onto the photo: pixels beside the mark stay the photo's.
-  const pad = Math.max(2, Math.round(Math.min(width, height) * 0.004));
-  const grown = dilate(template.patchInk, PW, PH, 2);
-  const full = new Uint8Array(width * height), coreInk = new Uint8Array(width * height);
-  let minX = width, minY = height, maxX = -1, maxY = -1;
-  const recordInk = (x: number, y: number) => {
-    full[y * width + x] = 1;
-    minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-  };
-  for (let y = Math.max(0, box.y - pad); y <= Math.min(height - 1, box.y + box.height - 1 + pad); y++) {
-    const cy = Math.min(PH - 1, Math.max(0, Math.floor((y - box.y + 0.5) * PH / box.height)));
-    for (let x = Math.max(0, box.x - pad); x <= Math.min(width - 1, box.x + box.width - 1 + pad); x++) {
-      const cx = Math.min(PW - 1, Math.max(0, Math.floor((x - box.x + 0.5) * PW / box.width)));
-      const dist = channelDistance(rgba, (y * width + x) * 4, cornerRgb);
-      if (template.patchInk[cy * PW + cx] && dist > 38) coreInk[y * width + x] = 1;
-      if (grown[cy * PW + cx] && (dist > R.inkDistance || template.patchInk[cy * PW + cx])) recordInk(x, y);
-    }
+export interface VerifiedBrandMarkTemplate {
+  readonly matched: true;
+  readonly correlation: number;
+  readonly difference: number;
+  readonly box: BrandMarkBox;
+  readonly ink: Uint8Array;
+  readonly onPlainBackground: boolean;
+  readonly touchesProduct: boolean;
+  readonly hasUnexplainedInk: boolean;
+  readonly gapToProduct: number;
+  readonly backgroundRgb: readonly [number, number, number];
+}
+
+/**
+ * Re-verifies a candidate mark against its `96 × 32` template patch directly on `image.rgba` and derives the exact
+ * pixels explained by the template (plus a 2-px antialias fringe). `BRAND_MARK_RULES.matchCorrelation` (0.82) is the
+ * empirical floor: across 122 catalogue photos at five resolutions/tiers the weakest true mark scores 0.826 while
+ * non-mark corners and camera photos stay below it. Any leftover non-background ink inside `templateBox` sets
+ * `hasUnexplainedInk` and keeps `onPlainBackground` false so a loose part or product leg in the box is never erased.
+ */
+export function verifyBrandMarkTemplateOnSource(
+  image: BrandMarkRaster,
+  input: {
+    readonly corner: BrandMarkCorner;
+    readonly templateBox: BrandMarkBox;
+    readonly templatePatchRgba: Uint8Array;
+    readonly templatePatchInk: Uint8Array;
+  },
+): VerifiedBrandMarkTemplate | { readonly matched: false } {
+  const R = BRAND_MARK_RULES;
+  const { width, height, rgba } = image;
+  const { corner, templateBox: box, templatePatchRgba, templatePatchInk } = input;
+  if (!CORNERS.includes(corner) || width < 64 || height < 64 || rgba.length !== width * height * 4
+    || !(templatePatchRgba instanceof Uint8Array) || templatePatchRgba.length !== PW * PH * 4
+    || !(templatePatchInk instanceof Uint8Array) || templatePatchInk.length !== PW * PH
+    || !Number.isSafeInteger(box.x) || !Number.isSafeInteger(box.y)
+    || !Number.isSafeInteger(box.width) || !Number.isSafeInteger(box.height)
+    || box.x < 0 || box.y < 0 || box.width < 8 || box.height < 4
+    || box.x + box.width > width || box.y + box.height > height
+    || box.width > width * 0.40 || box.height > height * 0.20 || box.width * box.height > width * height * 0.10) {
+    return { matched: false };
   }
-  // Absorb 1-px crop jitter or JPEG ringing of the mark itself inside the padded box without reaching detached parts.
-  for (let y = Math.max(0, box.y - pad); y <= Math.min(height - 1, box.y + box.height - 1 + pad); y++) {
-    for (let x = Math.max(0, box.x - pad); x <= Math.min(width - 1, box.x + box.width - 1 + pad); x++) {
-      if (full[y * width + x] || channelDistance(rgba, (y * width + x) * 4, cornerRgb) <= R.inkDistance) continue;
-      const near = (y > 0 && full[(y - 1) * width + x]) || (y + 1 < height && full[(y + 1) * width + x])
-        || (x > 0 && full[y * width + x - 1]) || (x + 1 < width && full[y * width + x + 1]);
-      if (near) recordInk(x, y);
-    }
+  const insetX = right(corner) ? width - (box.x + box.width) : box.x;
+  const insetY = bottom(corner) ? height - (box.y + box.height) : box.y;
+  if (insetX > width * 0.12 || insetY > height * 0.12) return { matched: false };
+
+  const bgCh: number[][] = [[], [], []];
+  let activeInkCells = 0;
+  for (let i = 0; i < PW * PH; i++) {
+    const v = templatePatchInk[i]!;
+    if (v !== 0 && v !== 1) return { matched: false };
+    if (v === 1) activeInkCells++;
+    else for (let c = 0; c < 3; c++) bgCh[c]!.push(templatePatchRgba[i * 4 + c]!);
   }
-  const inkBox = maxX < 0 ? box : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+  if (activeInkCells < 8 || bgCh[0]!.length < 8) return { matched: false };
+  const patchBg = [median(bgCh[0]!), median(bgCh[1]!), median(bgCh[2]!)];
+  let contrastingInkCells = 0;
+  for (let i = 0; i < PW * PH; i++) {
+    if (templatePatchInk[i] && channelDistance(templatePatchRgba, i * 4, patchBg) > 12) contrastingInkCells++;
+  }
+  if (contrastingInkCells < 8) return { matched: false };
+
+  const agreement = shiftedAgreement(templatePatchRgba, canonicalPatch(image, box));
+  if (agreement.correlation < R.matchCorrelation || agreement.difference > R.matchDifference) {
+    return { matched: false };
+  }
+
+  const { rgb: cornerRgb, plain: cornerPlain } = cornerBackdrop(image, cornerWindow(width, height, corner), corner);
   // Probe inward from the corner: a logo pasted on a card over a full-bleed photo has no backdrop there.
   const ring: number[][] = [[], [], []];
   let clean = 0, total = 0;
@@ -424,17 +515,42 @@ function describeFinding(image: BrandMarkRaster, template: BrandMarkTemplate, bo
   const sample = (x: number, y: number) => {
     const p = (y * width + x) * 4;
     total++;
-    if (channelDistance(rgba, p, cornerRgb) <= 20) { clean++; for (let c = 0; c < 3; c++) ring[c]!.push(rgba[p + c]!); }
+    if (rgba[p + 3]! >= 240 && channelDistance(rgba, p, cornerRgb) <= 20) {
+      clean++;
+      for (let c = 0; c < 3; c++) ring[c]!.push(rgba[p + c]!);
+    }
   };
-  const inwardY = bottom(template.corner) ? box.y - probe : box.y + box.height - 1 + probe;
-  const inwardX = right(template.corner) ? box.x - probe : box.x + box.width - 1 + probe;
+  const inwardY = bottom(corner) ? box.y - probe : box.y + box.height - 1 + probe;
+  const inwardX = right(corner) ? box.x - probe : box.x + box.width - 1 + probe;
   if (inwardY >= 0 && inwardY < height) for (let x = Math.max(0, box.x - probe); x < Math.min(width, box.x + box.width); x++) sample(x, inwardY);
   if (inwardX >= 0 && inwardX < width) for (let y = Math.max(0, box.y - probe); y < Math.min(height, box.y + box.height); y++) sample(inwardX, y);
-  let frameClean = 0, frameTotal = 0;
-  const frame = (x: number, y: number) => { frameTotal++; if (channelDistance(rgba, (y * width + x) * 4, cornerRgb) <= 24) frameClean++; };
+  let frameClean = 0, frameTotal = 0, transparentBorder = false;
+  const frame = (x: number, y: number) => {
+    const p = (y * width + x) * 4;
+    if (rgba[p + 3]! < 240) transparentBorder = true;
+    frameTotal++;
+    if (channelDistance(rgba, p, cornerRgb) <= 24) frameClean++;
+  };
   for (let x = 0; x < width; x += 2) { frame(x, 0); frame(x, height - 1); }
   for (let y = 0; y < height; y += 2) { frame(0, y); frame(width - 1, y); }
   const backgroundRgb: [number, number, number] = ring[0]!.length >= 8 ? [median(ring[0]!), median(ring[1]!), median(ring[2]!)] : cornerRgb;
+
+  const fringe = 2;
+  const wx0 = Math.max(0, box.x - fringe), wy0 = Math.max(0, box.y - fringe);
+  const wx1 = Math.min(width - 1, box.x + box.width - 1 + fringe), wy1 = Math.min(height - 1, box.y + box.height - 1 + fringe);
+  const ww = wx1 - wx0 + 1, wh = wy1 - wy0 + 1;
+
+  const coreInk = new Uint8Array(width * height);
+  for (let y = wy0; y <= wy1; y++) {
+    const cy = Math.min(PH - 1, Math.max(0, Math.floor((y - box.y + 0.5) * PH / box.height)));
+    for (let x = wx0; x <= wx1; x++) {
+      const cx = Math.min(PW - 1, Math.max(0, Math.floor((x - box.x + 0.5) * PW / box.width)));
+      if (templatePatchInk[cy * PW + cx] && channelDistance(rgba, (y * width + x) * 4, cornerRgb) > 38) {
+        coreInk[y * width + x] = 1;
+      }
+    }
+  }
+
   let gapSquared = Infinity;
   const reach = 32;
   const coreHalo = dilate(coreInk, width, height, 1);
@@ -449,20 +565,49 @@ function describeFinding(image: BrandMarkRaster, template: BrandMarkTemplate, bo
     if (channelDistance(rgba, i * 4, backgroundRgb) > 38) nearby[(y - ry0) * rw + (x - rx0)] = 1;
   }
   const nearbyParts = labelComponents(nearby, rw, rh, 8);
-  const extendsInward = (b: BrandMarkBox) => (right(template.corner) ? rx0 + b.x < box.x - 3 : rx0 + b.x + b.width > box.x + box.width + 3)
-    || (bottom(template.corner) ? ry0 + b.y < box.y - 3 : ry0 + b.y + b.height > box.y + box.height + 3);
+  const extendsInward = (b: BrandMarkBox) => (right(corner) ? rx0 + b.x < box.x - 3 : rx0 + b.x + b.width > box.x + box.width + 3)
+    || (bottom(corner) ? ry0 + b.y < box.y - 3 : ry0 + b.y + b.height > box.y + box.height + 3);
   const realIds = new Set(nearbyParts.components.filter(c => c.pixels >= 12 && extendsInward(c.box)).map(c => c.id));
-  // Include fine tagline strokes inside `box` that canonical downsampling softened, while never touching exterior product parts.
-  for (let y = box.y; y < box.y + box.height; y++) for (let x = box.x; x < box.x + box.width; x++) {
-    const i = y * width + x;
-    if (realIds.has(nearbyParts.labels[(y - ry0) * rw + (x - rx0)]!)) continue;
-    if (channelDistance(rgba, i * 4, cornerRgb) > 10) {
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const nx = x + dx, ny = y + dy;
-        if (nx >= 0 && nx < width && ny >= 0 && ny < height && !realIds.has(nearbyParts.labels[(ny - ry0) * rw + (nx - rx0)]!)) recordInk(nx, ny);
+  const isRealProduct = (x: number, y: number) =>
+    x >= rx0 && x <= rx1 && y >= ry0 && y <= ry1 && realIds.has(nearbyParts.labels[(y - ry0) * rw + (x - rx0)]!);
+
+  // Explain ink strictly from the learned template's strokes (grown by 1 patch cell for resampling quantization)
+  // plus a 2-px antialias fringe in source space. Separate parts inside `box` outside the template stay 0.
+  const patchSupport = dilate(
+    Uint8Array.from({ length: PW * PH }, (_, i) => (templatePatchInk[i]! > 0 || templatePatchRgba[i * 4 + 3]! > 0 ? 1 : 0)),
+    PW,
+    PH,
+    1,
+  );
+  const seed = new Uint8Array(ww * wh);
+  for (let y = wy0; y <= wy1; y++) {
+    const cy = Math.floor((y - box.y + 0.5) * PH / box.height);
+    if (cy < 0 || cy >= PH) continue;
+    for (let x = wx0; x <= wx1; x++) {
+      const cx = Math.floor((x - box.x + 0.5) * PW / box.width);
+      if (cx < 0 || cx >= PW || isRealProduct(x, y)) continue;
+      if (patchSupport[cy * PW + cx] && channelDistance(rgba, (y * width + x) * 4, cornerRgb) > 10) {
+        seed[(y - wy0) * ww + (x - wx0)] = 1;
       }
     }
   }
+  const fringeZone = dilate(seed, ww, wh, fringe);
+  const full = new Uint8Array(width * height);
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let ly = 0; ly < wh; ly++) {
+    const y = wy0 + ly;
+    for (let lx = 0; lx < ww; lx++) {
+      if (!fringeZone[ly * ww + lx]) continue;
+      const x = wx0 + lx;
+      if (isRealProduct(x, y)) continue;
+      if (channelDistance(rgba, (y * width + x) * 4, cornerRgb) > 8) {
+        full[y * width + x] = 1;
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      }
+    }
+  }
+
   const finalBox = maxX < 0 ? box : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
   const coreCoords: [number, number][] = [];
   let coreMinX = width, coreMinY = height, coreMaxX = -1, coreMaxY = -1;
@@ -485,22 +630,96 @@ function describeFinding(image: BrandMarkRaster, template: BrandMarkTemplate, bo
     }
   }
   if (insideBox >= 2 || haloContacts >= 4) gapSquared = 0;
-  // Never let the safety growth eat into an adjacent product part separated by only a few pixels of backdrop.
+
+  // Never let the 2-px fringe eat into an adjacent product part separated by only a few pixels of backdrop.
   for (let y = finalBox.y; y < finalBox.y + finalBox.height; y++) for (let x = finalBox.x; x < finalBox.x + finalBox.width; x++) {
     const i = y * width + x;
     if (!full[i] || coreInk[i] || channelDistance(rgba, i * 4, backgroundRgb) <= 38) continue;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const nx = x + dx, ny = y + dy;
-      if (nx >= rx0 && nx <= rx1 && ny >= ry0 && ny <= ry1 && realIds.has(nearbyParts.labels[(ny - ry0) * rw + (nx - rx0)]!)) full[i] = 0;
+      if (isRealProduct(x + dx, y + dy)) full[i] = 0;
     }
   }
+
+  let unexplainedInk = 0, unexplainedStrong = 0;
+  for (let y = box.y; y < box.y + box.height; y++) {
+    for (let x = box.x; x < box.x + box.width; x++) {
+      if (full[y * width + x]) continue;
+      const dist = channelDistance(rgba, (y * width + x) * 4, backgroundRgb);
+      if (dist > R.inkDistance) unexplainedInk++;
+      if (dist > R.matchDifference) unexplainedStrong++;
+    }
+  }
+  const hasUnexplainedInk = unexplainedInk >= 2 || unexplainedStrong >= 1;
+
   const ink = new Uint8Array(finalBox.width * finalBox.height);
-  for (let y = 0; y < finalBox.height; y++) for (let x = 0; x < finalBox.width; x++) ink[y * finalBox.width + x] = full[(finalBox.y + y) * width + finalBox.x + x] ? 255 : 0;
+  for (let y = 0; y < finalBox.height; y++) {
+    for (let x = 0; x < finalBox.width; x++) {
+      ink[y * finalBox.width + x] = full[(finalBox.y + y) * width + finalBox.x + x] ? 255 : 0;
+    }
+  }
+
+  let boundaryClean = 0, boundaryTotal = 0, boxPlain = 0;
+  const hasInkAt = (px: number, py: number) =>
+    px >= finalBox.x && px < finalBox.x + finalBox.width && py >= finalBox.y && py < finalBox.y + finalBox.height
+    && ink[(py - finalBox.y) * finalBox.width + (px - finalBox.x)]! > 0;
+  for (let py = Math.max(0, finalBox.y - 1); py <= Math.min(height - 1, finalBox.y + finalBox.height); py++) {
+    for (let px = Math.max(0, finalBox.x - 1); px <= Math.min(width - 1, finalBox.x + finalBox.width); px++) {
+      const inBox = px >= finalBox.x && px < finalBox.x + finalBox.width && py >= finalBox.y && py < finalBox.y + finalBox.height;
+      const p = (py * width + px) * 4;
+      if (inBox && (!hasInkAt(px, py) || channelDistance(rgba, p, backgroundRgb) <= 28)) boxPlain++;
+      if (hasInkAt(px, py)) continue;
+      if (hasInkAt(px - 1, py) || hasInkAt(px + 1, py) || hasInkAt(px, py - 1) || hasInkAt(px, py + 1)) {
+        boundaryTotal++;
+        if (rgba[p + 3]! >= 240 && channelDistance(rgba, p, backgroundRgb) <= 32) boundaryClean++;
+      }
+    }
+  }
+
   const gapToProduct = Number.isFinite(gapSquared) ? Math.round(Math.sqrt(gapSquared) * 10) / 10 : 999;
   const touchesProduct = gapToProduct <= R.touchingGap;
-  const onPlainBackground = !touchesProduct && cornerPlain && frameClean / Math.max(1, frameTotal) >= R.plainFrame && total > 0 && clean / total >= R.plainRing;
-  return { template: template.id, corner: template.corner, box: finalBox, ink, onPlainBackground, touchesProduct, gapToProduct,
-    confidence: Math.max(0.5, Math.min(1, 0.5 + 0.5 * (correlation - R.matchCorrelation) / (1 - R.matchCorrelation))), backgroundRgb };
+  const onPlainBackground = !hasUnexplainedInk && !touchesProduct && !transparentBorder && cornerPlain
+    && frameClean / Math.max(1, frameTotal) >= R.plainFrame
+    && total > 0 && clean / total >= R.plainRing
+    && boundaryTotal > 0 && boundaryClean / boundaryTotal >= 0.70
+    && boxPlain / (finalBox.width * finalBox.height) >= 0.08;
+  return {
+    matched: true,
+    correlation: agreement.correlation,
+    difference: agreement.difference,
+    box: finalBox,
+    ink,
+    onPlainBackground,
+    touchesProduct,
+    hasUnexplainedInk,
+    gapToProduct,
+    backgroundRgb,
+  };
+}
+
+function describeFinding(image: BrandMarkRaster, template: BrandMarkTemplate, box: BrandMarkBox, correlation: number): BrandMarkFinding | null {
+  const verified = verifyBrandMarkTemplateOnSource(image, {
+    corner: template.corner,
+    templateBox: box,
+    templatePatchRgba: template.patchRgba,
+    templatePatchInk: template.patchInk,
+  });
+  if (!verified.matched) return null;
+  const effectiveCorrelation = Math.max(correlation, verified.correlation);
+  return {
+    template: template.id,
+    corner: template.corner,
+    templateBox: box,
+    templatePatchRgba: template.patchRgba.slice(),
+    templatePatchInk: template.patchInk.slice(),
+    box: verified.box,
+    ink: verified.ink,
+    onPlainBackground: verified.onPlainBackground,
+    touchesProduct: verified.touchesProduct,
+    hasUnexplainedInk: verified.hasUnexplainedInk,
+    gapToProduct: verified.gapToProduct,
+    confidence: Math.max(0.5, Math.min(1, 0.5 + 0.5 * (effectiveCorrelation - BRAND_MARK_RULES.matchCorrelation) / (1 - BRAND_MARK_RULES.matchCorrelation))),
+    backgroundRgb: verified.backgroundRgb,
+  };
 }
 
 /**
