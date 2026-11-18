@@ -19,6 +19,7 @@ it('uses the tightest half-point margin that fits all measured products on the s
   expect(framings.every(framing => projectMethodFits(framing, mailbox, defaults.margin))).toBe(true);
   expect(projectMethodFits(framings[1]!, mailbox, 0.12)).toBe(false);
   expect(projectMethodDefaults([mailbox, mailbox], framings.slice(0, 1)).measured).toBe(false);
+  expect(projectMethodDefaults([mailbox, mailbox, mailbox, mailbox], framings, 2)).toEqual({ size: mailbox, margin: 0.125, measured: true });
 });
 
 it('fits a smaller result if even the widest margin would enlarge a tiny product', () => {

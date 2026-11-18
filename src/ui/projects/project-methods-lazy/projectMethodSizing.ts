@@ -54,7 +54,7 @@ function fittingSize(chosen: Size, framings: readonly ProjectMethodSubjectFramin
   return !handBuiltSizeIssue(size) && framings.every(framing => projectMethodFits(framing, size, margin)) ? size : undefined;
 }
 
-export function projectMethodDefaults(photos: readonly Size[], framings: readonly ProjectMethodSubjectFraming[]) {
+export function projectMethodDefaults(photos: readonly Size[], framings: readonly ProjectMethodSubjectFraming[], sampleCount = photos.length) {
   let size = projectMethodPhotoSize(photos);
   while (size && handBuiltSizeIssue(size)) size = reducedSize(size, 0.5);
   let fittedMargin = size && framings.length ? fittingMargin(framings, size, HAND_BUILT_MIN_MARGIN, 200) : undefined;
@@ -65,7 +65,7 @@ export function projectMethodDefaults(photos: readonly Size[], framings: readonl
       fittedMargin = fittingMargin(framings, size, HAND_BUILT_MIN_MARGIN, 200);
     }
   }
-  return { size, margin: fittedMargin ?? HAND_BUILT_DEFAULTS.margin, measured: fittedMargin !== undefined && framings.length === photos.length };
+  return { size, margin: fittedMargin ?? HAND_BUILT_DEFAULTS.margin, measured: fittedMargin !== undefined && sampleCount > 0 && framings.length === sampleCount };
 }
 
 export type ProjectMethodSizingFix = { readonly size: Size; readonly margin?: never }

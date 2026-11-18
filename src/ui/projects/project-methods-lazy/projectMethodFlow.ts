@@ -19,15 +19,23 @@ import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
 import { assessProjectSampleSubject, projectMethodSubjectFraming, UNASSESSED_PROJECT_SAMPLE, type ProjectMethodSubjectFraming, type ProjectSampleSubject } from './projectMethodSampleSubject';
+import { storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
-import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
+import { libraryThumbnailDataUrl, readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
 
 export type ProjectMethodSourceReader = (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
 
-/** A stored thumbnail is decoded only as a bounded local data URL; any other string could fetch. */
-export async function localThumbnailDataUrl(ref: Pick<LibraryDocumentRef, 'thumbnail'>): Promise<string | null> {
-  const value = await libraryThumbnailDataUrl(ref.thumbnail).catch(() => null);
-  return isBoundedLocalLibraryThumbnail(value) ? value : null;
+/** Batch-resolves stored thumbnail references in one IndexedDB read per slice so large catalogues open immediately. */
+export async function localThumbnailDataUrls(refs: readonly Pick<LibraryDocumentRef, 'thumbnail'>[]): Promise<(string | null)[]> {
+  const stored = await readLibraryThumbnailRecords(refs.map(ref => ref.thumbnail)).catch(() => new Map());
+  return Promise.all(refs.map(async ref => {
+    const value = ref.thumbnail;
+    if (!value) return null;
+    if (isBoundedLocalLibraryThumbnail(value)) return value;
+    const record = stored.get(value);
+    const url = record ? storedThumbnailDataUrl(record) : await libraryThumbnailDataUrl(value).catch(() => null);
+    return isBoundedLocalLibraryThumbnail(url) ? url : null;
+  }));
 }
 
 // ── Samples ─────────────────────────────────────────────────────────────────
@@ -52,7 +60,11 @@ export function projectSampleFeatures(pixels: ThumbnailPixels | null, anchorClip
   }));
   const alpha = transparent / (width * height);
   const plainBackground = Math.max(0, Math.min(1, 1 - spread / 48));
-  const subject = assessProjectSampleSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, false, anchorClipped);
+  // Opaque thumbnails already supply border and tone features; full cutout segmentation runs only on the chosen
+  // originals in the worker so opening a large catalogue never blocks on unchosen photos.
+  const subject = transparent > 0
+    ? assessProjectSampleSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, false, anchorClipped)
+    : UNASSESSED_PROJECT_SAMPLE;
   return { group: alpha > 0.01 ? 'Transparent background' : plainBackground >= 0.7 ? 'Plain background' : 'Busy background',
     alpha, plainBackground, tone: luminance / (width * height), materialRisk: null,
     ...(projectSampleFound(subject) ? subject : UNASSESSED_PROJECT_SAMPLE) };

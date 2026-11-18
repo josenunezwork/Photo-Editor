@@ -20,6 +20,7 @@ interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' 
   readonly photoSize?: Size;
   readonly exactPhotoSize?: boolean;
   readonly measuredMargin?: boolean;
+  readonly measuringMargin?: boolean;
   readonly sizeScope?: readonly Size[];
   readonly onUsePhotoSize?: () => void;
 }
@@ -47,7 +48,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 const INPUT = 'focus-ring rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, sizeScope, onUsePhotoSize, ...engineProps }: Props) {
+export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sizeScope, onUsePhotoSize, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
@@ -55,6 +56,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const sizeHelpId = useId();
   const sizeErrorId = useId();
   const largerSizeId = useId();
+  const marginMeasuringId = useId();
   const backgroundErrorId = useId();
   const backgroundBriefId = useId();
   const [editingCustomSize, setEditingCustomSize] = useState(false);
@@ -110,11 +112,15 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         </> : null}
       </div>
       <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
-        <label className="grid w-56 gap-1 text-[12px] text-primary">
-          <span>{COPY.margin} <span aria-hidden="true" className="ml-1 tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span></span>
-          <input max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100} onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
-            ref={marginSlider} step="any" type="range" value={settings.margin * 100} />
-        </label>
+        <div className="grid w-56 gap-1">
+          <label className="grid gap-1 text-[12px] text-primary">
+            <span>{COPY.margin} <span aria-hidden="true" className="ml-1 tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span></span>
+            <input aria-describedby={measuringMargin ? marginMeasuringId : undefined} max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100}
+              onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
+              ref={marginSlider} step="any" type="range" value={settings.margin * 100} />
+          </label>
+          {measuringMargin ? <p className="text-[11px] text-secondary" data-project-method-measuring-margin="true" id={marginMeasuringId} role="status">{COPY.measuringChosenPhotos}</p> : null}
+        </div>
         <fieldset aria-describedby={backgroundConflictsWithBrief ? backgroundBriefId : undefined} className="grid min-w-0 gap-1.5 text-[12px] text-primary"><legend className="mb-1">{COPY.background}</legend>
           <div className="flex flex-wrap items-center gap-3">
             {([['#ffffff', COPY.white], ['#f2f2f2', COPY.lightGrey]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
