@@ -1,5 +1,34 @@
 import { describe, expect, it } from 'vitest';
-import { chunkEvaluationOrders } from './check-chunk-evaluation';
+import { chunkEvaluationOrders, editorCoreImportCycle } from './check-chunk-evaluation';
+
+describe('editorCoreImportCycle', () => {
+  const core = 'assets/editor-core-test.js';
+  const shell = 'assets/firstRunEmptyCopy-test.js';
+
+  it('reports the static shell cycle that can interrupt editor initialization', () => {
+    expect(editorCoreImportCycle({
+      core: { file: core, imports: ['shell'] },
+      shell: { file: shell, imports: ['core'] },
+    })).toEqual([core, shell, core]);
+  });
+
+  it('finds a return through intervening chunks even when their names change', () => {
+    expect(editorCoreImportCycle({
+      core: { file: core, imports: ['shared', 'shell'] },
+      shared: { file: 'assets/shared-test.js' },
+      shell: { file: 'assets/renamed-test.js', imports: ['shared', 'adapter'] },
+      adapter: { file: 'assets/adapter-test.js', imports: ['core'] },
+    })).toEqual([core, 'assets/renamed-test.js', 'assets/adapter-test.js', core]);
+  });
+
+  it('allows a dynamic return and leaves other cycles to the evaluation probes', () => {
+    expect(editorCoreImportCycle({
+      core: { file: core, imports: ['shell'] },
+      shell: { file: shell, imports: ['shared'], dynamicImports: ['core'] },
+      shared: { file: 'assets/shared-test.js', imports: ['shell'] },
+    })).toBeUndefined();
+  });
+});
 
 describe('chunkEvaluationOrders', () => {
   it('evaluates every emitted application chunk first and after boot, without warming cycles', () => {
