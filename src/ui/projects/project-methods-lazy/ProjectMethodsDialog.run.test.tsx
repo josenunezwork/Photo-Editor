@@ -2,7 +2,7 @@
 import { webcrypto } from 'node:crypto';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import type { AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
@@ -29,7 +29,7 @@ async function catalogue() {
     thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: source.identity },
   })) };
   const ids = sources.map(source => source.identity);
-  const method = { methodId: version.methodId, name: version.definition.name, versions: [{ version, proof }] };
+  const method = { methodId: version.methodId, name: version.definition.name, versions: [{ version, proof, stale: false }] };
   ports.saved.mockResolvedValue({ methods: [method] });
   ports.readSource.mockImplementation(async (_project, id) => sources.find(source => source.identity === id));
   ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 2, prepared: 1, total: 5, newPhotoIds: ids.slice(3) }]]));
@@ -77,4 +77,17 @@ it('keeps the selected-photos entry scoped by default when applying to the selec
   fireEvent.click(await screen.findByRole('button', { name: COPY.applySelected }));
   const selection = screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) });
   expect(selection.checked).toBe(true);
+});
+
+it.each([false, true])('blocks a stale look in the list or a direct new-photos confirmation (direct=%s)', async direct => {
+  const { ids, method, project } = await catalogue();
+  const saved = method.versions[0]!;
+  const stale = { ...await staleSampleTestLook(saved.version, saved.proof), stale: true };
+  ports.saved.mockResolvedValue({ methods: [{ ...method, versions: [stale] }] });
+  mount({ project, selectedIds: [], newPhotos: direct ? { methodId: method.methodId, photoIds: ids.slice(3) } : undefined });
+  await screen.findByText(COPY.staleLook);
+  expect(screen.getAllByRole('button', { name: COPY.retryStaleLook })).toHaveLength(1);
+  for (const name of [COPY.run, COPY.applyAll, COPY.applyNew(2)]) expect(screen.queryByRole('button', { name })).toBeNull();
+  expect(ports.readSource).not.toHaveBeenCalled();
+  expect(ports.submit).not.toHaveBeenCalled();
 });

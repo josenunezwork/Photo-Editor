@@ -8,7 +8,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
-import { projectMethodWaiting, projectNewLookPhotos, projectWaitingMethod, type ProjectWaiting } from './projectWaitingModel';
+import { projectMethodWaiting, projectNewLookPhotos, projectStaleLookWaiting, projectWaitingMethod, type ProjectWaiting } from './projectWaitingModel';
 
 export interface ProjectWaitingInputs {
   readonly jobs?: readonly AutomationJobRecord[];
@@ -60,14 +60,15 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
     if (!method) return;
     let current = true;
     void automationJobsDatabase.listItems(method.id).then(ledger => {
-      if (current) setReview({ method, ledger, waiting: projectMethodWaiting(method, ledger.items) });
+      if (current) setReview({ method, ledger, waiting: projectMethodWaiting(method, ledger.items, looks) });
     }).catch(() => {
       if (current) setReview(undefined);
     });
     return () => { current = false; };
-  }, [method]);
+  }, [looks, method]);
 
-  const canOfferNewPhotos = allowNewPhotos && (!method || review?.method === method && !review.waiting);
+  const staleWaiting = looks && projectStaleLookWaiting(looks);
+  const canOfferNewPhotos = allowNewPhotos && !staleWaiting && (!method || review?.method === method && !review.waiting);
   useEffect(() => {
     if (!canOfferNewPhotos || !looks?.length) return;
     let current = true;
@@ -97,5 +98,5 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
     writeProjectGridView(project.id, { dismissedNewLookPhotos: signature });
     setDismissed({ projectId: project.id, signature });
   };
-  return { waiting: reviewWaiting ?? (hidden ? null : newWaiting), dismissNewPhotos };
+  return { waiting: reviewWaiting ?? staleWaiting ?? (hidden ? null : newWaiting), dismissNewPhotos };
 }

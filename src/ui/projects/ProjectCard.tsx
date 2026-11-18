@@ -96,7 +96,7 @@ function CardWaitingButton({ projectId, status, onOpen }: {
   projectId: string; status: ProjectWaiting; onOpen: ProjectCardProps['onOpen'];
 }) {
   const review = status.destination.kind === 'review' ? status.destination.section : null;
-  const tone = review === 'checks' || review === 'stopped' ? 'bg-warn' : review ? 'bg-ask' : 'bg-muted';
+  const tone = status.destination.kind === 'stale-look' || review === 'checks' || review === 'stopped' ? 'bg-warn' : review ? 'bg-ask' : 'bg-muted';
   return <button className="focus-ring flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-[12px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
     data-project-card-status={projectId} onClick={() => onOpen(projectId, status.destination)} type="button">
     <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${tone}`} />

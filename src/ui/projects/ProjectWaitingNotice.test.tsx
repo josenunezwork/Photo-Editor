@@ -15,7 +15,7 @@ vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabas
 const project: LibraryProject = { id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1,
   documents: ['old', 'fresh', 'fresh-2'].map((id) => ({ id, title: id, width: 10, height: 10, thumbnail: null, addedAt: 1,
     layerCount: 1, source: { kind: 'snapshot', tileDocumentId: id } })) };
-const looks = [{ methodId: 'white', name: 'White Catalogue' }];
+const looks = [{ methodId: 'white', name: 'White Catalogue', stale: false }];
 const lookApplication = { id: 'first', status: 'succeeded', createdAt: 2, updatedAt: 2, plan: { kind: 'project-method-v1',
   recipeId: 'white', target: { kind: 'project', projectId: project.id },
   projectMethod: { projectCreatedAt: project.createdAt, targets: [{ documentRefId: 'old' }] } },
@@ -78,4 +78,14 @@ it('opens a confirmation for exactly the uncovered photos and remembers when the
   unmount();
   const after = render(show());
   expect(after.container.querySelector('[data-project-waiting]')).toBeNull();
+});
+
+it('replaces the new-photos reminder with the stale look action without reading any job items', async () => {
+  const onOpen = vi.fn();
+  const stale = { ...looks[0]!, stale: true };
+  const { container } = render(<Notice inputs={{ looks: [stale] }} onOpen={onOpen} />);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.staleLook(stale.name) }));
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith({ reviewJobId: null, staleLookId: stale.methodId });
+  expect(container.querySelector('[data-project-new-photos]')).toBeNull();
+  expect(listItems).not.toHaveBeenCalled();
 });

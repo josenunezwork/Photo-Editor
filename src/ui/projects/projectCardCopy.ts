@@ -13,6 +13,7 @@ export const PROJECT_CARD_COPY = {
   stopped: (done: number, total: number) => `Stopped at ${done} of ${total}`,
   checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} a check`,
   newPhotos: (count: number, name?: string) => `${countNoun(count, 'new photo')} without ${name ? `“${name}”` : 'a saved look'}`,
+  staleLook: (name: string) => `Try samples again for “${name}”`,
   dismissNewPhotos: 'Dismiss new photos reminder',
   colorLabel: 'Color Label',
   noColorLabel: 'No Color Label',

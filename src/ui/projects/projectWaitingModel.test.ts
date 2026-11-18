@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { AutomationJobItem, AutomationJobRecord, AutomationJobStatus } from '@/lib/automation/project/jobs/types';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
-import { projectCullWaiting, projectMethodWaiting, projectNewLookPhotos, projectWaitingMethod } from './projectWaitingModel';
+import { projectCullWaiting, projectMethodWaiting, projectNewLookPhotos, projectStaleLookWaiting, projectWaitingMethod, projectWaitingMethodsFlow } from './projectWaitingModel';
 
 function application(status: AutomationJobStatus, createdAt = 2): AutomationJobRecord {
   return { id: 'a', status, createdAt, plan: { projectMethod: { targets: Array.from({ length: 5 }, (_, ordinal) => ({ documentRefId: String(ordinal) })) } },
@@ -35,8 +35,20 @@ it('opens a currently applying look ahead of a more recent finished one', () => 
 it('targets the Cull filter and only calls photos new if no saved look has tried them', () => {
   expect(projectCullWaiting({ allPhotos: true, rejects: 1, unflagged: 2 }, 5)?.destination).toEqual({ kind: 'cull', flag: 'reject' });
   expect(projectCullWaiting({ allPhotos: true, rejects: 0, unflagged: 2 }, 5)?.destination).toEqual({ kind: 'cull', flag: 'unflagged' });
-  const looks = [{ methodId: 'a', name: 'White' }, { methodId: 'b', name: 'Grey' }];
+  const looks = [{ methodId: 'a', name: 'White', stale: false }, { methodId: 'b', name: 'Grey', stale: false }];
   const coverage = (newPhotoIds: string[]) => ({ kept: 1, total: 3, prepared: 0, newPhotoIds });
   expect(projectNewLookPhotos(looks, new Map([['a', coverage(['fresh', 'old'])], ['b', coverage(['fresh'])]])))
     .toEqual({ photoIds: ['fresh'], look: undefined });
+});
+
+it('routes a stale waiting line to the saved look and never offers it for new photos', () => {
+  const stale = { methodId: 'a', name: 'White', stale: true };
+  const current = { methodId: 'b', name: 'Grey', stale: false };
+  const coverage = new Map([[stale.methodId, { kept: 1, total: 2, prepared: 0, newPhotoIds: ['fresh'] }],
+    [current.methodId, { kept: 0, total: 2, prepared: 0, newPhotoIds: ['previous', 'fresh'] }]]);
+  expect(projectNewLookPhotos([stale], coverage)).toEqual({ photoIds: [], look: undefined });
+  expect(projectNewLookPhotos([stale, current], coverage)).toEqual({ photoIds: ['fresh'], look: current });
+  const waiting = projectStaleLookWaiting([current, stale])!;
+  expect(waiting.label).toBe(COPY.staleLook(stale.name));
+  expect(projectWaitingMethodsFlow(waiting.destination)).toEqual({ reviewJobId: null, staleLookId: stale.methodId });
 });
