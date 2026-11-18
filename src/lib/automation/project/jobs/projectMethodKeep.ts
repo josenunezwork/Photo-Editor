@@ -209,9 +209,9 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
   } catch { return intentAttempted ? 'uncertain' : 'unavailable'; }
 }
 
-/** A reopened review can settle an old intent from the Library head without replaying History or writing any photo. */
 export type ProjectMethodUndoReconciliation = 'kept' | 'undone' | 'uncertain' | 'peer-busy';
 
+/** A reopened review can settle an old intent from the Library head without replaying History or writing any photo. */
 export function reconcileProjectMethodUndo(jobId: string, item: AutomationJobItem,
   ports: Pick<ProjectMethodKeepPorts, 'database' | 'getProject'>, mode?: 'review'): Promise<ProjectMethodUndoReconciliation> {
   if (item.jobId !== jobId || item.methodKeep?.state !== 'undo-intent') return Promise.resolve('uncertain');

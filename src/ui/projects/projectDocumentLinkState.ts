@@ -27,18 +27,17 @@ export interface ProjectDocumentLink {
 }
 
 export const projectDocumentLinks = new Map<string, ProjectDocumentLink>();
-const localHeads = new WeakMap<ProjectDocumentLink, { head: ProjectPhotoHead; updatedAt: number }>();
+const localHeads = new WeakMap<ProjectDocumentLink, { head: ProjectPhotoHead; versionIds: string[] }>();
 
 subscribeLocalProjectWrites((project, previous) => {
+  if (project.createdAt !== previous.createdAt) return;
   for (const link of projectDocumentLinks.values()) {
     if (link.projectId !== project.id || link.projectCreatedAt !== project.createdAt) continue;
     const ref = project.documents.find(item => item.id === link.refId);
     const before = previous.documents.find(item => item.id === link.refId);
     const head = ref && projectPhotoHead(ref);
-    const known = localHeads.get(link);
-    if (head && before && (!matchesProjectPhotoHead(before, head)
-      || known?.updatedAt === previous.updatedAt && matchesProjectPhotoHead(before, known.head))) {
-      localHeads.set(link, { head, updatedAt: project.updatedAt });
+    if (ref && head && before && !matchesProjectPhotoHead(before, head)) {
+      localHeads.set(link, { head, versionIds: ref.versions?.map(version => version.id) ?? [] });
     }
   }
 });
@@ -47,8 +46,11 @@ export function projectPhotoConflictOrigin(project: LibraryProject, ref: Library
   const link = document && getProjectDocumentLink(document.id);
   if (!link || link.projectId !== project.id || link.refId !== ref.id || project.createdAt !== link.projectCreatedAt) return 'peer';
   const local = localHeads.get(link);
-  return local
-    && local.updatedAt === project.updatedAt && matchesProjectPhotoHead(ref, local.head) ? 'local' : 'peer';
+  // Project metadata can move independently. A restore also changes the version identities,
+  // so a peer restoring the same snapshot later does not inherit this tab's attribution.
+  const versions = ref.versions ?? [];
+  return local && matchesProjectPhotoHead(ref, local.head) && versions.length === local.versionIds.length
+    && versions.every((version, index) => version.id === local.versionIds[index]) ? 'local' : 'peer';
 }
 
 /**

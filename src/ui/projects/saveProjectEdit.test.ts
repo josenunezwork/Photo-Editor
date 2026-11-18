@@ -1,6 +1,6 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAX_DOCUMENT_VERSIONS, saveProject, loadProject, loadTileMaintenanceRecords, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
+import { MAX_DOCUMENT_VERSIONS, saveProject, loadProject, loadTileMaintenanceRecords, mutateProject, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
 import { askLiveBakeScope, clearAskPhotoEditMemory, recordAskPhotoKeep, unmarkAskPhotoKeepsBaked } from '@/lib/library/askPhotoEditMemory';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -167,8 +167,12 @@ describe('save a project photo edit', () => {
 
     expect((await useLibraryStore.getState().restoreDocumentVersion(project.id, ref.id, 'earlier')).status).toBe('changed');
     const [restored] = useLibraryStore.getState().projects;
+    // A later peer edit to project metadata does not change the restored photo head.
+    const renamed = await mutateProject(project.id, current => ({ ...current, name: 'Renamed from a peer', updatedAt: current.updatedAt + 1 }));
+    if (renamed.status !== 'changed') throw new Error('Expected a newer project row');
+    useLibraryStore.setState({ projects: [renamed.project] });
     expect(projectPhotoIsStale(document, restored, restored.documents[0])).toBe(true);
-    await expect(saveProjectEdit(project.id, restored.documents[0], document, actions)).rejects.toThrow(COPY.stalePhotoLocal);
+    await expect(saveProjectEdit(project.id, renamed.project.documents[0], document, actions)).rejects.toThrow(COPY.stalePhotoLocal);
     expect((await loadProject(project.id))?.documents[0].source).toEqual(restored.documents[0].source);
   });
 
