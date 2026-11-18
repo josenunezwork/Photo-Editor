@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a3415d0803e934bc2806a9e07d69a6aeb6106eb3",
-  "editorRevision": "a3415d0803e934bc2806a9e07d69a6aeb6106eb3",
+  "qualifiedBase": "7222976c042044c2dda20465fe3d0cc6c784e2b3",
+  "editorRevision": "7222976c042044c2dda20465fe3d0cc6c784e2b3",
   "files": [
     {
       "path": "index.html",
@@ -2061,8 +2061,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/decode.ts",
-      "sha256": "5fb7e37fac4d8d168b9c8bf78c598b176b4379654428b00b9bf5d108e2230cf2",
-      "bytes": 16927
+      "sha256": "43304122174d3dd76bbee7ccd8781cca2b2ab2da1dd36a340a8102d63c423aee",
+      "bytes": 17336
     },
     {
       "path": "scripts/marketplaceBatch/exportImage.ts",
@@ -5376,8 +5376,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodInvocation.ts",
-      "sha256": "7c7f36ba3688b8c5f0e0c72dbea0ffb299f6f19c7d03e9c5e821d5c088b609db",
-      "bytes": 2390
+      "sha256": "6ff95b426dcf382b2db3184b1c2dcecf98b8eeb75b81e7ac2869d37b5370e16e",
+      "bytes": 3079
     },
     {
       "path": "src/lib/automation/generalImage/methodLearning.ts",
@@ -5396,7 +5396,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "dc1fda7e5671ec6ce17dfe74c5daecd3bea43b4c6d8ced534a8e99b3b8d5a2ad",
+      "sha256": "14a17c4d7e20a91b2d81e127c7160a6ba549041d4e1f530e87a12f7cb557f8b7",
       "bytes": 5589
     },
     {
@@ -5416,8 +5416,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "5a5a0bf4154b900f0819820b6c936cbb390a8431c5b60a3739552ddfd1bf8f4e",
-      "bytes": 20250
+      "sha256": "eba7dcdb85d47e4d297397f25b64a1bbdc7f2c95aeccca5de12c0da32fa916eb",
+      "bytes": 20394
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSubject.ts",
@@ -5956,8 +5956,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
-      "sha256": "488ad88edd357ea7279442b487b3e9bb1eed2dfadb02a9fdf85b057ebc1b26dc",
-      "bytes": 3256
+      "sha256": "305f05afff7eb34059caf71a1fac0c4d27367a12348b81bed5c90555914686db",
+      "bytes": 4202
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStorage.ts",
@@ -7471,13 +7471,13 @@
     },
     {
       "path": "src/lib/image/open.ts",
-      "sha256": "252bdf5775a3f8f3807b48539b51713cea7e3c71fd0080b8ca43c79111d02db5",
-      "bytes": 24354
+      "sha256": "359bf7ae46345a2aafca93a8f5feaa85dbb193ca1a023fa0d24598dd1167cdb7",
+      "bytes": 24784
     },
     {
       "path": "src/lib/image/pngDecoder.ts",
-      "sha256": "282521e1087064fbe2e70e2e3fc1149d70266a3a0791c617cb53acbb56f5b17a",
-      "bytes": 18783
+      "sha256": "e8c1f83442a45befb1f85b6314391ff20cc0d0d3af5fbae842eae17344f95752",
+      "bytes": 19174
     },
     {
       "path": "src/lib/image/sample.ts",
@@ -7976,8 +7976,8 @@
     },
     {
       "path": "src/lib/marketplace/toneMatch.ts",
-      "sha256": "d379913d1a07287948633e1157cc716d06181f2bb2e2fe5c2515c0a8bcbc0ded",
-      "bytes": 21043
+      "sha256": "186162d8f02afd0bcb5ad1d554d7a64d79e52fae8c299ed367b91803fe243eb9",
+      "bytes": 21067
     },
     {
       "path": "src/lib/marketplace/types.ts",
@@ -9156,8 +9156,8 @@
     },
     {
       "path": "src/state/editorStore.publicSurface.json",
-      "sha256": "724b910d879981168a1d6b463b9423fe8af0b29fd630858e6da693bf53e9d583",
-      "bytes": 7536
+      "sha256": "d45df9cbcb7cbb496f22145e7941d0e1d5a8853a169493f080952730c14d8493",
+      "bytes": 7555
     },
     {
       "path": "src/state/editorStore.ts",
@@ -10316,8 +10316,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageActionBar.tsx",
-      "sha256": "e1ac2e860cfd351b0ac7344796eb2934cc72adf1fd7c6f20fe9b5831964f9861",
-      "bytes": 15066
+      "sha256": "1e0edc400cb2ceaea05618a41feec016b55f78379a5075dde4c14e02188fd1b4",
+      "bytes": 14494
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageActivityTimeline.tsx",
@@ -10346,8 +10346,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCanvasResult.tsx",
-      "sha256": "1b554ddcd3d5c2dc77155263f3c6979b8f00b227f156e22225723252fd49c02b",
-      "bytes": 32568
+      "sha256": "726f55dcadadb6b5d9d7ac1211f9e273676ef860b4bcd0ba2380cb87f3b2bced",
+      "bytes": 33905
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCompareView.tsx",
@@ -10476,8 +10476,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "0df72b88524d79fc309335080e75b36cdda9cb37593ced0af8a2273af6e2add7",
-      "bytes": 105300
+      "sha256": "118e4db77bc01ce9d3370a823944a14f96ef87cf2e97a222b35f75a32ef1a087",
+      "bytes": 106141
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/LocalImageReview.tsx",
@@ -10756,8 +10756,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts",
-      "sha256": "7f227fbc40705f9d5bd4af03c457def7d5859e75fedc91f5e81d146934d77692",
-      "bytes": 7917
+      "sha256": "db3dc6c0615dfa662751a670828bd40c8edca8c725ee4cb5033cc4104f43f6d3",
+      "bytes": 7966
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageCollectionHandoff.ts",
@@ -15231,8 +15231,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
-      "sha256": "00ec753cfd41d823dce45097ca4500c143daec4c4447486fad6908e81c70959a",
-      "bytes": 15334
+      "sha256": "d165bddff22273cea8b43c4345da5b47cb77a709055de9406ec4ab44957aec32",
+      "bytes": 15725
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodHandBuilt.ts",
@@ -15251,8 +15251,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsCopy.ts",
-      "sha256": "c35c911ad82017e6af7a77261fc9f3fd6853d883f61ab7b729737aac5aebb569",
-      "bytes": 12812
+      "sha256": "61c5cc0c514cb4d26f39e7438a68e60071c0c12b43ed489187b67f36d64fb9e8",
+      "bytes": 12959
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsStyles.ts",
