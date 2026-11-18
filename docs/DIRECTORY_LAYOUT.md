@@ -70,8 +70,11 @@ src/
     hosted/          # optional hosted-access and Cloud-backup UI
     hub/             # eager Project Hub shell, photo entry, and library navigation
     projects/        # project detail, culling, sync, and archive UI
+      batch-export-review-lazy/ # batch export settings, SKU naming, export list, and zip delivery
       catalogue-check-lazy/ # storefront preview and on-device catalogue findings
       duplicates-lazy/ # on-device duplicate matching and removal review
+      families-lazy/ # grouped-by-product grid view, shape scanning, and framing checks
+      organization-lazy/ # subset, collection append, import-result, replace-on-import, and product-list dialogs
       project-methods-lazy/ # sample checks, saved looks and retries, result review, and Keep
   lib/               # shared domain helpers, file IO, math primitives, and persistence
     automation/      # UI-neutral automation contracts and execution boundaries
@@ -123,6 +126,7 @@ src/
     image/           # browser image decoding and color-profile inspection
     layer/           # layer align/merge/delete/transform, quads, masks, names, style metadata
     library/         # local Project Hub and Library persistence
+      organization-lazy/ # subset, collection append, product-list CSV matching, and import-replacement planners
     marketplace/     # marketplace main-image batch core: profiles, layout, composite, checker, report schema
     pixelOps/        # lazy whole-image and whole-layer pixel algorithms
     platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing

@@ -15,6 +15,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- **Group by product** in project **View** arranges product angles and detail shots into product rows on this device, flags rows whose photos are framed differently, starts **Make These Consistent…** for one product, and lets you drag photos between rows or adjust grouping from each photo’s **More** menu (**Not This Product**, **Move to…**, and **Group Automatically**) with **Undo**.
+- **Options → Match to a Product List…** matches project photos on this device to SKUs and product titles from a shop CSV with a tickable preview and **Undo**, shows SKUs on tiles and in search, adds **Clear Product Details** in **Selection Actions**, and lets **Export Selected** name files by SKU and include an `export-list.csv` manifest.
+- **Replace N with the New Files…** after importing matching files replaces existing project photos in place while keeping ratings, flags, product details, and the earlier file in **Versions**, with a reviewed pair list, unticked warnings on smaller or reshaped files, and **Undo Replace**.
+- When a catalogue mixes large and small photos, **Make These Consistent** can split the set into size-matched looks instead of enlarging smaller photos, and warns when a prepared result is much smaller than its original.
 - **Proof Sheet…** in the look review’s **More** menu, the saved-looks list, and the `method` command prepares before-and-after contact sheets on this device (6 or 12 pairs per page across kept, kept-and-ready, or all results) and saves them as PDF, PNG, or JPEG without changing the project.
 - **Use a Look from Another Project…** and **Open a Look File…** try another project’s saved look or a JSON look file on sample photos in the current project, and **Save Look to a File…** saves any saved look’s settings to share.
 - Project **Filters** add **Size** (smaller than 500 px, smaller than 1000 px, or 1000 px and larger), **Shape** (square, wide, or tall), and **Look** state (**Has a kept look**, **Ready to keep**, **Needs a check**, or **No look yet**). Plain-background product sets in **Ask** also offer shop starting points (**White background**, **Even out the lighting**, and **Sharper**) and show sharpening in set previews.
@@ -39,6 +43,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- Each saved look row has one **Apply…** button that opens the scope step with the most useful scope preselected, an **Apply to N New Photos** shortcut when newly added or replaced photos need that look, and secondary look actions under **More**.
+- **Need a check** in look review groups photos by plain-word reason with the closest misses first, labels originals when no draft was prepared, and offers group actions to try again with other settings or select those photos in the project.
 - The **Automation** panel, the **Clear History** confirmation, and the project save-conflict controls load when first used instead of during initial installation, reducing the offline install download.
 - A new look's output size and margin start from the photos themselves, so ordinary catalogue photos pass with the default settings. A sample refused for its size offers the fix in one click, photos smaller than the output are counted before anything runs with a way to select them, and sample cards no longer overlap.
 - **Save** saves a photo opened from a project as a new version in that project. The editor shows where it saved, and **Save a Copy as File…** writes a separate file.

@@ -555,8 +555,11 @@ src/ui/automation/jobs/                        durable-job and current-run prese
 src/ui/automation/projectFanOut/               reviewed project fan-out controls
 src/ui/automation/projectMission/              project recipe runner and batch model
 src/ui/automation/shared/                      cross-lane navigation and presentation helpers
+src/ui/projects/batch-export-review-lazy/      batch export settings, SKU naming, export list, and zip delivery
 src/ui/projects/catalogue-check-lazy/          storefront preview and on-device catalogue findings
 src/ui/projects/duplicates-lazy/               on-device duplicate matching and removal review
+src/ui/projects/families-lazy/                 grouped-by-product grid view, shape scanning, and framing checks
+src/ui/projects/organization-lazy/             subset, collection append, import-result, replace-on-import, and product-list dialogs
 src/ui/projects/project-methods-lazy/         sample checks, saved looks, result review, and Keep
 src/lib/automation/                            UI-neutral contracts and execution boundaries
 src/lib/automation/agent/                      bounded agent contracts and canvas port
@@ -1009,7 +1012,9 @@ and its File System Access declarations support the feature-detected platform wr
 - `src/lib/library/`: the Project Hub & Library data layer (see **Home and Library data layer** under **State And Commands**).
   `src/lib/library/libraryDb.ts` owns the `gimpshop-library` IndexedDB database (durable projects + the recents side-table),
   `src/lib/library/projectDocuments.ts` owns durable document snapshots in the separate `gimpshop-library-tiles` tile
-  database, and `src/lib/library/batchExport.ts` is the pure per-file "Export all documents" planner. The multi-file open,
+  database, `src/lib/library/batchExport.ts` is the pure per-file "Export all documents" planner, and
+  `src/lib/library/organization-lazy/` holds first-use planners for project subsets, collection appends, on-device
+  product-list CSV matching, and replacing matching photos on import. The multi-file open,
   `Open Folder…` import, and drag-drop-into-tabs flows are wired through these plus
   `src/lib/platform/fsAccess.ts`.
 
