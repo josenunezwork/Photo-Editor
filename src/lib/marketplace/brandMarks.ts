@@ -244,6 +244,7 @@ interface Candidate {
   readonly insetYFraction: number;
   readonly patch: Uint8Array;
   readonly backdrop: [number, number, number];
+  readonly sample?: BrandMarkRaster;
 }
 
 /** Ink in a corner window that touches neither inward edge of the window, sized and placed like a corner mark. */
@@ -317,72 +318,190 @@ function rasterDigestKey(image: BrandMarkRaster): string {
   return `${hex(h0)}${hex(h1)}${hex(h2)}${hex(h3)}`;
 }
 
-/** Learns the marks a set of photos share. Fewer photos than `minimumWitnesses` can never yield one. */
-export function learnBrandMarks(images: readonly BrandMarkRaster[], options: { readonly minimumWitnesses?: number } = {}): BrandMarkSet {
-  const minimumWitnesses = Math.max(BRAND_MARK_RULES.minimumWitnesses, options.minimumWitnesses ?? BRAND_MARK_RULES.minimumWitnesses);
-  if (images.length < minimumWitnesses) return { templates: [], photos: images.length };
-  const ordered = images
-    .map(image => ({ image, key: rasterDigestKey(image) }))
-    .sort((a, b) => a.key.localeCompare(b.key) || (a.image.width - b.image.width) || (a.image.height - b.image.height) || compareBytes(a.image.rgba, b.image.rgba))
-    .map(entry => entry.image);
-  const fingerprints = ordered.map(centreFingerprint);
-  const candidates: Candidate[] = [];
-  ordered.forEach((image, i) => { for (const corner of CORNERS) { const c = detachedCornerCandidate(image, i, corner); if (c) candidates.push(c); } });
-  const parent = Int32Array.from({ length: candidates.length }, (_, i) => i);
-  const find = (x: number): number => { while (parent[x] !== x) { parent[x] = parent[parent[x]!]!; x = parent[x]!; } return x; };
-  for (let i = 0; i < candidates.length; i++) for (let j = i + 1; j < candidates.length; j++) {
-    if (find(i) === find(j) || candidates[i]!.corner !== candidates[j]!.corner) continue;
-    const agreement = shiftedAgreement(candidates[i]!.patch, candidates[j]!.patch);
-    if (agreement.correlation >= BRAND_MARK_RULES.learnCorrelation && agreement.difference <= BRAND_MARK_RULES.learnDifference) parent[find(j)] = find(i);
+export const BRAND_MARK_LEARN_MAX_EDGE = 768;
+
+/** Downscales a large photo to a bounded working raster for corner brand-mark learning. */
+export function downscaleForBrandMarkLearning(
+  image: BrandMarkRaster,
+  maxEdge = BRAND_MARK_LEARN_MAX_EDGE,
+): BrandMarkRaster {
+  const longest = Math.max(image.width, image.height);
+  if (longest <= maxEdge || image.width < 1 || image.height < 1 || image.rgba.length !== image.width * image.height * 4) {
+    return image;
   }
-  const groups = new Map<number, Candidate[]>();
-  candidates.forEach((c, i) => { const root = find(i); groups.set(root, [...(groups.get(root) ?? []), c]); });
-  const templates: BrandMarkTemplate[] = [];
-  for (const members of groups.values()) {
-    // Transitive connected components over `sameProduct` keep witness counting independent of member order.
-    const prodParent = Int32Array.from({ length: members.length }, (_, i) => i);
-    const findProd = (x: number): number => { while (prodParent[x] !== x) { prodParent[x] = prodParent[prodParent[x]!]!; x = prodParent[x]!; } return x; };
-    for (let i = 0; i < members.length; i++) {
-      for (let j = i + 1; j < members.length; j++) {
-        if (findProd(i) !== findProd(j) && sameProduct(fingerprints[members[i]!.photo]!, fingerprints[members[j]!.photo]!)) {
-          prodParent[findProd(j)] = findProd(i);
+  const scale = maxEdge / longest;
+  const dw = Math.max(1, Math.round(image.width * scale));
+  const dh = Math.max(1, Math.round(image.height * scale));
+  const rgba = new Uint8Array(dw * dh * 4);
+  for (let y = 0; y < dh; y++) {
+    const y0 = Math.floor(y * image.height / dh);
+    const y1 = Math.max(y0 + 1, Math.ceil((y + 1) * image.height / dh));
+    for (let x = 0; x < dw; x++) {
+      const x0 = Math.floor(x * image.width / dw);
+      const x1 = Math.max(x0 + 1, Math.ceil((x + 1) * image.width / dw));
+      let r = 0, g = 0, b = 0, a = 0;
+      for (let sy = y0; sy < y1; sy++) {
+        for (let sx = x0; sx < x1; sx++) {
+          const p = (sy * image.width + sx) * 4;
+          r += image.rgba[p]!;
+          g += image.rgba[p + 1]!;
+          b += image.rgba[p + 2]!;
+          a += image.rgba[p + 3]!;
         }
       }
+      const count = (x1 - x0) * (y1 - y0);
+      const o = (y * dw + x) * 4;
+      rgba[o] = Math.round(r / count);
+      rgba[o + 1] = Math.round(g / count);
+      rgba[o + 2] = Math.round(b / count);
+      rgba[o + 3] = Math.round(a / count);
     }
-    const distinctCount = new Set(Array.from({ length: members.length }, (_, i) => findProd(i))).size;
-    if (distinctCount < minimumWitnesses) continue;
-    const clusters: { w: number[]; h: number[]; ix: number[]; iy: number[]; items: Candidate[] }[] = [];
-    for (const m of members) {
-      const hit = clusters.find(c => Math.abs(median(c.w) - m.widthFraction) <= 0.018 && Math.abs(median(c.h) - m.heightFraction) <= 0.012);
-      if (hit) { hit.w.push(m.widthFraction); hit.h.push(m.heightFraction); hit.ix.push(m.insetXFraction); hit.iy.push(m.insetYFraction); hit.items.push(m); }
-      else clusters.push({ w: [m.widthFraction], h: [m.heightFraction], ix: [m.insetXFraction], iy: [m.insetYFraction], items: [m] });
-    }
-    clusters.sort((a, b) => (b.items.length - a.items.length) || (median(b.w) - median(a.w)) || (median(b.h) - median(a.h)) || (median(a.ix) - median(b.ix)) || (median(a.iy) - median(b.iy)));
-    const core = clusters[0]!.items;
-    const backdrop = [0, 1, 2].map(c => median(core.map(m => m.backdrop[c]!)));
-    const patchRgba = new Uint8Array(PW * PH * 4), patchInk = new Uint8Array(PW * PH);
-    for (let p = 0; p < PW * PH; p++) {
-      for (let c = 0; c < 3; c++) patchRgba[p * 4 + c] = Math.round(median(core.map(m => m.patch[p * 4 + c]!)));
-      const difference = channelDistance(patchRgba, p * 4, backdrop);
-      patchInk[p] = difference > 15 ? 1 : 0;
-      patchRgba[p * 4 + 3] = Math.min(255, Math.max(0, Math.round((difference - 8) * 255 / 48)));
-    }
-    const best = core.reduce((a, b) => {
-      const areaDiff = b.box.width * b.box.height - a.box.width * a.box.height;
-      return areaDiff > 0 ? b : areaDiff < 0 ? a : b.photo < a.photo ? b : a;
-    });
-    const image = ordered[best.photo]!, sb = best.box;
-    const sample = new Uint8Array(sb.width * sb.height * 4);
-    for (let y = 0; y < sb.height; y++) for (let x = 0; x < sb.width; x++) {
-      const s = ((sb.y + y) * image.width + sb.x + x) * 4, d = (y * sb.width + x) * 4;
-      sample[d] = image.rgba[s]!; sample[d + 1] = image.rgba[s + 1]!; sample[d + 2] = image.rgba[s + 2]!; sample[d + 3] = 255;
-    }
-    templates.push({ id: '', corner: members[0]!.corner, witnesses: distinctCount, members: members.length, patchRgba, patchInk,
-      scaleAnchors: clusters.map(c => ({ widthFraction: median(c.w), heightFraction: median(c.h), insetXFraction: median(c.ix), insetYFraction: median(c.iy), count: c.items.length })),
-      sample: { width: sb.width, height: sb.height, rgba: sample } });
   }
-  templates.sort((a, b) => (b.witnesses - a.witnesses) || (b.members - a.members) || a.corner.localeCompare(b.corner) || compareBytes(a.patchRgba, b.patchRgba));
-  return { templates: templates.map((t, i) => ({ ...t, id: `mark-${i + 1}-${t.corner}` })), photos: images.length };
+  return { width: dw, height: dh, rgba };
+}
+
+function cropOpaqueSample(image: BrandMarkRaster, box: BrandMarkBox): BrandMarkRaster {
+  const sample = new Uint8Array(box.width * box.height * 4);
+  for (let y = 0; y < box.height; y++) {
+    for (let x = 0; x < box.width; x++) {
+      const s = ((box.y + y) * image.width + box.x + x) * 4;
+      const d = (y * box.width + x) * 4;
+      sample[d] = image.rgba[s]!;
+      sample[d + 1] = image.rgba[s + 1]!;
+      sample[d + 2] = image.rgba[s + 2]!;
+      sample[d + 3] = 255;
+    }
+  }
+  return { width: box.width, height: box.height, rgba: sample };
+}
+
+export interface BrandMarkLearner {
+  /** Processes one decoded photo, extracts only compact corner candidates and centre fingerprint, and drops the source raster. */
+  add(image: BrandMarkRaster): void;
+  /** Total pixel-buffer bytes currently retained across all added photos (fingerprints, canonical patches, and small mark crops). */
+  retainedBytes(): number;
+  /** Finishes order-independent clustering and witness counting across all added photos. */
+  finish(): BrandMarkSet;
+}
+
+/**
+ * Streaming brand-mark learner that processes one photo at a time from a bounded downscaled copy so large
+ * catalogues (for example fifty 48 MP photos) keep peak memory flat instead of retaining every decoded raster.
+ */
+export function createBrandMarkLearner(
+  options: { readonly minimumWitnesses?: number; readonly maxEdge?: number | null } = {},
+): BrandMarkLearner {
+  const minimumWitnesses = Math.max(BRAND_MARK_RULES.minimumWitnesses, options.minimumWitnesses ?? BRAND_MARK_RULES.minimumWitnesses);
+  const maxEdge = options.maxEdge === undefined ? BRAND_MARK_LEARN_MAX_EDGE : options.maxEdge;
+  interface PhotoSummary {
+    readonly key: string;
+    readonly width: number;
+    readonly height: number;
+    readonly fingerprint: Uint8Array;
+    readonly candidates: readonly Omit<Candidate, 'photo'>[];
+  }
+  const entries: PhotoSummary[] = [];
+
+  return {
+    add(image: BrandMarkRaster) {
+      const working = maxEdge !== null ? downscaleForBrandMarkLearning(image, maxEdge) : image;
+      const key = rasterDigestKey(working);
+      const fingerprint = centreFingerprint(working);
+      const found: Omit<Candidate, 'photo'>[] = [];
+      for (const corner of CORNERS) {
+        const c = detachedCornerCandidate(working, 0, corner);
+        if (c) {
+          const { photo: _ignored, ...rest } = c;
+          found.push({ ...rest, sample: cropOpaqueSample(working, c.box) });
+        }
+      }
+      entries.push({ key, width: working.width, height: working.height, fingerprint, candidates: found });
+    },
+    retainedBytes() {
+      let bytes = 0;
+      for (const e of entries) {
+        bytes += e.fingerprint.byteLength;
+        for (const c of e.candidates) {
+          bytes += c.patch.byteLength + (c.sample?.rgba.byteLength ?? 0);
+        }
+      }
+      return bytes;
+    },
+    finish(): BrandMarkSet {
+      if (entries.length < minimumWitnesses) return { templates: [], photos: entries.length };
+      const ordered = [...entries].sort((a, b) =>
+        a.key.localeCompare(b.key)
+        || (a.width - b.width)
+        || (a.height - b.height)
+        || compareBytes(a.fingerprint, b.fingerprint),
+      );
+      const fingerprints = ordered.map(entry => entry.fingerprint);
+      const candidates: Candidate[] = [];
+      ordered.forEach((entry, i) => {
+        for (const c of entry.candidates) candidates.push({ ...c, photo: i });
+      });
+      const parent = Int32Array.from({ length: candidates.length }, (_, i) => i);
+      const find = (x: number): number => { while (parent[x] !== x) { parent[x] = parent[parent[x]!]!; x = parent[x]!; } return x; };
+      for (let i = 0; i < candidates.length; i++) for (let j = i + 1; j < candidates.length; j++) {
+        if (find(i) === find(j) || candidates[i]!.corner !== candidates[j]!.corner) continue;
+        const agreement = shiftedAgreement(candidates[i]!.patch, candidates[j]!.patch);
+        if (agreement.correlation >= BRAND_MARK_RULES.learnCorrelation && agreement.difference <= BRAND_MARK_RULES.learnDifference) parent[find(j)] = find(i);
+      }
+      const groups = new Map<number, Candidate[]>();
+      candidates.forEach((c, i) => { const root = find(i); groups.set(root, [...(groups.get(root) ?? []), c]); });
+      const templates: BrandMarkTemplate[] = [];
+      for (const members of groups.values()) {
+        // Transitive connected components over `sameProduct` keep witness counting independent of member order.
+        const prodParent = Int32Array.from({ length: members.length }, (_, i) => i);
+        const findProd = (x: number): number => { while (prodParent[x] !== x) { prodParent[x] = prodParent[prodParent[x]!]!; x = prodParent[x]!; } return x; };
+        for (let i = 0; i < members.length; i++) {
+          for (let j = i + 1; j < members.length; j++) {
+            if (findProd(i) !== findProd(j) && sameProduct(fingerprints[members[i]!.photo]!, fingerprints[members[j]!.photo]!)) {
+              prodParent[findProd(j)] = findProd(i);
+            }
+          }
+        }
+        const distinctCount = new Set(Array.from({ length: members.length }, (_, i) => findProd(i))).size;
+        if (distinctCount < minimumWitnesses) continue;
+        const clusters: { w: number[]; h: number[]; ix: number[]; iy: number[]; items: Candidate[] }[] = [];
+        for (const m of members) {
+          const hit = clusters.find(c => Math.abs(median(c.w) - m.widthFraction) <= 0.018 && Math.abs(median(c.h) - m.heightFraction) <= 0.012);
+          if (hit) { hit.w.push(m.widthFraction); hit.h.push(m.heightFraction); hit.ix.push(m.insetXFraction); hit.iy.push(m.insetYFraction); hit.items.push(m); }
+          else clusters.push({ w: [m.widthFraction], h: [m.heightFraction], ix: [m.insetXFraction], iy: [m.insetYFraction], items: [m] });
+        }
+        clusters.sort((a, b) => (b.items.length - a.items.length) || (median(b.w) - median(a.w)) || (median(b.h) - median(a.h)) || (median(a.ix) - median(b.ix)) || (median(a.iy) - median(b.iy)));
+        const core = clusters[0]!.items;
+        const backdrop = [0, 1, 2].map(c => median(core.map(m => m.backdrop[c]!)));
+        const patchRgba = new Uint8Array(PW * PH * 4), patchInk = new Uint8Array(PW * PH);
+        for (let p = 0; p < PW * PH; p++) {
+          for (let c = 0; c < 3; c++) patchRgba[p * 4 + c] = Math.round(median(core.map(m => m.patch[p * 4 + c]!)));
+          const difference = channelDistance(patchRgba, p * 4, backdrop);
+          patchInk[p] = difference > 15 ? 1 : 0;
+          patchRgba[p * 4 + 3] = Math.min(255, Math.max(0, Math.round((difference - 8) * 255 / 48)));
+        }
+        const best = core.reduce((a, b) => {
+          const areaDiff = b.box.width * b.box.height - a.box.width * a.box.height;
+          return areaDiff > 0 ? b : areaDiff < 0 ? a : b.photo < a.photo ? b : a;
+        });
+        const sample = best.sample!;
+        templates.push({ id: '', corner: members[0]!.corner, witnesses: distinctCount, members: members.length, patchRgba, patchInk,
+          scaleAnchors: clusters.map(c => ({ widthFraction: median(c.w), heightFraction: median(c.h), insetXFraction: median(c.ix), insetYFraction: median(c.iy), count: c.items.length })),
+          sample: { width: sample.width, height: sample.height, rgba: sample.rgba.slice() } });
+      }
+      templates.sort((a, b) => (b.witnesses - a.witnesses) || (b.members - a.members) || a.corner.localeCompare(b.corner) || compareBytes(a.patchRgba, b.patchRgba));
+      return { templates: templates.map((t, i) => ({ ...t, id: `mark-${i + 1}-${t.corner}` })), photos: entries.length };
+    },
+  };
+}
+
+/** Learns the marks a set of photos share. Fewer photos than `minimumWitnesses` can never yield one. */
+export function learnBrandMarks(
+  images: readonly BrandMarkRaster[],
+  options: { readonly minimumWitnesses?: number; readonly maxEdge?: number | null } = {},
+): BrandMarkSet {
+  const learner = createBrandMarkLearner({ ...options, maxEdge: options.maxEdge ?? null });
+  for (const image of images) learner.add(image);
+  return learner.finish();
 }
 
 /** Finds one learned mark on a photo, or null. A transparent photo never carries one. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BRAND_MARK_RULES,
+  createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
   findBrandMark,
@@ -479,5 +480,36 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       templates: [{ ...tmpl, witnesses: 99, members: 99, patchInk: allInk }],
     };
     expect(findBrandMark(withScrew, allCoveredSet)).toBeNull();
+  });
+
+  it('streams large images one at a time with flat retained memory and still learns the shared corner mark', () => {
+    const learner = createBrandMarkLearner();
+    const w = 1800, h = 1200; // 8.64 MB RGBA per image -> 10 images = 86.4 MB if retained
+    let totalInputBytes = 0;
+    const retainedAfterEach: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      const img = canvas(w, h);
+      paintRect(img, 360 + i * 24, 150 + i * 12, 720, 780, [40 + i * 18, 85 + (i % 3) * 30, 145 - i * 8]);
+      paintPillBadge(img, w - 420, h - 120, 380, 96);
+      totalInputBytes += img.rgba.byteLength;
+      learner.add(img);
+      retainedAfterEach.push(learner.retainedBytes());
+    }
+    const set = learner.finish();
+    expect(set.photos).toBe(10);
+    expect(set.templates).toHaveLength(1);
+    expect(set.templates[0]).toMatchObject({ corner: 'bottom-right', witnesses: 10 });
+    // Retained bytes stay tiny (~40 KB per image vs 8.64 MB per decoded input).
+    expect(learner.retainedBytes()).toBeLessThan(totalInputBytes * 0.015);
+    const perImageRetained = retainedAfterEach[9]! - retainedAfterEach[8]!;
+    expect(perImageRetained).toBeLessThan(128 * 1024);
+
+    // Matching on a fresh full-resolution photo still succeeds.
+    const probe = canvas(w, h);
+    paintRect(probe, 420, 180, 680, 720, [130, 90, 70]);
+    paintPillBadge(probe, w - 420, h - 120, 380, 96);
+    const hit = findBrandMark(probe, set);
+    expect(hit).not.toBeNull();
+    expect(hit!.onPlainBackground).toBe(true);
   });
 });

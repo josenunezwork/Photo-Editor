@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
-import { BRAND_MARK_RULES, learnBrandMarks, parseBrandMarkSet, serializeBrandMarkSet, type BrandMarkRaster, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { BRAND_MARK_RULES, createBrandMarkLearner, parseBrandMarkSet, serializeBrandMarkSet, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
@@ -188,19 +188,20 @@ async function resolveRunBrandMarkSet(
     return { templates: [], photos: supportedFiles.length };
   }
   let decoder: Promise<BrowserColorDecoder> | undefined;
-  const images: BrandMarkRaster[] = [];
+  const learner = createBrandMarkLearner();
   try {
     for (const sourcePath of supportedFiles) {
       const bytes = await readOriginal(sourcePath, invocation.method.artifact.limits.bytes).catch(() => null);
       if (!bytes) continue;
       const decoded = await decodeSourceSrgb(bytes, () => (decoder ??= startBrowserColorDecoder())).catch(() => null);
       if (!decoded?.ok) continue;
-      images.push({ width: decoded.source.width, height: decoded.source.height, rgba: decoded.source.rgba });
+      // Extract only bounded downscaled corner candidates and fingerprint, releasing the full decoded raster immediately.
+      learner.add({ width: decoded.source.width, height: decoded.source.height, rgba: decoded.source.rgba });
     }
   } finally {
     await (await decoder)?.close();
   }
-  return learnBrandMarks(images);
+  return learner.finish();
 }
 /** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
 export async function runMethodFiles(options: MethodRunOptions) {

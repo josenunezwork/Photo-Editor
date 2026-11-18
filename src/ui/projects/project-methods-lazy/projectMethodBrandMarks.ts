@@ -2,7 +2,7 @@ import {
   analyzePhotoForBrandMarks,
   BRAND_MARK_RULES,
   buildLocalMethodMarkEvidence,
-  learnBrandMarks,
+  createBrandMarkLearner,
   type BrandMarkRaster,
   type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -71,21 +71,21 @@ export async function learnProjectBrandMarks(
   }
 
   const compute = async (): Promise<BrandMarkSet> => {
-    const images: BrandMarkRaster[] = [];
+    const learner = createBrandMarkLearner();
     for (let i = 0; i < docs.length; i++) {
       signal?.throwIfAborted();
       const ref = docs[i]!;
       const thumb = await decodeThumbnailRgba(ref);
       if (thumb) {
-        images.push(thumb);
+        learner.add(thumb);
       } else {
         const full = await readSource(project, ref.id).catch(() => null);
-        if (full) images.push({ width: full.width, height: full.height, rgba: full.rgba });
+        if (full) learner.add({ width: full.width, height: full.height, rgba: full.rgba });
       }
       if ((i + 1) % 8 === 0) await yieldPixelSlice();
     }
     signal?.throwIfAborted();
-    return learnBrandMarks(images);
+    return learner.finish();
   };
 
   if (signal) return compute();

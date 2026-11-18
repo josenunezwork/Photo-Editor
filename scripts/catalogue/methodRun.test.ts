@@ -530,3 +530,39 @@ it('tells the person in plain words when the CLI is given an earlier-version met
   expect(stderr).toMatch(/Make These Consistent.*try the look on samples again.*updated method file/i);
   expect(await readdir(fixture.root)).toEqual(['in', 'old.look.json']);
 });
+
+it('auto-learns brand marks on large images one at a time without retaining decoded full-resolution buffers', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-method-mem-'));
+  roots.push(root);
+  const input = join(root, 'in'), out = join(root, 'out');
+  await mkdir(input);
+  const w = 1600, h = 1200; // 7.68 MB RGBA each; 8 files = 61.44 MB decoded if kept in an array
+  for (let i = 0; i < 8; i++) {
+    const rgba = new Uint8Array(w * h * 4).fill(255);
+    const px = 320 + i * 28, py = 160 + i * 10, pw = 620, ph = 680;
+    const r = 45 + i * 22, g = 80 + (i % 3) * 35, b = 150 - i * 10;
+    for (let y = py; y < py + ph; y++) {
+      for (let x = px; x < px + pw; x++) rgba.set([r, g, b, 255], (y * w + x) * 4);
+    }
+    const mx = w - 340, my = h - 110, mw = 300, mh = 84;
+    for (let y = my; y < my + mh; y++) {
+      for (let x = mx; x < mx + mw; x++) {
+        const inner = y >= my + 24 && y < my + 56 && x >= mx + 40 && x < mx + mw - 40 && ((x - mx) % 36) < 22;
+        rgba.set(inner ? [255, 255, 255, 255] : [18, 72, 138, 255], (y * w + x) * 4);
+      }
+    }
+    await writeFile(join(input, `large-${i}.png`), encodeRgba8Png({ width: w, height: h, data: rgba }));
+  }
+
+  let capturedMarkSet: { photos: number; templates: readonly { sample: { width: number; height: number } }[] } | undefined;
+  const execute = vi.fn(async (work: Parameters<typeof executeMethodWork>[0]) => {
+    capturedMarkSet ??= work.markSet;
+    return { status: 'needs-check' as const, receipt: { originalByteDigest: '0'.repeat(64), failures: ['probe'] }, outputs: [] };
+  });
+  const baseMethod = await localMethodFixture();
+  const receipt = await runMethodFiles({ method: baseMethod, input, out, jobs: 1, execute });
+  expect(receipt.brandMarks).toEqual({ mode: 'auto', photos: 8, templates: 1 });
+  expect(capturedMarkSet?.templates).toHaveLength(1);
+  // Sample was cropped from the bounded downscaled copy (<= 768 px long edge), never the 1600 px full raster.
+  expect(capturedMarkSet!.templates[0]!.sample.width).toBeLessThan(200);
+});

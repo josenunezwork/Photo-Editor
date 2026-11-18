@@ -3,10 +3,13 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import {
+  BRAND_MARK_LEARN_MAX_EDGE,
   BRAND_MARK_PATCH,
   BRAND_MARK_RULES,
+  createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
+  downscaleForBrandMarkLearning,
   findBrandMark,
   findRenderedDetachedIslands,
   learnBrandMarks,
@@ -14,6 +17,7 @@ import {
   type BrandMarkBox,
   type BrandMarkCorner,
   type BrandMarkFinding,
+  type BrandMarkLearner,
   type BrandMarkRaster,
   type BrandMarkScaleAnchor,
   type BrandMarkSet,
@@ -38,10 +42,13 @@ import type { GeneralImageMethodVersion } from './methodTypes';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 
 export {
+  BRAND_MARK_LEARN_MAX_EDGE,
   BRAND_MARK_PATCH,
   BRAND_MARK_RULES,
+  createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
+  downscaleForBrandMarkLearning,
   findBrandMark,
   findRenderedDetachedIslands,
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
@@ -49,6 +56,7 @@ export {
   type BrandMarkBox,
   type BrandMarkCorner,
   type BrandMarkFinding,
+  type BrandMarkLearner,
   type BrandMarkRaster,
   type BrandMarkScaleAnchor,
   type BrandMarkSet,
