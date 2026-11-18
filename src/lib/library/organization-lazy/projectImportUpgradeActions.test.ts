@@ -803,4 +803,77 @@ describe('projectImportUpgradeActions', () => {
     }))).toEqual(beforeSummary);
     expect(await loadTileMaintenanceRecords()).toEqual([]);
   });
+
+  it('skips a photo with more than 127 pinned versions with a plain reason and leaves both photos untouched without truncating priorVersionIds', async () => {
+    const makePinnedVersions = (prefix: string, count: number): LibraryDocumentVersion[] =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `${prefix}-pin-${index + 1}`,
+        tileDocumentId: `${prefix}-tile-${index + 1}`,
+        savedAt: index + 1,
+        estimatedBytes: 64,
+        revisionAtSave: 1,
+        pinned: true,
+      }));
+
+    const overCapExisting = makeSnapshotPhoto('ex-128', 'SKU-OVER-128', 320, 320, 'tile-ex-128', THUMB_SMALL, {
+      rating: 4,
+      versions: makePinnedVersions('over', 128),
+    });
+    const exactCapExisting = makeSnapshotPhoto('ex-127', 'SKU-AT-127', 320, 320, 'tile-ex-127', THUMB_SMALL, {
+      versions: makePinnedVersions('at', 127),
+    });
+    const overCapIncoming = makeSnapshotPhoto('in-128', 'SKU-OVER-128', 1200, 1200, 'tile-in-128', THUMB_LARGE);
+    const exactCapIncoming = makeSnapshotPhoto('in-127', 'SKU-AT-127', 1200, 1200, 'tile-in-127', THUMB_LARGE);
+
+    await saveProject({
+      id: 'proj-pinned-cap',
+      name: 'Pinned Version Cap',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [overCapExisting, exactCapExisting, overCapIncoming, exactCapIncoming],
+    });
+
+    const before = (await loadProjectStrict('proj-pinned-cap'))!;
+    const beforeOverExisting = structuredClone(before.documents.find(doc => doc.id === 'ex-128')!);
+    const beforeOverIncoming = structuredClone(before.documents.find(doc => doc.id === 'in-128')!);
+
+    const pairs = await findImportUpgradeMatches({
+      documents: before.documents,
+      priorDocumentIds: new Set(['ex-128', 'ex-127']),
+    });
+    expect(pairs).toHaveLength(2);
+
+    const runResult = await replaceProjectImportUpgrades(
+      { projectId: 'proj-pinned-cap', projectCreatedAt: 10, pairs },
+      {
+        verifySnapshotExists: async () => true,
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+        now: () => 500,
+      },
+    );
+
+    expect(runResult.replacedCount).toBe(1);
+    expect(runResult.skipped).toEqual([
+      {
+        existingId: 'ex-128',
+        incomingId: 'in-128',
+        title: 'SKU-OVER-128',
+        reason: COPY.refusal.tooManyPinnedVersions,
+      },
+    ]);
+    expect(COPY.replacedSummary(runResult.replacedCount, runResult.skipped, false))
+      .toContain('This photo has too many pinned versions to replace safely');
+
+    const after = (await loadProjectStrict('proj-pinned-cap'))!;
+    expect(after.documents.map(doc => doc.id)).toEqual(['ex-128', 'ex-127', 'in-128']);
+    expect(after.documents.find(doc => doc.id === 'ex-128')).toEqual(beforeOverExisting);
+    expect(after.documents.find(doc => doc.id === 'in-128')).toEqual(beforeOverIncoming);
+
+    // At 127 prior versions, archiving the pre-replace head reaches the exact 128 bound with zero truncation.
+    const upgraded127 = after.documents.find(doc => doc.id === 'ex-127')!;
+    expect(upgraded127.versions).toHaveLength(128);
+    expect(upgraded127.replacedSource?.priorVersionIds).toHaveLength(128);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
 });

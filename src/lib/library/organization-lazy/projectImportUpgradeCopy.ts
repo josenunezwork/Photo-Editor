@@ -116,6 +116,7 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
     openInEditor: 'This photo is open in the editor. Close its tab, then replace it.',
     editorBusy: 'This photo is busy in another window. Try again in a moment.',
     versionsFull: 'Version history is full (20 saved versions). Remove or pin an older version first.',
+    tooManyPinnedVersions: 'This photo has too many pinned versions to replace safely.',
     storageFull: 'Not enough browser storage to save the version.',
     cloudBackup: 'Cloud backup is enabled for this project.',
     missingBytes: 'The saved photo data could not be verified, so both copies were kept.',

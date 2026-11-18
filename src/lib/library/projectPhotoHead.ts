@@ -15,6 +15,8 @@ export type ProjectPhotoConflictOrigin = 'local' | 'peer';
 
 const MAX_REPLACEMENT_ID_LENGTH = 256;
 const MAX_REPLACEMENT_VERSION_IDS = 128;
+/** Maximum existing shelf versions before replacing (archiving the current head adds 1 entry). */
+export const MAX_REPLACEMENT_PRIOR_VERSIONS = MAX_REPLACEMENT_VERSION_IDS - 1;
 const MAX_REPLACEMENT_EPOCHS = 128;
 const MAX_REPLACEMENT_LINEAGE_ENTRIES = 4096;
 
@@ -22,14 +24,10 @@ function isBoundedId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= MAX_REPLACEMENT_ID_LENGTH;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
+function isValidReplacementLineage(value: unknown): value is LibraryPhotoReplacementLineage {
   if (!isRecord(value)) return false;
   const proto: unknown = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
-function isValidReplacementLineage(value: unknown): value is LibraryPhotoReplacementLineage {
-  if (!isPlainRecord(value)) return false;
+  if (proto !== Object.prototype && proto !== null) return false;
   const descriptors = Object.getOwnPropertyDescriptors(value);
   const keys = Reflect.ownKeys(value);
   if (keys.length !== 3) return false;
@@ -68,7 +66,9 @@ function isValidReplacementLineage(value: unknown): value is LibraryPhotoReplace
 }
 
 export function isValidPhotoReplacement(value: unknown): value is LibraryPhotoReplacement {
-  if (!isPlainRecord(value)) return false;
+  if (!isRecord(value)) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
   const descriptors = Object.getOwnPropertyDescriptors(value);
   const keys = Reflect.ownKeys(value);
   const hasLineage = 'lineage' in descriptors;

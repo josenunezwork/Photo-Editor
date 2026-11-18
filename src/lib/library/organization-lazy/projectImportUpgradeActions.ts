@@ -17,6 +17,7 @@ import {
 import {
   buildPhotoReplacementOnUpgrade,
   matchesProjectPhotoHead,
+  MAX_REPLACEMENT_PRIOR_VERSIONS,
   readPhotoReplacement,
   type ProjectPhotoHead,
 } from '@/lib/library/projectPhotoHead';
@@ -281,7 +282,11 @@ export async function replaceProjectImportUpgrades(
           || !matchesProjectPhotoHead(incomingRef, pair.incomingHead)) {
           return COPY.refusal.changed;
         }
-        const unpinnedCount = (existingRef.versions ?? []).filter(version => !version.pinned).length;
+        const existingVersions = existingRef.versions ?? [];
+        if (existingVersions.length > MAX_REPLACEMENT_PRIOR_VERSIONS) {
+          return COPY.refusal.tooManyPinnedVersions;
+        }
+        const unpinnedCount = existingVersions.filter(version => !version.pinned).length;
         if (unpinnedCount + 1 > MAX_DOCUMENT_VERSIONS) {
           return COPY.refusal.versionsFull;
         }
@@ -356,7 +361,12 @@ export async function replaceProjectImportUpgrades(
           const versionId = createId('library-doc-version');
           const savedAt = nowFn();
 
-          let txRefusal: CapacitySafeVersionRefusalV1 | 'open-in-editor' | 'cloud' | null = null;
+          let txRefusal:
+            | CapacitySafeVersionRefusalV1
+            | 'open-in-editor'
+            | 'cloud'
+            | 'too-many-pinned-versions'
+            | null = null;
           let capturedPriorHeadState: ImportUpgradeUndoHeadState | null = null;
           let capturedPriorIncoming: LibraryDocumentRef | null = null;
           let capturedTitle = pair.title;
@@ -381,6 +391,10 @@ export async function replaceProjectImportUpgrades(
             }
             if (!matchesProjectPhotoHead(liveExisting, pair.existingHead)
               || !matchesProjectPhotoHead(liveIncoming, pair.incomingHead)) {
+              return null;
+            }
+            if ((liveExisting.versions ?? []).length > MAX_REPLACEMENT_PRIOR_VERSIONS) {
+              txRefusal = 'too-many-pinned-versions';
               return null;
             }
 
@@ -505,6 +519,7 @@ export async function replaceProjectImportUpgrades(
 
           if (result.status !== 'changed' || !capturedPriorHeadState || !capturedPriorIncoming) {
             committed = false;
+            if (txRefusal === 'too-many-pinned-versions') return COPY.refusal.tooManyPinnedVersions;
             if (txRefusal === 'version-slots-full') return COPY.refusal.versionsFull;
             if (txRefusal === 'open-in-editor') return COPY.refusal.openInEditor;
             if (txRefusal === 'cloud') return COPY.refusal.cloudBackup;
