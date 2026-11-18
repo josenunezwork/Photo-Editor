@@ -160,3 +160,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0151 | [`run-local-method`: A Saved Method Runs Locally from Automation and the Command Line](0151-run-local-method-command.md) |
 | 0152 | [Project Thumbnails Live in Their Own Store; Projects Hold up to 5,000 Photos](0152-project-thumbnails-own-store.md) |
 | 0153 | [Budgets for Project Methods, Library Scale and Ask's On-Device Drafts](0153-budgets-for-methods-and-library-scale.md) |
+| 0154 | [Ask Drafts On-Device Alternatives, Undoes Its Own Keep; Dropping Photos Makes a Project](0154-ask-and-hub-round-decisions.md) |
