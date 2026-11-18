@@ -20,7 +20,6 @@ describe('local segmentation first-use source boundary', () => {
     expect(host).toContain('runtime.initialize(controller.signal)');
     expect(runtime).toContain("import('@litertjs/core')");
     expect(config).toContain('LocalSegmentationSelectionDialog.tsx');
-    expect(config).toContain('LocalSegmentationMaskPanel.tsx');
     expect(config).toContain('automation/spatial/localSegmentation.ts');
   });
 

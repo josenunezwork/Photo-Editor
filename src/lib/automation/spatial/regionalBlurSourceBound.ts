@@ -1,12 +1,9 @@
 /**
  * The one place the reviewed Regional Blur source budget is written down.
  *
- * It lives in its own zero-import leaf because two modules must agree on it and
- * neither may import the other: the canvas fence in
- * `src/ui/canvas/pixelOps/spatialRegionalGaussianBlur.ts` enforces it before Regional
- * Blur's source readback or blur-specific GPU allocation, and
- * `src/ui/automation/localRegion/LocalRegionCleanupWorkspace.tsx` states it to the person
- * before they spend a preview on a Source that cannot run.
+ * The proof-rule ceilings table and the canvas use the same bound. The canvas
+ * checks it before Regional Blur's source readback or blur-specific GPU
+ * allocation.
  *
  * 12,582,912 = 12 MiB of alpha8 = 4096 x 3072 exactly. Raised from 8,388,608
  * (ADR 0003, amended 2026-08-21) so the standard 4:3 12 MP phone family is

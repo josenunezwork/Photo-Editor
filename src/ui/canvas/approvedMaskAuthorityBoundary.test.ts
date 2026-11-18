@@ -21,13 +21,13 @@ describe('approved-mask authority first-use boundary', () => {
     expect(consumed).toBeGreaterThan(loaded);
   });
 
-  it('keeps the mask stores off the boot path by leaving Local Region Cleanup their only eager importer', async () => {
-    const [authority, workspace] = await Promise.all([
+  it('keeps the mask stores behind the canvas authority import', async () => {
+    const [authority, canvas] = await Promise.all([
       readFile(resolve(root, 'src/lib/automation/spatial/approvedMaskAuthority.ts'), 'utf8'),
-      readFile(resolve(root, 'src/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx'), 'utf8'),
+      readFile(resolve(root, 'src/ui/canvas/CanvasView.tsx'), 'utf8'),
     ]);
     expect(authority).toContain("from './spatialMaskStore'");
     expect(authority).toContain("from './localSegmentationAcceptedStore'");
-    expect(workspace).toContain("from '@/lib/automation/spatial/spatialMaskStore'");
+    expect(canvas).not.toMatch(/from\s*'@\/lib\/automation\/spatial\/(?:spatialMaskStore|localSegmentationAcceptedStore)'/u);
   });
 });

@@ -20,17 +20,6 @@ function sourceRegion(
 describe('QR1a behavior-bearing hook dependencies', () => {
 
 
-  it('remints the lazy segmentation payload once per explicit retry attempt', () => {
-    const workspace = source('../agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx');
-    const memo = sourceRegion(
-      workspace,
-      'const LocalSegmentationMaskPanel = useMemo(',
-      'const stagedMaskRef = useRef',
-    );
-
-    expect(memo).toContain('[segmentationPanelAttempt]);');
-  });
-
   it('seeds Export dialog defaults only on an open transition', () => {
     const dialog = source('../../dialogs/ExportDialog.tsx');
     const effect = sourceRegion(
