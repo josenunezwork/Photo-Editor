@@ -9,9 +9,10 @@ import type { GeneralImageMethodRecipeTone, GeneralImageMethodRecipeArtifact, Ge
 import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA, METHOD_SUBJECT_PROMPT_SCHEMA } from '@/lib/automation/generalImage/methodRecipeSchema';
 import { readGeminiJpegGeometry } from './geminiJpegDecode';
+import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { localMethodCatalog, LOCAL_METHOD_HELPER_DESCRIPTIONS } from '@/lib/automation/generalImage/methodLocalCatalog';
 
-export const METHOD_AUTHORING_LIMITS = Object.freeze({ calls: 4, capMicros: 2000000, milliseconds: 1200000, images: 12, imageBytes: 2 * 1024 * 1024, pixels: 2000000 });
+export const METHOD_AUTHORING_LIMITS = Object.freeze({ calls: PROJECT_METHOD_AUTHORING.calls, capMicros: PROJECT_METHOD_AUTHORING.capMicros, milliseconds: PROJECT_METHOD_AUTHORING.milliseconds, images: 12, imageBytes: PROJECT_METHOD_AUTHORING.previewBytes, pixels: 2000000 });
 export type MethodAuthoringRecipient = 'openai' | 'gemini' | 'codex-cli' | 'claude-cli';
 export type MethodAuthoringStage = 'preflight' | 'generation' | MethodAuthoringRecipient;
 export interface MethodAuthoringImage {
@@ -31,6 +32,7 @@ export interface MethodAuthoringCatalog {
   readonly requiredChecks: readonly GeneralImageMethodRecipeCheck['metric'][];
   readonly recipeSteps: readonly AutomationRecipeStep[];
   readonly limits: GeneralImageMethodRecipeArtifact['limits'];
+  readonly proofMode?: 'browser';
   readonly referenceProfile?: Readonly<{ digest: string; tone: Extract<GeneralImageMethodRecipeTone, { mode: 'reference' }> }>;
 }
 /** The author sees the same revisioned editing helpers the browser and catalogue executor admit. */
@@ -82,7 +84,8 @@ function admit(admission: MethodAuthoringAdmission): void {
   if (profile && (!readExactDataRecord(profile, { required: ['digest', 'tone'] }) || !/^[a-f0-9]{64}$/.test(profile.digest)
     || !readExactDataRecord(profile.tone, { required: ['mode', 'evidence', 'linearRgb', 'luminance'] }) || profile.tone.mode !== 'reference' || !['same-product', 'neutral-reference'].includes(profile.tone.evidence)
     || !Array.isArray(profile.tone.linearRgb) || profile.tone.linearRgb.length !== 3 || [...profile.tone.linearRgb, profile.tone.luminance].some(v => !Number.isFinite(v) || v < 0 || v > 1))) throw new Error('Invalid frozen reference profile.');
-  if (!readExactDataRecord(catalog, { required: ['revision', 'helpers', 'checks', 'requiredChecks', 'recipeSteps', 'limits'], optional: ['referenceProfile'] })
+  if (!readExactDataRecord(catalog, { required: ['revision', 'helpers', 'checks', 'requiredChecks', 'recipeSteps', 'limits'], optional: ['referenceProfile', 'proofMode'] })
+    || catalog.proofMode !== undefined && catalog.proofMode !== 'browser'
     || !readExactDataRecord(catalog.limits, { required: ['steps', 'pixels', 'bytes', 'memoryBytes', 'checks', 'milliseconds'] })
     || (Object.keys(catalog.limits) as Array<keyof typeof catalog.limits>).some(key => !count(catalog.limits[key], GENERAL_IMAGE_METHOD_RECIPE_LIMITS[key]))
     || catalog.helpers.some(h => !readExactDataRecord(h, { required: ['op', 'revision', 'digest'] }))
@@ -105,6 +108,10 @@ export const METHOD_AUTHORING_SCHEMA = object({
   ] } },
   referenceSlots: { type: 'array', maxItems: 0, items: object({ name, required: { type: 'boolean' } }) }, artifact: GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA,
 });
+const BROWSER_CHECK_MAXIMUMS: Readonly<Partial<Record<GeneralImageMethodRecipeCheck['metric'], number>>> = {
+  'subject-position': 0.025, 'subject-fill': 0.04, 'background-evenness': 4, 'background-residual': 4, 'source-preservation': 0,
+};
+
 function authoringSchema(catalog: MethodAuthoringCatalog): Record<string, unknown> {
   const schema = JSON.parse(JSON.stringify(METHOD_AUTHORING_SCHEMA)) as { properties: Record<string, unknown> };
   const exact = (value: unknown): Record<string, unknown> => {
@@ -115,7 +122,8 @@ function authoringSchema(catalog: MethodAuthoringCatalog): Record<string, unknow
   const artifact = schema.properties.artifact as { properties: Record<string, unknown>; required: string[] };
   artifact.properties.capabilityRevision = exact(catalog.revision);
   // Strict structured output needs every property required, so "no prompt" is spelled null and dropped on parse.
-  artifact.properties.subjectPrompt = { anyOf: [METHOD_SUBJECT_PROMPT_SCHEMA, { type: 'null' }] };
+  artifact.properties.subjectPrompt = catalog.proofMode === 'browser' ? { type: 'null' } : { anyOf: [METHOD_SUBJECT_PROMPT_SCHEMA, { type: 'null' }] };
+  if (catalog.proofMode === 'browser') artifact.properties.limits = exact(catalog.limits);
   if (!artifact.required.includes('subjectPrompt')) artifact.required.push('subjectPrompt');
   for (const [field, identityKey, installed] of [
     ['helpers', 'op', catalog.helpers], ['checks', 'metric', catalog.checks],
@@ -124,14 +132,22 @@ function authoringSchema(catalog: MethodAuthoringCatalog): Record<string, unknow
     list.items.anyOf = list.items.anyOf.flatMap(variant => {
       const id = variant.properties[identityKey]?.enum?.[0];
       const identity = installed.find(entry => ('op' in entry ? entry.op : entry.metric) === id);
-      return identity ? [{ ...variant, properties: { ...variant.properties, revision: exact(identity.revision), digest: exact(identity.digest) } }] : [];
+      if (!identity) return [];
+      const properties: Record<string, unknown> = { ...variant.properties, revision: exact(identity.revision), digest: exact(identity.digest) };
+      if ('metric' in identity && catalog.proofMode === 'browser') {
+        const maximum = BROWSER_CHECK_MAXIMUMS[identity.metric];
+        if (maximum !== undefined) properties['tolerance' in properties ? 'tolerance' : 'maximum'] = { type: 'number', minimum: 0, maximum };
+      }
+      return [{ ...variant, properties }];
     });
   }
   // The stored recipe grammar has optional fields; this authoring grammar advertises only host-supported exact steps.
   artifact.properties.recipe = object({ id: string(80), name: string(80), description: string(500), loop: { type: 'string', enum: ['social-variants', 'product-cleanup', 'thumbnail-cover', 'watermark-branding', 'proofing-handoff'] }, tags: { type: 'array', maxItems: 32, items: string(80) }, steps: { type: 'array', minItems: 1, maxItems: catalog.limits.steps, items: catalog.recipeSteps.length ? { anyOf: catalog.recipeSteps.map(exact) } : { type: 'string', enum: ['unavailable'] }, ...(catalog.recipeSteps.length ? {} : { maxItems: 0 }) } });
   return schema as unknown as Record<string, unknown>;
 }
-export const METHOD_AUTHORING_INSTRUCTIONS = 'Author a reusable device-local project method from only the admitted samples, request and references. Return one general-image-method-v6 JSON definition matching the schema. Use only the exact host catalog helper/check identities, supported fixed recipe steps and limits. Include all required checks as required:true. Never invent a capability, code, executable expression, proof, receipt, publication or provider action. No image generation. Preserve tone without comparable same-product or neutral reference evidence. Explain applicability and exclusions honestly; unseen targets have not been inspected. Use subject-evidence, frame-subject (margin 0.1 means 80% limiting-axis fill), background-fill and shadow for white studio editing. The targetProfile sets exact output dimensions and background; reference-tone additionally requires the supplied frozen comparable reference profile and fresh evidence on each source. For white studio editing require subject-position, subject-fill, background-evenness and background-residual checks; reference-tone also requires tone-clipping. Required evidence failures return needs-check locally. The embedded recipe needs a host-supported fixed step; fit-to-window only changes the view, while the helpers perform the edits. Do not substitute measurement-only review for requested edits the catalog supports. Set artifact.subjectPrompt to one short noun phrase naming the product every sample shows (for example bottle, sneaker, handbag) so the local segmenter can find it on a busy background; use null when the samples show different kinds of product. Never name a person or an animal. The proposal grants no execution, saving or publication authority.';
+const BASE_AUTHORING_INSTRUCTIONS = 'Author a reusable device-local project method from only the admitted samples, request and references. Return one general-image-method-v6 JSON definition matching the schema. Use only the exact host catalog helper/check identities, supported fixed recipe steps and limits. Include all required checks as required:true. Never invent a capability, code, executable expression, proof, receipt, publication or provider action. No image generation. Preserve tone without comparable same-product or neutral reference evidence. Explain applicability and exclusions honestly; unseen targets have not been inspected. Use subject-evidence, frame-subject (margin 0.1 means 80% limiting-axis fill), background-fill and shadow for white studio editing. The targetProfile sets exact output dimensions and background; reference-tone additionally requires the supplied frozen comparable reference profile and fresh evidence on each source. For white studio editing require subject-position, subject-fill, background-evenness and background-residual checks; reference-tone also requires tone-clipping. Required evidence failures return needs-check locally. The embedded recipe needs a host-supported fixed step; fit-to-window only changes the view, while the helpers perform the edits. Do not substitute measurement-only review for requested edits the catalog supports. The proposal grants no execution, saving or publication authority.';
+
+export const METHOD_AUTHORING_INSTRUCTIONS = `${BASE_AUTHORING_INSTRUCTIONS} Set artifact.subjectPrompt to one short noun phrase naming the product every sample shows (for example bottle, sneaker, handbag) so the local segmenter can find it on a busy background; use null when the samples show different kinds of product. Never name a person or an animal.`;
 
 /** Every adapter rechecks the exact disclosed copies before a count, generation or CLI image argument. */
 export function prepareMethodAuthoringContract(admission: MethodAuthoringAdmission, images: readonly MethodAuthoringImage[], stage: MethodAuthoringStage) {
@@ -139,8 +155,13 @@ export function prepareMethodAuthoringContract(admission: MethodAuthoringAdmissi
   if (!['preflight', 'generation'].includes(stage) && stage !== admission.recipient) throw new Error('Authoring recipient changed.');
   if (canonical(images) !== canonical(admission.samples)) throw new Error('Only the exact admitted sample copies may leave the device.');
   return {
-    instructions: METHOD_AUTHORING_INSTRUCTIONS, schema: authoringSchema(admission.catalog),
-    metadata: canonical({ operation: 'author-project-method', request: admission.request, references: admission.references, catalog: admission.catalog, helperUsage: Object.fromEntries(admission.catalog.helpers.map(h => [h.op, LOCAL_METHOD_HELPER_DESCRIPTIONS[h.op]])), imageGeneration: false }),
+    instructions: admission.catalog.proofMode === 'browser'
+      ? `${BASE_AUTHORING_INSTRUCTIONS} Browser sample proof uses source alpha or local classical subject separation. Set subjectPrompt to null. Use the exact installed resource limits because proof reads the full-resolution originals.`
+      : METHOD_AUTHORING_INSTRUCTIONS,
+    schema: authoringSchema(admission.catalog),
+    metadata: canonical({ operation: 'author-project-method', request: admission.request, references: admission.references, catalog: admission.catalog,
+      helperUsage: Object.fromEntries(admission.catalog.helpers.map(h => [h.op, admission.catalog.proofMode === 'browser' && h.op === 'subject-evidence'
+        ? 'Source alpha or bounded on-device studio and busy-scene separation. An uncertain or clipped subject needs a check.' : LOCAL_METHOD_HELPER_DESCRIPTIONS[h.op]])), imageGeneration: false }),
     images: copy(images),
   };
 }
@@ -151,10 +172,22 @@ export function projectMethodAuthoringImages(admission: MethodAuthoringAdmission
   return { prompt: [contract.instructions, contract.metadata, canonical(contract.images.map(({ dataUrl: _data, ...metadata }) => metadata))].join('\n'), schemaText: canonical(contract.schema), images: contract.images.map((image, index) => ({ name: `sample-${index + 1}.${image.dataUrl.startsWith('data:image/jpeg') ? 'jpg' : 'png'}`, bytes: Buffer.from(image.dataUrl.split(',')[1]!, 'base64') })) };
 }
 
+export class MethodAuthoringProposalRejected extends Error {}
+export class MethodAuthoringCapExceeded extends Error {}
+export class MethodAuthoringBeforePaidDispatch extends Error {
+  constructor(message: string, readonly capExceeded = false) { super(message); }
+}
+
 export function validateAuthoredMethod(raw: unknown, admission: MethodAuthoringAdmission): Extract<GeneralImageMethodDefinition, { schema: 'general-image-method-v6' }> {
   const method = parseStoredGeneralImageMethodDefinition(raw);
-  if (!method || method.schema !== 'general-image-method-v6') throw new Error('Invalid authored recipe method.');
+  if (!method || method.schema !== 'general-image-method-v6') throw new MethodAuthoringProposalRejected('Invalid authored recipe method.');
   const artifact = method.artifact, catalog = admission.catalog;
+  if (catalog.proofMode === 'browser' && (artifact.subjectPrompt || canonical(artifact.limits) !== canonical(catalog.limits) || artifact.checks.some(check => {
+    const maximum = BROWSER_CHECK_MAXIMUMS[check.metric];
+    if (maximum === undefined) return false;
+    const threshold = 'maximum' in check ? check.maximum : 'tolerance' in check ? check.tolerance : null;
+    return typeof threshold !== 'number' || threshold > maximum;
+  }))) throw new MethodAuthoringProposalRejected('Authored method exceeds the browser proof limits.');
   const requiredChecks = new Set(catalog.requiredChecks);
   if (artifact.helpers.some(h => h.op === 'frame-subject')) { requiredChecks.add('subject-position'); requiredChecks.add('subject-fill'); }
   if (artifact.helpers.some(h => h.op === 'background-fill')) { requiredChecks.add('background-evenness'); requiredChecks.add('background-residual'); }
@@ -164,8 +197,9 @@ export function validateAuthoredMethod(raw: unknown, admission: MethodAuthoringA
     || artifact.helpers.some(h => !catalog.helpers.some(c => c.op === h.op && c.revision === h.revision && c.digest === h.digest))
     || artifact.checks.some(h => !catalog.checks.some(c => c.metric === h.metric && c.revision === h.revision && c.digest === h.digest))
     || [...requiredChecks].some(metric => !artifact.checks.some(c => c.metric === metric && c.required))
+    || artifact.checks.some(check => check.metric === 'source-preservation' && check.maximum !== 0)
     || (Object.keys(catalog.limits) as Array<keyof typeof catalog.limits>).some(key => artifact.limits[key] > catalog.limits[key])
-    || artifact.recipe.steps.some(step => !catalog.recipeSteps.some(allowed => canonical(step) === canonical(allowed)))) throw new Error('Authored method exceeds the actual local capability catalog.');
+    || artifact.recipe.steps.some(step => !catalog.recipeSteps.some(allowed => canonical(step) === canonical(allowed)))) throw new MethodAuthoringProposalRejected('Authored method exceeds the actual local capability catalog.');
   return method;
 }
 
@@ -176,7 +210,13 @@ export interface MethodAuthorCall {
   status: 'reserved' | 'actual' | 'uncertain';
   chargedMicros: number;
   contractDigest?: string;
-  usage?: Readonly<{ inputTokens: number; outputTokens: number }>;
+  usage?: MethodAuthorUsage;
+}
+export interface MethodAuthorUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cachedInputTokens?: number;
+  readonly cacheWriteTokens?: number;
 }
 export interface MethodAuthorLedger {
   readonly schema: 'method-author-ledger-v1';
@@ -188,7 +228,7 @@ export interface MethodAuthorTransport {
   readonly recipient: MethodAuthoringRecipient;
   readonly model: string;
   readonly reserveMicros: number;
-  dispatch(admission: MethodAuthoringAdmission, images: readonly MethodAuthoringImage[], signal: AbortSignal): Promise<{ method: unknown; actualMicros: number | null; model?: string; usage?: Readonly<{ inputTokens: number; outputTokens: number }> }>;
+  dispatch(admission: MethodAuthoringAdmission, images: readonly MethodAuthoringImage[], signal: AbortSignal, onPaidDispatch?: () => Promise<void>): Promise<{ method: unknown; actualMicros: number | null; exceededTokenLimits?: boolean; model?: string; usage?: MethodAuthorUsage }>;
 }
 /** Persist the reservation before the first outbound byte. Uncertain work cannot be replayed on reload. */
 export function createMethodAuthoringRun(input: MethodAuthoringAdmission, options: { persist: (ledger: MethodAuthorLedger) => Promise<void>; ledger?: MethodAuthorLedger; observeProposal?: (proposal: unknown, ordinal: number) => Promise<void> }) {
@@ -202,33 +242,42 @@ export function createMethodAuthoringRun(input: MethodAuthoringAdmission, option
   let busy = false;
   return {
     ledger: () => copy(ledger),
-    async call(author: MethodAuthorTransport, images: readonly MethodAuthoringImage[], signal: AbortSignal) {
+    async call(author: MethodAuthorTransport, images: readonly MethodAuthoringImage[], signal: AbortSignal, onPaidDispatch?: () => Promise<void>) {
       const contract = prepareMethodAuthoringContract(admission, images, 'preflight');
       signal.throwIfAborted();
       if (busy || ledger.halted || ledger.calls.length >= METHOD_AUTHORING_LIMITS.calls) throw new Error('The authoring call cap is reached or the run is stopped.');
       if (author.recipient !== admission.recipient || !count(author.reserveMicros, admission.capMicros)
         || ledger.calls.reduce((n, c) => n + c.reservedMicros, 0) + author.reserveMicros > admission.capMicros
-        || ledger.calls.reduce((n, c) => n + c.chargedMicros, 0) + author.reserveMicros > admission.capMicros) throw new Error('The authoring cost cap cannot cover another reservation.');
+        || ledger.calls.reduce((n, c) => n + c.chargedMicros, 0) + author.reserveMicros > admission.capMicros) throw new MethodAuthoringCapExceeded('The authoring cost cap cannot cover another reservation.');
       busy = true;
       const call: MethodAuthorCall = { ordinal: ledger.calls.length + 1, model: author.model, reservedMicros: author.reserveMicros, chargedMicros: author.reserveMicros, status: 'reserved', contractDigest: digest(contract) };
       ledger.calls.push(call);
       try {
-        await options.persist(copy(ledger));
-        signal.throwIfAborted();
-        const result = await author.dispatch(admission, copy(images), AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, admission.expiresAt - Date.now()))]));
+        try {
+          await options.persist(copy(ledger));
+          signal.throwIfAborted();
+        } catch {
+          throw new MethodAuthoringBeforePaidDispatch('The authoring reservation could not be confirmed.');
+        }
+        const result = await author.dispatch(admission, copy(images), AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, admission.expiresAt - Date.now()))]), onPaidDispatch);
         if (result.model) call.model = result.model;
         if (result.usage) call.usage = copy(result.usage);
         const actual = result.actualMicros;
         if (actual !== null && Number.isSafeInteger(actual) && actual >= 0) { call.chargedMicros = actual; call.status = 'actual'; }
         else { call.status = 'uncertain'; ledger.halted = true; }
-        if (call.chargedMicros > call.reservedMicros) ledger.halted = true;
+        if (call.chargedMicros > call.reservedMicros || result.exceededTokenLimits) ledger.halted = true;
         await options.persist(copy(ledger));
-        if (ledger.halted) throw new Error('Authoring cost is uncertain or exceeds its reservation.');
+        if (call.chargedMicros > call.reservedMicros || result.exceededTokenLimits) throw new MethodAuthoringCapExceeded('Authoring cost or usage exceeds its limit.');
+        if (ledger.halted) throw new Error('Authoring cost is uncertain.');
         signal.throwIfAborted();
         await options.observeProposal?.(result.method, call.ordinal);
         return validateAuthoredMethod(result.method, admission);
       } catch (error) {
-        if (call.status === 'reserved') { call.status = 'uncertain'; ledger.halted = true; }
+        if (call.status === 'reserved') {
+          if (error instanceof MethodAuthoringBeforePaidDispatch) { call.status = 'actual'; call.chargedMicros = 0; }
+          else call.status = 'uncertain';
+          ledger.halted = true;
+        }
         try { await options.persist(copy(ledger)); } catch { ledger.halted = true; }
         throw error;
       } finally { busy = false; }

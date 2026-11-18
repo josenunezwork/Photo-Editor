@@ -3,6 +3,9 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { describe, expect, it, vi } from 'vitest';
 import { createMethodAuthoringRun, prepareMethodAuthoringContract, projectMethodAuthoringImages, validateAuthoredMethod } from './methodAuthoring';
 import { createOpenAIMethodAuthor } from './methodAuthoringProvider';
+import { upperModelCostMicros } from './providerRouting';
+
+const conservativeSolCost = upperModelCostMicros('gpt-6.1-sol', 1000, 100);
 
 const digest = 'a'.repeat(64);
 const samples = [1, 2, 3].map(n => ({ id: `sample-${n}`, role: 'sample' as const, width: 1, height: 1, dataUrl: `data:image/png;base64,${Buffer.from(encodeRgba8Png({ width: 1, height: 1, data: Uint8Array.from([n, 0, 0, 255]) })).toString('base64')}` }));
@@ -77,7 +80,49 @@ describe('sample-only method authoring', () => {
       expect(projected.images.map(i => i.bytes.toString())).toEqual(samples.map(i => Buffer.from(i.dataUrl.split(',')[1]!, 'base64').toString()));
       expect(JSON.stringify(projected)).not.toContain('unrelated');
     }
-    expect(run.ledger().calls[0]).toMatchObject({ status: 'actual', chargedMicros: 6000 });
+    expect(run.ledger().calls[0]).toMatchObject({ status: 'actual', chargedMicros: conservativeSolCost });
+  });
+  it.each([
+    { responseModel: 'gpt-6.1-sol-2026-01-15', accepted: true },
+    { responseModel: 'gpt-6.1-sol-other-2026-01-15', accepted: false },
+    { responseModel: 'gpt-6.1-sol-2026-01-15-extra', accepted: false },
+    { responseModel: 'gpt-6.1-terra-2026-01-15', accepted: false },
+  ])('accepts only the requested alias or its dated snapshot ($responseModel)', async ({ responseModel, accepted }) => {
+    const fetcher = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).endsWith('/models')) return Response.json({ data: ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'].map(id => ({ id })) });
+      if (String(url).endsWith('/input_tokens')) return Response.json({ input_tokens: 1000 });
+      return Response.json({ model: responseModel, status: 'completed', service_tier: 'default', output_text: JSON.stringify(method()), usage: { input_tokens: 1000, output_tokens: 100 } });
+    });
+    const result = await createOpenAIMethodAuthor({ key: 'test', fetcher }).dispatch(input(), samples, signal());
+    if (accepted) expect(result).toMatchObject({ model: responseModel, method: method(), actualMicros: conservativeSolCost });
+    else expect(result).toMatchObject({ method: null, actualMicros: null });
+  });
+  it('settles at the routing ceiling even when usage reports cache hits and writes', async () => {
+    const fetcher = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).endsWith('/models')) return Response.json({ data: ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'].map(id => ({ id })) });
+      if (String(url).endsWith('/input_tokens')) return Response.json({ input_tokens: 1000 });
+      return Response.json({ model: 'gpt-6.1-sol', status: 'completed', service_tier: 'default', output_text: JSON.stringify(method()),
+        usage: { input_tokens: 1000, output_tokens: 100, input_tokens_details: { cached_tokens: 200, cache_write_tokens: 100 } } });
+    });
+    const run = createMethodAuthoringRun(input(), { persist: async () => undefined });
+    await run.call(createOpenAIMethodAuthor({ key: 'test', fetcher }), samples, signal());
+    expect(run.ledger().calls[0]).toMatchObject({ status: 'actual', chargedMicros: conservativeSolCost,
+      usage: { inputTokens: 1000, outputTokens: 100, cachedInputTokens: 200, cacheWriteTokens: 100 } });
+  });
+  it('preflights the newly available Sol alias and settles its dated snapshot under the same limits', async () => {
+    const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith('/models')) return Response.json({ data: ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'].map(id => ({ id })) });
+      expect(JSON.parse(String(init?.body))).toMatchObject({ model: 'gpt-6.2-sol' });
+      if (String(url).endsWith('/input_tokens')) return Response.json({ input_tokens: 1000 });
+      expect(JSON.parse(String(init?.body))).toMatchObject({ max_output_tokens: 8192, service_tier: 'default', store: false });
+      return Response.json({ model: 'gpt-6.2-sol-2026-11-17', status: 'completed', service_tier: 'default', output_text: JSON.stringify(method()),
+        usage: { input_tokens: 1000, output_tokens: 100 } });
+    });
+    const run = createMethodAuthoringRun(input(), { persist: async () => undefined });
+    await run.call(createOpenAIMethodAuthor({ key: 'test', fetcher }), samples, signal());
+    expect(conservativeSolCost).toBe(6000);
+    expect(run.ledger().calls[0]).toMatchObject({ model: 'gpt-6.2-sol-2026-11-17', reservedMicros: 500_000, status: 'actual', chargedMicros: conservativeSolCost });
+    expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/v1/models', '/v1/responses/input_tokens', '/v1/responses']);
   });
   it('the fifth call refuses without preflight or a new request and reserves no more than $2', async () => {
     const author = { recipient: 'openai' as const, model: 'test', reserveMicros: 400000, dispatch: vi.fn(async () => ({ method: method(), actualMicros: 1000 })) };
