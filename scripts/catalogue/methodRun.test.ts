@@ -113,7 +113,7 @@ it('refuses unavailable capabilities and invalid parameters before creating a de
   await expect(runMethodFiles({ ...fixture, parameters: { margin: 3 } })).rejects.toThrow('parameter-out-of-range');
   const method = structuredClone(fixture.method);
   (method.artifact.helpers[0] as { digest: string }).digest = '0'.repeat(64);
-  await expect(runMethodFiles({ ...fixture, method })).rejects.toThrow('local-capability-mismatch');
+  await expect(runMethodFiles({ ...fixture, method })).rejects.toThrow(/try the look on samples again.*updated method file/i);
   expect(await readdir(fixture.root)).toEqual(['in']);
 });
 
@@ -190,6 +190,9 @@ it.each([
   const resume = runMethodFiles({ ...fixture, method, resume: true, execute, onProgress: progress });
   await expect(resume).rejects.toThrow(reason);
   await expect(resume).rejects.toThrow(/new --out directory.*omit --resume/i);
+  if (savedAdmission?.localMethodImplementationDigest === '1'.repeat(64)) {
+    await expect(resume).rejects.toThrow(/try the look on samples again.*updated method file/i);
+  }
   expect(execute).not.toHaveBeenCalled();
   expect(progress).not.toHaveBeenCalled();
   expect(await readFile(runPath, 'utf8')).toBe(savedBinding);
