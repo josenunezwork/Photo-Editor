@@ -34,3 +34,11 @@ hashes) and every output already written reads back with its recorded hash; file
 overwritten. A journal (`rows.ndjson`) is flushed after each photo. Results that fail a check are kept as review drafts
 under `needs-check/<product>/`, never in the accepted output. Decided by the planning session under the owner's
 delegation.
+
+### Resume binding amendment (2026-11-17)
+
+A run's bindings also record the local method implementation digest, the native SAM 3.1 checkpoint and backend, the
+IS-Net model pin, and whether each subject route was enabled. A resume whose recorded identities differ, or whose
+`run.json` predates them, is refused before any row is read or worker started, naming what changed; the fix is a fresh
+`--out` destination without `--resume`. A non-empty destination with no `run.json` is refused. Each worker checks its
+own settings against the binding before every photo. So one run never mixes subject-admission rules across photos.

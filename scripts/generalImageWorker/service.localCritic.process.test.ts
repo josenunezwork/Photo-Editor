@@ -40,7 +40,7 @@ const edit = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, 
 const resultOf = (bytes: Uint8Array) => ({ pixels: encodeGeneralImagePixels(W, H, bytes)!, summary: 'Candidate', measurements: {}, chargedMicros: 100, costStatus: 'upper-bound' as const });
 let service: GeneralImageWorkerService | null = null;
 afterEach(async () => { await service?.close(); service = null; });
-async function fixture() {
+async function fixture(goal = context.goal, userDirections: readonly string[] = []) {
   const port = await new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(new Error('Port unavailable.')); server.close(() => resolve(address.port)); }); });
   const backend: GeneralImageWorkerBackend = {
     status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: descriptor }),
@@ -50,7 +50,7 @@ async function fixture() {
   service = createGeneralImageWorkerService({ backend, runner: { available: async () => true, experiment: async () => ({ kind: 'candidate', pixels: { width: W, height: H, rgbaBase64: source.rgbaBase64 }, report: { summary: 'Computed', measurements: {} } }), cancel: async () => {} }, origin, token, port });
   await service.listen();
   const call = (path: string, body: unknown = null) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }) }, body: body === null ? null : JSON.stringify(body) });
-  expect((await call('turn', context)).status).toBe(200);
+  expect((await call('turn', { ...context, goal, userDirections })).status).toBe(200);
   return { backend, call };
 }
 const meanDifference = (a: Uint8Array, b: Uint8Array): number => { let sum = 0; for (let i = 0; i < a.length; i++) if (i % 4 !== 3) sum += Math.abs(a[i]! - b[i]!); return sum / (a.length * 0.75); };
@@ -93,10 +93,49 @@ describe('the worker checks every image result before it leaves', () => {
     expect(decodeGeneralImagePixels(body.pixels)).toEqual(padded());
   });
 
-  it('marks a painted checkerboard broken', async () => {
-    const { backend, call } = await fixture();
+  it.each([
+    ['Make the background solid red', 'Make the background solid red', 'clean', []],
+    ['Fill it with white', 'Fill it with white', 'clean', []],
+    ['A flat colour card', 'A flat colour card', 'clean', []],
+    ['Replace the photo with a solid colour', 'Replace the photo with a solid colour', 'clean', []],
+    ['Fill it with white', 'Sharpen the photo', 'clean', []],
+    ['Make it warmer', 'Make it warmer', 'broken', ['blank']],
+    ['Remove the background', 'Remove the background', 'broken', ['blank']],
+    ['Make a black and white photo', 'Make a black and white photo', 'broken', ['blank']],
+    ['Make it white', 'Make it white', 'clean', []],
+    ['Haz el fondo blanco', 'Haz el fondo blanco', 'uncertain', ['blank']],
+    ['Rends le fond blanc', 'Rends le fond blanc', 'uncertain', ['blank']],
+    ['Mach den Hintergrund rot', 'Mach den Hintergrund rot', 'uncertain', ['blank']],
+    ['Remplis-le de blanc', 'Fill it with white', 'uncertain', ['blank']],
+    ['背景を白くして', 'Sharpen the photo', 'uncertain', ['blank']],
+    ['Make it warmer', 'Añade contraste', 'uncertain', ['blank']],
+    ['Make el fondo white', 'Make el fondo white', 'uncertain', ['blank']],
+    ['Change the background', 'Change the background', 'uncertain', ['blank']],
+  ] as const)('checks a flat result for goal %s and image prompt %s', async (goal, prompt, verdict, defects) => {
+    const { backend, call } = await fixture(goal);
+    const flat = resultOf(new Uint8Array(W * H * 4).fill(255));
+    vi.mocked(backend.imageEdit).mockResolvedValueOnce(flat);
+    const response = await call(`image-edit?features=${revision},${feature}`, { ...edit, prompt });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.localCritic).toMatchObject({ verdict, defects, repairs: [] });
+    expect(body.pixels).toEqual(flat.pixels);
+    expect(backend.imageEdit).toHaveBeenCalledOnce();
+    expect(backend.propose).toHaveBeenCalledOnce();
+  });
+
+  it('reads the person’s steering even when the planner’s prompt omits it', async () => {
+    const { backend, call } = await fixture('Make it warmer', ['Fill it with white']);
+    vi.mocked(backend.imageEdit).mockResolvedValueOnce(resultOf(new Uint8Array(W * H * 4).fill(255)));
+    const response = await call(`image-edit?features=${revision},${feature}`, { ...edit, prompt: 'Sharpen the photo' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ localCritic: { verdict: 'clean', defects: [] } });
+  });
+
+  it.each(['Tint', 'Fill it with white', 'Haz el fondo blanco'])('marks a painted checkerboard broken for %s', async prompt => {
+    const { backend, call } = await fixture(prompt);
     vi.mocked(backend.imageEdit).mockResolvedValueOnce(resultOf(checkered()));
-    const body = await (await call(`image-edit?features=${revision},${feature}`, edit)).json() as { localCritic: { verdict: string; defects: string[] } };
+    const body = await (await call(`image-edit?features=${revision},${feature}`, { ...edit, prompt })).json() as { localCritic: { verdict: string; defects: string[] } };
     expect(body.localCritic).toMatchObject({ verdict: 'broken', defects: expect.arrayContaining(['checkerboard']) });
   });
 

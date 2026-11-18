@@ -18,8 +18,8 @@ export const GENERAL_IMAGE_LOCAL_CRITIC_SUMMARY_CHARACTERS = 600;
 export const GENERAL_IMAGE_LOCAL_CRITIC_MEASUREMENTS = 24;
 
 /**
- * `broken` means a defect no prompt intends (a baked transparency checkerboard, a blank frame, a frame whose content no longer
- * lines up with the photo), so the result can be refused without a paid review. `clean` means nothing measurable is wrong;
+ * `broken` means a baked transparency checkerboard or an accidental blank, so the result can be refused without a paid
+ * review. `clean` means nothing measurable is wrong;
  * it says nothing about whether the goal was met, so a clean result still goes to the paid critic. `uncertain` is everything
  * between.
  */

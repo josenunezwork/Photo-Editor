@@ -132,11 +132,17 @@ describe('local critic: painted checkerboards', () => {
 });
 
 describe('local critic: whole frame and outside the region', () => {
-  it('refuses a blank frame as broken', () => {
-    const source = photo(), result = new Uint8Array(W * H * 4).fill(128);
-    const outcome = runGeneralImageLocalCritic({ source: pixels(source), result: pixels(result), mask: null })!;
-    expect(outcome.report.verdict).toBe('broken');
-    expect(outcome.report.defects).toContain('blank');
+  it.each([
+    ['not-intended', 'broken', ['blank']],
+    ['intended', 'clean', []],
+    ['unknown', 'uncertain', ['blank']],
+    [undefined, 'uncertain', ['blank']],
+  ] as const)('checks a flat result with %s fill intent', (flatFillIntent, verdict, defects) => {
+    const result = pixels(new Uint8Array(W * H * 4).fill(255));
+    const outcome = runGeneralImageLocalCritic({ source: pixels(photo()), result, mask: null, ...(flatFillIntent ? { flatFillIntent } : {}) })!;
+    expect(outcome.report).toMatchObject({ verdict, defects, repairs: [] });
+    expect(outcome.pixels).toEqual(result);
+    roundTrip(outcome.report);
   });
 
   it('measures and restores a change outside the region, keeping a colour cast open for review', () => {

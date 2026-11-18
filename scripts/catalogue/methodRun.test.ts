@@ -12,11 +12,15 @@ import { parseAutomationCommand } from '@/lib/automation/recipe/commands';
 import { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAutomation';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
+import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
+import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
+import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import * as localMethod from './localMethod';
 import { executeMethodWork, methodWorkerCount } from './methodWorker';
 import { assertMethodDestination, runMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
 
 const roots: string[] = [];
-afterEach(async () => { vi.unstubAllGlobals(); await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
+afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 async function setup() {
   const root = await mkdtemp(join(tmpdir(), 'local-method-')); roots.push(root);
@@ -152,6 +156,98 @@ it('syncs each photo before progress and resumes at photo four after an interrup
   expect(execute).toHaveBeenCalledTimes(2);
   expect(progress.mock.calls.slice(0, 3).every(([item]) => item.skipped)).toBe(true);
   expect((await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).trim().split('\n')).toHaveLength(5);
+});
+
+const admission = {
+  localMethodImplementationDigest: LOCAL_METHOD_IMPLEMENTATION_DIGEST,
+  sam31: { enabled: false, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND },
+  isNet: { enabled: false, modelId: SALIENT_OBJECT_MODEL.id, sha256: SALIENT_OBJECT_MODEL.sha256, url: SALIENT_OBJECT_MODEL.url },
+};
+
+it.each([
+  ['an old journal', undefined, /missing subject-admission binding/i],
+  ['a missing SAM checkpoint field', { ...admission, sam31: { ...admission.sam31, checkpointSha256: undefined } }, /SAM 3\.1.*checkpoint.*missing/i],
+  ['an older local implementation', { ...admission, localMethodImplementationDigest: '1'.repeat(64) }, /local method implementation/i],
+  ['a different SAM checkpoint', { ...admission, sam31: { ...admission.sam31, checkpointSha256: '2'.repeat(64) } }, /SAM 3\.1.*checkpoint/i],
+  ['a different SAM backend', { ...admission, sam31: { ...admission.sam31, backend: 'cpu' } }, /SAM 3\.1.*backend/i],
+  ['a different IS-Net model', { ...admission, isNet: { ...admission.isNet, sha256: '3'.repeat(64) } }, /IS-Net.*model pin/i],
+] as const)('refuses to resume with %s before changing the journal or dispatching work', async (_, savedAdmission, reason) => {
+  const fixture = await setup();
+  await writeFile(join(fixture.input, 'second.png'), fixture.bytes);
+  await expect(runMethodFiles({ ...fixture, onProgress: () => { throw new Error('interrupted'); } })).rejects.toThrow('interrupted');
+  const runPath = join(fixture.out, 'run.json'), journalPath = join(fixture.out, 'rows.ndjson');
+  const binding = JSON.parse(await readFile(runPath, 'utf8'));
+  const savedBinding = JSON.stringify({ ...binding, subjectAdmission: savedAdmission }) + '\n';
+  await writeFile(runPath, savedBinding);
+  await writeFile(journalPath, '{"torn":', { flag: 'a' });
+  const savedJournal = await readFile(journalPath, 'utf8');
+  const execute = vi.fn(executeMethodWork);
+  const progress = vi.fn();
+  const method = structuredClone(fixture.method);
+  if (savedAdmission?.localMethodImplementationDigest === '1'.repeat(64)) {
+    (method.artifact.helpers[0] as { digest: string }).digest = '0'.repeat(64);
+  }
+  const resume = runMethodFiles({ ...fixture, method, resume: true, execute, onProgress: progress });
+  await expect(resume).rejects.toThrow(reason);
+  await expect(resume).rejects.toThrow(/new --out directory.*omit --resume/i);
+  expect(execute).not.toHaveBeenCalled();
+  expect(progress).not.toHaveBeenCalled();
+  expect(await readFile(runPath, 'utf8')).toBe(savedBinding);
+  expect(await readFile(journalPath, 'utf8')).toBe(savedJournal);
+});
+
+it('refuses to add a new binding to an existing journal with no run.json', async () => {
+  const fixture = await setup();
+  await expect(runMethodFiles({ ...fixture, onProgress: () => { throw new Error('interrupted'); } })).rejects.toThrow('interrupted');
+  await rm(join(fixture.out, 'run.json'));
+  const execute = vi.fn(executeMethodWork);
+  await expect(runMethodFiles({ ...fixture, resume: true, execute })).rejects.toThrow(/run\.json is missing.*new --out directory.*omit --resume/i);
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readdir(fixture.out)).not.toContain('run.json');
+});
+
+it('binds the actual CLI route settings and refuses to resume after either route is enabled or disabled', async () => {
+  const fixture = await setup();
+  const settings = join(fixture.root, 'engine.json');
+  vi.stubEnv('GIMPSHOP_ENGINE_SETTINGS', settings);
+  vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'off');
+  const cli = { ...fixture, execute: undefined };
+  await runMethodFiles(cli);
+  expect(JSON.parse(await readFile(join(cli.out, 'run.json'), 'utf8')).subjectAdmission).toEqual(admission);
+
+  await writeFile(settings, JSON.stringify({ 'sam31-python': '/test/python', 'sam31-checkpoint': '/test/checkpoint', 'sam31-code-root': '/test/sam' }));
+  await expect(runMethodFiles({ ...cli, resume: true })).rejects.toThrow(/SAM 3\.1.*enabled state/i);
+  vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'on');
+  await expect(runMethodFiles({ ...cli, resume: true })).rejects.toThrow(/SAM 3\.1.*IS-Net.*enabled state/i);
+
+  const fresh = { ...cli, out: join(fixture.root, 'fresh') };
+  await runMethodFiles(fresh);
+  expect(JSON.parse(await readFile(join(fresh.out, 'run.json'), 'utf8')).subjectAdmission).toEqual({
+    ...admission, sam31: { ...admission.sam31, enabled: true }, isNet: { ...admission.isNet, enabled: true },
+  });
+  expect((await runMethodFiles({ ...fresh, resume: true })).written).toBe(1);
+  vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'off');
+  await expect(runMethodFiles({ ...fresh, resume: true })).rejects.toThrow(/IS-Net.*enabled state/i);
+});
+
+it('stops when a worker sees different settings from the ones bound by the run', async () => {
+  const fixture = await setup();
+  const settings = join(fixture.root, 'engine.json');
+  vi.stubEnv('GIMPSHOP_ENGINE_SETTINGS', settings);
+  vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'off');
+  const openSupport = localMethod.openCatalogueSubjectSupport;
+  const changeSettings = vi.spyOn(localMethod, 'openCatalogueSubjectSupport').mockImplementationOnce(async options => {
+    const support = await openSupport(options);
+    await writeFile(settings, JSON.stringify({ 'sam31-python': '/test/python', 'sam31-checkpoint': '/test/checkpoint', 'sam31-code-root': '/test/sam' }));
+    return support;
+  });
+  try {
+    await expect(runMethodFiles({ ...fixture, execute: undefined })).rejects.toThrow(/SAM 3\.1.*enabled state/i);
+    expect(await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).toBe('');
+    expect((await readdir(fixture.out)).sort()).toEqual(['rows.ndjson', 'run.json']);
+  } finally {
+    changeSettings.mockRestore();
+  }
 });
 it('mirrors nested product folders and creates a missing destination parent recursively', async () => {
   const fixture = await setup();
