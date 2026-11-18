@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IMAGE_ENGINE_QUICK_PREVIEW_LABEL } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from './generalImageSendCardCopy';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -86,7 +87,7 @@ it('leaves the photo when the request stops without an image, or the photo chang
   expect(quickLayer()).toBeNull();
 });
 
-it('renders nothing for a request the device has no version of, or one waiting at the send card', async () => {
+it('renders nothing for a request the device has no version of, and waits at the send card for the person\'s send', async () => {
   remember();
   const live = liveController();
   const plain = panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })), initialGoal: 'Make the tote forest green' });
@@ -94,7 +95,12 @@ it('renders nothing for a request the device has no version of, or one waiting a
   expect(plain.renderQuickVersion).not.toHaveBeenCalled();
   cleanup();
   remember();
-  const card = panel({ pairWorker: vi.fn(async () => ({ controller: liveController().controller, status: worker })), express: false, confirmFromAsk: true, reviewBeforeSend: true });
+  const carded = liveController();
+  const card = panel({ pairWorker: vi.fn(async () => ({ controller: carded.controller, status: worker })), express: false, confirmFromAsk: true, reviewBeforeSend: true });
+  const send = await screen.findByRole('button', { name: CARD.sendWithPhoto });
   expect(card.renderQuickVersion).not.toHaveBeenCalled();
   expect(quickLayer()).toBeNull();
+  fireEvent.click(send);
+  await waitFor(() => expect(card.renderQuickVersion).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(quickLayer()).not.toBeNull());
 });

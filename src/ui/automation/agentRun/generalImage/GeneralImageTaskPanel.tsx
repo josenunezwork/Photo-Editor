@@ -261,14 +261,16 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `pair` is redeclared on render and does not trigger a readiness change.
   }, [connection, state.view?.taskId, state.worker]);
   const selected = selectedCandidate(state.view);
-  // An engine-only request sent straight through shows the device's own version at once, dimmed and labelled, so the
-  // photo answers within a second; the engine's first partial or result replaces it and it never returns.
+  // An engine-only request carried from Ask shows the device's own version on the photo as soon as it is sent, dimmed
+  // and labelled, so the photo answers within a second; the engine's first partial or result replaces it for good.
   const [quickVersion, setQuickVersion] = useState<Readonly<{ url: string; documentId: string; revision: number }> | null>(null);
-  const quickWords = useRef(expressActive && renderQuickVersion ? imageEngineQuickVersionWords(initialGoal) : null);
+  const quickRequest = useRef<AbortController | null>(null);
+  const sent = expressActive || launching || starting || !!state.view?.taskId;
   useEffect(() => {
-    const words = quickWords.current, photo = useEditorStore.getState().document;
-    if (!words || !photo || !renderQuickVersion) return undefined;
-    const abort = new AbortController();
+    const words = (express || confirmFromAsk) && !collectionHandoff ? imageEngineQuickVersionWords(goal) : null;
+    const photo = useEditorStore.getState().document;
+    if (!sent || quickRequest.current || !words || !photo || !renderQuickVersion) return;
+    const abort = quickRequest.current = new AbortController();
     const workspace = document.getElementById('canvas-workspace');
     const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
     const screenEdge = workspace ? Math.ceil(Math.max(workspace.clientWidth, workspace.clientHeight) * dpr) : 1600;
@@ -276,13 +278,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     void renderQuickVersion(words, longEdge, abort.signal).then(url => {
       if (url && !abort.signal.aborted && mounted.current) setQuickVersion({ url, documentId: photo.id, revision: photo.revision });
     }, () => { /* Without a quick version the engine's own progress stays on the photo. */ });
-    return () => abort.abort();
-  // Once per panel: the request it was opened with.
+  // Once per panel, when its request is first sent.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [sent]);
+  useEffect(() => () => quickRequest.current?.abort(), []);
   const engineImageShown = !!state.view && (state.view.partialPreview != null || state.view.candidates.length > 0 || selected !== null);
-  useEffect(() => { if (engineImageShown) { quickWords.current = null; setQuickVersion(null); } }, [engineImageShown]);
-  const quickVersionShown = quickVersion !== null && !engineImageShown && (state.view === null || state.view.phase === 'idle' || ACTIVE.has(state.view.phase));
+  useEffect(() => { if (engineImageShown) { quickRequest.current?.abort(); setQuickVersion(null); } }, [engineImageShown]);
+  const quickVersionShown = quickVersion !== null && sent && !engineImageShown && (state.view === null || state.view.phase === 'idle' || ACTIVE.has(state.view.phase));
   const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
   const resultAdvice = selected ? selected.localFallback ? state.view && ['ready', 'partial'].includes(state.view.phase) ? null : RESULT_COPY.localFallback : selected.review === 'pending' ? RESULT_COPY.checkingDraft : selected.review === 'unreviewed' && selected.reviewRevision === null ? null : RESULT_COPY.checked(generalImageResultHeadline(selected.reviewSummary, selected.summary, selected.localFallback)) : null;
   useEffect(() => { setRetryOpen(false); }, [selected?.id]);
