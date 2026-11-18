@@ -11,7 +11,7 @@ import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
 const BUTTON_BASE = 'focus-ring min-h-7 rounded border px-2 py-0.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const BUTTON = BUTTON_BASE + ' border-border bg-input text-secondary hover:bg-hover hover:text-primary';
 const QUIET_BUTTON = BUTTON_BASE + ' border-transparent text-secondary hover:bg-hover hover:text-primary';
-const ASK_BUTTON = BUTTON_BASE + ' border-ask-border bg-ask-muted font-medium text-primary hover:bg-ask-hover';
+const ASK_BUTTON = BUTTON_BASE + ' border-transparent bg-ask-muted font-medium text-primary hover:bg-hover';
 
 /**
  * Selection mode toggle in the project page's filter row. The toolbar below
