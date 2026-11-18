@@ -111,6 +111,7 @@ export const ASK_COPY = Object.freeze({
   // MAGIC1 A1: the bar over the photo, and Ask's own line in the conversation.
   draftMoreParts: (count: number) => `…and ${count.toString()} more`,
   draftBar: 'Draft on your photo', before: 'Before', holdBefore: 'Hold to See Before', discard: 'Discard', checking: 'Checking…',
+  keys: 'Keys',
   beforeHeld: 'Showing the photo before this draft. Release to keep it.', beforeShown: 'The photo before this draft',
   replyUndone: 'Undone. The photo is back to how it was.',
   // MAGIC1 A2: strength on the bar, and the likely next words after a draft.

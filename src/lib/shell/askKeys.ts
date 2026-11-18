@@ -43,7 +43,8 @@ export function askKeyAction(event: AskKeyEvent, surface: Element | null): AskKe
   if (!(target instanceof Element)) return null;
   if (isTextField(target) || (target instanceof HTMLElement && (target.isContentEditable || target.closest('[contenteditable]:not([contenteditable="false"])') !== null))) {
     if (event.key !== 'Escape' || target instanceof HTMLSelectElement) return null;
-    return 'value' in target && target.value.length === 0 ? 'leave-field' : null;
+    const empty = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target.value.length === 0 : (target.textContent ?? '') === '';
+    return empty ? 'leave-field' : null;
   }
   const owner = target.closest(OWNED_KEYS_SELECTOR);
   if (owner && (surface === null || (surface.contains(owner) && owner !== surface))) return null;
@@ -74,3 +75,8 @@ export const ASK_SHORTCUT_HINTS = [
 
 /** `aria-keyshortcuts` values for the controls the keys press. */
 export const ASK_ARIA_KEYS = { keep: 'K', discard: 'Escape', before: 'H' } as const;
+
+/** A control's tooltip naming its key, as `Keep (K)`. */
+export function askKeyTitle(label: string, key: string): string {
+  return `${label} (${key})`;
+}
