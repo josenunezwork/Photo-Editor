@@ -90,7 +90,8 @@ beforeEach(() => {
     hydrationFailure: null,
     hubSection: 'projects',
     hubProjectId: null,
-    projects: [{ id: 'old', name: 'November 17, 2026', createdAt: 1, updatedAt: 1, documents: [] }],
+    // Named for today, as a dated drop is, so the new project must take the "(2)" suffix on any day.
+    projects: [{ id: 'old', name: new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()), createdAt: 1, updatedAt: 1, documents: [] }],
     remoteProjects: [],
     createProject: vi.fn(async (name: string, documents: readonly LibraryDocumentRef[] = []) => {
       const project: LibraryProject = { id: `dropped-${(created.length + 1).toString()}`, name, createdAt: 2, updatedAt: 2, documents: [...documents] };
