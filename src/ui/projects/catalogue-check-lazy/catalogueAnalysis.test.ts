@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
-import { checkCatalogue } from './catalogueAnalysis';
+import { checkCatalogue, createCatalogueWorker } from './catalogueAnalysis';
+import type { CatalogueRequest, CatalogueResponse } from './catalogueWorkerRequests';
 
 const measurement = { width: 1000, height: 1000, brightness: 0.5, background: 0, clipped: null, busy: false,
   subjectReason: null, framing: null };
@@ -34,4 +35,34 @@ it('keeps unreadable photos out of the match count and retries them on the next 
   expect((await checkCatalogue(unreadable, signal, vi.fn(), worker)).checked).toBe(2);
   expect((await checkCatalogue(unreadable, signal, vi.fn(), worker)).checked).toBe(3);
   expect(worker.run).toHaveBeenCalledTimes(4);
+});
+
+it('reads one preview at a time and transfers its pixels into the photo worker', async () => {
+  const postMessage = vi.fn();
+  let respond: ((result: CatalogueResponse) => void) | undefined;
+  vi.stubGlobal('Worker', class {
+    onmessage: ((event: { data: CatalogueResponse }) => void) | null = null;
+    terminate = vi.fn();
+    postMessage(request: CatalogueRequest, transfer: Transferable[]) {
+      postMessage(request, transfer);
+      respond = data => this.onmessage?.({ data });
+    }
+  });
+  const worker = createCatalogueWorker();
+  try {
+    const { signal } = new AbortController();
+    const request: CatalogueRequest = { kind: 'preview', pixels: { width: 1, height: 1, data: new Uint8Array(4) } };
+    const next = vi.fn(async () => null);
+    const first = worker.run(async () => request, signal);
+    const second = worker.run(next, signal);
+    await vi.waitFor(() => expect(postMessage).toHaveBeenCalledExactlyOnceWith(request, [request.pixels.data.buffer]));
+    expect(next).not.toHaveBeenCalled();
+    respond?.(null);
+    await expect(first).resolves.toBeNull();
+    await expect(second).resolves.toBeNull();
+    expect(next).toHaveBeenCalledOnce();
+  } finally {
+    worker.close();
+    vi.unstubAllGlobals();
+  }
 });
