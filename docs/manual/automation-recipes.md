@@ -51,9 +51,29 @@ try the look on samples again. Unreadable sources are returned by ID if at least
 ```
 
 The receipt identifies the queued job. The standalone CLI keeps its browser open while the job is
-queued or running. Read the results after it exits and use **Jobs → Review Results** to inspect
-photos and choose **Keep**. The job prepares separate results on this device, with no provider
-request, saved photo change or History entry. The same job controls manage pauses and cancellation.
+queued or running, for up to 900 seconds (15 minutes) after printing the receipt. Use
+`--timeout-seconds SECONDS` to set a different wait. Timeout and Ctrl+C leave the job in **Jobs**
+without requesting pause or cancellation. Closing the CLI browser can interrupt a job it was
+running. Reopen **Jobs** to see its state and resume it.
+
+The job prepares separate results on this device. To keep any of them, open **Jobs → Review Results**
+and choose **Keep** in the editor. On a cold cache, preparing a look may fetch the on-device object
+model once from Hugging Face (`huggingface.co`, via `us.aws.cdn.hf.co`), the same download the
+editor uses. The run otherwise makes no external network request. The command-line path skips the
+paired local SAM worker, so an engine-written look that names a product can give different results
+when run in the editor.
+
+| `run-project-look` exit code | Outcome |
+| --- | --- |
+| 0 | The job finished and prepared at least one result. Read results for any photos that need a check. |
+| 1 | CLI usage or infrastructure error. |
+| 2 | The job paused, was interrupted, failed, was cancelled or finished without preparing any results. |
+| 3 | The run was refused before queueing, for example because the look came from an earlier editor version, the selection exceeded 256 photos or none could be read. |
+| 124 | The wait timed out. |
+| 130 | Ctrl+C stopped the wait. |
+
+These exit codes apply to `run-project-look`. Run `npx vite-node scripts/automation-project.ts --help`
+for the CLI arguments and all four saved look commands.
 
 **Read results** with `results.json`. Include `jobId` to inspect the run you just started, or omit
 it for coverage across matching jobs. You can scope the read to one version. Coverage across jobs

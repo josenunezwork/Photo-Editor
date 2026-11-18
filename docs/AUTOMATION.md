@@ -17,7 +17,7 @@ A changed title refuses Undo instead of overwriting later work.
 
 The same-device CLI is `npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR`.
 It reuses device-local Library state in that profile. A pipeline with an existing Playwright page can
-call `runProjectCliCommand(page, command, outputDirectory)` from `scripts/automation-project.ts` and
+call `runProjectCliCommand(page, command, outputDirectory)` from `scripts/automation-project-adapter.ts` and
 observe that same live UI. It never scrapes panel text for results. For photo import, the Node-only
 payload `{projectId, paths:["/local/photo.jpg"], storage:"local-original"}` becomes browser image data
 URLs. Omit `storage` for snapshots. Explicit local-original storage retains camera bytes in this
