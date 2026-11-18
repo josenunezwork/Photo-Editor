@@ -1103,7 +1103,6 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
     .getByRole('article')
     .filter({ hasText: 'Social Pack Starter' });
   await expect(job).toBeVisible({ timeout: 15_000 });
-  await expect(job).toContainText('Project: Automation Queue Journey');
   await expect(job).toContainText(
     /Queued|Running|Done|Failed|Cancelled|Interrupted|Paused/,
   );
@@ -1134,11 +1133,16 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
   // A terminal job exposes its durable text report. Capture the actual browser
   // download: this protects the deferred Blob-URL lifecycle used by the Jobs
   // surface, rather than merely asserting that the button exists.
-  await jobMore(job).click();
-  const reportDownload = job.getByRole('button', {
+  const historyJob = jobs.getByRole('region', { name: 'History', exact: true })
+    .getByRole('article', { name: 'Social Pack Starter', exact: true });
+  await expect(historyJob).toBeVisible({ timeout: 15_000 });
+  const reportDownload = historyJob.getByRole('button', {
     name: 'Download Report Summary',
   });
-  await expect(reportDownload).toBeVisible({ timeout: 15_000 });
+  await expect(reportDownload).toHaveCount(0);
+  await jobMore(historyJob).click();
+  await expect(historyJob.getByText('Project: Automation Queue Journey')).toBeVisible();
+  await expect(reportDownload).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
   await reportDownload.click();
   const download = await downloadPromise;
