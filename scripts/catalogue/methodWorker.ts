@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { INTERNAL_METHOD_ERROR, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
 import { openCatalogueSubjectSupport, prepareCatalogueMethod, reportMethodExecutionError, type CatalogueSubjectSupport } from './localMethod';
+import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, type MethodSubjectAdmission } from './methodSubjectAdmission';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 
 export interface MethodWork {
@@ -28,7 +29,7 @@ export function methodWorkerCount(requested = 2, available = freemem()) {
   if (!Number.isSafeInteger(requested) || requested < 1 || requested > 32) throw new Error('Jobs must be an integer from 1 to 32.');
   return Math.max(1, Math.min(requested, 4, Math.floor((available - 1024 ** 3) / (5 * 1024 ** 3))));
 }
-export function createMethodWorker() {
+export function createMethodWorker(subjectAdmission: MethodSubjectAdmission) {
   const child = fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
     [fileURLToPath(import.meta.url), '--method-worker'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] });
   const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
@@ -36,13 +37,16 @@ export function createMethodWorker() {
     execute(work: MethodWork): Promise<MethodWorkResult> {
       return new Promise((resolve, reject) => {
         const cleanup = () => { child.off('message', message); child.off('exit', exit); child.off('error', error); };
-        const message = (reply: { result?: MethodWorkResult; error?: string }) => {
-          cleanup(); if (reply.result) resolve(reply.result); else reject(new Error(reply.error ?? 'method-worker-failed'));
+        const message = (reply: { result?: MethodWorkResult; error?: string; admissionChanges?: readonly string[] }) => {
+          cleanup();
+          if (reply.result) resolve(reply.result);
+          else if (reply.admissionChanges) reject(new MethodSubjectAdmissionError(reply.admissionChanges));
+          else reject(new Error(reply.error ?? 'method-worker-failed'));
         };
         const exit = () => { cleanup(); reject(new Error('method-worker-exited')); };
         const error = (cause: Error) => { cleanup(); reject(cause); };
         child.once('message', message); child.once('exit', exit); child.once('error', error);
-        child.send(work, cause => { if (cause) error(cause); });
+        child.send({ work, subjectAdmission }, cause => { if (cause) error(cause); });
       });
     },
     async close() { if (child.connected) child.disconnect(); await exited; },
@@ -59,12 +63,20 @@ if (process.argv.includes('--method-worker')) {
   process.once('disconnect', () => { void close(); });
   process.once('SIGTERM', () => { void close(); });
   process.once('SIGINT', () => { void close(); });
-  process.on('message', (work: MethodWork) => {
+  process.on('message', ({ work, subjectAdmission }: { work: MethodWork; subjectAdmission: MethodSubjectAdmission }) => {
     void executeMethodWork(work, () => decoder ??= startBrowserColorDecoder(),
-      async () => (await (subject ??= openCatalogueSubjectSupport({ method: work.method,
-        ...(work.matteDirectory ? { matteDirectory: work.matteDirectory } : {}) }))).support).then(
+      async () => {
+        const { support } = await (subject ??= openCatalogueSubjectSupport({ method: work.method,
+          ...(work.matteDirectory ? { matteDirectory: work.matteDirectory } : {}) }));
+        assertMethodSubjectAdmission(subjectAdmission, methodSubjectAdmission(support));
+        return support;
+      }).then(
       result => { if (process.connected) process.send?.({ result }); },
       (error: unknown) => {
+        if (error instanceof MethodSubjectAdmissionError) {
+          if (process.connected) process.send?.({ admissionChanges: error.changes });
+          return;
+        }
         reportMethodExecutionError(error);
         if (process.connected) process.send?.({ error: INTERNAL_METHOD_ERROR });
       },
