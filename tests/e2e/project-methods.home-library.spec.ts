@@ -3,7 +3,6 @@ import { join, resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
-import { METHOD_MODEL_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
 
@@ -87,37 +86,45 @@ test('samples → proof → saved method → run → review → Keep → Undo �
       await expect(engine).toContainText(COPY.engineTitle);
       await expect(engine).not.toContainText(COPY.engineCap);
       await expect(engine.getByRole('button', { name: COPY.engineConfirm })).toHaveCount(0);
-      if (round === 0) {
-        await dialog.getByRole('textbox', { name: COPY.nameLabel }).fill('White Catalogue');
-      }
-      await dialog.getByRole('button', { name: COPY.tryOnSamples }).click();
+      await expect(dialog.getByRole('textbox', { name: COPY.nameLabel })).toHaveCount(0);
+      const trySamples = dialog.getByRole('button', { name: COPY.tryOnSamples });
+      await expect(trySamples).toBeEnabled();
+      await trySamples.click();
     }
     const cards = dialog.locator('[data-project-method-sample]');
     await expect(cards).toHaveCount(picks.length, { timeout: 600_000 });
-    await expect(dialog.getByText(/Trying the method on this device/)).toHaveCount(0, { timeout: 600_000 });
+    await expect(dialog.locator('[data-project-method-sample-progress]')).toHaveCount(0, { timeout: 600_000 });
     const failed = await dialog.locator('[data-project-method-sample][data-project-method-sample-state="needs-check"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-sample')!));
     if (!failed.length) { proven = true; break; }
     // A failed sample shows its reason in words and cannot be accepted.
     const first = dialog.locator(`[data-project-method-sample="${failed[0]}"]`);
-    await expect(first.locator('[data-project-method-sample-reason]')).toContainText(COPY.needsCheck);
+    await expect(first.locator('[data-project-method-sample-reason]')).toHaveText(/\S/);
     await expect(first.getByRole('button', { name: COPY.accept })).toHaveCount(0);
     await first.getByRole('button', { name: COPY.replace }).click();
     for (const id of failed.slice(1)) await dialog.locator(`[data-project-method-sample-option="${id}"]`).click();
   }
   expect(proven).toBe(true);
 
-  // Proof: whole photo and 100%, each sample accepted by the person; Save is refused until all are accepted.
+  // Proof: use both zooms and acceptance actions before editing the suggested name and saving.
   const cards = dialog.locator('[data-project-method-sample]');
-  const save = dialog.getByRole('button', { name: METHOD_MODEL_COPY.save });
+  const save = dialog.getByRole('button', { name: COPY.saveLook });
+  const name = dialog.getByRole('textbox', { name: COPY.nameLabel });
+  await expect(name).toHaveValue(COPY.handName(COPY.white, 7.5));
   await expect(save).toBeDisabled();
   await cards.first().getByRole('button', { name: COPY.actual }).click();
   await expect(cards.first().getByRole('img', { name: new RegExp(`${COPY.after} ${COPY.actual}$`) })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('proof-100-1440.png') });
-  for (let i = 0; i < await cards.count(); i++) {
-    await cards.nth(i).getByRole('button', { name: COPY.accept }).focus();
-    await page.keyboard.press('Enter');
-  }
-  await expect(dialog.locator('[data-project-method-proven]')).toHaveText(METHOD_MODEL_COPY.proven);
+  await cards.first().getByRole('button', { name: COPY.whole }).click();
+  const firstAccept = cards.first().getByRole('button', { name: COPY.accept });
+  await firstAccept.focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByText(COPY.acceptedCount(1, await cards.count()), { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: COPY.acceptRemaining }).click();
+  const sampleCount = await cards.count();
+  await expect(dialog.getByText(COPY.acceptedCount(sampleCount, sampleCount), { exact: true })).toBeVisible();
+  await name.fill(' ');
+  await expect(save).toBeDisabled();
+  await name.fill('White Catalogue');
   await save.click();
   await expect(dialog.getByRole('heading', { name: COPY.runTitle })).toBeVisible();
 

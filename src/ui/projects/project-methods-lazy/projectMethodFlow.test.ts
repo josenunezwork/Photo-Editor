@@ -15,7 +15,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, proveProjectMethod,
   readSavedProjectMethods, saveProvenProjectMethod, tryProjectMethodOnSamples } from './projectMethodFlow';
 import { handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
-import { projectMethodReasonText } from './projectMethodsCopy';
+import { projectMethodReasonText, projectMethodSampleCheckText } from './projectMethodsCopy';
 
 async function provenOnSamples() {
   const sources = await sampleTestSources(3);
@@ -51,6 +51,16 @@ describe('project method proof and Save', () => {
     const saved = await readSavedProjectMethods('project');
     expect(saved?.methods).toHaveLength(1);
     expect(saved?.methods[0]).toMatchObject({ methodId: version.methodId, versions: [{ version, proof }] });
+  });
+
+  it('saves and reloads a look named after sample acceptance', async () => {
+    const { context, trials, version } = await provenOnSamples();
+    const named = await proveProjectMethod(version, context.parameters, trials, 'Storefront whites');
+    if (!named) throw new Error('No proof for the new name');
+    expect(await saveProvenProjectMethod('project', named.context, named.proof)).toBe('saved');
+    const saved = await readSavedProjectMethods('project');
+    expect(saved?.methods[0]).toMatchObject({ methodId: version.methodId, name: 'Storefront whites',
+      versions: [{ version: named.context.version, proof: named.proof }] });
   });
 
   it('cannot accept a sample whose checks did not pass', async () => {
@@ -214,7 +224,7 @@ describe('hand-built methods and copy', () => {
   });
   it('turns machine failure codes into plain words', () => {
     expect(projectMethodReasonText(['cropped-at-source-frame'])).toBe('The product touches the edge of the photo.');
-    expect(projectMethodReasonText(['subject-fill:outside-method-threshold'])).toMatch(/^Product size in the frame/);
+    expect(projectMethodReasonText(['subject-fill:outside-method-threshold'])).toBe(projectMethodSampleCheckText('subject-fill', '', 'fail'));
     expect(projectMethodReasonText(['more-than-one-product'])).toBe('More than one product was found.');
     expect(projectMethodReasonText(['mask covers 0.9000 of the frame (> 0.85)'])).toMatch(/too small or too large/);
     expect(projectMethodReasonText(['something-new'])).toBe('A required check did not pass.');

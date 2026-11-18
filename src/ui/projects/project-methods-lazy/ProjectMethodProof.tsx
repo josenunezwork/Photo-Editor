@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { methodSampleTrialView } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ProjectSampleTrial } from './projectMethodFlow';
-import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { RgbaView, type RgbaCrop } from './RgbaView';
+import { PROJECT_METHODS_COPY as COPY, projectMethodSampleCheckText } from './projectMethodsCopy';
+import { downscaleRgba, RgbaView, type RgbaCrop, type RgbaPixels } from './RgbaView';
 import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
 
 /** The 1:1 detail is centred on the product: the same subject point in the source and the result. */
@@ -19,54 +19,72 @@ function detailCrops(trial: ProjectSampleTrial, size: number): { before: RgbaCro
   return { before: box(sx, sy, c.source.width, c.source.height), after: box(ox, oy, c.width, c.height) };
 }
 
-export function ProjectMethodSampleCard({ trial, photo: ref, accepted, rejected, onAccept, onReject, onReplace }: {
-  readonly trial: ProjectSampleTrial; readonly photo: LibraryDocumentRef | undefined; readonly accepted: boolean; readonly rejected: boolean;
+const IMAGE_FRAME = 'relative h-[144px] overflow-hidden rounded border border-border bg-input';
+// Give landscape, portrait and square images the same longest edge, even in wide comparison panes.
+const FITTED_IMAGE = 'absolute inset-0 m-auto h-full w-full max-w-[142px] object-contain';
+
+function SamplePhoto({ pixels, crop, label }: { readonly pixels: RgbaPixels; readonly crop?: RgbaCrop; readonly label: string }) {
+  // Whole Photo uses a bounded copy of the whole raster. Only the explicit 100% view clips an unscaled patch.
+  const fitted = useMemo(() => downscaleRgba(pixels, 512), [pixels]);
+  return <RgbaView className={crop ? 'absolute left-1/2 top-1/2 max-h-none max-w-none -translate-x-1/2 -translate-y-1/2' : FITTED_IMAGE}
+    crop={crop} label={label} pixels={crop ? pixels : fitted} />;
+}
+
+export function ProjectMethodSampleCard({ trial, photo: ref, accepted, rejected, busy, onAccept, onReject, onReplace }: {
+  readonly trial: ProjectSampleTrial; readonly photo: LibraryDocumentRef | undefined; readonly accepted: boolean; readonly rejected: boolean; readonly busy: boolean;
   readonly onAccept: () => void; readonly onReject: () => void; readonly onReplace: () => void;
 }) {
   const [actual, setActual] = useState(false);
   const title = ref?.title ?? trial.refId;
   const view = trial.trial ? methodSampleTrialView(trial.trial) : null;
   const result = trial.trial?.result;
-  const crops = actual ? detailCrops(trial, 240) : null;
+  const crops = useMemo(() => actual ? detailCrops(trial, 240) : null, [actual, trial]);
+  const candidate = result?.status === 'checks-passed' ? result.candidate : result?.draft;
+  const checks = view?.checks ?? [];
+  const issues = checks.filter(check => check.status === 'fail' || (candidate && check.status === 'unavailable'));
+  const checkedAll = checks.length > 0 && checks.every(check => check.status === 'pass');
+  const reason = trial.reason ?? COPY.noSampleResult;
+  const photoLabel = (side: string) => `${title} ${side}${crops ? ` ${COPY.actual}` : ''}`;
   const passed = result?.status === 'checks-passed';
-  return <li className="grid gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-sample={trial.refId}
+  return <li className="grid min-w-0 content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-sample={trial.refId}
     data-project-method-sample-state={accepted ? 'accepted' : rejected ? 'rejected' : passed ? 'checks-passed' : 'needs-check'}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h4 className="min-w-0 truncate text-[12px] font-medium text-primary">{title}</h4>
+      <h4 className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
       {passed ? <div aria-label={COPY.viewLabel(title)} className="flex gap-1" role="group">
         <button aria-pressed={!actual} className={TOGGLE} onClick={() => setActual(false)} type="button">{COPY.whole}</button>
         <button aria-pressed={actual} className={TOGGLE} onClick={() => setActual(true)} type="button">{COPY.actual}</button>
       </div> : null}
     </div>
     <div className="grid grid-cols-2 gap-2">
-      <figure className="grid gap-1">
+      <figure className="grid min-w-0 gap-1">
         <figcaption className="text-[11px] text-secondary">{COPY.before}</figcaption>
-        <div className="grid h-[240px] place-items-center overflow-hidden rounded border border-border bg-input">
-          {crops && result?.status === 'checks-passed' ? <RgbaView crop={crops.before} label={`${title} ${COPY.before} ${COPY.actual}`} pixels={result.candidate.source} />
-            : <LibraryThumbnailImage alt={`${title} ${COPY.before}`} className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" />}
+        <div className={IMAGE_FRAME}>
+          {candidate ? <SamplePhoto crop={crops?.before} label={photoLabel(COPY.before)} pixels={candidate.source} />
+            : <LibraryThumbnailImage alt={photoLabel(COPY.before)} className={FITTED_IMAGE} fallback={null} value={ref?.thumbnail} />}
         </div>
       </figure>
-      <figure className="grid gap-1">
+      <figure className="grid min-w-0 gap-1">
         <figcaption className="text-[11px] text-secondary">{COPY.after}</figcaption>
-        <div className="grid h-[240px] place-items-center overflow-hidden rounded border border-border bg-input">
-          {result?.status === 'checks-passed' ? crops ? <RgbaView crop={crops.after} label={`${title} ${COPY.after} ${COPY.actual}`} pixels={result.candidate.preview} />
-            : <RgbaView className="max-h-full max-w-full" label={`${title} ${COPY.after}`} pixels={result.candidate.preview} />
-            : <p className="px-3 text-center text-[12px] text-secondary">{trial.reason ?? COPY.needsCheck}</p>}
+        <div className={IMAGE_FRAME}>
+          {candidate ? <SamplePhoto crop={crops?.after} label={photoLabel(COPY.after)} pixels={candidate.preview} />
+            : <p className="grid h-full place-items-center px-2 text-center text-[12px] text-secondary">{COPY.noSampleResult}</p>}
         </div>
       </figure>
     </div>
-    {view ? <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-secondary">
-      {/* A photo the method could not start on has nothing measured; its reason already says why. */}
-      {view.checks.filter(check => passed || check.status !== 'unavailable').map(check => <li key={check.metric}><span className="text-primary">{check.label}</span>: {check.statusLabel}</li>)}
-    </ul> : null}
+    {checkedAll ? <details className="text-[11px] text-secondary">
+      <summary className="focus-ring w-fit cursor-pointer">{COPY.checksPassed(checks.length)}</summary>
+      <ul className="mt-1 grid gap-1 pl-3">
+        {checks.map(check => <li key={check.metric}>{COPY.checkPassed(check.label)}</li>)}
+      </ul>
+    </details> : null}
+    {issues.length ? <ul className="grid gap-1 text-[12px] text-primary" data-project-method-sample-reason="true">
+      {issues.map(check => <li key={check.metric}>{projectMethodSampleCheckText(check.metric, check.label, check.status === 'fail' ? 'fail' : 'unavailable')}</li>)}
+    </ul> : !passed ? <p className="text-[12px] text-primary" data-project-method-sample-reason="true">{reason}</p> : null}
     {passed ? <div className="flex flex-wrap items-center gap-2">
-      <button aria-pressed={accepted} className={accepted ? PRIMARY : BUTTON} onClick={onAccept} type="button">{accepted ? COPY.accepted : COPY.accept}</button>
-      <button aria-pressed={rejected} className={BUTTON} onClick={onReject} type="button">{rejected ? COPY.rejected : COPY.reject}</button>
+      <button aria-pressed={accepted} className={accepted ? TOGGLE : PRIMARY} disabled={busy} onClick={onAccept} type="button">{accepted ? COPY.accepted : COPY.accept}</button>
+      <button aria-pressed={rejected} className={TOGGLE} disabled={busy} onClick={onReject} type="button">{rejected ? COPY.rejected : COPY.reject}</button>
       {rejected ? <><span className="text-[11px] text-secondary">{COPY.rejectedHelp}</span>
-        <button className={BUTTON} onClick={onReplace} type="button">{COPY.replace}</button></> : null}
-    </div> : <div className="flex flex-wrap items-center gap-2">
-      <p className="text-[12px] text-primary" data-project-method-sample-reason="true">{COPY.needsCheck}: {trial.reason}</p>
-      <button className={BUTTON} onClick={onReplace} type="button">{COPY.replace}</button>
-    </div>}
+        <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{COPY.replace}</button></> : null}
+    </div> : <button className={`${BUTTON} w-fit`} disabled={busy} onClick={onReplace} type="button">{COPY.replace}</button>}
   </li>;
 }

@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
+import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { ProjectMethodSampleCard } from './ProjectMethodProof';
+import type { ProjectSampleTrial } from './projectMethodFlow';
+import { PROJECT_METHODS_COPY as COPY, projectMethodSampleCheckText } from './projectMethodsCopy';
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+async function passedSample() {
+  const { trials } = await sampleTestProof(await sampleTestVersion());
+  const trial = trials[0]!;
+  if (trial.result.status !== 'checks-passed') throw new Error('Missing candidate');
+  return { trial, result: trial.result };
+}
+
+function renderSample(trial: ProjectSampleTrial) {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  render(<ul><ProjectMethodSampleCard accepted={false} busy={false} onAccept={vi.fn()} onReject={vi.fn()} onReplace={vi.fn()}
+    photo={undefined} rejected={false} trial={trial} /></ul>);
+}
+
+it('fits the whole large original and the whole result in the same sized frames and crops only at 100%', async () => {
+  const { trial, result } = await passedSample();
+  const source = { ...result.candidate.source, width: 5760, height: 3840, rgba: new Uint8Array(5760 * 3840 * 4) };
+  const preview = { width: 1200, height: 1200, rgba: new Uint8Array(1200 * 1200 * 4) };
+  renderSample({ refId: 'Shoe', witness: trial.sample, trial: { ...trial,
+    result: { ...result, candidate: { ...result.candidate, source, preview, width: 1200, height: 1200 } } }, reason: null });
+
+  const canvas = (side: string, zoom = '') => screen.getByRole<HTMLCanvasElement>('img', { name: `Shoe ${side}${zoom}` });
+  const expectWholePhoto = () => {
+    const before = canvas(COPY.before), after = canvas(COPY.after);
+    expect(screen.getByRole('button', { name: COPY.whole }).getAttribute('aria-pressed')).toBe('true');
+    expect([before.width, before.height]).toEqual([512, 341]);
+    expect([after.width, after.height]).toEqual([512, 512]);
+    expect(before.parentElement?.className).toBe(after.parentElement?.className);
+    for (const image of [before, after]) {
+      expect(image.classList.contains('absolute')).toBe(true);
+      expect(image.classList.contains('object-contain')).toBe(true);
+      expect(image.classList.contains('max-w-[142px]')).toBe(true);
+    }
+  };
+
+  expectWholePhoto();
+  fireEvent.click(screen.getByRole('button', { name: COPY.actual }));
+  for (const side of [COPY.before, COPY.after]) {
+    const image = canvas(side, ` ${COPY.actual}`);
+    expect([image.width, image.height]).toEqual([240, 240]);
+    expect([image.style.width, image.style.height]).toEqual(['240px', '240px']);
+  }
+  fireEvent.click(screen.getByRole('button', { name: COPY.whole }));
+  expectWholePhoto();
+});
+
+it('collapses passed checks to a single disclosure and shows actionable feedback for the failures alone', async () => {
+  const { trial, result } = await passedSample();
+  const check = result.receipt.checks[0]!;
+  const checkLabel = METHOD_CHECK_COPY[check.metric];
+  renderSample({ refId: 'Photo', witness: trial.sample, trial, reason: null });
+  const summary = screen.getByText(COPY.checksPassed(result.receipt.checks.length));
+  expect(summary.parentElement).toHaveProperty('open', false);
+  expect(screen.queryByRole('listitem', { name: COPY.checkPassed(checkLabel) })).toBeNull();
+  fireEvent.click(summary);
+  expect(summary.parentElement).toHaveProperty('open', true);
+  expect(screen.getByText(COPY.checkPassed(checkLabel))).toBeTruthy();
+
+  cleanup();
+  renderSample({ refId: 'Photo', witness: trial.sample, trial: { ...trial,
+    result: { status: 'needs-check', draft: result.candidate, receipt: { ...result.receipt,
+      checks: [{ ...check, status: 'fail' }, ...result.receipt.checks.slice(1)] } } }, reason: null });
+  expect(screen.queryByText(COPY.checksPassed(result.receipt.checks.length))).toBeNull();
+  expect(screen.queryByText(COPY.checkPassed(checkLabel))).toBeNull();
+  expect(screen.getByText(projectMethodSampleCheckText(check.metric, checkLabel, 'fail'))).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.accept })).toBeNull();
+  expect(screen.getByRole('button', { name: COPY.replace })).toBeTruthy();
+});

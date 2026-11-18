@@ -2,7 +2,7 @@ import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
 import { listProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
 import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
-import { acceptMethodSampleTrial, createMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
+import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
 import { editMethodVersion, methodVersionView } from '@/lib/automation/generalImage/methodVersionModel';
@@ -114,10 +114,12 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
 export const acceptProjectSample = (trial: ProjectSampleTrial) => trial.trial ? acceptMethodSampleTrial(trial.trial) : Promise.resolve(false);
 
 /** The proof binds the exact context in force when every sample was accepted. */
-export async function proveProjectMethod(version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'], trials: readonly ProjectSampleTrial[]) {
+export async function proveProjectMethod(version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'], trials: readonly ProjectSampleTrial[], name?: string) {
   if (trials.some(t => !t.trial || !t.witness)) return null;
   const context: MethodProofContext = { version, parameters, samples: trials.map(t => t.witness!) };
-  const proof = await createMethodSampleProof(context, trials.map(t => t.trial!));
+  const checked = trials.map(t => t.trial!);
+  if (name !== undefined) return nameMethodSampleProof(context, checked, name);
+  const proof = await createMethodSampleProof(context, checked);
   return proof ? { context, proof } : null;
 }
 

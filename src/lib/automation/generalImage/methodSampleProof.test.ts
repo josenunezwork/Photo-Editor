@@ -11,7 +11,7 @@ describe('local method sample proof', () => {
   });
 });
 
-import { acceptMethodSampleTrial, createMethodSampleProof, isIssuedMethodSampleProof, parseStoredMethodSampleProof, runMethodSampleTrial, verifyMethodSampleProof } from './methodSampleProof';
+import { acceptMethodSampleTrial, createMethodSampleProof, isIssuedMethodSampleProof, nameMethodSampleProof, parseStoredMethodSampleProof, runMethodSampleTrial, verifyMethodSampleProof } from './methodSampleProof';
 import { sampleTestProof, sampleTestVersion } from './methodSampleTestFixtures';
 import { digestGeneralImageMethodDefinition } from './methodProtocol';
 
@@ -22,6 +22,27 @@ it.each([3, 4, 5])('qualifies exactly %i source-bound accepted runner results', 
   expect(isIssuedMethodSampleProof(JSON.parse(JSON.stringify(proof)))).toBe(false);
   expect(parseStoredMethodSampleProof(JSON.parse(JSON.stringify(proof)))).toEqual(proof);
   expect(JSON.stringify(proof)).not.toMatch(/rgba|sourcePath|fileHandle/);
+});
+
+it('binds just a new name to the accepted photos and rejects unaccepted or changed plans', async () => {
+  const { context, proof, trials, sources } = await sampleTestProof(await sampleTestVersion());
+  const named = await nameMethodSampleProof(context, trials, '  Summer catalogue  ');
+  if (!named) throw new Error('No proof for the new name');
+  expect(named.context.version.definition).toEqual({ ...context.version.definition, name: 'Summer catalogue' });
+  expect(named.context.version.contentDigest).not.toBe(context.version.contentDigest);
+  expect(named.proof.trials.map(({ planDigest: _digest, ...rest }) => rest)).toEqual(proof.trials.map(({ planDigest: _digest, ...rest }) => rest));
+  const rerun = await runMethodSampleTrial(named.context.version, context.samples[0]!, sources[0]!);
+  expect(named.proof.trials[0]!.planDigest).toBe(rerun?.result.receipt.planDigest);
+  expect(await verifyMethodSampleProof(named.context.version, named.proof, named.context)).toBe(true);
+  expect(await verifyMethodSampleProof(named.context.version, proof)).toBe(false);
+  expect(isIssuedMethodSampleProof(named.proof)).toBe(true);
+  expect(await nameMethodSampleProof(context, trials, '   ')).toBeNull();
+  const unaccepted = await runMethodSampleTrial(context.version, context.samples[0]!, sources[0]!);
+  expect(await nameMethodSampleProof(context, [unaccepted!, ...trials.slice(1)], 'Another look')).toBeNull();
+  const result = trials[0]!.result;
+  if (result.status !== 'checks-passed') throw new Error('Missing candidate');
+  Object.assign(result.candidate, { transform: { ...result.candidate.transform, scale: 100 } });
+  expect(await nameMethodSampleProof(context, trials, 'Another look')).toBeNull();
 });
 
 it('hashes the issued proof and real sample receipts without a wire round trip', async () => {

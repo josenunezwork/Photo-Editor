@@ -124,7 +124,7 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
       : connection.phase === 'checking' ? COPY.engineChecking : COPY.engineNotConnected;
     return <div className="grid gap-2 border-t border-border pt-3" data-project-method-engine-choice="idle">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <p className="text-[12px] font-medium text-secondary">{COPY.engineTitle}</p>
+        {__AGENTIC_PROVIDERS__ ? <p className="text-[12px] font-medium text-secondary">{COPY.engineTitle}</p> : null}
         <p className="text-[11px] text-secondary" role="status">{status}</p>
         {canConnect ? <button className={BUTTON} onClick={() => void generalImageConnection.connect()} type="button">{connection.phase === 'found' ? COPY.engineConnect : COPY.engineCheck}</button> : null}
       </div>
