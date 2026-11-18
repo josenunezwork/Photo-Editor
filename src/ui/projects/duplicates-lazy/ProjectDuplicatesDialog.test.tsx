@@ -50,3 +50,27 @@ it('protects extra work by default and hands off only the chosen duplicates', as
   unmount();
   expect(signal.aborted).toBe(true);
 });
+
+it('always shows dimensions and only shows bytes when they distinguish the copies', async () => {
+  const sizedPhoto = (id: string, bytes: number, file = false): DuplicatePhoto => {
+    const entry = photo(id);
+    return file ? { ...entry, fileBytes: bytes } : { ...entry, ref: { ...entry.ref, storageBytes: bytes } };
+  };
+  const groups = [
+    [sizedPhoto('a', 139 * 1024), sizedPhoto('b', 139 * 1024 + 1)],
+    [sizedPhoto('c', 139 * 1024), sizedPhoto('d', 200 * 1024, true), photo('e')],
+  ];
+  const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 1, updatedAt: 1,
+    documents: groups.flat().map(entry => entry.ref) };
+  vi.mocked(scanProjectDuplicates).mockResolvedValue({ groups, unavailable: 0 });
+  render(<TooltipProvider><ProjectDuplicatesDialog project={project} busy={false} onClose={vi.fn()} onRemove={vi.fn()} /></TooltipProvider>);
+  const [sameSize, differentSizes] = await screen.findAllByRole('region');
+  expect(within(sameSize).getAllByText(COPY.dimensions(400, 400))).toHaveLength(2);
+  expect(sameSize.textContent).not.toContain(COPY.fileSize(139 * 1024));
+  const cards = within(differentSizes).getAllByRole('article');
+  expect(cards.map(card => card.querySelector('p')?.textContent)).toEqual([
+    COPY.dimensions(400, 400) + COPY.fileSize(139 * 1024),
+    COPY.dimensions(400, 400) + COPY.fileSize(200 * 1024),
+    COPY.dimensions(400, 400),
+  ]);
+});

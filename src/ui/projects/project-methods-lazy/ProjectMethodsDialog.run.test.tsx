@@ -45,7 +45,7 @@ async function catalogue() {
   return { project, ids, method, sources, version, proof };
 }
 
-function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept'>) {
+function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds'>) {
   return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
 }
 
@@ -91,12 +91,30 @@ it('opens directly at Apply, uses exactly the notice photos even with an unrelat
   expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual(photoIds);
 });
 
-it('starts a fresh run of the reviewed look for just the changed photo', async () => {
+it('keeps a two-photo finding on-device and scoped through applying a saved look', async () => {
+  const { ids, method, project } = await catalogue();
+  const targetPhotoIds = ids.slice(3);
+  mount({ project, selectedIds: ids.slice(0, 3), targetPhotoIds });
+  await screen.findByText(method.name);
+  expect(screen.queryByRole('button', { name: COPY.applyAll })).toBeNull();
+  expect((screen.getByRole('button', { name: COPY.newMethod }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.applySelected }));
+  await screen.findByText(COPY.runSelection(2));
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(ports.submit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
+  const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
+  expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, offlineOnly: true, targets: targetPhotoIds.map(documentRefId => ({ documentRefId })) });
+  expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual(targetPhotoIds);
+});
+
+it('starts a fresh run of the reviewed look with its offline setting for just the changed photo', async () => {
   const { ids, project, sources, version, proof } = await catalogue();
   const refId = ids[3]!;
   const source = (await methodSampleWitness(refId, sources[3]!))!;
   const reviewed = await createProjectMethodSubmission({ project, version, proof, dedupeKey: 'reviewed',
-    targets: [{ documentRefId: refId, source }], browserOnly: true });
+    targets: [{ documentRefId: refId, source }], browserOnly: true, offlineOnly: true });
   useAutomationJobsStore.setState({ jobs: [{ id: 'reviewed', plan: reviewed.plan } as AutomationJobRecord] });
   mount({ project, selectedIds: ids.slice(0, 3), reviewJobId: 'reviewed' });
   fireEvent.click(await screen.findByRole('button', { name: COPY.applyAgain }));
@@ -106,7 +124,7 @@ it('starts a fresh run of the reviewed look for just the changed photo', async (
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
-  expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, targets: [{ documentRefId: refId }] });
+  expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, offlineOnly: true, targets: [{ documentRefId: refId }] });
   expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual([refId]);
 });
 
@@ -192,6 +210,24 @@ it('counts smaller photos in the run scope and selects just those photos without
     fireEvent.click(screen.getByRole('button', { name: COPY.selectSmallerPhotos }));
     expect(select).toHaveBeenCalledExactlyOnceWith(project.id, ids.slice(0, 2));
     expect(close).toHaveBeenCalledTimes(1);
+    expect(ports.submit).not.toHaveBeenCalled();
+  } finally { unsubscribe(); }
+});
+
+it('counts smaller photos only inside a fixed group and keeps the look-wide export out of the group', async () => {
+  const { ids, project } = await catalogue();
+  const documents = project.documents.map((photo, index) => ({ ...photo, width: index < 2 ? 16 : 32, height: 32 }));
+  const select = vi.fn();
+  const unsubscribe = subscribeProjectReviewPhotos(select);
+  try {
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} onExportKept={vi.fn()} project={{ ...project, documents }}
+      selectedIds={[]} targetPhotoIds={ids.slice(1, 4)} /></TooltipProvider>);
+    const applyToGroup = await screen.findByRole('button', { name: COPY.applySelected });
+    expect(screen.queryByRole('button', { name: COPY.exportLookPhotos })).toBeNull();
+    fireEvent.click(applyToGroup);
+    expect(screen.getByText(COPY.smallerPhotos(1, 32, 32))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.selectSmallerPhotos }));
+    expect(select).toHaveBeenCalledExactlyOnceWith(project.id, [ids[1]]);
     expect(ports.submit).not.toHaveBeenCalled();
   } finally { unsubscribe(); }
 });

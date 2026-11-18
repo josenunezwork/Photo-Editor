@@ -12,7 +12,7 @@ import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLoca
 import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
-import { createProjectMethodSubmission, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { createProjectMethodSubmission, requireCurrentProjectLook, type ProjectMethodEnqueueRequest } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { MAX_PROJECT_METHOD_TARGETS } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
@@ -211,7 +211,7 @@ export async function startProjectMethodRun(projectId: string, total: number,
  */
 export async function projectMethodRunSubmission(project: LibraryProject, version: GeneralImageMethodVersion, proof: MethodSampleProof,
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void,
-  browserOnly?: true, signal?: AbortSignal): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
+  subjectPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly'>, signal?: AbortSignal): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
   await requireCurrentProjectLook(version);
   if (refIds.length > MAX_PROJECT_METHOD_TARGETS) throw new Error(PROJECT_METHOD_COPY.invalidSelection);
   const targets: { documentRefId: string; source: MethodSampleWitness }[] = [];
@@ -228,7 +228,7 @@ export async function projectMethodRunSubmission(project: LibraryProject, versio
   signal?.throwIfAborted();
   if (!targets.length) throw new Error(PROJECT_METHOD_COPY.noReadablePhotos);
   const submission = await createProjectMethodSubmission({ dedupeKey: `project-method:${project.id}:${version.methodId}:${version.version}:${crypto.randomUUID()}`,
-    project, version, proof, targets, browserOnly });
+    project, version, proof, targets, ...subjectPolicy });
   return { submission, unreadable };
 }
 

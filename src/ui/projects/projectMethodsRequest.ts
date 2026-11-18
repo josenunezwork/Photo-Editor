@@ -43,6 +43,7 @@ export interface OpenProjectMethodsFlow {
   readonly reviewSection?: ProjectMethodReviewSection;
   readonly newPhotos?: ProjectMethodNewPhotoScope;
   readonly staleLookId?: string;
+  readonly targetPhotoIds?: readonly string[];
 }
 const openFlows = new Map<string, OpenProjectMethodsFlow>();
 export function openProjectMethodsFlow(projectId: string): OpenProjectMethodsFlow | null { return openFlows.get(projectId) ?? null; }

@@ -497,14 +497,14 @@ describe('Project Detail confirmation recovery', () => {
 
     await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
     await user.click(screen.getByRole('button', { name: 'Remove Portrait from project' }));
-    const confirm = await screen.findByRole('button', { name: 'Remove Document' });
+    const confirm = await screen.findByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle });
     await user.click(confirm);
     expect((await screen.findByRole('alert')).textContent).toContain('Removal write failed.');
-    expect(screen.getByRole('alertdialog', { name: 'Remove Document' }).textContent).toContain('Portrait');
+    expect(screen.getByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle }).textContent).toContain(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody('Portrait', 'Portrait project'));
     expect(remove).toHaveBeenNthCalledWith(1, 'project-1', 'ref-1');
 
-    await user.click(screen.getByRole('button', { name: 'Remove Document' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Remove Document' })).toBeNull());
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle })).toBeNull());
     expect(remove).toHaveBeenNthCalledWith(2, 'project-1', 'ref-1');
   });
 
