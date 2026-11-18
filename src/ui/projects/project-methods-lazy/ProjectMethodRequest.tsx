@@ -102,19 +102,21 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           <input max={20} min={5} onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
             ref={marginSlider} step="any" type="range" value={settings.margin * 100} />
         </label>
-        <fieldset aria-describedby={backgroundConflictsWithBrief ? backgroundBriefId : undefined} className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.background}</legend>
-          {([['#ffffff', COPY.white], ['#f2f2f2', COPY.lightGrey]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
-            <input checked={settings.background.toLowerCase() === value} name="project-method-background" onChange={() => onSettingsChange({ ...settings, background: value })} type="radio" />{label}
-          </label>)}
-          <div className="flex items-center gap-1.5">
-            <input aria-label={COPY.pickBackground} className="focus-ring h-7 w-8 cursor-pointer rounded border border-border bg-input"
-              onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })} type="color"
-              value={backgroundValid ? settings.background.toLowerCase() : HAND_BUILT_DEFAULTS.background} />
-            <input aria-describedby={backgroundValid ? undefined : backgroundErrorId} aria-invalid={!backgroundValid} aria-label={COPY.backgroundHex}
-              className={`${INPUT} w-24 font-mono`} maxLength={7} onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })}
-              spellCheck={false} type="text" value={settings.background} />
+        <fieldset aria-describedby={backgroundConflictsWithBrief ? backgroundBriefId : undefined} className="grid min-w-0 gap-1.5 text-[12px] text-primary"><legend className="mb-1">{COPY.background}</legend>
+          <div className="flex flex-wrap items-center gap-3">
+            {([['#ffffff', COPY.white], ['#f2f2f2', COPY.lightGrey]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
+              <input checked={settings.background.toLowerCase() === value} name="project-method-background" onChange={() => onSettingsChange({ ...settings, background: value })} type="radio" />{label}
+            </label>)}
+            <div className="flex items-center gap-1.5">
+              <input aria-label={COPY.pickBackground} className="focus-ring h-7 w-8 cursor-pointer rounded border border-border bg-input"
+                onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })} type="color"
+                value={backgroundValid ? settings.background.toLowerCase() : HAND_BUILT_DEFAULTS.background} />
+              <input aria-describedby={backgroundValid ? undefined : backgroundErrorId} aria-invalid={!backgroundValid} aria-label={COPY.backgroundHex}
+                className={`${INPUT} w-24 font-mono`} maxLength={7} onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })}
+                spellCheck={false} type="text" value={settings.background} />
+            </div>
           </div>
-          {backgroundConflictsWithBrief ? <p className="basis-full text-[11px] text-secondary" id={backgroundBriefId}>{COPY.whiteBackgroundBrief}</p> : null}
+          {backgroundConflictsWithBrief ? <p className="text-[11px] text-secondary" id={backgroundBriefId}>{COPY.whiteBackgroundBrief}</p> : null}
         </fieldset>
         <fieldset className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.shadow}</legend>
           {([['keep', COPY.keepShadow], ['remove', COPY.removeShadow]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
