@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { runMethodFiles } from './catalogue/methodRun';
+import { escalateMethodRun } from './catalogue/methodEscalate';
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 
-const usage = 'npm run method -- run --method FILE --in DIR --out DIR [--parameters JSON] [--resume] [--jobs N] [--mattes DIR]\nLocal PNG/JPEG/WebP inputs, including nested product folders. No providers. --mattes holds mattes named <sha256 of the source file>.png; a method with a subject noun may also use the local SAM 3.1 runtime named in the engine settings. Inputs and existing outputs are never overwritten.\nWrites PNG, native .gimpshop, durable rows.ndjson, needs-check drafts and verified receipt.json. Jobs default to 2 and are capped by memory. Exit 0: all written; 2: needs-check entries; 1: invalid invocation or fatal delivery failure.';
+const usage = 'npm run method -- run --method FILE --in DIR --out DIR [--parameters JSON] [--resume] [--jobs N] [--mattes DIR] [--escalate --image-cost-micros N [--yes]]\nLocal PNG/JPEG/WebP inputs, including nested product folders. No providers. --mattes holds mattes named <sha256 of the source file>.png; a method with a subject noun may also use the local SAM 3.1 runtime named in the engine settings. Inputs and existing outputs are never overwritten.\nWrites PNG, native .gimpshop, durable rows.ndjson, needs-check drafts and verified receipt.json. Jobs default to 2 and are capped by memory. Also writes exceptions.json: each needs-check photo with its failed check and measured value. --escalate prints one planned engine request per exception under the per-photo cap --image-cost-micros (micro-dollars) and the total, and sends nothing; --yes also writes engine-queue.json for the engine command line, which still sends nothing by itself. Exit 0: all written; 2: needs-check entries; 1: invalid invocation or fatal delivery failure.';
 async function main() {
   const args = process.argv.slice(2).filter(arg => arg !== '--');
   if (args.includes('--help')) { console.log(usage); return; }
@@ -10,12 +11,16 @@ async function main() {
   const flags = new Map<string, string>();
   while (args.length) {
     const key = args.shift()!;
-    if (key === '--resume' && !flags.has(key)) { flags.set(key, 'true'); continue; }
+    if (['--resume', '--escalate', '--yes'].includes(key) && !flags.has(key)) { flags.set(key, 'true'); continue; }
     const value = args.shift();
-    if (!['--method', '--in', '--out', '--parameters', '--jobs', '--mattes'].includes(key) || flags.has(key) || !value) throw new Error(usage);
+    if (!['--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--image-cost-micros'].includes(key) || flags.has(key) || !value) throw new Error(usage);
     flags.set(key, value);
   }
   if (!flags.has('--method') || !flags.has('--in') || !flags.has('--out')) throw new Error(usage);
+  // The cap is checked before any photo is processed, so a bad escalation flag never costs a full local run.
+  const cap = flags.has('--image-cost-micros') ? Number(flags.get('--image-cost-micros')) : null;
+  if ((flags.has('--escalate') && (cap === null || !Number.isSafeInteger(cap) || cap <= 0 || cap > 100_000_000))
+    || (!flags.has('--escalate') && (flags.has('--yes') || cap !== null))) throw new Error(usage);
   const methodBytes = await readFile(flags.get('--method')!);
   if (methodBytes.length > 200000) throw new Error('Method file exceeds the size limit.');
   const rawParameters: unknown = JSON.parse(flags.get('--parameters') ?? '{}');
@@ -27,6 +32,13 @@ async function main() {
     onProgress: progress => { console.log(JSON.stringify({ type: 'photo', ...progress })); },
   });
   console.log(JSON.stringify({ methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written, needsCheck: receipt.needsCheck, providerRequests: 0, providerSpend: 0 }));
+  if (flags.has('--escalate')) {
+    const method: unknown = JSON.parse(methodBytes.toString('utf8'));
+    const name = method && typeof method === 'object' && 'name' in method && typeof method.name === 'string' ? method.name : 'Apply the project method';
+    const { plan, queue } = await escalateMethodRun({ input: flags.get('--in')!, out: flags.get('--out')!, receipt, goal: name, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
+    console.log(JSON.stringify({ type: 'escalation-plan', recipient: 'engine', photos: plan?.requests.length ?? 0, perPhotoCapMicros: cap, totalCapMicros: plan?.totalCapMicros ?? 0,
+      requests: plan?.requests ?? [], sent: 0, queue, ...(plan && !queue ? { next: 'Add --yes to write engine-queue.json.' } : {}) }));
+  }
   process.exitCode = receipt.needsCheck ? 2 : 0;
 }
 main().catch(error => { console.error(error instanceof Error ? error.message : 'Method run failed.'); process.exitCode = 1; });
