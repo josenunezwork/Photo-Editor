@@ -473,13 +473,13 @@ it('uses original subject bounds for defaults and retries only the enlargement r
     expect(mocks.tryOnSamples.mock.calls[1]![3]).toEqual(['a']);
     expect(mocks.tryOnSamples.mock.calls[1]![1].definition.parameters[0].default).toBe(0.12);
     expect(screen.getAllByText(COPY.previousSampleSettings)).toHaveLength(2);
-    expect(screen.getAllByRole('button', { name: COPY.accept, exact: true })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: COPY.accept })).toHaveLength(1);
     expect(screen.getByRole('button', { name: COPY.saveLook })).toHaveProperty('disabled', true);
 
     fireEvent.click(screen.getByRole('button', { name: COPY.tryOtherSamples }));
     await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(3));
     expect(mocks.tryOnSamples.mock.calls[2]![3].sort()).toEqual(['b', 'c']);
     expect(screen.queryByText(COPY.previousSampleSettings)).toBeNull();
-    expect(screen.getAllByRole('button', { name: COPY.accept, exact: true })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: COPY.accept })).toHaveLength(3);
   } finally { canvas.mockRestore(); }
 });
