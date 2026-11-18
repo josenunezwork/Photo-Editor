@@ -235,7 +235,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   reviewMore: 'More',
   undoAllKept: (count: number) => `Undo All Kept (${count})…`,
   undoAllTitle: 'Undo All Kept',
-  undoAllBody: (count: number) => `Put back the original for ${countNoun(count, 'photo')}? You can keep any of them again from its card.`,
+  undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep it again from its card.'
+    : `Put back the original for ${countNoun(count, 'photo')}? You can keep any of them again from its card.`,
   undoAllConfirm: 'Put Back Originals',
   undoAllProgress: (done: number, total: number) => `Putting back originals… ${done} of ${total}`,
   undoAllStop: 'Stop',

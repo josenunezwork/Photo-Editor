@@ -71,6 +71,7 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   const { user, dialog } = await openUndoAll(footer, 4);
   expect(dialog.getByText(COPY.undoAllBody(4))).toBeTruthy();
   expect(COPY.undoAllBody(42)).toBe('Put back the original for 42 photos? You can keep any of them again from its card.');
+  expect(COPY.undoAllBody(1)).toBe('Put back the original for 1 photo? You can keep it again from its card.');
   await user.click(dialog.getByRole('button', { name: COPY.cancel }));
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(undo).not.toHaveBeenCalled();
