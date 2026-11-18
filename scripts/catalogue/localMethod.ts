@@ -7,7 +7,7 @@ import { runLocalMethod, type LocalMethodResult, type LocalMethodSource } from '
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import {
   admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, deriveClassicalSubject, localMethodWorkingSource, resampleAlphaArea,
-  type SubjectMatteMeasures,
+  SUBJECT_MATTE_ADMISSION, type SubjectMatteMeasures,
 } from '@/lib/automation/generalImage/methodLocalSubject';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import { decodeSourceSrgb, type BrowserColorDecoder, type DecodeResult } from '../marketplaceBatch/decode';
@@ -23,7 +23,7 @@ export interface CatalogueSubjectSupport {
   readonly segmenter?: NonNullable<SegmenterPorts['sam31']>;
   /** A directory of agent-supplied mattes, each named `<sha256 of the original file bytes>.png`. */
   readonly matteDirectory?: string;
-  /** The on-device object model, used when the classical routes refuse and SAM 3.1 is not in play for this method. */
+  /** The on-device object model, used after the classical routes and any applicable SAM 3.1 attempt. */
   readonly objectModel?: LocalObjectModelPorts;
 }
 export interface CatalogueMethodInput {
@@ -73,8 +73,8 @@ async function suppliedMatte(directory: string, digest: string, width: number, h
 
 /**
  * Chooses the subject evidence for one source. Classical first; when it refuses, an agent-supplied matte or the local
- * SAM 3.1 answer for the method's subject noun, each admitted only by the photograph's own checks. Every outcome is
- * bound to the decoded pixels, and the receipt names the route.
+ * SAM 3.1 answer for the method's subject noun, followed by IS-Net on eligible refusals. Every answer passes
+ * independent photograph checks and is bound to the decoded pixels. The receipt names the route.
  */
 export async function resolveCatalogueSubject(method: unknown, source: Source, originalByteDigest: string, support: CatalogueSubjectSupport): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord } | null> {
   const parsed = parseStoredGeneralImageMethodDefinition(method);
@@ -106,21 +106,34 @@ export async function resolveCatalogueSubject(method: unknown, source: Source, o
   if (!found.reason && found.alpha) return { evidence: { ...bound, alpha: found.alpha, confidence: found.confidence, route: found.route }, record: { route: found.route, classicalReason: null, attempts } };
   const classicalReason = found.reason ?? 'no-subject';
   const noun = artifact.subjectPrompt;
-  if ((!noun || !support.segmenter) && support.objectModel) {
-    const outcome = await resolveLocalObjectSubject(source, classical, support.objectModel);
-    if (outcome) {
-      attempts.push(outcome.attempt);
-      if (outcome.status === 'admitted') return { evidence: { ...bound, alpha: outcome.alpha, confidence: outcome.confidence, route: LOCAL_OBJECT_ROUTE }, record: { route: LOCAL_OBJECT_ROUTE, classicalReason, attempts } };
-      return refuse(LOCAL_OBJECT_ROUTE, classicalReason + '; ' + outcome.reason, classicalReason);
+  const tryObject = async (route: string, samReason?: string) => {
+    const priorReason = samReason ? classicalReason + '; ' + samReason : classicalReason;
+    if (support.objectModel) {
+      const outcome = await resolveLocalObjectSubject(source, classical, support.objectModel);
+      if (outcome) {
+        attempts.push(outcome.attempt);
+        if (outcome.status === 'admitted') return { evidence: { ...bound, alpha: outcome.alpha, confidence: outcome.confidence, route: LOCAL_OBJECT_ROUTE }, record: { route: LOCAL_OBJECT_ROUTE, classicalReason, attempts } };
+        return refuse(LOCAL_OBJECT_ROUTE, priorReason + '; ' + outcome.reason, classicalReason);
+      }
     }
-  }
-  if (classical.hasAlpha || !noun || !support.segmenter) return refuse(found.route, classicalReason, classicalReason);
+    return refuse(route, priorReason, classicalReason);
+  };
+  if (classical.hasAlpha || !noun || !support.segmenter) return tryObject(found.route);
 
   let masks: Awaited<ReturnType<typeof segmentPromptedSubject>>;
   try { masks = await segmentPromptedSubject(source, noun, support.segmenter, AbortSignal.timeout(180_000)); }
-  catch { return refuse(found.route, classicalReason + '; local-segmenter-unavailable', classicalReason); }
-  if (!masks.detections.length) return refuse('sam31-text', classicalReason + '; subject-prompt-not-found', classicalReason);
-  if (rivalDetection(masks.detections)) return refuse('sam31-text', classicalReason + '; more-than-one-product', classicalReason);
+  catch {
+    attempts.push({ route: 'sam31-text', reason: 'local-segmenter-unavailable' });
+    return tryObject(found.route, 'local-segmenter-unavailable');
+  }
+  if (!masks.detections.length) {
+    attempts.push({ route: 'sam31-text', reason: 'subject-prompt-not-found' });
+    return tryObject('sam31-text', 'subject-prompt-not-found');
+  }
+  if (rivalDetection(masks.detections)) {
+    attempts.push({ route: 'sam31-text', reason: 'more-than-one-product' });
+    return refuse('sam31-text', classicalReason + '; more-than-one-product', classicalReason);
+  }
 
   const { working } = classical;
   const toWorking = (mask: Uint8Array) => resampleAlphaArea(mask, masks.width, masks.height, working.width, working.height);
@@ -134,7 +147,11 @@ export async function resolveCatalogueSubject(method: unknown, source: Source, o
     const alpha = upsampleAlpha8Bilinear(consolidated.mask, masks.width, masks.height, source.width, source.height);
     return { evidence: { ...bound, alpha, confidence: admittedMatteConfidence(measures), route: candidate.route }, record: { route: candidate.route, classicalReason, attempts } };
   }
-  return refuse(candidates.at(-1)!.route, classicalReason + '; ' + attempts.at(-1)!.reason!, classicalReason);
+  // An object-only model cannot overturn SAM's person or animal evidence.
+  const excludedSubject = attempts.find(attempt => (attempt.measures?.excludedOverlap ?? 0) > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap);
+  if (excludedSubject) return refuse(excludedSubject.route, classicalReason + '; person-or-animal', classicalReason);
+  const last = attempts.at(-1)!;
+  return tryObject(last.route, last.reason!);
 }
 
 /** Detached candidates only. Delivery and native project serialization belong to the explicit CLI destination path. */

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { LOCAL_OBJECT_ROUTE, type LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import type { Sam31Request, Sam31Response } from '@/lib/segmentation/sam31Protocol';
 import { localMethodFixture } from '@/test/localMethodFixture';
 import { prepareCatalogueMethod } from './localMethod';
 
@@ -40,12 +41,48 @@ describe('command-line methods with the on-device object model and no SAM worker
     expect(model.segmentObject).toHaveBeenCalledOnce();
   });
 
-  it('stays out of the way when the method names a noun and a SAM worker is configured', async () => {
+  it('runs IS-Net after an unavailable SAM attempt', async () => {
     const model = objectModel();
     const segmenter = { segment: vi.fn(async () => { throw new Error('offline'); }) };
     const result = await prepareCatalogueMethod({ method: await nounMethod('jar'), bytes: darkOnDarkCloth(), subject: { objectModel: model, segmenter } });
-    expect(result.status).toBe('needs-check');
+    expect(result.status).toBe('checks-passed');
+    expect(segmenter.segment).toHaveBeenCalledOnce();
+    expect(model.segmentObject).toHaveBeenCalledOnce();
+    expect(result.receipt).toMatchObject({ subjectAdmission: { route: LOCAL_OBJECT_ROUTE, attempts: [
+      { route: 'sam31-text', reason: 'local-segmenter-unavailable' },
+      { route: LOCAL_OBJECT_ROUTE, reason: null },
+    ] } });
+  });
+
+  it.each([false, true])('keeps the SAM decision when its subject passes or overlaps an animal (%s)', async excluded => {
+    const model = objectModel();
+    const alpha8Base64 = Buffer.from(Uint8Array.from({ length: W * H }, (_, i) => inProduct(i % W, Math.floor(i / W)) ? 255 : 0)).toString('base64');
+    const segmenter = { segment: vi.fn(async (request: Sam31Request): Promise<Sam31Response> => ({
+      masks: request.mode === 'interactive' || request.text === 'jar' || excluded && request.text === 'animal'
+        ? [{ alpha8Base64, score: 0.98, scoreKind: request.mode === 'interactive' ? 'predicted-iou' : 'detector-confidence' }]
+        : [],
+    } as Sam31Response)) };
+    const result = await prepareCatalogueMethod({ method: await nounMethod('jar'), bytes: darkOnDarkCloth(), subject: { objectModel: model, segmenter } });
     expect(model.segmentObject).not.toHaveBeenCalled();
-    expect(segmenter.segment).toHaveBeenCalled();
+    if (excluded) {
+      expect(result.status).toBe('needs-check');
+      expect(result.receipt.failures.join()).toContain('person-or-animal');
+    } else {
+      expect(result.status).toBe('checks-passed');
+      expect(result.receipt).toMatchObject({ subject: { route: 'sam31-box' } });
+    }
+  });
+
+  it('does not ask either model once a classical matte is admitted', async () => {
+    const data = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i++) data.set([12, 12, 14, inProduct(i % W, Math.floor(i / W)) ? 255 : 0], i * 4);
+    const bytes = encodeRgba8Png({ width: W, height: H, data });
+    const model = objectModel();
+    const segmenter = { segment: vi.fn(async () => { throw new Error('unexpected SAM call'); }) };
+    const result = await prepareCatalogueMethod({ method: await nounMethod('jar'), bytes, subject: { objectModel: model, segmenter } });
+    expect(result.status).toBe('checks-passed');
+    expect(result.receipt).toMatchObject({ subject: { route: 'source-alpha' } });
+    expect(segmenter.segment).not.toHaveBeenCalled();
+    expect(model.segmentObject).not.toHaveBeenCalled();
   });
 });
