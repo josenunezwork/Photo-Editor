@@ -1,0 +1,100 @@
+import { isRecord } from '@/lib/guards';
+
+/**
+ * What Ask kept on each saved photo, so a later visit can build on it: the kept operations' names and
+ * numbers, the words that asked for them, and the ids and fingerprints of the adjustment nodes the
+ * Keep wrote, so a later visit can tell whether the photo still carries them. No pixels, masks or regions. It sits under its own key beside the photo conversations; a build that
+ * does not know the key never reads it, and a record of any other version reads as nothing remembered.
+ */
+export const ASK_PHOTO_EDIT_MEMORY_KEY = 'gimpshop:ask-photo-edit-memory:v1';
+export const ASK_PHOTO_EDIT_MEMORY_VERSION = 1;
+export const ASK_PHOTO_EDIT_MEMORY_PHOTO_LIMIT = 400;
+export const ASK_PHOTO_EDIT_MEMORY_KEEP_LIMIT = 4;
+const OPERATION_LIMIT = 8;
+const FIELD_LIMIT = 12;
+const WORDING_LIMIT = 8;
+const EFFECT_LIMIT = 24;
+
+/** One kept operation: its kind and its numeric fields, exactly as the draft graph held them. */
+export type StoredAskKeptOperation = Readonly<{ kind: string; values: Readonly<Record<string, number>> }>;
+/** An adjustment node the Keep wrote: its document id and a fingerprint of its type and settings. */
+export type StoredAskKeptEffect = Readonly<{ id: string; print: string }>;
+export interface StoredAskKeep {
+  /** One Ask visit to the photo. A second Keep in the same visit replaces that visit's entry, since it carries the first. */
+  readonly visit: string;
+  readonly operations: readonly StoredAskKeptOperation[];
+  readonly wordings: readonly string[];
+  readonly effects: readonly StoredAskKeptEffect[];
+}
+interface PhotoMemory { key: string; keeps: readonly StoredAskKeep[] }
+
+const shortText = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
+
+function isKeptOperation(value: unknown): value is StoredAskKeptOperation {
+  if (!isRecord(value) || !shortText(value.kind, 40) || !isRecord(value.values)) return false;
+  const entries = Object.entries(value.values);
+  return entries.length <= FIELD_LIMIT && entries.every(([field, amount]) => field.length <= 40 && typeof amount === 'number' && Number.isSafeInteger(amount));
+}
+const isKeptEffect = (value: unknown): value is StoredAskKeptEffect => isRecord(value) && shortText(value.id, 160) && shortText(value.print, 80);
+function isKeep(value: unknown): value is StoredAskKeep {
+  return isRecord(value) && shortText(value.visit, 80)
+    && Array.isArray(value.effects) && value.effects.length > 0 && value.effects.length <= EFFECT_LIMIT && value.effects.every(isKeptEffect)
+    && Array.isArray(value.operations) && value.operations.length <= OPERATION_LIMIT && value.operations.every(isKeptOperation)
+    && Array.isArray(value.wordings) && value.wordings.length <= WORDING_LIMIT && value.wordings.every(wording => shortText(wording, 2000));
+}
+/** Only fields this version names survive a read, so nothing unexpected is carried forward on the next write. */
+function copyKeep(keep: StoredAskKeep): StoredAskKeep {
+  return {
+    visit: keep.visit, wordings: [...keep.wordings],
+    effects: keep.effects.map(effect => ({ id: effect.id, print: effect.print })),
+    operations: keep.operations.map(operation => ({ kind: operation.kind, values: { ...operation.values } })),
+  };
+}
+
+/** Null when another version owns the record: this build neither reads nor overwrites it. */
+function readAll(): PhotoMemory[] | null {
+  const encoded = localStorage.getItem(ASK_PHOTO_EDIT_MEMORY_KEY);
+  if (!encoded) return [];
+  let raw: unknown;
+  try { raw = JSON.parse(encoded); } catch { return []; }
+  if (isRecord(raw) && raw.version !== ASK_PHOTO_EDIT_MEMORY_VERSION) return null;
+  if (!isRecord(raw) || !Array.isArray(raw.photos)) return [];
+  return raw.photos.flatMap((entry): PhotoMemory[] => {
+    if (!isRecord(entry) || !shortText(entry.key, 1000) || !Array.isArray(entry.keeps) || entry.keeps.length > ASK_PHOTO_EDIT_MEMORY_KEEP_LIMIT
+      || !entry.keeps.every(isKeep)) return [];
+    return [{ key: entry.key, keeps: entry.keeps.map(copyKeep) }];
+  });
+}
+function writeAll(photos: readonly PhotoMemory[]): void {
+  if (photos.length === 0) localStorage.removeItem(ASK_PHOTO_EDIT_MEMORY_KEY);
+  else localStorage.setItem(ASK_PHOTO_EDIT_MEMORY_KEY, JSON.stringify({ version: ASK_PHOTO_EDIT_MEMORY_VERSION, photos }));
+}
+
+/** The photo's kept edits, oldest first. Empty when nothing is remembered or the record cannot be read. */
+export function readAskPhotoEditMemory(key: string): readonly StoredAskKeep[] {
+  try { return readAll()?.find(entry => entry.key === key)?.keeps ?? []; }
+  catch { return []; }
+}
+
+/** Records a Keep. False when storage refused it; a Keep never depends on this succeeding. */
+export function recordAskPhotoKeep(key: string, keep: StoredAskKeep): boolean {
+  if (!isKeep(keep)) return false;
+  try {
+    const photos = readAll();
+    if (!photos) return false;
+    const current = photos.find(entry => entry.key === key);
+    const keeps = [...(current?.keeps ?? []).filter(entry => entry.visit !== keep.visit), copyKeep(keep)].slice(-ASK_PHOTO_EDIT_MEMORY_KEEP_LIMIT);
+    const next = [...photos.filter(entry => entry !== current), { key, keeps }].slice(-ASK_PHOTO_EDIT_MEMORY_PHOTO_LIMIT);
+    writeAll(next);
+    return true;
+  } catch { return false; }
+}
+
+export function clearAskPhotoEditMemory(key: string): boolean {
+  try {
+    const photos = readAll();
+    if (!photos) return false;
+    if (photos.some(entry => entry.key === key)) writeAll(photos.filter(entry => entry.key !== key));
+    return true;
+  } catch { return false; }
+}
