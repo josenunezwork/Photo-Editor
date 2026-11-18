@@ -904,7 +904,7 @@ export function ProjectsSection() {
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 sm:px-10">
           <div className="mx-auto flex min-h-full max-w-[1100px] flex-col">
-          <HubPhotoEntry prominent={!hasNothing} onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
+          <HubPhotoEntry compact={!hasNothing} prominent={!hasNothing} onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
           {/* Grid-scoped toolbar: renders only over the grid (never above
               ProjectDetail) and only when the library is non-empty — the empty
               state carries its own create CTA, so the toolbar is suppressed there. */}
