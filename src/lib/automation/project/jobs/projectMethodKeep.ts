@@ -8,6 +8,7 @@ import type { ProjectMethodCandidateRecord, ProjectMethodKeepJournal, ProjectMet
 import { decodeProjectMethodKeep, ProjectMethodNotPublishedError } from './projectMethodTypes';
 import { methodJobJson, projectMethodTargetCurrent, readProjectMethodPlan } from './projectMethodPlan';
 import type { AutomationJobItem } from './types';
+import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
 
 export interface ProjectMethodPublicationRequest {
   readonly projectId: string;
@@ -34,12 +35,13 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
   /** Starts the journal only after tab activation and isolation, and restores only if the journal accepts the intent. */
   readonly undo: (request: ProjectMethodUndoRequest, start: () => Promise<boolean>) => Promise<boolean | ProjectMethodUndoRefusal>;
   /**
-   * A known refusal, such as a photo larger than this device's graphics can open, is found before the durable intent
-   * so it never becomes an uncertain Keep that can no longer be retried elsewhere.
+   * Read-only checks shared by Review and Keep. Recheck before decoding/reopening a photo or writing an intent.
    */
-  readonly refusePublication?: (target: ProjectMethodTarget) => string | null;
+  readonly refusePublication?: (project: LibraryProject, target: ProjectMethodTarget,
+    profile: GeneralImageMethodRecipeArtifact['targetProfile'], availableBytes?: number | null) => Promise<ProjectMethodKeepRefusal | null>;
 }
-export type ProjectMethodKeepOutcome = 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'cannot-open' | 'not-kept' | 'editor-busy';
+export type ProjectMethodKeepRefusal = 'cannot-open' | 'keep-storage' | 'versions-full';
+export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | 'editor-busy';
 
 /** Called only by the person's Keep action; a run or sample approval never calls this function. */
 export async function keepProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts,
@@ -59,21 +61,23 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
   try {
     const job = (await ports.database.load(jobId)).job;
     if (!job || job.lease || !['succeeded', 'interrupted', 'failed', 'cancelled', 'paused'].includes(job.status)) return 'unavailable';
-    const { scope, projectId } = await readProjectMethodPlan(job.plan);
+    const { scope, projectId, version } = await readProjectMethodPlan(job.plan);
     const ledger = await ports.database.listItems(jobId);
     const item = ledger.items.find(row => row.ordinal === ordinal);
     const target = scope.targets[ordinal];
     if (!item || item.status !== 'succeeded' || !item.methodResult || !target || item.documentRefId !== target.documentRefId) return 'unavailable';
     if (item.methodKeep) return item.methodKeep.state === 'kept' ? 'already-kept' : 'uncertain';
-    const candidate = await ports.database.readMethodCandidate(jobId, ordinal);
-    if (!candidate) return 'storage-refused';
     const project = await ports.getProject(projectId);
     if (!projectMethodTargetCurrent(project, scope, target)) return 'stale-source';
+    if (version.definition.schema !== 'general-image-method-v6') return 'unavailable';
+    const refusal = await ports.refusePublication?.(project!, target, version.definition.artifact.targetProfile);
+    if (refusal) return refusal;
+    const candidate = await ports.database.readMethodCandidate(jobId, ordinal);
+    if (!candidate) return 'storage-refused';
     const source = await ports.readSource(project!, target.documentRefId);
     if (methodJobJson(await methodSampleWitness(projectMethodSource(target).id, source)) !== methodJobJson(projectMethodSource(target))) return 'stale-source';
     const latest = await ports.getProject(projectId);
     if (!projectMethodTargetCurrent(latest, scope, target)) return 'stale-source';
-    if (ports.refusePublication?.(target)) return 'cannot-open';
     intent = { operationId: crypto.randomUUID(), state: 'intent' };
     if ((await ports.database.writeMethodKeepJournal(jobId, ordinal, null, intent)).status !== 'updated') return 'uncertain';
     // The durable intent precedes the only publication call. A crash from here is never automatically replayed.
@@ -95,7 +99,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       if (error instanceof ProjectMethodNotPublishedError) {
         try {
           if ((await ports.database.releaseMethodKeepIntent(jobId, ordinal, intent, error.markerWritten)).status === 'updated') {
-            return error.editorBusy ? 'editor-busy' : 'not-kept';
+            return error.editorBusy ? 'editor-busy' : error.storageFull ? 'keep-storage' : 'not-kept';
           }
         } catch { /* Fall through to uncertain. */ }
       }

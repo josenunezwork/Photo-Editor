@@ -138,6 +138,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(review).toHaveAttribute('data-project-method-review', 'ready', { timeout: 900_000 });
   const results = dialog.locator('[data-project-method-result]');
   await expect(results).toHaveCount(8);
+  await expect(review.getByText(COPY.resultSize(1200, 1200))).toBeVisible();
   expect(await storedRefs(page, project.id)).toEqual(before);
   const changed = await dialog.locator('[data-project-method-result-state="changed"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-result')!));
   const needsCheck = dialog.locator('[data-project-method-result-state="needs-check"]');
@@ -145,40 +146,52 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   expect(await needsCheck.count()).toBeGreaterThan(0);
   const skipped = await needsCheck.count();
   await expect(page.locator('[data-project-job-outcome]')).toContainText(automationJobPhotoCountsLabel({ processed: changed.length, skipped, needsCheck: skipped }, 'prepared'));
-  const readySection = review.getByRole('region', { name: COPY.readySection(changed.length) });
+  await expect(review.locator('[data-project-method-keep-checking]')).toHaveCount(0);
+  const preparedSection = review.locator('[aria-labelledby="method-review-prepared"]');
+  const canKeep = preparedSection.locator('[data-project-method-result-state="changed"]:not([data-project-method-keep-refusal])');
+  const eligible = await canKeep.count();
   const checksSection = review.getByRole('region', { name: COPY.checksSection(skipped) });
   const footer = dialog.locator('[data-project-method-review-footer]');
-  await expect(readySection.locator('[data-project-method-result]')).toHaveCount(changed.length);
+  await expect(preparedSection.locator('[data-project-method-result]')).toHaveCount(changed.length);
   await expect(checksSection.locator('[data-project-method-result]')).toHaveCount(skipped);
   await expect(checksSection.getByRole('button', { name: COPY.openInEditor })).toHaveCount(skipped);
   await expect(dialog.getByRole('button', { name: COPY.openInAsk })).toHaveCount(0);
   await expect(footer.getByText(COPY.keptCount(0, changed.length))).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('review-1440.png') });
   await page.setViewportSize({ width: 1280, height: 720 });
-  await expect(footer.getByRole('button', { name: COPY.keepPassing(changed.length) })).toBeInViewport();
+  await expect(footer.getByRole('button', { name: COPY.keepPassing(eligible) })).toBeInViewport();
   await expect(footer.getByRole('button', { name: COPY.done })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('review-1280.png') });
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // The first ready result compares both sides and has an individual Keep.
-  const firstReady = readySection.locator('[data-project-method-result]').first();
+  const firstReady = canKeep.first();
+  const firstReadyId = await firstReady.getAttribute('data-project-method-result');
+  const firstResult = preparedSection.locator(`[data-project-method-result="${firstReadyId}"]`);
   await expect(firstReady.getByRole('img', { name: new RegExp(` ${COPY.before}$`) })).toBeVisible();
   await expect(firstReady.getByRole('img', { name: new RegExp(` ${COPY.after}$`) })).toBeVisible();
   await firstReady.getByRole('button', { name: COPY.keep, exact: true }).click();
-  await expect(firstReady).toHaveAttribute('data-project-method-result-state', 'kept', { timeout: 120_000 });
+  await expect(firstResult).toHaveAttribute('data-project-method-result-state', 'kept', { timeout: 120_000 });
   await expect(footer.getByText(COPY.keptCount(1, changed.length))).toBeVisible();
 
   // Keep All Ready names exactly the ready results; one command and one version per photo. A photo larger than
   // this device can open or save editably is refused before anything changes and stays ready to keep elsewhere.
-  await footer.getByRole('button', { name: COPY.keepPassing(changed.length - 1) }).click();
+  await footer.getByRole('button', { name: COPY.keepPassing(eligible - 1) }).click();
   await expect(dialog.locator('[data-project-method-activity="keep"]')).toHaveCount(0, { timeout: 600_000 });
   await expect(dialog).toBeVisible();
   const keptIds = await dialog.locator('[data-project-method-result-state="kept"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-result')!));
   expect(keptIds.length).toBeGreaterThanOrEqual(3);
   await expect(footer.getByText(COPY.keptCount(keptIds.length, changed.length))).toBeVisible();
   for (const id of changed.filter(item => !keptIds.includes(item))) {
-    await expect(dialog.locator(`[data-project-method-result="${id}"]`)).toHaveAttribute('data-project-method-result-state', 'changed');
-    await expect(dialog.locator(`[data-project-method-result="${id}"]`)).toContainText(new RegExp(`${COPY.keepOutcome['cannot-open'].slice(0, 30)}|${COPY.keepOutcome['not-kept'].slice(0, 30)}`));
+    const card = dialog.locator(`[data-project-method-result="${id}"]`);
+    await expect(card).toHaveAttribute('data-project-method-result-state', 'changed');
+    const refusal = await card.getAttribute('data-project-method-keep-refusal');
+    if (refusal === 'cannot-open' || refusal === 'keep-storage' || refusal === 'versions-full') {
+      await expect(card).toContainText(COPY.keepOutcome[refusal]);
+      await expect(card.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
+    } else {
+      await expect(card).toContainText(COPY.keepOutcome['not-kept']);
+    }
   }
   const kept = await storedRefs(page, project.id);
   for (const ref of kept) {

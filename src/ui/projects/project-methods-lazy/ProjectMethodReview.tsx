@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { keepProjectMethodResults, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { keepProjectMethodResults, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
+  type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
+import { projectSnapshotStorageHeadroom } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -42,9 +45,19 @@ function ReviewJob({ jobId, project, actions, footerHost, onDone, onOpenInAsk, o
   const [activity, setActivity] = useState<{ kind: 'keep'; done: number; total: number } | { kind: 'undo' } | null>(null);
   const busy = activity !== null;
   const [messages, setMessages] = useState<ReadonlyMap<number, string>>(new Map());
+  const [keepChecks, setKeepChecks] = useState<ReadonlyMap<number, ProjectMethodKeepRefusal | null>>(new Map());
   const loading = useRef(false);
   const refreshVersion = useRef(0);
   const terminal = job ? TERMINAL.has(job.status) && !job.lease : false;
+  const targets = job?.plan.projectMethod?.targets;
+  const versionJson = job?.plan.projectMethod?.versionJson;
+  const profile = useMemo(() => {
+    if (!versionJson) return null;
+    try {
+      const definition = parseStoredGeneralImageMethodVersion(JSON.parse(versionJson))?.definition;
+      return definition?.schema === 'general-image-method-v6' ? definition.artifact.targetProfile : null;
+    } catch { return null; }
+  }, [versionJson]);
 
   const refresh = useCallback(async (recoverUndo = false) => {
     const version = ++refreshVersion.current;
@@ -78,6 +91,29 @@ function ReviewJob({ jobId, project, actions, footerHost, onDone, onOpenInAsk, o
       setPreviews(current => new Map(current).set(next.ordinal, comparison));
     })();
   }, [jobId, rows, previews]);
+  useEffect(() => {
+    if (!actions || !targets || !profile || busy) return;
+    const check = projectMethodKeepPorts(actions).refusePublication;
+    if (!check || !rows.some(row => row.state === 'changed')) return;
+    let current = true;
+    let sequence = 0;
+    const assess = async () => {
+      const pass = ++sequence;
+      const available = await projectSnapshotStorageHeadroom();
+      for (const row of rows) {
+        if (!current || pass !== sequence) return;
+        const target = targets[row.ordinal];
+        if (!target || row.state !== 'changed') continue;
+        const refusal = await check(project, target, profile, available).catch(() => null);
+        if (!current || pass !== sequence) return;
+        setKeepChecks(previous => previous.get(row.ordinal) === refusal ? previous : new Map(previous).set(row.ordinal, refusal));
+      }
+    };
+    const refreshCapacity = () => { void assess(); };
+    refreshCapacity();
+    window.addEventListener('focus', refreshCapacity);
+    return () => { current = false; window.removeEventListener('focus', refreshCapacity); };
+  }, [actions, busy, targets, profile, project, rows]);
 
   const keep = async (ordinals: readonly number[]) => {
     if (!actions || busy || !ordinals.length) return;
@@ -100,7 +136,9 @@ function ReviewJob({ jobId, project, actions, footerHost, onDone, onOpenInAsk, o
   };
   const prepared = rows.filter(isPrepared);
   const kept = prepared.filter(row => row.state === 'kept').length;
-  const passing = passingOrdinals(prepared);
+  const awaitingCheck = (ordinal: number) => Boolean(actions && profile && targets?.[ordinal] && !keepChecks.has(ordinal));
+  const hasRefusals = prepared.some(row => row.state === 'changed' && Boolean(keepChecks.get(row.ordinal)));
+  const passing = passingOrdinals(prepared).filter(ordinal => !awaitingCheck(ordinal) && !keepChecks.get(ordinal));
   const remaining = rows.filter(row => !isPrepared(row));
   const checks = terminal ? remaining : remaining.filter(row => row.state === 'needs-check' || row.state === 'uncertain');
   const pending = terminal ? [] : remaining.filter(row => row.state === 'pending' || row.state === 'running');
@@ -139,21 +177,29 @@ function ReviewJob({ jobId, project, actions, footerHost, onDone, onOpenInAsk, o
       <h3 className="text-[13px] font-semibold text-primary" id="project-method-review-title">{COPY.reviewTitle}</h3>
       {!terminal ? <p className="text-[12px] text-secondary" role="status">{total ? COPY.preparing(progress, total) : COPY.starting}</p> : null}
     </div>
+    {profile ? <p className="text-[12px] text-secondary">{COPY.resultSize(profile.width, profile.height)}</p> : null}
     {terminal && job?.status !== 'succeeded' && done < total ? <p className="text-[12px] text-secondary">{COPY.runStopped(done, total)}</p> : null}
     {terminal && !actions && (passing.length > 0 || kept > 0) ? <p className="text-[12px] text-secondary">{COPY.keepUnavailable}</p> : null}
     {prepared.length ? <section aria-labelledby="method-review-prepared" className="grid gap-2">
-      <h4 className="text-[13px] font-semibold text-primary" id="method-review-prepared">{COPY.readySection(prepared.length)}</h4>
+      <h4 className="text-[13px] font-semibold text-primary" id="method-review-prepared">
+        {hasRefusals ? COPY.preparedSection(prepared.length) : COPY.readySection(prepared.length)}
+      </h4>
       <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3">
         {prepared.map(row => {
           const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
           const comparison = previews.get(row.ordinal);
-          const message = messages.get(row.ordinal);
-          const needsEditor = message === COPY.undoOutcome.edited || message === COPY.undoOutcome['editor-check'] || message === COPY.undoOutcome['close-editor'];
-          return <li className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state} key={row.ordinal}>
+          const refusal = row.state === 'changed' ? keepChecks.get(row.ordinal) : null;
+          const checking = row.state === 'changed' && awaitingCheck(row.ordinal);
+          const message = refusal ? COPY.keepOutcome[refusal] : messages.get(row.ordinal);
+          const needsEditor = refusal === 'keep-storage' || refusal === 'versions-full'
+            || message === COPY.keepOutcome['keep-storage'] || message === COPY.keepOutcome['versions-full']
+            || message === COPY.undoOutcome.edited || message === COPY.undoOutcome['editor-check'] || message === COPY.undoOutcome['close-editor'];
+          return <li className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
+            data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal}>
             <ProjectMethodComparison afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview} comparison={comparison ?? null} title={title} />
             <div className="flex min-h-8 flex-wrap items-center gap-2">
-              {row.state === 'changed' && terminal && actions
-                ? <button className={PRIMARY} disabled={busy} onClick={() => void keep([row.ordinal])} type="button">{COPY.keep}</button> : null}
+              {row.state === 'changed' && terminal && actions && !refusal
+                ? <button className={PRIMARY} disabled={busy || checking} onClick={() => void keep([row.ordinal])} type="button">{COPY.keep}</button> : null}
               {row.state === 'kept' ? <>
                 <span className="text-[12px] font-medium text-primary">{COPY.kept}</span>
                 {terminal && actions ? <button className={BUTTON} disabled={busy} onClick={() => void undo(row.ordinal)} type="button">{COPY.undo}</button> : null}

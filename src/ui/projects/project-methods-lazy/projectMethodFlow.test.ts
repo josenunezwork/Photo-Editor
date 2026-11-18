@@ -184,11 +184,17 @@ describe('project method runs', () => {
     expect(passingOrdinals(await projectMethodResultRows(s.database, 'run-two'))).toEqual([1, 2]);
   });
 
-  it('refuses Keep of a photo this device cannot open before any durable intent, so it stays keepable elsewhere', async () => {
+  it.each(['cannot-open', 'keep-storage'] as const)('refuses %s before reading the candidate or writing a Keep intent', async refusal => {
     const s = await methodJobTestSetup();
     await s.coordinator.runNext();
-    const ports = { database: s.database, ...s.publication, refusePublication: () => 'texture-limit' };
-    expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['cannot-open']);
+    s.publication.readSource.mockClear();
+    const candidate = vi.spyOn(s.database, 'readMethodCandidate');
+    const journal = vi.spyOn(s.database, 'writeMethodKeepJournal');
+    const ports = { database: s.database, ...s.publication, refusePublication: async () => refusal };
+    expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual([refusal]);
+    expect(candidate).not.toHaveBeenCalled();
+    expect(journal).not.toHaveBeenCalled();
+    expect(s.publication.readSource).not.toHaveBeenCalled();
     expect(s.publication.publish).not.toHaveBeenCalled();
     expect((await projectMethodResultRows(s.database, 'method-job'))[0]!.state).toBe('changed');
     expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['kept']);

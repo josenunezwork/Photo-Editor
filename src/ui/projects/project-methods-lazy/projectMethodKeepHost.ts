@@ -3,10 +3,15 @@ import { createProjectMethodLibraryPorts, type ProjectMethodPhotoContext } from 
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { ProjectMethodKeepPorts } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { projectMethodSource } from '@/lib/automation/project/jobs/projectMethodTypes';
-import { loadProjectStrict } from '@/lib/library/libraryDb';
+import { loadProjectStrict, MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
+import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
+  projectSnapshotStorageHeadroom } from '@/lib/library/projectDocuments';
+import { projectMethodResultDocument } from '@/lib/automation/project/jobs/projectMethodResources';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
-import type { Document } from '@/model/Document';
+import { documentTextureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
@@ -40,7 +45,8 @@ function actions(): CanvasActions {
 export function projectMethodKeepPorts(current: CanvasActions) {
   liveActions = current;
   if (ports) return ports;
-  const capture = (document: Document) => actions().captureLibrarySnapshot('editable', { documentId: document.id, expectedDocument: document, expectedRevision: document.revision });
+  const capture = (document: Document) => actions().captureLibrarySnapshot('editable', { documentId: document.id, expectedDocument: document,
+    expectedRevision: document.revision, ownedFresh: true });
   const thumbnail = (document: Document) => captureFittingLibraryThumbnail(async () => (await actions().snapshotComposite({ maxEdge: 192, documentId: document.id,
     expectedDocument: document, expectedRevision: document.revision }))?.dataUrl ?? null);
   const context = (assertActive: () => boolean, isolationToken?: DocumentIsolationToken): ProjectMethodPhotoContext => {
@@ -88,10 +94,24 @@ export function projectMethodKeepPorts(current: CanvasActions) {
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
   });
-  ports = { ...created, refusePublication: target => {
+  ports = { ...created, async refusePublication(project, target, profile, availableBytes) {
     const limit = actions().projectMethodRenderer?.()?.maxTextureSize ?? probedTextureLimit();
     const source = projectMethodSource(target);
-    return limit && Math.max(source.width, source.height) > limit ? 'texture-limit' : null;
+    if (limit && Math.max(source.width, source.height, profile.width, profile.height) > limit) return 'cannot-open';
+    if (target.versionCount >= MAX_DOCUMENT_VERSIONS) return 'versions-full';
+    const tabs = useDocumentTabsStore.getState();
+    const open = projectEditorSession(project.id, target.documentRefId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
+    const original = open?.document ?? (target.headTileDocumentId
+      ? (await loadProjectDocumentSnapshotHeader(target.headTileDocumentId))?.document
+      : createDocument({ name: target.documentRefId, width: source.width, height: source.height,
+        layers: [createRasterLayer({ name: target.documentRefId, width: source.width, height: source.height })] }));
+    if (!original) return null;
+    if (limit && documentTextureLimitError(original, limit)) return 'cannot-open';
+    const { document } = projectMethodResultDocument(original, { ...profile, source, hasShadow: profile.shadow === 'keep' });
+    const required = Math.max(estimateProjectSnapshotBytes(document, 'editable'),
+      target.headTileDocumentId ? 0 : estimateProjectSnapshotBytes(original, 'editable'));
+    const free = availableBytes === undefined ? await projectSnapshotStorageHeadroom() : availableBytes;
+    return required > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES || free === null || required > free ? 'keep-storage' : null;
   } };
   return ports;
 }

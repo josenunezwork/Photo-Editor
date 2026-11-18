@@ -6,6 +6,8 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import * as snapshots from '@/lib/library/projectDocuments';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
@@ -13,7 +15,7 @@ const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly nu
 const undo = vi.hoisted(() => vi.fn());
 const reconcileUndo = vi.hoisted(() => vi.fn());
 const candidate = vi.hoisted(() => vi.fn());
-const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn() }));
+const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), refusePublication: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems: async () => ({ items: items.value, corruptCount: 0 }),
   readMethodCandidate: candidate,
@@ -46,6 +48,7 @@ const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>>
 
 beforeEach(() => {
   candidate.mockResolvedValue(null);
+  ports.refusePublication.mockReset().mockResolvedValue(null);
   keep.mockImplementation(async (_jobId, ordinals) => ordinals.map(() => 'kept'));
   items.value = [item(0, 'succeeded'), item(1, 'skipped', { needsCheck: true, skipReason: 'x', methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) }), item(2, 'succeeded')];
   useAutomationJobsStore.setState({ jobs: [completedJob('job')] });
@@ -69,6 +72,26 @@ it('groups results in order and Keep All Ready requests only the prepared ordina
   await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
   expect(keep.mock.calls[0]![1]).toEqual([0, 2]);
   expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+it('shows the look’s result size and excludes a known storage refusal from bulk Keep before a click', async () => {
+  const version = await sampleTestVersion();
+  items.value[0] = item(0, 'succeeded', { methodResult: {} });
+  items.value[2] = item(2, 'succeeded', { methodResult: {} });
+  useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), plan: { projectMethod: {
+    versionJson: JSON.stringify(version), targets: project.documents.map(ref => ({ documentRefId: ref.id })),
+  } } } as unknown as AutomationJobRecord] });
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  ports.refusePublication.mockImplementation(async (_project, target) => target.documentRefId === 'a' ? 'keep-storage' : null);
+  const footer = renderReview({ onOpenInEditor: vi.fn() });
+  expect(await screen.findByText(COPY.resultSize(32, 32))).toBeTruthy();
+  const card = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
+  expect(await card.findByText(COPY.keepOutcome['keep-storage'])).toBeTruthy();
+  expect(card.getByRole('button', { name: COPY.openInEditor }).hasAttribute('disabled')).toBe(false);
+  expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
+  expect(keep).not.toHaveBeenCalled();
+  fireEvent.click(footer.getByRole('button', { name: COPY.keepPassing(1) }));
+  await waitFor(() => expect(keep.mock.calls[0]![1]).toEqual([2]));
 });
 
 it.each(['changed', 'needs-check'])('omits the empty section when every row is %s', async state => {

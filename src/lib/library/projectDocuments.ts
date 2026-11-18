@@ -11,9 +11,9 @@ import { assertEmbeddedSourceBindings, cloneEmbeddedSources, embeddedSourceBytes
  * a clean save/close — these snapshots are keyed by a stable, generated tile
  * document id and persist until their project deletes them.
  *
- * Pixel bytes dominate a snapshot, so the two byte budgets mirror
- * `sessionRecovery.ts` exactly: 256 MiB per snapshot record, 512 MiB aggregate
- * across every stored snapshot.
+ * Pixel bytes dominate a snapshot. Editable captures have a separate
+ * transient budget; durable writes respect origin headroom or the fallback
+ * aggregate limit when the browser cannot estimate quota.
  */
 
 import type { Document } from '@/model/Document';

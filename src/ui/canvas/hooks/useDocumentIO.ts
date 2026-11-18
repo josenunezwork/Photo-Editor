@@ -3776,6 +3776,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       saveProjectDocumentSnapshotDetailed,
       saveProjectDocumentSnapshotAtIdV1,
       discardFreshProjectDocumentSnapshotV1,
+      ProjectSnapshotCapacityError,
     } = await loadProjectDocuments();
 
     if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
@@ -3788,12 +3789,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const capacity = await assessProjectSnapshotCapacity(capturedDocument, fidelity);
     if (capacity.decision !== 'save-requested') {
       if (capacity.decision === 'offer-flattened') {
-        throw new Error('This editable snapshot is too large for this device. Choose Save Flattened Snapshot to continue.');
+        throw new ProjectSnapshotCapacityError('This editable snapshot is too large for this device. Choose Save Flattened Snapshot to continue.');
       }
       if (capacity.decision === 'storage-unavailable') {
-        throw new Error('Library snapshot storage is unavailable in this browser.');
+        throw new ProjectSnapshotCapacityError('Library snapshot storage is unavailable in this browser.');
       }
-      throw new Error(capacity.blockedMessage ?? 'This snapshot exceeds this device’s available Library storage budget.');
+      throw new ProjectSnapshotCapacityError(capacity.blockedMessage ?? 'This snapshot exceeds this device’s available Library storage budget.');
     }
 
     if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
