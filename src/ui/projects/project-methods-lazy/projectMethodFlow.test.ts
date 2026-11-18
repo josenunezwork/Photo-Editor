@@ -6,7 +6,7 @@ import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodT
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
-import { deriveClassicalSubject, localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
+import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import * as localObjectEvidence from '@/ui/canvas/segmentation-lazy/localObjectEvidence';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
@@ -15,11 +15,13 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import * as methodRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
 import type { LibraryProject } from '@/lib/library/types';
-import { acceptProjectSample, confirmProjectSampleSubject, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
+import { catalogueSubjectPhoto, matchingShoes } from '@/test/localMethodSamFixture';
+import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
   consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, subscribeProjectMethodRunStarts,
   tryProjectMethodOnSamples } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
+import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText, projectMethodSampleCheckText, PROJECT_METHOD_SUBJECT_REASONS } from './projectMethodsCopy';
 
 async function provenOnSamples() {
@@ -302,7 +304,7 @@ it('keeps picker warnings and full-size subject decisions in agreement across st
             }
           } else if (v >= 0.24 && v < 0.77 && (kind === 'two' ? (u > 0.13 && u < 0.37) || (u > 0.62 && u < 0.86)
             : kind === 'cropped' ? u >= 0.62 : u > 0.28 && u < 0.72)) {
-            colour = dark ? [226, 213, 196] : [70, 38, 27];
+            colour = kind === 'two' && u > 0.5 ? [153, 179, 232] : dark ? [226, 213, 196] : [70, 38, 27];
           }
           rgba.set([...colour, 255], 4 * (y * width + x));
         }
@@ -314,17 +316,35 @@ it('keeps picker warnings and full-size subject decisions in agreement across st
       const full = await projectMethodSubjectEvidence(version.definition, source);
       const shouldFind = kind !== 'two' && kind !== 'cropped';
       expect(Boolean(full?.alpha), kind).toBe(shouldFind);
-      expect(Boolean(deriveClassicalSubject({ width: thumb.width, height: thumb.height, rgba: thumb.data }).evidence.alpha), kind).toBe(shouldFind);
+      const quick = await projectSampleOption(ref, null, thumb);
+      expect(Boolean(quick.subjectConfidence), kind).toBe(shouldFind);
+      expect(Boolean(quick.subjectRefusal), kind).toBe(!shouldFind);
 
       // Drop the detail in a successful thumbnail, or give an unsuccessful original a plausible clean thumbnail.
       const misleading = shouldFind ? { ...thumb, data: new Uint8Array(thumb.data.length).fill(255) } : cleanThumbnail;
-      const options = [await projectSampleOption(ref, null, thumb), await projectSampleOption(ref, null, misleading)];
-      expect(Boolean(options[1]?.subjectConfidence), kind).toBe(!shouldFind);
-      for (const option of options) {
-        const picker = await confirmProjectSampleSubject(option, version, source);
-        expect(picker.subjectRefusal?.reason, kind).toBe(full?.refusalReason);
-        expect((picker.subjectConfidence ?? 0) > 0, kind).toBe(shouldFind);
-      }
+      const provisional = await projectSampleOption(ref, null, misleading);
+      expect(Boolean(provisional.subjectConfidence), kind).toBe(!shouldFind);
+      const confirmed = { ...provisional, ...assessProjectSampleSubject(source, true) };
+      expect(confirmed.subjectRefusal?.reason, kind).toBe(full?.refusalReason);
+      expect((confirmed.subjectConfidence ?? 0) > 0, kind).toBe(shouldFind);
     }
   } finally { model.mockRestore(); }
 }, 15_000);
+
+it('leaves an eligible photo unmarked even with a local model available for the run', async () => {
+  const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Studio', request: COPY.requestDefault });
+  const model = vi.spyOn(localObjectEvidence, 'browserLocalObjectModel').mockReturnValue({
+    segmentObject: async () => ({ width: SALIENT_OBJECT_MODEL.size, height: SALIENT_OBJECT_MODEL.size,
+      alpha: new Uint8Array(SALIENT_OBJECT_MODEL.size ** 2).fill(128) }),
+    segmentPeople: async () => null,
+  });
+  try {
+    const source = { ...(await sampleTestSources(1))[0]!, ...catalogueSubjectPhoto(matchingShoes) };
+    const thumbnail = localMethodWorkingSource(source, 240);
+    expect(projectSampleFeatures(thumbnail)).toMatchObject({ subjectConfidence: 0.95, subjectRefusal: null });
+    expect(assessProjectSampleSubject(source, true)).toEqual(UNASSESSED_PROJECT_SAMPLE);
+    expect(model).not.toHaveBeenCalled();
+    await projectMethodSubjectEvidence(version.definition, source);
+    expect(model).toHaveBeenCalledOnce();
+  } finally { model.mockRestore(); }
+});

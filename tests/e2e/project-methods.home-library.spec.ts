@@ -60,13 +60,12 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await dropPhotos(page, detail, photos.slice(0, 8));
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(8, { timeout: 180_000 });
 
-  // Samples appear as the original photos are checked on this device. Ten originals with the cached model
-  // took 18 seconds on the Mac, including one model inference. Leave time for software rendering in CI.
+  // Thumbnail suggestions make the picker usable while the original photos are still being checked.
   await page.getByRole('button', { name: PROJECT_METHODS_LAUNCH, exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: COPY.title });
   await expect(dialog.locator('[data-project-methods-view="samples"]')).toBeVisible({ timeout: 30_000 });
   const options = dialog.locator('[data-project-method-sample-option]');
-  await expect(options).toHaveCount(8, { timeout: 60_000 });
+  await expect(options).toHaveCount(8);
   const chosen = () => dialog.locator('[data-project-method-sample-option][aria-pressed="true"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-sample-option')!));
   expect((await chosen()).length).toBeGreaterThanOrEqual(3);
   const allIds = await options.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-sample-option')!));

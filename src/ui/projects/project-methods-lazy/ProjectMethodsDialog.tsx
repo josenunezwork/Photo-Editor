@@ -11,7 +11,7 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCo
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { acceptProjectSample, confirmProjectSampleSubject, consumeProjectMethodRunStart, localThumbnailDataUrl, deleteProjectMethodVersion, projectMethodRunStart,
+import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUrl, deleteProjectMethodVersion, projectMethodRunStart,
   projectMethodRunSubmission, projectSampleOption, proveProjectMethod, readSavedProjectMethods, saveProvenProjectMethod,
   startProjectMethodRun, subscribeProjectMethodRunStarts, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
   type ProjectMethodSourceReader, type ProjectSampleOption, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
@@ -24,6 +24,7 @@ import { ProjectMethodReview } from './ProjectMethodReview';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
+import { useProjectSampleSubjectChecks } from './useProjectSampleSubjectChecks';
 
 export interface ProjectMethodsDialogProps {
   readonly project: LibraryProject;
@@ -87,8 +88,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [options, setOptions] = useState<readonly ProjectSampleOption[] | null>(null);
   const [photosRead, setPhotosRead] = useState(0);
   const [readingOptions, setReadingOptions] = useState<readonly ProjectSampleOption[]>([]);
-  const [suggested, setSuggested] = useState<readonly string[]>([]);
   const [samples, setSamples] = useState<readonly string[]>([]);
+  const pickedSamples = useRef(false);
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ name: '', request: COPY.requestDefault, margin: HAND_BUILT_DEFAULTS.margin, background: HAND_BUILT_DEFAULTS.background, shadow: HAND_BUILT_DEFAULTS.shadow });
   const handSettingsEdited = useRef(false);
   const [authoredSettings, setAuthoredSettings] = useState<GeneralImageMethodVersion | null>(null);
@@ -151,7 +152,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setPhotosRead(0);
     setReadingOptions([]);
     void (async () => {
-      const baseline = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: '', request: COPY.requestDefault });
       const built: ProjectSampleOption[] = [];
       for (const [index, id] of scopeIds.entries()) {
         if (signal.aborted) return;
@@ -160,14 +160,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           const thumbnail = await localThumbnailDataUrl(ref);
           const pixels = await thumbnailPixels(thumbnail);
           if (signal.aborted) return;
-          const option = await projectSampleOption(ref, thumbnail, pixels);
-          try {
-            // File access here is opportunistic. Try can ask for permission after the person chooses the photos.
-            const source = await readProjectMethodSource(project, id);
-            built.push(await confirmProjectSampleSubject(option, baseline, source, signal));
-          } catch {
-            built.push({ ...option, subjectConfidence: null });
-          }
+          built.push(await projectSampleOption(ref, thumbnail, pixels));
         }
         if (signal.aborted) return;
         setPhotosRead(index + 1);
@@ -178,15 +171,28 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       }
       if (signal.aborted) return;
       const picks = suggestProjectSamples(built);
-      setOptions(built); setSuggested(picks);
-      setSamples(current => current.length ? current : picks);
+      setOptions(built);
+      setSamples(current => pickedSamples.current || current.length ? current : picks);
     })();
     return () => controller.abort();
   }, [view, options, scopeIds, project]);
 
-  const visibleOptions = options ?? readingOptions;
-  const selection = options ? methodSampleSelectionView(options, samples) : null;
-  const findableOptions = options?.filter(option => (option.subjectConfidence ?? 0) > 0);
+  const exactSubjects = useProjectSampleSubjectChecks(view === 'samples', options, samples, project.documents);
+  const assessedOptions = useMemo(() => options?.map(option => {
+    const subject = exactSubjects?.get(option.sample.id);
+    return subject ? { ...option, ...subject } : option;
+  }), [options, exactSubjects]);
+  const suggested = useMemo(() => {
+    if (!assessedOptions) return [];
+    const picks = suggestProjectSamples(assessedOptions);
+    if (!assessedOptions.some(option => option.subjectRefusal && samples.includes(option.sample.id))) return picks;
+    const alternatives = assessedOptions.filter(option => !option.subjectRefusal && !samples.includes(option.sample.id));
+    if (alternatives.some(option => picks.includes(option.sample.id))) return picks;
+    return [...picks, ...suggestProjectSamples(alternatives).slice(0, 1)];
+  }, [assessedOptions, samples]);
+  const visibleOptions = assessedOptions ?? readingOptions;
+  const selection = assessedOptions ? methodSampleSelectionView(assessedOptions, samples) : null;
+  const findableOptions = assessedOptions?.filter(option => (option.subjectConfidence ?? 0) > 0);
   const resetProof = () => { setTrials([]); setDecisions(new Map()); setProof(null); setMessage(null); setEngineSpend(null); setReplacing(false); };
   const acceptedCount = samples.filter(id => decisions.get(id) === 'accepted').length;
   const allAccepted = trialProgress === null && trials.length === samples.length && samples.length >= 3 && acceptedCount === samples.length;
@@ -332,7 +338,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (!previous) return;
     resetProof(); setBase(reviewedMethod); setAuthoredSettings(null); setSettings(previous);
     const ids = reviewedVersion.proof.trials.map(trial => trial.sample.id).filter(id => scopeIds.includes(id));
-    setSamples(ids); setOptions(null); setSuggested([]);
+    pickedSamples.current = ids.length > 0;
+    setSamples(ids); setOptions(null);
     setView(ids.length >= 3 ? 'request' : 'samples');
   };
   const startRename = async () => {
@@ -451,11 +458,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               const note = subjectRefusal ? COPY.sampleNeedsCheck(projectMethodReasonText([subjectRefusal.reason], subjectRefusal.route))
                 : !hasPreview ? COPY.samplePreviewUnavailable : null;
               const noteId = `project-method-sample-note-${id}`;
-              const details = [hasPreview ? option.group : null, suggested.includes(id) ? COPY.suggested : null].filter(Boolean).join(' · ');
+              const details = [hasPreview ? option.group : null, !subjectRefusal && suggested.includes(id) ? COPY.suggested : null].filter(Boolean).join(' · ');
               return <li key={id}><button aria-describedby={note ? noteId : undefined} aria-label={COPY.chooseSample(ref?.title ?? id)} aria-pressed={chosen}
                 className={`focus-ring grid h-full w-full content-start gap-1 rounded border p-1.5 text-left ${chosen ? 'border-accent bg-accent-surface' : 'border-border bg-panel-raised hover:bg-hover'}`}
                 data-project-method-sample-option={id}
-                onClick={() => setSamples(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])} type="button">
+                onClick={() => { pickedSamples.current = true; setSamples(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]); }} type="button">
                 <span className="grid h-[96px] place-items-center overflow-hidden rounded bg-input">{hasPreview ? <LibraryThumbnailImage className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" /> : null}</span>
                 <span className="truncate text-[11px] text-primary">{ref?.title ?? id}</span>
                 {details ? <span className="text-[10px] text-secondary">{details}</span> : null}

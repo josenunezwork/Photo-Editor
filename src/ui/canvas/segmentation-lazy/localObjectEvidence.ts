@@ -7,9 +7,9 @@ import { ObjectSegmentationRuntime } from './objectSegmentationRuntime';
 let objectRuntime: ObjectSegmentationRuntime | null = null;
 let personRuntime: LocalSegmentationRuntime | null = null;
 
-export function browserLocalObjectModel(signal?: AbortSignal, cachedOnly = false): LocalObjectModelPorts {
+export function browserLocalObjectModel(signal?: AbortSignal): LocalObjectModelPorts {
   return {
-    segmentObject: source => (objectRuntime ??= new ObjectSegmentationRuntime()).segment(source, signal, cachedOnly),
+    segmentObject: source => (objectRuntime ??= new ObjectSegmentationRuntime()).segment(source, signal),
     segmentPeople: async working => {
       const runtime = (personRuntime ??= new LocalSegmentationRuntime());
       const identity = Object.freeze({});

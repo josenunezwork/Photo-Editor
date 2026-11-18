@@ -1,7 +1,6 @@
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
 import { listProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
-import { deriveClassicalSubject, deriveLocalSubjectEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
@@ -15,7 +14,7 @@ import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectM
 import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
-import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
+import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
 
@@ -30,9 +29,9 @@ export async function localThumbnailDataUrl(ref: Pick<LibraryDocumentRef, 'thumb
 // ── Samples ─────────────────────────────────────────────────────────────────
 export interface ThumbnailPixels { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 /** The thumbnail supplies grouping and a first estimate for sample suggestions. */
-export function projectSampleFeatures(pixels: ThumbnailPixels | null): Pick<MethodSampleOption, 'group' | 'alpha' | 'plainBackground' | 'subjectConfidence' | 'tone' | 'materialRisk'> {
+export function projectSampleFeatures(pixels: ThumbnailPixels | null): Pick<MethodSampleOption, 'group' | 'alpha' | 'plainBackground' | 'tone' | 'materialRisk'> & ProjectSampleSubject {
   if (!pixels || pixels.width < 2 || pixels.height < 2 || pixels.data.length !== pixels.width * pixels.height * 4) {
-    return { group: 'Unknown', alpha: null, plainBackground: null, subjectConfidence: null, tone: null, materialRisk: null };
+    return { group: 'Unknown', alpha: null, plainBackground: null, tone: null, materialRisk: null, ...UNASSESSED_PROJECT_SAMPLE };
   }
   const { width, height, data } = pixels;
   let transparent = 0, luminance = 0;
@@ -49,15 +48,13 @@ export function projectSampleFeatures(pixels: ThumbnailPixels | null): Pick<Meth
   }));
   const alpha = transparent / (width * height);
   const plainBackground = Math.max(0, Math.min(1, 1 - spread / 48));
-  const { evidence } = deriveClassicalSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
+  const subject = assessProjectSampleSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
   return { group: alpha > 0.01 ? 'Transparent background' : plainBackground >= 0.7 ? 'Plain background' : 'Busy background',
-    alpha, plainBackground, subjectConfidence: evidence.confidence, tone: luminance / (width * height), materialRisk: null };
+    alpha, plainBackground, tone: luminance / (width * height), materialRisk: null, ...subject };
 }
 
-export interface ProjectSampleOption extends MethodSampleOption {
+export interface ProjectSampleOption extends MethodSampleOption, ProjectSampleSubject {
   readonly hasPreview: boolean;
-  /** Only the original can confirm a subject refusal in the preview. */
-  readonly subjectRefusal: { readonly reason: string; readonly route?: string } | null;
 }
 
 /** Try still reads and binds its own witness. Neither the thumbnail nor this assessment is proof. */
@@ -66,23 +63,7 @@ export async function projectSampleOption(ref: LibraryDocumentRef, thumbnail: st
   const digest = await sha256Text(`${ref.id}\n${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : ref.source.kind}\n${thumbnail ?? ''}`);
   return { sample: { id: ref.id, sourceIdentity: ref.id, revision: 'thumbnail', originalByteDigest: digest, pixelDigest: digest,
     width: Math.max(1, ref.width), height: Math.max(1, ref.height), decoder: 'thumbnail', orientation: 1, profile: 'srgb', originalProfile: null },
-  ...projectSampleFeatures(pixels), hasPreview: pixels !== null, subjectRefusal: null };
-}
-export async function confirmProjectSampleSubject(option: ProjectSampleOption, version: GeneralImageMethodVersion,
-  source: LocalMethodSource, signal?: AbortSignal): Promise<ProjectSampleOption> {
-  if (version.definition.schema !== 'general-image-method-v6') return option;
-  const evidence = await projectMethodSubjectEvidence(version.definition, source, signal, true);
-  signal?.throwIfAborted();
-  const refusal = evidence?.refusalReason;
-  // A missing model leaves an open question. Try can load the model as part of the requested run.
-  if (refusal?.split('; ').includes('local-object-model-unavailable')) return { ...option, subjectConfidence: null };
-  if (refusal) return { ...option, subjectConfidence: 0, subjectRefusal: { reason: refusal, route: evidence?.route } };
-  if (!evidence?.alpha) return { ...option, subjectConfidence: null };
-  const anchorClipped = version.definition.artifact.helpers.some(helper => helper.op === 'frame-subject' && helper.edgeClipped === 'anchor-flush');
-  const subject = deriveLocalSubjectEvidence(source, {
-    alpha: evidence.alpha, confidence: evidence.confidence ?? 0, reason: null, route: evidence.route ?? 'admitted-matte', borderContact: 0,
-  }, anchorClipped);
-  return { ...option, subjectConfidence: subject.confidence, subjectRefusal: subject.reason ? { reason: subject.reason, route: subject.route } : null };
+  ...projectSampleFeatures(pixels), hasPreview: pixels !== null };
 }
 
 export function suggestProjectSamples(options: readonly MethodSampleOption[]): readonly string[] {

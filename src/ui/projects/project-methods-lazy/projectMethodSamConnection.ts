@@ -23,14 +23,13 @@ export async function pairedProjectMethodSam(): Promise<MethodSamPort | undefine
 
 /** Jobs and sample trials share the current pairing and load the object model only for eligible photos. */
 export async function projectMethodSubjectEvidence(definition: GeneralImageMethodDefinition, source: LocalMethodSource,
-  signal?: AbortSignal, picker = false): Promise<LocalMethodSource['evidence']> {
+  signal?: AbortSignal): Promise<LocalMethodSource['evidence']> {
   if (definition.schema !== 'general-image-method-v6' || !methodRequiresSubject(definition.artifact) || source.evidence) return source.evidence;
   signal?.throwIfAborted();
-  // Opening the picker must not contact a paired worker or trigger a large first-use model download.
-  const segmenter = __AGENTIC_PROVIDERS__ && !picker ? await pairedProjectMethodSam() : undefined;
+  const segmenter = __AGENTIC_PROVIDERS__ ? await pairedProjectMethodSam() : undefined;
   const { evidence } = await resolveMethodSubject(definition.artifact, source, {
     segmenter, signal,
-    getObjectModel: async () => (await import('@/ui/canvas/segmentation-lazy/localObjectEvidence')).browserLocalObjectModel(signal, picker),
+    getObjectModel: async () => (await import('@/ui/canvas/segmentation-lazy/localObjectEvidence')).browserLocalObjectModel(signal),
   });
   return evidence;
 }

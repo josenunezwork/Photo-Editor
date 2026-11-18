@@ -13,7 +13,7 @@ export class ProjectMethodSourceError extends Error {
 }
 
 /** Reads one project photo on this device. Nothing here prompts for access or leaves the device. */
-export async function readProjectMethodSource(project: LibraryProject, documentRefId: string,
+export async function readProjectMethodSource(project: Pick<LibraryProject, 'documents'>, documentRefId: string,
   options: { readonly ensureReadPermission?: (handle: FileSystemFileHandle) => Promise<boolean> } = {}): Promise<LocalMethodSource> {
   // Older rows can share a ref ID; reading the first match could bind a method to the wrong photo.
   const matches = project.documents.filter(row => row.id === documentRefId);
