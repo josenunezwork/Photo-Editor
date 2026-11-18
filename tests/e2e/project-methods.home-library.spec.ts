@@ -151,6 +151,10 @@ test('samples → proof → saved method → run → review → Keep → Undo �
       await expect(dialog.getByRole('button', { name: COPY.engineConfirm })).toHaveCount(0);
       await expect(dialog.getByRole('textbox', { name: COPY.nameLabel })).toHaveCount(0);
       await expect(dialog.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveAccessibleDescription(COPY.anchorClippedHelp);
+      // Keep the downstream comparison and Keep/Undo fixture at its known output size.
+      await dialog.getByRole('combobox', { name: COPY.resultSizeLabel }).selectOption('square-1200');
+      const margin = dialog.getByRole('slider', { name: COPY.margin });
+      await margin.fill('7.5');
       const trySamples = dialog.getByRole('button', { name: COPY.tryOnSamples });
       await expect(trySamples).toBeEnabled();
       await trySamples.click();
