@@ -255,6 +255,25 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   loadFailed: 'The editor couldn’t read your saved looks on this device.',
   methodsUnavailable: 'Saved looks are unavailable in this browser.',
   askStarter: 'Make These Consistent',
+  // Shared looks
+  useOtherProjectLook: 'Use a Look from Another Project…',
+  otherProjectsTitle: 'Use a Look from Another Project',
+  otherProjectsHelp: 'Choose a saved look to try its settings on sample photos from this project.',
+  otherProjectsLoading: 'Loading saved looks from your other projects…',
+  otherProjectsEmpty: 'No saved looks in your other projects on this device yet.',
+  otherProjectsFailed: 'The editor couldn’t read saved looks from your other projects.',
+  useThisLook: 'Use This Look',
+  fromProject: (name: string) => `From “${name}”`,
+  otherLookSampleAlt: (name: string, projectName: string) => `Sample result for ${name} in ${projectName}`,
+  changeImportedSettings: 'Change Settings…',
+  importedLookBanner: (name: string, fromProject?: string) => fromProject ? `“${name}” · From “${fromProject}”` : `“${name}”`,
+  saveLookFile: 'Save Look to a File…',
+  openLookFile: 'Open a Look File…',
+  lookFileSaved: (fileName: string) => `Saved look file ${fileName}.`,
+  lookFileSaveFailed: 'The editor couldn’t save this look to a file.',
+  lookFileInvalid: 'This file isn’t a look file this editor can open. Choose a JSON look file.',
+  lookFileTooLarge: 'This file is too large to be a look file.',
+  lookFileReadFailed: 'The editor couldn’t read that file. Choose the look file again.',
 });
 
 const SAMPLE_CHECK_FAILURES: Readonly<Record<string, string>> = Object.freeze({

@@ -17,6 +17,7 @@ import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automatio
 import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/ui/projects/projectMethodReviewModel';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
+import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
@@ -120,14 +121,20 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
 }
 export const acceptProjectSample = (trial: ProjectSampleTrial) => trial.trial ? acceptMethodSampleTrial(trial.trial) : Promise.resolve(false);
 
+const issuedSamplePreviews = new WeakMap<MethodSampleProof, string>();
+
 /** The proof binds the exact context in force when every sample was accepted. */
 export async function proveProjectMethod(version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'], trials: readonly ProjectSampleTrial[], name?: string) {
   if (trials.some(t => !t.trial || !t.witness)) return null;
   const context: MethodProofContext = { version, parameters, samples: trials.map(t => t.witness!) };
   const checked = trials.map(t => t.trial!);
-  if (name !== undefined) return nameMethodSampleProof(context, checked, name);
-  const proof = await createMethodSampleProof(context, checked);
-  return proof ? { context, proof } : null;
+  const proved = name !== undefined ? await nameMethodSampleProof(context, checked, name) : await createMethodSampleProof(context, checked).then(proof => proof ? { context, proof } : null);
+  if (proved) {
+    const passed = checked.find(trial => trial.result.status === 'checks-passed');
+    const preview = passed && passed.result.status === 'checks-passed' ? rgbaPreviewDataUrl(passed.result.candidate.preview) : null;
+    if (preview) issuedSamplePreviews.set(proved.proof, preview);
+  }
+  return proved;
 }
 
 export type ProjectMethodSaveOutcome = 'saved' | 'stale' | 'quota' | 'failed';
@@ -144,9 +151,10 @@ export async function saveProvenProjectMethod(projectId: string, current: Method
   const list = existing.status === 'ready' ? existing : await listProjectMethods(projectId);
   if (list.status !== 'ready') return 'failed';
   const trimmedSource = options?.sourceProjectName?.trim().slice(0, 256);
-  const saveOptions = trimmedSource || options?.samplePreviewDataUrl ? {
+  const previewUrl = options?.samplePreviewDataUrl ?? issuedSamplePreviews.get(proof);
+  const saveOptions = trimmedSource || previewUrl ? {
     ...(trimmedSource ? { sourceProjectName: trimmedSource } : {}),
-    ...(options?.samplePreviewDataUrl ? { samplePreviewDataUrl: options.samplePreviewDataUrl } : {}),
+    ...(previewUrl ? { samplePreviewDataUrl: previewUrl } : {}),
   } : undefined;
   const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true, saveOptions);
   return saved.status === 'saved' || saved.status === 'existing' ? 'saved'

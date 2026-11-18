@@ -5,7 +5,6 @@
  * proved this project's photos, and a look file contains only the look's schema version, name,
  * and recipe settings—never thumbnails, filenames, paths, or sample witnesses.
  */
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { installedLocalMethodCatalog } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { runLocalMethod } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -19,39 +18,16 @@ import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { localThumbnailDataUrl, readSavedProjectMethods, type ProjectSampleTrial, type SavedProjectMethod, type SavedProjectMethodVersion } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
+import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { projectMethodSettingsSummary } from './ProjectMethodRequest';
-import { downscaleRgba, type RgbaPixels } from './RgbaView';
+import type { RgbaPixels } from './RgbaView';
 
+export { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 export const MAX_PROJECT_LOOK_FILE_BYTES = 200_000;
 
-const PREVIEW_EDGES = [160, 128, 96, 64, 48, 32] as const;
 const FALLBACK_SAMPLE_EDGE = 240;
 
 const clip = (value: string, max: number) => value.replace(/\s+/g, ' ').trim().slice(0, max);
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const step = 0x8000;
-  for (let index = 0; index < bytes.length; index += step) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + step));
-  }
-  return btoa(binary);
-}
-
-/** Encodes straight-alpha preview pixels directly to PNG without a 2D canvas round-trip. */
-export function rgbaPreviewDataUrl(pixels: RgbaPixels | null | undefined): string | null {
-  if (!pixels || pixels.width < 1 || pixels.height < 1 || pixels.rgba.length !== pixels.width * pixels.height * 4) return null;
-  let previousWidth = 0;
-  for (const edge of PREVIEW_EDGES) {
-    const scaled = downscaleRgba(pixels, edge);
-    if (scaled.width === previousWidth) continue;
-    previousWidth = scaled.width;
-    const png = encodeRgba8Png({ width: scaled.width, height: scaled.height, data: scaled.rgba });
-    const dataUrl = `data:image/png;base64,${bytesToBase64(png)}`;
-    if (isBoundedLocalLibraryThumbnail(dataUrl)) return dataUrl;
-  }
-  return null;
-}
 
 export function sampleTrialPreviewDataUrl(trials: readonly ProjectSampleTrial[]): string | null {
   for (const entry of trials) {
@@ -382,11 +358,21 @@ export async function parseProjectLookFileText(text: string): Promise<OpenProjec
   return { status: 'ready', look, definition };
 }
 
+function readBlobText(file: Blob): Promise<string> {
+  if (typeof file.text === 'function') return file.text();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error ?? new Error('Read failed'));
+    reader.readAsText(file, 'utf-8');
+  });
+}
+
 export async function openProjectLookFile(file: Blob): Promise<OpenProjectLookFileResult> {
   if (file.size > MAX_PROJECT_LOOK_FILE_BYTES) return { status: 'too-large' };
   let text: string;
   try {
-    text = await file.text();
+    text = await readBlobText(file);
   } catch {
     return { status: 'read-failed' };
   }
