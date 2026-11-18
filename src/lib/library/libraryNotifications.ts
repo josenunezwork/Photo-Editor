@@ -17,9 +17,10 @@ function openChannel(): BroadcastChannel | null {
     const opened = new BroadcastChannel(scopedResourceName(PROCESS_RESOURCE_NAMES.libraryChanges));
     opened.onmessage = (event: MessageEvent<unknown>) => {
       if (channel !== opened) return;
-      if (event.data?.kind === 'presence-probe' && answeringPresence) {
+      const kind = event.data && typeof event.data === 'object' && 'kind' in event.data ? event.data.kind : null;
+      if (kind === 'presence-probe' && answeringPresence) {
         try { opened.postMessage({ kind: 'presence-present' }); } catch { /* A peer may time out. */ }
-      } else if (event.data?.kind === 'presence-present') {
+      } else if (kind === 'presence-present') {
         for (const answer of pendingPresence) answer();
       } else {
         const change = readChange(event.data);

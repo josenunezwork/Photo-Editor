@@ -1,3 +1,4 @@
+import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/library/projectPhotoOpenLock';
 import { anotherProjectTabDetected } from '@/lib/library/libraryNotifications';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
@@ -117,8 +118,8 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
         const after = await ports.getProject(projectId);
         const ref = after?.documents.find(row => row.id === target.documentRefId);
         if (!decodeProjectMethodKeep(journal) || publication.operationId !== attempt.operationId || target.headTileDocumentId !== null && publication.priorHeadTileDocumentId !== target.headTileDocumentId
-          || after?.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot' || ref.source.tileDocumentId !== publication.headTileDocumentId
-          || ref.revisionAtAdd !== publication.documentRevision || ref.versions?.length !== target.versionCount + 1
+          || after?.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot'
+          || !matchesProjectPhotoHead(ref, { tileDocumentId: publication.headTileDocumentId, revisionAtAdd: publication.documentRevision }) || ref.versions?.length !== target.versionCount + 1
           || !ref.versions.some(v => v.id === publication.versionId && v.tileDocumentId === publication.priorHeadTileDocumentId)) throw new Error(COPY.uncertainPublication);
         if ((await ports.database.writeMethodKeepJournal(jobId, ordinal, attempt, journal)).status !== 'updated') return 'uncertain';
         return 'kept';
@@ -159,8 +160,7 @@ async function withMethodKeepItem<T, R>(jobId: string, ordinal: number, mode: 'a
 }
 
 function matchesKeptHead(ref: LibraryDocumentRef | undefined, target: ProjectMethodTarget, receipt: ProjectMethodPublicationReceipt): boolean {
-  return ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === receipt.headTileDocumentId
-    && ref.revisionAtAdd === receipt.documentRevision && ref.versions?.length === target.versionCount + 1
+  return ref?.source.kind === 'snapshot' && matchesProjectPhotoHead(ref, { tileDocumentId: receipt.headTileDocumentId, revisionAtAdd: receipt.documentRevision }) && ref.versions?.length === target.versionCount + 1
     && ref.versions.some(version => version.id === receipt.versionId && version.tileDocumentId === receipt.priorHeadTileDocumentId);
 }
 
@@ -262,8 +262,8 @@ export function reconcileProjectMethodKeep(jobId: string, ordinal: number,
     if (!candidate || !target || data.jobId !== jobId || data.ordinal !== ordinal || data.projectId !== projectId
       || data.priorRef.id !== item.documentRefId || data.priorRef.source.kind !== 'snapshot'
       || target.headTileDocumentId !== null && data.priorRef.source.tileDocumentId !== target.headTileDocumentId
-      || project?.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot' || ref.source.tileDocumentId !== data.nextTileDocumentId
-      || ref.revisionAtAdd !== data.nextRevision || ref.versions?.length !== target.versionCount + 1
+      || project?.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot'
+      || !matchesProjectPhotoHead(ref, { tileDocumentId: data.nextTileDocumentId, revisionAtAdd: data.nextRevision }) || ref.versions?.length !== target.versionCount + 1
       || !ref.versions.some(version => version.id === data.operationId && version.tileDocumentId === (data.priorRef.source.kind === 'snapshot' ? data.priorRef.source.tileDocumentId : ''))) return 'uncertain';
     const publication: ProjectMethodPublicationReceipt = { operationId: data.operationId, commandId: data.commandId, versionId: data.operationId,
       headTileDocumentId: data.nextTileDocumentId, priorHeadTileDocumentId: data.priorRef.source.tileDocumentId, documentRevision: data.nextRevision };

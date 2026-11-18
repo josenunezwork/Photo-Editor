@@ -9,7 +9,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { projectPhotoLockKey } from '@/lib/library/projectPhotoOpenLock';
-import * as projectTabPresence from '@/lib/platform/projectTabPresence';
+import * as projectTabPresence from '@/lib/library/libraryNotifications';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { AUTOMATION_METHOD_PUBLICATIONS_STORE } from './database';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
