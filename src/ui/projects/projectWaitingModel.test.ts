@@ -57,7 +57,7 @@ it('routes a stale waiting line to the saved look and never offers it for new ph
 it('offers retry after a stale run once its available results and actual checks are resolved', () => {
   const base = application('failed');
   const job: AutomationJobRecord = {
-    ...base, plan: { ...base.plan, recipeId: 'studio' },
+    ...base, status: 'failed', lease: null, plan: { ...base.plan, recipeId: 'studio' },
     outcome: { kind: 'failed', completedAt: 3, error: STALE_PROJECT_LOOK_MESSAGE },
   };
   const looks = [{ methodId: 'studio', name: 'Studio Grey', stale: true }];
