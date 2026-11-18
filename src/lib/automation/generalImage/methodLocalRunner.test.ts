@@ -1,7 +1,8 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
+import * as framing from './methodLocalFraming';
 
 export async function whiteMethod() {
   const catalog = await localMethodCatalog();
@@ -33,13 +34,18 @@ export function product(width = 200, height = 160): LocalMethodSource {
   return { width, height, rgba, identity: 'source', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' };
 }
 
+function clippedProduct() {
+  const source = product();
+  for (let y = 36; y < 124; y++) {
+    for (let x = 0; x < 130; x++) source.rgba.set([80, 100, 120, 255], (y * source.width + x) * 4);
+  }
+  return source;
+}
+
 describe('local frozen method execution', () => {
   it('refuses a source-clipped bag by default and keeps its cut edge flush when opted in', async () => {
     const method = await whiteMethod();
-    const source = product();
-    for (let y = 36; y < 124; y++) {
-      for (let x = 0; x < 130; x++) source.rgba.set([80, 100, 120, 255], (y * source.width + x) * 4);
-    }
+    const source = clippedProduct();
     expect((await runLocalMethod(method, source)).receipt.failures).toEqual(['cropped-at-source-frame']);
     Object.assign(method.artifact.helpers.find(h => h.op === 'frame-subject')!, { edgeClipped: 'anchor-flush' });
     const result = await runLocalMethod(method, source);
@@ -48,6 +54,24 @@ describe('local frozen method execution', () => {
     const { preview, transform } = result.candidate;
     expect(transform.translateX).toBe(0);
     expect(preview.rgba[(60 * preview.width) * 4]).toBe(80);
+  });
+  it('fails anchored position and fill checks even when the preview matches a misplaced, undersized plan', async () => {
+    const method = await whiteMethod();
+    Object.assign(method.artifact.helpers.find(h => h.op === 'frame-subject')!, { edgeClipped: 'anchor-flush' });
+    const plan = framing.planLocalMethodLayout;
+    const spy = vi.spyOn(framing, 'planLocalMethodLayout').mockImplementation((box, source, canvas, margin, clipped) => {
+      const intended = plan(box, source, canvas, margin, clipped);
+      if (!intended) throw new Error('Expected an anchored plan');
+      const scale = intended.scale * 0.8, left = 9, top = (canvas.height - box.height * scale) / 2;
+      return { ...intended, scale, translateX: left - box.x * scale, translateY: top - box.y * scale,
+        placedBox: { left, top, right: left + box.width * scale, bottom: top + box.height * scale } };
+    });
+    try {
+      const result = await runLocalMethod(method, clippedProduct());
+      expect(result.status).toBe('needs-check');
+      expect(result).toHaveProperty('draft.preview.rgba');
+      expect(result.receipt.failures).toEqual(['subject-position:outside-method-threshold', 'subject-fill:outside-method-threshold']);
+    } finally { spy.mockRestore(); }
   });
   it('derives new geometry per source, preserves original pixels and returns editable structure', async () => {
     const method = await whiteMethod();

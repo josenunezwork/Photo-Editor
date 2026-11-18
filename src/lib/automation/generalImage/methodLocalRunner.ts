@@ -13,7 +13,7 @@ import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefini
 import type { GeneralImageMethodNumberBinding, GeneralImageMethodRecipeCheck } from './methodRecipeTypes';
 import { localMethodCatalog } from './methodLocalCatalog';
 import { deriveLocalSubjectEvidence, estimateStudioSweepField, localMethodWorkingSource, STUDIO_GLASS_SUBJECT_ROUTE, type LocalSubjectEvidence } from './methodLocalSubject';
-import { METHOD_CLIPPED_CONTACT, planLocalMethodLayout } from './methodLocalFraming';
+import { localMethodClippedEdges, measureLocalMethodPlacement, METHOD_CLIPPED_CONTACT, planLocalMethodLayout } from './methodLocalFraming';
 import { renderLocalBackground } from './methodLocalPixels';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
 const canonicalStableJson = (value: unknown) => stableJson(value, { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 });
@@ -139,7 +139,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (!box) return refuse('empty-subject');
     const target = artifact.targetProfile;
     const anchored = frame?.edgeClipped === 'anchor-flush' && (subject?.borderContact ?? 0) > METHOD_CLIPPED_CONTACT;
-    const transform = planLocalMethodLayout(box, source, target, margin, anchored ? mask : undefined);
+    const clippedEdges = anchored ? localMethodClippedEdges(mask, source) : undefined;
+    const transform = planLocalMethodLayout(box, source, target, margin, clippedEdges);
     if (!transform) return refuse('cropped-at-source-frame');
     if (transform.scale > 1.000001) return refuse('source-enlargement-required');
     const working = localMethodWorkingSource(source);
@@ -188,13 +189,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       targetSize: { width: target.width, height: target.height } });
     const bounds = alphaBoundingBox(rendered.alpha, rendered, 0.12);
     const values = new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
-    const placed = transform.placedBox;
-    const expectedX = anchored ? (placed.left + placed.right) / 2 / target.width : 0.5;
-    const expectedY = anchored ? (placed.top + placed.bottom) / 2 / target.height : 0.5;
-    values.set('subject-position', bounds ? Math.max(Math.abs((bounds.x + bounds.width / 2) / target.width - expectedX), Math.abs((bounds.y + bounds.height / 2) / target.height - expectedY)) : null);
-    values.set('subject-fill', bounds ? anchored
-      ? Math.max(Math.abs(bounds.width - (placed.right - placed.left)) / target.width, Math.abs(bounds.height - (placed.bottom - placed.top)) / target.height)
-      : Math.abs(Math.max(bounds.width / target.width, bounds.height / target.height) - (1 - 2 * margin)) : null);
+    const placement = bounds ? measureLocalMethodPlacement(bounds, target, margin, clippedEdges) : null;
+    values.set('subject-position', placement?.positionError ?? null);
+    values.set('subject-fill', placement?.fillError ?? null);
     values.set('output-size', rendered.width === target.width && rendered.height === target.height ? 0 : 1);
     let square = 0, count = 0, localMax = 0, newlyClipped = 0, subjectChannels = 0;
     const tileSquares = new Float64Array(64), tileCounts = new Uint32Array(64);
