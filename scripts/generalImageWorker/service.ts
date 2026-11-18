@@ -4,7 +4,8 @@ import { createMethodAuthoringRoute } from './methodAuthoringRoute';
 import { isRecord } from '@/lib/guards';
 import { generalImageReceiptFromResult, parseGeneralImageImageReceipt } from '@/lib/automation/generalImage/imageReceipt';
 import { GENERAL_IMAGE_REGION_LIMITS } from '@/lib/automation/generalImage/regionTypes';
-import type { GeneralImageImageReceipt } from '@/lib/automation/generalImage/types';
+import type { GeneralImageImageReceipt, GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from '@/lib/automation/generalImage/localCriticTypes';
 import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
 import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
@@ -52,6 +53,7 @@ import { GENERAL_IMAGE_METHOD_SUPPORT_SET_SCHEMA, GENERAL_IMAGE_METHOD_SUPPORT_S
 import { WorkingInputRegistry, getWorkingInputAcceptedRasterIdentity, type WorkingInputReviewToken, type WorkingInputExecutionToken, type WorkingInputPythonReferenceToken } from './workingInputRegistry';
 import { verifyWorkingImagePreservation } from './workingImagePreservation';
 import { applyLocalDetailGuard } from './localDetailGuard';
+import { runGeneralImageLocalCritic } from './localCritic';
 import { GENERAL_IMAGE_WORKING_INPUT_SCHEMA } from '@/lib/automation/generalImage/workingInputTypes';
 import { parseGeneralImageWorkingActivationRequest } from '@/lib/automation/generalImage/workingInputProtocol';
 import { bindPreparedReferenceAssets } from './preparedReferenceAssets';
@@ -549,8 +551,13 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const requestUrl=new URL(request.url ?? '/', `http://${HOST}`);
       let path = requestUrl.pathname;
       const requestsRegionChain = path === '/v1/turn' && requestUrl.searchParams.size === 1 && requestUrl.searchParams.get('features') === GENERAL_IMAGE_REGION_CHAIN_FEATURE;
-      const requestsOriginalReference=request.method==='POST'&&path==='/v1/image-edit'&&requestUrl.searchParams.size===1&&requestUrl.searchParams.get('features')===`${GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}`;
-      const requestsImageDiagnostic = requestsOriginalReference||request.method === 'POST' && path === '/v1/image-edit' && requestUrl.searchParams.size === 1 && requestUrl.searchParams.get('features') === GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION;
+      // An image edit names its features in one fixed order; the local critic report is an optional last entry, so a worker
+      // without it still serves a newer page (it only loses the failure diagnostic) and an older page never receives the report.
+      const imageEditFeatures=request.method==='POST'&&path==='/v1/image-edit'&&requestUrl.searchParams.size===1?requestUrl.searchParams.get('features'):null;
+      const requestsLocalCritic=imageEditFeatures!==null&&[`${GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION},${GENERAL_IMAGE_LOCAL_CRITIC_FEATURE}`,`${GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA},${GENERAL_IMAGE_LOCAL_CRITIC_FEATURE}`].includes(imageEditFeatures);
+      const imageEditBaseFeatures=requestsLocalCritic?imageEditFeatures.slice(0,-(GENERAL_IMAGE_LOCAL_CRITIC_FEATURE.length+1)):imageEditFeatures;
+      const requestsOriginalReference=imageEditBaseFeatures===`${GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}`;
+      const requestsImageDiagnostic = requestsOriginalReference||imageEditBaseFeatures === GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION;
       const featureOrder:readonly string[]=[GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA,GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA,GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA,GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA,GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA,GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA,GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA];
       const requestedFeatures=requestUrl.searchParams.get('features')?.split(',')??[];
       const validFeatures=requestUrl.searchParams.size===1&&requestedFeatures.length>0&&requestedFeatures.every(feature=>featureOrder.includes(feature))&&new Set(requestedFeatures).size===requestedFeatures.length&&featureOrder.filter(feature=>requestedFeatures.includes(feature)).join(',')===requestedFeatures.join(',');
@@ -1034,9 +1041,13 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             response.write(JSON.stringify({ partial: { index: partial.index, total: partial.total, pixels: masked.pixels } }) + '\n');
           } : undefined;
           const clampVariantResult = (raw: GeneralImageServiceResult): GeneralImageServiceResult => {
-            if (!generated.mask) return raw;
             const parsedResult = parseGeneralImageServiceResult(raw);
             if (!parsedResult) return raw;
+            // Each option gets the same padding repair and outside-region restore as a single edit before anyone sees it.
+            const mask = generated.mask;
+            const critic = runGeneralImageLocalCritic({ source: generated.source, result: parsedResult.pixels, mask, ...(mask ? { restore: (pixels: GeneralImagePixels) => { const checked = enforceEffectiveMask({ kind: 'candidate', pixels, report: { summary: '', measurements: {} } }, regions.sourceAsset(), mask); return checked?.kind === 'candidate' ? checked.pixels : null; } } : {}) });
+            if (critic) return { ...parsedResult, pixels: critic.pixels };
+            if (!generated.mask) return raw;
             const checked = enforceEffectiveMask({ kind: 'candidate', pixels: parsedResult.pixels, report: { summary: parsedResult.summary, measurements: parsedResult.measurements } }, regions.sourceAsset(), generated.mask);
             return checked?.kind === 'candidate' ? { ...parsedResult, pixels: checked.pixels } : raw;
           };
@@ -1569,8 +1580,12 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (observedReceipt && (observedReceipt.costStatus === 'actual' || observedReceipt.chargedMicros <= ceiling)) await settleSpend(observedReceipt);
       try {
         const parsedResult = parseGeneralImageServiceResult(rawResult);
-        const checkedPixels = parsedResult && restoreMask ? enforceEffectiveMask({kind:'candidate',pixels:parsedResult.pixels,report:{summary:parsedResult.summary,measurements:parsedResult.measurements}},restoreSource,{id:'mask',name:'Mask',role:'mask',...restoreMask}) : null;
-        const result = parsedResult && restoreMask ? checkedPixels?.kind==='candidate' ? {...parsedResult,pixels:checkedPixels.pixels} : null : parsedResult;
+        const restoreOutside = (pixels: GeneralImagePixels): GeneralImagePixels | null => { const checked = restoreMask ? enforceEffectiveMask({kind:'candidate',pixels,report:{summary:'',measurements:{}}},restoreSource,{id:'mask',name:'Mask',role:'mask',...restoreMask}) : null; return checked?.kind==='candidate' ? checked.pixels : null; };
+        // The deterministic check runs on every result before it leaves the worker; when it cannot read the pixels the
+        // result takes the unchanged path below, so the check can only repair or annotate, never admit something new.
+        const critic = parsedResult ? runGeneralImageLocalCritic({ source: outbound.source, result: parsedResult.pixels, mask: restoreMask ?? null, ...(restoreMask ? { restore: restoreOutside } : {}) }) : null;
+        const checkedPixels = parsedResult && restoreMask && !critic ? restoreOutside(parsedResult.pixels) : null;
+        const result = !parsedResult ? null : critic ? { ...parsedResult, pixels: critic.pixels, ...(requestsLocalCritic ? { localCritic: critic.report } : {}) } : restoreMask ? checkedPixels ? {...parsedResult,pixels:checkedPixels} : null : parsedResult;
         if (reservation && !observedReceipt) await reservation.settle(ceiling);
         if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); if (ndjsonStarted && !response.writableEnded) response.end(); return; }
         if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling && result.costStatus !== 'actual' || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(child) child.finish(); if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} sendImageOutcome(502, { code: 'invalid-provider-result' }); return; }
