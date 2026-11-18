@@ -5,7 +5,8 @@ import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativeP
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
-import { askPhotoKeepMemory, readAskEarlierKeep } from './askDocumentConversations';
+import { askEarlierKeepNodes, askEarlierKeepUndoTarget, askKeepBakesPixels, askPhotoKeepMemory, readAskEarlierKeep, recordAskKeepCommand } from './askDocumentConversations';
+import type { Command } from '@/state/history';
 
 const KEY = 'photo-key';
 beforeEach(() => { localStorage.clear(); });
@@ -68,5 +69,34 @@ describe('Ask edit memory for a saved photo', () => {
     recordAskPhotoKeep(KEY, { visit: 'v', wordings: [], effects: [{ id: 'ask-1', type: 'color-temperature', print: 'p' }],
       operations: [{ kind: 'temperature', values: { temperaturePermille: 99999, tintPermille: 0 } }] });
     expect(readAskEarlierKeep(KEY, photo([]))).toBeNull();
+  });
+
+  it('finds the kept nodes to take off only when the photo carries all of them unchanged, under any ids', () => {
+    keep('visit-1', graph(480), photo([]), photo([node('ask-1', 0.24)]));
+    expect(askEarlierKeepNodes(KEY, photo([node('manual', 0.1), node('reopened-3', 0.24)]))).toEqual([{ layerId: 'base', nodeId: 'reopened-3' }]);
+    expect(askEarlierKeepNodes(KEY, photo([]))).toBeNull();
+    expect(askEarlierKeepNodes(KEY, photo([node('ask-1', 0.5)]))).toBeNull();
+    expect(askEarlierKeepNodes(null, photo([node('ask-1', 0.24)]))).toBeNull();
+  });
+
+  it('knows which Keeps bake the photo into pixels', () => {
+    const crop = [{ instanceId: 'owned-1-0', kind: 'crop', scope: { kind: 'whole-photo' } }] as unknown as CreativeAssignmentGraphV1['operations'];
+    expect(askKeepBakesPixels({ ...graph(0), operations: crop })).toBe(true);
+    expect(askKeepBakesPixels(graph(480))).toBe(false);
+  });
+
+  it('takes an earlier Keep off only for undo words that fit it, and only when History holds no Ask Keep', () => {
+    keep('visit-1', graph(480), photo([]), photo([node('ask-1', 0.24)]));
+    const base = { keptUndoAvailable: false, hasBriefOrDraft: false, undoStack: [] as Command[], storageKey: KEY, document: photo([node('reopened', 0.24)]) };
+    expect(askEarlierKeepUndoTarget({ ...base, text: 'undo the warm look' })).toEqual({ nodes: [{ layerId: 'base', nodeId: 'reopened' }], words: 'Make it warmer' });
+    expect(askEarlierKeepUndoTarget({ ...base, text: 'undo' })?.nodes).toHaveLength(1);
+    expect(askEarlierKeepUndoTarget({ ...base, text: 'get rid of the vignette effect' })).toBeNull();
+    expect(askEarlierKeepUndoTarget({ ...base, text: 'undo the bright look' })).toBeNull();
+    expect(askEarlierKeepUndoTarget({ ...base, text: 'undo', hasBriefOrDraft: true })).toBeNull();
+    expect(askEarlierKeepUndoTarget({ ...base, text: 'undo', keptUndoAvailable: true })).toBeNull();
+    const askKeep: Command = { label: 'Ask Keep', do: () => {}, undo: () => {} };
+    recordAskKeepCommand(askKeep);
+    expect(askEarlierKeepUndoTarget({ ...base, text: 'undo', undoStack: [askKeep] })).toBeNull();
+    expect(askEarlierKeepUndoTarget({ ...base, text: 'undo', document: photo([]) })).toBeNull();
   });
 });

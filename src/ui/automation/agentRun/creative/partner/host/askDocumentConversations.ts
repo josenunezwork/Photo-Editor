@@ -3,7 +3,7 @@ import { readAskPhotoEditMemory, type StoredAskKeep, type StoredAskKeptEffect } 
 import type { CreativeAssignmentRestorableKeepV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
-import { creativeAssignmentFollowUpV1, type CreativeAssignmentEarlierKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { creativeAssignmentFollowUpV1, creativeAssignmentUndoWordsV1, type CreativeAssignmentEarlierKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { fnv1a64 } from '@/lib/automation/core/fnv1a64';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
@@ -183,6 +183,11 @@ const UNREMEMBERED_KINDS: ReadonlySet<string> = new Set(['crop', 'straighten', '
 const MEMORY_WORDING_LIMIT = 8;
 const MEMORY_EFFECT_LIMIT = 24;
 
+/** A Keep that writes pixels (a crop, straighten or denoise) bakes everything on the photo into them. */
+export function askKeepBakesPixels(graph: CreativeAssignmentGraphV1): boolean {
+  return graph.operations.some(operation => operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'denoise');
+}
+
 function effectPrint(node: AdjustmentNode): string {
   const params = Object.keys(node.params).sort().map(name => [name, node.params[name]]);
   return fnv1a64(JSON.stringify([node.type, node.enabled, node.opacity ?? 1, params]));
@@ -241,15 +246,54 @@ export function readAskEarlierKeep(storageKey: string | null, document: Document
     if (!value || UNREMEMBERED_KINDS.has(value.kind)) return null;
     operations.push(value);
   }
-  const nodes = [...documentEffects(document).values()];
-  const unmatched = nodes.map(effectPrint);
-  let present = 0;
+  const found = keptNodesOnPhoto(keep, document);
+  if (found === 'altered') return null;
+  return Object.freeze({ operations: Object.freeze(operations), wordings: Object.freeze([...keep.wordings]), onPhoto: found.length > 0 });
+}
+
+/**
+ * Where the remembered Keep's nodes sit on the photo now, matched by type and settings, not id. 'altered' when
+ * only some are there, or a node of a kept type has other settings: it may be the kept one edited by hand.
+ */
+function keptNodesOnPhoto(keep: StoredAskKeep, document: Document): readonly Readonly<{ layerId: string; nodeId: string }>[] | 'altered' {
+  const unmatched = document.layers.flatMap(layer => layer.effects.map(node => ({ layerId: layer.id, node, print: effectPrint(node) })));
+  const found: { layerId: string; nodeId: string }[] = [];
   for (const effect of keep.effects) {
-    const index = unmatched.indexOf(effect.print);
-    if (index >= 0) { unmatched.splice(index, 1); present += 1; }
+    const index = unmatched.findIndex(entry => entry.print === effect.print);
+    if (index >= 0) { found.push({ layerId: unmatched[index]!.layerId, nodeId: unmatched[index]!.node.id }); unmatched.splice(index, 1); }
   }
-  if (present > 0 && present < keep.effects.length) return null;
-  // A node of a kept type with other settings may be the kept one edited by hand: stacking the kept values again could double it.
-  if (present === 0 && keep.effects.some(effect => nodes.some(node => node.type === effect.type))) return null;
-  return Object.freeze({ operations: Object.freeze(operations), wordings: Object.freeze([...keep.wordings]), onPhoto: present > 0 });
+  if (found.length > 0 && found.length < keep.effects.length) return 'altered';
+  if (found.length === 0 && keep.effects.some(effect => unmatched.some(entry => entry.node.type === effect.type))) return 'altered';
+  return found;
+}
+
+/**
+ * The nodes an earlier visit's Keep wrote, when the photo still carries all of them unchanged, so Ask can take
+ * that Keep off exactly. Null when the photo does not carry it as kept.
+ */
+export function askEarlierKeepNodes(storageKey: string | null, document: Document | null): readonly Readonly<{ layerId: string; nodeId: string }>[] | null {
+  const keep = storageKey && document ? readAskPhotoEditMemory(storageKey).at(-1) : undefined;
+  if (!keep || !document) return null;
+  const found = keptNodesOnPhoto(keep, document);
+  return found === 'altered' || found.length === 0 ? null : found;
+}
+
+/**
+ * What "undo" or "undo the warm look" takes off when an earlier visit's Keep is still on the photo and this visit
+ * has nothing of its own to step back. Null whenever History still holds an Ask Keep: that one is undone exactly
+ * through History, before anything remembered is considered.
+ */
+export function askEarlierKeepUndoTarget(input: Readonly<{
+  text: string;
+  keptUndoAvailable: boolean;
+  hasBriefOrDraft: boolean;
+  undoStack: readonly Command[];
+  storageKey: string | null;
+  document: Document | null;
+}>): Readonly<{ nodes: readonly Readonly<{ layerId: string; nodeId: string }>[]; words: string | null }> | null {
+  if (input.keptUndoAvailable || input.hasBriefOrDraft || askKeepInHistory(input.undoStack)) return null;
+  const earlier = readAskEarlierKeep(input.storageKey, input.document);
+  if (!earlier?.onPhoto || !creativeAssignmentUndoWordsV1(input.text, { lastChange: null, lastStep: null, earlierKeep: earlier })) return null;
+  const nodes = askEarlierKeepNodes(input.storageKey, input.document);
+  return nodes ? { nodes, words: earlier.wordings.at(-1) ?? null } : null;
 }

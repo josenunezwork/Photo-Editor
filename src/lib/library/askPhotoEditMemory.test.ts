@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
 import {
-  ASK_PHOTO_EDIT_MEMORY_KEEP_LIMIT, ASK_PHOTO_EDIT_MEMORY_KEY, clearAskPhotoEditMemory, readAskPhotoEditMemory, recordAskPhotoKeep,
+  ASK_PHOTO_EDIT_MEMORY_KEEP_LIMIT, ASK_PHOTO_EDIT_MEMORY_KEY, ASK_PHOTO_EDIT_MEMORY_STORAGE_BYTES, clearAskPhotoEditMemory, readAskPhotoEditMemory, recordAskPhotoKeep,
   type StoredAskKeep,
 } from './askPhotoEditMemory';
 
@@ -65,4 +65,30 @@ it('forgets one photo without touching the others', () => {
   expect(readAskPhotoEditMemory('photo-b')).toEqual([warm()]);
   clearAskPhotoEditMemory('photo-b');
   expect(localStorage.getItem(ASK_PHOTO_EDIT_MEMORY_KEY)).toBeNull();
+});
+
+it('stays inside its byte budget by letting the oldest photos go first', () => {
+  const wordy = (visit: string): StoredAskKeep => ({ ...warm(visit), wordings: Array.from({ length: 8 }, (_, index) => `${index} ${'w'.repeat(1900)}`) });
+  for (let index = 0; index < 40; index++) {
+    expect(recordAskPhotoKeep(`photo-${index}`, wordy(`visit-${index}`))).toBe(true);
+    expect(localStorage.getItem(ASK_PHOTO_EDIT_MEMORY_KEY)!.length * 2).toBeLessThanOrEqual(ASK_PHOTO_EDIT_MEMORY_STORAGE_BYTES);
+  }
+  expect(readAskPhotoEditMemory('photo-39')).toHaveLength(1);
+  expect(readAskPhotoEditMemory('photo-38')).toHaveLength(1);
+  expect(readAskPhotoEditMemory('photo-0')).toEqual([]);
+});
+
+it('drops the oldest photos and tries again when the browser reports storage is full', () => {
+  recordAskPhotoKeep('photo-a', warm());
+  recordAskPhotoKeep('photo-b', warm());
+  const setItem = localStorage.setItem.bind(localStorage);
+  let refusals = 1;
+  const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key: string, value: string) => {
+    if (key === ASK_PHOTO_EDIT_MEMORY_KEY && refusals-- > 0) throw new DOMException('full', 'QuotaExceededError');
+    setItem(key, value);
+  });
+  try { expect(recordAskPhotoKeep('photo-c', warm())).toBe(true); } finally { spy.mockRestore(); }
+  expect(readAskPhotoEditMemory('photo-a')).toEqual([]);
+  expect(readAskPhotoEditMemory('photo-b')).toEqual([warm()]);
+  expect(readAskPhotoEditMemory('photo-c')).toEqual([warm()]);
 });

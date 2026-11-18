@@ -10,6 +10,8 @@ export const ASK_PHOTO_EDIT_MEMORY_KEY = 'gimpshop:ask-photo-edit-memory:v1';
 export const ASK_PHOTO_EDIT_MEMORY_VERSION = 1;
 export const ASK_PHOTO_EDIT_MEMORY_PHOTO_LIMIT = 400;
 export const ASK_PHOTO_EDIT_MEMORY_KEEP_LIMIT = 4;
+/** UTF-16 bytes of the whole serialized record; the oldest photos give way first. */
+export const ASK_PHOTO_EDIT_MEMORY_STORAGE_BYTES = 256 * 1024;
 const OPERATION_LIMIT = 8;
 const FIELD_LIMIT = 12;
 const WORDING_LIMIT = 8;
@@ -54,7 +56,7 @@ function copyKeep(keep: StoredAskKeep): StoredAskKeep {
 /** Null when another version owns the record: this build neither reads nor overwrites it. */
 function readAll(): PhotoMemory[] | null {
   const encoded = localStorage.getItem(ASK_PHOTO_EDIT_MEMORY_KEY);
-  if (!encoded) return [];
+  if (!encoded || encoded.length * 2 > ASK_PHOTO_EDIT_MEMORY_STORAGE_BYTES) return [];
   let raw: unknown;
   try { raw = JSON.parse(encoded); } catch { return []; }
   if (isRecord(raw) && raw.version !== ASK_PHOTO_EDIT_MEMORY_VERSION) return null;
@@ -65,9 +67,17 @@ function readAll(): PhotoMemory[] | null {
     return [{ key: entry.key, keeps: entry.keeps.map(copyKeep) }];
   });
 }
+const serialize = (photos: readonly PhotoMemory[]) => JSON.stringify({ version: ASK_PHOTO_EDIT_MEMORY_VERSION, photos });
+const isQuotaError = (error: unknown) => isRecord(error) && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED');
+/** Writes within the byte budget, dropping the oldest photos first, and again whenever the browser reports it is full. */
 function writeAll(photos: readonly PhotoMemory[]): void {
-  if (photos.length === 0) localStorage.removeItem(ASK_PHOTO_EDIT_MEMORY_KEY);
-  else localStorage.setItem(ASK_PHOTO_EDIT_MEMORY_KEY, JSON.stringify({ version: ASK_PHOTO_EDIT_MEMORY_VERSION, photos }));
+  const kept = [...photos];
+  while (kept.length && serialize(kept).length * 2 > ASK_PHOTO_EDIT_MEMORY_STORAGE_BYTES) kept.shift();
+  for (;;) {
+    if (kept.length === 0) { localStorage.removeItem(ASK_PHOTO_EDIT_MEMORY_KEY); return; }
+    try { localStorage.setItem(ASK_PHOTO_EDIT_MEMORY_KEY, serialize(kept)); return; }
+    catch (error) { if (!isQuotaError(error)) throw error; kept.shift(); }
+  }
 }
 
 /** The photo's kept edits, oldest first. Empty when nothing is remembered or the record cannot be read. */
