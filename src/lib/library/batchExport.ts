@@ -34,25 +34,26 @@ function linkedFileExportExtension(fileName: string): string {
   return '.' + suffix;
 }
 
-/** Path/reserved characters, whitespace runs, and hyphens collapse to `_`. */
-const UNSAFE_FILENAME_CHARS = /[\\/:*?"<>|\s-]+/g;
-const EDGE_UNDERSCORES = /^_+|_+$/g;
-const TRAILING_EXTENSION = /\.[^./\\]+$/;
+/** Characters a file system cannot hold in a file name (POSIX/Windows reserved and control characters). */
+const UNSAFE_FILENAME_CHARS = /[\u0000-\u001f\u007f\\/:*?"<>|]+/g;
+const EDGE_UNSAFE_OR_DOT_SPACE = /^[\u0000-\u001f\u007f\\/:*?"<>|.\s]+|[\u0000-\u001f\u007f\\/:*?"<>|.\s]+$/g;
+const TRAILING_EXTENSION = /\.[A-Za-z0-9]{1,16}$/;
+const WINDOWS_RESERVED_STEM = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\s*\..*)?$/i;
 
 /**
  * Sanitize a document title into a safe base filename (no extension). Strips a
- * trailing extension, collapses path/reserved characters, whitespace, and
- * hyphens to `_`, drops leading/trailing `_`, and falls back to `document` for
- * an empty result — in the spirit of `snapshotFileName` in `projectDocuments.ts`.
+ * trailing extension, keeps valid filename characters (including hyphens,
+ * underscores, and internal spaces) intact, replaces only characters a file
+ * system cannot hold with `_`, and falls back to `document` when empty.
  */
 export function batchExportBaseName(title: string): string {
-  const sanitized = title
-    .trim()
-    .replace(TRAILING_EXTENSION, '')
-    .replace(UNSAFE_FILENAME_CHARS, '_')
-    .replace(EDGE_UNDERSCORES, '');
-
-  return sanitized.length > 0 ? sanitized : 'document';
+  const withoutExtension = title
+    .replace(EDGE_UNSAFE_OR_DOT_SPACE, '')
+    .replace(TRAILING_EXTENSION, '');
+  const trimmedEdges = withoutExtension.replace(EDGE_UNSAFE_OR_DOT_SPACE, '');
+  const sanitized = trimmedEdges.replace(UNSAFE_FILENAME_CHARS, '_');
+  if (sanitized.length === 0) return 'document';
+  return WINDOWS_RESERVED_STEM.test(sanitized) ? `_${sanitized}` : sanitized;
 }
 
 /** A planned per-document export: its source ref id, title, and unique filename. */
@@ -80,15 +81,15 @@ export interface NamedExportSubject {
  * collision rule with the project batch. Two implementations of "de-collide a
  * filename" is how one of them ends up silently clobbering.
  */
-export function planUniqueExportNames(
-  subjects: readonly NamedExportSubject[],
+export function decollideExportStems(
+  entries: readonly { id: string; title: string; stem: string }[],
   extension: string,
 ): BatchExportPlanEntry[] {
   const usedLower = new Set<string>();
   const plan: BatchExportPlanEntry[] = [];
 
-  for (const subject of subjects) {
-    const base = batchExportBaseName(subject.title);
+  for (const entry of entries) {
+    const base = entry.stem || 'document';
     let fileName = `${base}${extension}`;
     let suffix = 2;
 
@@ -98,10 +99,24 @@ export function planUniqueExportNames(
     }
 
     usedLower.add(fileName.normalize('NFC').toLowerCase());
-    plan.push({ id: subject.id, title: subject.title, fileName });
+    plan.push({ id: entry.id, title: entry.title, fileName });
   }
 
   return plan;
+}
+
+export function planUniqueExportNames(
+  subjects: readonly NamedExportSubject[],
+  extension: string,
+): BatchExportPlanEntry[] {
+  return decollideExportStems(
+    subjects.map((subject) => ({
+      id: subject.id,
+      title: subject.title,
+      stem: batchExportBaseName(subject.title),
+    })),
+    extension,
+  );
 }
 
 /**

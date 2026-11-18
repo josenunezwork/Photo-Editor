@@ -5,33 +5,46 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 
-/** One secondary review action. Keep stays the only primary action in the footer. */
+/** One secondary action in a More menu. */
 export interface ProjectMethodReviewMenuItem {
   readonly key: string;
   readonly label: string;
   readonly disabled?: boolean;
   readonly dataAttribute: string;
+  readonly opensDialog?: boolean;
   readonly onSelect: () => void;
 }
 
 const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover';
 
-/** The review footer's menu of secondary actions; it is absent while it would be empty. */
-export function ProjectMethodReviewMenu({ items, disabled }: { readonly items: readonly ProjectMethodReviewMenuItem[]; readonly disabled?: boolean }) {
+/** Secondary actions menu; absent whenever no items apply. */
+export function ProjectMethodReviewMenu({
+  items,
+  disabled,
+  side = 'top',
+  triggerDataAttribute = 'data-project-method-review-menu',
+  ariaDescribedBy,
+}: {
+  readonly items: readonly ProjectMethodReviewMenuItem[];
+  readonly disabled?: boolean;
+  readonly side?: 'top' | 'bottom';
+  readonly triggerDataAttribute?: string;
+  readonly ariaDescribedBy?: string;
+}) {
   // An item that opens a dialog keeps the focus that dialog placed instead of handing it back to the trigger.
   const opensDialog = useRef(false);
   if (!items.length) return null;
   return <DropdownMenu.Root modal={false}>
     <DropdownMenu.Trigger asChild>
-      <button className={`${BUTTON} gap-1.5`} data-project-method-review-menu="true" disabled={disabled} type="button">
+      <button aria-describedby={ariaDescribedBy} className={`${BUTTON} gap-1.5`} disabled={disabled} type="button" {...{ [triggerDataAttribute]: 'true' }}>
         <MoreHorizontal aria-hidden="true" className="h-4 w-4" />{COPY.reviewMore}
       </button>
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>
       <DropdownMenu.Content align="end" className="z-50 min-w-[220px] rounded border border-border bg-panel-raised p-1 text-[12px] shadow-xl shadow-black/30"
-        onCloseAutoFocus={event => { if (opensDialog.current) { opensDialog.current = false; event.preventDefault(); } }} side="top" sideOffset={4}>
+        onCloseAutoFocus={event => { if (opensDialog.current) { opensDialog.current = false; event.preventDefault(); } }} side={side} sideOffset={4}>
         {items.map(item => <DropdownMenu.Item className={ITEM} disabled={item.disabled} key={item.key}
-          onSelect={() => { opensDialog.current = true; item.onSelect(); }} {...{ [item.dataAttribute]: 'true' }}>{item.label}</DropdownMenu.Item>)}
+          onSelect={() => { opensDialog.current = item.opensDialog !== false; item.onSelect(); }} {...{ [item.dataAttribute]: 'true' }}>{item.label}</DropdownMenu.Item>)}
       </DropdownMenu.Content>
     </DropdownMenu.Portal>
   </DropdownMenu.Root>;

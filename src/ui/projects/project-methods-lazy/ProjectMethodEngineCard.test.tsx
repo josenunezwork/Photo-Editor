@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
@@ -282,8 +283,10 @@ it('keeps the paid receipt and gives a matching method its own message without r
     versions: [{ version: current, proof: { trials: ids.map(id => ({ sample: { id } })) } }] }] });
   mocks.author.mockResolvedValueOnce({ status: 'authored', method: current.definition, model: 'test-model',
     spend: { calls: 1, actualMicros: 1234, unsettledMicros: 0 } });
+  const user = userEvent.setup();
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
-  fireEvent.click(await screen.findByRole('button', { name: COPY.rename }));
+  await user.click(await screen.findByRole('button', { name: COPY.reviewMore }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
   fireEvent.change(screen.getByRole('textbox', { name: COPY.renameTo }), { target: { value: 'Changed name' } });
   fireEvent.click(screen.getByRole('button', { name: COPY.renameContinue }));
   await reviewAndConfirm();

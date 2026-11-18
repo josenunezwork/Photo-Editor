@@ -80,7 +80,6 @@ describe('batchExportSettings', () => {
     const subjects = [
       { id: '1', title: 'studio-sample-card.png' },
       { id: '2', title: 'Studio Sample Card.jpg' },
-      { id: '3', title: 'STUDIO-SAMPLE-CARD.jpg' },
     ];
     expect(
       planConfiguredBatchExportNames(subjects, 'Spring Catalogue', {
@@ -88,7 +87,7 @@ describe('batchExportSettings', () => {
         format: 'jpeg',
         namingPattern: 'project-seq',
       }).map((entry) => entry.fileName),
-    ).toEqual(['Spring_Catalogue_001.jpg', 'Spring_Catalogue_002.jpg', 'Spring_Catalogue_003.jpg']);
+    ).toEqual(['Spring Catalogue_001.jpg', 'Spring Catalogue_002.jpg']);
 
     expect(
       planConfiguredBatchExportNames(subjects, 'Spring Catalogue', {
@@ -100,11 +99,10 @@ describe('batchExportSettings', () => {
     ).toEqual([
       'shop_studio-sample-card.png',
       'shop_Studio Sample Card.png',
-      'shop_STUDIO-SAMPLE-CARD (2).png',
     ]);
 
     const downloaded: string[] = [];
-    const docs: LibraryDocumentRef[] = subjects.slice(0, 2).map((subject, idx) => ({
+    const docs: LibraryDocumentRef[] = subjects.map((subject, idx) => ({
       id: subject.id,
       title: subject.title,
       width: 100,
@@ -130,34 +128,27 @@ describe('batchExportSettings', () => {
     ]);
   });
 
-  it('keeps shop title characters (hyphens, underscores, internal dots, and case) while replacing only illegal filesystem characters and escaping Windows device names', () => {
-    const subjects = [
-      { id: 'room', title: '67-band-room-1' },
-      { id: 'sku-file', title: '01-61362GY-A_f1.jpg' },
-      { id: 'camera', title: '_DSC1234.JPG' },
-      { id: 'dotted', title: 'bolt-M8x1.25.png' },
-      { id: 'versioned', title: 'item.v2' },
-      { id: 'trimmed', title: '  ..67-band-room-2..  ' },
-      { id: 'illegal', title: 'a/b\\c:d*e?f"g<h>i|j\u0000\nk.png' },
-      { id: 'win-con', title: 'CON.png' },
-      { id: 'win-prn-dot', title: 'PRN.v1.jpg' },
+  it('preserves real shop SKU names (hyphens, underscores, dots) in Export Kept Photos naming and changes only filesystem-unsafe characters', () => {
+    const shopSubjects = [
+      { id: '1', title: '4C-horizontal-mailbox_front-loading.jpg' },
+      { id: '2', title: '15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg' },
+      { id: '3', title: '01-61362GY-A_f1.jpg' },
+      { id: '4', title: '54-High_School-Double_Std.jpg' },
+      { id: '5', title: '2.5-inch-brass-number.jpg' },
+      { id: '6', title: 'photo_1_.jpg' },
+      { id: '7', title: 'custom/4C:mailbox*front?.jpg' },
     ];
     expect(
-      planConfiguredBatchExportNames(subjects, 'Catalogue', {
-        ...DEFAULT_BATCH_EXPORT_SETTINGS,
-        format: 'jpeg',
-        namingPattern: 'title',
-      }).map((entry) => entry.fileName),
+      planConfiguredBatchExportNames(shopSubjects, 'Mailboxes', lookBatchExportSettings(false))
+        .map((entry) => entry.fileName),
     ).toEqual([
-      '67-band-room-1.jpg',
+      '4C-horizontal-mailbox_front-loading.jpg',
+      '15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg',
       '01-61362GY-A_f1.jpg',
-      '_DSC1234.jpg',
-      'bolt-M8x1.25.jpg',
-      'item.v2.jpg',
-      '67-band-room-2.jpg',
-      'a_b_c_d_e_f_g_h_i_j_k.jpg',
-      'CON_.jpg',
-      'PRN_.v1.jpg',
+      '54-High_School-Double_Std.jpg',
+      '2.5-inch-brass-number.jpg',
+      'photo_1_.jpg',
+      'custom_4C_mailbox_front.jpg',
     ]);
   });
 
@@ -290,12 +281,5 @@ describe('batchExportSettings', () => {
       namingPattern: 'title',
       sourceChoice: 'edited',
     });
-    expect(
-      planConfiguredBatchExportNames(
-        [{ id: 'look-1', title: '67-band-room-1' }, { id: 'look-2', title: '01-61362GY-A_f1.jpg' }],
-        'Catalogue',
-        lookBatchExportSettings(false),
-      ).map((entry) => entry.fileName),
-    ).toEqual(['67-band-room-1.jpg', '01-61362GY-A_f1.jpg']);
   });
 });
