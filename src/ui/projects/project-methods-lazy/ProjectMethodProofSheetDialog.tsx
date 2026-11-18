@@ -44,7 +44,7 @@ export function ProjectMethodProofSheetDialog({
   const [pairsPerPage, setPairsPerPage] = useState<ProofSheetPairsPerPage>(6);
   const [format, setFormat] = useState<ProofSheetFormat>('pdf');
   const [previewPageIndex, setPreviewPageIndex] = useState(0);
-  const [previewLoading, setPreviewLoading] = useState(false);
+  const [renderedPreviewKey, setRenderedPreviewKey] = useState<string | null>(null);
   const [saving, setSaving] = useState<{ readonly page: number; readonly total: number } | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [dateText] = useState(() => formatProofSheetDate());
@@ -94,37 +94,43 @@ export function ProjectMethodProofSheetDialog({
     ? Math.min(previewPageIndex, plan.pages.length - 1)
     : 0;
   const currentPage = plan?.pages[clampedPageIndex] ?? null;
+  const currentPreviewKey = currentPage
+    ? `${sourceIdentity}:${scope}:${pairsPerPage}:${currentPage.header.pageNumber}:${currentPage.header.totalPages}`
+    : null;
+  const previewReady = currentPreviewKey !== null && renderedPreviewKey === currentPreviewKey;
 
   useEffect(() => {
-    const canvas = previewCanvasRef.current;
-    if (!canvas || !currentPage) return;
+    if (!currentPage || !currentPreviewKey) return;
 
     const controller = new AbortController();
-    setPreviewLoading(true);
-    canvas.width = PROOF_SHEET_PAGE_WIDTH;
-    canvas.height = PROOF_SHEET_PAGE_HEIGHT;
 
     void loadProofSheetPageAssets(currentPage, automationJobsDatabase, { signal: controller.signal })
       .then((assets) => {
         if (controller.signal.aborted) return;
-        if (typeof OffscreenCanvas !== 'undefined') {
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            renderProofSheetPageToContext(ctx, currentPage, assets);
+        const canvas = previewCanvasRef.current;
+        if (canvas) {
+          // Resize and paint atomically after assets load so switching pages or pair counts never flashes blank.
+          if (canvas.width !== PROOF_SHEET_PAGE_WIDTH) canvas.width = PROOF_SHEET_PAGE_WIDTH;
+          if (canvas.height !== PROOF_SHEET_PAGE_HEIGHT) canvas.height = PROOF_SHEET_PAGE_HEIGHT;
+          if (typeof OffscreenCanvas !== 'undefined') {
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              renderProofSheetPageToContext(ctx, currentPage, assets);
+            }
           }
         }
-        setPreviewLoading(false);
+        setRenderedPreviewKey(currentPreviewKey);
       })
       .catch((error) => {
         if (!isProofSheetAbort(error) && !controller.signal.aborted) {
-          setPreviewLoading(false);
+          setRenderedPreviewKey(currentPreviewKey);
         }
       });
 
     return () => {
       controller.abort();
     };
-  }, [currentPage]);
+  }, [currentPage, currentPreviewKey]);
 
   const cancelSave = () => {
     saveAbortRef.current?.abort();
@@ -335,7 +341,7 @@ export function ProjectMethodProofSheetDialog({
                   className="max-h-full max-w-full rounded object-contain shadow-sm"
                   data-proof-sheet-preview-kind={currentPage.kind}
                   data-proof-sheet-preview-page={currentPage.header.pageNumber}
-                  data-proof-sheet-preview-ready={!previewLoading ? 'true' : undefined}
+                  data-proof-sheet-preview-ready={previewReady ? 'true' : undefined}
                   ref={previewCanvasRef}
                   role="img"
                 />
