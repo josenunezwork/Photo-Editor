@@ -40,6 +40,7 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
         { ...await localMethodIdentity('subject-position'), scope: 'subject', unit: 'fraction', required: true, tolerance: 0.025 },
         { ...await localMethodIdentity('subject-fill'), scope: 'subject', unit: 'fraction', required: true, tolerance: 0.04 },
         { ...await localMethodIdentity('background-evenness'), scope: 'background', unit: 'channel-rms', required: true, maximum: 4 },
+        { ...await localMethodIdentity('background-residual'), scope: 'background', unit: 'channel-rms', required: true, maximum: 8 },
         { ...await localMethodIdentity('source-preservation'), scope: 'subject', unit: 'fraction', required: true, maximum: 0 },
         { ...await localMethodIdentity('output-size'), scope: 'output', unit: 'pixels', required: true }],
       onCheckFailure: 'needs-check' },

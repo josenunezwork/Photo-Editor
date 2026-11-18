@@ -3,7 +3,7 @@ import { methodSampleSelectionView, type MethodSampleOption } from '@/lib/automa
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import { METHOD_MODEL_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
-import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { readProjectMethodSource, withProjectMethodSubject } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
@@ -114,7 +114,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     } catch { next = null; }
     if (!next) { setMessage(COPY.saveRefused); return; }
     setVersion(next); setView('proof'); setTrialProgress(0);
-    const results = await tryProjectMethodOnSamples(project, next, {}, samples, readSource, done => { if (live.current) setTrialProgress(done); });
+    const segmenter = __AGENTIC_PROVIDERS__
+      ? await (await import('./projectMethodSamConnection')).pairedProjectMethodSam() : undefined;
+    const results = await tryProjectMethodOnSamples(project, next, {}, samples,
+      async (photoProject, id) => withProjectMethodSubject(next.definition, await readSource(photoProject, id), segmenter),
+      done => { if (live.current) setTrialProgress(done); });
     if (!live.current) return;
     setTrials(results); setTrialProgress(null);
   };

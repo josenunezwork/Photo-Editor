@@ -6,6 +6,7 @@ import {
   type AutomationJobPlannerProvenance,
   type AutomationJobRecord,
 } from './types';
+import { PROJECT_METHOD_JOB_KIND } from './projectMethodTypes';
 
 const MAX_REPORT_SUMMARY_LENGTH = 800;
 const CANCELLATION_REPORT_NAME = 'Project Batch Cancellation Report';
@@ -19,6 +20,7 @@ function isCheckpointedProjectJobKind(
 ): boolean {
   return (
     kind === 'project-batch-v1'
+    || kind === PROJECT_METHOD_JOB_KIND
     || kind === CREATIVE_SERIES_JOB_KIND
     || kind === PROJECT_LOOK_ROLLOUT_JOB_KIND
   );
@@ -27,6 +29,7 @@ function isCheckpointedProjectJobKind(
 function projectReportOutputNotice(
   kind: AutomationJobRecord['plan']['kind'],
 ): string {
+  if (kind === PROJECT_METHOD_JOB_KIND) return 'Review finished cutouts in the project.';
   return kind === CREATIVE_SERIES_JOB_KIND || kind === PROJECT_LOOK_ROLLOUT_JOB_KIND
     ? 'This record cannot confirm local filesystem persistence.'
     : 'Outputs are not retained; this record cannot confirm local filesystem persistence.';

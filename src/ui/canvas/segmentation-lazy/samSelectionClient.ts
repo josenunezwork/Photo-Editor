@@ -7,17 +7,19 @@ import {
   type SamSelectionStatus,
 } from '@/lib/segmentation/samSelectionProtocol';
 
-const ORIGIN = 'http://127.0.0.1:48732';
+import { METHOD_SAM_MAX_RESPONSE_BYTES, parseMethodSamResponse, type MethodSamRequest, type MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
 
 export interface SamSelectionClient {
   status(signal: AbortSignal): Promise<SamSelectionStatus>;
   segment(request: SamSelectionRequest, signal: AbortSignal): Promise<SamSelectionResponse>;
+  segmentSubject(request: MethodSamRequest, signal: AbortSignal): Promise<MethodSamResponse>;
 }
 
 function pairing(value: string): Readonly<{ origin: string; token: string }> | null {
   try {
     const url = new URL(value.trim());
-    return url.origin === ORIGIN && url.pathname === '/' && !url.search && !url.username && !url.password && /^#[a-f0-9]{64}$/.test(url.hash)
+    return url.origin === GENERAL_IMAGE_WORKER_ORIGIN && url.pathname === '/' && !url.search && !url.username && !url.password && /^#[a-f0-9]{64}$/.test(url.hash)
       ? { origin: url.origin, token: url.hash.slice(1) }
       : null;
   } catch { return null; }
@@ -29,7 +31,7 @@ export function createSamSelectionClient(pairingUri: string): SamSelectionClient
   const parsedPairing = pairing(pairingUri);
   if (!parsedPairing) throw new Error('Enter the pairing address printed by the local image worker.');
   const admitted = parsedPairing;
-  async function request(path: string, body: unknown, signal: AbortSignal): Promise<unknown> {
+  async function request(path: 'status' | 'segment' | 'subject', body: unknown, signal: AbortSignal): Promise<unknown> {
     const payload = body === null ? null : JSON.stringify(body);
     if (payload && new TextEncoder().encode(payload).length > SAM_SELECTION_MAX_WIRE_BYTES) throw new Error('The SAM request exceeds the local worker limit.');
     const response = await fetch(`${admitted.origin}/v1/sam/${path}`, {
@@ -37,7 +39,7 @@ export function createSamSelectionClient(pairingUri: string): SamSelectionClient
       headers: { Authorization: `Bearer ${admitted.token}`, ...(payload === null ? {} : { 'Content-Type': 'application/json' }) },
       body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
     });
-    const limit = body === null ? 4096 : SAM_SELECTION_MAX_WIRE_BYTES;
+    const limit = body === null ? 4096 : path === 'subject' ? METHOD_SAM_MAX_RESPONSE_BYTES : SAM_SELECTION_MAX_WIRE_BYTES;
     const length = response.headers.get('Content-Length');
     if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) {
       await response.body?.cancel();
@@ -65,6 +67,11 @@ export function createSamSelectionClient(pairingUri: string): SamSelectionClient
     async segment(input, signal) {
       const value = parseSamSelectionResponse(await request('segment', input, signal));
       if (!value || value.requestId !== input.requestId || value.sourceSha256 !== input.source.sha256 || value.width !== input.source.width || value.height !== input.source.height) throw new Error('The local SAM worker returned an invalid mask.');
+      return value;
+    },
+    async segmentSubject(input, signal) {
+      const value = parseMethodSamResponse(await request('subject', input, signal), input);
+      if (!value) throw new Error('The local SAM worker returned an invalid subject mask.');
       return value;
     },
   };

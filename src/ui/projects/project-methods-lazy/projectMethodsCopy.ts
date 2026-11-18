@@ -118,11 +118,19 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'execution-time-limit': 'The method took too long on this photo.',
   'stale-subject-evidence': 'The photo changed while it was being checked.',
   'more-than-one-product': 'More than one product was found.',
+  'person-or-animal': 'This method is for products. A person or animal was found in the proposed cutout.',
+  'contradicts-classical-mask': 'The method could not find the whole product.',
+  'incomplete-pair': 'Part of the product may be missing from this cutout.',
+  'subject-prompt-not-found': 'The product could not be found.',
+  'edge-disagreement': 'The product outline is uncertain.',
+  'model-unsure': 'The product outline is uncertain.',
 });
 /** Plain words for a failed check; unknown reasons stay honest rather than guessed. */
 export function projectMethodReasonText(failures: readonly string[]): string {
   for (const failure of failures) {
-    if (REASONS[failure]) return REASONS[failure]!;
+    for (const reason of failure.split('; ').reverse()) {
+      if (Object.hasOwn(REASONS, reason)) return REASONS[reason]!;
+    }
     const metric = failure.split(':')[0]!;
     if (Object.hasOwn(METHOD_CHECK_COPY, metric)) return `${METHOD_CHECK_COPY[metric as keyof typeof METHOD_CHECK_COPY]} is outside what the method allows.`;
     if (/^mask covers/.test(failure)) return 'The product outline is too small or too large to trust.';

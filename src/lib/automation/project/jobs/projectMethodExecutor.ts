@@ -1,3 +1,5 @@
+import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
+import { withProjectMethodSubject } from './projectMethodSourceReader';
 import { projectMethodSource } from './projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -13,6 +15,7 @@ import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 /** Device-only intake; deliberately has no provider, export or publication port. */
 export interface ProjectMethodExecutionPorts {
   readonly readSource: (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
+  readonly getSubjectSegmenter?: () => Promise<MethodSamPort | undefined>;
 }
 function requireWrite(result: AutomationJobMutationResult): void {
   if (result.status !== 'updated') throw new Error(COPY.checkpointRefused);
@@ -44,7 +47,13 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         const source = await ports.readSource(project!, target.documentRefId);
         guard.assertActive();
         if (methodJobJson(await methodSampleWitness(projectMethodSource(target).id, source)) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
-        else { result = await runLocalMethod(version.definition, source, proof.parameters); reason = COPY.failedChecks; }
+        else {
+          const segmenter = await ports.getSubjectSegmenter?.();
+          const prepared = await withProjectMethodSubject(version.definition, source, segmenter, guard.signal);
+          guard.assertActive();
+          result = await runLocalMethod(version.definition, prepared, proof.parameters);
+          reason = COPY.failedChecks;
+        }
       }
     } catch { guard.assertActive(); }
     await guard.checkpoint?.(); guard.assertActive();
