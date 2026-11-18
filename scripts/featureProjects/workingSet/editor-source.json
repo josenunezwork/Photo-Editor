@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a4598ac4e8ba3724f30184b4aa4b28666dc1770c",
-  "editorRevision": "a4598ac4e8ba3724f30184b4aa4b28666dc1770c",
+  "qualifiedBase": "f57e97cee198788e31f182606725dddb16ac6104",
+  "editorRevision": "f57e97cee198788e31f182606725dddb16ac6104",
   "files": [
     {
       "path": "index.html",
@@ -9621,8 +9621,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx",
-      "sha256": "b15bda537ddde797ae5870f24f58718db7889e4cf72f7c92ec1dea87e7213fa4",
-      "bytes": 30997
+      "sha256": "c1cb76e78b543089534d0ec8b5a855c6729a4877521affe02aa53112905086c9",
+      "bytes": 33647
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx",
@@ -9636,8 +9636,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx",
-      "sha256": "370e4e21bedd7d03880bcb3ddf33e0035e3afc93f61b7be39c7b767683a2df05",
-      "bytes": 6918
+      "sha256": "1388c0da6036d7fa0236c4398e7a5f70ad62d229a0adf68c07cce8b37e9fe7f0",
+      "bytes": 7148
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStartingPoints.tsx",
@@ -9781,8 +9781,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetCopy.ts",
-      "sha256": "e43691e2c4785ad68375548861ab9c3c2be1cf45689672779142b3a1e61c57f9",
-      "bytes": 13628
+      "sha256": "896587090c0cb00fd022349c9800b9dfc0f27928f240c7163f2c8a13c6f5027e",
+      "bytes": 13893
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetInspectionRegions.ts",
@@ -9796,8 +9796,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetProgress.ts",
-      "sha256": "015d609e13062a770bb8590c63e486863d417dfe890eebdaa46e28dbab887251",
-      "bytes": 1104
+      "sha256": "2bf9ea444b62f23fac0e1a3238261e0a170236e753260f22a3c2a69a81d74425",
+      "bytes": 1277
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetProject.ts",
@@ -10036,8 +10036,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "47355a1858b4f1af48680b5159e94888816813658a590a7fb45555d6b7a6864c",
-      "bytes": 125479
+      "sha256": "8bcfc04015d8016d464f66776533f85571f4ef382aab8bc0ae1166bc1fedb078",
+      "bytes": 126207
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askDocumentConversations.ts",
@@ -10261,8 +10261,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskSetController.ts",
-      "sha256": "2c73edfbcb9ab1a4c34980be9ab3c21d5c4874daca2d3af8f763e74628636481",
-      "bytes": 109388
+      "sha256": "dbe1543620a8a2a72636bb2b6df7f2e7bc68eeb979f2a5e384d990b18cb92d2e",
+      "bytes": 109296
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useDeferredAskSet.tsx",
