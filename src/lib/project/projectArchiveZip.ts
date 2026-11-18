@@ -13,7 +13,7 @@
  * small archives stay readable by the older fflate-based reader.
  */
 
-import { deflateSync, Inflate, strFromU8, strToU8 } from 'fflate';
+import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 
 import { ArchiveLimitError, assertArchiveCompressedSize, type ArchiveLimits } from '@/lib/platform/archiveLimits';
 
@@ -37,8 +37,6 @@ const MAX_COMMENT_BYTES = 0xffff;
 const DOS_DATE = (0 << 9) | (1 << 5) | 1;
 /** Parts this large are folded into the running Blob so their bytes can leave the heap. */
 const FOLD_BYTES = 32 * 1024 * 1024;
-/** Inflate input is pushed in slices so one call never holds a second full copy. */
-const INFLATE_SLICE_BYTES = 1024 * 1024;
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -274,6 +272,8 @@ export interface ZipDirectoryEntry {
   compressedSize: number;
   size: number;
   offset: number;
+  /** Where the next entry (or the central directory) begins; this entry's data must end by then. */
+  end: number;
 }
 
 /** A ZIP opened for reading one entry at a time. */
@@ -326,8 +326,54 @@ export async function openZipReader(source: Blob, label: string, limits: Archive
   if (directoryOffset + directorySize > source.size || directorySize < count * 46) throw damaged();
 
   const directory = await readSlice(source, directoryOffset, directorySize);
-  const view = new DataView(directory.buffer, directory.byteOffset, directory.byteLength);
   const entries = new Map<string, ZipDirectoryEntry>();
+  try {
+    readDirectory(directory, count, directoryOffset, entries, label, limits, damaged);
+  } catch (error) {
+    // A field that points outside the directory is a damaged file, not a crash.
+    if (error instanceof RangeError) throw damaged();
+    throw error;
+  }
+
+  const read = async (name: string, maxBytes?: number): Promise<Uint8Array | null> => {
+    const entry = entries.get(name);
+    if (!entry) return null;
+    if (maxBytes !== undefined && entry.size > maxBytes) {
+      throw new ArchiveLimitError({ actual: entry.size, code: 'entry-expanded-limit', entryName: name, label, limit: maxBytes });
+    }
+    const local = await readSlice(source, entry.offset, 30);
+    if (local.byteLength < 30) throw damaged();
+    const localView = new DataView(local.buffer, local.byteOffset, local.byteLength);
+    if (localView.getUint32(0, true) !== LOCAL_HEADER_SIGNATURE) throw damaged();
+    const dataStart = entry.offset + 30 + localView.getUint16(26, true) + localView.getUint16(28, true);
+    // A local header may not stretch its data into the next entry's bytes.
+    if (dataStart + entry.compressedSize > entry.end) throw damaged();
+    const data = await readSlice(source, dataStart, entry.compressedSize);
+    let bytes = data;
+    if (entry.method !== METHOD_STORE) {
+      try {
+        bytes = inflateBounded(data, entry.size);
+      } catch {
+        throw damaged();
+      }
+    }
+    if (bytes.byteLength !== entry.size || crc32(bytes) !== entry.crc) throw damaged();
+    return bytes;
+  };
+
+  return { entries, read };
+}
+
+function readDirectory(
+  directory: Uint8Array,
+  count: number,
+  directoryOffset: number,
+  entries: Map<string, ZipDirectoryEntry>,
+  label: string,
+  limits: ArchiveLimits,
+  damaged: () => Error,
+): void {
+  const view = new DataView(directory.buffer, directory.byteOffset, directory.byteLength);
   let declaredExpanded = 0;
   let at = 0;
 
@@ -348,9 +394,11 @@ export async function openZipReader(source: Blob, label: string, limits: Archive
     if (next > directory.byteLength) throw damaged();
     const name = strFromU8(directory.subarray(nameStart, extraStart), (flags & UTF8_NAME_FLAG) === 0);
 
-    for (let extraAt = extraStart; extraAt + 4 <= extraStart + extraLength;) {
+    const extraEnd = extraStart + extraLength;
+    for (let extraAt = extraStart; extraAt + 4 <= extraEnd;) {
       const tag = view.getUint16(extraAt, true);
       const fieldLength = view.getUint16(extraAt + 2, true);
+      if (extraAt + 4 + fieldLength > extraEnd) throw damaged();
       if (tag === ZIP64_EXTRA_TAG) {
         let fieldAt = extraAt + 4;
         const fieldEnd = fieldAt + fieldLength;
@@ -391,52 +439,30 @@ export async function openZipReader(source: Blob, label: string, limits: Archive
         limit: limits.maxTotalExpandedBytes,
       });
     }
-    if (offset + 30 + compressedSize > directoryOffset) throw damaged();
-    entries.set(name, { name, method, crc, compressedSize, size, offset });
+    entries.set(name, { name, method, crc, compressedSize, size, offset, end: directoryOffset });
     at = next;
   }
 
-  const read = async (name: string, maxBytes?: number): Promise<Uint8Array | null> => {
-    const entry = entries.get(name);
-    if (!entry) return null;
-    if (maxBytes !== undefined && entry.size > maxBytes) {
-      throw new ArchiveLimitError({ actual: entry.size, code: 'entry-expanded-limit', entryName: name, label, limit: maxBytes });
-    }
-    const local = await readSlice(source, entry.offset, 30);
-    const localView = new DataView(local.buffer, local.byteOffset, local.byteLength);
-    if (localView.getUint32(0, true) !== LOCAL_HEADER_SIGNATURE) throw damaged();
-    const dataStart = entry.offset + 30 + localView.getUint16(26, true) + localView.getUint16(28, true);
-    if (dataStart + entry.compressedSize > source.size) throw damaged();
-    const data = await readSlice(source, dataStart, entry.compressedSize);
-    let bytes = data;
-    if (entry.method !== METHOD_STORE) {
-      try {
-        bytes = inflateBounded(data, entry.size, damaged);
-      } catch {
-        throw damaged();
-      }
-    }
-    if (bytes.byteLength !== entry.size || crc32(bytes) !== entry.crc) throw damaged();
-    return bytes;
-  };
-
-  return { entries, read };
+  // Each entry's bytes must lie wholly before the next entry starts, so many
+  // directory records cannot point at one shared stream.
+  const ordered = [...entries.values()].sort((a, b) => a.offset - b.offset);
+  for (let index = 0; index < ordered.length; index += 1) {
+    const entry = ordered[index]!;
+    const nextOffset = ordered[index + 1]?.offset ?? directoryOffset;
+    if (entry.offset + 30 + entry.compressedSize > nextOffset) throw damaged();
+    entry.end = nextOffset;
+  }
 }
 
-function inflateBounded(data: Uint8Array, size: number, damaged: () => Error): Uint8Array {
-  const out = new Uint8Array(size);
-  let written = 0;
-  const inflater = new Inflate((chunk) => {
-    if (written + chunk.byteLength > size) throw damaged();
-    out.set(chunk, written);
-    written += chunk.byteLength;
-  });
-  if (data.byteLength === 0) inflater.push(data, true);
-  for (let at = 0; at < data.byteLength; at += INFLATE_SLICE_BYTES) {
-    const end = Math.min(data.byteLength, at + INFLATE_SLICE_BYTES);
-    inflater.push(data.subarray(at, end), end === data.byteLength);
-  }
-  if (written !== size) throw damaged();
+/**
+ * Inflates into a buffer one byte longer than the declared size. fflate's
+ * fixed-output mode never grows that buffer, so a stream that inflates to far
+ * more than it declares costs no extra memory; the spare byte is how an
+ * over-long stream is told apart from an exact one.
+ */
+function inflateBounded(data: Uint8Array, size: number): Uint8Array {
+  const out = inflateSync(data, { out: new Uint8Array(size + 1) });
+  if (out.byteLength !== size) throw new Error('Inflated length does not match the declared size.');
   return out;
 }
 

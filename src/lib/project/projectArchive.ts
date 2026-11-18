@@ -51,7 +51,7 @@ import type {
   SavedProjectDocumentSnapshot,
 } from '@/lib/library/projectDocuments';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
-import { pixelsToLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { isBoundedLocalLibraryThumbnail, pixelsToLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type {
   LibraryDocumentRef,
   LibraryProject,
@@ -91,9 +91,11 @@ export const PROJECT_ARCHIVE_LIMITS: Readonly<ArchiveLimits> = Object.freeze({
 
 /** The manifest is read whole; 5,000 entries take a few megabytes. */
 const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
-/** Library thumbnails are capped near 48 KB; anything far larger is not one of ours. */
+/**
+ * Read ceiling for a thumbnail entry. The Library's own 48 KB cap is checked
+ * after reading; this only stops an absurd entry from being inflated at all.
+ */
 const MAX_THUMBNAIL_ENTRY_BYTES = 512 * 1024;
-const THUMBNAIL_DATA_URL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 class ProjectArchiveDocumentLimitError extends Error {
   constructor(count: number) {
@@ -210,7 +212,7 @@ export async function buildProjectArchiveWithManifest(
   // half-written document.
   const addDocument = (ref: LibraryDocumentRef, sourceKind: ProjectArchiveSourceKind, entry: string, bytes: Uint8Array) => {
     assertProjectArchiveDocumentCount(documents.length + 1);
-    const thumbnail = isThumbnailDataUrl(ref.thumbnail) ? strToU8(ref.thumbnail) : null;
+    const thumbnail = isBoundedLocalLibraryThumbnail(ref.thumbnail) ? strToU8(ref.thumbnail) : null;
     const thumbnailEntry = thumbnail ? `thumbnails/${ref.id}.txt` : null;
     writer.add(entry, { bytes }, thumbnail ? 2 : 1);
     if (thumbnail && thumbnailEntry) {
@@ -521,15 +523,13 @@ async function readThumbnail(opened: OpenedProjectArchive, entry: ProjectArchive
   try {
     const bytes = await opened.readEntry(entry.thumbnail, MAX_THUMBNAIL_ENTRY_BYTES);
     const text = bytes ? strFromU8(bytes) : null;
-    return isThumbnailDataUrl(text) ? text : null;
+    // Only a thumbnail the Library would store as it is; anything else is rendered again from pixels.
+    return isBoundedLocalLibraryThumbnail(text) ? text : null;
   } catch {
     return null;
   }
 }
 
-function isThumbnailDataUrl(value: string | null | undefined): value is string {
-  return typeof value === 'string' && value.length <= MAX_THUMBNAIL_ENTRY_BYTES && THUMBNAIL_DATA_URL.test(value);
-}
 
 function defaultStorageFullSentence(error: unknown): Promise<string | null> {
   const name = error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;

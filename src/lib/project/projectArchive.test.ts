@@ -961,6 +961,23 @@ describe('project archives at catalogue scale', () => {
     expect(Array.from(new Uint8Array(await sink.ingested[0]!.file.arrayBuffer()))).toEqual([7, 7, 7]);
   });
 
+  it('renders a thumbnail again instead of losing the photo when an archived one is over the Library cap', async () => {
+    const oversized = `data:image/webp;base64,${'A'.repeat(60 * 1024)}`;
+    const built = await buildProjectArchiveWithManifest(makeProject({ documents: [handleRef({ thumbnail: THUMB })] }), buildDeps());
+    const files = unzipSync(new Uint8Array(await built.archive.arrayBuffer()));
+    files['thumbnails/ref-handle.txt'] = strToU8(oversized);
+    const sink = { ingested: [] as IngestSource[], added: [] as LibraryDocumentRef[] };
+
+    const result = await importProjectArchive(await openBytes(zipSync(files)), countingImportDeps(sink));
+
+    expect(result).toMatchObject({ added: 1, skipped: [] });
+    expect(sink.ingested[0]?.thumbnail).toBeUndefined();
+
+    // Nor is an over-cap thumbnail written into a new archive.
+    const fresh = await buildProjectArchiveWithManifest(makeProject({ documents: [handleRef({ thumbnail: oversized })] }), buildDeps());
+    expect(fresh.manifest.documents[0]?.thumbnail).toBeUndefined();
+  });
+
   it('ignores an archived thumbnail that is not an image data URL', async () => {
     const built = await buildProjectArchiveWithManifest(makeProject({ documents: [handleRef({ thumbnail: THUMB })] }), buildDeps());
     const bytes = new Uint8Array(await built.archive.arrayBuffer());
