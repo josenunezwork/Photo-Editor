@@ -181,121 +181,172 @@ async function encodeLosslessStream(
     : { bytes: compressed, filterEntry: ' /Filter /FlateDecode' };
 }
 
-/**
- * Assemble a dependency-free, single-page PDF 1.7 document. Page geometry comes
- * from the requested density — a 2550x3300 px image at 300 dpi is an 8.5x11 in
- * MediaBox — and defaults to 72 dpi, where one exported pixel is one PDF point.
- * JPEG sources are embedded byte-for-byte with DCTDecode. RGBA sources use
- * lossless RGB data and an 8-bit DeviceGray SMask when any pixel is translucent;
- * browser deflate is feature-detected and raw streams remain the valid fallback.
- * A supplied ICC profile tags the image (and any transparency group) as
- * `/ICCBased` instead of leaving the samples device-dependent.
- */
-export async function encodePdf(image: PdfImage, options: EncodePdfOptions = {}): Promise<Uint8Array> {
-  const width = image.kind === 'jpeg' ? image.width : image.pixels.width;
-  const height = image.kind === 'jpeg' ? image.height : image.pixels.height;
-  checkedRgba8BufferByteLength(width, height, 'PDF image');
+interface PreparedPdfPage {
+  contentObjectNumber: number;
+  height: number;
+  imageFilterEntry: string;
+  imageObjectNumber: number;
+  imageStream: PdfStream;
+  pageObjectNumber: number;
+  softMaskObjectNumber: number | null;
+  softMaskStream: PdfStream | null;
+  width: number;
+}
 
-  if (image.kind === 'jpeg' && !jpegLooksValid(image.data)) {
-    throw new Error('PDF JPEG source is not a complete JPEG image.');
+/**
+ * Assemble a dependency-free PDF 1.7 document with one or more pages. Page
+ * geometry comes from the requested density — a 2550x3300 px image at 300 dpi
+ * is an 8.5x11 in MediaBox — and defaults to 72 dpi, where one exported pixel
+ * is one PDF point. JPEG sources are embedded byte-for-byte with DCTDecode.
+ * RGBA sources use lossless RGB data and an 8-bit DeviceGray SMask when any
+ * pixel is translucent; browser deflate is feature-detected and raw streams
+ * remain the valid fallback. A supplied ICC profile tags every page image (and
+ * any transparency group) as `/ICCBased` instead of leaving samples
+ * device-dependent.
+ */
+export async function encodePdfPages(
+  pages: readonly PdfImage[],
+  options: EncodePdfOptions = {},
+): Promise<Uint8Array> {
+  if (pages.length === 0) {
+    throw new Error('PDF requires at least one page.');
   }
 
   const compressor = options.compressor === undefined ? compressWithBrowserDeflate : options.compressor;
-  let imageStream: PdfStream;
-  let softMaskStream: PdfStream | null = null;
-  let imageFilterEntry: string;
+  const production = options.production ?? null;
+  const preparedPages: PreparedPdfPage[] = [];
+  let nextObjectNumber = 3;
 
-  if (image.kind === 'jpeg') {
-    imageStream = { bytes: image.data, filterEntry: '' };
-    imageFilterEntry = ' /Filter /DCTDecode';
-  } else {
-    const { alpha, rgb } = splitRgba(image.pixels);
-    imageStream = await encodeLosslessStream(rgb, compressor);
-    imageFilterEntry = imageStream.filterEntry;
-    if (alpha) {
-      softMaskStream = await encodeLosslessStream(alpha, compressor);
+  for (const image of pages) {
+    const width = image.kind === 'jpeg' ? image.width : image.pixels.width;
+    const height = image.kind === 'jpeg' ? image.height : image.pixels.height;
+    checkedRgba8BufferByteLength(width, height, 'PDF image');
+
+    if (image.kind === 'jpeg' && !jpegLooksValid(image.data)) {
+      throw new Error('PDF JPEG source is not a complete JPEG image.');
     }
+
+    // A geometry measured against a different render would put the trim line
+    // somewhere nobody chose, and the resulting PDF would look entirely normal.
+    if (production && (production.mediaWidthPx !== width || production.mediaHeightPx !== height)) {
+      throw new Error('PDF production geometry does not match the image dimensions.');
+    }
+
+    let imageStream: PdfStream;
+    let softMaskStream: PdfStream | null = null;
+    let imageFilterEntry: string;
+
+    if (image.kind === 'jpeg') {
+      imageStream = { bytes: image.data, filterEntry: '' };
+      imageFilterEntry = ' /Filter /DCTDecode';
+    } else {
+      const { alpha, rgb } = splitRgba(image.pixels);
+      imageStream = await encodeLosslessStream(rgb, compressor);
+      imageFilterEntry = imageStream.filterEntry;
+      if (alpha) {
+        softMaskStream = await encodeLosslessStream(alpha, compressor);
+      }
+    }
+
+    const pageObjectNumber = nextObjectNumber;
+    const contentObjectNumber = nextObjectNumber + 1;
+    const imageObjectNumber = nextObjectNumber + 2;
+    const softMaskObjectNumber = softMaskStream ? nextObjectNumber + 3 : null;
+    nextObjectNumber += softMaskStream ? 4 : 3;
+
+    preparedPages.push({
+      contentObjectNumber,
+      height,
+      imageFilterEntry,
+      imageObjectNumber,
+      imageStream,
+      pageObjectNumber,
+      softMaskObjectNumber,
+      softMaskStream,
+      width,
+    });
   }
 
   const profileBytes = options.colorProfile && options.colorProfile.byteLength > 0 ? options.colorProfile : null;
   const profileStream = profileBytes ? await encodeLosslessStream(profileBytes, compressor) : null;
+  const profileObjectNumber = profileStream ? nextObjectNumber++ : null;
 
-  const softMaskObjectNumber = softMaskStream ? 6 : null;
-  const profileObjectNumber = profileStream ? (softMaskStream ? 7 : 6) : null;
   // An ICCBased colour space is a direct array whose only indirect member is the
   // profile stream, so no extra object is needed to name it.
   const colorSpace = profileObjectNumber
     ? '[/ICCBased ' + profileObjectNumber.toString() + ' 0 R]'
     : '/DeviceRGB';
-  const pageGroup = softMaskStream ? ' /Group << /S /Transparency /CS ' + colorSpace + ' >>' : '';
-  const production = options.production ?? null;
-  // A geometry measured against a different render would put the trim line
-  // somewhere nobody chose, and the resulting PDF would look entirely normal.
-  if (production && (production.mediaWidthPx !== width || production.mediaHeightPx !== height)) {
-    throw new Error('PDF production geometry does not match the image dimensions.');
-  }
   // Points per pixel: the image XObject always fills the artwork rectangle, so
   // the page boxes and the content matrix carry the density and the samples stay
   // untouched.
   const pointsPerPixel = 72 / (normalizeImageDpi(options.resolution) ?? DEFAULT_EXPORT_DPI);
-  const pageWidth = pdfNumber(production ? production.artworkWidthPt : width * pointsPerPixel);
-  const pageHeight = pdfNumber(production ? production.artworkHeightPt : height * pointsPerPixel);
-  const offsetX = production ? production.artworkOffsetPt[0] : 0;
-  const offsetY = production ? production.artworkOffsetPt[1] : 0;
-  const cropMarks = production ? pdfCropMarkOperatorsV1(production) : '';
-  const content = ascii(
-    'q\n'
-      + pageWidth
-      + ' 0 0 '
-      + pageHeight
-      // Through `pdfRealV1`, not a bare `toString`: it clamps to four decimals
-      // and refuses exponent form. `pdfNumber` is the wrong guard here — it
-      // validates a page DIMENSION and rejects zero, and this offset is exactly
-      // zero on every page that has no crop-mark margin.
-      + ' '
-      + pdfRealV1(offsetX)
-      + ' '
-      + pdfRealV1(offsetY)
-      + ' cm\n/Im0 Do\nQ\n'
-      + (cropMarks ? cropMarks + '\n' : ''),
-  );
-  const pageBoxes = production
-    ? pdfBoxEntryV1('MediaBox', production.mediaBox)
-      + ' ' + pdfBoxEntryV1('BleedBox', production.bleedBox)
-      + ' ' + pdfBoxEntryV1('TrimBox', production.trimBox)
-      + ' ' + pdfBoxEntryV1('ArtBox', production.artBox)
-    : '/MediaBox [0 0 ' + pageWidth + ' ' + pageHeight + ']';
-  const imageDictionary = '/Type /XObject /Subtype /Image'
-    + ' /Width ' + width.toString()
-    + ' /Height ' + height.toString()
-    + ' /ColorSpace ' + colorSpace + ' /BitsPerComponent 8'
-    + imageFilterEntry
-    + (softMaskObjectNumber ? ' /SMask ' + softMaskObjectNumber.toString() + ' 0 R' : '');
+  const kidsRefs = preparedPages.map((page) => page.pageObjectNumber.toString() + ' 0 R').join(' ');
 
   const objects: Uint8Array[] = [
     indirectObject(1, [ascii('<< /Type /Catalog /Pages 2 0 R >>')]),
-    indirectObject(2, [ascii('<< /Type /Pages /Kids [3 0 R] /Count 1 >>')]),
-    indirectObject(3, [ascii(
-      '<< /Type /Page /Parent 2 0 R '
-        + pageBoxes
-        + ' /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R'
-        + pageGroup
-        + ' >>',
-    )]),
-    streamObject(4, '', content),
-    streamObject(5, imageDictionary, imageStream.bytes),
+    indirectObject(2, [ascii('<< /Type /Pages /Kids [' + kidsRefs + '] /Count ' + preparedPages.length.toString() + ' >>')]),
   ];
 
-  if (softMaskStream) {
-    objects.push(streamObject(
-      6,
-      '/Type /XObject /Subtype /Image'
-        + ' /Width ' + width.toString()
-        + ' /Height ' + height.toString()
-        + ' /ColorSpace /DeviceGray /BitsPerComponent 8'
-        + softMaskStream.filterEntry,
-      softMaskStream.bytes,
-    ));
+  for (const page of preparedPages) {
+    const pageGroup = page.softMaskStream ? ' /Group << /S /Transparency /CS ' + colorSpace + ' >>' : '';
+    const pageWidth = pdfNumber(production ? production.artworkWidthPt : page.width * pointsPerPixel);
+    const pageHeight = pdfNumber(production ? production.artworkHeightPt : page.height * pointsPerPixel);
+    const offsetX = production ? production.artworkOffsetPt[0] : 0;
+    const offsetY = production ? production.artworkOffsetPt[1] : 0;
+    const cropMarks = production ? pdfCropMarkOperatorsV1(production) : '';
+    const content = ascii(
+      'q\n'
+        + pageWidth
+        + ' 0 0 '
+        + pageHeight
+        // Through `pdfRealV1`, not a bare `toString`: it clamps to four decimals
+        // and refuses exponent form. `pdfNumber` is the wrong guard here — it
+        // validates a page DIMENSION and rejects zero, and this offset is exactly
+        // zero on every page that has no crop-mark margin.
+        + ' '
+        + pdfRealV1(offsetX)
+        + ' '
+        + pdfRealV1(offsetY)
+        + ' cm\n/Im0 Do\nQ\n'
+        + (cropMarks ? cropMarks + '\n' : ''),
+    );
+    const pageBoxes = production
+      ? pdfBoxEntryV1('MediaBox', production.mediaBox)
+        + ' ' + pdfBoxEntryV1('BleedBox', production.bleedBox)
+        + ' ' + pdfBoxEntryV1('TrimBox', production.trimBox)
+        + ' ' + pdfBoxEntryV1('ArtBox', production.artBox)
+      : '/MediaBox [0 0 ' + pageWidth + ' ' + pageHeight + ']';
+    const imageDictionary = '/Type /XObject /Subtype /Image'
+      + ' /Width ' + page.width.toString()
+      + ' /Height ' + page.height.toString()
+      + ' /ColorSpace ' + colorSpace + ' /BitsPerComponent 8'
+      + page.imageFilterEntry
+      + (page.softMaskObjectNumber ? ' /SMask ' + page.softMaskObjectNumber.toString() + ' 0 R' : '');
+
+    objects.push(
+      indirectObject(page.pageObjectNumber, [ascii(
+        '<< /Type /Page /Parent 2 0 R '
+          + pageBoxes
+          + ' /Resources << /XObject << /Im0 ' + page.imageObjectNumber.toString() + ' 0 R >> >>'
+          + ' /Contents ' + page.contentObjectNumber.toString() + ' 0 R'
+          + pageGroup
+          + ' >>',
+      )]),
+      streamObject(page.contentObjectNumber, '', content),
+      streamObject(page.imageObjectNumber, imageDictionary, page.imageStream.bytes),
+    );
+
+    if (page.softMaskStream && page.softMaskObjectNumber) {
+      objects.push(streamObject(
+        page.softMaskObjectNumber,
+        '/Type /XObject /Subtype /Image'
+          + ' /Width ' + page.width.toString()
+          + ' /Height ' + page.height.toString()
+          + ' /ColorSpace /DeviceGray /BitsPerComponent 8'
+          + page.softMaskStream.filterEntry,
+        page.softMaskStream.bytes,
+      ));
+    }
   }
 
   if (profileStream && profileObjectNumber) {
@@ -342,4 +393,9 @@ export async function encodePdf(image: PdfImage, options: EncodePdfOptions = {})
 
   chunks.push(ascii(xrefRows), ascii(trailer));
   return concatenate(chunks);
+}
+
+/** Single-page convenience wrapper over {@link encodePdfPages}. */
+export async function encodePdf(image: PdfImage, options: EncodePdfOptions = {}): Promise<Uint8Array> {
+  return encodePdfPages([image], options);
 }
