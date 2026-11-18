@@ -2,7 +2,7 @@ import { ProjectDeletionNotice, ProjectLifecycleNavigation, ProjectLifecycleList
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 
 import { Cloud, FolderInput, FolderKanban, FolderPlus } from 'lucide-react';
 
@@ -47,7 +47,7 @@ import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNoti
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { writeProjectGridView } from '@/ui/projects/projectGridViewState';
 import { HubPhotoEntry } from './HubPhotoEntry';
-import { DROP_STAGING_PROJECT_ID, hasPendingDropProjectRequest, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropProjectRequest } from './hubDropProject';
+import { DROP_STAGING_PROJECT_ID, clearPendingDropProjects, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropProjectRequest } from './hubDropProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
 import { projectImportFeedback, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
@@ -226,6 +226,7 @@ export function ProjectsSection() {
   const dragDepthRef = useRef<Map<string, number>>(new Map());
   const ingestOwnersRef = useRef<Map<string, CardIngestRequest>>(new Map());
   const [dropLanding, setDropLanding] = useState<DropLanding | null>(null);
+  const queuedDrops = useSyncExternalStore(subscribeDropProjectRequest, getPendingDropProjectCount);
   const dropLandingSequenceRef = useRef(0);
   // Whether the browser has agreed to keep this origin's storage (`null` = the
   // API is absent, so there is nothing to ask). The Library described itself as
@@ -611,27 +612,33 @@ export function ProjectsSection() {
     }
     reservation.release();
     publishedId = project.id;
+    const added = staged.length;
+    const savedNotice = START_SECTION_COPY.dropProjectAdded(added, project.name);
     // The person chose tabs during the save itself: the project is complete, so it stays, but they
     // are not taken to it.
-    if (switchedToTabs) return;
+    if (switchedToTabs) {
+      projectImportFeedback(() => actions?.showToast(savedNotice, 'success'));
+      return;
+    }
 
     // Every staged photo was saved, so the import's own count is the project's count.
-    const added = staged.length;
-    const summarize = bulkIngest.ingestSummaryToast;
-    if (added < summary.total || summary.skipped.length > 0 || summary.stopped) {
+    const partial = added < summary.total || summary.skipped.length > 0 || summary.stopped;
+    if (partial) {
       publishImportResult(captureImportResult(project.id, 'detail-drop'), { kind: 'returned', summary, sources, scanLimitReached: false });
-      projectImportFeedback(() => actions?.showToast(summarize(summary), 'info', toastAction));
-    }
-    // When more drops are waiting, keep the grid available for the next progress notice.
-    if (hasPendingDropProjectRequest()) {
-      clearLanding();
-      return;
     }
     const navigation = useLibraryStore.getState();
     const stillOnProjects = useEditorStore.getState().hubOpen && navigation.hubSection === 'projects' && navigation.hubProjectId === null;
-    if (stillOnProjects) navigation.selectHubProject(project.id);
+    // A queued drop takes over the banner. A person elsewhere stays there, with the save reported by toast.
+    if (getPendingDropProjectCount() > 0 || !stillOnProjects) {
+      clearLanding();
+      const message = partial ? bulkIngest.ingestSummaryToast(summary, project.name) : savedNotice;
+      projectImportFeedback(() => actions?.showToast(message, partial ? 'info' : 'success', toastAction));
+      return;
+    }
+    if (partial) projectImportFeedback(() => actions?.showToast(bulkIngest.ingestSummaryToast(summary), 'info', toastAction));
+    navigation.selectHubProject(project.id);
     setDropLanding((current) => (current?.id === landingId
-      ? { ...current, projectId: project.id, name: project.name, added, phase: stillOnProjects ? 'returned' : 'landed' }
+      ? { ...current, projectId: project.id, name: project.name, added, phase: 'returned' }
       : current));
   };
   const startDropProjectRef = useRef(startDropProject);
@@ -816,6 +823,16 @@ export function ProjectsSection() {
           {dropLanding.phase === 'adding' || dropLanding.phase === 'stopping' ? (
             <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
               disabled={dropLanding.phase === 'stopping'} onClick={dropLanding.stop} type="button">{START_SECTION_COPY.dropProjectStop}</button>
+          ) : null}
+          {dropLanding.projectId === null && queuedDrops > 0 ? (
+            <>
+              <span className="text-secondary" role="status">{START_SECTION_COPY.dropProjectQueued(queuedDrops)}</span>
+              <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
+                onClick={() => {
+                  if (dropLanding.phase === 'adding') dropLanding.stop();
+                  clearPendingDropProjects();
+                }} type="button">{START_SECTION_COPY.dropProjectStopAll}</button>
+            </>
           ) : null}
           <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
             data-hub-drop-open-tabs="true" onClick={dropLanding.openInTabs} type="button">{START_SECTION_COPY.openInTabs}</button>

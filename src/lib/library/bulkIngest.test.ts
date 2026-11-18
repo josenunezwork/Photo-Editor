@@ -499,6 +499,15 @@ describe('ingestSummaryToast', () => {
       ingestStoppedSummary(4, 30),
     );
   });
+
+  it('includes the saved project name and the skip reason when a drop stops', () => {
+    expect(ingestSummaryToast({
+      added: 4,
+      total: 30,
+      stopped: true,
+      skipped: [skip('a.txt', 'unsupported file type')],
+    }, 'Shoot (2)')).toBe('Stopped. Added 4 of 30 to “Shoot (2)”. · Skipped 1 (unsupported file type)');
+  });
 });
 
 describe('EXIF capture metadata', () => {
