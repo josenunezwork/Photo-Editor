@@ -1,5 +1,6 @@
 import { readFile, mkdir, stat, writeFile, open, unlink } from 'node:fs/promises';
 import { basename, extname, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from '@playwright/test';
 import { isRecord } from '@/lib/guards';
@@ -98,6 +99,18 @@ export async function runProjectCliCommand(page: Page, input: unknown, outputDir
   } finally { page.off('download', receiveDownload); }
 }
 
+export async function waitForProjectLookJob(page: Page, request: { projectId: string; jobId: string }): Promise<void> {
+  while (true) {
+    const status = await page.evaluate(async input => {
+      const { job } = await window.gimpshopAutomation!.getProjectBatchStatus(input);
+      return job?.status;
+    }, request);
+    if (!status) throw new Error('The saved look job could not be read.');
+    if (status !== 'queued' && status !== 'running') return;
+    await delay(500);
+  }
+}
+
 async function main(argv: string[]) {
   if (argv.includes('--help')) {
     process.stdout.write('Usage: npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR\nAdd photos with payload {projectId, paths:["/local/photo.jpg"]}; all other payloads use the generated project schemas. Local only.\n');
@@ -125,11 +138,8 @@ async function main(argv: string[]) {
     process.stdout.write(JSON.stringify(receipt, null, 2) + '\n');
     if (receipt.command === 'run-project-look' && isRecord(receipt.result)
       && typeof receipt.result.projectId === 'string' && typeof receipt.result.jobId === 'string') {
-      // The standalone CLI owns its runner tab. Closing immediately can interrupt a lease before the first photo.
-      await page.waitForFunction(async request => {
-        const status = (await window.gimpshopAutomation!.getProjectBatchStatus(request)).job?.status;
-        return status !== 'queued' && status !== 'running';
-      }, { projectId: receipt.result.projectId, jobId: receipt.result.jobId }, { polling: 1000, timeout: 0 });
+      // Closing the standalone CLI's runner tab can interrupt its lease before the first photo.
+      await waitForProjectLookJob(page, { projectId: receipt.result.projectId, jobId: receipt.result.jobId });
     }
   } finally { await context.close(); }
 }

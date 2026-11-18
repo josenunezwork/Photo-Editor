@@ -3,8 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Download, Page } from '@playwright/test';
-import { describe, expect, it } from 'vitest';
-import { prepareProjectCliCommand, runProjectCliCommand } from './automation-project';
+import { describe, expect, it, vi } from 'vitest';
+import { prepareProjectCliCommand, runProjectCliCommand, waitForProjectLookJob } from './automation-project';
 
 describe('closed project CLI adapter', () => {
   it('starts the documented npm entry point and prints its usage', () => {
@@ -15,6 +15,12 @@ describe('closed project CLI adapter', () => {
     expect(result.stdout).toContain('Usage: npm run automation:project --');
   }, 25_000);
 
+
+  it('keeps its browser tab alive while the durable look job is queued or running', async () => {
+    const evaluate = vi.fn().mockResolvedValueOnce('queued').mockResolvedValueOnce('running').mockResolvedValueOnce('succeeded');
+    await waitForProjectLookJob({ evaluate } as unknown as Page, { projectId: 'p', jobId: 'job' });
+    expect(evaluate).toHaveBeenCalledTimes(3);
+  });
 
   it('admits project operations and refuses general browser or editor authority', async () => {
     await expect(prepareProjectCliCommand({ command: 'create-project', payload: { name: 'Shoot' } })).resolves.toMatchObject({ command: 'create-project', name: 'Shoot' });
