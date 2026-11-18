@@ -309,7 +309,7 @@ const SPECULATIVE_SOURCE_MATRIX = [
   // CR4 landed. Its occupant is not a derived *document* — it is a captured
   // screen-space texture — so its marker is the render call, not a
   // `documentFor…` helper that was never going to exist.
-  { id: 'run-checkpoint-comparison', owner: 'cr4', exclusive: true, present: true, marker: 'renderTransientComparisonCheckpoint' },
+  { id: 'run-checkpoint-comparison', owner: 'retired', exclusive: true, present: false, marker: 'renderTransientComparisonCheckpoint' },
   { id: 'canvas-pointer-down-revocation', owner: 'cr8', exclusive: true, present: false, marker: 'clearTransientPreviewOnPointerDown' },
   { id: 'marks-overlay', owner: 'cr6', exclusive: false, present: false, marker: 'MarksOverlayLayer' },
 ] as const;
@@ -347,7 +347,6 @@ describe('the one speculative canvas source', () => {
     // being cleared: they are the person's own view of different pixels.
     expect(action).toContain("return { code: 'occupied' };");
     expect(action).toContain('historyScrubPreviewRef.current || state.compareEffectsEnabled || state.compareEffectsPeek');
-    expect(action).toContain('|| transientComparisonCheckpointShowingRef.current');
     // Every manual audition retires before the incoming lease becomes visible.
     for (const marker of ['clearEffectSoloPreview(false)', 'clearLookPresetPreview()', 'clearLayerBlendSession()'] as const) {
       expect(action.indexOf(marker)).toBeGreaterThan(-1);
