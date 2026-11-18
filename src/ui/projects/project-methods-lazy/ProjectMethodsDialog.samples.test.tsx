@@ -48,6 +48,7 @@ it('shows each sample result as it arrives and, after a replacement, tries only 
   for (const id of chosen()) if (!ids.slice(0, 3).includes(id)) fireEvent.click(document.querySelector(`[data-project-method-sample-option="${id}"]`)!);
   expect(chosen()).toEqual(['a', 'b', 'c']);
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+  fireEvent.change(screen.getByRole('textbox', { name: COPY.nameLabel }), { target: { value: 'Catalogue' } });
   fireEvent.click(await screen.findByRole('button', { name: COPY.tryOnSamples }));
 
   // The first result is on screen while the other two are still being tried.
