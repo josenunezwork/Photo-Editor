@@ -87,6 +87,12 @@ export interface LibraryDocumentRef {
   /** Local-only display-resolution evidence; excluded from Cloud and portable projections. */
   photoMeasurements?: import('./photoMeasurements').CachedPhotoMeasurements;
   /**
+   * Local-only lineage marker written when an import upgrade installs a new
+   * file as the photo's head. Malformed values are ignored on load and rejected
+   * on write; excluded from Cloud and portable projections.
+   */
+  replacedSource?: LibraryPhotoReplacement;
+  /**
    * Local-only product identity matched from a shop product list CSV. Optional so
    * existing records load unchanged and older builds ignore it; excluded from
    * Cloud backup (`toSyncableProject`) and `.gimpshoproj` archives.
@@ -98,6 +104,26 @@ export interface LibraryDocumentRef {
    * from Cloud and portable allowlists so manual grouping never uploads.
    */
   productFamily?: LibraryProductFamilyOverride;
+}
+
+export interface LibraryPhotoReplacementLineage {
+  /** Epoch (>= 1) of the photo's active head; 0 is reserved for versions before the first replace. */
+  readonly activeEpoch: number;
+  /** Highest replacement epoch minted on this photo (>= activeEpoch). */
+  readonly maxEpoch: number;
+  /** Known `[versionId, epoch]` assignments for shelf entries (unlisted entries belong to `activeEpoch`). */
+  readonly epochs: readonly (readonly [string, number])[];
+}
+
+export interface LibraryPhotoReplacement {
+  /** Snapshot head installed by the active replacement lineage. */
+  readonly tileDocumentId: string;
+  /** Version-shelf entry in `priorVersionIds` that archived a pre-lineage head. */
+  readonly archivedVersionId: string;
+  /** Version-shelf entry ids outside the active replacement lineage. */
+  readonly priorVersionIds: readonly string[];
+  /** Present once a photo has been replaced more than once or restored across replacement epochs. */
+  readonly lineage?: LibraryPhotoReplacementLineage;
 }
 
 /**

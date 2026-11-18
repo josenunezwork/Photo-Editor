@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import {
+  classifyImportUpgradeDimensions,
+  findImportUpgradeMatches,
+  normalizePhotoUpgradeStem,
+  summarizeImportUpgradeMatches,
+} from './projectImportUpgradeMatch';
+
+function makePhoto(
+  id: string,
+  title: string,
+  width = 320,
+  height = 320,
+  tileDocumentId = `tile-${id}`,
+): LibraryDocumentRef {
+  return {
+    id,
+    title,
+    width,
+    height,
+    layerCount: 1,
+    thumbnail: null,
+    source: { kind: 'snapshot', tileDocumentId, fidelity: 'editable' },
+    addedAt: 1,
+    revisionAtAdd: 1,
+  };
+}
+
+describe('normalizePhotoUpgradeStem', () => {
+  it('normalizes case, image extensions, and trailing copy markers while preserving SKU structure', () => {
+    expect(normalizePhotoUpgradeStem('61362GY.jpg')).toBe('61362gy');
+    expect(normalizePhotoUpgradeStem('61362gy (1).PNG')).toBe('61362gy');
+    expect(normalizePhotoUpgradeStem('61362GY-copy.jpeg')).toBe('61362gy');
+    expect(normalizePhotoUpgradeStem('61362GY_copy_2.webp')).toBe('61362gy');
+    expect(normalizePhotoUpgradeStem('61362GY - Copy (2).psd')).toBe('61362gy');
+    expect(normalizePhotoUpgradeStem('4850.5-GY.jpg')).toBe('4850.5-gy');
+    expect(normalizePhotoUpgradeStem('4850.5-GY')).toBe('4850.5-gy');
+    expect(normalizePhotoUpgradeStem('41368.jpg')).toBe('41368');
+    expect(normalizePhotoUpgradeStem('3305.jpg')).toBe('3305');
+    expect(normalizePhotoUpgradeStem('01-61362GY-A_f1.jpg')).not.toBe(normalizePhotoUpgradeStem('20-S-61362GY-A_f3.jpg'));
+    expect(normalizePhotoUpgradeStem('SKU-10_1.jpg')).not.toBe(normalizePhotoUpgradeStem('SKU-10_2.jpg'));
+  });
+
+  it('rejects generic camera, placeholder, angle, and short-number stems', () => {
+    for (const generic of [
+      'image.jpg',
+      'Image (1).png',
+      'images.jpg',
+      'photo.jpg',
+      'Photo-copy.jpg',
+      'photo_02.jpg',
+      'front.jpg',
+      'side.png',
+      'back.jpg',
+      'untitled.jpg',
+      'Untitled (2).gimpshop',
+      'IMG_1234.JPG',
+      'img-0042.jpeg',
+      'IMG_E4021.JPG',
+      'DSC_0001.JPG',
+      'DSC00912.JPG',
+      'DSCN1024.JPG',
+      'dsc-12.jpg',
+      'PXL_20261118_101500.jpg',
+      'Screenshot 2026-11-18 at 10.00.00.png',
+      '1.jpg',
+      '01.jpg',
+      '999.png',
+    ]) {
+      expect(normalizePhotoUpgradeStem(generic), generic).toBeNull();
+    }
+  });
+});
+
+describe('classifyImportUpgradeDimensions', () => {
+  it('ticks larger or equal same-shape files and unticks smaller or reshaped files with a warning', () => {
+    expect(classifyImportUpgradeDimensions(320, 320, 1200, 1200)).toEqual({
+      sizeChange: 'larger',
+      warning: null,
+      defaultSelected: true,
+    });
+    // Rounded thumbnail aspect (320 x 213 vs 1000 x 667) is the same shape.
+    expect(classifyImportUpgradeDimensions(320, 213, 1000, 667)).toEqual({
+      sizeChange: 'larger',
+      warning: null,
+      defaultSelected: true,
+    });
+    expect(classifyImportUpgradeDimensions(1000, 1000, 320, 320)).toEqual({
+      sizeChange: 'smaller',
+      warning: 'smaller',
+      defaultSelected: false,
+    });
+    expect(classifyImportUpgradeDimensions(320, 320, 1200, 900)).toEqual({
+      sizeChange: 'larger',
+      warning: 'different-shape',
+      defaultSelected: false,
+    });
+    expect(classifyImportUpgradeDimensions(1000, 1000, 400, 300)).toEqual({
+      sizeChange: 'smaller',
+      warning: 'smaller-and-different-shape',
+      defaultSelected: false,
+    });
+  });
+});
+
+describe('findImportUpgradeMatches', () => {
+  it('pairs unique matching stems one-to-one and leaves ambiguous or generic names as separate photos', async () => {
+    const existing = [
+      makePhoto('ex-1', '61362GY', 320, 320),
+      makePhoto('ex-2', '62362TN', 320, 320),
+      makePhoto('ex-dup-a', 'DUP9000', 320, 320),
+      makePhoto('ex-dup-b', 'dup9000', 320, 320),
+      makePhoto('ex-ambig-in', '72024BL', 320, 320),
+      makePhoto('ex-generic', 'IMG_1234', 320, 320),
+    ];
+    const incoming = [
+      makePhoto('in-1', '61362gy (1)', 1200, 1200),
+      makePhoto('in-2', '62362TN', 1200, 1200),
+      makePhoto('in-dup', 'DUP9000', 1200, 1200),
+      makePhoto('in-ambig-1', '72024BL', 1200, 1200),
+      makePhoto('in-ambig-2', '72024BL-copy', 1200, 1200),
+      makePhoto('in-generic', 'IMG_1234', 1200, 1200),
+      makePhoto('in-brand-new', '99999NEW', 1200, 1200),
+    ];
+    const priorDocumentIds = new Set(existing.map(doc => doc.id));
+    const matches = await findImportUpgradeMatches({
+      documents: [...existing, ...incoming],
+      priorDocumentIds,
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+    });
+
+    expect(matches.map(pair => [pair.existingId, pair.incomingId, pair.stem, pair.matchedAsCopy, pair.defaultSelected])).toEqual([
+      ['ex-1', 'in-1', '61362gy', true, false],
+      ['ex-2', 'in-2', '62362tn', false, true],
+    ]);
+    expect(summarizeImportUpgradeMatches(matches)).toEqual({
+      kind: 'larger',
+      minBeforeEdge: 320,
+      maxBeforeEdge: 320,
+      minAfterEdge: 1200,
+      maxAfterEdge: 1200,
+      largerCount: 2,
+      smallerCount: 0,
+      differentShapeCount: 0,
+    });
+  });
+
+  it('respects cancellation and stays responsive across a 500-photo project', async () => {
+    const existing = Array.from({ length: 500 }, (_, i) => makePhoto(`ex-${i}`, `SKU-${10000 + i}`, 320, 320));
+    const incoming = Array.from({ length: 12 }, (_, i) => makePhoto(`in-${i}`, `SKU-${10000 + i}`, 1000, 1000));
+    const priorDocumentIds = new Set(existing.map(doc => doc.id));
+
+    const matched = await findImportUpgradeMatches({
+      documents: [...existing, ...incoming],
+      priorDocumentIds,
+    });
+    expect(matched).toHaveLength(12);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(findImportUpgradeMatches({
+      documents: [...existing, ...incoming],
+      priorDocumentIds,
+      signal: aborted.signal,
+    })).rejects.toThrow();
+  });
+
+  it('marks matches made only by stripping (n), -copy, or space-copy unticked while keeping exact-stem matches ticked', async () => {
+    const existing = [
+      makePhoto('ex-exact', 'LOCKER-100', 320, 320),
+      makePhoto('ex-paren', 'LOCKER-200', 320, 320),
+      makePhoto('ex-dash', 'LOCKER-300', 320, 320),
+      makePhoto('ex-space', 'LOCKER-400', 320, 320),
+    ];
+    const incoming = [
+      makePhoto('in-exact', 'locker-100', 1200, 1200),
+      makePhoto('in-paren', 'LOCKER-200 (2)', 1200, 1200),
+      makePhoto('in-dash', 'LOCKER-300-copy', 1200, 1200),
+      makePhoto('in-space', 'LOCKER-400 copy', 1200, 1200),
+    ];
+    const pairs = await findImportUpgradeMatches({
+      documents: [...existing, ...incoming],
+      priorDocumentIds: new Set(existing.map(doc => doc.id)),
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+    });
+
+    expect(pairs.map(pair => ({
+      existingId: pair.existingId,
+      matchedAsCopy: pair.matchedAsCopy,
+      defaultSelected: pair.defaultSelected,
+    }))).toEqual([
+      { existingId: 'ex-exact', matchedAsCopy: false, defaultSelected: true },
+      { existingId: 'ex-paren', matchedAsCopy: true, defaultSelected: false },
+      { existingId: 'ex-dash', matchedAsCopy: true, defaultSelected: false },
+      { existingId: 'ex-space', matchedAsCopy: true, defaultSelected: false },
+    ]);
+  });
+});

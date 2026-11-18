@@ -107,6 +107,7 @@ export interface IngestOptions {
 /** A photo whose ref was written, with the snapshot it saved when it had no file handle. */
 export interface IngestWritten {
   readonly ref: LibraryDocumentRef;
+  readonly fileName?: string;
   readonly receipt?: AuthoritativeSavedProjectDocumentSnapshot;
 }
 
@@ -179,7 +180,11 @@ export async function ingestFilesToProject(
 
   // A photo whose ref never lands must not keep the pixels it saved.
   const written = (entries: readonly PendingRef[]) => {
-    opts.onWritten?.(entries.map((entry) => (entry.receipt ? { ref: entry.ref, receipt: entry.receipt } : { ref: entry.ref })));
+    opts.onWritten?.(entries.map((entry) => ({
+      ref: entry.ref,
+      fileName: entry.name,
+      ...(entry.receipt ? { receipt: entry.receipt } : {}),
+    })));
   };
 
   const notAdded = async (entries: readonly PendingRef[], reason: string): Promise<void> => {
@@ -535,6 +540,38 @@ async function readHandleMeta(file: File, kind: IngestKind): Promise<HandleMeta>
       };
     }
   }
+}
+
+export interface SavedIngestFileSnapshot {
+  readonly receipt: AuthoritativeSavedProjectDocumentSnapshot;
+  readonly width: number;
+  readonly height: number;
+  readonly layerCount: number;
+  readonly revision: number;
+  readonly thumbnail: string | null;
+}
+
+/** Captures a linked project file into a fresh snapshot when upgrading or archiving its head. */
+export async function saveIngestFileSnapshot(file: File): Promise<SavedIngestFileSnapshot> {
+  const kind = classifyFileName(file.name);
+  if (!kind) throw new Error('unsupported file type');
+  const snap = await readSnapshot(file, kind);
+  if (!snap.composite) throw new Error('no composite preview');
+  const thumbnail = pixelsToLibraryThumbnail(snap.composite);
+  const receipt = await saveProjectDocumentSnapshotAtIdV1({
+    document: snap.document,
+    composite: snap.composite,
+    readLayerPixels: snap.readLayerPixels,
+    readMaskPixels: snap.readMaskPixels,
+  }, createId('library-doc'));
+  return {
+    receipt,
+    width: snap.document.width,
+    height: snap.document.height,
+    layerCount: snap.document.layers.length,
+    revision: snap.document.revision,
+    thumbnail,
+  };
 }
 
 /** Reuses each layered format's stored composite for local grid previews, without opening an editor tab. */

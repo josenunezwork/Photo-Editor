@@ -47,6 +47,7 @@ import {
 } from './documentThumbnailStore';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
+import { isValidPhotoReplacement } from './projectPhotoHead';
 import type { ProjectNameReservation } from './projectNames';
 
 import type {
@@ -382,7 +383,7 @@ function assertProjectStorable(project: LibraryProject): void {
   }
 
   for (const doc of project.documents) {
-    if (!hasValidLoadedProduct(doc)) {
+    if (!hasValidLoadedProduct(doc) || !hasValidStorableReplacedSource(doc)) {
       throw new Error('Cannot store a malformed library project.');
     }
     if (!hasValidStorableProductFamily(doc)) {
@@ -533,25 +534,36 @@ function hasValidLoadedProductFamily(doc: LibraryDocumentRef): boolean {
   return Boolean(descriptor?.enumerable && 'value' in descriptor && isProductFamilyOverride(descriptor.value));
 }
 
+function hasValidLoadedReplacedSource(doc: LibraryDocumentRef): boolean {
+  if (!('replacedSource' in doc)) return true;
+  const descriptor = Object.getOwnPropertyDescriptor(doc, 'replacedSource');
+  return Boolean(descriptor?.enumerable && 'value' in descriptor && isValidPhotoReplacement(descriptor.value));
+}
+
 function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
   const validProduct = hasValidLoadedProduct(doc);
   const validProductFamily = hasValidLoadedProductFamily(doc);
-  if (validProduct && validProductFamily) return doc;
-  const { product: _ignoredProduct, productFamily: _ignoredFamily, ...rest } = doc;
-  if (validProduct && doc.product !== undefined) {
-    return { ...rest, product: doc.product };
-  }
-  if (validProductFamily && doc.productFamily !== undefined) {
-    return { ...rest, productFamily: doc.productFamily };
-  }
-  return rest;
+  const validReplacedSource = hasValidLoadedReplacedSource(doc);
+  if (validProduct && validProductFamily && validReplacedSource) return doc;
+  const {
+    product: _ignoredProduct,
+    productFamily: _ignoredFamily,
+    replacedSource: _ignoredReplacedSource,
+    ...rest
+  } = doc;
+  return {
+    ...rest,
+    ...(validProduct && doc.product !== undefined ? { product: doc.product } : {}),
+    ...(validProductFamily && doc.productFamily !== undefined ? { productFamily: doc.productFamily } : {}),
+    ...(validReplacedSource && doc.replacedSource !== undefined ? { replacedSource: doc.replacedSource } : {}),
+  };
 }
 
 /**
- * Strips any stored `product` or `productFamily` entry that fails its closed-key
- * and bounds contract from the in-memory projection without rewriting storage on
- * read, so malformed optional metadata never hides a project, blocks a mutation,
- * or drops tile references.
+ * Strips any stored `product`, `productFamily`, or `replacedSource` entry that
+ * fails its closed-key and bounds contract from the in-memory projection without
+ * rewriting storage on read, so malformed optional metadata never hides a project,
+ * blocks a mutation, or drops tile references.
  */
 function sanitizeLoadedProject(project: LibraryProject): LibraryProject {
   let changed = false;
@@ -2503,6 +2515,13 @@ export function assertProductFamilyOverride(value: unknown): asserts value is Li
   }
 }
 
+function hasValidStorableReplacedSource(doc: LibraryDocumentRef): boolean {
+  const descriptor = Object.getOwnPropertyDescriptor(doc, 'replacedSource');
+  if (!descriptor) return !('replacedSource' in doc);
+  if (!descriptor.enumerable || !('value' in descriptor)) return false;
+  return descriptor.value === undefined || isValidPhotoReplacement(descriptor.value);
+}
+
 function hasValidStorableProductFamily(doc: LibraryDocumentRef): boolean {
   const descriptor = Object.getOwnPropertyDescriptor(doc, 'productFamily');
   if (!descriptor) return !('productFamily' in doc);
@@ -2516,9 +2535,10 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
   }
 
   const ref = value as Partial<StoredLibraryDocumentRef>;
-  // Optional `product` and `productFamily` are intentionally not gated here: an
-  // unrecognized or malformed value is ignored on load (`sanitizeLoadedProject`)
-  // and refused on write (`assertProjectStorable`), never costing a photo or project.
+  // Optional `product`, `productFamily`, and `replacedSource` are intentionally not
+  // gated here: an unrecognized or malformed value is ignored on load
+  // (`sanitizeLoadedProject`) and refused on write (`assertProjectStorable`),
+  // never costing a photo or project.
   return isNonEmptyString(ref.id)
     && typeof ref.title === 'string'
     && validDimension(ref.width)

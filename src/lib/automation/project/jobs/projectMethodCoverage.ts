@@ -1,6 +1,7 @@
+import { matchesProjectPhotoHead, postReplaceTileDocumentIds } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { AutomationJobsDatabase } from './database';
-import { PROJECT_METHOD_JOB_KIND } from './projectMethodTypes';
+import { PROJECT_METHOD_JOB_KIND, type ProjectMethodKeepJournal, type ProjectMethodTarget } from './projectMethodTypes';
 import { projectMethodItemHasStaleLook } from './projectMethodStaleResult';
 import { isTerminalAutomationJob, type AutomationJobItem, type AutomationJobRecord } from './types';
 
@@ -23,10 +24,56 @@ export function projectMethodJobs(jobs: readonly AutomationJobRecord[], project:
 }
 
 const ATTEMPTED = 1, PREPARED = 2, KEPT = 3;
-function itemCoverage(item: AutomationJobItem, ref: LibraryDocumentRef, active: boolean): number {
+
+/**
+ * A finished Keep covers the photo across later looks and manual saves; only an
+ * explicit import replacement (`replacedSource`) uncovers Keeps published before
+ * that replacement.
+ */
+function itemKeptCoversPhoto(
+  keep: ProjectMethodKeepJournal | undefined,
+  target: ProjectMethodTarget | undefined,
+  ref: LibraryDocumentRef,
+  postReplace: ReadonlySet<string> | null,
+): boolean {
+  const isKept = keep?.state === 'kept'
+    || ((keep?.state === 'undo-intent' || keep?.state === 'uncertain')
+      && Boolean(keep.publication)
+      && ref.source.kind === 'snapshot'
+      && ref.source.tileDocumentId === keep.publication!.headTileDocumentId);
+  if (!isKept) return false;
+  if (!postReplace) return true;
+  const publishedTile = keep?.publication?.headTileDocumentId;
+  if (publishedTile) return postReplace.has(publishedTile);
+  return target?.headTileDocumentId != null && postReplace.has(target.headTileDocumentId);
+}
+
+/**
+ * Unkept results (`PREPARED`, `needs-check`, queued) remain valid only while
+ * the photo stays on the exact target head and version count that `projectMethodTargetCurrent`
+ * requires for Keep; any head or version-shelf change makes the draft stale.
+ */
+function itemMatchesTargetCurrent(
+  target: ProjectMethodTarget | undefined,
+  ref: LibraryDocumentRef,
+): boolean {
+  if (!target) return false;
+  return matchesProjectPhotoHead(ref, {
+    tileDocumentId: target.headTileDocumentId,
+    revisionAtAdd: target.revisionAtAdd,
+  }) && (target.versionCount === undefined || (ref.versions?.length ?? 0) === target.versionCount);
+}
+
+function itemCoverage(
+  item: AutomationJobItem,
+  target: ProjectMethodTarget | undefined,
+  ref: LibraryDocumentRef,
+  active: boolean,
+  postReplace: ReadonlySet<string> | null,
+): number {
   const keep = item.methodKeep;
-  if (keep?.state === 'kept' || (keep?.state === 'undo-intent' || keep?.state === 'uncertain')
-    && keep.publication && ref.source.kind === 'snapshot' && ref.source.tileDocumentId === keep.publication.headTileDocumentId) return KEPT;
+  if (itemKeptCoversPhoto(keep, target, ref, postReplace)) return KEPT;
+  if (!itemMatchesTargetCurrent(target, ref)) return 0;
   if (item.status === 'succeeded' && item.methodResult && !keep) return PREPARED;
   if (projectMethodItemHasStaleLook(item)) return 0;
   // An unfinished run already owns its queued targets. A stopped run can leave untouched items in the ledger.
@@ -39,6 +86,7 @@ async function readProjectMethodStates(project: LibraryProject, methodIds: reado
   const photos = projectMethodPhotos(project);
   const states = new Map((methodIds ?? []).map(id => [id, new Map<string, number>()]));
   const refs = new Map(photos.map(ref => [ref.id, ref]));
+  const postReplaceById = new Map(photos.map(ref => [ref.id, postReplaceTileDocumentIds(ref)]));
   const jobs = projectMethodJobs((await database.list()).jobs, project);
   for (const job of jobs) {
     signal?.throwIfAborted();
@@ -56,7 +104,8 @@ async function readProjectMethodStates(project: LibraryProject, methodIds: reado
     for (const item of items) {
       const ref = refs.get(item.documentRefId);
       if (!ref) continue;
-      method.set(ref.id, Math.max(method.get(ref.id) ?? 0, itemCoverage(item, ref, active)));
+      const postReplace = postReplaceById.get(ref.id) ?? null;
+      method.set(ref.id, Math.max(method.get(ref.id) ?? 0, itemCoverage(item, targets[item.ordinal], ref, active, postReplace)));
     }
   }
   return { photos, states };
@@ -107,12 +156,18 @@ export type ProjectPhotoLookState = 'kept' | 'ready' | 'needs-check' | 'none';
 const LOOK_STATE_RANK: Record<ProjectPhotoLookState, number> = { none: 0, 'needs-check': 1, ready: 2, kept: 3 };
 const RANK_TO_LOOK_STATE: readonly ProjectPhotoLookState[] = ['none', 'needs-check', 'ready', 'kept'];
 
-function itemLookStateRank(item: AutomationJobItem, ref: LibraryDocumentRef, active: boolean): number {
+function itemLookStateRank(
+  item: AutomationJobItem,
+  target: ProjectMethodTarget | undefined,
+  ref: LibraryDocumentRef,
+  active: boolean,
+  postReplace: ReadonlySet<string> | null,
+): number {
   const keep = item.methodKeep;
-  if (keep?.state === 'kept' || (keep?.state === 'undo-intent' || keep?.state === 'uncertain')
-    && keep.publication && ref.source.kind === 'snapshot' && ref.source.tileDocumentId === keep.publication.headTileDocumentId) {
+  if (itemKeptCoversPhoto(keep, target, ref, postReplace)) {
     return LOOK_STATE_RANK.kept;
   }
+  if (!itemMatchesTargetCurrent(target, ref)) return LOOK_STATE_RANK.none;
   if (item.status === 'succeeded' && item.methodResult && !keep) return LOOK_STATE_RANK.ready;
   if (projectMethodItemHasStaleLook(item) || keep?.state === 'undone') return LOOK_STATE_RANK.none;
   if (!active && (item.status === 'skipped' || item.status === 'uncertain'
@@ -134,6 +189,7 @@ export async function readProjectPhotoLookStates(
 ): Promise<ReadonlyMap<string, ProjectPhotoLookState>> {
   const photos = projectMethodPhotos(project);
   const refs = new Map(photos.map(ref => [ref.id, ref]));
+  const postReplaceById = new Map(photos.map(ref => [ref.id, postReplaceTileDocumentIds(ref)]));
   const ranks = new Map<string, number>();
   const jobs = projectMethodJobs((await database.list()).jobs, project);
   for (const job of jobs) {
@@ -149,7 +205,8 @@ export async function readProjectPhotoLookStates(
     for (const item of items) {
       const ref = refs.get(item.documentRefId);
       if (!ref) continue;
-      const rank = itemLookStateRank(item, ref, active);
+      const postReplace = postReplaceById.get(ref.id) ?? null;
+      const rank = itemLookStateRank(item, targets[item.ordinal], ref, active, postReplace);
       if (rank > (ranks.get(ref.id) ?? 0)) ranks.set(ref.id, rank);
     }
   }

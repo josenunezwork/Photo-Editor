@@ -166,3 +166,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0157 | [Saved Methods Can Try IS-Net on This Device](0157-on-device-object-segmentation.md) |
 | 0158 | [Save Writes a Project Photo Back to Its Project](0158-save-writes-a-project-photo-to-its-project.md) |
 | 0159 | [The Command Line Can Prepare a Saved Look, Never Keep It](0159-command-line-prepares-a-saved-look.md) |
+| 0161 | [Engine-Written Capabilities Run in a Sandbox, and Are Not Wired In Yet](0161-engine-written-capabilities-run-in-a-sandbox.md) |

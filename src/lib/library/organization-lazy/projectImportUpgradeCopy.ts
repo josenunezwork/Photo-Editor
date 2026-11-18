@@ -1,0 +1,128 @@
+import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
+import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import type { ImportUpgradePairWarning, ImportUpgradeSizeSummary } from './projectImportUpgradeMatch';
+
+function sizeDetail(summary: ImportUpgradeSizeSummary | null): string {
+  if (!summary) return '';
+  const beforeText = `${summary.minBeforeEdge} px`;
+  const afterText = `${summary.maxAfterEdge} px`;
+  if (summary.kind === 'larger') {
+    return ` (larger: ${arrowText(beforeText, afterText)})`;
+  }
+  if (summary.kind === 'mixed-larger') {
+    return ` (${countNoun(summary.largerCount, 'larger file')}: ${arrowText(beforeText, afterText)})`;
+  }
+  if (summary.kind === 'smaller') {
+    return ` (smaller: ${arrowText(`${summary.maxBeforeEdge} px`, `${summary.minAfterEdge} px`)})`;
+  }
+  if (summary.kind === 'same') {
+    return ` (same size: ${beforeText})`;
+  }
+  return ` (${countNoun(summary.smallerCount, 'smaller file')})`;
+}
+
+function formatNamedTitles(titles: readonly string[]): string {
+  if (titles.length === 0) return '';
+  const shown = titles.slice(0, 3).map(title => `“${title}”`).join(', ');
+  return ` (${shown}${titles.length > 3 ? ', …' : ''})`;
+}
+
+function changedAfterReplaceSentence(skippedTitles: readonly string[]): string {
+  const count = skippedTitles.length;
+  if (count === 0) return '';
+  const names = formatNamedTitles(skippedTitles);
+  if (count === 1) {
+    return `1 photo was changed after the replace and was left as it is${names}.`;
+  }
+  return `${count.toLocaleString()} photos were changed after the replace and were left as they are${names}.`;
+}
+
+export const PROJECT_IMPORT_UPGRADE_COPY = {
+  matchNotice: (count: number, summary: ImportUpgradeSizeSummary | null): string =>
+    (count === 1
+      ? '1 of these matches a photo already here'
+      : `${count.toLocaleString()} of these match photos already here`) + sizeDetail(summary),
+  replaceAction: (count: number): string =>
+    count === 1
+      ? 'Replace 1 with the New File…'
+      : `Replace ${count.toLocaleString()} with the New Files…`,
+  keepSeparate: 'Keep Separate',
+  undoAction: 'Undo Replace',
+  undoingAction: 'Undoing…',
+  undoLifetime: 'Undo is available until you leave this page',
+  dialogTitle: 'Replace Matching Photos',
+  dialogDescription:
+    'Each selected photo gets the new file as its current version. Ratings, flags and details stay on the photo, and the current photo stays in Versions.',
+  selectAll: 'Select All Safe Matches',
+  clearSelection: 'Clear Selection',
+  currentLabel: 'Current photo',
+  incomingLabel: 'New file',
+  keptSeparateNote: 'Unselected pairs stay in your project as separate photos.',
+  confirmReplace: (count: number): string => `Replace ${countNoun(count, 'Photo')}`,
+  replacingProgress: (done: number, total: number): string =>
+    `Replacing ${done.toLocaleString()} of ${total.toLocaleString()}…`,
+  stoppingProgress: (done: number, total: number): string =>
+    `Stopping after the current photo (${done.toLocaleString()} of ${total.toLocaleString()})…`,
+  stopReplace: 'Stop',
+  pairCheckboxLabel: (
+    title: string,
+    beforeWidth: number,
+    beforeHeight: number,
+    afterWidth: number,
+    afterHeight: number,
+  ): string =>
+    `Replace “${title}” (${arrowText(dimensionText(beforeWidth, beforeHeight), dimensionText(afterWidth, afterHeight))})`,
+  copyMatchNote: 'Named as a copy: check it is the same photo',
+  pairWarning: (warning: ImportUpgradePairWarning): string => {
+    if (warning === 'smaller-and-different-shape') {
+      return 'New file is smaller and a different shape — unticked by default';
+    }
+    if (warning === 'smaller') {
+      return 'New file is smaller — unticked by default';
+    }
+    return 'New file is a different shape — unticked by default';
+  },
+  pickBadge: 'Pick',
+  rejectBadge: 'Reject',
+  starsBadge: (rating: number): string => '★'.repeat(rating),
+  versionsBadge: (count: number): string => countNoun(count, 'earlier version'),
+  replacedSummary: (replaced: number, skipped: readonly { title: string; reason: string }[], stopped: boolean): string => {
+    const distinctReasons: string[] = [];
+    for (const item of skipped) {
+      if (!distinctReasons.includes(item.reason)) distinctReasons.push(item.reason);
+    }
+    const reasonText = distinctReasons.length > 0
+      ? ` (${distinctReasons.slice(0, 2).join('; ')}${distinctReasons.length > 2 ? ', …' : ''})`
+      : '';
+    if (replaced === 0) {
+      if (stopped) return 'Stopped before any photos were replaced. Both copies were kept.';
+      return `Could not replace ${countNoun(skipped.length, 'photo')} — kept separate${reasonText}.`;
+    }
+    const base = `${stopped ? 'Stopped · ' : ''}Replaced ${countNoun(replaced, 'photo')} with the new ${replaced === 1 ? 'file' : 'files'}. Every replaced photo keeps its earlier file in Versions.`;
+    if (skipped.length === 0) return base;
+    return `${base} Kept ${countNoun(skipped.length, 'photo')} separate${reasonText}.`;
+  },
+  undoneSummary: (restored: number, skippedTitles: readonly string[] = []): string => {
+    const base = `Undid replace — restored ${countNoun(restored, 'earlier photo')} and put back the imported ${restored === 1 ? 'tile' : 'tiles'}.`;
+    if (skippedTitles.length === 0) return base;
+    return `${base} ${changedAfterReplaceSentence(skippedTitles)}`;
+  },
+  changedAfterReplaceSentence,
+  skippedHeading: 'Kept as separate photos',
+  skippedRow: (title: string, reason: string): string => `“${title}” — ${reason}`,
+  refusal: {
+    openInOtherTab: PROJECT_PHOTO_TAB_COPY['open-in-other-tab'],
+    peerTab: PROJECT_PHOTO_TAB_COPY['peer-tab'],
+    openInEditor: 'This photo is open in the editor. Close its tab, then replace it.',
+    editorBusy: 'This photo is busy in another window. Try again in a moment.',
+    versionsFull: 'Version history is full (20 saved versions). Remove or pin an older version first.',
+    tooManyPinnedVersions: 'This photo has too many pinned versions to replace safely.',
+    storageFull: 'Not enough browser storage to save the version.',
+    cloudBackup: 'Cloud backup is enabled for this project.',
+    missingBytes: 'The saved photo data could not be verified, so both copies were kept.',
+    unreadableFile: 'The linked file on disk could not be read.',
+    changed: 'This photo changed after import, so both copies were kept.',
+    undoOpenInEditor: 'Close any open tab for these photos before undoing.',
+    undoChanged: 'One of the replaced photos changed since replacing, so Undo kept your newer work.',
+  },
+} as const;

@@ -360,6 +360,141 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
     expect('productFamily' in reloaded!.documents[0]!).toBe(false);
   });
 
+  it('loads a row carrying malformed product, productFamily, and replacedSource together, keeps tiles referenced, enforces all three write guards, and permits unrelated rating mutations', async () => {
+    await saveProject(makeProject({ id: 'seed-db', createdAt: 1_000 }));
+
+    const badProduct = { sku: '61362GY-A', vendor: 'Salsbury' };
+    const badFamily = { kind: 'family', id: 'stem:locker', label: 'Lockers', confidence: 0.9 };
+    const badReplaced = { tileDocumentId: 'tile-three-bad', archivedVersionId: 'missing-ver', priorVersionIds: ['other-ver'] };
+    const validProduct = { sku: '62362TN-A', handle: 'metal-locker-tan', title: 'Metal Locker - Tan', imagePosition: 1 };
+    const validFamily = { kind: 'family' as const, id: 'stem:locker', label: 'Lockers' };
+    const validReplaced = { tileDocumentId: 'tile-all-valid', archivedVersionId: 'ver-1', priorVersionIds: ['ver-1'] };
+
+    await expect(
+      saveProject(makeProject({
+        id: 'reject-bad-replaced',
+        documents: [{
+          ...makeProject().documents[0]!,
+          source: { kind: 'snapshot', tileDocumentId: 'tile-reject-replaced' },
+          replacedSource: badReplaced as never,
+        }],
+      })),
+    ).rejects.toThrow('Cannot store a malformed library project.');
+
+    const rawRow = makeProject({
+      id: 'three-malformed',
+      documents: [
+        {
+          ...makeProject().documents[0]!,
+          id: 'photo-three-bad',
+          source: { kind: 'snapshot', tileDocumentId: 'tile-three-bad' },
+          versions: [{ id: 'ver-0', tileDocumentId: 'tile-three-ver-0', savedAt: 900, estimatedBytes: 100, revisionAtSave: 1 }],
+          product: badProduct as never,
+          productFamily: badFamily as never,
+          replacedSource: badReplaced as never,
+        },
+        {
+          ...makeProject().documents[0]!,
+          id: 'photo-two-valid-bad-replaced',
+          source: { kind: 'snapshot', tileDocumentId: 'tile-two-valid' },
+          product: validProduct,
+          productFamily: validFamily,
+          replacedSource: badReplaced as never,
+        },
+        {
+          ...makeProject().documents[0]!,
+          id: 'photo-all-valid',
+          source: { kind: 'snapshot', tileDocumentId: 'tile-all-valid' },
+          versions: [{ id: 'ver-1', tileDocumentId: 'tile-all-ver-1', savedAt: 950, estimatedBytes: 100, revisionAtSave: 1 }],
+          product: validProduct,
+          productFamily: validFamily,
+          replacedSource: validReplaced,
+        },
+      ],
+    });
+
+    await putRawProject(rawRow);
+
+    const loaded = await loadProject('three-malformed');
+    expect(loaded).not.toBeNull();
+    expect(loaded!.documents.map((doc) => doc.id)).toEqual([
+      'photo-three-bad',
+      'photo-two-valid-bad-replaced',
+      'photo-all-valid',
+    ]);
+
+    const threeBadDoc = loaded!.documents[0]!;
+    expect(threeBadDoc.product).toBeUndefined();
+    expect(threeBadDoc.productFamily).toBeUndefined();
+    expect(threeBadDoc.replacedSource).toBeUndefined();
+    expect('product' in threeBadDoc).toBe(false);
+    expect('productFamily' in threeBadDoc).toBe(false);
+    expect('replacedSource' in threeBadDoc).toBe(false);
+
+    expect(loaded!.documents[1]!.product).toEqual(validProduct);
+    expect(loaded!.documents[1]!.productFamily).toEqual(validFamily);
+    expect('replacedSource' in loaded!.documents[1]!).toBe(false);
+
+    expect(loaded!.documents[2]!.product).toEqual(validProduct);
+    expect(loaded!.documents[2]!.productFamily).toEqual(validFamily);
+    expect(loaded!.documents[2]!.replacedSource).toEqual(validReplaced);
+
+    const fromList = (await loadProjects()).find((candidate) => candidate.id === 'three-malformed');
+    expect(fromList).toBeDefined();
+    expect('product' in fromList!.documents[0]!).toBe(false);
+    expect('productFamily' in fromList!.documents[0]!).toBe(false);
+    expect('replacedSource' in fromList!.documents[0]!).toBe(false);
+
+    // Reads never rewrite the stored row on disk.
+    const storedAfterRead = (await getRawProject('three-malformed')) as {
+      documents: Array<{ product?: unknown; productFamily?: unknown; replacedSource?: unknown }>;
+    };
+    expect(storedAfterRead.documents[0]?.product).toEqual(badProduct);
+    expect(storedAfterRead.documents[0]?.productFamily).toEqual(badFamily);
+    expect(storedAfterRead.documents[0]?.replacedSource).toEqual(badReplaced);
+
+    // Tile integrity keeps every head and version tile referenced through reconciliation and grace expiry.
+    const physicalTiles = [
+      'tile-1',
+      'tile-three-bad',
+      'tile-three-ver-0',
+      'tile-two-valid',
+      'tile-all-valid',
+      'tile-all-ver-1',
+    ];
+    const t0 = 30_000;
+    const pass1 = await reconcileTileIntegrity(physicalTiles, t0);
+    expect(pass1.referencedTileIds).toEqual([...physicalTiles].sort());
+    expect(pass1.orphanTileIds).toEqual([]);
+    const pass2 = await reconcileTileIntegrity(physicalTiles, t0 + TILE_REPAIR_ORPHAN_GRACE_MS + 1_000);
+    expect(pass2.orphanTileIds).toEqual([]);
+    expect(await claimTileDeletion('worker-three-bad', t0 + TILE_REPAIR_ORPHAN_GRACE_MS + 2_000)).toBeNull();
+
+    // Unrelated rating mutation succeeds and leaves all three malformed values absent in memory.
+    const rated = await mutateProject('three-malformed', (current) => ({
+      ...current,
+      updatedAt: current.updatedAt + 1,
+      documents: current.documents.map((doc) => (doc.id === 'photo-three-bad' ? { ...doc, rating: 5 } : doc)),
+    }));
+    expect(rated.status).toBe('changed');
+    if (rated.status === 'changed') {
+      const ratedDoc = rated.project.documents[0]!;
+      expect(ratedDoc.rating).toBe(5);
+      expect(ratedDoc.product).toBeUndefined();
+      expect(ratedDoc.productFamily).toBeUndefined();
+      expect(ratedDoc.replacedSource).toBeUndefined();
+      expect('product' in ratedDoc).toBe(false);
+      expect('productFamily' in ratedDoc).toBe(false);
+      expect('replacedSource' in ratedDoc).toBe(false);
+    }
+
+    const reloaded = await loadProject('three-malformed');
+    expect(reloaded!.documents[0]!.rating).toBe(5);
+    expect('product' in reloaded!.documents[0]!).toBe(false);
+    expect('productFamily' in reloaded!.documents[0]!).toBe(false);
+    expect('replacedSource' in reloaded!.documents[0]!).toBe(false);
+  });
+
   it('excludes local product metadata from Cloud sync and portable .gimpshoproj archives', async () => {
     const start = SYNC_ENGINE_SOURCE.indexOf('function toSyncableProject(');
     const end = SYNC_ENGINE_SOURCE.indexOf('\n}\n', start);

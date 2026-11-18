@@ -30,6 +30,17 @@ export const AGENTIC_CONNECT_SOURCES = [
   'http://127.0.0.1:48732',
 ] as const;
 
+// Exact SHA-256 pin for the immutable MessageChannel bridge inside the
+// opaque-origin `<iframe sandbox="allow-scripts" srcdoc>` capability host
+// (`CAPABILITY_IFRAME_BRIDGE_SCRIPT` in `capabilityBrowserSandbox.ts`). `about:srcdoc`
+// inherits the parent document's CSP policy container alongside its own tighter
+// `<meta>` policy, so pinning this single hash authorizes only that bridge while
+// keeping arbitrary inline scripts and `unsafe-eval` blocked everywhere. The bridge
+// itself is inert unless `self.origin === 'null'`, it is not the top window, and the
+// first `init` message arrives from `window.parent` with a private `MessagePort`.
+export const CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH =
+  "'sha256-rw199jvF1xPySq8lGsRMbwaSN1wgX2diZjK7bqdLQlI='" as const;
+
 function connectSources(mode: CspBuildMode): readonly string[] {
   switch (mode) {
     case 'hosted':
@@ -77,8 +88,8 @@ export function cspDirectives(mode: CspBuildMode): readonly CspDirective[] {
         // runtime. `wasm-unsafe-eval` grants that narrow capability without
         // restoring JavaScript string evaluation through `unsafe-eval`.
         values: hosted
-          ? ["'self'", "'wasm-unsafe-eval'", 'https://challenges.cloudflare.com']
-          : ["'self'", "'wasm-unsafe-eval'"],
+          ? ["'self'", "'wasm-unsafe-eval'", CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH, 'https://challenges.cloudflare.com']
+          : ["'self'", "'wasm-unsafe-eval'", CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH],
       });
     }
   }
