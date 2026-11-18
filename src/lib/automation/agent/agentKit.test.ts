@@ -124,7 +124,7 @@ describe('automation agent kit', () => {
     expect(kitFile('README.md')).toContain('automation:tool-call');
     expect(kitFile('README.md')).toContain('automation:ai-smoke');
     expect(kitFile('README.md')).toContain('automation:ai-edit');
-    expect(kitFile('README.md')).toContain('gemini-3.5-flash-lite');
+    expect(kitFile('README.md')).toContain('gemini-4-carbon');
     expect(kitFile('README.md')).toContain('examples/creative-brief-agent-command.json');
     expect(kitFile('README.md')).toContain('examples/tool-call-apply-photo-action.json');
     expect(kitFile('README.md')).toContain('examples/photo-action-agent-command.json');
@@ -434,7 +434,7 @@ describe('automation agent kit', () => {
     expect(agentRunManifest.protocolToolNames).toContain('gimpshop.update_text_content');
     expect(agentRunManifest.protocolToolNames).toContain('gimpshop.inspect_rect');
     expect(agentRunManifest.remoteProvider).toEqual({
-      model: 'gemini-3.6-flash',
+      model: 'gemini-4-carbon',
       thinking: 'medium',
       maxProviderRequestsPerUiTurn: 2,
       // Derived from the wire turn ceiling the same manifest publishes, so a

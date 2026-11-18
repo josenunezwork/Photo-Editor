@@ -1,10 +1,14 @@
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
+import { sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 
 export interface SubjectCutoutQuality {
   readonly unsupportedEdgeFraction: number;
   readonly missingSubjectFraction: number;
   readonly backgroundLikeInteriorFraction: number;
 }
+
+export const STUDIO_GLASS_MIN_RIM_AGREEMENT = 0.82;
+export const STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL = 2.5;
 
 /** Measures evidence for the matte without repairing it or changing any source pixels. */
 export function measureSubjectCutoutQuality(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array): SubjectCutoutQuality {
@@ -65,4 +69,59 @@ export function measureSubjectCutoutQuality(width: number, height: number, rgba:
 export function subjectCutoutNeedsEdgeCheck(quality: SubjectCutoutQuality): boolean {
   return quality.unsupportedEdgeFraction > .32 || quality.missingSubjectFraction > .08
     || (quality.backgroundLikeInteriorFraction > .20 && quality.unsupportedEdgeFraction > .10);
+}
+
+/** A studio rim must cross a local source edge above measured exterior sweep noise. */
+export function measureStudioRimAgreement(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array, sweep: StudioSweepField): number {
+  const minimum = Math.max(6, 2.5 * sweep.noiseSigma);
+  const steps = [-1, 1, -width, width];
+  let supported = 0, crossings = 0;
+  for (let y = 4; y < height - 4; y++) for (let x = 4; x < width - 4; x++) {
+    const i = y * width + x;
+    if (alpha[i]! < 128) continue;
+    for (const step of steps) {
+      if (alpha[i + step]! >= 128) continue;
+      crossings++;
+      let gradient = 0;
+      for (let d = -2; d <= 1; d++) {
+        const from = (i + d * step) * 4, to = from + step * 12;
+        for (let c = 0; c < 3; c++) gradient = Math.max(gradient, Math.abs(rgba[from + c]! - rgba[to + c]!));
+      }
+      if (gradient >= minimum) supported++;
+    }
+  }
+  return crossings ? supported / crossings : 0;
+}
+
+/**
+ * A rectangular remnant outside the base has a coherent step across its width.
+ * Smooth floor falloff may be much darker, but lacks that broad, abrupt return to the sweep.
+ */
+export function studioBaseHasResidual(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array, sweep: StudioSweepField): boolean {
+  let bottom = -1, left = width, right = -1;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (alpha[y * width + x]! < 128) continue;
+    bottom = y;
+    left = Math.min(left, x); right = Math.max(right, x);
+  }
+  const backdrop = new Float64Array(3);
+  const span = right - left + 1;
+  for (let y = bottom + 3; bottom >= 0 && y < Math.min(height - 2, bottom + Math.max(16, span * 0.18)); y++) {
+    let stepPixels = 0, square = 0;
+    for (let x = left; x <= right; x++) {
+      sampleStudioSweepAt(sweep, x, y - 1, backdrop);
+      const from = ((y - 1) * width + x) * 4, to = ((y + 1) * width + x) * 4;
+      let drop = 0, residual = 0;
+      for (let c = 0; c < 3; c++) {
+        drop += rgba[to + c]! - rgba[from + c]!;
+        residual += backdrop[c]! - rgba[from + c]!;
+      }
+      if (drop / 3 >= 6 && (residual / 3 > 4 || rgba[to]! >= backdrop[0]! - 2)) {
+        stepPixels++;
+        square += (drop / 3) ** 2;
+      }
+    }
+    if (stepPixels > span * 0.65 && Math.sqrt(square / span) > 4) return true;
+  }
+  return false;
 }

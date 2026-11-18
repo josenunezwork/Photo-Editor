@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, undoProjectMethodResult, type ProjectMethodKeepOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { localThumbnail, passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
+import { planMethodEscalation } from '@/lib/automation/generalImage/methodEscalation';
+import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { passingOrdinals, projectMethodExceptions, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
 import { projectMethodKeepPorts } from './projectMethodKeepHost';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
@@ -18,11 +21,22 @@ const ARROW_OFFSET: Readonly<Record<string, { x: number; y: number }>> = {
 };
 const clampPoint = (value: number) => Math.max(0, Math.min(1, value));
 
-/** Checkbox selection and point-guided repairs both leave the document untouched until Keep. */
+/** One engine request for one photo may spend at most what the person allowed one engine task; null when not set. */
+function enginePerPhotoCapMicros(): number | null {
+  const setup = generalImageSessionSetup.get();
+  return setup ? setup.maxModelCostMicros + (setup.allowImageServices ? setup.maxImageCostMicros : 0) : null;
+}
+
+/**
+ * Results stay detached until Keep. Selecting a photo only marks it for Keep; pointing to a product stages a local
+ * repair, and opening it in Ask sends nothing by itself. Sending the exceptions to the engine is the same
+ * handoff for exactly those photos: Ask's own sharing choice and limit decide whether anything leaves the device.
+ */
 export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRunAgain }: {
   readonly jobId: string; readonly project: LibraryProject; readonly actions: CanvasActions | null;
-  readonly onOpenInAsk?: (documentRefId: string) => void; readonly onRunAgain?: () => void;
+  readonly onOpenInAsk?: (documentRefIds: readonly string[]) => void; readonly onRunAgain?: () => void;
 }) {
+  const perPhotoCapMicros = useSyncExternalStore(generalImageSessionSetup.subscribe, enginePerPhotoCapMicros);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const [previews, setPreviews] = useState<ReadonlyMap<number, RgbaPixels>>(new Map());
@@ -62,6 +76,8 @@ export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRu
 
   const changed = rows.filter(row => row.state === 'changed').length, needsCheck = rows.filter(row => row.state === 'needs-check').length;
   const passing = passingOrdinals(rows);
+  const exceptions = projectMethodExceptions(rows);
+  const escalation = planMethodEscalation(exceptions, perPhotoCapMicros);
   const pickProduct = async (row: ProjectMethodResultRow, point?: typeof CENTRE) => {
     if (pointRequest.current || busy || !row.canPoint || job?.status !== 'succeeded' || job.lease) return;
     const request = new AbortController();
@@ -125,6 +141,16 @@ export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRu
       {busy ? <span className="self-center text-[12px] text-secondary" role="status">{COPY.keeping}</span> : null}
       {onRunAgain && terminal ? <button className={BUTTON} onClick={onRunAgain} type="button">{COPY.rerun}</button> : null}
     </div>
+    {terminal && exceptions.length && onOpenInAsk ? <div className="grid gap-1.5 rounded border border-border bg-panel-raised p-2" data-project-method-escalation={exceptions.length}>
+      <p className="text-[12px] font-medium text-primary">{COPY.needEngine(exceptions.length)}</p>
+      <p className="text-[11px] text-secondary" data-project-method-escalation-cost={escalation?.totalCapMicros ?? 'unset'}>
+        {escalation ? COPY.escalationCost(escalation.requests.length, escalation.perPhotoCapMicros, escalation.totalCapMicros) : COPY.escalationNoCap}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className={BUTTON} disabled={busy} onClick={() => onOpenInAsk(exceptions.map(e => e.photo))} type="button">{COPY.sendToEngine(exceptions.length)}</button>
+        <span className="text-[11px] text-secondary">{COPY.escalationHelp}</span>
+      </div>
+    </div> : null}
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-2" data-project-method-results="true">
       {rows.map(row => {
         const ref = project.documents.find(item => item.id === row.documentRefId);
@@ -159,7 +185,7 @@ export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRu
               <span aria-hidden="true" className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_black]"
                 style={{ left: `${picking.point.x * 100}%`, top: `${picking.point.y * 100}%` }} />
             </button> : preview && row.state !== 'needs-check' && row.state !== 'undone' ? <RgbaView className="max-h-full max-w-full" label={`${title} ${COPY.after}`} pixels={preview} />
-              : localThumbnail(ref) ? <img alt={title} className="max-h-full max-w-full object-contain" src={localThumbnail(ref)!} /> : null}
+              : <LibraryThumbnailImage alt={title} className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" />}
           </div>
           <div className="flex min-w-0 items-center gap-1.5">
             {row.state === 'changed' ? <input aria-label={COPY.select(title)} checked={selected.has(row.ordinal)} className="h-4 w-4 shrink-0 accent-[var(--action)]" disabled={!terminal || busy}
@@ -167,10 +193,11 @@ export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRu
             <span className="min-w-0 truncate text-[12px] text-primary" title={title}>{title}</span>
           </div>
           <p className={`text-[11px] ${row.state === 'needs-check' ? 'text-primary' : 'text-secondary'}`}>{label}{row.reason ? `: ${row.reason}` : ''}</p>
+          {row.exception && row.exception.value !== null ? <p className="text-[11px] text-secondary">{COPY.measured(row.exception.check, row.exception.value)}</p> : null}
           {messages.get(row.ordinal) && messages.get(row.ordinal) !== label ? <p className="text-[11px] text-secondary" id={`product-point-${row.ordinal}`} role={row.canPoint ? 'status' : undefined}>{messages.get(row.ordinal)}</p> : null}
           {row.state === 'kept' ? <button className={BUTTON} disabled={busy || !actions} onClick={() => void undo(row.ordinal)} type="button">{COPY.undo}</button> : null}
           {row.canPoint && job?.status === 'succeeded' && terminal && !picking ? <button className={BUTTON} disabled={busy || pointBusy} onClick={() => void pickProduct(row)} type="button">{COPY.clickProduct}</button> : null}
-          {row.state === 'needs-check' && onOpenInAsk ? <button className={BUTTON} onClick={() => onOpenInAsk(row.documentRefId)} title={COPY.openInAskHelp} type="button">{COPY.openInAsk}</button> : null}
+          {row.state === 'needs-check' && onOpenInAsk ? <button className={BUTTON} onClick={() => onOpenInAsk([row.documentRefId])} title={COPY.openInAskHelp} type="button">{COPY.openInAsk}</button> : null}
         </li>;
       })}
     </ul>

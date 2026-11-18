@@ -25,7 +25,7 @@ export type ProjectCollectionAppendResult =
   | { status: 'unconfirmed' };
 export interface ProjectCollectionAppendPorts {
   transact: <T>(work: (projects: readonly LibraryProject[], values: readonly unknown[],
-    incarnation: (id: string) => string | null, replace: (project: LibraryProject) => boolean) => T) => Promise<T>;
+    incarnation: (id: string) => string | null, replace: (project: LibraryProject) => LibraryProject | null) => T) => Promise<T>;
   read: (id: string, incarnation: string) => Promise<LibraryProject | null>;
 }
 
@@ -45,7 +45,8 @@ export function projectCollectionChoices(projects: readonly LibraryProject[], va
 }
 
 function referenceMetadata(ref: LibraryDocumentRef): string {
-  return JSON.stringify({ ...ref, source: ref.source.kind === 'handle' ? { kind: 'handle' } : ref.source });
+  // A copied thumbnail is stored under the destination photo with a new revision, so only its presence is compared.
+  return JSON.stringify({ ...ref, thumbnail: ref.thumbnail !== null, source: ref.source.kind === 'handle' ? { kind: 'handle' } : ref.source });
 }
 
 /** Recovery proves the exact inserted suffix and native sources; it never repeats a write. */
@@ -106,8 +107,10 @@ export async function appendProjectCollection(request: ProjectCollectionAppendRe
       }
       evidence = added;
       const next = { ...target, updatedAt: Math.max(Date.now(), target.updatedAt + 1), documents: [...target.documents, ...added] };
-      if (!replace(next)) return { status: 'refused', reason: 'native-refused' };
-      return { status: 'added', project: next, recovered: false };
+      // The project as written names the copied thumbnails under the destination, not the source.
+      const written = replace(next);
+      if (!written) return { status: 'refused', reason: 'native-refused' };
+      return { status: 'added', project: written, recovered: false };
     });
   } catch {
     if (!evidence) return { status: 'unconfirmed' };

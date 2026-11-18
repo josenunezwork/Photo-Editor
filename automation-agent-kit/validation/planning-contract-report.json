@@ -22,7 +22,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        4803
+        4797
       ]
     },
     "ai-invalid-dto-valid": {
@@ -50,8 +50,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        5814,
-        5814
+        5808,
+        5808
       ]
     },
     "ai-no-call-valid": {
@@ -79,8 +79,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        3816,
-        5025
+        3810,
+        5019
       ]
     },
     "ai-no-call-invalid-third-not-consumed": {
@@ -108,8 +108,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        3811,
-        5044
+        3810,
+        5043
       ]
     },
     "project-valid": {
@@ -133,7 +133,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        22494
+        22488
       ]
     },
     "project-describe-valid": {
@@ -160,8 +160,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        9469,
-        8528
+        9468,
+        8527
       ]
     },
     "project-invalid-valid": {
@@ -188,8 +188,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        9305,
-        8364
+        9304,
+        8363
       ]
     },
     "project-describe-invalid-valid": {
@@ -219,9 +219,9 @@
         ]
       ],
       "utf8RequestBytes": [
-        10118,
-        9177,
-        9177
+        10117,
+        9176,
+        9176
       ]
     },
     "project-no-call-invalid-third-not-consumed": {
@@ -248,8 +248,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        22276,
-        7699
+        22275,
+        7698
       ]
     },
     "reject-prose-call": {
@@ -273,7 +273,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        3816
+        3810
       ]
     },
     "reject-nested-prose-with-empty-top-level": {
@@ -297,7 +297,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        3816
+        3810
       ]
     },
     "reject-multiple-calls": {
@@ -321,7 +321,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        3816
+        3810
       ]
     },
     "reject-unsafe-authority": {
@@ -345,7 +345,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        22281
+        22275
       ]
     },
     "reject-oversize": {
@@ -373,8 +373,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        21386,
-        21386
+        21380,
+        21380
       ]
     }
   },

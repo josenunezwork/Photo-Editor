@@ -5,7 +5,7 @@ import { projectMethodSource } from './projectMethodTypes';
 import type { Compositor } from '@/engine/Compositor';
 import { disposeHistoryCommands, type Command } from '@/state/history';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
+import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import type { Document } from '@/model/Document';
 import { useEditorStore, type CompletedDocumentResourceCommandOptions } from '@/state/editorStore';
@@ -103,12 +103,14 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           if (saved.fidelity !== 'editable' || !context.assertActive() || useEditorStore.getState().document !== applied.after) throw new Error(COPY.captureRefused);
           const thumbnail = await context.captureThumbnail?.(applied.after) ?? null;
           if (!context.assertActive() || useEditorStore.getState().document !== applied.after) throw new Error(COPY.captureRefused);
+          // Undo writes the prior row back, so it must carry the prior thumbnail's bytes: the stored record is replaced by Keep.
+          const priorThumbnail = await libraryThumbnailDataUrl(ref.thumbnail);
           const sourceProject = await host.getProject(request.projectId);
           if (!sourceProject || !request.assertCurrent(sourceProject)) throw new Error(COPY.changedDuringKeep);
           const currentSource = await host.readSource(sourceProject, ref.id);
           if (methodJobJson(await methodSampleWitness(source.id, currentSource)) !== methodJobJson(source)
             || !context.assertActive() || useEditorStore.getState().document !== applied.after) throw new Error(COPY.changedDuringKeep);
-          const { originalHandle: _originalHandle, ...priorRef } = ref;
+          const { originalHandle: _originalHandle, ...priorRef } = { ...ref, thumbnail: priorThumbnail };
           const data: ProjectMethodPublicationData = { id: `publication:${request.candidate.jobId}:${request.candidate.ordinal}`,
             jobId: request.candidate.jobId, ordinal: request.candidate.ordinal, projectId: request.projectId, operationId: request.operationId, commandId: request.operationId,
             priorRef: ref.source.kind === 'snapshot' ? structuredClone(priorRef) : { ...structuredClone(priorRef), source: { kind: 'snapshot', tileDocumentId: priorHeadTileDocumentId, fidelity: 'editable' } }, priorSourceKind: ref.source.kind === 'handle' ? 'handle' : 'snapshot', nextTileDocumentId: saved.tileDocumentId, nextRevision: applied.after.revision };

@@ -370,16 +370,18 @@ describe('ProjectPanel save-version document identity', () => {
     await waitFor(() => {
       const updated = useLibraryStore.getState().projects[0]?.documents[0];
       expect(updated?.source).toMatchObject({ kind: 'snapshot', tileDocumentId: 'tiles/bw-head' });
-      expect(updated?.thumbnail).toBe(nextThumb);
     });
+    // The store holds a reference to the stored thumbnail, which resolves to the new head's.
+    const { libraryThumbnailDataUrl } = await import('@/lib/library/libraryDb');
+    expect(await libraryThumbnailDataUrl(useLibraryStore.getState().projects[0]?.documents[0]?.thumbnail ?? null)).toBe(nextThumb);
     expect(snapshotComposite).toHaveBeenCalledWith({
       documentId: open.id,
       expectedDocument: open,
       expectedRevision: open.revision,
       maxEdge: 192,
     });
-    expect(container.querySelector('[data-project-document-thumbnail="snapshot-ref"]')?.getAttribute('src'))
-      .toBe(nextThumb);
+    await waitFor(() => expect(container.querySelector('[data-project-document-thumbnail="snapshot-ref"]')?.getAttribute('src'))
+      .toBe(nextThumb));
   });
 
   it('retains all six saved versions without dropping the oldest', async () => {

@@ -3,6 +3,7 @@
  * Analysis. It sends fixed synthetic raster bytes only; it never reads a
  * Library project, source image, filename, path, or local identity.
  */
+import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
   compileProjectIntentPlanningDto,
   parseProjectIntentPlanningDto,
@@ -41,7 +42,7 @@ import {
   createProviderDeadline,
 } from './provider-deadline';
 
-const MODEL = 'gemini-3.5-flash-lite';
+const MODEL = GEMINI_AUTOMATION_DEFAULT_MODEL;
 const MAX_PROVIDER_REQUESTS = 2;
 const DEADLINE_MS = 45_000;
 const EXACT_FLAGS = new Set([
@@ -333,7 +334,7 @@ export async function main(
         return fetch(input, init);
       },
       signal: deadline.signal,
-      thinkingLevel: 'minimal',
+      thinkingLevel: 'low',
     });
   try {
     const overviewBundle = createSyntheticProjectVisualAnalysisBundle();

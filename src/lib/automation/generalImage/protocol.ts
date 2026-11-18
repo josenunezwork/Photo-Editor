@@ -1,4 +1,5 @@
 import { parseGeneralImageImageReceipt } from './imageReceipt';
+import { parseGeneralImageLocalCriticCapability, parseGeneralImageLocalCriticReport } from './localCriticProtocol';
 import { generalImagePngDataUrl } from './base64Shape';
 import { parseGeneralImageImageVariantsProposal, parseGeneralImageImageVariantsCapability, parseGeneralImageImageVariantsCapacity } from './imageVariantProtocol';
 import { parseGeneralImageOriginalReferenceSelection, parseGeneralImageOriginalReferenceCapability, parseGeneralImageOriginalReferenceAdmission } from './originalReferenceProtocol';
@@ -710,8 +711,10 @@ export function parseGeneralImageServiceRequest(value: unknown, preparedReferenc
   return { version: VERSION, ...(reference ? { reference } : {}), taskId: v.taskId, intentEpoch: v.intentEpoch, prompt: v.prompt, source, mask, maxCostMicros: v.maxCostMicros, ...(repairInput ? { repairInput } : {}), ...(workingInput ? { workingInput } : {}), ...(imageService ? { imageService } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(rects ? { targetRects: rects } : {}) };
 }
 export function parseGeneralImageServiceResult(value: unknown): GeneralImageServiceResult | null {
-  const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'], optional: ['method', 'workingOutput', 'usage', 'reservedMicros', 'usageStatus'] });
+  const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'], optional: ['method', 'workingOutput', 'usage', 'reservedMicros', 'usageStatus', 'localCritic'] });
   if (!v) return null;
+  const localCritic = v.localCritic === undefined ? null : parseGeneralImageLocalCriticReport(v.localCritic);
+  if (v.localCritic !== undefined && !localCritic) return null;
   const receipt = parseGeneralImageImageReceipt({ chargedMicros: v.chargedMicros, costStatus: v.costStatus, ...(v.usage === undefined ? {} : { usage: v.usage }), ...(v.reservedMicros === undefined ? {} : { reservedMicros: v.reservedMicros }), ...(v.usageStatus === undefined ? {} : { usageStatus: v.usageStatus }) });
   if (!receipt) return null;
   const result = parseGeneralImageExperimentResult({ pixels: v.pixels, summary: v.summary, measurements: v.measurements });
@@ -720,7 +723,7 @@ export function parseGeneralImageServiceResult(value: unknown): GeneralImageServ
   if (!result || (v.method !== undefined && (!method || !hash(method.contentDigest) || !hash(method.invocationDigest) || !hash(method.serviceContextDigest)))) return null;
   const workingOutput = v.workingOutput === undefined ? null : parseGeneralImageWorkingOutputProof(v.workingOutput);
   if (v.workingOutput !== undefined && (!workingOutput || method || workingOutput.kind !== 'image-service' || workingOutput.width !== result.pixels.width || workingOutput.height !== result.pixels.height)) return null;
-  return { ...result, ...receipt, ...(workingOutput ? { workingOutput } : {}), ...(method ? { method: { contentDigest: method.contentDigest as string, invocationDigest: method.invocationDigest as string, serviceContextDigest: method.serviceContextDigest as string } } : {}) };
+  return { ...result, ...receipt, ...(localCritic ? { localCritic } : {}), ...(workingOutput ? { workingOutput } : {}), ...(method ? { method: { contentDigest: method.contentDigest as string, invocationDigest: method.invocationDigest as string, serviceContextDigest: method.serviceContextDigest as string } } : {}) };
 }
 export type GeneralImageServiceStreamEvent =
   | Readonly<{ kind: 'partial'; partial: GeneralImagePartialPreview }>
@@ -751,7 +754,7 @@ export function parseGeneralImageServiceStreamEvent(value: unknown, expected?: R
   return null;
 }
 export function parseGeneralImageWorkerStatus(value: unknown): GeneralImageWorkerStatus | null {
-  const v = readExactDataRecord(value, { required: ['version', 'workerId', 'runtime', 'provider', 'model', 'providerReady', 'modelRouting', 'imageService'], optional: ['imageVariants', 'modelCallCapacity', 'originalReference', 'diagnosticCandidate', 'diagnosticRaster', 'continuationReview', 'regionCapabilities', 'methodRegionPreparation', 'collection', 'collectionRepair', 'collectionSelection', 'collectionReference', 'collectionExecution', 'methodPreparedReference', 'workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput', 'localRepairInput', 'currentRegionInput', 'qualityEvidence'] });
+  const v = readExactDataRecord(value, { required: ['version', 'workerId', 'runtime', 'provider', 'model', 'providerReady', 'modelRouting', 'imageService'], optional: ['imageVariants', 'modelCallCapacity', 'originalReference', 'diagnosticCandidate', 'diagnosticRaster', 'continuationReview', 'regionCapabilities', 'methodRegionPreparation', 'collection', 'collectionRepair', 'collectionSelection', 'collectionReference', 'collectionExecution', 'methodPreparedReference', 'workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput', 'localRepairInput', 'currentRegionInput', 'qualityEvidence', 'localCritic'] });
   if (!v || v.version !== VERSION || !id(v.workerId) || (v.runtime !== 'ready' && v.runtime !== 'unavailable') || !text(v.provider, 100) || !text(v.model, 100) || typeof v.providerReady !== 'boolean') return null;
   const modelCallCapacity = v.modelCallCapacity === undefined ? null : parseGeneralImageModelCallCapacityCapability(v.modelCallCapacity);
   if (Object.hasOwn(v, 'modelCallCapacity') && !modelCallCapacity) return null;
@@ -767,6 +770,8 @@ export function parseGeneralImageWorkerStatus(value: unknown): GeneralImageWorke
   if (v.continuationReview !== undefined && !continuationReview) return null;
   const qualityEvidence = v.qualityEvidence === undefined ? null : parseGeneralImageQualityEvidenceCapability(v.qualityEvidence);
   if (v.qualityEvidence !== undefined && !qualityEvidence) return null;
+  const localCritic = v.localCritic === undefined ? null : parseGeneralImageLocalCriticCapability(v.localCritic);
+  if (v.localCritic !== undefined && !localCritic) return null;
   const repairInput = v.repairInput === undefined ? null : parseGeneralImageRepairInputCapability(v.repairInput);
   const localRepairInput = v.localRepairInput === undefined ? null : parseGeneralImageLocalRepairInputCapability(v.localRepairInput);
   const currentRegionInput = v.currentRegionInput === undefined ? null : parseGeneralImageCurrentRegionInputCapability(v.currentRegionInput);
@@ -808,7 +813,7 @@ export function parseGeneralImageWorkerStatus(value: unknown): GeneralImageWorke
   });
   if (regionCapabilities.some(capability => capability === null) || new Set(regionCapabilities.map(capability => capability?.modelId)).size !== regionCapabilities.length) return null;
   if (originalReference && (!imageService || originalReference.executionRevision !== imageService.executionRevision)) return null;
-  return { version: VERSION, ...(imageVariants ? { imageVariants } : {}), ...(modelCallCapacity ? { modelCallCapacity } : {}), ...(originalReference ? { originalReference } : {}), ...(diagnosticCandidate ? { diagnosticCandidate } : {}), ...(diagnosticRaster ? { diagnosticRaster } : {}), ...(currentRegionInput ? { currentRegionInput } : {}), ...(localRepairInput ? { localRepairInput } : {}), ...(qualityEvidence ? { qualityEvidence } : {}), ...(repairInput ? { repairInput } : {}), ...(nativeAdjustmentStep ? { nativeAdjustmentStep } : {}), ...(generativeReview ? { generativeReview } : {}), ...(workingInput ? { workingInput } : {}), workerId: v.workerId, ...(continuationReview ? { continuationReview } : {}), runtime: v.runtime, provider: v.provider, model: v.model, providerReady: v.providerReady, modelRouting, imageService, ...(collectionExecution ? { collectionExecution } : {}), ...(collectionReference ? { collectionReference } : {}), ...(collectionSelection ? { collectionSelection } : {}), ...(collectionRepair ? { collectionRepair } : {}), ...(collection ? { collection } : {}), ...(methodPreparedReference ? { methodPreparedReference } : {}), ...(methodSupportSet ? { methodSupportSet } : {}), ...(methodRegionPreparation ? { methodRegionPreparation } : {}), ...(regionCapabilities.length ? { regionCapabilities: regionCapabilities as NonNullable<typeof regionCapabilities[number]>[] } : {}) };
+  return { version: VERSION, ...(localCritic ? { localCritic } : {}), ...(imageVariants ? { imageVariants } : {}), ...(modelCallCapacity ? { modelCallCapacity } : {}), ...(originalReference ? { originalReference } : {}), ...(diagnosticCandidate ? { diagnosticCandidate } : {}), ...(diagnosticRaster ? { diagnosticRaster } : {}), ...(currentRegionInput ? { currentRegionInput } : {}), ...(localRepairInput ? { localRepairInput } : {}), ...(qualityEvidence ? { qualityEvidence } : {}), ...(repairInput ? { repairInput } : {}), ...(nativeAdjustmentStep ? { nativeAdjustmentStep } : {}), ...(generativeReview ? { generativeReview } : {}), ...(workingInput ? { workingInput } : {}), workerId: v.workerId, ...(continuationReview ? { continuationReview } : {}), runtime: v.runtime, provider: v.provider, model: v.model, providerReady: v.providerReady, modelRouting, imageService, ...(collectionExecution ? { collectionExecution } : {}), ...(collectionReference ? { collectionReference } : {}), ...(collectionSelection ? { collectionSelection } : {}), ...(collectionRepair ? { collectionRepair } : {}), ...(collection ? { collection } : {}), ...(methodPreparedReference ? { methodPreparedReference } : {}), ...(methodSupportSet ? { methodSupportSet } : {}), ...(methodRegionPreparation ? { methodRegionPreparation } : {}), ...(regionCapabilities.length ? { regionCapabilities: regionCapabilities as NonNullable<typeof regionCapabilities[number]>[] } : {}) };
 }
 
 export function parseGeneralImageModelTurnResult(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): import('./types').GeneralImageModelTurnResult | null {

@@ -60,6 +60,18 @@ function plan(
 }
 
 describe('planning receipt export', () => {
+  it('exports a receipt on the current fast route and keeps receipts saved on the earlier route', () => {
+    const current = buildAutomationPlanningReceipt({ plan: plan({
+      modelLabel: 'gemini-4-carbon',
+      planningActivity: { kind: 'planning-activity-v1', thinkingLevel: 'low', maxRounds: 3, observedRound: 2, maxOutputTokens: 2048, finalStage: 'plan-validated' },
+    }) });
+    expect(current?.planner.modelLabel).toBe('gemini-4-carbon');
+    expect(current?.activity.thinkingLevel).toBe('low');
+    expect(buildAutomationPlanningReceipt({ plan: plan() })?.planner.modelLabel).toBe('gemini-3.5-flash-lite');
+    // A model from one route with another route's thinking level is still refused.
+    expect(buildAutomationPlanningReceipt({ plan: plan({ modelLabel: 'gemini-4-carbon' }) })).toBeNull();
+  });
+
   it('uses a deterministic, allowlisted v1 shape', () => {
     const receipt = buildAutomationPlanningReceipt({ plan: plan() });
     expect(receipt).toEqual({

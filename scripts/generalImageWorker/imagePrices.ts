@@ -1,8 +1,10 @@
 import { isRecord } from '@/lib/guards';
 import type { GeneralImageImageUsage } from '@/lib/automation/generalImage/types';
 /**
- * Standard USD prices reviewed 2026-11-16. Dollars per million tokens equal micro-dollars per token.
+ * Standard USD prices reviewed 2026-11-16 (GPT Image 2.6 on 2026-11-17). Dollars per million tokens equal micro-dollars per token.
  * https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst
+ * https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst
+ * https://developers.openai.com/api/docs/pricing
  * https://developers.openai.com/api/docs/guides/image-generation#calculating-costs
  * https://aistudio.google.com/docs/pricing#gemini-nano-banana-2.1
  * https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite-image
@@ -19,10 +21,28 @@ export const IMAGE_PRICES = Object.freeze({
     // The vision guide excludes GPT Image edits; its legacy tile formula applies only to retired GPT Image 1.
     inputTokenFormula: null,
   }),
+  // Same token rates as 2.5. The guide's calculator scales 2.6 output tokens at low and medium quality
+  // (GptImageTokenCalculator on the image-generation guide, read 2026-11-17); high and above are unscaled.
+  'gpt-image-2.6-sunburst': Object.freeze({ input: 8, textInput: 5, cachedTextInput: 5, cachedImageInput: 8, imageOutput: 30, partialTokens: 100, qualityEdges: Object.freeze({ low: 16, medium: 24, high: 48, xhigh: 64, max: 96 }),
+    qualityOutputScale: Object.freeze({ low: 4.2, medium: 3.3, high: 1, xhigh: 1, max: 1 }),
+    source: 'https://developers.openai.com/api/docs/guides/image-generation#calculating-costs',
+    cachedSource: 'https://developers.openai.com/api/docs/guides/image-generation#cached-input-pricing',
+    inputSource: 'https://developers.openai.com/api/docs/guides/images-vision#gpt-image-model-inputs',
+    reviewedAt: '2026-11-17',
+    inputTokenFormula: null,
+  }),
   'gemini-nano-banana-2.1': Object.freeze({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 131_072, maxThought: 32_768, image1K: 33_600, image2K: 50_400 }),
   'gemini-3.1-flash-lite-image': Object.freeze({ input: 0.25, textOutput: 1.5, imageOutput: 30, maxInput: 65_536, maxThought: 65_536, image1K: 33_600, image2K: null }),
 });
 export type ImageQuality = keyof typeof IMAGE_PRICES['gpt-image-2.5-sunburst']['qualityEdges'] | 'auto';
+export type OpenAIImageModel = 'gpt-image-2.5-sunburst' | 'gpt-image-2.6-sunburst';
+/** The current default first; older ids stay priced so a saved configuration still runs. */
+export const OPENAI_IMAGE_MODELS: readonly OpenAIImageModel[] = Object.freeze(['gpt-image-2.6-sunburst', 'gpt-image-2.5-sunburst']);
+function openAIImageModel(model: string): OpenAIImageModel | null { return (OPENAI_IMAGE_MODELS as readonly string[]).includes(model) ? model as OpenAIImageModel : null; }
+function outputScale(model: OpenAIImageModel, quality: Exclude<ImageQuality, 'auto'>): number {
+  const price = IMAGE_PRICES[model];
+  return 'qualityOutputScale' in price ? price.qualityOutputScale[quality] : 1;
+}
 
 /**
  * Admission pre-check only, never a receipt or a guaranteed bound. Sunburst has no published
@@ -31,7 +51,7 @@ export type ImageQuality = keyof typeof IMAGE_PRICES['gpt-image-2.5-sunburst']['
  * The person's ceiling is reserved; reported usage replaces it after the response.
  */
 export function openAIImageInputTokenBound(request: Readonly<{ model: string; images: readonly Readonly<{ width: number; height: number }>[]; prompt: string }>): number | null {
-  if (request.model !== 'gpt-image-2.5-sunburst' || request.images.some(image => ![image.width, image.height].every(n => Number.isSafeInteger(n) && n > 0))) return null;
+  if (openAIImageModel(request.model) === null || request.images.some(image => ![image.width, image.height].every(n => Number.isSafeInteger(n) && n > 0))) return null;
   const tokens = request.images.reduce((sum, image) => sum + 2 * (65 + 129 * Math.ceil(image.width / 512) * Math.ceil(image.height / 512)), 0);
   return Number.isSafeInteger(tokens) ? tokens : null;
 }
@@ -40,7 +60,7 @@ export function openAIImageInputTokenBound(request: Readonly<{ model: string; im
 export function openAIImageTextTokenEstimate(prompt: string): number { return new TextEncoder().encode(prompt).length + 256; }
 
 /** Missing, contradictory or unclassified usage retains the entire ceiling. */
-export function openAIImageUsage(value: unknown, request?: Readonly<{ width: number; height: number; count: number; partialImages: number }>): GeneralImageImageUsage | null {
+export function openAIImageUsage(value: unknown, request?: Readonly<{ width: number; height: number; count: number; partialImages: number; model?: string }>): GeneralImageImageUsage | null {
   if (!isRecord(value) || !isRecord(value.input_tokens_details)) return null;
   const details = value.input_tokens_details;
   const valid = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
@@ -54,9 +74,11 @@ export function openAIImageUsage(value: unknown, request?: Readonly<{ width: num
     || details.cached_tokens !== undefined && (!valid(details.cached_tokens) || details.cached_tokens > Number(value.input_tokens) || cached !== undefined && details.cached_tokens !== cachedText + cachedImage)) return null;
   let imageOutputTokens = Number(value.output_tokens);
   if (request) {
-    const minimum = openAIImageOutputTokens(request.width, request.height, 'low') * request.count;
+    // An unknown model takes the lower 2.5 floor, so the floor never rejects real usage it cannot judge.
+    const model = openAIImageModel(request.model ?? 'gpt-image-2.5-sunburst') ?? 'gpt-image-2.5-sunburst';
+    const minimum = openAIImageOutputTokens(model, request.width, request.height, 'low') * request.count;
     if (Number(details.image_tokens) < 1 || imageOutputTokens < minimum) return null;
-    const partialTokens = request.partialImages * IMAGE_PRICES['gpt-image-2.5-sunburst'].partialTokens * request.count;
+    const partialTokens = request.partialImages * IMAGE_PRICES[model].partialTokens * request.count;
     const output = value.output_tokens_details;
     // Only an explicit, consistent breakdown proves the partial fee is already included.
     const included = isRecord(output) && valid(output.image_tokens) && valid(output.partial_image_tokens)
@@ -71,8 +93,9 @@ export function openAIImageUsage(value: unknown, request?: Readonly<{ width: num
 }
 
 export function openAIImageActualCost(model: string, usage: GeneralImageImageUsage): number | null {
-  if (model !== 'gpt-image-2.5-sunburst') return null;
-  const p = IMAGE_PRICES[model];
+  const known = openAIImageModel(model);
+  if (known === null) return null;
+  const p = IMAGE_PRICES[known];
   const cost = Math.ceil((usage.textInputTokens - usage.cachedTextInputTokens) * p.textInput
     + (usage.imageInputTokens - usage.cachedImageInputTokens) * p.input
     + usage.cachedTextInputTokens * p.cachedTextInput + usage.cachedImageInputTokens * p.cachedImageInput
@@ -80,21 +103,24 @@ export function openAIImageActualCost(model: string, usage: GeneralImageImageUsa
   return Number.isSafeInteger(cost) && cost >= 0 ? cost : null;
 }
 
-function openAIImageOutputTokens(width: number, height: number, quality: Exclude<ImageQuality, 'auto'>): number {
-  const edge = IMAGE_PRICES['gpt-image-2.5-sunburst'].qualityEdges[quality];
+function openAIImageOutputTokens(model: OpenAIImageModel, width: number, height: number, quality: Exclude<ImageQuality, 'auto'>): number {
+  const edge = IMAGE_PRICES[model].qualityEdges[quality];
   const short = Math.ceil(edge * Math.min(width, height) / Math.max(width, height));
-  return Math.ceil(edge * short * (2_000_000 + width * height) / 4_000_000);
+  return Math.ceil(Math.ceil(edge * short * (2_000_000 + width * height) / 4_000_000) * outputScale(model, quality));
 }
 
 /** The output calculator rounded upwards, plus a caller-supplied input bound; only a pre-check when input tokens are estimated. */
 export function openAIImageCostBound(request: Readonly<{ model: string; width: number; height: number; quality: ImageQuality; count: number; inputTokens: number; textInputTokens?: number; partialImages: number }>): number | null {
-  if (request.model !== 'gpt-image-2.5-sunburst' || ![request.width, request.height, request.count].every(n => Number.isSafeInteger(n) && n > 0)
+  const model = openAIImageModel(request.model);
+  if (model === null || ![request.width, request.height, request.count].every(n => Number.isSafeInteger(n) && n > 0)
     || ![request.inputTokens, request.textInputTokens ?? 0, request.partialImages].every(n => Number.isSafeInteger(n) && n >= 0)) return null;
-  const price = IMAGE_PRICES[request.model];
-  const edge = price.qualityEdges[request.quality === 'auto' ? 'max' : request.quality];
-  if (edge === undefined) return null;
-  const short = Math.ceil(edge * Math.min(request.width, request.height) / Math.max(request.width, request.height));
-  const outputTokens = Math.ceil(edge * short * (2_000_000 + request.width * request.height) / 4_000_000);
+  const price = IMAGE_PRICES[model];
+  const quality = request.quality === 'auto' ? 'max' : request.quality;
+  if (price.qualityEdges[quality] === undefined) return null;
+  // Auto reserves the largest of every quality's output, which is max on 2.5 and may be a scaled tier on 2.6.
+  const outputTokens = request.quality === 'auto'
+    ? Math.max(...(Object.keys(price.qualityEdges) as Exclude<ImageQuality, 'auto'>[]).map(level => openAIImageOutputTokens(model, request.width, request.height, level)))
+    : openAIImageOutputTokens(model, request.width, request.height, quality);
   // Charge the caller's combined input bound at the higher image rate to cover both modalities.
   // n images conservatively repeats the full input charge for each output; partials add their published token fee.
   const bound = Math.ceil(request.count * (request.inputTokens * price.input + (request.textInputTokens ?? 0) * price.textInput + (outputTokens + request.partialImages * price.partialTokens) * price.imageOutput));

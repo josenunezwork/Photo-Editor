@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { announceAskPhotoOpened, loadAskAtIdle } from './askPhotoOpen';
+import { announceAskPhotoOpened, loadAskAtIdle, preloadAskOnProjectSelection } from './askPhotoOpen';
+import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useAgentWorkspaceStore } from './agentWorkspaceLayout';
 
 beforeEach(() => {
@@ -55,5 +56,29 @@ describe('photo opening', () => {
     cancel();
     await vi.runAllTimersAsync();
     expect(settled).not.toHaveBeenCalled();
+  });
+  it('warms Ask at idle once photos are selected in a project, once, and retries after a failed load', async () => {
+    const idle: IdleRequestCallback[] = [];
+    vi.stubGlobal('requestIdleCallback', vi.fn((callback: IdleRequestCallback) => { idle.push(callback); return idle.length; }));
+    vi.stubGlobal('cancelIdleCallback', vi.fn());
+    let fail = true;
+    const load = vi.fn(async () => { if (fail) throw new Error('offline'); });
+    const stop = preloadAskOnProjectSelection(load);
+    rememberProjectPhotoSelection('preload-project', []);
+    expect(idle).toHaveLength(0);
+    rememberProjectPhotoSelection('preload-project', ['a']);
+    expect(load).not.toHaveBeenCalled();
+    idle.shift()!({} as IdleDeadline);
+    await Promise.resolve(); await Promise.resolve();
+    expect(load).toHaveBeenCalledTimes(1);
+    fail = false;
+    rememberProjectPhotoSelection('preload-project', ['a', 'b']);
+    idle.shift()!({} as IdleDeadline);
+    await Promise.resolve(); await Promise.resolve();
+    expect(load).toHaveBeenCalledTimes(2);
+    rememberProjectPhotoSelection('preload-project', ['a', 'b', 'c']);
+    expect(idle).toHaveLength(0);
+    stop();
+    rememberProjectPhotoSelection('preload-project', []);
   });
 });

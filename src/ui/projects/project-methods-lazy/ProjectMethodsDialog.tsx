@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { methodSampleSelectionView, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
+import type { ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import { METHOD_MODEL_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -9,10 +11,13 @@ import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { acceptProjectSample, localThumbnail, deleteProjectMethodVersion, projectMethodRunSubmission, projectSampleOption, proveProjectMethod,
+import { acceptProjectSample, localThumbnailDataUrl, deleteProjectMethodVersion, projectMethodRunSubmission, projectSampleOption, proveProjectMethod,
   readSavedProjectMethods, saveProvenProjectMethod, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
-  type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
-import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
+  type ProjectMethodSourceReader, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
+import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
+import { ProjectMethodEngineCard } from './ProjectMethodEngineCard';
+import { ProjectMethodRecoveredReceipt, readLastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
+import { readConfirmedProjectMethodSource } from './projectMethodAuthoringPreviews';
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
@@ -23,7 +28,7 @@ export interface ProjectMethodsDialogProps {
   readonly selectedIds: readonly string[];
   readonly actions: CanvasActions | null;
   readonly reviewJobId?: string | null;
-  readonly onOpenInAsk?: (documentRefId: string) => void;
+  readonly onOpenInAsk?: (documentRefIds: readonly string[]) => void;
   /** Records the reviewed run so a remounted project page reopens it. */
   readonly onReviewJob?: (jobId: string) => void;
   readonly onClose: () => void;
@@ -63,6 +68,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [base, setBase] = useState<SavedProjectMethod | null>(null);
   const [version, setVersion] = useState<GeneralImageMethodVersion | null>(null);
   const [trials, setTrials] = useState<readonly ProjectSampleTrial[]>([]);
+  const [engineBusy, setEngineBusy] = useState(false);
+  const [lastEngineRun, setLastEngineRun] = useState(() => readLastProjectMethodRun(project.id));
+  const [engineSpend, setEngineSpend] = useState<ProjectMethodAuthoringSpend | null>(null);
   const [trialProgress, setTrialProgress] = useState<number | null>(null);
   const [decisions, setDecisions] = useState<ReadonlyMap<string, 'accepted' | 'rejected'>>(new Map());
   const [proof, setProof] = useState<{ version: GeneralImageMethodVersion; proof: MethodSampleProof } | null>(null);
@@ -75,6 +83,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const live = useRef(true);
+  const startingTrial = useRef(false);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
   const reload = async () => {
@@ -92,7 +101,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       const built: MethodSampleOption[] = [];
       for (const id of scopeIds) {
         const ref = project.documents.find(item => item.id === id);
-        if (ref) built.push(await projectSampleOption(ref, await thumbnailPixels(localThumbnail(ref))));
+        if (ref) built.push(await projectSampleOption(ref, await thumbnailPixels(await localThumbnailDataUrl(ref))));
       }
       if (!live.current) return;
       const picks = built.length >= 3 ? suggestProjectSamples(built) : [];
@@ -102,21 +111,28 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }, [view, options, scopeIds, project.documents]);
 
   const selection = options ? methodSampleSelectionView(options, samples) : null;
-  const titleOf = (id: string) => project.documents.find(ref => ref.id === id)?.title ?? id;
-  const resetProof = () => { setTrials([]); setDecisions(new Map()); setProof(null); setMessage(null); };
+  const resetProof = () => { setTrials([]); setDecisions(new Map()); setProof(null); setMessage(null); setEngineSpend(null); };
 
-  const tryOnSamples = async () => {
+  const tryVersion = async (next: GeneralImageMethodVersion, ids: readonly string[], reader: ProjectMethodSourceReader = readSource,
+    spend: ProjectMethodAuthoringSpend | null = null) => {
+    if (!live.current) return;
     resetProof();
-    let next: GeneralImageMethodVersion | null;
-    try {
-      const built = await handBuiltMethodVersion(settings);
-      next = base ? await successorProjectMethod(base.versions.at(-1)!.version, base.versions.map(v => v.version), built) : built;
-    } catch { next = null; }
-    if (!next) { setMessage(COPY.saveRefused); return; }
+    setEngineSpend(spend);
     setVersion(next); setView('proof'); setTrialProgress(0);
-    const results = await tryProjectMethodOnSamples(project, next, {}, samples, readSource, done => { if (live.current) setTrialProgress(done); });
+    const results = await tryProjectMethodOnSamples(project, next, {}, ids, reader, done => { if (live.current) setTrialProgress(done); });
     if (!live.current) return;
     setTrials(results); setTrialProgress(null);
+  };
+  const tryOnSamples = async () => {
+    if (startingTrial.current || engineBusy) return;
+    startingTrial.current = true;
+    try {
+      const built = await handBuiltMethodVersion(settings);
+      const next = base ? await successorProjectMethod(base.versions.at(-1)!.version, base.versions.map(v => v.version), built) : built;
+      if (!next) { setMessage(COPY.saveRefused); return; }
+      await tryVersion(next, samples);
+    } catch { if (live.current) setMessage(COPY.saveRefused); }
+    finally { startingTrial.current = false; }
   };
   const decide = async (trial: ProjectSampleTrial, decision: 'accepted' | 'rejected') => {
     if (decision === 'accepted' && !await acceptProjectSample(trial)) return;
@@ -155,6 +171,16 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const latest = renaming.method.versions.at(-1)!;
     const fromSaved = handBuiltSettingsOf(latest.version);
     if (!fromSaved) return;
+    if (latest.version.provenance.model !== 'on-device') {
+      const definition = { ...latest.version.definition, name: renaming.name.trim() };
+      const renamed = await newProjectMethodVersion(definition, latest.version.provenance.model);
+      const next = await successorProjectMethod(latest.version, renaming.method.versions.map(v => v.version), renamed);
+      if (!next) { setMessage(COPY.saveRefused); return; }
+      const ids = latest.proof.trials.map(trial => trial.sample.id);
+      setBase(renaming.method); setRenaming(null); setSamples(ids);
+      await tryVersion(next, ids);
+      return;
+    }
     setBase(renaming.method);
     setSettings({ ...fromSaved, name: renaming.name });
     setSamples(latest.proof.trials.map(t => t.sample.id).filter(id => project.documents.some(ref => ref.id === id)));
@@ -166,9 +192,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const allAccepted = trials.length > 0 && trials.every(t => decisions.get(t.refId) === 'accepted');
 
   return <Dialog open title={COPY.title} description={COPY.description} surfaceWidthClass="w-[min(1080px,calc(100vw-32px))]"
-    onOpenChange={open => { if (!open) onClose(); }}>
+    dismissable={!engineBusy} showCloseButton={!engineBusy} onOpenChange={open => { if (!open && !engineBusy) onClose(); }}>
     <div className="grid max-h-[calc(100vh-180px)] gap-3 overflow-y-auto py-3 pr-1" data-project-methods-view={view}>
-      {back ? <button className={`${BUTTON} w-fit`} onClick={() => { setMessage(null); setView(back); }} type="button">{COPY.back}</button> : null}
+      {lastEngineRun ? <ProjectMethodRecoveredReceipt run={lastEngineRun} /> : null}
+      {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || trialProgress !== null} onClick={() => { setMessage(null); setView(back); }} type="button">{COPY.back}</button> : null}
 
       {view === 'list' ? <section aria-labelledby="project-methods-saved" className={SECTION}>
         <div className="flex items-center justify-between gap-2">
@@ -227,7 +254,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 className={`focus-ring grid w-full gap-1 rounded border p-1.5 text-left ${chosen ? 'border-accent bg-accent-surface' : 'border-border bg-panel-raised hover:bg-hover'}`}
                 data-project-method-sample-option={id}
                 onClick={() => setSamples(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])} type="button">
-                <span className="grid h-[96px] place-items-center overflow-hidden rounded bg-input">{localThumbnail(ref) ? <img alt="" className="max-h-full max-w-full object-contain" src={localThumbnail(ref)!} /> : null}</span>
+                <span className="grid h-[96px] place-items-center overflow-hidden rounded bg-input"><LibraryThumbnailImage className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" /></span>
                 <span className="truncate text-[11px] text-primary">{ref?.title ?? id}</span>
                 <span className="text-[10px] text-secondary">{option.group}{suggested.includes(id) ? ` · ${COPY.suggested}` : ''}</span>
               </button></li>;
@@ -242,23 +269,25 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {view === 'request' ? <section aria-labelledby="project-methods-request" className={SECTION}>
         <h3 className="text-[13px] font-semibold text-primary" id="project-methods-request">{COPY.requestTitle}</h3>
         <label className="grid gap-1 text-[12px] text-primary">{COPY.requestLabel}
-          <textarea className="focus-ring min-h-16 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary" maxLength={500}
+          <textarea className="focus-ring min-h-16 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary" maxLength={500} disabled={engineBusy}
             onChange={event => setSettings({ ...settings, request: event.currentTarget.value })} value={settings.request} /></label>
         <label className="grid gap-1 text-[12px] text-primary">{COPY.nameLabel}
-          <input className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary" maxLength={80} placeholder={settings.request.slice(0, 60)}
+          <input className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary" maxLength={80} disabled={engineBusy} placeholder={settings.request.slice(0, 60)}
             onChange={event => setSettings({ ...settings, name: event.currentTarget.value })} value={settings.name} /></label>
         <h4 className="text-[12px] font-semibold text-primary">{COPY.howTitle}</h4>
         <div className="grid gap-3 md:grid-cols-2">
-          <div className="grid content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-engine-choice="true">
-            <p className="text-[12px] font-medium text-primary">{COPY.engineTitle}</p>
-            <p className="text-[11px] text-secondary">{COPY.engineSends(samples.length)}</p>
-            <ul className="list-disc pl-4 text-[11px] text-primary">{samples.map(id => <li key={id}>{titleOf(id)}</li>)}</ul>
-            <p className="text-[11px] text-secondary">{COPY.engineRecipient}</p>
-            <p className="text-[11px] text-primary">{COPY.engineCap}</p>
-            <p className="text-[11px] text-secondary">{COPY.engineRest}</p>
-            <p className="text-[11px] text-primary" id="project-method-engine-reason">{COPY.engineNoRoute}</p>
-            <button aria-describedby="project-method-engine-reason" className={`${BUTTON} w-fit`} disabled type="button">{COPY.engineConfirm}</button>
-          </div>
+          <ProjectMethodEngineCard project={project} samples={samples} request={settings.request} readSource={readSource} onBusy={setEngineBusy}
+            onRunStart={() => setLastEngineRun(null)}
+            onAuthored={async (result, previews) => {
+              const name = settings.name.trim();
+              const authored = await newProjectMethodVersion(name ? { ...result.method, name } : result.method, result.model);
+              const current = base?.versions.at(-1)?.version;
+              if (current?.contentDigest === authored.contentDigest) return 'matches-current';
+              const next = current && base ? await successorProjectMethod(current, base.versions.map(v => v.version), authored) : authored;
+              if (!next) return 'cannot-prepare';
+              setEngineBusy(false);
+              void tryVersion(next, previews.map(preview => preview.refId), readConfirmedProjectMethodSource(previews, readSource), result.spend);
+            }} />
           <div className="grid content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-hand-choice="true">
             <p className="text-[12px] font-medium text-primary">{COPY.handTitle}</p>
             <p className="text-[11px] text-secondary">{COPY.handHelp}</p>
@@ -276,13 +305,17 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               {([['keep', COPY.keepShadow], ['remove', COPY.removeShadow]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
                 <input checked={settings.shadow === value} name="project-method-shadow" onChange={() => setSettings({ ...settings, shadow: value })} type="radio" />{label}</label>)}
             </fieldset>
-            <button className={`${PRIMARY} w-fit`} disabled={!settings.request.trim() || samples.length < 3} onClick={() => void tryOnSamples()} type="button">{COPY.tryOnSamples}</button>
+            <button className={`${PRIMARY} w-fit`} disabled={engineBusy || !settings.request.trim() || samples.length < 3} onClick={() => void tryOnSamples()} type="button">{COPY.tryOnSamples}</button>
           </div>
         </div>
       </section> : null}
 
       {view === 'proof' ? <section aria-labelledby="project-methods-proof" className={SECTION}>
         <h3 className="text-[13px] font-semibold text-primary" id="project-methods-proof">{COPY.proofTitle}</h3>
+        {engineSpend && version ? <div className="grid gap-1">
+          <p className="text-[12px] font-medium text-primary">{version.definition.name}</p>
+          <p className="text-[11px] text-secondary" role="status">{COPY.engineSpend(engineSpend)}</p>
+        </div> : null}
         <p className="text-[12px] text-secondary">{COPY.proofHelp}</p>
         {trialProgress !== null ? <p className="text-[12px] text-primary" role="status">{COPY.trying(trialProgress, samples.length)}</p> : null}
         <ul className="grid gap-3 lg:grid-cols-2">

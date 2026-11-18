@@ -262,6 +262,35 @@ export function GeneralImageCanvasProgress({
   </section>, host);
 }
 
+export interface GeneralImageCanvasQuickVersionProps {
+  readonly url: string;
+  /** The photo, as it was when the quick version was rendered; any later change hides it. */
+  readonly documentId: string;
+  readonly revision: number;
+  readonly label: string;
+}
+
+/**
+ * The on-device version of an engine request, dimmed over the photo until the engine's first image takes its place.
+ * It is display only: it holds no Keep, writes no History and changes no document pixels; the panel removes it as
+ * soon as a partial or a result is on the photo, or the request stops.
+ */
+export function GeneralImageCanvasQuickVersion({ url, documentId, revision, label }: GeneralImageCanvasQuickVersionProps) {
+  const viewport = useEditorStore(state => state.viewport);
+  const openDocument = useEditorStore(state => state.document);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
+  const presented = host !== null && openDocument !== null && openDocument.id === documentId && openDocument.revision === revision;
+  useDraftPresence(presented);
+  if (!presented) return null;
+  return createPortal(<section aria-label={label} data-general-image-quick-version="true" className="pointer-events-none absolute inset-0 z-[7] overflow-hidden">
+    <div className="absolute" style={generalImageCanvasResultFrame(viewport, openDocument)}>
+      <img alt="" src={url} draggable={false} className="absolute inset-0 h-full w-full select-none opacity-75" />
+      <span className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{label}</span>
+    </div>
+  </section>, host);
+}
+
 function containComparisonKeys(event: KeyboardEvent<HTMLElement>): void {
   if (!event.ctrlKey && !event.metaKey && [' ', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) event.stopPropagation();
 }

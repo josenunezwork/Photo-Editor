@@ -100,7 +100,7 @@ export interface AutomationJobPlanningActivitySummary {
   maxOutputTokens: number;
   observedRound: number;
   finalStage: 'plan-validated';
-  thinkingLevel: 'minimal' | 'medium';
+  thinkingLevel: 'minimal' | 'low' | 'medium';
 }
 
 export interface AutomationJobPlan {
@@ -667,7 +667,7 @@ function decodePlanningActivitySummary(value: unknown): AutomationJobPlanningAct
     || !isNonNegativeInteger(value.maxOutputTokens) || value.maxOutputTokens < 1 || value.maxOutputTokens > 8_192
     || !isNonNegativeInteger(value.observedRound) || value.observedRound < 1 || value.observedRound > value.maxRounds
     || value.finalStage !== 'plan-validated'
-    || !['minimal', 'medium'].includes(String(value.thinkingLevel))) return null;
+    || !['minimal', 'low', 'medium'].includes(String(value.thinkingLevel))) return null;
   return {
     kind: 'planning-activity-v1',
     maxRounds: value.maxRounds,

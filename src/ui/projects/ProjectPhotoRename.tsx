@@ -37,6 +37,7 @@ export function useProjectPhotoRename(project: LibraryProject, reserve: () => { 
     begin: (refs: readonly LibraryDocumentRef[]) => { if (refs.length) { setTargets(refs.map(ref => ({ id: ref.id, title: ref.title }))); setMessage(''); } },
     undo: () => { if (receipt?.projectId === project.id && !busy) void apply(receipt, true); },
     canUndo: receipt?.projectId === project.id,
+    receipt: receipt?.projectId === project.id ? receipt : null,
     notice: message || receipt?.projectId === project.id ? <div className="mt-2 flex items-center gap-2 text-[11px] text-secondary" role="status">
       {message}{receipt?.projectId === project.id ? <button className={BUTTON} disabled={busy} onClick={() => void apply(receipt, true)} type="button">{COPY.undo}</button> : null}
     </div> : null,

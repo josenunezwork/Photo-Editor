@@ -20,8 +20,8 @@ import { decodeGeminiJpeg, readGeminiJpegGeometry, GeminiJpegDecodeFailure } fro
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 
-const CATALOG = 'https://generativelanguage.googleapis.com/v1beta/models';
-const INTERACTIONS = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const CATALOG = 'https://generativelanguage.googleapis.com/v1/models';
+const INTERACTIONS = 'https://generativelanguage.googleapis.com/v1/interactions';
 const REVIEWED_MODEL = 'gemini-nano-banana-2.1';
 /** Opt-in Nano Banana 2 Lite: 1K only, its own revision suffix, hold and usage pricing. The default stays REVIEWED_MODEL. */
 export const GEMINI_IMAGE_LITE_MODEL = 'gemini-3.1-flash-lite-image';

@@ -82,3 +82,15 @@ export function describeImageEngineFallbackPlan(words: string): ImageEngineFallb
 export function describeImageEngineFallback(words: string): string | null {
   return describeImageEngineFallbackPlan(words)?.sentence ?? null;
 }
+
+/** Shown on the on-device stand-in while a connected engine works on the same request. */
+export const IMAGE_ENGINE_QUICK_PREVIEW_LABEL = 'Quick preview — engine result on the way';
+
+/**
+ * The words of the on-device version a connected engine's request can show at once, or null. An extension is
+ * never sent to the engine, so it has no stand-in.
+ */
+export function imageEngineQuickVersionWords(words: string): string | null {
+  const plan = describeImageEngineFallbackPlan(words);
+  return plan && plan.kind !== 'extension' ? plan.alternatives[0]?.words ?? null : null;
+}

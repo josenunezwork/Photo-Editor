@@ -5,7 +5,7 @@ import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors
 import type { GeneralImageModelRequest, GeneralImageModelUsage, GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
-export const CODEX_CLI_DEFAULT_MODEL = 'gpt-6-astra';
+export const CODEX_CLI_DEFAULT_MODEL = 'gpt-6.2-sol';
 export interface CodexCliProjectedRequest { readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly imageCount: number }
 export function projectCodexRequest(request: GeneralImageModelRequest): CodexCliProjectedRequest {
   const contract = prepareGeneralImageModelContract(request), schemaText = JSON.stringify(contract.schema);

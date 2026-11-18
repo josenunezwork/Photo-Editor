@@ -271,6 +271,11 @@ export interface CreativePartnerCanvasSessionV1 {
   peekStarterThumbnailKey?(): string | null;
   /** Renders small local look thumbnails from one downscaled source without mutating document, History, or source witnesses. */
   renderStarterThumbnails?(job: CreativePartnerStarterThumbnailsJobV1): Promise<void>;
+  /**
+   * The whole photo with the on-device version of `text` applied, as an image URL at `longEdge` pixels, rendered
+   * off-screen for display only: no document, History, canvas or Keep is touched. Null when it cannot be drafted.
+   */
+  renderQuickVersion?(text: string, longEdge: number, signal: AbortSignal): Promise<string | null>;
   /** MAGIC1 S3 — see `CreativePartnerBeforeImageV1`. */
   captureBeforeImage?(signal?: AbortSignal): Promise<CreativePartnerBeforeImageV1 | CreativeAssignmentRefusedV1>;
   /** Detached native values of the kept whole-photo nodes, including their original pixel units. */
@@ -281,6 +286,8 @@ export interface CreativePartnerCanvasSessionV1 {
   refersToKeep?(text: string): boolean;
   peekRestorableKeep?(): import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null;
   restoreUndoneKeep?(snapshot: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null): boolean;
+  /** See the assignment controller's `rememberEarlierKeep`. */
+  rememberEarlierKeep?(read: (() => import('@/lib/automation/agent/creativePartner/intentCompiler').CreativeAssignmentEarlierKeepV1 | null) | null): void;
   /** Consumes only the exact live review prepared by the private native host. */
   keep(review: CreativeAssignmentPublicationReviewV1): Promise<CreativePartnerKeepOutcomeV1>;
   createRegionReview(): CreativePartnerRegionReviewV1 | null;

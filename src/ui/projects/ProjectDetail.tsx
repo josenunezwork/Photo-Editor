@@ -1,4 +1,6 @@
 import { ProjectJobOutcome } from './ProjectJobOutcome';
+import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
+import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeProjectMethodsRequest } from './projectMethodsRequest';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
@@ -530,6 +532,14 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
   const photoRename = useProjectPhotoRename(project, selection.reserveWork);
+  // Undo in the grid takes back the most recent rename or selection-wide rating/flag, then the other one.
+  const lastGridChangeRef = useRef<'rename' | 'marks' | null>(null);
+  useEffect(() => { if (photoRename.receipt) lastGridChangeRef.current = 'rename'; }, [photoRename.receipt]);
+  useEffect(() => { if (selection.markReceipt) lastGridChangeRef.current = 'marks'; }, [selection.markReceipt]);
+  const gridUndo = () => {
+    const marksFirst = selection.markReceipt !== null && (lastGridChangeRef.current === 'marks' || !photoRename.canUndo);
+    if (marksFirst) void selection.undoMarks(); else photoRename.undo();
+  };
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
   const grid = useProjectGridInteraction({
     projectId: project.id, shown: visibleDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
@@ -537,7 +547,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
     open: ref => { if (ref.source.kind !== 'placeholder') void handleOpenDocument(ref); },
-    rename: photoRename.begin, undo: photoRename.undo,
+    rename: photoRename.begin, undo: gridUndo,
     rate: (ref, value) => gridMetadata.rate(ref.id, value),
     flag: (ref, value) => gridMetadata.flag(ref.id, value),
   });
@@ -893,9 +903,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     const attempt = documentOpenWorkflow.begin(requestedProject, ref);
     if (!attempt) return false;
     warmEditorEntry();
-    const hadTransitionFrame = Boolean(ref.thumbnail);
-    if (ref.thumbnail) {
-      setHubOpenTransitionFrame({ src: ref.thumbnail, width: 0, height: 0 });
+    // A stored thumbnail is shown through the object URL its tile already loaded.
+    const transitionSource = isLibraryThumbnailReference(ref.thumbnail) ? peekLibraryThumbnailUrl(ref.thumbnail) : ref.thumbnail;
+    // The frame outlives the tile that loaded it, so the URL is held until the open settles.
+    const releaseTransitionSource = isLibraryThumbnailReference(ref.thumbnail) && transitionSource ? holdLibraryThumbnailUrl(ref.thumbnail) : null;
+    const hadTransitionFrame = Boolean(transitionSource);
+    if (transitionSource) {
+      setHubOpenTransitionFrame({ src: transitionSource, width: 0, height: 0 });
     }
     setWorking(true);
     let didOpen = false;
@@ -940,6 +954,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       if (!didOpen && hadTransitionFrame) {
         setHubOpenTransitionFrame(null);
       }
+      releaseTransitionSource?.();
       if (documentOpenWorkflow.finish(attempt)) setWorking(false);
     }
     return didOpen;
@@ -1528,9 +1543,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       {methodsOpen ? <ProjectMethodsDialog actions={actions} onClose={() => setMethodsOpen(null)} project={project} reviewJobId={methodsOpen.reviewJobId}
         onReviewJob={jobId => rememberProjectMethodsFlow(project.id, { reviewJobId: jobId })}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
-        onOpenInAsk={__AGENT_RUNS__ ? refId => {
+        onOpenInAsk={__AGENT_RUNS__ ? refIds => {
           // Opening sends nothing; Ask shows its own sharing choice before a photo leaves the device.
-          rememberProjectPhotoSelection(project.id, [refId]);
+          rememberProjectPhotoSelection(project.id, refIds);
           setMethodsOpen(null);
           if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk();
         } : undefined} /> : null}
@@ -1935,7 +1950,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             ? refs => reviewSelectedExport(refs, lastBatchExportSettingsRef.current ?? undefined)
             : undefined);
         }}
-        onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval} />
+        onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
+        notice={selection.markNotice} onUndo={selection.markReceipt ? () => void selection.undoMarks() : undefined} />
 
       {gridMetadata.status ? <p role={gridMetadata.status.error ? 'alert' : 'status'} className={gridMetadata.status.error ? 'mt-2 text-[12px] text-secondary' : 'sr-only'}>{gridMetadata.status.message}</p> : null}
       {photoRename.notice}

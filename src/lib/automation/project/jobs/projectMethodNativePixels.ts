@@ -7,9 +7,9 @@ export interface ProjectMethodNativePixels {
   readonly alpha: Float32Array;
 }
 /** The shared helper removes edge spill once; opaque foreground plus an editable mask avoids applying source alpha twice. */
-export function prepareProjectMethodNativePixels(candidate: LocalMethodCandidate): ProjectMethodNativePixels {
+export function prepareProjectMethodNativePixels(candidate: LocalMethodCandidate, refractiveTrimap = false): ProjectMethodNativePixels {
   const { source, mask, background } = candidate;
   const { foreground, alpha } = decontaminateSubjectForeground({ width: source.width, height: source.height, rgba: source.rgba, subjectAlpha: mask,
-    background: background ?? undefined, sweep: estimateStudioSweepField(localMethodWorkingSource(source)) });
+    background: background ?? undefined, sweep: estimateStudioSweepField(localMethodWorkingSource(source)), refractiveTrimap });
   return { foreground, alpha };
 }

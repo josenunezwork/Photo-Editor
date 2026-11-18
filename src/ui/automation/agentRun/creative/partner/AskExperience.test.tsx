@@ -1,6 +1,7 @@
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { ASK_SET_REVIEW_COPY } from './askSetCopy';
+import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCandidateCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
@@ -13,7 +14,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
-import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
 import { AskOptionAction } from './askOptionsClose';
 import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
@@ -340,7 +341,8 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
     // Exactly one disclosure, below the box, holding the switcher, involvement and the older workspace.
     const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-    expect(document.querySelectorAll('details')).toHaveLength(2);
+    // The Keys list is a disclosure inside More Options, not another one on the first screen.
+    expect([...document.querySelectorAll('details')].filter(details => details === options || !options.contains(details))).toHaveLength(2);
     expect(options.querySelector('summary')?.textContent).toBe(ASK_COPY.moreOptions);
     expect(options.open).toBe(false);
     expect(options.closest('[data-ask-composer-band="true"]')).not.toBeNull();
@@ -1822,30 +1824,50 @@ it.each(['more-than-one-product', 'no-subject', 'too-large'] as const)('uses onl
 });
 
 describe('set starting points', () => {
-  it('offers on-device starting points for a project set and sends one as the set request', () => {
+  it('offers picture tiles and words for a project set and sends one as the set request', async () => {
     const onInput = vi.fn();
+    const onMakeConsistent = vi.fn();
     const label = ASK_SET_REVIEW_COPY.selectionScopeHint('November 17, 2026', 5);
-    const mounted = render(<AskExperience {...props({ view: noSource(), onInput })} canAdmitProjectSet projectSetLabel={label} />);
-    const starters = mounted.container.querySelector('[data-ask-set-starters="true"]');
-    expect(starters).not.toBeNull();
-    expect(within(starters as HTMLElement).getAllByRole('button').map(button => button.textContent)).toEqual(ASK_SET_STARTERS.map(starter => starter.label));
-    fireEvent.click(within(starters as HTMLElement).getByRole('button', { name: 'Warmer' }));
+    const mounted = render(<AskExperience {...props({ view: noSource(), onInput })} canAdmitProjectSet projectSetLabel={label} onMakeConsistent={onMakeConsistent} />);
+    const starters = await waitFor(() => {
+      const found = mounted.container.querySelector('[data-ask-set-starters="true"]');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    expect(mounted.container.querySelector('[data-ask-project-set-hint="true"]')?.textContent).toBe(label);
+    expect(within(starters).getAllByRole('button').map(button => button.textContent))
+      .toEqual([PROJECT_METHODS_LAUNCH, ...ASK_SET_STARTERS.map(starter => starter.label)]);
+    expect([...starters.querySelectorAll('[data-ask-set-tile]')].map(tile => tile.textContent))
+      .toEqual([PROJECT_METHODS_LAUNCH, ...ASK_SET_STARTERS.slice(0, ASK_SET_TILE_STARTER_COUNT).map(starter => starter.label)]);
+    fireEvent.click(within(starters).getByRole('button', { name: 'Warmer' }));
     expect(onInput).toHaveBeenCalledWith({ type: 'submit', text: 'Make it warmer', context: null });
+    fireEvent.click(within(starters).getByRole('button', { name: 'White background' }));
+    expect(onInput).toHaveBeenLastCalledWith({ type: 'submit', text: 'Put them on a white background', context: null });
+    fireEvent.click(within(starters).getByRole('button', { name: PROJECT_METHODS_LAUNCH }));
+    expect(onMakeConsistent).toHaveBeenCalledTimes(1);
   });
 
-  it('shows no set starting points without a set, during set review, or after a request', () => {
+  it('shows no set starting points without a set, during set review, or after a request', async () => {
     const view = noSource();
     const mounted = render(<AskExperience {...props({ view })} />);
     expect(mounted.container.querySelector('[data-ask-set-starters]')).toBeNull();
+    mounted.rerender(<AskExperience {...props({ view })} canAdmitProjectSet />);
+    await waitFor(() => expect(mounted.container.querySelector('[data-ask-set-starters]')).not.toBeNull());
     mounted.rerender(<AskExperience {...props({ view })} canAdmitProjectSet setReviewOpen />);
     expect(mounted.container.querySelector('[data-ask-set-starters]')).toBeNull();
     mounted.rerender(<AskExperience {...props({ view, messages: [{ id: 'm', role: 'user', text: 'warmer' }] })} canAdmitProjectSet />);
     expect(mounted.container.querySelector('[data-ask-set-starters]')).toBeNull();
   });
 
-  it.each(ASK_SET_STARTERS.map(starter => [starter.label, starter.text]))('reads “%s” as direct on-device set adjustments', (_label, text) => {
+  it.each(ASK_SET_STARTERS.slice(1).map(starter => [starter.label, starter.text]))('reads “%s” as direct on-device set adjustments', (_label, text) => {
     const compiled = readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 5 });
     expect(compiled?.directAdjustmentWords).toBeTruthy();
+    expect(compiled?.engineStepWords).toBeNull();
+  });
+
+  it('reads the white-background starting point as an on-device background for every photo in the set', () => {
+    const compiled = readAskSetRequest(ASK_SET_STARTERS[0]!.text, { hasOpenDocument: false, availableSetCount: 5 });
+    expect(compiled).toMatchObject({ subjectFilter: 'all', backgroundFill: { hex: '#ffffff', transparent: false } });
     expect(compiled?.engineStepWords).toBeNull();
   });
 });

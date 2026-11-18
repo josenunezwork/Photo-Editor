@@ -148,7 +148,8 @@ export const BOOT_GZIP_BUDGET_BYTES = 695 * KB;
 // ADR 0153: 1535 kB (measured 1528.3 kB) for the project-thumbnail store every offline library read uses (ADR 0152).
 // ADR 0153 second amendment: 1545 kB (measured 1538.2 kB) for the expected-command History Undo and the Hub's
 // staged multi-photo drop (ADR 0154), both used offline.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1545 * KB;
+// ADR 0153 fourth amendment: 1555 kB (measured 1547.24 kB) for the engine request's on-device quick version and Ask keys.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1555 * KB;
 // Ask is fetched on first open, so its aggregate does not add startup or
 // install-precache bytes. At the planning session's measured 374.7 kB gzip,
 // the 375 kB ceiling encourages shorter code instead of better on-device work.

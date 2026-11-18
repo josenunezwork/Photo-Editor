@@ -12,6 +12,40 @@ import { srgbToLinearChannel } from '@/lib/color/color';
 /** The same table as `@/lib/marketplace/color`'s `SRGB8_TO_LINEAR`: one IEC 61966-2-1 decode per byte. */
 const SRGB8_TO_LINEAR: Float64Array = Float64Array.from({ length: 256 }, (_, code) => srgbToLinearChannel(code / 255));
 
+interface RimProfiles {
+  readonly rows: Int32Array;
+  readonly columns: Int32Array;
+}
+
+/** Records the known exterior and core on either side of each contour profile. */
+export function measureRefractiveRimProfiles(width: number, height: number, alpha: Uint8Array): RimProfiles {
+  const profile = (lines: number, length: number, lineStride: number, step: number) => {
+    const spans = new Int32Array(lines * 4).fill(-1);
+    for (let line = 0; line < lines; line++) {
+      const start = line * lineStride;
+      let first = 0, last = length - 1;
+      while (first < length && alpha[start + first * step] === 0) first++;
+      if (first === length) continue;
+      while (last > first && alpha[start + last * step] === 0) last--;
+      let coreL = first, coreR = last;
+      while (coreL < last && coreL < first + 10 && alpha[start + coreL * step]! < 238) coreL++;
+      while (coreR > first && coreR > last - 10 && alpha[start + coreR * step]! < 238) coreR--;
+      spans[line * 4] = first; spans[line * 4 + 1] = Math.min(10, Math.max(4, coreL - first + 2));
+      spans[line * 4 + 2] = last; spans[line * 4 + 3] = Math.min(10, Math.max(4, last - coreR + 2));
+    }
+    return spans;
+  };
+  return { rows: profile(height, width, width, 1), columns: profile(width, height, 1, width) };
+}
+
+/** The measured soft run sets the trimap depth while leaving the enclosed core alone. */
+export function withinRefractiveRim(profiles: RimProfiles, x: number, y: number): boolean {
+  const r = y * 4, c = x * 4;
+  const { rows, columns } = profiles;
+  return x - rows[r]! < rows[r + 1]! || rows[r + 2]! - x < rows[r + 3]!
+    || y - columns[c]! < columns[c + 1]! || columns[c + 2]! - y < columns[c + 3]!;
+}
+
 /**
  * Tightens outer boundary spill (`alpha <= 220`) where pixel colour matches the local exterior
  * background much closer than the eroded interior subject, removing coloured wall pockets and ghost

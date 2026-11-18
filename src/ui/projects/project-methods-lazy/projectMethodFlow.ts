@@ -13,12 +13,15 @@ import type { AutomationJobSubmission } from '@/lib/automation/project/jobs/type
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
+import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
 
 export type ProjectMethodSourceReader = (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
 
-/** A stored thumbnail is shown or decoded only when it is a bounded local data URL; any other string could fetch. */
-export function localThumbnail(ref: Pick<LibraryDocumentRef, 'thumbnail'> | undefined): string | null {
-  return ref && isBoundedLocalLibraryThumbnail(ref.thumbnail) ? ref.thumbnail : null;
+/** A stored thumbnail is decoded only as a bounded local data URL; any other string could fetch. */
+export async function localThumbnailDataUrl(ref: Pick<LibraryDocumentRef, 'thumbnail'> | undefined): Promise<string | null> {
+  const value = ref ? await libraryThumbnailDataUrl(ref.thumbnail) : null;
+  return isBoundedLocalLibraryThumbnail(value) ? value : null;
 }
 
 // ── Samples ─────────────────────────────────────────────────────────────────
@@ -52,7 +55,9 @@ export function projectSampleFeatures(pixels: ThumbnailPixels | null): Pick<Meth
  * only identifies the tile; Try reads the full original and binds the real witness.
  */
 export async function projectSampleOption(ref: LibraryDocumentRef, pixels: ThumbnailPixels | null): Promise<MethodSampleOption> {
-  const digest = await sha256Text(`${ref.id}\n${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : ref.source.kind}\n${ref.thumbnail ?? ''}`);
+  // The digest is over the thumbnail bytes, not the storage reference, so it does not change when a project is reread.
+  const thumbnail = await libraryThumbnailDataUrl(ref.thumbnail);
+  const digest = await sha256Text(`${ref.id}\n${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : ref.source.kind}\n${thumbnail ?? ''}`);
   return { sample: { id: ref.id, sourceIdentity: ref.id, revision: 'thumbnail', originalByteDigest: digest, pixelDigest: digest,
     width: Math.max(1, ref.width), height: Math.max(1, ref.height), decoder: 'thumbnail', orientation: 1, profile: 'srgb', originalProfile: null },
   ...projectSampleFeatures(pixels) };
@@ -62,6 +67,8 @@ export function suggestProjectSamples(options: readonly MethodSampleOption[]): r
 }
 
 // ── Proof ───────────────────────────────────────────────────────────────────
+export class ProjectMethodStaleSampleError extends Error {}
+
 export interface ProjectSampleTrial {
   readonly refId: string;
   readonly witness: MethodSampleWitness | null;
@@ -79,7 +86,7 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
       const witness = await methodSampleWitness(refId, source);
       const trial = witness ? await runMethodSampleTrial(version, witness, source, parameters) : null;
       result = { refId, witness, trial, reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures) : null };
-    } catch { result = { refId, witness: null, trial: null, reason: projectMethodReasonText(['unsupported-source-intake']) }; }
+    } catch (error) { result = { refId, witness: null, trial: null, reason: projectMethodReasonText([error instanceof ProjectMethodStaleSampleError ? 'stale-sample' : 'unsupported-source-intake']) }; }
     trials.push(result);
     onProgress?.(trials.length, result);
     await new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -135,7 +142,8 @@ export async function readSavedProjectMethods(projectId: string): Promise<{ read
 }
 /** A rename or change makes a successor version; the old version and its proof stay untouched. */
 export async function successorProjectMethod(base: GeneralImageMethodVersion, history: readonly GeneralImageMethodVersion[], next: GeneralImageMethodVersion) {
-  return editMethodVersion(base, history, { definition: next.definition });
+  const edited = await editMethodVersion(base, history, { definition: next.definition });
+  return edited && { ...edited, provenance: next.provenance };
 }
 export async function deleteProjectMethodVersion(projectId: string, version: GeneralImageMethodVersion): Promise<boolean> {
   const list = await listProjectMethods(projectId);
@@ -172,14 +180,17 @@ export interface ProjectMethodResultRow {
   readonly state: 'pending' | 'running' | 'changed' | 'needs-check' | 'kept' | 'undone' | 'uncertain';
   readonly reason: string | null;
   readonly canPoint: boolean;
+  /** For a photo that needs a check: the first failed check and what was measured. */
+  readonly exception: MethodException | null;
 }
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string): Promise<ProjectMethodResultRow[]> {
   const { items } = await database.listItems(jobId);
   return items.map(item => {
     const keep = item.methodKeep?.state;
-    let failures: string[] = [];
+    let failures: string[] = [], receipt: unknown = null;
     try {
-      const recorded = item.methodFailureJson ? (JSON.parse(item.methodFailureJson) as { failures?: unknown }).failures : null;
+      receipt = item.methodFailureJson ? JSON.parse(item.methodFailureJson) as unknown : null;
+      const recorded = (receipt as { failures?: unknown } | null)?.failures;
       if (Array.isArray(recorded)) failures = recorded.filter((reason): reason is string => typeof reason === 'string');
     } catch { /* Missing failure details leave the original skip reason available. */ }
     const state: ProjectMethodResultRow['state'] = keep === 'kept' ? 'kept' : keep === 'undone' ? 'undone' : keep ? 'uncertain'
@@ -187,8 +198,13 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
         : item.status === 'uncertain' ? 'uncertain' : 'pending';
     return { ordinal: item.ordinal, documentRefId: item.documentRefId, state,
       canPoint: state === 'needs-check' && item.needsCheck === true && methodProductPointDigest(item.methodFailureJson) !== null,
-      reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures) : item.skipReason) : null };
+      reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures) : item.skipReason) : null,
+      exception: state === 'needs-check' ? methodExceptionFromReceipt(item.documentRefId, receipt, receipt ? [] : ['source-unavailable']) : null };
   });
+}
+/** The photos this run could not finish, in run order: what "Send these to the engine" would name. */
+export function projectMethodExceptions(rows: readonly ProjectMethodResultRow[]): MethodException[] {
+  return rows.flatMap(row => row.state === 'needs-check' && row.exception ? [row.exception] : []);
 }
 /** Keep All Passing names exactly the results that passed every required check and are not yet kept. */
 export function passingOrdinals(rows: readonly ProjectMethodResultRow[]): number[] {

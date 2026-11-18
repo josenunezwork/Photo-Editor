@@ -162,3 +162,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0153 | [Budgets for Project Methods, Library Scale and Ask's On-Device Drafts](0153-budgets-for-methods-and-library-scale.md) |
 | 0154 | [Ask Drafts On-Device Alternatives, Undoes Its Own Keep; Dropping Photos Makes a Project](0154-ask-and-hub-round-decisions.md) |
 | 0155 | [Catalogue Tone Matches Backdrops Across a Set and Products Only Within Their Own Group](0155-catalogue-tone-within-product-groups.md) |
+| 0156 | [Every Provider Role Defaults to Its Newest Model and API Version](0156-every-provider-call-on-the-latest-model.md) |

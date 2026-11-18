@@ -10,7 +10,7 @@ import { runClaudeCliProcess, verifyClaudeExecutable, type ClaudeProcessResult, 
 vi.mock('./claudeCliProtocol', async importOriginal => { const actual = await importOriginal<typeof import('./claudeCliProtocol')>(); return { ...actual, projectClaudeRequest: vi.fn(actual.projectClaudeRequest) }; });
 vi.mock('./claudeCliProcess', async importOriginal => ({ ...await importOriginal<typeof import('./claudeCliProcess')>(), verifyClaudeExecutable: vi.fn(), runClaudeCliProcess: vi.fn() }));
 
-const MODEL = 'claude-opus-5-5';
+const MODEL = 'claude-fable-5-2';
 const policy = createClaudeCliRoutingPolicy();
 const identity: VerifiedClaudeExecutable = { path: '/fixture/claude', requestedPath: '/fixture/claude', identity: 'fixture' };
 const request: GeneralImageModelRequest = {
