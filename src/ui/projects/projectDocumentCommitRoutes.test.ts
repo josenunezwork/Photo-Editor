@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 it.each([
@@ -18,4 +18,23 @@ it.each([
   ['shared save writer', 'ui/projects/saveProjectEdit.ts', /recordProjectDocumentCommit\(document, result\.project, installed\)/],
 ])('%s reaches the shared receipt publisher', (_route, path, publisher) => {
   expect(readFileSync(new URL('../../' + path, import.meta.url), 'utf8')).toMatch(publisher);
+});
+
+it('classifies each direct project head writer reachable from the editor', () => {
+  const sourceRoot = new URL('../../', import.meta.url);
+  const directHeadWriter = /\b(?:mutateProjectTileReferences|pushDocumentVersion(?:IfCapacity|ModeV1)?)\(/;
+  const writers = readdirSync(sourceRoot, { recursive: true, encoding: 'utf8' })
+    .filter(path => /^(?:ui|automationRuntime|lib\/automation\/project)\//.test(path)
+      && /\.tsx?$/.test(path) && !path.includes('.test.'))
+    .filter(path => directHeadWriter.test(readFileSync(new URL(path, sourceRoot), 'utf8')))
+    .sort();
+  expect(writers).toEqual([
+    // The rollout coordinator commits its isolated transient capture.
+    'automationRuntime/AutomationJobCoordinatorProvider.tsx',
+    'lib/automation/project/jobs/projectMethodLibrary.ts',
+    'ui/automation/agentRun/creative/partner/useAskSetController.ts',
+    'ui/automation/shared/automationProjectManagement.ts',
+    'ui/projects/saveProjectEdit.ts',
+    'ui/projects/useProjectVersionSaveWorkflow.ts',
+  ]);
 });
