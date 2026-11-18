@@ -1157,7 +1157,7 @@ function JobRow({
         status={job.status}
         total={displayedProgress.total}
       />
-      {outcomeSummary && (!isLook || job.status !== 'succeeded') ? (
+      {outcomeSummary && !isLook ? (
         <p
           className={
             'mt-3 text-[12px] leading-4 ' +
@@ -1374,8 +1374,8 @@ function JobRow({
           >
             <Pause className="h-3.5 w-3.5" />
             {job.control.kind === 'pause'
-              ? 'Pausing After Current Target…'
-              : 'Pause After Current Target'}
+              ? isLook ? ACTIVITY_COPY.pausingLook : 'Pausing After Current Target…'
+              : isLook ? ACTIVITY_COPY.pauseLook : 'Pause After Current Target'}
           </button>
         ) : null}
         {interactiveRun.showGenericRunnerControls && canResumeAutomationJob(job) ? (
@@ -2931,10 +2931,7 @@ export function AutomationJobsDialog({
                   className="mt-0.5 h-4 w-4 shrink-0 text-accent-hover"
                 />
                 <p className="text-[11px] leading-4 text-secondary">
-                  Jobs stay on this device and store reviewed recipe metadata,
-                  progress, report summaries, and export metadata—not source or
-                  output bytes, or provider credentials. Do not put secrets in
-                  recipe names, notes, or variables.
+                  {ACTIVITY_COPY.privacy}
                 </p>
               </div>
             </section>

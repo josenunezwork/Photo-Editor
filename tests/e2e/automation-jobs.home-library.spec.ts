@@ -1,3 +1,4 @@
+import { ACTIVITY_COPY } from '@/ui/automation/jobs/automationJobsCopy';
 import { AUTOMATION_CURRENT_RUN_TITLE } from '@/ui/automation/jobs/automationCurrentRunCopy';
 import { PROJECT_AUTOMATION_LOCAL_COPY as RECIPE_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { automationJobPhotoCountsLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
@@ -1106,7 +1107,7 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
   );
   await expect(
     jobs.locator('[aria-label="Local automation privacy"]'),
-  ).toContainText(/not source or output bytes/i);
+  ).toHaveText(ACTIVITY_COPY.privacy);
   await expect(
     jobs.getByRole('region', { name: 'Planning Receipts' }),
   ).toHaveCount(0);
