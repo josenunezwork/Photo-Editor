@@ -22,5 +22,6 @@ describe('installed local helper and check identities', () => {
     const budget = AUTOMATION_CORE_BUDGETS.parser;
     expect(await digestCanonicalJson(first, budget)).toBe(await digestCanonicalJson(second, budget));
     await expect(digestCanonicalJson([first, second], budget)).resolves.toMatch(/^[a-f0-9]{64}$/);
+    expect(LOCAL_METHOD_IMPLEMENTATION_DIGEST).not.toBe('2aee6b0e09c75b751a76d14bc37595b29674410c41748a0c42bdaacdeb2885fb');
   });
 });

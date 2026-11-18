@@ -413,58 +413,65 @@ describe('hand-built methods and copy', () => {
   });
 
   it('detects a look saved with the prior implementation digest as an earlier-version look and retries it cleanly', async () => {
-    const PRIOR_IMPLEMENTATION_DIGEST = '2aee6b0e09c75b751a76d14bc37595b29674410c41748a0c42bdaacdeb2885fb';
-    const { LOCAL_METHOD_CHECK_DESCRIPTIONS, LOCAL_METHOD_HELPER_DESCRIPTIONS, LOCAL_METHOD_IMPLEMENTATION_DIGEST } = await import('@/lib/automation/generalImage/methodLocalCatalog');
-    expect(LOCAL_METHOD_IMPLEMENTATION_DIGEST).not.toBe(PRIOR_IMPLEMENTATION_DIGEST);
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [] });
+    try {
+      const PRIOR_IMPLEMENTATION_DIGEST = '2aee6b0e09c75b751a76d14bc37595b29674410c41748a0c42bdaacdeb2885fb';
+      const { LOCAL_METHOD_CHECK_DESCRIPTIONS, LOCAL_METHOD_HELPER_DESCRIPTIONS, LOCAL_METHOD_IMPLEMENTATION_DIGEST } = await import('@/lib/automation/generalImage/methodLocalCatalog');
+      expect(LOCAL_METHOD_IMPLEMENTATION_DIGEST).not.toBe(PRIOR_IMPLEMENTATION_DIGEST);
 
-    const { context, proof, project, sources, version } = await provenOnSamples();
-    expect(await saveProvenProjectMethod(project.id, context, proof)).toBe('saved');
+      const { context, proof, project, sources, version } = await provenOnSamples();
+      expect(await saveProvenProjectMethod(project.id, context, proof)).toBe('saved');
 
-    const priorDigestFor = async (name: string, semantics: string) =>
-      sha256Text(canonicalStableJson({ revision: `${name}-v1`, semantics, implementationDigest: PRIOR_IMPLEMENTATION_DIGEST, runner: 'local-method-runner-v1' },
-        { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 }));
-    const oldDefinition = structuredClone(version.definition);
-    if (oldDefinition.schema !== 'general-image-method-v6') throw new Error('Expected v6 definition');
-    for (const h of oldDefinition.artifact.helpers) {
-      Object.assign(h, { digest: await priorDigestFor(h.op, LOCAL_METHOD_HELPER_DESCRIPTIONS[h.op]) });
+      const priorDigestFor = async (name: string, semantics: string) =>
+        sha256Text(canonicalStableJson({ revision: `${name}-v1`, semantics, implementationDigest: PRIOR_IMPLEMENTATION_DIGEST, runner: 'local-method-runner-v1' },
+          { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 }));
+      const oldDefinition = structuredClone(version.definition);
+      if (oldDefinition.schema !== 'general-image-method-v6') throw new Error('Expected v6 definition');
+      for (const h of oldDefinition.artifact.helpers) {
+        Object.assign(h, { digest: await priorDigestFor(h.op, LOCAL_METHOD_HELPER_DESCRIPTIONS[h.op]) });
+      }
+      for (const c of oldDefinition.artifact.checks) {
+        Object.assign(c, { digest: await priorDigestFor(c.metric, LOCAL_METHOD_CHECK_DESCRIPTIONS[c.metric]) });
+      }
+      const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+      const oldContentDigest = await digestGeneralImageMethodDefinition(oldDefinition);
+      const oldVersion = { ...version, definition: oldDefinition, contentDigest: oldContentDigest };
+      const oldProof = { ...proof, methodContentDigest: oldContentDigest, catalogDigest: '9'.repeat(64) };
+      const budget = { maxDepth: 12, maxNodes: 5000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 };
+      const stored = (await rows()).find(row => typeof row === 'object' && row !== null && 'evidence' in row) as {
+        id: string; evidence: { basis: string; requirementCount: number };
+      };
+      const evidence = { ...stored.evidence, sampleProof: oldProof };
+      const oldRow = {
+        ...stored,
+        version: oldVersion,
+        evidence,
+        id: JSON.stringify(['image-method', project.id, oldVersion.methodId, oldVersion.contentDigest]),
+        evidenceDigest: await sha256Text(canonicalStableJson([oldVersion.methodId, oldVersion.contentDigest, evidence.basis,
+          evidence.requirementCount, oldProof], budget), { domain: 'general-image-method-evidence-v5' }),
+      };
+      await runImageMethodTransaction(project.id, 'readwrite', (_incarnation, _rows, store) => {
+        store.delete(stored.id);
+        store.put(oldRow);
+      });
+
+      const saved = (await readSavedProjectMethods(project.id))!.methods[0]!;
+      expect(saved.versions[0]!.stale).toBe(true);
+      const retry = await prepareProjectLookReproof(saved, saved.versions[0]!);
+      expect(retry?.next).toMatchObject({ methodId: version.methodId, version: 2, parentDigest: oldContentDigest });
+      const ids = sources.map(photo => photo.identity);
+      const readSource = async (_proj: LibraryProject, id: string) => sources.find(photo => photo.identity === id)!;
+      const retriedTrials = await tryProjectMethodOnSamples(project, retry!.next!, {}, ids, readSource);
+      for (const trial of retriedTrials) expect(await acceptProjectSample(trial)).toBe(true);
+      const reproven = (await proveProjectMethod(retry!.next!, {}, retriedTrials))!;
+      expect(await saveProvenProjectMethod(project.id, reproven.context, reproven.proof)).toBe('saved');
+      const afterSave = (await readSavedProjectMethods(project.id))!.methods[0]!;
+      expect(afterSave.versions.map(v => v.stale)).toEqual([true, false]);
+    } finally {
+      vi.unstubAllGlobals();
     }
-    for (const c of oldDefinition.artifact.checks) {
-      Object.assign(c, { digest: await priorDigestFor(c.metric, LOCAL_METHOD_CHECK_DESCRIPTIONS[c.metric]) });
-    }
-    const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
-    const oldContentDigest = await digestGeneralImageMethodDefinition(oldDefinition);
-    const oldVersion = { ...version, definition: oldDefinition, contentDigest: oldContentDigest };
-    const oldProof = { ...proof, methodContentDigest: oldContentDigest, catalogDigest: '9'.repeat(64) };
-    const budget = { maxDepth: 12, maxNodes: 5000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 };
-    const stored = (await rows()).find(row => typeof row === 'object' && row !== null && 'evidence' in row) as {
-      id: string; evidence: { basis: string; requirementCount: number };
-    };
-    const evidence = { ...stored.evidence, sampleProof: oldProof };
-    const oldRow = {
-      ...stored,
-      version: oldVersion,
-      evidence,
-      id: JSON.stringify(['image-method', project.id, oldVersion.methodId, oldVersion.contentDigest]),
-      evidenceDigest: await sha256Text(canonicalStableJson([oldVersion.methodId, oldVersion.contentDigest, evidence.basis,
-        evidence.requirementCount, oldProof], budget), { domain: 'general-image-method-evidence-v5' }),
-    };
-    await runImageMethodTransaction(project.id, 'readwrite', (_incarnation, _rows, store) => {
-      store.delete(stored.id);
-      store.put(oldRow);
-    });
-
-    const saved = (await readSavedProjectMethods(project.id))!.methods[0]!;
-    expect(saved.versions[0]!.stale).toBe(true);
-    const retry = await prepareProjectLookReproof(saved, saved.versions[0]!);
-    expect(retry?.next).toMatchObject({ methodId: version.methodId, version: 2, parentDigest: oldContentDigest });
-    const ids = sources.map(photo => photo.identity);
-    const readSource = async (_proj: LibraryProject, id: string) => sources.find(photo => photo.identity === id)!;
-    const retriedTrials = await tryProjectMethodOnSamples(project, retry!.next!, {}, ids, readSource);
-    for (const trial of retriedTrials) expect(await acceptProjectSample(trial)).toBe(true);
-    const reproven = (await proveProjectMethod(retry!.next!, {}, retriedTrials))!;
-    expect(await saveProvenProjectMethod(project.id, reproven.context, reproven.proof)).toBe('saved');
-    const afterSave = (await readSavedProjectMethods(project.id))!.methods[0]!;
-    expect(afterSave.versions.map(v => v.stale)).toEqual([true, false]);
   });
 });
 

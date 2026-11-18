@@ -277,9 +277,9 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
   });
 
   it('handles corner logos under keep, remove, and replace policies and refuses collisions or invisible marks', async () => {
-    const s1 = studioProductWithCornerMark({ productBox: { x: 64, y: 36, w: 112, h: 140 } });
-    const s2 = studioProductWithCornerMark({ productBox: { x: 80, y: 50, w: 80, h: 100 }, rgb: [130, 60, 50] } as never);
-    const s3 = studioProductWithCornerMark({ productBox: { x: 48, y: 70, w: 130, h: 70 }, rgb: [40, 110, 75] } as never);
+    const s1 = studioProductWithCornerMark({ productBox: { x: 44, y: 24, w: 152, h: 168 } });
+    const s2 = studioProductWithCornerMark({ productBox: { x: 80, y: 50, w: 80, h: 100, rgb: [130, 60, 50] } });
+    const s3 = studioProductWithCornerMark({ productBox: { x: 48, y: 70, w: 130, h: 70, rgb: [40, 110, 75] } });
     const markSet = learnBrandMarks([s1, s2, s3]);
     expect(markSet.templates).toHaveLength(1);
 
@@ -331,7 +331,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const whiteRgba = new Uint8Array(40 * 16 * 4);
     for (let i = 0; i < 40 * 16; i++) whiteRgba.set([255, 255, 255, 255], i * 4);
     const invisibleMark = await encodeReplacementMarkPng({ width: 40, height: 16, rgba: whiteRgba, corner: 'bottom-right', size: 0.2 });
-    const invisibleMethod = { ...method, artifact: { ...method.artifact, logos: { policy: 'replace' as const, mark: invisibleMark } } };
+    const invisibleMethod = { ...method, artifact: { ...method.artifact, logos: { policy: 'replace' as const, mark: invisibleMark }, maxEnlargement: 1.25 } };
     expect((await runLocalMethod(invisibleMethod, { ...s1, markEvidence })).receipt.failures).toEqual(['mark-not-visible']);
 
     // 4. collision: when target canvas is too small for the kept mark to leave room without >25% squeeze, refuses mark-overlap.
@@ -374,7 +374,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(forged.receipt.failures).toEqual(['mark-not-on-plain-background']);
 
     // High-confidence overlay text refuses overlay-text; low-confidence advisory evidence passes unchanged.
-    const clean = studioProductWithCornerMark({ withMark: false });
+    const clean = studioProductWithCornerMark({ productBox: { x: 24, y: 24, w: 192, h: 192 }, withMark: false });
     const cleanDigest = await sha256Bytes(clean.rgba);
     expect((await runLocalMethod(method, {
       ...clean,
