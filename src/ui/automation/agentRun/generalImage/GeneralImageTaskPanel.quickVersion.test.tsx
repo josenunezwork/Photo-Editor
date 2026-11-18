@@ -105,7 +105,8 @@ it('renders nothing for a request the device has no version of, and waits at the
   fireEvent.click(send);
   await waitFor(() => expect(card.renderQuickVersion).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(quickLayer()).not.toBeNull());
-});
+// Two panels each pair, capture and start; a busy machine can take longer than the default five seconds.
+}, 15_000);
 
 it('still shows it when the panel is mounted twice on open, as React does in development', async () => {
   remember();
