@@ -1,8 +1,7 @@
-import { IDBFactory, IDBObjectStore as FakeObjectStore } from 'fake-indexeddb';
+import { IDBFactory, IDBIndex as FakeIndex, IDBObjectStore as FakeObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { resetDocumentThumbnailCacheForTests } from './documentThumbnailStore';
-import { DUPLICATE_DOCUMENT_ID_MESSAGE } from './documentThumbnailStore';
+import { DUPLICATE_DOCUMENT_ID_MESSAGE, isLibraryThumbnailReference } from './documentThumbnailStore';
 import {
   LIBRARY_PROJECT_BYTES_MESSAGE,
   LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE,
@@ -10,12 +9,14 @@ import {
   MAX_LIBRARY_PROJECT_DOCUMENTS,
   appendProjectDocuments,
   deleteProjectWithTileIntegrity,
+  duplicateProjectWithTileIntegrity,
   loadProject,
   loadProjects,
   mutateProject,
   removeProjectDocument,
   replaceProjectDocumentThumbnail,
   saveProject,
+  withLibraryThumbnailDataUrls,
 } from './libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from './types';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -121,9 +122,9 @@ async function addInBatches(projectId: string, refs: readonly LibraryDocumentRef
   }
 }
 
-/** Simulates another tab, or a reload: nothing about stored thumbnails is known in memory. */
-function freshTab(): void {
-  resetDocumentThumbnailCacheForTests();
+/** The thumbnails a project read names, as the data URLs a reader that needs bytes gets. */
+async function thumbnailsOf(project: LibraryProject | null | undefined): Promise<(string | null)[]> {
+  return project ? (await withLibraryThumbnailDataUrls(project)).documents.map((doc) => doc.thumbnail) : [];
 }
 
 describe('project thumbnails in their own store', () => {
@@ -140,15 +141,60 @@ describe('project thumbnails in their own store', () => {
     await saveProject(emptyProject());
 
     await addInBatches('big', refs);
-    freshTab();
 
     const loaded = await loadProject('big');
     expect(loaded?.documents).toHaveLength(500);
-    expect(loaded?.documents.map((doc) => doc.thumbnail)).toEqual(refs.map((ref) => ref.thumbnail));
+    expect(await thumbnailsOf(loaded)).toEqual(refs.map((ref) => ref.thumbnail));
     const row = await rawRead<LibraryProject>('projects', 'big');
     expect(row.documents.every((doc) => doc.thumbnail === null)).toBe(true);
     expect(await rawRead<unknown[]>('documentThumbnails')).toHaveLength(500);
   }, 60_000);
+
+  it('reads a 5,000-photo project without reading or holding any thumbnail', async () => {
+    const refs = Array.from({ length: MAX_LIBRARY_PROJECT_DOCUMENTS }, (_, index) => photo(index, realisticThumbnail(index, 900)));
+    await saveProject(emptyProject());
+    await addInBatches('big', refs, 500);
+    const get = vi.spyOn(FakeObjectStore.prototype, 'get');
+    const getAll = vi.spyOn(FakeObjectStore.prototype, 'getAll');
+    const indexGetAll = vi.spyOn(FakeIndex.prototype, 'getAll');
+
+    const [project] = await loadProjects();
+    const single = await loadProject('big');
+
+    const thumbnailReads = [...get.mock.contexts, ...getAll.mock.contexts, ...indexGetAll.mock.contexts.map((index) => (index as IDBIndex).objectStore)]
+      .filter((store) => (store as IDBObjectStore).name === 'documentThumbnails');
+    expect(thumbnailReads).toHaveLength(0);
+    for (const loaded of [project, single]) {
+      expect(loaded?.documents).toHaveLength(MAX_LIBRARY_PROJECT_DOCUMENTS);
+      expect(loaded?.documents.every((doc) => isLibraryThumbnailReference(doc.thumbnail) && doc.thumbnail.length < 160)).toBe(true);
+    }
+    // Every thumbnail is still there for the reader that asks for it.
+    expect((await thumbnailsOf(single)).slice(4_990)).toEqual(refs.slice(4_990).map((ref) => ref.thumbnail));
+  }, 120_000);
+
+  it('writes a project read with references back without rewriting a thumbnail, even from a stale read', async () => {
+    await saveProject({ ...emptyProject(), documents: [photo(1), photo(2)] });
+    const staleRead = (await loadProject('big'))!;
+    const newer = realisticThumbnail(600, 900);
+    await otherTabReplacesThumbnail('big', 'ref-1', newer);
+    const recordsBefore = await rawRead<unknown[]>('documentThumbnails');
+
+    await saveProject({ ...staleRead, name: 'Renamed' });
+
+    expect(await rawRead<unknown[]>('documentThumbnails')).toEqual(recordsBefore);
+    // The newer thumbnail another tab committed survives the stale write.
+    expect(await thumbnailsOf(await loadProject('big'))).toEqual([newer, photo(2).thumbnail]);
+  });
+
+  it('copies stored thumbnails when photos are duplicated into another project', async () => {
+    await saveProject({ ...emptyProject(), documents: [photo(1), photo(2)] });
+
+    const copy = await duplicateProjectWithTileIntegrity('big', (source) => ({ ...source, id: 'copy', name: 'Copy' }));
+    await deleteProjectWithTileIntegrity('big');
+
+    expect(copy?.documents.every((doc) => isLibraryThumbnailReference(doc.thumbnail) && doc.thumbnail.includes('copy'))).toBe(true);
+    expect(await thumbnailsOf(await loadProject('copy'))).toEqual([photo(1).thumbnail, photo(2).thumbnail]);
+  });
 
   it('migrates a legacy project on its next write, keeping every thumbnail identical', async () => {
     const legacy = { ...emptyProject('legacy'), documents: Array.from({ length: 12 }, (_, index) => photo(index, realisticThumbnail(index, 2_000))) };
@@ -166,9 +212,8 @@ describe('project thumbnails in their own store', () => {
 
     const row = await rawRead<LibraryProject>('projects', 'legacy');
     expect(row.documents.every((doc) => doc.thumbnail === null)).toBe(true);
-    freshTab();
     const migrated = await loadProject('legacy');
-    expect(migrated?.documents.map((doc) => doc.thumbnail)).toEqual(legacy.documents.map((doc) => doc.thumbnail));
+    expect(await thumbnailsOf(migrated)).toEqual(legacy.documents.map((doc) => doc.thumbnail));
     expect(migrated?.documents[3]?.rating).toBe(5);
   });
 
@@ -183,8 +228,7 @@ describe('project thumbnails in their own store', () => {
     const row = await rawRead<LibraryProject>('projects', 'odd');
     expect(row.documents[0]!.thumbnail).toBe(odd);
     expect(row.documents[1]!.thumbnail).toBeNull();
-    freshTab();
-    expect((await loadProject('odd'))?.documents.map((doc) => doc.thumbnail)).toEqual([odd, legacy.documents[1]!.thumbnail]);
+    expect(await thumbnailsOf(await loadProject('odd'))).toEqual([odd, legacy.documents[1]!.thumbnail]);
   });
 
   it('refuses photos past the supported maximum with a plain sentence, adding none of the batch', async () => {
@@ -210,7 +254,7 @@ describe('project thumbnails in their own store', () => {
       documents: project.documents.map((doc) => (doc.id === 'ref-7' ? { ...doc, flag: 'pick' as const } : doc)),
     }));
 
-    expect(result.status === 'changed' && result.project.documents[7]?.thumbnail).toBe(photo(7).thumbnail);
+    expect(result.status === 'changed' && (await thumbnailsOf(result.project))[7]).toBe(photo(7).thumbnail);
     expect(await rawRead<unknown[]>('documentThumbnails')).toEqual(before);
     expect(JSON.stringify(await rawRead<LibraryProject>('projects', 'big')).length).toBeLessThan(30 * 1_024);
   });
@@ -222,13 +266,13 @@ describe('project thumbnails in their own store', () => {
 
     const stale = await replaceProjectDocumentThumbnail('big', 'ref-1', (current) => current.thumbnail === 'something else', sharper);
     expect(stale.status).toBe('no-op');
-    const replaced = await replaceProjectDocumentThumbnail('big', 'ref-1', (current) => current.thumbnail === photo(1).thumbnail, sharper);
+    const seen = (await loadProject('big'))!.documents[0]!.thumbnail;
+    const replaced = await replaceProjectDocumentThumbnail('big', 'ref-1', (current) => current.thumbnail === seen, sharper);
 
-    expect(replaced.status === 'changed' && replaced.project.documents[0]?.thumbnail).toBe(sharper);
+    expect(replaced.status === 'changed' && (await thumbnailsOf(replaced.project))[0]).toBe(sharper);
     const recordsAfter = await rawRead<{ id: string; rev: string }[]>('documentThumbnails');
     expect(recordsAfter.find((record) => record.id.includes('ref-2'))).toEqual(recordsBefore.find((record) => record.id.includes('ref-2')));
-    freshTab();
-    expect((await loadProject('big'))?.documents.map((doc) => doc.thumbnail)).toEqual([sharper, photo(2).thumbnail]);
+    expect(await thumbnailsOf(await loadProject('big'))).toEqual([sharper, photo(2).thumbnail]);
   });
 
   it('removes the thumbnail with its photo and every thumbnail with its project', async () => {
@@ -245,8 +289,7 @@ describe('project thumbnails in their own store', () => {
 
     await deleteProjectWithTileIntegrity('big');
     expect((await rawRead<{ projectId: string }[]>('documentThumbnails')).map((record) => record.projectId)).toEqual(['other']);
-    freshTab();
-    expect((await loadProjects()).map((project) => project.documents[0]?.thumbnail)).toEqual([photo(1).thumbnail]);
+    expect(await thumbnailsOf((await loadProjects())[0])).toEqual([photo(1).thumbnail]);
   });
 
   it('deletes a thumbnail the writer cleared, so a reload does not bring it back', async () => {
@@ -256,9 +299,8 @@ describe('project thumbnails in their own store', () => {
       ...project,
       documents: project.documents.map((doc) => (doc.id === 'ref-1' ? { ...doc, thumbnail: null } : doc)),
     }));
-    freshTab();
 
-    expect((await loadProject('big'))?.documents.map((doc) => doc.thumbnail)).toEqual([null, photo(2).thumbnail]);
+    expect(await thumbnailsOf(await loadProject('big'))).toEqual([null, photo(2).thumbnail]);
     expect(await rawRead<unknown[]>('documentThumbnails')).toHaveLength(1);
   });
 
@@ -270,11 +312,10 @@ describe('project thumbnails in their own store', () => {
     await otherTabReplacesThumbnail('big', 'ref-1', newer);
 
     // What Cloud backup and every reader get is the committed thumbnail, not the one this tab remembers.
-    expect((await loadProject('big'))?.documents[0]?.thumbnail).toBe(newer);
+    expect((await thumbnailsOf(await loadProject('big')))[0]).toBe(newer);
     const stale = await replaceProjectDocumentThumbnail('big', 'ref-1', (current) => current.thumbnail === seenHere.thumbnail, realisticThumbnail(501, 900));
     expect(stale.status).toBe('no-op');
-    freshTab();
-    expect((await loadProject('big'))?.documents[0]?.thumbnail).toBe(newer);
+    expect((await thumbnailsOf(await loadProject('big')))[0]).toBe(newer);
   });
 
   it('keeps the original row and thumbnail when the transaction aborts after the thumbnail was written', async () => {
@@ -291,11 +332,10 @@ describe('project thumbnails in their own store', () => {
     await expect(mutateProject('legacy', (project) => ({ ...project, name: 'Renamed' }))).rejects.toThrow('Injected failure.');
     await expect(replaceProjectDocumentThumbnail('big', 'ref-2', () => true, realisticThumbnail(77, 700))).rejects.toThrow('Injected failure.');
     vi.restoreAllMocks();
-    freshTab();
 
     expect(await rawRead<LibraryProject>('projects', 'legacy')).toEqual(legacy);
     expect((await rawRead<{ projectId: string }[]>('documentThumbnails')).map((record) => record.projectId)).toEqual(['big']);
-    expect((await loadProject('big'))?.documents[0]?.thumbnail).toBe(photo(2).thumbnail);
+    expect((await thumbnailsOf(await loadProject('big')))[0]).toBe(photo(2).thumbnail);
   });
 
   it('lets a project already above the photo limit be edited and reduced, but not grown', async () => {
@@ -328,8 +368,7 @@ describe('project thumbnails in their own store', () => {
     await putLegacyRow(legacy);
 
     await mutateProject('twins', (project) => ({ ...project, name: 'Renamed' }));
-    freshTab();
-    expect((await loadProject('twins'))?.documents.map((doc) => doc.thumbnail)).toEqual([first, second, legacy.documents[2]!.thumbnail]);
+    expect(await thumbnailsOf(await loadProject('twins'))).toEqual([first, second, legacy.documents[2]!.thumbnail]);
     const row = await rawRead<LibraryProject>('projects', 'twins');
     expect(row.documents.map((doc) => doc.thumbnail)).toEqual([first, second, null]);
 
@@ -364,8 +403,7 @@ describe('project thumbnails in their own store', () => {
     const result = await replaceProjectDocumentThumbnail('twins', 'ref-1', () => true, realisticThumbnail(3, 500));
 
     expect(result.status).toBe('no-op');
-    freshTab();
-    expect((await loadProject('twins'))?.documents.map((doc) => doc.thumbnail)).toEqual([first, second]);
+    expect(await thumbnailsOf(await loadProject('twins'))).toEqual([first, second]);
   });
 
   it('never hands a storage revision back to callers, even one a caller supplied', async () => {

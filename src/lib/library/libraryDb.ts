@@ -33,10 +33,15 @@ import {
   DOCUMENT_THUMBNAILS_STORE,
   deleteProjectThumbnails,
   documentCountRead,
-  hydrateProjectThumbnails,
+  documentThumbnailKey,
   isUniqueDocumentId,
+  parseLibraryThumbnailReference,
+  readableStoredThumbnail,
+  referenceProjectThumbnails,
+  referencedAsWritten,
+  storedThumbnailDataUrl,
   stripProjectThumbnails,
-  withoutStorageRevisions,
+  type StoredDocumentThumbnail,
 } from './documentThumbnailStore';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
@@ -591,7 +596,7 @@ function putProjectRow(tx: IDBTransaction, store: IDBObjectStore, project: Libra
 
 /** Runs one authoritative read-all/write transaction against the v2 projects store. */
 async function transactProjectRows<T>(
-  work: (rows: ProjectRows, store: IDBObjectStore) => T,
+  work: (rows: ProjectRows, store: IDBObjectStore, tx: IDBTransaction) => T,
   deleteCreativeProjectId?: string,
   readContext = false,
 ): Promise<T> {
@@ -652,12 +657,12 @@ async function transactProjectRows<T>(
       imageCleanup,
     ]);
     const rows = classifyProjectRows(values as unknown[]);
-    rows.projects = await hydrateProjectThumbnails(tx, rows.projects);
+    rows.projects = referenceProjectThumbnails(tx, rows.projects);
     if (readContext) {
       rows.creativeExamples = creativeValues;
       rows.creativeContinuity = continuityValues;
     }
-    const result = work(rows, projectRowStore(tx, store));
+    const result = work(rows, projectRowStore(tx, store), tx);
     if (deleteCreativeProjectId !== undefined && companions && continuity) {
       companions.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(),
         ...(isRecord(priorLifecycle) && priorLifecycle.memoryClosed === true ? { memoryClosed: true } : {}) });
@@ -982,7 +987,7 @@ export async function mutateProject(
     if (!isLibraryProject(row)) {
       throw new Error(`Cannot mutate malformed library project "${id}".`);
     }
-    const value = (await hydrateProjectThumbnails(tx, [row]))[0] ?? row;
+    const value = referenceProjectThumbnails(tx, [row])[0] ?? row;
 
     // Validate the durable preimage before handing it to user code. This
     // keeps a corrupt/over-budget row from being normalized accidentally by
@@ -1003,7 +1008,7 @@ export async function mutateProject(
       throw new Error('Generic project mutation cannot change tile references; use an integrity-aware operation.');
     }
     putProjectRow(tx, store, next);
-    return { status: 'changed', project: withoutStorageRevisions(next) };
+    return { status: 'changed', project: referencedAsWritten(tx, next) };
   });
 }
 
@@ -1102,15 +1107,15 @@ export async function appendProjectDocuments(
     const store = tx.objectStore(PROJECTS_STORE);
     const row: unknown = await idbRequestResult(store.get(projectId), 'Failed to read the Library project.');
     if (row === undefined || !isLibraryProject(row)) return { status: 'missing' } as const;
-    const project = (await hydrateProjectThumbnails(tx, [row]))[0] ?? row;
+    const project = referenceProjectThumbnails(tx, [row])[0] ?? row;
     // A project in Recently deleted takes no new photos; the facade reports this
     // as a removed project rather than as photos added.
     if (refs.length === 0 || project.deletedAt !== undefined) return { status: 'no-op', project } as const;
-    const next = withoutStorageRevisions({
+    const next = {
       ...project,
       updatedAt: Math.max(updatedAt, project.updatedAt + 1),
       documents: [...project.documents, ...refs],
-    });
+    };
     assertProjectStorable(next);
     const added = collectProjectTileIds({ ...project, documents: [...refs] });
     const maintenanceRows = await Promise.all([...added].map((tileId) =>
@@ -1123,7 +1128,7 @@ export async function appendProjectDocuments(
     assertCanAddTileReferences(added, maintenance);
     putProjectRow(tx, store, next);
     cancelMaintenanceForReferences(store, added);
-    return { status: 'changed', project: next } as const;
+    return { status: 'changed', project: referencedAsWritten(tx, next) } as const;
   }));
 }
 
@@ -1146,7 +1151,7 @@ export async function replaceProjectDocumentThumbnail(
     const store = tx.objectStore(PROJECTS_STORE);
     const row: unknown = await idbRequestResult(store.get(projectId), 'Failed to read the Library project.');
     if (row === undefined || !isLibraryProject(row)) return { status: 'missing' } as const;
-    const project = (await hydrateProjectThumbnails(tx, [row]))[0] ?? row;
+    const project = referenceProjectThumbnails(tx, [row])[0] ?? row;
     const current = project.documents.find((doc) => doc.id === refId);
     // A shared id in an old row cannot say which photo the render belongs to.
     if (!current || !isUniqueDocumentId(project, refId) || !accept(current) || current.thumbnail === thumbnail) {
@@ -1156,7 +1161,7 @@ export async function replaceProjectDocumentThumbnail(
     // The decision above used the row read in this transaction, so a newer
     // thumbnail another tab committed is never replaced by an older render.
     putProjectRow(tx, store, next);
-    return { status: 'changed', project: next } as const;
+    return { status: 'changed', project: referencedAsWritten(tx, next) } as const;
   });
 }
 
@@ -1453,7 +1458,7 @@ export async function duplicateProjectWithTileIntegrity(
   // Kept for signature stability; the tile bookkeeping below no longer reads a clock.
   _now = Date.now(),
 ): Promise<LibraryProject | null> {
-  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
+  return withTileIntegrityLock(() => transactProjectRows((rows, store, tx) => {
     const source = rows.projects.find((candidate) => candidate.id === sourceProjectId);
     if (!source) return null;
     const duplicate = buildDuplicate(source);
@@ -1465,7 +1470,7 @@ export async function duplicateProjectWithTileIntegrity(
     assertCanAddTileReferences(ids, rows.maintenance);
     store.put(duplicate);
     cancelMaintenanceForReferences(store, ids);
-    return duplicate;
+    return referencedAsWritten(tx, duplicate);
   }));
 }
 
@@ -1534,7 +1539,7 @@ export async function readProjectSubsetDestination(id: string, incarnation: stri
       idbRequestResult<unknown>(store.get(projectIncarnationKey(id)), 'Failed to read the created project identity.'),
     ]);
     if (!isLibraryProject(project) || !isRecord(identity) || identity.incarnation !== incarnation) return null;
-    return (await hydrateProjectThumbnails(tx, [project]))[0] ?? project;
+    return referenceProjectThumbnails(tx, [project])[0] ?? project;
   });
 }
 
@@ -1548,7 +1553,7 @@ async function loadProjectFromStorage(id: string): Promise<LibraryProject | null
   await libraryMutationQueue;
   return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
     const value: unknown = await idbRequestResult(tx.objectStore(PROJECTS_STORE).get(id), 'Library store operation failed.');
-    return isLibraryProject(value) ? (await hydrateProjectThumbnails(tx, [value]))[0] ?? value : null;
+    return isLibraryProject(value) ? referenceProjectThumbnails(tx, [value])[0] ?? value : null;
   });
 }
 
@@ -1574,7 +1579,7 @@ async function loadProjectsFromStorage(): Promise<LibraryProject[]> {
   await libraryMutationQueue;
   return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
     const values = await idbRequestResult<unknown[]>(tx.objectStore(PROJECTS_STORE).getAll(), 'Library store operation failed.');
-    const projects = await hydrateProjectThumbnails(tx, values.filter(isLibraryProject));
+    const projects = referenceProjectThumbnails(tx, values.filter(isLibraryProject));
     return projects.sort((a, b) => b.updatedAt - a.updatedAt);
   });
 }
@@ -1594,6 +1599,61 @@ export async function loadProjects(): Promise<LibraryProject[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * The stored thumbnail records that `values` name, read together in one
+ * transaction. A value that is not a thumbnail reference, or whose record is
+ * gone, maps to `null`; no other storage is touched.
+ */
+export async function readLibraryThumbnailRecords(values: readonly (string | null | undefined)[]): Promise<Map<string, StoredDocumentThumbnail | null>> {
+  const found = new Map<string, StoredDocumentThumbnail | null>();
+  const wanted = new Map<string, NonNullable<ReturnType<typeof parseLibraryThumbnailReference>>>();
+  for (const value of values) {
+    if (typeof value !== 'string' || found.has(value)) continue;
+    found.set(value, null);
+    const reference = parseLibraryThumbnailReference(value);
+    if (reference) wanted.set(value, reference);
+  }
+  if (wanted.size === 0 || !idbAvailable()) return found;
+  const records = await libraryDb.transact([DOCUMENT_THUMBNAILS_STORE], 'readonly', (tx) => {
+    const store = tx.objectStore(DOCUMENT_THUMBNAILS_STORE);
+    return Promise.all([...wanted].map(async ([value, reference]) => [value, readableStoredThumbnail(
+      await idbRequestResult<unknown>(store.get(documentThumbnailKey(reference.projectId, reference.refId)), 'Failed to read a Library thumbnail.'),
+      reference,
+    )] as const));
+  });
+  for (const [value, record] of records) found.set(value, record);
+  return found;
+}
+
+/**
+ * `project` with every thumbnail reference replaced by its data URL, for the
+ * few readers that need the bytes themselves (Cloud backup, automation
+ * output). Screens should not use this: it puts the whole project's thumbnails
+ * back in memory.
+ */
+export async function withLibraryThumbnailDataUrls(project: LibraryProject): Promise<LibraryProject> {
+  const documents = await refsWithLibraryThumbnailDataUrls(project.documents);
+  return documents === project.documents ? project : { ...project, documents: [...documents] };
+}
+
+/** `refs` with every thumbnail reference replaced by its data URL; the same array when none had one. */
+export async function refsWithLibraryThumbnailDataUrls<T extends LibraryDocumentRef>(refs: readonly T[]): Promise<readonly T[]> {
+  if (!refs.some((doc) => parseLibraryThumbnailReference(doc.thumbnail))) return refs;
+  const records = await readLibraryThumbnailRecords(refs.map((doc) => doc.thumbnail));
+  return refs.map((doc) => {
+    if (doc.thumbnail === null || !parseLibraryThumbnailReference(doc.thumbnail)) return doc;
+    const record = records.get(doc.thumbnail);
+    return { ...doc, thumbnail: record ? storedThumbnailDataUrl(record) : null };
+  });
+}
+
+/** One thumbnail as a data URL: a reference is resolved, anything else is returned as it is. */
+export async function libraryThumbnailDataUrl(value: string | null): Promise<string | null> {
+  if (value === null || !parseLibraryThumbnailReference(value)) return value;
+  const record = (await readLibraryThumbnailRecords([value])).get(value);
+  return record ? storedThumbnailDataUrl(record) : null;
 }
 
 export async function deleteProject(id: string): Promise<void> {
