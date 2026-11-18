@@ -683,7 +683,7 @@ it('reconciles the first Keep on load when the Library write committed before th
     const database = new AutomationJobsDatabase({ indexedDb: s.indexedDb, databaseName: s.databaseName });
     const [interrupted] = (await database.listItems('method-job')).items;
     expect(interrupted!.methodKeep).toMatchObject({ state: 'uncertain', retryFrom: null });
-    expect(await reconcileProjectMethodKeep('method-job', 0, { database, getProject: loadProject }, true)).toBe('kept');
+    expect(await reconcileProjectMethodKeep('method-job', 0, { database, getProject: loadProject }, 'review')).toBe('kept');
     const [recovered] = (await database.listItems('method-job')).items;
     expect(recovered!.methodKeep).toMatchObject({
       state: 'kept', operationId: interrupted!.methodKeep!.operationId,
@@ -713,7 +713,7 @@ it('leaves a legacy intent without retryFrom fenced as uncertain on load and Kee
     };
   });
   expect(await s.database.readMethodPublicationData(methodKeep.operationId)).toBeNull();
-  expect(await reconcileProjectMethodKeep('method-job', 0, s.ports, true)).toBe('uncertain');
+  expect(await reconcileProjectMethodKeep('method-job', 0, s.ports, 'review')).toBe('uncertain');
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
   expect((await s.database.listItems('method-job')).items[0]?.methodKeep).toEqual(methodKeep);
   expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
