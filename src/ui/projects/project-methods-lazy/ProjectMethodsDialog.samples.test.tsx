@@ -74,6 +74,7 @@ it('advances past an unreadable photo and uses the shared reason only for a conf
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={ids} /></TooltipProvider>);
   await screen.findByText(COPY.reading(1, 4));
   expect(screen.getByRole('button', { name: COPY.chooseSample('Photo a') })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', true);
   await next();
   await screen.findByText(COPY.fewFindableSamples);
   const proceed = screen.getByRole('button', { name: COPY.continue });
@@ -143,7 +144,11 @@ it('accepts only passing undecided samples on click and names the saved look aft
   vi.stubGlobal('ImageData', class {});
   try {
     render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
-    const proceed = await screen.findByRole('button', { name: COPY.continue });
+    const proceed = await waitFor(() => {
+      const button = screen.getByRole('button', { name: COPY.continue });
+      expect(button).toHaveProperty('disabled', false);
+      return button;
+    });
     for (const id of ids) if (!chosen().includes(id)) fireEvent.click(document.querySelector(`[data-project-method-sample-option="${id}"]`)!);
     fireEvent.click(proceed);
     expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
