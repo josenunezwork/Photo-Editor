@@ -11,8 +11,8 @@ export interface ProjectVersionRestoreTarget {
 }
 
 export type ProjectVersionRestoreOutcome =
-  | { readonly status: 'changed' | 'not-restored' | 'busy' | 'retired' }
-  | { readonly status: 'unconfirmed'; readonly reason?: string };
+  | { readonly status: 'changed' | 'busy' | 'retired' }
+  | { readonly status: 'unconfirmed' | 'not-restored'; readonly reason?: string };
 export type ProjectVersionViewOutcome = 'shown' | 'busy' | 'unavailable';
 
 interface RestorePresentation {
@@ -51,7 +51,7 @@ export function ProjectVersionRestoreDialog({ target, restore, close, viewVersio
       if (!mounted.current || attempt.current !== request) return;
       if (outcome.status === 'changed') close(target, focusOwner);
       else if (outcome.status !== 'retired') setPresentation({ phase: outcome.status,
-        ...(outcome.status === 'unconfirmed' && outcome.reason ? { reason: outcome.reason } : {}) });
+        ...('reason' in outcome && outcome.reason ? { reason: outcome.reason } : {}) });
     } catch (error) {
       if (mounted.current && attempt.current === request) setPresentation({ phase: 'unconfirmed',
         ...(error instanceof Error ? { reason: error.message.slice(0, 1024) } : {}) });

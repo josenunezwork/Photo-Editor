@@ -207,7 +207,10 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     rememberHubSnapshotOpenLink('project-1', snapshot, undefined, remember);
     rememberHubSnapshotOpenLink('project-1', handle, 'editor-document-2', remember);
 
-    expect(links).toEqual([{ documentId: 'editor-document-1', projectId: 'project-1', refId: 'snapshot-ref' }, { documentId: 'editor-document-2', projectId: 'project-1', refId: 'handle-ref' }]);
+    expect(links).toMatchObject([
+      { documentId: 'editor-document-1', projectId: 'project-1', refId: 'snapshot-ref', head: { tileDocumentId: 'tile-1', revisionAtAdd: null } },
+      { documentId: 'editor-document-2', projectId: 'project-1', refId: 'handle-ref', head: { tileDocumentId: null, revisionAtAdd: null } },
+    ]);
   });
 
   it('only records linked-file opens after the canvas reports a published tab', () => {
@@ -256,7 +259,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('setRestoreTarget(target);');
     expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectVersionRestoreDialog target={restoreTarget} restore={confirmRestoreVersion}');
     expect(PROJECT_VERSION_RESTORE_SOURCE).toContain('COPY.restoreVersionBody(target.description, target.ref.title)');
-    expect(PROJECT_DETAIL_SOURCE).toContain('const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id);');
+    expect(PROJECT_DETAIL_SOURCE).toContain('const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id, visit.expected, mayRestore);');
   });
 
   it('routes rename drafts and unconfirmed outcomes through the owned workflow', () => {

@@ -549,7 +549,9 @@ describe('Project Detail confirmation recovery', () => {
 
     await user.click(screen.getByRole('button', { name: 'Restore Version' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Restore write failed.');
-    expect(restore).toHaveBeenNthCalledWith(1, 'project-1', 'ref-1', 'version-1');
+    expect(restore).toHaveBeenNthCalledWith(1, 'project-1', 'ref-1', 'version-1', expect.objectContaining({
+      expectedProjectCreatedAt: original.createdAt, expectedVersionTileDocumentId: original.documents[0].versions![0].tileDocumentId,
+    }), expect.any(Function));
     expect(screen.getByRole('alertdialog', { name: 'Restore Version' }).textContent).toContain(body);
 
     expect(screen.queryByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionTitle })).toBeNull();
@@ -563,7 +565,9 @@ describe('Project Detail confirmation recovery', () => {
       .toContain(PROJECT_DETAIL_COPY.restoreVersionBody(refreshedDescription, 'Portrait'));
     await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionTitle }));
     await waitFor(() => expect(screen.queryByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle })).toBeNull());
-    expect(restore).toHaveBeenNthCalledWith(2, 'project-1', 'ref-1', 'version-1');
+    expect(restore).toHaveBeenNthCalledWith(2, 'project-1', 'ref-1', 'version-1', expect.objectContaining({
+      expectedProjectCreatedAt: original.createdAt, expectedVersionTileDocumentId: original.documents[0].versions![0].tileDocumentId,
+    }), expect.any(Function));
   });
 });
 
