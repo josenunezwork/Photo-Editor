@@ -15,6 +15,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- **Undo All Kept** in the look review's **More** menu puts back every kept result of that look after one confirmation, with a moving count, **Stop**, and a summary that lists any photos still kept.
+- **Export Kept Photos…** in the look review and **Export Photos with This Look…** in the saved-looks list open the usual export with just those photos.
+- **Make These Consistent…** from a Check group works only on that group's photos, on this device, from samples to results.
 - **Check** beside **Cull** opens a storefront grid immediately. Groups of photos that stand out appear as the on-device check runs. Select a group or start a consistent look for it.
 - **Options → Find Duplicates…** groups matching photos even if their dimensions or quality differ. Review which to keep, compare dimensions and useful size differences, and confirm which copies to remove.
 - A saved look can choose a square, a 4:5 portrait, or a custom output size and an exact background color. The result size appears in the summary and the suggested look name.
@@ -33,6 +36,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- A new look's output size and margin start from the photos themselves, so ordinary catalogue photos pass with the default settings. A sample refused for its size offers the fix in one click, photos smaller than the output are counted before anything runs with a way to select them, and sample cards no longer overlap.
 - **Save** saves a photo opened from a project as a new version in that project. The editor shows where it saved, and **Save a Copy as File…** writes a separate file.
 - Photo removal names the project, explains what happens to files on your computer, and puts the list of selected photos under **Details**.
 - Ask’s starting points load on a neutral background. The look form shows when its request conflicts with the project’s **Instructions for Ask**.
