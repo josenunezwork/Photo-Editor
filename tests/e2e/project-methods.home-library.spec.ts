@@ -223,10 +223,29 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(footer.getByRole('button', { name: COPY.keepPassing(5), exact: true })).toBeInViewport();
   await expect(footer.getByRole('button', { name: COPY.done })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('review-1280.png') });
+
+  // A full browser quota leaves the photos staged. Check Again recovers on the same card.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.storage, 'estimate', { configurable: true,
+      value: async () => ({ usage: 1024, quota: 1024 }) });
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(review.locator('[data-project-method-keep-refusal="keep-storage"]')).toHaveCount(5);
+  await expect(footer.getByText(COPY.bulkStorageFit(0, 5))).toBeInViewport();
+  await expect(footer.getByRole('button', { name: COPY.keepPassing(0), exact: true })).toBeDisabled();
+  const firstResult = review.locator(`[data-project-method-result="${changed[0]}"]`);
+  const checkAgain = firstResult.getByRole('button', { name: COPY.checkAgain, exact: true });
+  await checkAgain.scrollIntoViewIfNeeded();
+  await expect(checkAgain).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('review-storage-1280.png') });
+  await page.evaluate(() => { Reflect.deleteProperty(navigator.storage, 'estimate'); });
+  await checkAgain.click();
+  await expect(footer.getByRole('button', { name: COPY.keepPassing(5), exact: true })).toBeEnabled();
+  await expect(review.locator('[data-project-method-keep-refusal]')).toHaveCount(0);
+  expect(await storedRefs(page, project.id)).toEqual(before);
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // The first ready result compares both sides and has an individual Keep.
-  const firstResult = review.locator(`[data-project-method-result="${changed[0]}"]`);
   await expect(firstResult.getByRole('img', { name: new RegExp(` ${COPY.before}$`) })).toBeVisible();
   await expect(firstResult.getByRole('img', { name: new RegExp(` ${COPY.after}$`) })).toBeVisible();
   await firstResult.getByRole('button', { name: COPY.keep, exact: true }).click();
