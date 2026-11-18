@@ -12,39 +12,49 @@ export function engineSetupCommand(folder: string | null, script: 'engine' | 'en
   return `cd '${quotedFolder}' && npm run ${script}${page ? ` -- --origin '${page.origin.replace(/'/g, "'\\''")}'${port === '48732' ? '' : ` --port ${port}`}` : ''}`;
 }
 
+const connected = 'The image engine is ready.';
+
 export const ENGINE_CONNECTION_COPY = Object.freeze({
-  capacity: 'The engine has too many connections; restart it',
-  replay: 'Replay engine — no real generation',
-  connected: 'Image engine connected',
+  idle: 'Image Engine',
+  capacity: 'The engine has too many open connections. Restart it in Terminal.',
+  replay: 'The engine replays recorded results without generating images.',
+  connected,
   working: 'Image engine working…',
-  absent: 'Could not reach the image engine on this computer. Start it, then check the connection again.',
-  originRefused: 'An image engine is running but refuses this page’s origin. Restart it with the command below to allow this editor address.',
-  interrupted: 'The connection to the image engine was interrupted. Checking again…',
-  modelMissing: 'The engine is running but has no image model set up.',
-  providerSetup: 'Sign in to a model provider in the engine, then check the connection again.',
-  imageServiceOff: 'The planner is connected, but the image service is disabled. It cannot generate or fill photo content.',
-  imageServiceSetup: 'To enable it, choose an image provider with --image-provider openai (with the OpenAI planner) or --image-provider gemini, and add --image-cost-micros <your per-request ceiling in micro-dollars> to the start command. One dollar is 1000000 micro-dollars. Restart the engine, then check the connection. Sending a photo still requires your choice and a spending limit in the editor.',
+  absent: 'The image engine isn’t reachable on this computer.',
+  originRefused: 'Restart the engine with the command below to allow this page address.',
+  interrupted: 'The connection to the image engine was interrupted.',
+  modelMissing: 'The engine is connected and needs a model provider sign-in.',
+  runtimeUnavailable: 'The engine is connected. Check its Terminal output to finish setup.',
+  providerSetup: 'Sign in to a model provider for the engine, then check the connection.',
+  imageServiceOff: 'The engine can plan edits. Image generation and fill are off.',
+  imageServiceSetup: 'To enable image generation, choose an image provider with --image-provider openai (with the OpenAI planner) or --image-provider gemini, and add --image-cost-micros <your per-request ceiling in micro-dollars> to the start command. One dollar is 1000000 micro-dollars. Restart the engine, then check the connection. Sending a photo still requires your choice and a spending limit in the editor.',
   checkAgain: 'Check Connection',
-  showSetup: 'Set Up Image Engine…',
-  setup: 'Start the optional image engine on this computer:',
-  prerequisites: 'You need a running container runtime (such as Docker) and a model provider sign-in. These commands run from your GIMPshop Web repository folder.',
+  showSetup: 'Set Up Engine…',
+  hideSetup: 'Hide Setup',
+  setup: 'Start the image engine on this computer',
+  prerequisites: 'Requires Docker or a compatible runtime, plus a provider sign-in. Run in Terminal.',
   repositoryLocation: repositoryFolder === null ? 'Replace /path/to/gimpshop-web with your repository folder’s location.' : null,
   command: engineSetupCommand(repositoryFolder, 'engine'),
+  troubleshooting: 'Image generation and troubleshooting',
   doctor: 'For connection or model setup problems:',
   doctorCommand: engineSetupCommand(repositoryFolder, 'engine:doctor'),
-  copyDoctor: 'Copy engine doctor command',
-  copy: 'Copy engine command',
+  copyDoctor: 'Copy Doctor Command',
+  copy: 'Copy Command',
+  copyRestart: 'Copy Restart Command',
   copied: 'Copied',
   copyFailed: 'Could not copy. Type the command above in a terminal on this computer.',
-  connect: 'Connect to the Engine on This Computer',
-  found: 'The image engine is running on this computer.',
-  checking: 'Looking for the image engine…',
-  estimate: (minutes: number | null, cost: number | null) => `${minutes === null ? 'Image engine connected' : `Image engine · about ${minutes <= 1 ? 'a minute' : `${minutes} minutes`}`}${cost === null ? '' : ` · about ${generalImageMoney(cost)}`}`,
+  connect: 'Connect Engine',
+  found: 'The image engine was found on this computer.',
+  checking: 'Checking…',
+  methodChecking: 'Checking whether the image engine can set up your look…',
+  methodUnavailable: 'Setting up your look with the image engine requires OpenAI.',
+  useOnDevice: 'Use On-Device Steps',
+  estimate: (minutes: number | null, cost: number | null) => minutes === null && cost === null ? connected : `${minutes === null ? 'Image engine connected' : `Image engine · about ${minutes <= 1 ? 'a minute' : `${minutes} minutes`}`}${cost === null ? '' : ` · about ${generalImageMoney(cost)}`}`,
   exceeds: 'This request’s estimated cost exceeds your spending limit. Change the limit in Engine Options before sending.',
 });
 
 /** The single engine state model: what the indicator says and which next step it offers. */
-export type EngineConnectionState = 'checking' | 'absent' | 'origin-refused' | 'found' | 'model-missing' | 'connected' | 'working' | 'interrupted' | 'capacity' | 'replay';
+export type EngineConnectionState = 'checking' | 'absent' | 'origin-refused' | 'found' | 'model-missing' | 'runtime-unavailable' | 'connected' | 'working' | 'interrupted' | 'capacity' | 'replay';
 export type EngineNextStep = 'connect' | 'setup' | 'check' | null;
 export const REPLAY_ENGINE_WORKER_ID = 'replay-engine';
 
@@ -58,18 +68,20 @@ export function engineConnectionState(connection: EngineConnection, working: boo
   if (connection.phase !== 'connected') return connection.phase;
   if (connection.worker?.workerId === REPLAY_ENGINE_WORKER_ID) return 'replay';
   if (connection.worker !== null && !connection.worker.providerReady) return 'model-missing';
+  if (connection.worker?.runtime === 'unavailable') return 'runtime-unavailable';
   return working ? 'working' : 'connected';
 }
 
-export const ENGINE_CONNECTION_STATES: Readonly<Record<EngineConnectionState, Readonly<{ sentence: string; next: EngineNextStep; live: boolean }>>> = Object.freeze({
-  checking: { sentence: ENGINE_CONNECTION_COPY.checking, next: null, live: false },
-  absent: { sentence: ENGINE_CONNECTION_COPY.absent, next: 'setup', live: false },
-  'origin-refused': { sentence: ENGINE_CONNECTION_COPY.originRefused, next: 'setup', live: false },
-  found: { sentence: ENGINE_CONNECTION_COPY.found, next: 'connect', live: false },
-  'model-missing': { sentence: ENGINE_CONNECTION_COPY.modelMissing, next: 'setup', live: false },
-  connected: { sentence: ENGINE_CONNECTION_COPY.connected, next: null, live: true },
-  working: { sentence: ENGINE_CONNECTION_COPY.working, next: null, live: true },
-  interrupted: { sentence: ENGINE_CONNECTION_COPY.interrupted, next: 'check', live: false },
-  capacity: { sentence: ENGINE_CONNECTION_COPY.capacity, next: 'check', live: false },
-  replay: { sentence: ENGINE_CONNECTION_COPY.replay, next: null, live: true },
+export const ENGINE_CONNECTION_STATES: Readonly<Record<EngineConnectionState, Readonly<{ label: string; sentence: string; next: EngineNextStep; live: boolean }>>> = Object.freeze({
+  checking: { label: ENGINE_CONNECTION_COPY.checking, sentence: ENGINE_CONNECTION_COPY.checking, next: null, live: false },
+  absent: { label: 'Image engine off', sentence: ENGINE_CONNECTION_COPY.absent, next: 'setup', live: false },
+  'origin-refused': { label: 'Image engine blocked', sentence: ENGINE_CONNECTION_COPY.originRefused, next: 'setup', live: false },
+  found: { label: 'Image engine found', sentence: ENGINE_CONNECTION_COPY.found, next: 'connect', live: false },
+  'model-missing': { label: 'Image engine needs sign-in', sentence: ENGINE_CONNECTION_COPY.modelMissing, next: 'setup', live: false },
+  'runtime-unavailable': { label: 'Image engine needs setup', sentence: ENGINE_CONNECTION_COPY.runtimeUnavailable, next: 'setup', live: false },
+  connected: { label: 'Image engine ready', sentence: ENGINE_CONNECTION_COPY.connected, next: null, live: true },
+  working: { label: ENGINE_CONNECTION_COPY.working, sentence: ENGINE_CONNECTION_COPY.working, next: null, live: true },
+  interrupted: { label: 'Engine interrupted', sentence: ENGINE_CONNECTION_COPY.interrupted, next: 'check', live: false },
+  capacity: { label: 'Engine full', sentence: ENGINE_CONNECTION_COPY.capacity, next: 'check', live: false },
+  replay: { label: 'Engine replay', sentence: ENGINE_CONNECTION_COPY.replay, next: null, live: false },
 });

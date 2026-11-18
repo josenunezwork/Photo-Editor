@@ -132,6 +132,7 @@ import { ProjectDocumentSelectionInspector } from './ProjectDocumentSelectionIns
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
+import { ProjectEngineStatusLazy } from './ProjectEngineStatusLazy';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
 import { useProjectCollectionAppendWorkflow } from './useProjectCollectionAppendWorkflow';
 import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
@@ -1761,6 +1762,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           }}
           triggerRef={archiveExportTriggerRef}
         />
+        {__AGENTIC_PROVIDERS__ ? <ProjectEngineStatusLazy header /> : null}
       </div>
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
