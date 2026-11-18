@@ -1,3 +1,4 @@
+import { RETRY_STALE_PROJECT_LOOK_LABEL } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { ProjectColorTag } from '@/lib/library/types';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
 
@@ -13,7 +14,7 @@ export const PROJECT_CARD_COPY = {
   stopped: (done: number, total: number) => `Stopped at ${done} of ${total}`,
   checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} a check`,
   staleLook: (name: string) => `“${name}” was made with an earlier version of the editor`,
-  retryStaleLook: 'Try Again on Samples',
+  retryStaleLook: RETRY_STALE_PROJECT_LOOK_LABEL,
   newPhotos: (count: number, name?: string) => name
     ? `${countNoun(count, 'new photo')} ${count === 1 ? 'doesn’t' : 'don’t'} have “${name}” yet`
     : `${countNoun(count, 'new photo')} without a saved look`,
