@@ -1,5 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
+import { describe, expect, it, vi } from 'vitest';
+import { loadProject, saveProject } from '@/lib/library/libraryDb';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
@@ -792,6 +794,21 @@ describe('project archives at catalogue scale', () => {
 
     expect(result.added).toBe(2_100);
     expect(result.skipped).toEqual([]);
+  });
+
+  it('carries thumbnails that a project read names by reference', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    const stored = makeProject({ documents: [snapshotRef({ thumbnail: THUMB }), handleRef({ thumbnail: THUMB })] });
+    await saveProject(stored);
+    const read = (await loadProject(stored.id))!;
+    expect(read.documents.every((ref) => ref.thumbnail !== THUMB)).toBe(true);
+
+    const built = await buildProjectArchiveWithManifest(read, buildDeps());
+    const opened = await openBytes(new Uint8Array(await built.archive.arrayBuffer()));
+
+    expect(built.manifest.documents.map((entry) => entry.thumbnail)).toEqual(['thumbnails/ref-snap.txt', 'thumbnails/ref-handle.txt']);
+    expect(strFromU8((await opened.readEntry('thumbnails/ref-snap.txt'))!)).toBe(THUMB);
+    vi.unstubAllGlobals();
   });
 
   it('writes and reads ZIP64 records, which other ZIP readers also accept', async () => {

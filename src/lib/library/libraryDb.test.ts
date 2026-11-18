@@ -48,6 +48,7 @@ import {
   saveProject,
   saveRecentAsset,
   installRemoteProjectLocalOnlyV1,
+  withLibraryThumbnailDataUrls,
 } from './libraryDb';
 import { reserveProjectName } from './projectNames';
 import { TILE_EXPLICIT_DELETE_GRACE_MS, TILE_PROVISIONING_GRACE_MS, TILE_REPAIR_ORPHAN_GRACE_MS } from './tileIntegrity';
@@ -58,6 +59,21 @@ import type {
   LibraryProjectSyncMeta,
   RecentAsset,
 } from './types';
+
+
+/**
+ * Project reads name stored thumbnails by reference; these assertions compare
+ * the thumbnails themselves, as a reader that needs the bytes gets them.
+ */
+async function resolved<T>(value: T): Promise<T> {
+  if (Array.isArray(value)) return Promise.all(value.map((item: unknown) => resolved(item))) as Promise<T>;
+  if (!value || typeof value !== 'object') return value;
+  if ('documents' in value && Array.isArray((value as { documents: unknown }).documents)) {
+    return withLibraryThumbnailDataUrls(value as unknown as LibraryProject) as Promise<T>;
+  }
+  if ('project' in value) return { ...value, project: await resolved((value as { project: unknown }).project) };
+  return value;
+}
 
 function makeProject(overrides: Partial<LibraryProject> = {}): LibraryProject {
   return {
@@ -253,8 +269,8 @@ describe('libraryDb projects', () => {
     const project = makeProject();
     await saveProject(project);
 
-    expect(await loadProject('project-1')).toEqual(project);
-    expect(await loadProjects()).toEqual([project]);
+    expect(await resolved(await loadProject('project-1'))).toEqual(project);
+    expect(await resolved(await loadProjects())).toEqual([project]);
 
     await deleteProject('project-1');
     expect(await loadProject('project-1')).toBeNull();
@@ -271,7 +287,7 @@ describe('libraryDb projects', () => {
       creativeIndexes: ['assignmentId', 'projectId'],
       continuityIndexes: ['assignmentId', 'projectId'],
     });
-    expect(await loadProjectStrict(project.id)).toEqual(project);
+    expect(await resolved(await loadProjectStrict(project.id))).toEqual(project);
   });
 
   it('keeps compatibility reads empty but lets strict reads surface unavailable storage', async () => {
@@ -376,7 +392,7 @@ describe('libraryDb projects', () => {
     await saveProject(project);
     await putRaw('projects', { id: 'corrupt', name: 42, documents: 'nope' });
 
-    expect(await loadProjects()).toEqual([project]);
+    expect(await resolved(await loadProjects())).toEqual([project]);
     expect(await loadProject('corrupt')).toBeNull();
   });
 
@@ -393,15 +409,15 @@ describe('libraryDb projects', () => {
     await saveProject(project);
 
     const changed = await mutateProject(project.id, (fresh) => ({ ...fresh, notes: 'Retouched' }));
-    expect(changed).toEqual({
+    expect(await resolved(changed)).toEqual({
       status: 'changed',
       project: { ...project, notes: 'Retouched' },
     });
 
     const noOp = await mutateProject(project.id, () => null);
-    expect(noOp).toEqual({ status: 'no-op', project: { ...project, notes: 'Retouched' } });
+    expect(await resolved(noOp)).toEqual({ status: 'no-op', project: { ...project, notes: 'Retouched' } });
     expect(await mutateProject('missing', (fresh) => fresh)).toEqual({ status: 'missing' });
-    expect(await loadProject(project.id)).toEqual({ ...project, notes: 'Retouched' });
+    expect(await resolved(await loadProject(project.id))).toEqual({ ...project, notes: 'Retouched' });
   });
 
   describe('Cloud backup consent sidecars', () => {
@@ -418,7 +434,7 @@ describe('libraryDb projects', () => {
       } });
       await saveProject(project);
 
-      await expect(readProjectSyncAuthorityV1(accountA, project.id)).resolves.toEqual({
+      expect(await resolved(await readProjectSyncAuthorityV1(accountA, project.id))).toEqual({
         status: 'local-only',
         project,
         reason: 'missing-consent',
@@ -748,7 +764,7 @@ describe('libraryDb projects', () => {
       notes: 'x'.repeat(MAX_LIBRARY_PROJECT_NOTES_CHARS + 1),
     }))).rejects.toThrow(/notes exceed/);
 
-    expect(await loadProject(project.id)).toEqual(project);
+    expect(await resolved(await loadProject(project.id))).toEqual(project);
   });
 
   it('serializes independent module callers through the IndexedDB transaction lock', async () => {
@@ -824,7 +840,7 @@ describe('libraryDb projects', () => {
 
     await saveProject(project);
 
-    expect(await loadProject(project.id)).toEqual(project);
+    expect(await resolved(await loadProject(project.id))).toEqual(project);
   });
 
   it('rejects standing-brief and decision-ledger cap violations with distinct messages', async () => {
@@ -974,7 +990,7 @@ describe('libraryDb projects', () => {
     });
     await saveProject(project);
 
-    expect(await loadProject('rich')).toEqual(project);
+    expect(await resolved(await loadProject('rich'))).toEqual(project);
   });
 
   it('rejects a non-string notes value and drops the corrupt record on load', async () => {
@@ -1082,7 +1098,7 @@ describe('libraryDb projects', () => {
     });
     await saveProject(project);
 
-    expect(await loadProject('capture')).toEqual(project);
+    expect(await resolved(await loadProject('capture'))).toEqual(project);
     // The field is additive: a record written before it existed still loads.
     expect((await loadProject('capture'))?.documents[0]?.capture?.model).toBe('X-T5');
     await saveProject(makeProject({ id: 'legacy' }));
@@ -1151,7 +1167,7 @@ describe('libraryDb projects', () => {
     });
 
     await saveProject(project);
-    expect(await loadProject(project.id)).toEqual(project);
+    expect(await resolved(await loadProject(project.id))).toEqual(project);
   });
 
   it.each([
@@ -1874,7 +1890,7 @@ describe('Creative Partner Put Back project incarnation', () => {
     expect(await restoreProjectDocumentVersion(project.id, 'doc-1', 'before', 'outgoing', 3000, expected, isOpen))
       .toEqual({ status: 'conflict', reason: 'project-incarnation-moved' });
     expect(isOpen).not.toHaveBeenCalled();
-    expect(await loadProjectStrict(project.id)).toEqual(project);
+    expect(await resolved(await loadProjectStrict(project.id))).toEqual(project);
     expect(await restoreProjectDocumentVersion(project.id, 'doc-1', 'before', 'outgoing', 3000,
       { ...expected, expectedProjectIncarnation: replacement }, isOpen)).toMatchObject({ status: 'changed' });
   });

@@ -1,3 +1,4 @@
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -25,6 +26,7 @@ import type {
 import type { SyncArchiveSnapshot } from '@/lib/library/syncArchive';
 import { SyncArchiveTooLargeError } from '@/lib/library/syncArchive';
 import { syncArchiveTooLargeErrorText } from '@/lib/hosted/syncErrorCopy';
+import { loadProject, saveProject } from '@/lib/library/libraryDb';
 import type {
   LibraryDocumentRef,
   LibraryProject,
@@ -734,6 +736,21 @@ describe('createSyncEngine — backupNow', () => {
     expect(row.documents.find((d) => d.id === 'd2')?.kind).toBe('device-file');
     const lastMeta = last(state.metaUpdates);
     expect(lastMeta?.[1]).toMatchObject({ enabled: true, syncedAt: NOW, remoteRev: row.rev, lastError: null, replacedRemoteAt: null });
+  });
+
+  it('backs up the thumbnail itself when the local read names a stored thumbnail by reference', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    const thumbnail = 'data:image/png;base64,AAAA';
+    await saveProject(makeProject({ id: 'p1', documents: [snapshotRef('d1', { thumbnail })] }));
+    const read = (await loadProject('p1'))!;
+    expect(read.documents[0]?.thumbnail).not.toBe(thumbnail);
+    const local = { ...read, sync: enabledSync({ remoteRev: null, syncedAt: null }) };
+    const { engine, calls } = createHarness({ projects: [local], rows: [] });
+
+    await engine.backupNow('p1');
+
+    expect(calls.upsert[0]?.documents.find((d) => d.id === 'd1')?.thumbnail).toBe(thumbnail);
+    vi.unstubAllGlobals();
   });
 
   it('does not re-upload a document already archived remotely', async () => {

@@ -6,7 +6,7 @@
  * an approval, authentication, or execution token.
  */
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { fnv1a64 } from '@/lib/automation/core/fnv1a64';
 
@@ -472,7 +472,7 @@ function detachCandidate(value: unknown, index: number): LocalDocument | null {
     flag,
     sourceKind,
     addedAt,
-    missingThumbnail: !isBoundedLocalLibraryThumbnail(thumbnail),
+    missingThumbnail: !hasLibraryThumbnail(thumbnail),
     index,
   });
 }

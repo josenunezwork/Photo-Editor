@@ -1,4 +1,6 @@
 import { ProjectJobOutcome } from './ProjectJobOutcome';
+import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
+import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeProjectMethodsRequest } from './projectMethodsRequest';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
@@ -901,9 +903,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     const attempt = documentOpenWorkflow.begin(requestedProject, ref);
     if (!attempt) return false;
     warmEditorEntry();
-    const hadTransitionFrame = Boolean(ref.thumbnail);
-    if (ref.thumbnail) {
-      setHubOpenTransitionFrame({ src: ref.thumbnail, width: 0, height: 0 });
+    // A stored thumbnail is shown through the object URL its tile already loaded.
+    const transitionSource = isLibraryThumbnailReference(ref.thumbnail) ? peekLibraryThumbnailUrl(ref.thumbnail) : ref.thumbnail;
+    // The frame outlives the tile that loaded it, so the URL is held until the open settles.
+    const releaseTransitionSource = isLibraryThumbnailReference(ref.thumbnail) && transitionSource ? holdLibraryThumbnailUrl(ref.thumbnail) : null;
+    const hadTransitionFrame = Boolean(transitionSource);
+    if (transitionSource) {
+      setHubOpenTransitionFrame({ src: transitionSource, width: 0, height: 0 });
     }
     setWorking(true);
     let didOpen = false;
@@ -948,6 +954,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       if (!didOpen && hadTransitionFrame) {
         setHubOpenTransitionFrame(null);
       }
+      releaseTransitionSource?.();
       if (documentOpenWorkflow.finish(attempt)) setWorking(false);
     }
     return didOpen;

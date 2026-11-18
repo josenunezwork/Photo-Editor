@@ -11,7 +11,7 @@ import type {
   AutomationJobTargetResultsSnapshot,
 } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import { saveTextFile } from '@/lib/export/encode';
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import {
@@ -262,7 +262,8 @@ export function useAutomationJobTargetResults(
       const project = projects.find((entry) => entry.id === attachment.projectId);
       const ref = project?.documents.find((entry) => entry.id === attachment.documentRefId);
       if (!ref) return;
-      if (isBoundedLocalLibraryThumbnail(ref.thumbnail)) {
+      // A stored thumbnail's reference is resolved by the page that shows it.
+      if (hasLibraryThumbnail(ref.thumbnail)) {
         urls.set(ordinal, ref.thumbnail);
       }
       const row = snapshot?.rows[ordinal];

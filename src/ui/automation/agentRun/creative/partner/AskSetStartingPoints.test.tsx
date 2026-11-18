@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { IDBFactory } from 'fake-indexeddb';
+import { loadProject, saveProject } from '@/lib/library/libraryDb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryProject } from '@/lib/library/types';
@@ -62,4 +64,22 @@ it('keeps the project tile but offers no drafting starting points while a reques
   const view = render(<AskSetStartingPoints label={null} sendable={false} onChoose={vi.fn()} onMakeConsistent={vi.fn()}
     renderChip={starter => <button key={starter.id} type="button">{starter.label}</button>} />);
   expect(view.getAllByRole('button').map(button => button.textContent)).toEqual([PROJECT_METHODS_LAUNCH]);
+});
+
+it('shows photos whose stored thumbnails a project read names by reference', async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  const stored = { ...project(4), documents: project(4).documents.map(doc => ({ ...doc, thumbnail: 'data:image/png;base64,AAAA',
+    ...(doc.source.kind === 'placeholder' ? { source: { kind: 'placeholder' as const, reason: 'remote-handle' as const } } : {}) })) };
+  await saveProject(stored);
+  const read = (await loadProject(stored.id))!;
+  expect(read.documents[0]!.thumbnail).not.toBe('data:image/png;base64,AAAA');
+  useLibraryStore.setState({ projects: [read] });
+  const view = render(<AskSetStartingPoints label="Ready" sendable onChoose={vi.fn()}
+    renderChip={starter => <button key={starter.id} type="button">{starter.label}</button>} />);
+  const strip = view.getByRole('list', { name: ASK_SET_START_COPY.photos });
+  await waitFor(() => expect(within(strip).getAllByRole('img').map(image => image.getAttribute('alt'))).toEqual(['Photo 1', 'Photo 2', 'Photo 3']));
+  await waitFor(() => {
+    for (const tile of view.container.querySelectorAll('[data-ask-set-tile]')) expect(tile.querySelectorAll('img')).toHaveLength(3);
+  });
+  vi.unstubAllGlobals();
 });

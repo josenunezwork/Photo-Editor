@@ -1,6 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAX_DOCUMENT_VERSIONS, saveProject, loadProject, loadTileMaintenanceRecords } from '@/lib/library/libraryDb';
+import { MAX_DOCUMENT_VERSIONS, saveProject, loadProject, loadTileMaintenanceRecords, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { makeSingleLayerDocument } from '@/test/factories';
 import { useEditorStore } from '@/state/editorStore';
@@ -19,6 +19,8 @@ const handle = { kind: 'file', name: 'photo.jpg' } as FileSystemFileHandle;
 let ref: LibraryDocumentRef, project: LibraryProject;
 let document: ReturnType<typeof makeSingleLayerDocument>;
 let actions: CanvasActions;
+/** Stored thumbnails come back as references; compare the bytes a reader would get. */
+const withThumbnail = async (value: LibraryDocumentRef | undefined) => value && (await refsWithLibraryThumbnailDataUrls([value]))[0];
 beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory()); clearProjectDocumentLinks();
   document = makeSingleLayerDocument({}, { name: 'photo.jpg' });
@@ -34,7 +36,7 @@ describe('save a project photo edit', () => {
   it('installs a linked edit on the same item and retains the original file, rating and flags', async () => {
     ref.rating = 4; ref.flag = 'pick'; await saveProject(project);
     const saved = await saveProjectEdit(project.id, ref, document, actions);
-    expect(saved).toMatchObject({ id: ref.id, originalHandle: handle, rating: 4, flag: 'pick', thumbnail, source: { kind: 'snapshot', tileDocumentId: 'saved-edit' } });
+    expect(await withThumbnail(saved)).toMatchObject({ id: ref.id, originalHandle: handle, rating: 4, flag: 'pick', thumbnail, source: { kind: 'snapshot', tileDocumentId: 'saved-edit' } });
     expect((await loadProject(project.id))?.documents).toEqual([saved]);
     expect(saved.versions).toBeUndefined();
     expect(actions.captureLibrarySnapshot).toHaveBeenCalledOnce();
@@ -94,13 +96,13 @@ describe('save a project photo edit', () => {
     ref.versions = Array.from({ length: MAX_DOCUMENT_VERSIONS }, (_, index) => ({ id: `v${index}`, tileDocumentId: `old-${index}`, savedAt: index, estimatedBytes: 16, revisionAtSave: 0 }));
     await saveProject(project);
     await expect(saveProjectEdit(project.id, ref, document, actions)).rejects.toThrow(COPY.full);
-    expect((await loadProject(project.id))?.documents[0]).toEqual(ref);
+    expect(await withThumbnail((await loadProject(project.id))?.documents[0])).toEqual(ref);
   });
   it('archives an old snapshot head without evicting older versions and updates the thumbnail', async () => {
     ref.source = { kind: 'snapshot', tileDocumentId: 'old-head', fidelity: 'editable' }; await saveProject(project);
     const saved = await saveProjectEdit(project.id, ref, document, actions);
     expect(saved.versions).toHaveLength(1); expect(saved.versions?.[0].tileDocumentId).toBe('old-head');
-    expect(saved.thumbnail).toBe(thumbnail);
+    expect((await withThumbnail(saved))?.thumbnail).toBe(thumbnail);
   });
   it('keeps the project display name when a renamed photo saves a version', async () => {
     ref.title = 'Hero shot'; ref.source = { kind: 'snapshot', tileDocumentId: 'old-head', fidelity: 'editable' }; await saveProject(project);

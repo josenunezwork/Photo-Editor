@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { Dialog } from '@/ui/primitives';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
+import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 
 export interface ProjectQuickLookProps {
   readonly photo: LibraryDocumentRef;
@@ -64,7 +64,8 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
   }, [onClose, onNavigate]);
 
   const currentLoaded = loaded?.photoId === photo.id ? loaded : null;
-  const source = currentLoaded?.url ?? (isBoundedLocalLibraryThumbnail(photo.thumbnail) ? photo.thumbnail : null);
+  const stored = useLibraryThumbnailSource(photo.thumbnail);
+  const source = currentLoaded?.url ?? stored;
   const unavailable = currentLoaded?.unavailable ?? false;
 
   return (
