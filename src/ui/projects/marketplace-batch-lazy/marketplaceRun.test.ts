@@ -54,7 +54,7 @@ describe('marketplace browser run', () => {
     let secondLoaded = false; const second = { ...item('b.png', p), load: async () => { secondLoaded = true; return { ...p }; } };
     const result = await runMarketplaceBatchInBrowser([item('a.png', p), second], options, {}, { signal: controller.signal, progress: done => { if (done === 1) controller.abort(); } });
     expect(result.stopped).toBe(true); expect(result.report.images).toHaveLength(1); expect(secondLoaded).toBe(false);
-    await expect(runMarketplaceBatchInBrowser([], { ...options, shadow: 'contact-soft' }, {}, control())).rejects.toThrow('local image worker');
+    await expect(runMarketplaceBatchInBrowser([], { ...options, shadow: 'contact-soft' }, {}, control())).rejects.toThrow('image engine');
   }, 120000);
 });
 

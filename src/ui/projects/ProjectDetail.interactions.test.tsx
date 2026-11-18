@@ -579,7 +579,9 @@ describe('Project Detail title row and Options', () => {
     const back = screen.getByRole('button', { name: 'Back to all projects' });
     const resume = screen.queryByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue });
     const methods = container.querySelector<HTMLButtonElement>('[data-project-methods-open]');
-    const row = Array.from(title.parentElement!.children);
+    // Agentic builds end the row with the image engine status; it is not one of the project's own actions.
+    const row = Array.from(title.parentElement!.children).filter(element => [back, title, add, resume, methods, options].includes(element as HTMLButtonElement));
+    expect(title.parentElement!.lastElementChild === options || !row.includes(title.parentElement!.lastElementChild!)).toBe(true);
 
     expect(row).toEqual(count ? [back, title, add, resume, methods, options] : [back, title, add, options]);
     expect(container.querySelector('[data-project-automation-open]')).toBeNull();
