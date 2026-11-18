@@ -1,17 +1,25 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DOCUMENT_PAGING_COPY } from '@/ui/canvas/hooks/documentPagingCopy';
 import { CloseDocumentDialog } from './CloseDocumentDialog';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from './CloseDocumentDialog.copy';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 
 afterEach(() => {
   cleanup();
 });
 
 describe('CloseDocumentDialog', () => {
+  it('makes the Library save the primary action for a linked photo', () => {
+    const resolve = vi.fn();
+    render(<CloseDocumentDialog request={{ canSave: true, saveToProject: 'Catalogue', resolve, title: 'Photo' }} />);
+    expect(screen.queryByRole('button', { name: 'Save and Close' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveTo('Catalogue') }));
+    expect(resolve).toHaveBeenCalledExactlyOnceWith('save-to-project');
+  });
   it('keeps every action available, with the one primary last, when its footer wraps', async () => {
     const user = userEvent.setup();
     const resolve = vi.fn();

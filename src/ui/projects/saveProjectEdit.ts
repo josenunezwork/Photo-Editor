@@ -16,7 +16,8 @@ import { projectAskPhotoBakeScopes } from './projectAskPhotoMemory';
 import { projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 /** A Keep-bound capture installs one head, preserving all old versions and the original handle. */
-export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef, document: Document, actions: CanvasActions,
+export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef, document: Document,
+  actions: Pick<CanvasActions, 'snapshotComposite' | 'captureLibrarySnapshot' | 'showToast'>,
   fidelity: SnapshotFidelity = 'editable', options: Readonly<{ assertMaySave?: () => boolean; expectedHead?: ProjectPhotoHead }> = {}) {
   const project = useLibraryStore.getState().projects.find(item => item.id === projectId);
   const link = getProjectDocumentLink(document.id);

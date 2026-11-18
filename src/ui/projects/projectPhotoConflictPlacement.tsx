@@ -3,7 +3,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { getProjectDocumentLink, projectPhotoIsStale } from './projectDocumentLinkState';
+import { getProjectDocumentLink, projectPhotoIsStale, useProjectDocumentLinkStore } from './projectDocumentLinkState';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { getProjectVersionWorkLease, subscribeProjectVersionWorkLease } from './projectVersionWorkLease';
 
@@ -43,7 +43,7 @@ export function ProjectPhotoConflictLink({ className = BUTTON }: { className?: s
 export function ProjectEditorPhotoConflictNotice({ actions }: { actions: CanvasActions | null }) {
   const document = useEditorStore(state => state.document);
   const tabId = useDocumentTabsStore(state => state.activeTabId);
-  const link = document && getProjectDocumentLink(document.id);
+  const link = useProjectDocumentLinkStore(() => document && getProjectDocumentLink(document.id));
   const project = useLibraryStore(state => state.projects.find(item => item.id === link?.projectId && item.deletedAt === undefined));
   const photo = project?.documents.find(item => item.id === link?.refId);
   if (!actions || !document || !tabId || !project || !photo || !projectPhotoIsStale(document, project, photo)) return null;

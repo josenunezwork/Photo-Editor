@@ -17,6 +17,8 @@ import { addCurrentDocument } from './addCurrentDocument';
 import { rememberProjectDocumentLink, projectDocumentLink, clearProjectDocumentLinks, projectPhotoIsStale } from './projectDocumentLinkage';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
+import { saveCurrentDocument } from './saveLinkedProjectDocument';
+import { resolveProjectCollectionSaveStatus } from './projectCollectionSaveStatus';
 
 const editor = useEditorStore.getState(), library = useLibraryStore.getState();
 const thumbnail = 'data:image/png;base64,YQ==';
@@ -38,6 +40,64 @@ beforeEach(async () => {
 afterEach(() => { useEditorStore.setState(editor, true); useLibraryStore.setState(library, true); clearProjectDocumentLinks(); vi.unstubAllGlobals(); });
 
 describe('save a project photo edit', () => {
+  it('routes editor Save to a new project version without requesting a file', async () => {
+    ref.source = { kind: 'snapshot', tileDocumentId: 'old-head', fidelity: 'editable' };
+    await saveProject(project);
+    rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
+    const edited = { ...document, revision: document.revision + 1 };
+    useEditorStore.setState({ document: edited, hubOpen: false });
+    const ports = { ...actions, saveProject: vi.fn(), showToast: vi.fn() };
+    const save = saveCurrentDocument(ports);
+    expect(resolveProjectCollectionSaveStatus(edited, [project])).toMatchObject({ state: 'saving' });
+    await expect(save).resolves.toBe(true);
+    const stored = await loadProject(project.id);
+    expect(stored?.documents).toEqual([expect.objectContaining({
+      id: ref.id, source: { kind: 'snapshot', tileDocumentId: 'saved-edit', fidelity: 'editable' },
+      versions: [expect.objectContaining({ tileDocumentId: 'old-head' })],
+    })]);
+    expect(ports.saveProject).not.toHaveBeenCalled();
+    expect(resolveProjectCollectionSaveStatus(edited, useLibraryStore.getState().projects)).toMatchObject({ state: 'saved' });
+    await expect(saveCurrentDocument(ports)).resolves.toBe(true);
+    expect(ports.captureLibrarySnapshot).toHaveBeenCalledOnce();
+  });
+
+  it('delegates an unlinked editor Save to the existing file writer', async () => {
+    const ports = { ...actions, saveProject: vi.fn().mockResolvedValue(true) };
+    const before = await loadProject(project.id);
+    await expect(saveCurrentDocument(ports)).resolves.toBe(true);
+    expect(ports.saveProject).toHaveBeenCalledExactlyOnceWith();
+    expect(ports.captureLibrarySnapshot).not.toHaveBeenCalled();
+    expect(await loadProject(project.id)).toEqual(before);
+  });
+
+  it('reports a peer head conflict, preserves the winner and removes the refused staged snapshot', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    ref.source = { kind: 'snapshot', tileDocumentId: 'old-head', fidelity: 'editable' };
+    await saveProject(project);
+    rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
+    useEditorStore.setState({ hubOpen: false });
+    const winner = { ...ref, revisionAtAdd: 2 };
+    const fresh = { ...project, updatedAt: 2, documents: [winner] };
+    let committedWinner: LibraryProject | undefined;
+    const ports = { ...actions, saveProject: vi.fn(), showToast: vi.fn(), captureLibrarySnapshot: vi.fn(async () => {
+      // A peer wins after the capture starts, so only the transactional head check protects this write.
+      const peer = await mutateProject(project.id, () => fresh, undefined, false);
+      if (peer.status !== 'changed') throw new Error('Peer write did not commit');
+      committedWinner = peer.project;
+      const pixels = { width: document.width, height: document.height,
+        data: new Uint8Array(document.width * document.height * 4).fill(255) };
+      return saveProjectDocumentSnapshotAtIdV1({ document, composite: pixels, readLayerPixels: () => pixels, fidelity: 'editable' }, 'refused-edit');
+    }) };
+    await expect(saveCurrentDocument(ports)).resolves.toBe(false);
+    expect(ports.captureLibrarySnapshot).toHaveBeenCalledOnce();
+    expect(ports.saveProject).not.toHaveBeenCalled();
+    expect(committedWinner).toBeDefined();
+    expect(await loadProject(project.id)).toEqual(committedWinner);
+    expect(await loadProjectDocumentSnapshotHeader('refused-edit')).toBeNull();
+    expect(resolveProjectCollectionSaveStatus(document, useLibraryStore.getState().projects))
+      .toMatchObject({ state: 'failed', reason: COPY.stalePhoto });
+    expect(projectPhotoIsStale(document, fresh, winner)).toBe(true);
+  });
   it('installs a linked edit on the same item and retains the original file, rating and flags', async () => {
     ref.rating = 4; ref.flag = 'pick'; await saveProject(project);
     const saved = await saveProjectEdit(project.id, ref, document, actions);

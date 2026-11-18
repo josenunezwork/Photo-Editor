@@ -93,15 +93,15 @@ describe('projectCollectionSaveState', () => {
       savedAt: 500,
     });
 
-    expect(resolveProjectCollectionSaveStatus(savedDoc, true, [project])).toEqual({
+    expect(resolveProjectCollectionSaveStatus(savedDoc, [project])).toEqual({
       state: 'saved',
       projectName: 'Catalogue',
     });
-    expect(resolveProjectCollectionSaveStatus(laterDoc, true, [project])).toEqual({
+    expect(resolveProjectCollectionSaveStatus(laterDoc, [project])).toEqual({
       state: 'unsaved',
       projectName: 'Catalogue',
     });
-    expect(resolveProjectCollectionSaveStatus(sameRevisionBranch, true, [project])).toEqual({
+    expect(resolveProjectCollectionSaveStatus(sameRevisionBranch, [project])).toEqual({
       state: 'unsaved',
       projectName: 'Catalogue',
     });
@@ -151,7 +151,7 @@ describe('projectCollectionSaveState', () => {
 
     const restoredProject = makeProject(makeRef('tile-restored-v1', 1));
     expect(readProjectCollectionSave(savedDoc, [restoredProject])).toBeNull();
-    expect(resolveProjectCollectionSaveStatus(savedDoc, true, [restoredProject])).toEqual({
+    expect(resolveProjectCollectionSaveStatus(savedDoc, [restoredProject])).toEqual({
       state: 'unsaved',
       projectName: 'Catalogue',
     });

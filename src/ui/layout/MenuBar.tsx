@@ -152,6 +152,8 @@ import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
 import { useDocumentNavigatorLauncher } from './useDocumentNavigatorLauncher';
@@ -446,6 +448,7 @@ export function MenuBar() {
   const menuEffectPreview = useMenuEffectPreviewBindings((request) => actions?.previewLookPreset(request) ?? false);
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
+  const projectLinked = useProjectDocumentLinkStore(() => !!document && !!getProjectDocumentLink(document.id));
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const activeTool = useEditorStore((state) => state.activeTool);
   const dirty = useEditorStore((state) => state.dirty);
@@ -2361,8 +2364,10 @@ export function MenuBar() {
             onSelect: () => actions?.closeDocumentTab(actions.activeDocumentTabId),
           },
           { label: '-' },
-          { label: 'Save Project', sideEffect: 'external', shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => actions?.saveProject() },
-          { label: 'Save Project As…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
+          { label: projectLinked ? PROJECT_LINKED_COPY.saveMenu : 'Save Project', commandId: 'editor.file.save-project', sideEffect: 'external',
+            shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => (actions?.saveCurrentDocument ?? actions?.saveProject)?.() },
+          { label: projectLinked ? PROJECT_LINKED_COPY.saveCopy : 'Save Project As…', commandId: 'editor.file.save-project-as',
+            sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
           {
             label: 'Layered Interchange',
             children: [
@@ -2376,7 +2381,7 @@ export function MenuBar() {
           {
             commandAliasTitle: 'Export As',
             commandId: 'editor.file.export-as',
-            label: 'Export for Web…',
+            label: projectLinked ? PROJECT_LINKED_COPY.exportMenu : 'Export for Web…',
             sideEffect: 'external',
             opensDialog: true,
             shortcut: SHORTCUTS.export,
@@ -3471,7 +3476,7 @@ export function MenuBar() {
             commandId: 'editor.window.project-hub',
             label: 'Project Hub',
             shortcut: SHORTCUTS.projectHub,
-            onSelect: () => openProjectHub(),
+            onSelect: () => actions?.leaveEditorForProjectHub ? void actions.leaveEditorForProjectHub() : openProjectHub(),
           },
           {
             commandId: 'editor.window.open-documents',
@@ -3595,7 +3600,7 @@ export function MenuBar() {
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
-    openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette,
+    openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, projectLinked,
     openDocumentNavigator,
     maskClipboard, quickMaskActive,
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
@@ -3754,8 +3759,15 @@ export function MenuBar() {
   // Annotation placement and visibility deliberately stay out of the
   // agent-facing catalog. They remain in this palette list for the operator.
   const agentSafePaletteCommands = useMemo(
-    () => hubScopedPaletteCommands.filter((command) => !command.humanOnly),
-    [hubScopedPaletteCommands],
+    () => hubScopedPaletteCommands.filter((command) => !command.humanOnly).map(command => {
+      // The bridge keeps the file command even when the operator's Save targets the Library.
+      if (command.id === 'editor.file.save-project') return { ...command, title: 'Save Project', run: () => actions?.saveProject() };
+      if (command.id === 'editor.file.save-project-as') return { ...command, title: 'Save Project As' };
+      if (command.id === 'editor.file.export-as') return { ...command, title: 'Export for Web' };
+      if (command.id === 'editor.window.project-hub') return { ...command, run: openProjectHub };
+      return command;
+    }),
+    [actions, hubScopedPaletteCommands],
   );
 
   // MAGIC2 N1 — the newest change, read off History (the top entry, only while
@@ -3973,7 +3985,8 @@ export function MenuBar() {
             if (hubOpen) {
               return;
             }
-            openProjectHub();
+            if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub();
+            else openProjectHub();
           }}
           type="button"
         >
@@ -4342,6 +4355,7 @@ export function MenuBar() {
             }}
             onSubmit={async (onRefusal, onOutcome) => actions ? actions.saveProject(saveAsName, onRefusal, onOutcome) : false}
             open={saveAsDialogOpen}
+            projectCopy={projectLinked}
           />
           <PreferencesDialog
             appearance={appearance}

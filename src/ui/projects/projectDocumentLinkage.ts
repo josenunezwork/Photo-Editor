@@ -6,7 +6,8 @@ import { projectPhotoLockKey, syncOpenProjectPhotoLocks } from '@/lib/library/pr
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 
-import { getProjectDocumentLink, projectDocumentLinks as links, type ProjectDocumentLink } from './projectDocumentLinkState';
+import { getProjectDocumentLink, projectDocumentLinks as links, projectDocumentsAtOpen,
+  useProjectDocumentLinkStore, type ProjectDocumentLink } from './projectDocumentLinkState';
 
 export { getProjectDocumentLink, projectPhotoIsStale, type ProjectDocumentLink } from './projectDocumentLinkState';
 
@@ -31,7 +32,10 @@ function syncPhotoPresence(): void {
  * `{ projectId, refId }` pair). Overwrites any prior entry for the same id.
  */
 export function rememberProjectDocumentLink(documentId: string, link: ProjectDocumentLink): void {
+  const document = useEditorStore.getState().document;
+  if (!links.has(documentId) && document?.id === documentId) projectDocumentsAtOpen.add(document);
   links.set(documentId, { ...link, ...(link.head ? { head: { ...link.head } } : {}) });
+  useProjectDocumentLinkStore.setState(state => ({ epoch: state.epoch + 1 }));
   if (!observingPhotoHistory) {
     observeProjectAskPhotoMemory(id => links.has(id));
     useDocumentTabsStore.subscribe((state, previous) => {
@@ -61,12 +65,13 @@ export function advanceProjectDocumentLink(document: Document, project: LibraryP
 
 /** Drops the linkage for `documentId` (e.g. when its tab closes). */
 export function forgetProjectDocumentLink(documentId: string): void {
-  links.delete(documentId);
+  if (links.delete(documentId)) useProjectDocumentLinkStore.setState(state => ({ epoch: state.epoch + 1 }));
   syncPhotoPresence();
 }
 
 /** Test-only: clears every recorded linkage. */
 export function clearProjectDocumentLinks(): void {
   links.clear();
+  useProjectDocumentLinkStore.setState(state => ({ epoch: state.epoch + 1 }));
   syncOpenProjectPhotoLocks(new Set());
 }

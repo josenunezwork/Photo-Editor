@@ -26,6 +26,7 @@ import { recentAssetId } from '@/lib/library/libraryDb';
 import * as sessionRecovery from '@/lib/platform/sessionRecovery';
 import { admitRecentCapture, isCurrentRecentCapture, retireRecentCapture } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
+import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
 import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
@@ -1148,6 +1149,33 @@ describe('useDocumentLifecycle close ordering', () => {
     await closing;
     expect(useEditorStore.getState().document!.layers[0]!.name).toBe('Edited just before close');
     expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+  });
+
+  it.each([false, true])('offers the linked project save once when closing or leaving, leaving=%s', async (leaving) => {
+    const document = createBlankDocument(8, 8, 'Linked photo');
+    useEditorStore.getState().setDocument(document, { dirty: true });
+    useEditorStore.setState({ hubOpen: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    rememberProjectDocumentLink(document.id, { projectId: 'catalogue', refId: 'photo' });
+    const captured: { current: CloseDocumentRequest | null } = { current: null };
+    const saveLinkedProject = vi.fn().mockResolvedValue(false);
+    const originalProjects = useLibraryStore.getState().projects;
+    useLibraryStore.setState({ projects: [{ id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] }] });
+    try {
+      const ports = { ...lifecyclePorts(document, vi.fn(), request => { captured.current = request; }), saveLinkedProject };
+      const { result } = renderHook(() => useDocumentLifecycle(ports));
+      const pending = leaving ? result.current.leaveEditorForProjectHub() : result.current.closeDocumentTab('source');
+      expect(captured.current).toMatchObject({ saveToProject: 'Catalogue', leavingEditor: leaving });
+      captured.current!.resolve('save-to-project');
+      await pending;
+      expect(captured.current).toBeNull();
+      expect(saveLinkedProject).toHaveBeenCalledExactlyOnceWith(document, expect.objectContaining({ refId: 'photo' }));
+      expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+      expect(useEditorStore.getState().hubOpen).toBe(false);
+    } finally {
+      forgetProjectDocumentLink(document.id);
+      useLibraryStore.setState({ projects: originalProjects });
+    }
   });
 
   it.each([true, false])('returns to the close decision after a copy attempt succeeds=%s', async (succeeds) => {

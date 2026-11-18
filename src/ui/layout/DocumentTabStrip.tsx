@@ -234,7 +234,10 @@ export function DocumentTabStrip() {
         <button
           aria-label="Back to the Project Hub"
           className="focus-ring grid h-6 w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-          onClick={() => useEditorStore.getState().setHubOpen(true)}
+          onClick={() => {
+            if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub();
+            else useEditorStore.getState().setHubOpen(true);
+          }}
           title="Back to the Project Hub"
           type="button"
         >

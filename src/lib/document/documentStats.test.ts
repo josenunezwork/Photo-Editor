@@ -313,19 +313,22 @@ describe('documentSaveStatusMeta', () => {
   it('distinguishes project collection saves from separate .gimpshop file copies', () => {
     const doc = makeDoc([]);
     expect(documentSaveStatusMeta(doc, true, null, null, { state: 'saved', projectName: 'Catalogue' })).toEqual({
-      ariaLabel: 'Document save state: Saved in project. Saved to this photo in project “Catalogue” on this device; no separate .gimpshop file saved',
-      label: 'Saved in project',
-      tooltip: 'Saved in project - Saved to this photo in project “Catalogue” on this device; no separate .gimpshop file saved',
+      ariaLabel: 'Document save state: Saved in Catalogue. Saved to this photo in “Catalogue” on this device',
+      label: 'Saved in Catalogue',
+      tooltip: 'Saved in Catalogue - Saved to this photo in “Catalogue” on this device',
     });
     expect(documentSaveStatusMeta(doc, true, 'shoe.gimpshop', 'downloaded', { state: 'saved', projectName: 'Catalogue' }).label)
-      .toBe('Saved in project');
+      .toBe('Saved in Catalogue');
     expect(documentSaveStatusMeta(doc, true, null, null, { state: 'unsaved', projectName: 'Catalogue' })).toEqual({
-      ariaLabel: 'Document save state: Unsaved in project. Edits not yet saved to project “Catalogue”',
-      label: 'Unsaved in project',
-      tooltip: 'Unsaved in project - Edits not yet saved to project “Catalogue”',
+      ariaLabel: 'Document save state: Unsaved changes. Save to “Catalogue” with this button or the Save shortcut',
+      label: 'Unsaved changes',
+      tooltip: 'Unsaved changes - Save to “Catalogue” with this button or the Save shortcut',
     });
     expect(documentSaveStatusMeta(doc, false, 'shoe.gimpshop', 'on-disk', { state: 'unsaved', projectName: 'Catalogue' }).label)
-      .toBe('Saved to file · Not in project');
+      .toBe('Unsaved changes');
+    expect(documentSaveStatusMeta(doc, true, null, null, { state: 'saving', projectName: 'Catalogue' }).label).toBe('Saving…');
+    expect(documentSaveStatusMeta(doc, true, null, null, { state: 'failed', projectName: 'Catalogue', reason: 'Storage is full.' }))
+      .toMatchObject({ label: 'Could not save', tooltip: 'Could not save - Storage is full.' });
   });
 });
 

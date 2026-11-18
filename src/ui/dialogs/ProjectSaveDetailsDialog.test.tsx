@@ -2,12 +2,18 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { PROJECT_SAVE_DETAILS_COPY as COPY } from './projectSaveDetailsCopy';
 import { ProjectSaveDetailsDialog } from './ProjectSaveDetailsDialog';
 
-const mocks = vi.hoisted(() => ({ destination: vi.fn(), attempt: vi.fn(), save: vi.fn() }));
+const mocks = vi.hoisted(() => ({ destination: vi.fn(), attempt: vi.fn(), save: vi.fn(), saveCurrent: vi.fn() }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => ({
   readProjectSaveDestination: mocks.destination, readProjectSaveAttempt: mocks.attempt, saveProject: mocks.save,
+  saveCurrentDocument: mocks.saveCurrent,
 }) }));
 vi.mock('@/ui/primitives', () => ({ Dialog: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div> }));
 const destination: ProjectSaveDestination = { tabId: 'tab', documentId: 'doc', documentEpoch: 1,
@@ -24,6 +30,32 @@ beforeEach(() => { vi.clearAllMocks(); mocks.destination.mockReturnValue(destina
 afterEach(cleanup);
 
 describe('project save details', () => {
+  it('offers the project save independently of an earlier file attempt', () => {
+    const previousDocument = useEditorStore.getState().document;
+    const previousProjects = useLibraryStore.getState().projects;
+    const photo = { ...createBlankDocument(12, 12), id: destination.documentId! };
+    useEditorStore.setState({ document: photo });
+    rememberProjectDocumentLink(photo.id, { projectId: 'project', refId: 'photo' });
+    useLibraryStore.setState({ projects: [{
+      id: 'project', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [{
+        id: 'photo', title: 'Photo', width: 12, height: 12, layerCount: 1,
+        source: { kind: 'snapshot', tileDocumentId: 'original' }, addedAt: 1,
+      }],
+    }] });
+    const view = mount();
+    try {
+      expect(screen.queryByText(COPY.acknowledge)).toBeNull();
+      expect(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveCopy }).getAttribute('aria-disabled')).toBe('false');
+      fireEvent.click(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveTo('Catalogue') }));
+      expect(mocks.saveCurrent).toHaveBeenCalledOnce();
+      expect(mocks.save).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      forgetProjectDocumentLink(photo.id);
+      useEditorStore.setState({ document: previousDocument });
+      useLibraryStore.setState({ projects: previousProjects });
+    }
+  });
   it('leads with filename, where it went, when, and size; omits next-step when complete on disk and hides diagnostics behind Details', () => {
     mount();
     const status = screen.getByRole('status');

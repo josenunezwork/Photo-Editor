@@ -29,6 +29,8 @@ export interface GlobalKeymapActions {
   previewEffectSolo: (target: EffectSoloTarget | null) => boolean;
   openFilePicker: () => Promise<void>;
   saveProject: () => Promise<boolean>;
+  saveCurrentDocument?: () => Promise<boolean>;
+  leaveEditorForProjectHub?: () => Promise<void>;
   copyCompositeToClipboard: () => Promise<void>;
   cutPixelsToClipboard: () => Promise<void>;
   fitToWindow: () => void;
@@ -873,7 +875,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           // Cmd+Shift+P leaves the editor for the Project Hub, routing through the
           // same `openProjectHub` facade as the Window▸Project Hub menu command.
           if (key === 'p') {
-            openProjectHub();
+            if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub();
+            else openProjectHub();
             event.preventDefault();
             return;
           }
@@ -965,7 +968,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 's') {
-          void actions?.saveProject();
+          void (actions?.saveCurrentDocument ?? actions?.saveProject)?.();
           event.preventDefault();
           return;
         }

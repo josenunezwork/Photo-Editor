@@ -7,7 +7,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
 import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
-import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { getLayerChildren } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import {
@@ -72,8 +72,8 @@ class SaveDetailsLoadBoundary extends Component<{ children: ReactNode; onClose: 
   }
 }
 
-function SaveDetailsEntry({ actions, meta, className, savedProjectName }: {
-  actions: CanvasActions | null; meta: StatusBarMeta; className: string; savedProjectName: string | null;
+function SaveDetailsEntry({ actions, meta, className, savedProjectName, linked }: {
+  actions: CanvasActions | null; meta: StatusBarMeta; className: string; savedProjectName: string | null; linked: boolean;
 }) {
   const [visit, setVisit] = useState<Readonly<ProjectSaveDestination> | null>(null);
   // A new visit owns a fresh lazy request; Retry discards a failed one (retryableLazy).
@@ -86,9 +86,9 @@ function SaveDetailsEntry({ actions, meta, className, savedProjectName }: {
   useLayoutEffect(() => { if (visit && !currentVisit) setVisit(null); }, [currentVisit, visit]);
   const close = () => setVisit(null);
   return <>
-    <Tooltip content={SAVE_COPY.entry} side="top">
+    <Tooltip content={linked ? meta.tooltip : SAVE_COPY.entry} side="top">
       <button type="button" className={'focus-ring relative rounded px-1 transition-colors duration-150 ease-pro hover:bg-hover ' + className}
-        aria-label={meta.ariaLabel + ' ' + SAVE_COPY.entry} aria-haspopup="dialog" aria-expanded={currentVisit}
+        aria-label={meta.ariaLabel + ' ' + (linked ? SAVE_COPY.projectEntry : SAVE_COPY.entry)} aria-haspopup="dialog" aria-expanded={currentVisit}
         aria-disabled={!actions} onClick={(event) => {
           const destination = actions?.readProjectSaveDestination();
           if (destination && destination.kind !== 'no-document') {
@@ -250,10 +250,10 @@ export function StatusBar() {
     compareEffectsPeek,
   );
   const documentStructureMeta = documentStructureStatusMeta(document);
-  const linkedProjectId = document ? getProjectDocumentLink(document.id)?.projectId ?? null : null;
+  const linkedProjectId = useProjectDocumentLinkStore(() => document ? getProjectDocumentLink(document.id)?.projectId ?? null : null);
   const linkedProject = useLibraryStore((state) => linkedProjectId ? state.projects.find((entry) => entry.id === linkedProjectId) ?? null : null);
   useProjectCollectionSaveStore((state) => linkedProjectId ? state.epoch : 0);
-  const projectCollectionStatus = linkedProject ? resolveProjectCollectionSaveStatus(document, dirty, [linkedProject]) : null;
+  const projectCollectionStatus = resolveProjectCollectionSaveStatus(document, linkedProject ? [linkedProject] : []);
   const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination, projectCollectionStatus);
   const memoryMeta = documentMemoryStatusMeta(document, history);
   const transformMode = useEditorStore((state) => state.toolOptions.transformMode);
@@ -300,7 +300,7 @@ export function StatusBar() {
           <StatusValue className="hidden shrink-0 text-accent-hover min-[820px]:inline" meta={effectComparisonMeta} />
         ) : null}
         <span className="shrink-0">
-          <SaveDetailsEntry actions={canvasActions} className="text-muted" meta={saveStatusMeta} savedProjectName={savedProjectName} />
+          <SaveDetailsEntry actions={canvasActions} className="text-muted" meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} />
         </span>
         <AutosaveProtectionIndicator />
         <div className="hidden min-w-0 max-w-[640px] flex-[3_1_0%] items-center gap-2 border-l border-border pl-2 min-[760px]:flex">
@@ -338,7 +338,7 @@ export function StatusBar() {
           after it, which is how the shipped bar rendered `Mem 52 MBayer:`. A flat
           row cannot do that — the bar's own `overflow-hidden` is the only clip,
           and the fields that can truncate are the ones that give way. */}
-      <span className="shrink-0">State: <SaveDetailsEntry actions={canvasActions} className="text-secondary" meta={saveStatusMeta} savedProjectName={savedProjectName} /></span>
+      <span className="shrink-0">State: <SaveDetailsEntry actions={canvasActions} className="text-secondary" meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} /></span>
       <AutosaveProtectionIndicator />
       <span className={statusBarFieldClass('document-size')}>{dimensionText(document.width, document.height)}</span>
       <span className={statusBarFieldClass('document-dpi')}>{document.dpi.toString() + ' dpi'}</span>

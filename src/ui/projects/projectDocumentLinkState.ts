@@ -2,6 +2,7 @@ import { subscribeLocalProjectWrites } from '@/lib/library/libraryNotifications'
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoConflictOrigin, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
+import { create } from 'zustand';
 
 /**
  * In-memory linkage from a live editor {@link Document} back to the project
@@ -27,6 +28,8 @@ export interface ProjectDocumentLink {
 }
 
 export const projectDocumentLinks = new Map<string, ProjectDocumentLink>();
+export const projectDocumentsAtOpen = new WeakSet<Document>();
+export const useProjectDocumentLinkStore = create<{ epoch: number }>(() => ({ epoch: 0 }));
 const localHeads = new WeakMap<ProjectDocumentLink, { head: ProjectPhotoHead; versionIds: string[] }>();
 
 subscribeLocalProjectWrites((project, previous) => {
