@@ -1,0 +1,265 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BRAND_MARK_RULES,
+  detectOverlayText,
+  findBrandMark,
+  learnBrandMarks,
+  type BrandMarkRaster,
+} from './brandMarks';
+
+function canvas(width: number, height: number, rgb: readonly [number, number, number] = [255, 255, 255], alpha = 255): BrandMarkRaster {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    rgba[i * 4] = rgb[0];
+    rgba[i * 4 + 1] = rgb[1];
+    rgba[i * 4 + 2] = rgb[2];
+    rgba[i * 4 + 3] = alpha;
+  }
+  return { width, height, rgba };
+}
+
+function paintRect(image: BrandMarkRaster, x0: number, y0: number, w: number, h: number, rgb: readonly [number, number, number]) {
+  for (let y = Math.max(0, y0); y < Math.min(image.height, y0 + h); y++) {
+    for (let x = Math.max(0, x0); x < Math.min(image.width, x0 + w); x++) {
+      const p = (y * image.width + x) * 4;
+      image.rgba[p] = rgb[0];
+      image.rgba[p + 1] = rgb[1];
+      image.rgba[p + 2] = rgb[2];
+      image.rgba[p + 3] = 255;
+    }
+  }
+}
+
+/** Synthetic wordmark ("MAILBOXES · SALSBURY") matching the aspect and stroke structure of template family M1. */
+function paintWordmark(image: BrandMarkRaster, x0: number, y0: number, w: number, h: number) {
+  const topH = Math.max(4, Math.round(h * 0.56));
+  for (let k = 0; k < 8; k++) {
+    const gx = x0 + Math.round((k * w) / 8.2);
+    const gw = Math.max(2, Math.round(w * 0.085));
+    paintRect(image, gx, y0, gw, topH, [25, 32, 48]);
+    paintRect(image, gx, y0, Math.max(1, Math.round(gw * 0.45)), topH, [18, 24, 38]);
+  }
+  const ruleY = y0 + Math.round(h * 0.66);
+  paintRect(image, x0, ruleY, w, Math.max(1, Math.round(h * 0.06)), [175, 45, 45]);
+  const subY = y0 + Math.round(h * 0.78), subH = Math.max(2, h - (subY - y0));
+  for (let k = 0; k < 10; k++) {
+    paintRect(image, x0 + Math.round((k * w) / 10.2), subY, Math.max(1, Math.round(w * 0.065)), subH, [45, 52, 68]);
+  }
+}
+
+/** Synthetic rounded blue pill badge ("SALSBURY INDUSTRIES") matching template family M2 across scale tiers. */
+function paintPillBadge(image: BrandMarkRaster, x0: number, y0: number, w: number, h: number) {
+  const pillH = Math.max(6, Math.round(h * 0.76));
+  const rx = Math.max(2, Math.round(pillH * 0.35));
+  for (let dy = 0; dy < pillH; dy++) {
+    const cy = dy - (pillH - 1) / 2;
+    const trim = Math.max(0, Math.round(rx - Math.sqrt(Math.max(0, rx * rx - cy * cy))));
+    paintRect(image, x0 + trim, y0 + dy, Math.max(2, w - 2 * trim), 1, [32, 68, 128]);
+  }
+  // White lettering inside the blue pill.
+  for (let k = 0; k < 6; k++) {
+    const gx = x0 + Math.round(((k + 0.7) * w) / 7.2);
+    paintRect(image, gx, y0 + Math.round(pillH * 0.28), Math.max(2, Math.round(w * 0.08)), Math.max(3, Math.round(pillH * 0.44)), [250, 252, 255]);
+  }
+  // Tagline row beneath the pill.
+  const tagY = y0 + Math.round(h * 0.84), tagH = Math.max(2, h - (tagY - y0));
+  for (let k = 0; k < 4; k++) {
+    paintRect(image, x0 + Math.round(((k + 0.5) * w) / 4.8), tagY, Math.max(2, Math.round(w * 0.14)), tagH, [85, 92, 105]);
+  }
+}
+
+/** Paints dark engraved characters ("234" or "JOE") onto a product plaque so negative tests pin product typography. */
+function paintEngravedProductText(image: BrandMarkRaster, x0: number, y0: number, w: number, h: number, glyphs: number) {
+  paintRect(image, x0, y0, w, h, [188, 192, 198]);
+  for (let g = 0; g < glyphs; g++) {
+    const gx = x0 + Math.round(((g + 0.5) * w) / (glyphs + 0.6));
+    const gw = Math.max(6, Math.round(w * 0.16));
+    const gy = y0 + Math.round(h * 0.28), gh = Math.max(10, Math.round(h * 0.44));
+    paintRect(image, gx, gy, gw, 3, [24, 24, 28]);
+    paintRect(image, gx, gy + Math.floor(gh / 2), gw, 3, [24, 24, 28]);
+    paintRect(image, gx, gy + gh - 3, gw, 3, [24, 24, 28]);
+    paintRect(image, gx + gw - 3, gy, 3, gh, [24, 24, 28]);
+  }
+}
+
+describe('brandMarks set-level detector and fail-closed safety rules', () => {
+  it('never learns a mark from fewer than minimumWitnesses distinct products, duplicate hardware kits, engraved plaques ("234", "JOE"), or product legs entering corners', () => {
+    const set: BrandMarkRaster[] = [];
+    // Four distinct products with engraved text ("234", "JOE") on the product itself and no corner logo.
+    for (let i = 0; i < 4; i++) {
+      const img = canvas(360, 360);
+      paintEngravedProductText(img, 70 + i * 8, 95 + i * 6, 200, 140, i % 2 === 0 ? 3 : 4);
+      set.push(img);
+    }
+    // Four near-identical copies of a multi-part bolt kit with a loose part in the bottom-right corner count as 1 witness.
+    for (let dup = 0; dup < 4; dup++) {
+      const kit = canvas(360, 360);
+      paintRect(kit, 80, 90, 170, 50, [92, 94, 98]);
+      paintPillBadge(kit, 270, 326, 76, 24);
+      set.push(kit);
+    }
+    // Four distinct wide products whose legs reach from the centre into the bottom-right corner window.
+    for (let i = 0; i < 4; i++) {
+      const wide = canvas(360, 360);
+      paintRect(wide, 60 + i * 10, 40 + i * 8, 280 - i * 10, 305 - i * 8, [60 + i * 25, 85, 115]);
+      set.push(wide);
+    }
+
+    const learned = learnBrandMarks(set);
+    expect(learned.templates).toHaveLength(0);
+    // Engraved product plaques must never be flagged as overlay text either.
+    for (let i = 0; i < 4; i++) {
+      expect(detectOverlayText(set[i]!, null)).toBeNull();
+    }
+  });
+
+  it('refuses to learn when only two distinct products share a mark (below minimumWitnesses = 3)', () => {
+    expect(BRAND_MARK_RULES.minimumWitnesses).toBe(3);
+    const two = [0, 1].map(i => {
+      const img = canvas(320, 320);
+      paintRect(img, 80 + i * 30, 40, 120, 220, [70 + i * 60, 100, 130]);
+      paintPillBadge(img, 238, 292, 80, 27);
+      return img;
+    });
+    expect(learnBrandMarks([...two, canvas(320, 320)]).templates).toHaveLength(0);
+  });
+
+  it('learns a shared mark across resolutions, preserves an adjacent product leg, and never matches transparent cutouts', () => {
+    const a = canvas(320, 320);
+    paintRect(a, 85, 30, 130, 245, [145, 148, 154]);
+    paintPillBadge(a, 238, 292, 80, 27);
+
+    const b = canvas(320, 320);
+    paintRect(b, 95, 50, 110, 210, [42, 98, 158]);
+    paintPillBadge(b, 235, 290, 80, 27);
+
+    const c = canvas(640, 640);
+    paintRect(c, 180, 90, 260, 420, [175, 150, 120]);
+    paintPillBadge(c, 476, 584, 160, 54);
+
+    // Rear leg ending 4 px left of the badge: separated by plain white pixels, so leg pixels stay untouched.
+    const legNear = canvas(320, 320);
+    paintRect(legNear, 90, 30, 145, 240, [30, 95, 145]);
+    paintRect(legNear, 228, 270, 6, 28, [30, 95, 145]); // leg ends at x = 233, badge starts at x = 238
+    paintPillBadge(legNear, 238, 292, 80, 27);
+
+    const set = learnBrandMarks([a, b, c, legNear]);
+    expect(set.templates).toHaveLength(1);
+    expect(set.templates[0]).toMatchObject({ corner: 'bottom-right', witnesses: 4 });
+
+    const hit = findBrandMark(legNear, set);
+    expect(hit).not.toBeNull();
+    expect(hit!.onPlainBackground).toBe(true);
+    expect(hit!.touchesProduct).toBe(false);
+    expect(hit!.confidence).toBeGreaterThanOrEqual(0.5);
+    // Leg pixel (232, 292) must not be covered by the mark's ink mask.
+    const inBox = 232 >= hit!.box.x && 232 < hit!.box.x + hit!.box.width && 292 >= hit!.box.y && 292 < hit!.box.y + hit!.box.height;
+    const legMasked = inBox ? hit!.ink[(292 - hit!.box.y) * hit!.box.width + (232 - hit!.box.x)]! : 0;
+    expect(legMasked).toBe(0);
+
+    // Transparent source cutouts never report a corner mark.
+    const cutout = canvas(320, 320, [255, 255, 255], 0);
+    paintRect(cutout, 90, 40, 140, 230, [90, 100, 110]);
+    paintPillBadge(cutout, 238, 292, 80, 27);
+    expect(findBrandMark(cutout, set)).toBeNull();
+  });
+
+  it('reports marks touching a product or pasted over a full-bleed surface with onPlainBackground = false', () => {
+    const studio = [0, 1, 2].map(i => {
+      const img = canvas(320, 320);
+      paintRect(img, 70 + i * 14, 35 + i * 8, 125, 215, [110 + i * 30, 120, 130]);
+      paintPillBadge(img, 238, 292, 80, 27);
+      return img;
+    });
+    const set = learnBrandMarks(studio);
+    expect(set.templates).toHaveLength(1);
+
+    // Case 1: Mark pasted on an opaque white card over a full-bleed steel interior.
+    const pastedCard = canvas(320, 320, [145, 148, 152]);
+    paintRect(pastedCard, 230, 284, 90, 36, [255, 255, 255]);
+    paintPillBadge(pastedCard, 238, 292, 80, 27);
+    const overSteel = findBrandMark(pastedCard, set);
+    expect(overSteel).not.toBeNull();
+    expect(overSteel!.onPlainBackground).toBe(false);
+
+    // Case 2: Product extends directly into the badge so there is no plain gap.
+    const touching = canvas(320, 320);
+    paintRect(touching, 80, 40, 162, 265, [45, 75, 110]); // reaches x = 241, y = 304 inside badge
+    paintPillBadge(touching, 238, 292, 80, 27);
+    const hitTouching = findBrandMark(touching, set);
+    expect(hitTouching).not.toBeNull();
+    expect(hitTouching!.touchesProduct).toBe(true);
+    expect(hitTouching!.onPlainBackground).toBe(false);
+  });
+
+  it('documents the two real catalogue mark templates (Mailboxes wordmark at 1000px and Salsbury pill across 320/420/1000px)', () => {
+    // Template 1 (M1): 1000 x 1000 Mailboxes wordmark at (754, 928, 226 x 52), 20 px right/bottom inset (22.6% x 5.2%).
+    const mailboxes = [0, 1, 2].map(i => {
+      const img = canvas(1000, 1000);
+      paintRect(img, 220 + i * 25, 110 + i * 20, 520 - i * 20, 740 - i * 30, [160 - i * 25, 165, 172]);
+      paintWordmark(img, 754, 928, 226, 52);
+      return img;
+    });
+    // Template 2 (M2): Salsbury blue pill across three resolutions and three pre-downscaled width tiers:
+    // - M2a (25.0% tier): 320x320 at (238, 292, 80x27), 420x420 at (312, 383, 105x35), 1000x1000 at (743, 912, 247x82)
+    // - M2b (21.2% tier): 320x320 at (250, 295, 68x23)
+    // - M2c (19.1% tier): 320x320 at (256, 294, 61x22)
+    const m2a320 = canvas(320, 320); paintRect(m2a320, 95, 24, 120, 260, [130, 135, 142]); paintPillBadge(m2a320, 238, 292, 80, 27);
+    const m2a420 = canvas(420, 420); paintRect(m2a420, 110, 35, 185, 330, [75, 110, 150]); paintPillBadge(m2a420, 312, 383, 105, 35);
+    const m2a1000 = canvas(1000, 1000); paintRect(m2a1000, 190, 340, 620, 280, [55, 60, 68]); paintPillBadge(m2a1000, 743, 912, 247, 82);
+    const m2b320 = canvas(320, 320); paintRect(m2b320, 80, 30, 150, 245, [155, 125, 95]); paintPillBadge(m2b320, 250, 295, 68, 23);
+    const m2c320 = canvas(320, 320); paintRect(m2c320, 105, 28, 110, 250, [95, 105, 120]); paintPillBadge(m2c320, 256, 294, 61, 22);
+
+    const set = learnBrandMarks([...mailboxes, m2a320, m2a420, m2a1000, m2b320, m2c320]);
+    expect(set.templates).toHaveLength(2);
+    const [pillTemplate, wordmarkTemplate] = set.templates[0]!.witnesses >= set.templates[1]!.witnesses
+      ? [set.templates[0]!, set.templates[1]!]
+      : [set.templates[1]!, set.templates[0]!];
+    expect(pillTemplate.witnesses).toBe(5);
+    expect(pillTemplate.scaleAnchors.length).toBeGreaterThanOrEqual(3);
+    expect(wordmarkTemplate.witnesses).toBe(3);
+
+    for (const img of mailboxes) {
+      const hit = findBrandMark(img, set);
+      expect(hit).toMatchObject({ template: wordmarkTemplate.id, corner: 'bottom-right', onPlainBackground: true });
+    }
+    for (const img of [m2a320, m2a420, m2a1000, m2b320, m2c320]) {
+      const hit = findBrandMark(img, set);
+      expect(hit).toMatchObject({ template: pillTemplate.id, corner: 'bottom-right', onPlainBackground: true });
+    }
+  });
+
+  it('reports cross-boundary crimson overlay text (including drop-shadowed script) as high confidence, in-bounds red script as low, and ignores cherry wood', () => {
+    // Warm cherry-oak doors (R > G >> B) are never overlay text.
+    const cherryWood = canvas(320, 320);
+    paintRect(cherryWood, 90, 25, 140, 260, [168, 96, 52]);
+    expect(detectOverlayText(cherryWood)).toBeNull();
+
+    // Cross-boundary red text ("Custom Configurations…") with a neutral grey drop shadow extending onto white backdrop.
+    const crossWithShadow = canvas(400, 400);
+    paintRect(crossWithShadow, 110, 70, 160, 250, [178, 182, 188]);
+    for (let k = 0; k < 8; k++) {
+      const gx = 95 + k * 30, gy = 165 + (k % 2) * 4;
+      // Grey drop shadow (-3, +3) bridging from the mailbox onto the white margin.
+      paintRect(crossWithShadow, gx - 3, gy + 3, 18, 5, [182, 182, 185]);
+      paintRect(crossWithShadow, gx - 3, gy + 8, 5, 18, [182, 182, 185]);
+      // Crimson glyph strokes (G ≈ B).
+      paintRect(crossWithShadow, gx, gy, 18, 5, [215, 92, 90]);
+      paintRect(crossWithShadow, gx, gy + 5, 5, 18, [215, 92, 90]);
+    }
+    const highOverlay = detectOverlayText(crossWithShadow);
+    expect(highOverlay).not.toBeNull();
+    expect(highOverlay!.confidence).toBe('high');
+
+    // Thin red script wholly inside a dark-rimmed container is advisory low-confidence only.
+    const inBoundsLabel = canvas(400, 400);
+    paintRect(inBoundsLabel, 120, 50, 160, 300, [48, 52, 58]);
+    paintRect(inBoundsLabel, 132, 90, 136, 220, [242, 244, 246]);
+    for (let k = 0; k < 6; k++) {
+      paintRect(inBoundsLabel, 150 + k * 16, 175, 10, 4, [210, 80, 82]);
+      paintRect(inBoundsLabel, 150 + k * 16, 179, 4, 14, [210, 80, 82]);
+    }
+    const lowOverlay = detectOverlayText(inBoundsLabel);
+    expect(lowOverlay).toMatchObject({ confidence: 'low', kinds: ['in-bounds-coloured-text'] });
+  });
+});
