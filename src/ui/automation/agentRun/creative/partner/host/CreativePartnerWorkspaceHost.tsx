@@ -105,6 +105,7 @@ import { useAskInitialRequest } from './useAskInitialRequest';
 import { useAskDraftReplacement } from './useAskDraftReplacement';
 import { AskDraftReplacementReview } from './AskDraftReplacementReview';
 import { ASK_DRAFT_REPLACEMENT_COPY } from './askDraftReplacementCopy';
+import { stepAskSetTiles } from '@/ui/automation/agentRun/creative/partner/askSetTileKeys';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Surfaces and Pure Helpers  — Lazy sheets, engine fallbacks and the exported session helpers tests call.
@@ -327,7 +328,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     open: () => setSetSheetOpen(true),
   }), [kept]);
   const inlineSetReviewOpen = inlineSetReview && askSet.view.open;
-  return <div className="flex h-full min-h-0 flex-col">
+  return <div className="flex h-full min-h-0 flex-col" onKeyDown={stepAskSetTiles}>
     {exportPlan && project && exportPlan.project.id === project.id && actions ? <div className="max-h-[45%] shrink-0 overflow-y-auto p-2"><Suspense fallback={null}><AskProjectExport key={exportPlan.id} plan={exportPlan} actions={actions} active={activeProjectExport(props)} onReply={(text, ids) => {
       if (!projectConversation.update(messages => [...messages, { id: `ask-export-result-${Date.now()}`, role: 'assistant', text, photoIds: ids }])) setStorageFailed(true);
     }} /></Suspense></div> : null}
@@ -919,6 +920,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return result.code === 'captured' ? result : null;
   }, []);
   const readPhotoStatistics = useCallback(() => session?.peekPhotoStatistics?.() ?? null, [session]);
+  // Rendered off-screen on this device for the engine panel's stand-in; nothing is sent, kept or recorded.
+  const renderQuickVersion = useCallback(async (text: string, longEdge: number, signal: AbortSignal) =>
+    sessionRef.current?.renderQuickVersion?.(text, longEdge, signal) ?? null, []);
   const observePhotoStatistics = useCallback((listener: () => void) => session?.subscribePhotoStatistics?.(listener) ?? (() => undefined), [session]);
   const measuredStatistics = useSyncExternalStore(observePhotoStatistics, readPhotoStatistics, readPhotoStatistics);
   const currentPhoto = photoNow();
@@ -1764,7 +1768,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         slots={{ project: <>{currentDocumentId && !projectWorkspace?.thread && (messages.length > 0 || photoStorageFailed) ? <p className="mb-3 text-[11px] text-secondary">{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null}{projectWorkspace?.controls}</>, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: generalImageTasksAvailable && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text); }} /> : null,
           engineEstimate: generalImageTasksAvailable && connection.phase === 'connected' && (estimate.minutes !== null || estimate.costMicros !== null) && (engineWordsPending || draft.text.trim().length === 0) ? <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span className="inline-block rounded-full border border-border px-2 py-1">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, engineSetup?.allowImageServices ? null : estimate.costMicros)}</span>{engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div> : null,
-          selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={() => changeDraft({ text: '', context: null })} initialGoal={connectionGoal ?? draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { if (!open) setConnectionGoal(null); setGeneralImageOpen(open); if (open) setBody('conversation'); }} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
+          selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={() => changeDraft({ text: '', context: null })} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { if (!open) setConnectionGoal(null); setGeneralImageOpen(open); if (open) setBody('conversation'); }} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);

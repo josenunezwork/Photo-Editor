@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
 import type { SnapshotFidelity } from '@/lib/library/types';
@@ -6,7 +6,7 @@ import { shortenName } from '@/lib/shell/copyFormat';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { askSetProgress } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
-import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import type {
   AskSetInspectionView,
   AskSetResolvedScope,
@@ -41,6 +41,15 @@ export interface AskSetReviewSurfaceProps {
 }
 
 type PhotoPoint = { readonly x: number; readonly y: number };
+
+function CompareUnavailable() {
+  return <p role="status" className="p-4 text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loadFailed}</p>;
+}
+
+// Compare and its set measurements download on the first switch to Compare, not with the review.
+const AskSetCompareView = lazy(() => import('./AskSetCompareView').catch(() => ({ default: CompareUnavailable })));
+
+type ReviewMode = 'results' | 'compare';
 
 /** Maps a click to normalized photo coordinates, honouring object-contain letterboxing; null outside or before decode. */
 function photoPointFromClick(img: HTMLImageElement | null, clientX: number, clientY: number): PhotoPoint | null {
@@ -456,6 +465,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   } = props;
   const headingId = useId();
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
+  const [mode, setMode] = useState<ReviewMode>('results');
 
   useEffect(() => {
     if (!view.open || inline || typeof document === 'undefined') {
@@ -561,6 +571,20 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </select>
           ) : null}
 
+          <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="inline-flex">
+            {(['results', 'compare'] as const).map((option, index) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={mode === option}
+                onClick={() => setMode(option)}
+                className={`${ASK_CONTROL_CLASS} ${index === 0 ? 'rounded-r-none' : '-ml-px rounded-l-none'} ${mode === option ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+              >
+                {ASK_SET_COMPARE_COPY[option]}
+              </button>
+            ))}
+          </div>
+
           {view.preparing || view.keepingAll ? (
             <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>
               {COPY.stopPreparing}
@@ -634,6 +658,10 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       >
         {view.tiles.length === 0 ? (
           <p className="p-4 text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
+        ) : mode === 'compare' ? (
+          <Suspense fallback={<p role="status" className="p-4 text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
+            <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={onInspectTile100} />
+          </Suspense>
         ) : (
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
             {view.tiles.map(tile => (

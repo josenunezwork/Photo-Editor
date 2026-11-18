@@ -152,3 +152,40 @@ export const ASK_SET_REVIEW_COPY = {
   replyOutOfRange: (requested: number, total: number) =>
     `Tile #${requested} is outside this review (#1–#${total}).`,
 };
+
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+
+export const ASK_SET_COMPARE_COPY = {
+  modeLabel: 'Review layout',
+  results: 'Results',
+  compare: 'Compare',
+  loading: 'Measuring the set…',
+  loadFailed: 'This device could not open the comparison. Results still shows every draft.',
+  measuring: (done: number, total: number) => `Measuring ${done} of ${countNoun(total, 'draft')}…`,
+  consistent: (count: number) => `Product size and brightness look consistent across ${countNoun(count, 'draft')}.`,
+  differs: (count: number, compared: number) => `${countNoun(count, 'draft')} of ${compared} differ${count === 1 ? 's' : ''} from the rest of the set. Select a badge to inspect it at 100%.`,
+  tooFew: 'Compare needs at least three drafts with a result.',
+  sizeSkipped: (count: number) => ` Product size is compared on plain backdrops only; ${countNoun(count, 'draft')} left out.`,
+  informationOnly: 'Badges are information only; nothing changes until you Keep.',
+  badge: {
+    smaller: 'Smaller product',
+    larger: 'Larger product',
+    darker: 'Darker',
+    brighter: 'Brighter',
+  },
+  badgeDetail: {
+    smaller: (value: number, set: number) => `Product fills ${percent(value)} of the frame; the set's middle is ${percent(set)}.`,
+    larger: (value: number, set: number) => `Product fills ${percent(value)} of the frame; the set's middle is ${percent(set)}.`,
+    darker: (value: number, set: number) => `Lightness ${Math.round(value)}; the set's middle is ${Math.round(set)} (of 100).`,
+    brighter: (value: number, set: number) => `Lightness ${Math.round(value)}; the set's middle is ${Math.round(set)} (of 100).`,
+  },
+  badgeLabel: (badge: string, ordinal: number, name: string, detail: string) => `${badge}: inspect #${ordinal} ${name} at 100%. ${detail}`,
+  notCompared: 'Not compared',
+} as const;
+
+/** Ask opened on a set, before any request: the photos it covers and its starting points. */
+export const ASK_SET_START_COPY = {
+  photos: 'Photos in this set',
+  morePhotos: (count: number) => `+${count.toString()}`,
+  morePhotosLabel: (count: number) => `and ${countNoun(count, 'more photo')}`,
+};

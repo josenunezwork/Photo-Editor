@@ -21,6 +21,7 @@ import {
   compileAskBackgroundStarterDocumentV1,
   compileAskStarterDocumentV1,
   computeAskStarterFallbackStatistics,
+  renderAskQuickVersionV1,
   renderAskStarterThumbnailsBatchV1,
   resampleAskStarterBackgroundMaskV1,
   type AskStarterWorkingCutoutV1,
@@ -694,4 +695,50 @@ it('passes byte-identical native documents to the sampler for ordinary photos ac
     encodePixels: () => 'data:image/test;', onLook: () => undefined, onRanked: () => undefined });
   expect(samples).toEqual(expected.map(value => JSON.stringify(value)));
   expect(setMask).not.toHaveBeenCalled();
+});
+
+describe('the on-device quick version shown while a connected engine works', () => {
+  const quickRenderer = (sampled: string[], setMask = vi.fn()): CreativePartnerStarterThumbnailRenderer => ({
+    getSourceRevision: () => 1, resources: { getTexture: () => ({}), getMaskGeneration: () => 0 },
+    createDraftThumbnailSampler: (_document, longEdge) => ({ width: longEdge, height: Math.round(longEdge * 0.75), scale: longEdge / 4000, setMask,
+      sample: variant => {
+        sampled.push(variant.layers.flatMap(layer => layer.effects.map(effect => effect.type)).join(','));
+        const width = longEdge, height = Math.round(longEdge * 0.75), data = new Uint8Array(width * height * 4);
+        for (let i = 0; i < data.length; i += 4) data.set([60 + (i >> 2) % 90, 70, 90 + (i >> 4) % 60, 255], i);
+        return { width, height, data };
+      }, dispose: () => undefined }),
+  });
+
+  it('renders the lighting stand-in at the asked size without changing the document', async () => {
+    const document = createBlankDocument(4000, 3000);
+    const before = JSON.stringify(document);
+    const sampled: string[] = [];
+    const encoded: number[] = [];
+    const url = await renderAskQuickVersionV1({ source: { document, renderer: quickRenderer(sampled), contentKey: 'k' }, text: 'Make it warmer and brighter',
+      longEdge: 64, signal: new AbortController().signal, encodePixels: pixels => { encoded.push(pixels.width); return 'data:image/test;quick'; } });
+    expect(url).toBe('data:image/test;quick');
+    expect(encoded).toEqual([64]);
+    expect(sampled.at(-1)).toMatch(/exposure|temperature/u);
+    expect(JSON.stringify(document)).toBe(before);
+  });
+
+  it('masks a background stand-in with the subject cutout, and shows nothing without one', async () => {
+    const document = createBlankDocument(4000, 3000);
+    const setMask = vi.fn();
+    const cutout: AskStarterWorkingCutoutV1 = { width: 40, height: 30, alpha: new Uint8Array(1200).fill(255), backgroundFeatureless: false };
+    const url = await renderAskQuickVersionV1({ source: { document, renderer: quickRenderer([], setMask), contentKey: 'k' }, text: 'Make the background white',
+      longEdge: 64, signal: new AbortController().signal, peekSubjectCutout: () => cutout, encodePixels: () => 'data:image/test;white' });
+    expect(url).toBe('data:image/test;white');
+    expect(setMask).toHaveBeenCalledTimes(2);
+    expect(setMask.mock.calls[0]![1]).toBeInstanceOf(Float32Array);
+    expect(setMask.mock.calls[1]![1]).toBeNull();
+    expect(await renderAskQuickVersionV1({ source: { document, renderer: quickRenderer([]), contentKey: 'k' }, text: 'Make the background white',
+      longEdge: 64, signal: new AbortController().signal, prepareSubjectCutout: async () => null, encodePixels: () => 'data:image/test;white' })).toBeNull();
+  });
+
+  it('shows nothing once the photo it was made from has changed', async () => {
+    const document = createBlankDocument(4000, 3000);
+    expect(await renderAskQuickVersionV1({ source: { document, renderer: quickRenderer([]), contentKey: 'k' }, text: 'Make it warmer and brighter',
+      longEdge: 64, signal: new AbortController().signal, isCurrent: () => false, encodePixels: () => 'data:image/test;quick' })).toBeNull();
+  });
 });

@@ -1,7 +1,7 @@
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { useAskStageFit } from './useAskStageFit';
-import { loadAskAtIdle } from '@/lib/shell/askPhotoOpen';
+import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
 import { Minimize2, PanelsLeftRight, RefreshCw, X } from 'lucide-react';
 import {
   Suspense,
@@ -193,6 +193,11 @@ const prefetchEditorChrome = (): void => {
 // `@/lib/shell/agentWorkspaceLayout`, deliberately outside `src/ui/automation`, so
 // AppShell can know whether the workspace is open without reaching the graph.
 const importAskWorkspace = () => import('@/ui/automation/agentRun/workspace/AgentWorkspaceShell');
+// Ask on a project selection also shows its set starting points, which load as their own small chunk.
+const importAskForSelection = () => Promise.all([
+  importAskWorkspace(),
+  import('@/ui/automation/agentRun/creative/partner/AskSetStartingPoints'),
+]);
 const AgentWorkspaceShell = __AGENT_RUNS__
   ? retryableLazy(async () => ({
       default: (
@@ -568,6 +573,7 @@ export function AppShell() {
     const rect = document.getElementById('canvas-workspace')?.getBoundingClientRect();
     if (rect) useEditorStore.getState().setCanvasSize({ width: rect.width, height: rect.height, dpr: window.devicePixelRatio || 1 });
   }, [photoReserved, hubOpen, photoDocumentId, pendingPhotoId]);
+  useEffect(() => (__AGENT_RUNS__ ? preloadAskOnProjectSelection(importAskForSelection) : undefined), []);
   useEffect(() => {
     if (!pendingPhotoId) return;
     const state = useAgentWorkspaceStore.getState();

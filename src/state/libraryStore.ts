@@ -54,6 +54,7 @@ import {
   type VersionSaveEvictionOptionsV1,
 } from '@/lib/library/libraryDb';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
+import { markedProject, unmarkedProject, type ReviewMark, type ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
 import type { ProjectNameReservation } from '@/lib/library/projectNames';
 import type {
   LibraryDocumentRef,
@@ -367,6 +368,15 @@ interface LibraryState {
    * bumps `updatedAt`, and persists. Returns the native result after cache publication.
    */
   setDocumentFlag: (projectId: string, refId: string, flag: 'pick' | 'reject' | null) => Promise<ProjectMutationResult>;
+  /**
+   * Rates or flags many photos in one transaction and one project write.
+   * The receipt lists each photo that changed with its earlier value, for Undo;
+   * it is `null` when nothing changed or the project is gone.
+   */
+  setDocumentsMark: (projectId: string, refIds: readonly string[], mark: ReviewMark) =>
+    Promise<{ result: ProjectMutationResult; receipt: ReviewMarkReceipt | null }>;
+  /** Puts back a batched mark's earlier values in one write, leaving photos marked again since untouched. */
+  undoDocumentsMark: (receipt: ReviewMarkReceipt) => Promise<ProjectMutationResult>;
   /**
    * Records a new saved version of a snapshot-backed document. The CALLER first
    * persists the new head snapshot via `saveProjectDocumentSnapshotDetailed`
@@ -972,6 +982,23 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       };
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    return result;
+  },
+
+  setDocumentsMark: async (projectId, refIds, mark) => {
+    let receipt: ReviewMarkReceipt | null = null;
+    const result = await mutateProject(projectId, (project) => {
+      const marked = markedProject(project, refIds, mark, Date.now());
+      receipt = marked?.receipt ?? null;
+      return marked?.project ?? null;
+    });
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    return { result, receipt: result.status === 'changed' ? receipt : null };
+  },
+
+  undoDocumentsMark: async (receipt) => {
+    const result = await mutateProject(receipt.projectId, (project) => unmarkedProject(project, receipt, Date.now()));
+    set((state) => ({ projects: applyProjectMutation(state.projects, receipt.projectId, result, true) }));
     return result;
   },
 
