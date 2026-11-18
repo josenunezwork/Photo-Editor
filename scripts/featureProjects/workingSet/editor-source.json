@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4686010f3d5b56e753b1df1955de37c5a20040f2",
-  "editorRevision": "4686010f3d5b56e753b1df1955de37c5a20040f2",
+  "qualifiedBase": "02464680f2414ee3356d4570bc22235e5533b015",
+  "editorRevision": "02464680f2414ee3356d4570bc22235e5533b015",
   "files": [
     {
       "path": "index.html",
@@ -5396,8 +5396,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "ab0dcb5a0449b4be877fa38eca1fc42863f53d910ee7cb1d283c038758820161",
-      "bytes": 5789
+      "sha256": "9a946e9c4652fb8de14cfbad068c43352ca727e0e7f9f566a677cb89253a6f2a",
+      "bytes": 5792
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalFraming.ts",
@@ -5491,8 +5491,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodSamProtocol.ts",
-      "sha256": "8c59c67aadc7f27b734de33f18023d2c4483c803c0ae0313735a4916fbf7404a",
-      "bytes": 2791
+      "sha256": "6aaabd286029493f0435ab8f312207416e060f51816686e4ad42448a7d09c3ce",
+      "bytes": 2840
     },
     {
       "path": "src/lib/automation/generalImage/methodSampleProof.ts",
@@ -8455,19 +8455,24 @@
       "bytes": 3568
     },
     {
+      "path": "src/lib/segmentation/localSamIdentity.ts",
+      "sha256": "349116a46fd8b1b11573309261fe772712b558c269b0d691256397ac4296b41b",
+      "bytes": 311
+    },
+    {
       "path": "src/lib/segmentation/localSamRaster.ts",
       "sha256": "3f0372604f9afdb66c4beb2dbad05eb5f586b16aec1110cb64f5ccc5aba59345",
       "bytes": 1632
     },
     {
       "path": "src/lib/segmentation/sam31Protocol.ts",
-      "sha256": "30d71783fbed04f4ef339655ac3dc55f11dcde22a5c07b0d622a8f6fe27daff4",
-      "bytes": 10466
+      "sha256": "278733a2bd488ca20f6b59e71276201d7dfbf2b8e80bca2a425c2e6e3739967c",
+      "bytes": 10406
     },
     {
       "path": "src/lib/segmentation/samSelectionProtocol.ts",
-      "sha256": "cc138caf26b0fb95abb90d8b031bd7dad8c89c28eef5cbe99c310debb35811f1",
-      "bytes": 9717
+      "sha256": "9e117b55d3ef33f4bbac147e03d3e0edc1618e1c17ebe9db38a98c308da4c4bc",
+      "bytes": 9545
     },
     {
       "path": "src/lib/selection/refinementMask.ts",
