@@ -1,8 +1,10 @@
 import { useId, useRef, useState } from 'react';
+import type { Size } from '@/lib/marketplace/types';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_SIZES, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
+import { sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
 
@@ -15,6 +17,11 @@ interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' 
   readonly onUseOnDevice: () => void;
   readonly onReturnToResults?: () => void;
   readonly localOnly?: boolean;
+  readonly photoSize?: Size;
+  readonly exactPhotoSize?: boolean;
+  readonly measuredMargin?: boolean;
+  readonly sizeScope?: readonly Size[];
+  readonly onUsePhotoSize?: () => void;
 }
 
 function marginPercent(margin: number) {
@@ -40,19 +47,21 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 const INPUT = 'focus-ring rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, ...engineProps }: Props) {
+export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, sizeScope, onUsePhotoSize, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
   const anchorHelpId = useId();
   const sizeHelpId = useId();
   const sizeErrorId = useId();
+  const largerSizeId = useId();
   const backgroundErrorId = useId();
   const backgroundBriefId = useId();
   const [editingCustomSize, setEditingCustomSize] = useState(false);
   const size = settings.size ?? HAND_BUILT_DEFAULTS.size;
   const preset = SIZE_PRESETS.find(([, value]) => value.width === size.width && value.height === size.height);
-  const selectedSize = editingCustomSize ? 'custom' : preset?.[0] ?? 'custom';
+  const selectedSize = editingCustomSize ? 'custom' : photoSize && sameProjectMethodSize(photoSize, size) ? 'photos' : preset?.[0] ?? 'custom';
+  const smallerCount = sizeScope ? smallerProjectMethodPhotos(sizeScope, size).length : 0;
   const sizeIssue = handBuiltSizeIssue(size);
   const backgroundValid = validHandBuiltBackground(settings.background);
   const backgroundConflictsWithBrief = backgroundValid && settings.background.toLowerCase() !== HAND_BUILT_DEFAULTS.background
@@ -71,17 +80,21 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     <fieldset className="grid gap-3" disabled={engineBusy}>
       <div className="grid gap-2 text-[12px] text-primary">
         <label className="grid w-fit gap-1">{COPY.resultSizeLabel}
-          <select className={INPUT} onChange={event => {
-            const selection = SIZE_PRESETS.find(([id]) => id === event.currentTarget.value);
-            setEditingCustomSize(!selection);
-            if (selection) onSettingsChange({ ...settings, size: selection[1] });
+          <select aria-describedby={!sizeIssue && smallerCount ? largerSizeId : undefined} className={`${INPUT} max-w-full`} onChange={event => {
+            const choice = event.currentTarget.value;
+            const selection = SIZE_PRESETS.find(([id]) => id === choice);
+            setEditingCustomSize(choice === 'custom');
+            if (choice === 'photos') onUsePhotoSize?.();
+            else if (selection) onSettingsChange({ ...settings, size: selection[1] });
           }} value={selectedSize}>
+            {photoSize ? <option value="photos">{(exactPhotoSize ? COPY.sameAsPhotos : COPY.fittedToPhotos)(photoSize.width, photoSize.height)}</option> : null}
             {SIZE_PRESETS.map(([id, { width, height }]) => <option key={id} value={id}>
               {width === height ? COPY.squareSize(width) : COPY.portraitSize(width, height)}
             </option>)}
             <option value="custom">{COPY.customSize}</option>
           </select>
         </label>
+        {!sizeIssue && smallerCount ? <p className="text-[11px] text-secondary" id={largerSizeId} role="status">{COPY.largerSizeWarning(smallerCount)}</p> : null}
         {selectedSize === 'custom' ? <>
           <div className="flex flex-wrap gap-3">
             {([['width', COPY.sizeWidth], ['height', COPY.sizeHeight]] as const).map(([axis, label]) => <label className="grid gap-1" key={axis}>{label}
@@ -99,7 +112,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
       <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
         <label className="grid w-56 gap-1 text-[12px] text-primary">
           <span>{COPY.margin} <span aria-hidden="true" className="ml-1 tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span></span>
-          <input max={20} min={5} onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
+          <input max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100} onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
             ref={marginSlider} step="any" type="range" value={settings.margin * 100} />
         </label>
         <fieldset aria-describedby={backgroundConflictsWithBrief ? backgroundBriefId : undefined} className="grid min-w-0 gap-1.5 text-[12px] text-primary"><legend className="mb-1">{COPY.background}</legend>
@@ -136,7 +149,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     </fieldset>
     <div className="text-[12px] text-secondary" role="status">
       {!backgroundValid ? <p id={backgroundErrorId}>{COPY.backgroundInvalid}</p> : null}
-      {!sizeIssue && backgroundValid ? <p>{projectMethodSettingsSummary(settings)}</p> : null}
+      {!sizeIssue && backgroundValid ? <p>{projectMethodSettingsSummary(settings)}{measuredMargin ? ` ${COPY.measuredMargin}` : ''}</p> : null}
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <button aria-describedby={tryDescription} className={`${PRIMARY} w-fit`}
