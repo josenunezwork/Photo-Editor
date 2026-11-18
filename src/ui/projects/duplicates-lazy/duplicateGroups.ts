@@ -33,13 +33,17 @@ export async function groupDuplicates(photos: readonly DuplicatePhoto[], pause: 
   let sliceStart = performance.now();
   for (const photo of [...photos].sort(keeperOrder)) {
     let group: DuplicatePhoto[] | undefined;
+    // Every member must match every other member because any of them can become keeper.
     for (const candidates of groups) {
-      if (performance.now() - sliceStart > 5) {
-        await pause();
-        sliceStart = performance.now();
+      let matches = true;
+      for (const other of candidates) {
+        if (performance.now() - sliceStart > 5) {
+          await pause();
+          sliceStart = performance.now();
+        }
+        if (!samePhoto(photo, other, matcher)) { matches = false; break; }
       }
-      // Every member must match every other member because any of them can become keeper.
-      if (candidates.every(other => samePhoto(photo, other, matcher))) { group = candidates; break; }
+      if (matches) { group = candidates; break; }
     }
     if (group) group.push(photo);
     else groups.push([photo]);

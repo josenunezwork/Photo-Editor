@@ -30,6 +30,7 @@ describe('duplicate suggestions', () => {
     const original = sample();
     expect(matcher.matches(original, sample({ compressionNoise: 2 }), 1)).toBe(true);
     expect(matcher.matches(original, sample({ border: 2.56 }), 1)).toBe(true);
+    expect(matcher.matches(original, sample({ border: -2.56 }), 1)).toBe(true);
     expect(matcher.matches(original, sample({ color: [124, 85, 64] }), 1)).toBe(false);
     expect(matcher.matches(original, sample({ doors: 3 }), 1)).toBe(false);
   });

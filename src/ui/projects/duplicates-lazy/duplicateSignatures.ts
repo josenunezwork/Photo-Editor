@@ -5,6 +5,7 @@ const SIGNATURE_EDGE = SIGNATURE_INPUT_EDGE / 2;
 const TILE_EDGE = 8;
 const TILES_PER_ROW = SIGNATURE_EDGE / TILE_EDGE;
 const CHANNELS = 4;
+const MAX_REGISTERED_SIGNATURES = 48;
 
 interface Crop { left: number; top: number; right: number; bottom: number }
 
@@ -54,11 +55,15 @@ function sample(pixels: DuplicateSignature['input'], crop: Crop): Uint8Array {
 
 // Store registered variants only during one comparison pass. Most photos never need them.
 export class DuplicateSignatureMatcher {
-  private readonly crops = new WeakMap<DuplicateSignature, Map<Crop, Uint8Array>>();
+  private readonly crops = new Map<DuplicateSignature, Map<Crop, Uint8Array>>();
 
   private variant(signature: DuplicateSignature, crop: Crop): Uint8Array {
     let variants = this.crops.get(signature);
-    if (!variants) { variants = new Map(); this.crops.set(signature, variants); }
+    if (!variants) {
+      if (this.crops.size >= MAX_REGISTERED_SIGNATURES) this.crops.delete(this.crops.keys().next().value!);
+      variants = new Map();
+      this.crops.set(signature, variants);
+    }
     let pixels = variants.get(crop);
     if (!pixels) { pixels = sample(signature.input, crop); variants.set(crop, pixels); }
     return pixels;
@@ -66,21 +71,23 @@ export class DuplicateSignatureMatcher {
 
   matches(a: DuplicateSignature, b: DuplicateSignature, ratio: number): boolean {
     if (Math.abs(Math.log(ratio)) > 0.065 || Math.abs(a.mean - b.mean) > 0.065 || hashDistance(a.hash, b.hash) > 16) return false;
-    if (similarPixels(a.pixels, b.pixels)) return true;
+    if (similarPixels(a.pixels, b.pixels, 5, 16)) return true;
+    // Registration resamples an already compressed thumbnail. Allow more error at sharp edges and still
+    // require every tile to agree.
     for (const crop of CROPS) {
       const cropRatio = (1 - crop.left - crop.right) / (1 - crop.top - crop.bottom);
-      if (Math.abs(Math.log(ratio * cropRatio)) <= 0.025 && similarPixels(this.variant(a, crop), b.pixels)) return true;
-      if (Math.abs(Math.log(ratio / cropRatio)) <= 0.025 && similarPixels(a.pixels, this.variant(b, crop))) return true;
+      if (Math.abs(Math.log(ratio * cropRatio)) <= 0.025 && similarPixels(this.variant(a, crop), b.pixels, 7.5, 21)) return true;
+      if (Math.abs(Math.log(ratio / cropRatio)) <= 0.025 && similarPixels(a.pixels, this.variant(b, crop), 7.5, 21)) return true;
     }
     return false;
   }
 }
 
-function similarPixels(a: Uint8Array, b: Uint8Array): boolean {
+function similarPixels(a: Uint8Array, b: Uint8Array, maxImageRms: number, maxTileRms: number): boolean {
   // White space can hide a different finish or door layout in a whole-frame
   // average. Require agreement both across the image and within small tiles.
-  const tileLimit = TILE_EDGE ** 2 * 16 ** 2;
-  const imageLimit = SIGNATURE_EDGE ** 2 * 5 ** 2;
+  const tileLimit = TILE_EDGE ** 2 * maxTileRms ** 2;
+  const imageLimit = SIGNATURE_EDGE ** 2 * maxImageRms ** 2;
   let imageError = 0;
   for (let tileY = 0; tileY < TILES_PER_ROW; tileY++) {
     for (let tileX = 0; tileX < TILES_PER_ROW; tileX++) {
