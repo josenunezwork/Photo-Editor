@@ -13,7 +13,7 @@ import { AlertTriangle, ArrowRightLeft, X } from 'lucide-react';
 import { isRecord } from '@/lib/guards';
 import type { LibraryDocumentRef, LibraryProductFamilyOverride } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { useLibraryStore } from '@/state/libraryStore';
+import { useLibraryStore, type DocumentProductFamilyUpdate } from '@/state/libraryStore';
 import { documentFlag, documentRating } from '@/ui/projects/browserModel';
 import { flagBadge, ratingLabel } from '@/ui/projects/detailModel';
 import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
@@ -94,6 +94,7 @@ export function ProjectProductFamiliesGrid({
   onMakeFamilyConsistent,
 }: ProjectProductFamiliesGridProps) {
   const setDocumentProductFamily = useLibraryStore(state => state.setDocumentProductFamily);
+  const setDocumentsProductFamily = useLibraryStore(state => state.setDocumentsProductFamily);
 
   const initialShapes = useMemo(() => {
     const map = new Map<string, ProductShapeSignature | null>();
@@ -163,11 +164,13 @@ export function ProjectProductFamiliesGrid({
     return () => onOrderChange?.(null);
   }, [onOrderChange, orderedPhotos]);
 
-  const applyOverride = async (refId: string, override: LibraryProductFamilyOverride | null) => {
-    if (working) return;
+  const applyOverrides = async (updates: readonly DocumentProductFamilyUpdate[]) => {
+    if (working || updates.length === 0) return;
     try {
-      const result = await setDocumentProductFamily(projectId, refId, override);
-      if (result.status === 'changed' || result.status === 'no-op') {
+      const result = updates.length === 1
+        ? await setDocumentProductFamily(projectId, updates[0]!.refId, updates[0]!.productFamily)
+        : await setDocumentsProductFamily(projectId, updates);
+      if (result.status === 'changed') {
         setStatusNotice({ error: false, message: COPY.savedCorrection });
       } else {
         setStatusNotice({ error: true, message: COPY.failedCorrection });
@@ -177,18 +180,17 @@ export function ProjectProductFamiliesGrid({
     }
   };
 
+  const applyOverride = (refId: string, override: LibraryProductFamilyOverride | null) =>
+    applyOverrides([{ refId, productFamily: override }]);
+
   const pairLoosePhotos = async (draggedId: string, anchor: LibraryDocumentRef) => {
     if (working || draggedId === anchor.id) return;
     const family = customFamilyForPair(anchor);
-    try {
-      await setDocumentProductFamily(projectId, anchor.id, { kind: 'family', id: family.id, label: family.label });
-      const second = await setDocumentProductFamily(projectId, draggedId, { kind: 'family', id: family.id, label: family.label });
-      setStatusNotice(second.status === 'missing'
-        ? { error: true, message: COPY.failedCorrection }
-        : { error: false, message: COPY.savedCorrection });
-    } catch {
-      setStatusNotice({ error: true, message: COPY.failedCorrection });
-    }
+    const target: LibraryProductFamilyOverride = { kind: 'family', id: family.id, label: family.label };
+    await applyOverrides([
+      { refId: anchor.id, productFamily: target },
+      { refId: draggedId, productFamily: target },
+    ]);
   };
 
   const onTileKeyDown = (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => {

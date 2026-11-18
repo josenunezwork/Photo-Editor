@@ -21,11 +21,17 @@ vi.mock('./projectFamilyScan', () => ({
 }));
 
 const setDocumentProductFamilyMock = vi.fn();
+const setDocumentsProductFamilyMock = vi.fn();
 
 beforeEach(() => {
   setDocumentProductFamilyMock.mockReset();
   setDocumentProductFamilyMock.mockResolvedValue({ status: 'changed' });
-  useLibraryStore.setState({ setDocumentProductFamily: setDocumentProductFamilyMock });
+  setDocumentsProductFamilyMock.mockReset();
+  setDocumentsProductFamilyMock.mockResolvedValue({ status: 'changed' });
+  useLibraryStore.setState({
+    setDocumentProductFamily: setDocumentProductFamilyMock,
+    setDocumentsProductFamily: setDocumentsProductFamilyMock,
+  });
 });
 
 afterEach(() => {
@@ -271,4 +277,47 @@ it('persists Not this product and drag-between-families overrides without bubbli
     });
   });
   expect(outerDropSpy).not.toHaveBeenCalled();
+});
+
+it('pairs two ungrouped photos in one all-or-nothing batch write and surfaces failure if a target is missing', async () => {
+  const firstLoose = makePhoto('u1', '67-band-room-installation.jpg', 1800, 1200);
+  const secondLoose = makePhoto('u2', '70-club-house-corridor.jpg', 1800, 1200);
+  vi.mocked(cachedProductShape).mockReturnValue(null);
+  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map([['u1', null], ['u2', null]]));
+
+  const user = userEvent.setup();
+  render(
+    <ProjectProductFamiliesGrid
+      methodsRefusal={null}
+      onActivatePhoto={vi.fn()}
+      onMakeFamilyConsistent={vi.fn()}
+      onOpenPhoto={vi.fn()}
+      onQuickLookPhoto={vi.fn()}
+      onRenamePhoto={vi.fn()}
+      onToggleCheckPhoto={vi.fn()}
+      photos={[firstLoose, secondLoose]}
+      projectId="proj"
+      selectedIds={new Set()}
+      selectionMode={false}
+      square={false}
+      tileSize={{ width: 168, height: 140 }}
+      working={false}
+    />,
+  );
+
+  await user.click(screen.getByRole('button', { name: COPY.movePhotoLabel(firstLoose.title) }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.newFamilyWith(secondLoose.title) }));
+
+  expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+  expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(1);
+  expect(setDocumentsProductFamilyMock).toHaveBeenCalledWith('proj', [
+    { refId: 'u2', productFamily: { kind: 'family', id: 'manual:u2', label: '70-club-house-corridor' } },
+    { refId: 'u1', productFamily: { kind: 'family', id: 'manual:u2', label: '70-club-house-corridor' } },
+  ]);
+
+  setDocumentsProductFamilyMock.mockResolvedValueOnce({ status: 'no-op' });
+  await user.click(screen.getByRole('button', { name: COPY.movePhotoLabel(secondLoose.title) }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.newFamilyWith(firstLoose.title) }));
+
+  expect((await screen.findByRole('alert')).textContent).toBe(COPY.failedCorrection);
 });

@@ -74,6 +74,11 @@ import type {
   SnapshotFidelity,
 } from '@/lib/library/types';
 
+export interface DocumentProductFamilyUpdate {
+  readonly refId: string;
+  readonly productFamily: LibraryProductFamilyOverride | null;
+}
+
 export type ProjectSubsetCreationOutcome =
   | { status: 'created'; id: string; name: string; count: number; cached: boolean; recovered: boolean }
   | { status: 'refused'; reason: 'source-changed' | 'members-changed' | 'placeholder' | 'destination-exists' | 'invalid-request' }
@@ -380,6 +385,15 @@ interface LibraryState {
     projectId: string,
     refId: string,
     productFamily: LibraryProductFamilyOverride | null,
+  ) => Promise<ProjectMutationResult>;
+  /**
+   * Remembers (or, with `null`, clears) manual product-family assignments for one
+   * or more photos in one all-or-nothing project write. If any listed photo is
+   * absent from the project, nothing is written and `no-op` is returned.
+   */
+  setDocumentsProductFamily: (
+    projectId: string,
+    updates: readonly DocumentProductFamilyUpdate[],
   ) => Promise<ProjectMutationResult>;
   /**
    * Rates or flags many photos in one transaction and one project write.
@@ -1071,27 +1085,52 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     return result;
   },
 
-  setDocumentProductFamily: async (projectId, refId, productFamily) => {
-    if (productFamily !== null) {
-      assertProductFamilyOverride(productFamily);
+  setDocumentProductFamily: async (projectId, refId, productFamily) =>
+    get().setDocumentsProductFamily(projectId, [{ refId, productFamily }]),
+
+  setDocumentsProductFamily: async (projectId, updates) => {
+    if (!Array.isArray(updates)) {
+      throw new Error('Cannot store a malformed product family override.');
     }
-    const snapshot: LibraryProductFamilyOverride | null = productFamily === null
-      ? null
-      : productFamily.kind === 'loose'
-        ? { kind: 'loose' }
-        : { kind: 'family', id: productFamily.id, label: productFamily.label };
+    const snapshots = new Map<string, LibraryProductFamilyOverride | null>();
+    for (const entry of updates) {
+      if (!entry || typeof entry !== 'object') {
+        throw new Error('Cannot store a malformed product family override.');
+      }
+      if (entry.productFamily !== null) {
+        assertProductFamilyOverride(entry.productFamily);
+      }
+      if (typeof entry.refId !== 'string' || entry.refId.length === 0 || snapshots.has(entry.refId)) {
+        throw new Error('Cannot store a malformed product family override.');
+      }
+      snapshots.set(
+        entry.refId,
+        entry.productFamily === null
+          ? null
+          : entry.productFamily.kind === 'loose'
+            ? { kind: 'loose' }
+            : { kind: 'family', id: entry.productFamily.id, label: entry.productFamily.label },
+      );
+    }
     const now = Date.now();
     const result = await mutateProject(projectId, (project) => {
-      if (!project.documents.some((document) => document.id === refId)) {
+      if (snapshots.size === 0) {
         return null;
+      }
+      const existingIds = new Set(project.documents.map((document) => document.id));
+      for (const targetId of snapshots.keys()) {
+        if (!existingIds.has(targetId)) {
+          return null;
+        }
       }
       return {
         ...project,
         updatedAt: bumpedUpdatedAt(project, now),
         documents: project.documents.map((document) => {
-          if (document.id !== refId) {
+          if (!snapshots.has(document.id)) {
             return document;
           }
+          const snapshot = snapshots.get(document.id) ?? null;
           const updated: LibraryDocumentRef = { ...document };
           if (snapshot === null) {
             delete updated.productFamily;
