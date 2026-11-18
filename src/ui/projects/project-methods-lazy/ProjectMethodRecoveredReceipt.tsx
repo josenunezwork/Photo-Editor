@@ -14,6 +14,7 @@ export interface LastProjectMethodRun {
   readonly runId: string;
   readonly calls: number;
   readonly spend: ProjectMethodAuthoringSpend | null;
+  readonly finished?: boolean;
 }
 
 export function readLastProjectMethodRun(projectId: string): LastProjectMethodRun | null {
@@ -21,7 +22,8 @@ export function readLastProjectMethodRun(projectId: string): LastProjectMethodRu
     const raw = JSON.parse(sessionStorage.getItem(key(projectId)) ?? 'null') as Partial<LastProjectMethodRun> | null;
     const calls = raw?.calls;
     if (!isProjectMethodAuthoringRunId(raw?.runId) || typeof calls !== 'number' || !Number.isInteger(calls) || calls < 0 || calls > PROJECT_METHOD_AUTHORING.calls) return null;
-    return { runId: raw.runId, calls, spend: parseProjectMethodAuthoringSpend(raw.spend) };
+    const spend = parseProjectMethodAuthoringSpend(raw.spend);
+    return { runId: raw.runId, calls, spend, ...(raw.finished === true && spend?.calls === calls ? { finished: true } : {}) };
   } catch { return null; }
 }
 
@@ -30,8 +32,12 @@ export function rememberProjectMethodRun(projectId: string, run: LastProjectMeth
   sessionStorage.setItem(key(projectId), JSON.stringify(run));
 }
 
+export function projectMethodRunPending(run: LastProjectMethodRun | null): boolean {
+  return run !== null && !run.finished && (run.spend?.calls !== run.calls || run.spend.unsettledMicros > 0);
+}
+
 export function clearLastProjectMethodRun(projectId: string, runId: string): void {
-  // This removes the tab’s pointer to a settled run. The engine owns its billing journal.
+  // Dismiss only removes the tab’s pointer. The engine owns its billing journal.
   if (readLastProjectMethodRun(projectId)?.runId === runId) sessionStorage.removeItem(key(projectId));
 }
 
@@ -44,10 +50,11 @@ export async function createPairedProjectMethodAuthoringClient() {
   return createProjectMethodAuthoringClient(address);
 }
 
-export function ProjectMethodRecoveredReceipt({ projectId, run, showSettled, onDismiss, offerConnection = true }: {
+export function ProjectMethodRecoveredReceipt({ projectId, run, showSettled, onRecovered, onDismiss, offerConnection = true }: {
   readonly projectId: string;
   readonly run: LastProjectMethodRun;
   readonly showSettled: boolean;
+  readonly onRecovered: (run: LastProjectMethodRun) => void;
   readonly onDismiss: () => void;
   readonly offerConnection?: boolean;
 }) {
@@ -55,11 +62,12 @@ export function ProjectMethodRecoveredReceipt({ projectId, run, showSettled, onD
   const [receipt, setReceipt] = useState<ProjectMethodAuthoringReceipt | null>(null);
   const [lookupIssue, setLookupIssue] = useState<'missing' | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const pending = projectMethodRunPending(run);
   useEffect(() => {
     if (__AGENTIC_PROVIDERS__ && connection.phase === 'checking') void generalImageConnection.discover();
   }, [connection.phase]);
   useEffect(() => {
-    if (!__AGENTIC_PROVIDERS__ || connection.phase !== 'connected') return;
+    if (!__AGENTIC_PROVIDERS__ || !pending || connection.phase !== 'connected') return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     void createPairedProjectMethodAuthoringClient().then(client => {
@@ -68,12 +76,18 @@ export function ProjectMethodRecoveredReceipt({ projectId, run, showSettled, onD
         try {
           const next = await client.receipt(run.runId, controller.signal);
           if (controller.signal.aborted) return;
-          if (next) setReceipt(next);
-          setLookupIssue(next === null ? 'missing' : null);
+          setReceipt(next);
+          setLookupIssue(!next ? 'missing' : !next.active && next.spend.calls < run.calls ? 'failed' : null);
           if (next?.active) timer = setTimeout(() => void refresh(), 1000);
-          if (next && !next.active && readLastProjectMethodRun(projectId)?.runId === run.runId) {
-            try { rememberProjectMethodRun(projectId, { ...run, calls: Math.max(run.calls, next.spend.calls), spend: next.spend }); }
-            catch { /* The existing run ID is enough to look up the receipt again. */ }
+          // An inactive receipt ends the run even when some usage never came back from the provider.
+          if (next && !next.active && next.spend.calls >= run.calls) {
+            const recovered = { runId: run.runId, calls: next.spend.calls, spend: next.spend, finished: true };
+            try {
+              if (readLastProjectMethodRun(projectId)?.runId === run.runId) rememberProjectMethodRun(projectId, recovered);
+              onRecovered(recovered);
+            } catch {
+              setLookupIssue('failed');
+            }
           }
         } catch (error) {
           if (controller.signal.aborted) return;
@@ -87,30 +101,31 @@ export function ProjectMethodRecoveredReceipt({ projectId, run, showSettled, onD
       return refresh();
     }).catch(() => { if (!controller.signal.aborted) setLookupIssue('failed'); });
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [attempt, connection, projectId, run]);
+  }, [attempt, connection, onRecovered, pending, projectId, run]);
 
-  const spend = receipt?.spend ?? run.spend;
+  const spend = pending ? receipt?.spend ?? run.spend : run.spend;
   const calls = Math.max(run.calls, spend?.calls ?? 0);
   const unrecordedCalls = calls - (spend?.calls ?? 0);
   const reservedMicros = (spend?.actualMicros ?? 0) + (spend?.unsettledMicros ?? 0) + unrecordedCalls * PROJECT_METHOD_AUTHORING.reserveMicros;
   const noPaidCalls = lookupIssue === 'missing' && calls === 0 && !spend;
-  const pendingReceipt = receipt?.active || !noPaidCalls && (!spend || spend.unsettledMicros > 0 || unrecordedCalls > 0);
+  const finalUncertain = !pending && (spend?.unsettledMicros ?? 0) > 0;
   const connected = connection.phase === 'connected';
-  const finishing = receipt?.active && connected && !lookupIssue;
-  const canConnect = offerConnection && pendingReceipt && !connected && connection.phase !== 'checking';
-  if (!__AGENTIC_PROVIDERS__ || (!showSettled && !pendingReceipt)) return null;
+  const finishing = pending && receipt?.active && connected && !lookupIssue;
+  const canConnect = offerConnection && pending && !connected && connection.phase !== 'checking';
+  if (!__AGENTIC_PROVIDERS__ || (!showSettled && !pending)) return null;
   return <div className="grid gap-1 rounded border border-border bg-panel-raised p-2 text-[11px] text-primary" data-project-method-recovered-receipt>
     <div role="status">
       <p className="font-medium">{COPY.engineLastRun}</p>
       {finishing ? <p>{COPY.engineFinishing}</p> : null}
-      {noPaidCalls ? <p>{COPY.engineNoPaidCalls}</p> : null}
-      {pendingReceipt && calls > 0 ? <p>{COPY.engineInterruptedCharge(calls, reservedMicros)}</p> : null}
+      {pending && noPaidCalls ? <p>{COPY.engineNoPaidCalls}</p> : null}
+      {pending && calls > 0 ? <p>{COPY.engineInterruptedCharge(calls, reservedMicros)}</p> : null}
+      {finalUncertain ? <p>{COPY.engineChargeUnconfirmed}</p> : null}
       {spend && !finishing ? <p>{COPY.engineSpend(spend)}</p> : null}
-      {pendingReceipt && !finishing && (!connected || lookupIssue) ? <p>{COPY.engineReceiptUnavailable}</p> : null}
-      {pendingReceipt && !spend && connected && !lookupIssue ? <p>{COPY.engineRecovering}</p> : null}
+      {pending && !finishing && (!connected || lookupIssue) ? <p>{COPY.engineReceiptUnavailable}</p> : null}
+      {pending && !spend && connected && !lookupIssue ? <p>{COPY.engineRecovering}</p> : null}
     </div>
     {canConnect ? <ProjectEngineStatusLazy /> : null}
-    {connected && lookupIssue && pendingReceipt ? <button className={`${BUTTON} w-fit`} onClick={() => { setLookupIssue(null); setAttempt(attempt + 1); }} type="button">{COPY.engineReceiptRetry}</button> : null}
-    {!pendingReceipt ? <button className={`${BUTTON} w-fit`} onClick={onDismiss} type="button">{COPY.engineDismissReceipt}</button> : null}
+    {connected && lookupIssue && pending ? <button className={`${BUTTON} w-fit`} onClick={() => { setLookupIssue(null); setAttempt(attempt + 1); }} type="button">{COPY.engineReceiptRetry}</button> : null}
+    {!pending ? <button className={`${BUTTON} w-fit`} onClick={onDismiss} type="button">{COPY.engineDismissReceipt}</button> : null}
   </div>;
 }

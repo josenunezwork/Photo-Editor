@@ -54,7 +54,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await page.locator(`[data-project-card="${project.id}"]`).click();
   const detail = page.locator(`[data-project-detail="${project.id}"]`);
   await expect(detail).toBeVisible();
-  await expect(detail.locator('[data-engine-status-badge]')).toHaveCount(0);
+  await expect(detail.locator('[data-engine-status-badge], [data-engine-connection]')).toHaveCount(0);
   await dropPhotos(page, detail, photos.slice(0, 8));
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(8, { timeout: 180_000 });
 
@@ -83,7 +83,8 @@ test('samples → proof → saved method → run → review → Keep → Undo �
     } else {
       await dialog.getByRole('button', { name: COPY.continue }).click();
       // Standalone keeps the on-device form and exposes no engine choice or send control.
-      await expect(dialog.locator('[data-project-method-engine-choice], [data-engine-status-badge]')).toHaveCount(0);
+      await expect(dialog.getByText(COPY.engineAbsent, { exact: true })).toHaveCount(1);
+      await expect(dialog.locator('[data-project-method-engine-choice], [data-engine-status-badge], [data-engine-connection]')).toHaveCount(0);
       await expect(dialog.getByRole('button', { name: COPY.engineConfirm })).toHaveCount(0);
       await expect(dialog.getByRole('textbox', { name: COPY.nameLabel })).toHaveCount(0);
       const trySamples = dialog.getByRole('button', { name: COPY.tryOnSamples });

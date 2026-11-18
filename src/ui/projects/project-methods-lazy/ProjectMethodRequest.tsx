@@ -83,8 +83,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         <summary className="focus-ring w-fit cursor-pointer text-[12px] text-primary">{COPY.handTitle}</summary>
         <div className="pt-3">{handForm}</div>
       </details>,
-    ] : [<div key="local">{handForm}</div>, engineCard]
-      }
+    ] : [<div key="local">{handForm}</div>, engineCard]}
     {!__AGENTIC_PROVIDERS__ ? <p className="text-[11px] text-secondary">{COPY.engineAbsent}</p> : null}
     {onReturnToResults ? <button className={`${BUTTON} w-fit`} disabled={engineBusy} onClick={onReturnToResults} type="button">{COPY.engineReturnToSamples}</button> : null}
   </section>;
