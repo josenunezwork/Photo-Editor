@@ -108,7 +108,7 @@ describe('OpenAI automation smoke runner', () => {
       errors: [],
       expectedAction: 'denoise',
       imageEditCommandCount: 1,
-      model: 'gpt-5-mini',
+      model: 'gpt-6.2-sol',
       mode: 'mock',
       ok: true,
       responseIds: ['resp_mock_openai_smoke_1', 'resp_mock_openai_smoke_2'],

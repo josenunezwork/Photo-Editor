@@ -42,7 +42,7 @@ import {
   HOSTED_AGENT_TURN_FUNCTION_NAME,
   MAX_HOSTED_AGENT_TURN_REQUEST_BYTES,
 } from './hostedAgentTurnLimits';
-import { GEMINI_AGENT_RUN_MODEL } from './providerDefaults';
+import { GEMINI_AGENT_RUN_EARLIER_MODELS, GEMINI_AGENT_RUN_MODEL } from './providerDefaults';
 
 /** The turn deadline matches the local companion's `TURN_TIMEOUT_MS`. */
 const HOSTED_TURN_TIMEOUT_MS = 45_000;
@@ -292,7 +292,7 @@ async function requestHostedAgentTurnInternal(
   if (parsed.runId !== request.runId || parsed.turn !== request.turn || parsed.basedOnObservationDigest !== request.observation.observationDigest) {
     throw new AgentCompanionFailureError('stale-response');
   }
-  if (parsed.model !== GEMINI_AGENT_RUN_MODEL) throw new AgentCompanionFailureError('invalid-response');
+  if (parsed.model !== GEMINI_AGENT_RUN_MODEL && !GEMINI_AGENT_RUN_EARLIER_MODELS.includes(parsed.model)) throw new AgentCompanionFailureError('invalid-response');
   let fingerprint: Readonly<{ actionDigest: string }>;
   try {
     fingerprint = await fingerprintAgentResponseCorrelationV2(parsed.proposal, parsed.reviewProposalV2, {

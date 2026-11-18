@@ -139,7 +139,7 @@ describe('Gemini Node transport', () => {
     const result = await geminiNodeResponder({ apiKey: 'gemini-test-key', fetcher })(request);
     expect(result).toMatchObject({ id: 'gemini-response', output: [{ arguments: '{"action":"denoise"}', call_id: 'gemini-call-0', name: 'gimpshop_apply_photo_action', type: 'function_call' }], output_text: '' });
     expect((result as { output: Array<Record<string, unknown>> }).output[0].gemini_replay_token).toMatch(/^gemini-replay-/);
-    expect(fetcher).toHaveBeenCalledWith('https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent', expect.objectContaining({
+    expect(fetcher).toHaveBeenCalledWith('https://generativelanguage.googleapis.com/v1/models/gemini-test:generateContent', expect.objectContaining({
       headers: expect.objectContaining({ 'x-goog-api-key': 'gemini-test-key' }),
       method: 'POST',
     }));
@@ -847,7 +847,7 @@ describe('Gemini Interactions Node transport', () => {
       ], role: 'user' as const }],
     });
 
-    expect(fetcher).toHaveBeenCalledWith('https://generativelanguage.googleapis.com/v1beta/interactions', expect.objectContaining({ method: 'POST' }));
+    expect(fetcher).toHaveBeenCalledWith('https://generativelanguage.googleapis.com/v1/interactions', expect.objectContaining({ method: 'POST' }));
     const calls = fetcher.mock.calls as unknown as Array<[unknown, RequestInit]>;
     const body = JSON.parse(calls[0][1].body as string) as Record<string, unknown>;
     expect(body).toMatchObject({

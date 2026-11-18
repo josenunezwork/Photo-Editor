@@ -21,10 +21,8 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
         const contract = prepareMethodAuthoringContract(admission, images, 'preflight');
         const model = resolved ?? latestOpenAIModelAlias(await readOpenAIModelIds(fetcher, options.key, signal), 'sol');
         if (!model) throw new MethodAuthoringBeforePaidDispatch('The latest Sol model has no reviewed authoring price.');
-        // Both Sol aliases use the same conservative ceiling for admission and settlement.
-        const pricingModel = model === 'gpt-6.2-sol' ? 'gpt-6.1-sol' : model;
         const { input: maxInputTokens, output: maxOutputTokens } = OPENAI_MODEL_TOKEN_LIMITS;
-        const upperCostMicros = (inputTokens: number) => openAIModelCostMicros(pricingModel, inputTokens, maxOutputTokens);
+        const upperCostMicros = (inputTokens: number) => openAIModelCostMicros(model, inputTokens, maxOutputTokens);
         if (upperCostMicros(maxInputTokens) > reserveMicros) throw new MethodAuthoringBeforePaidDispatch('The resolved author model exceeds the reservation.', true);
         resolved ??= model;
         const content = [{ type: 'input_text', text: contract.metadata }, ...contract.images.flatMap(image => [
@@ -65,7 +63,7 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
             && usageCount(cached) && usageCount(written) && cached + written <= input) {
             usage = { inputTokens: input, outputTokens: output, cachedInputTokens: cached, cacheWriteTokens: written };
             exceededTokenLimits = input > maxInputTokens || output > maxOutputTokens;
-            actualMicros = openAIModelCostMicros(pricingModel, input, output);
+            actualMicros = openAIModelCostMicros(model, input, output);
           }
         }
         let result: unknown = null;

@@ -3,7 +3,25 @@
  * describe the external CLI's preferred model without importing a provider
  * transport, endpoint, or credential handling code.
  */
-export const GEMINI_AUTOMATION_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+
+/**
+ * The newest Gemini model, read from the Gemini model list and docs on
+ * 2026-11-17. Every Gemini role defaults to it (owner direction: each role runs
+ * the provider's latest model); older ids remain accepted where a caller names
+ * one. `scripts/gemini-model-literal.test.ts` keeps this the only shipping home
+ * of the bare string apart from the companion plugin's deliberate copy.
+ */
+export const GEMINI_LATEST_MODEL = 'gemini-4-carbon';
+
+export const GEMINI_AUTOMATION_DEFAULT_MODEL = GEMINI_LATEST_MODEL;
+
+/** Earlier values of the default, still recognised in records saved while they were current. */
+export const GEMINI_AUTOMATION_EARLIER_DEFAULT_MODELS: readonly string[] = Object.freeze(['gemini-3.5-flash-lite']);
+
+/** True for the current default or a default a saved record may still name. */
+export function isGeminiAutomationDefaultModel(model: unknown): model is string {
+  return model === GEMINI_AUTOMATION_DEFAULT_MODEL || (typeof model === 'string' && GEMINI_AUTOMATION_EARLIER_DEFAULT_MODELS.includes(model));
+}
 
 /**
  * The OpenAI-shaped compatibility harness's default model.
@@ -18,7 +36,7 @@ export const GEMINI_AUTOMATION_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
  * needs only the name imports it from here; the protocol module imports it too,
  * so the string still has exactly one definition.
  */
-export const OPENAI_AUTOMATION_DEFAULT_MODEL = 'gpt-5-mini';
+export const OPENAI_AUTOMATION_DEFAULT_MODEL = 'gpt-6.2-sol';
 
 /**
  * The Agent Run / reasoning-profile model. Single-sourced here so the browser
@@ -26,7 +44,13 @@ export const OPENAI_AUTOMATION_DEFAULT_MODEL = 'gpt-5-mini';
  * model rename; `scripts/gemini-model-literal.test.ts` proves this file is the
  * only non-test home for the bare string.
  */
-export const GEMINI_AGENT_RUN_MODEL = 'gemini-3.6-flash';
+export const GEMINI_AGENT_RUN_MODEL = GEMINI_LATEST_MODEL;
+
+/**
+ * The hosted turn proxy runs a bundled copy of this file and is redeployed on its own schedule,
+ * so a proxy still on the earlier Agent Run model is accepted until it is regenerated.
+ */
+export const GEMINI_AGENT_RUN_EARLIER_MODELS: readonly string[] = Object.freeze(['gemini-3.6-flash']);
 
 /**
  * Local AI Treatment deliberately exposes intent-level profiles rather than
@@ -36,7 +60,8 @@ export const GEMINI_AGENT_RUN_MODEL = 'gemini-3.6-flash';
 export const GEMINI_PLANNING_PROFILES = ['fast', 'reasoning'] as const;
 export type GeminiPlanningProfile = typeof GEMINI_PLANNING_PROFILES[number];
 
-export const GEMINI_THINKING_LEVELS = ['minimal', 'medium'] as const;
+// The newest model thinks at low, medium or high only; `minimal` stays parseable for older models.
+export const GEMINI_THINKING_LEVELS = ['minimal', 'low', 'medium'] as const;
 export type GeminiThinkingLevel = typeof GEMINI_THINKING_LEVELS[number];
 
 export interface GeminiPlanningRoute {
@@ -50,9 +75,24 @@ export interface GeminiPlanningRoute {
 export const GEMINI_PLANNING_PROFILE_ROUTES: Readonly<Record<GeminiPlanningProfile, GeminiPlanningRoute>> = {
   // Fast gets two corrections after its initial proposal; reasoning gets five.
   // These are explicit product budgets, never a response-driven escalation.
-  fast: { maxOutputTokens: 2048, maxRounds: 3, model: GEMINI_AUTOMATION_DEFAULT_MODEL, thinkingLevel: 'minimal' },
+  fast: { maxOutputTokens: 2048, maxRounds: 3, model: GEMINI_AUTOMATION_DEFAULT_MODEL, thinkingLevel: 'low' },
   reasoning: { maxOutputTokens: 8192, maxRounds: 6, model: GEMINI_AGENT_RUN_MODEL, thinkingLevel: 'medium' },
 };
+
+/**
+ * Routes a stored planning receipt may name: the current one first, then each
+ * earlier default, so receipts saved before a model change still export.
+ */
+export const GEMINI_PLANNING_PROFILE_ROUTE_HISTORY: Readonly<Record<GeminiPlanningProfile, readonly GeminiPlanningRoute[]>> = {
+  fast: [GEMINI_PLANNING_PROFILE_ROUTES.fast, { maxOutputTokens: 2048, maxRounds: 3, model: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' }],
+  reasoning: [GEMINI_PLANNING_PROFILE_ROUTES.reasoning, { maxOutputTokens: 8192, maxRounds: 6, model: 'gemini-3.6-flash', thinkingLevel: 'medium' }],
+};
+
+/** The current or earlier route a recorded model, thinking level and budget belong to, or null. */
+export function recognizedGeminiPlanningRoute(profile: GeminiPlanningProfile, recorded: Readonly<{ model: unknown; thinkingLevel: unknown; maxRounds: unknown; maxOutputTokens: unknown }>): GeminiPlanningRoute | null {
+  return GEMINI_PLANNING_PROFILE_ROUTE_HISTORY[profile].find(route => route.model === recorded.model && route.thinkingLevel === recorded.thinkingLevel
+    && route.maxRounds === recorded.maxRounds && route.maxOutputTokens === recorded.maxOutputTokens) ?? null;
+}
 
 /** Normalize absent profile input before it can influence routing. */
 function normalizeGeminiPlanningProfile(value: unknown): GeminiPlanningProfile {

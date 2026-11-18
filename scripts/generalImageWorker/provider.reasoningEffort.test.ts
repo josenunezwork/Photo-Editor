@@ -5,7 +5,8 @@ import { generalImageLauncherBackendConfiguration } from './launcherBackend';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
 import { parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 
-const efforts = { routine: 'none', repair: 'low', critic: 'none', 'expert-critic': 'low' } as const;
+// Critic runs on the newest Sol, which refuses `none`; the routine stays on a configured Terra that accepts it.
+const efforts = { routine: 'none', repair: 'low', critic: 'medium', 'expert-critic': 'low' } as const;
 const policy = createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol', { reasoningEffort: efforts });
 const routes = ['routine', 'repair', 'critic', 'expert-critic'] as const;
 const request = (route: GeneralImageModelRoute): GeneralImageModelRequest => ({
@@ -42,10 +43,10 @@ describe('OpenAI role reasoning effort', () => {
       sent = JSON.parse(String(init?.body)) as Record<string, unknown>;
       return new Response(JSON.stringify({ model: policy[route].model, service_tier: 'default', status: 'completed', usage: { input_tokens: 100, output_tokens: 20 }, output_text: JSON.stringify({ proposal: route.includes('critic') ? { kind: 'critique', verdict: 'accept', summary: 'Fits.', issues: [], sourceComparison: { revision: 'source-comparison-v2', reviewScope: 'individual-item', edgeEvidence: 'sufficient', requirements: [], preservation: { sourceLandmarks: ['Photo'], candidateDifferences: ['Warmer'], result: 'preserved' } } } : { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }) }));
     });
-    const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, workerId: 'worker', fetcher, reasoningEffort: efforts });
+    const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, workerId: 'worker', fetcher, model: 'gpt-6.1-terra', reasoningEffort: efforts });
     const turn = await backend.propose(request(route), new AbortController().signal);
     expect(sent).toMatchObject({ reasoning: { effort: efforts[route] }, max_output_tokens: 8192 });
-    expect(turn.receipt.reservedMicros).toBe(route === 'critic' ? 4121 : route === 'routine' ? 41210 : 82420);
+    expect(turn.receipt.reservedMicros).toBe(route === 'routine' ? 41210 : 82420);
     await expect(backend.propose({ ...request(route), maxModelCostMicros: 1 }, new AbortController().signal)).rejects.toMatchObject({ refusalCause: 'allowance-exhausted' });
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/responses'))).toHaveLength(1);
   });

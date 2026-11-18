@@ -335,7 +335,7 @@ describe('Gemini work judge', () => {
     ).toBe(0);
     const request = responder.mock.calls[0][0];
     expect(request).toMatchObject({
-      model: 'gemini-3.6-flash',
+      model: 'gemini-4-carbon',
       max_output_tokens: 4096,
       parallel_tool_calls: false,
       store: false,

@@ -4,6 +4,7 @@
  * and fixed metadata; it never opens a Library project or prints provider
  * content, identifiers, requests, paths, or errors.
  */
+import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isRecord } from '@/lib/guards';
@@ -73,7 +74,7 @@ import { createCassetteTransport, parseCassetteModeArgs } from './provider-casse
 
 const CANARY_ID = 'gemini-workflow-canary';
 
-const MODEL = 'gemini-3.5-flash-lite';
+const MODEL = GEMINI_AUTOMATION_DEFAULT_MODEL;
 const MAX_PROVIDER_REQUESTS = 4;
 const PER_SCENARIO_DEADLINE_MS = 45_000;
 const TOTAL_DEADLINE_MS = 150_000;
@@ -378,8 +379,8 @@ export async function main(
     const deadline = dependencies.createDeadline({ timeoutMs: PER_SCENARIO_DEADLINE_MS });
     const combined = combinedAbortSignal(deadline.signal, totalDeadline.signal);
     const responder = interaction
-      ? dependencies.createInteractionsResponder({ apiKey, fetcher, signal: combined.signal, thinkingLevel: 'minimal' })
-      : dependencies.createResponder({ apiKey, fetcher, signal: combined.signal, thinkingLevel: 'minimal' });
+      ? dependencies.createInteractionsResponder({ apiKey, fetcher, signal: combined.signal, thinkingLevel: 'low' })
+      : dependencies.createResponder({ apiKey, fetcher, signal: combined.signal, thinkingLevel: 'low' });
     try {
       const accepted = await totalDeadline.race(deadline.race(Promise.resolve(attempt(responder))));
       scenarios[scenario] = accepted ? 'accepted' : 'failed';

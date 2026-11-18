@@ -1009,7 +1009,7 @@ export function detachProjectAutomationSubmission(
       activity.observedRound < 1 ||
       activity.observedRound > activity.maxRounds ||
       activity.finalStage !== 'plan-validated' ||
-      !['minimal', 'medium'].includes(activity.thinkingLevel))
+      !['minimal', 'low', 'medium'].includes(activity.thinkingLevel))
   ) {
     throw new Error('Approved AI treatment planning activity is malformed.');
   }
