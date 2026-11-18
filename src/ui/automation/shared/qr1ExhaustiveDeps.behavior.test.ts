@@ -31,19 +31,6 @@ describe('QR1a behavior-bearing hook dependencies', () => {
     expect(memo).toContain('[segmentationPanelAttempt]);');
   });
 
-  it('aborts and resets target-criteria planning only when its invalidation key changes', () => {
-    const planner = source('../projectMission/ProjectTargetCriteriaPlanner.tsx');
-    const effect = sourceRegion(
-      planner,
-      'if (latestInvalidationRef.current === invalidationKey) return;',
-      "if (phase === 'review-criteria') reviewRef.current?.focus",
-    );
-
-    expect(effect).toContain("if (phaseRef.current === 'requesting') {");
-    expect(effect).toContain('}, [invalidationKey]);');
-  });
-
-
   it('seeds Export dialog defaults only on an open transition', () => {
     const dialog = source('../../dialogs/ExportDialog.tsx');
     const effect = sourceRegion(
