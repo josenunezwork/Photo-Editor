@@ -50,6 +50,10 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
     () => pairs.filter(pair => activeSelectedIds.has(pair.existingId)),
     [activeSelectedIds, pairs],
   );
+  const selectedEditsCount = useMemo(
+    () => selectedPairs.filter(pair => pair.hasEdits).length,
+    [selectedPairs],
+  );
   const safePairIds = useMemo(
     () => pairs.filter(pair => pair.defaultSelected).map(pair => pair.existingId),
     [pairs],
@@ -220,6 +224,14 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                         </span>
                       </label>
                     </div>
+                    {pair.hasEdits ? (
+                      <p
+                        data-import-upgrade-has-edits
+                        className="mt-2.5 rounded border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
+                      >
+                        {COPY.hasEditsNote}
+                      </p>
+                    ) : null}
                     {pair.looksDifferent ? (
                       <p
                         data-import-upgrade-different-picture
@@ -269,6 +281,14 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
               </>
             ) : (
               <>
+                {selectedEditsCount > 0 ? (
+                  <span
+                    data-import-upgrade-edits-count
+                    className="mr-auto text-[12px] text-secondary"
+                  >
+                    {COPY.selectedWithEditsCount(selectedEditsCount)}
+                  </span>
+                ) : null}
                 <button
                   ref={cancelButtonRef}
                   type="button"

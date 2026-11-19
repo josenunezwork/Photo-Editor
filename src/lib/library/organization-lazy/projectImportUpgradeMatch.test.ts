@@ -243,4 +243,56 @@ describe('findImportUpgradeMatches', () => {
       { existingId: 'ex-diff-pic', looksDifferent: true, defaultSelected: false },
     ]);
   });
+
+  it('flags photos with kept edits while leaving fresh or merely-replaced photos unflagged', async () => {
+    const existing: LibraryDocumentRef[] = [
+      makePhoto('ex-fresh', 'SKU-701', 320, 320),
+      {
+        ...makePhoto('ex-edited', 'SKU-702', 320, 320),
+        revisionAtAdd: 2,
+        versions: [{ id: 'v0', tileDocumentId: 'tile-orig', savedAt: 1, estimatedBytes: 100, revisionAtSave: 1 }],
+      },
+      {
+        ...makePhoto('ex-replaced-only', 'SKU-703', 320, 320),
+        revisionAtAdd: 1,
+        versions: [{ id: 'v-rep', tileDocumentId: 'tile-prev', savedAt: 1, estimatedBytes: 100, revisionAtSave: 1 }],
+        replacedSource: {
+          tileDocumentId: 'tile-ex-replaced-only',
+          archivedVersionId: 'v-rep',
+          priorVersionIds: ['v-rep'],
+        },
+      },
+      {
+        ...makePhoto('ex-edited-after-replace', 'SKU-704', 320, 320),
+        revisionAtAdd: 1,
+        versions: [
+          { id: 'v-rep-0', tileDocumentId: 'tile-prev-0', savedAt: 1, estimatedBytes: 100, revisionAtSave: 1 },
+          { id: 'v-edit-1', tileDocumentId: 'tile-edit-1', savedAt: 2, estimatedBytes: 100, revisionAtSave: 1 },
+        ],
+        replacedSource: {
+          tileDocumentId: 'tile-ex-edited-after-replace',
+          archivedVersionId: 'v-rep-0',
+          priorVersionIds: ['v-rep-0'],
+        },
+      },
+    ];
+    const incoming = [
+      makePhoto('in-fresh', 'SKU-701', 1000, 1000),
+      makePhoto('in-edited', 'SKU-702', 1000, 1000),
+      makePhoto('in-replaced-only', 'SKU-703', 1000, 1000),
+      makePhoto('in-edited-after-replace', 'SKU-704', 1000, 1000),
+    ];
+    const pairs = await findImportUpgradeMatches({
+      documents: [...existing, ...incoming],
+      priorDocumentIds: new Set(existing.map(doc => doc.id)),
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+    });
+
+    expect(pairs.map(pair => [pair.existingId, pair.hasEdits])).toEqual([
+      ['ex-fresh', false],
+      ['ex-edited', true],
+      ['ex-replaced-only', false],
+      ['ex-edited-after-replace', true],
+    ]);
+  });
 });

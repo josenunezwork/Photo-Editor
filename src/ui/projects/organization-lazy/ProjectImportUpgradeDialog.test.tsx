@@ -355,6 +355,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
               sizeChange: 'larger',
               matchedAsCopy: false,
               looksDifferent: true,
+              hasEdits: false,
               warning: null,
               defaultSelected: false,
             }],
@@ -381,5 +382,51 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     expect(enabledConfirm.disabled).toBe(false);
     fireEvent.click(enabledConfirm);
     expect(startUpgrade).toHaveBeenCalledTimes(1);
+  });
+
+  it('names kept edits on the row and shows the count of selected edited photos beside the Replace button', async () => {
+    const existing = [
+      makeDoc('ex-edited', '01-61362GY-A_f1', 320, 320, THUMB_A, {
+        revisionAtAdd: 2,
+        versions: [{ id: 'v0', tileDocumentId: 'tile-orig', savedAt: 1, estimatedBytes: 100, revisionAtSave: 1 }],
+      }),
+      makeDoc('ex-clean', '02-62362TN-A_f', 320, 320, THUMB_A),
+    ];
+    await saveProject({ id: 'p1', name: 'Lockers', createdAt: 1, updatedAt: 1, documents: existing });
+    const initial = (await loadProjectStrict('p1'))!;
+    useLibraryStore.setState({ projects: [initial] });
+
+    let latestWorkflow!: ProjectImportResults;
+    render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+    const ticket = latestWorkflow.capture('p1', 'detail-drop');
+
+    const incoming = [
+      makeDoc('in-edited', '01-61362GY-A_f1', 1000, 1000, THUMB_B),
+      makeDoc('in-clean', '02-62362TN-A_f', 1000, 1000, THUMB_B),
+    ];
+    await saveProject({ ...initial, updatedAt: 2, documents: [...initial.documents, ...incoming] });
+    useLibraryStore.setState({ projects: [(await loadProjectStrict('p1'))!] });
+
+    latestWorkflow.publish(ticket, {
+      kind: 'returned',
+      summary: { added: 2, skipped: [], total: 2, stopped: false },
+      sources: incoming.map(doc => ({ file: new File([new Uint8Array([1])], `${doc.title}.jpg`, { type: 'image/jpeg' }) })),
+      scanLimitReached: false,
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace 2 with the New Files…' }));
+    const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+
+    const editedRow = dialog.querySelector('[data-import-upgrade-pair="ex-edited"]')!;
+    const cleanRow = dialog.querySelector('[data-import-upgrade-pair="ex-clean"]')!;
+    expect(within(editedRow as HTMLElement).getByText('Has edits. They stay in Versions; the new photo starts without them.')).toBeTruthy();
+    expect(within(cleanRow as HTMLElement).queryByText('Has edits. They stay in Versions; the new photo starts without them.')).toBeNull();
+
+    // Footer shows count beside the Replace button and updates when unticked.
+    expect(within(dialog).getByText('1 photo has edits')).toBeTruthy();
+    const editedCheckbox = within(editedRow as HTMLElement).getByRole<HTMLInputElement>('checkbox');
+    fireEvent.click(editedCheckbox);
+    expect(within(dialog).queryByText('1 photo has edits')).toBeNull();
   });
 });

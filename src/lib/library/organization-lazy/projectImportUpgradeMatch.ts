@@ -1,4 +1,9 @@
-import { projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import {
+  projectPhotoHead,
+  readPhotoReplacement,
+  versionEpochInReplacement,
+  type ProjectPhotoHead,
+} from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 export type ImportUpgradePairWarning =
@@ -21,6 +26,7 @@ export interface ImportUpgradeMatchPair {
   readonly sizeChange: 'larger' | 'same' | 'smaller';
   readonly matchedAsCopy: boolean;
   readonly looksDifferent: boolean;
+  readonly hasEdits: boolean;
   readonly warning: ImportUpgradePairWarning | null;
   readonly defaultSelected: boolean;
 }
@@ -84,6 +90,25 @@ export function normalizePhotoUpgradeStem(rawName: string): string | null {
     return null;
   }
   return stem;
+}
+
+/**
+ * True when the photo's current head carries kept edits (extra layers, a saved
+ * revision beyond initial ingest, or an earlier version saved in the current
+ * replacement epoch). A photo that was only replaced by an earlier import
+ * upgrade has no kept edits on its current head.
+ */
+export function photoHasKeptEdits(ref: LibraryDocumentRef): boolean {
+  if (ref.layerCount > 1) return true;
+  if ((ref.revisionAtAdd ?? 1) > 1) return true;
+  const replacement = readPhotoReplacement(ref);
+  if (!replacement) {
+    return (ref.versions?.length ?? 0) > 0 || ref.originalHandle !== undefined;
+  }
+  const activeEpoch = replacement.lineage?.activeEpoch ?? 1;
+  return (ref.versions ?? []).some(
+    version => versionEpochInReplacement(replacement, version.id) === activeEpoch,
+  );
 }
 
 export function classifyImportUpgradeDimensions(
@@ -296,6 +321,7 @@ export async function findImportUpgradeMatches(
       sizeChange: classification.sizeChange,
       matchedAsCopy,
       looksDifferent: false,
+      hasEdits: photoHasKeptEdits(existing.ref),
       warning: classification.warning,
       defaultSelected: classification.defaultSelected && !matchedAsCopy,
     });
