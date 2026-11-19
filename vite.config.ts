@@ -426,6 +426,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/model/selectionBlockSummary.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/retainedBufferBytes.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/documentColorSettings.ts' },
+  // Shared by the stored-job guard (boot), the look contracts and workers: must never ride in a UI chunk.
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/plainPng.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/layer/layerTransform.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/layer/layerQuad.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/homography.ts' },
@@ -1128,13 +1130,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The Hub compares saved look identities without loading the pixel runner or the image task.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCatalog.ts' },
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCompatibility.ts' },
+  // Carries runtime limits the pixel workers read (logo size bounds, keep-size fill): worker-safe, never beside the recipe parser.
+  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodRecipeTypes.ts' },
   // The agentic image engine reads this grammar with its other protocols. In the local builds,
   // keep it independent of Ask's pixel code and the method executor.
   ...([
     'src/lib/automation/generalImage/compositionProtocol.ts',
     'src/lib/automation/generalImage/methodProtocol.ts',
     'src/lib/automation/generalImage/methodRecipeProtocol.ts',
-    'src/lib/automation/generalImage/methodRecipeTypes.ts',
     'src/lib/automation/generalImage/methodTypes.ts',
     'src/lib/automation/generalImage/methodReferenceWitness.ts',
     'src/lib/automation/generalImage/methodReferenceWitnessTypes.ts',

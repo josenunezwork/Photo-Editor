@@ -33,6 +33,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   scope: (count: number, selected: boolean) => `${countNoun(count, 'photo')} ${selected ? 'selected' : 'in this project'}`,
   reading: (done: number, total: number) => `Reading photos on this device… ${done} of ${total}`,
   suggested: 'Suggested',
+  sampleChecking: 'Checking…',
   sampleCheckUnavailable: 'Couldn’t check the original here.',
   sampleNeedsCheck: (reason: string) => `Will need a check. ${reason}`,
   samplePreviewUnavailable: 'Preview unavailable',
@@ -41,6 +42,23 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sampleMinimum: 'Choose at least 3 different photos.',
   sampleMaximum: 'Choose up to 5 photos.',
   sampleCount: (count: number) => `${countNoun(count, 'sample')} chosen`,
+  detectedLogoScopeProject: (total: number) => `${countNoun(total, 'photo')} in this project`,
+  detectedLogoScopeSelection: (total: number) => countNoun(total, 'selected photo'),
+  detectedLogoScopeSizeGroup: (total: number, width: number, height: number) =>
+    `${countNoun(total, 'photo')} at ${dimensionText(width, height)}`,
+  detectedLogoCount: (count: number, scope?: string) =>
+    scope
+      ? `${count} of ${scope} ${count === 1 ? 'carries' : 'carry'} this logo.`
+      : `${countNoun(count, 'photo')} ${count === 1 ? 'carries' : 'carry'} this logo.`,
+  detectedLogosCount: (count: number, scope?: string) =>
+    scope
+      ? `${count} of ${scope} ${count === 1 ? 'carries' : 'carry'} these logos.`
+      : `${countNoun(count, 'photo')} ${count === 1 ? 'carries' : 'carry'} these logos.`,
+  detectedLogoTemplateCount: (count: number) => countNoun(count, 'photo'),
+  detectedLogoWillRemove: (count: number) => `This will be removed from ${countNoun(count, 'photo')}.`,
+  detectedLogosWillRemove: (count: number) => `These will be removed from ${countNoun(count, 'photo')}.`,
+  detectedLogoAlt: (corner: string) => `Detected logo from the ${corner} corner`,
+  logosNotCheckedTooFew: 'Logos were not checked: fewer than 3 different photos',
   continue: 'Continue',
   tooFewPhotos: 'Add at least 3 photos to the project to try a look.',
   tooFewInGroup: 'A new look needs 3 sample photos. You can apply a saved look to this group.',
@@ -126,9 +144,57 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   handName: (background: string, margin: number, width: number, height: number) =>
     `${background}, ${margin}% margin, ${width === height ? `${width} px` : dimensionText(width, height)}`,
   engineNameFallback: 'Catalogue look',
-  handSummary: (background: string, margin: number, shadow: 'keep' | 'remove', anchorClipped: boolean, width: number, height: number) =>
-    `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : 'removed'}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
+  handSummary: (background: string, margin: number, shadow: 'keep' | 'remove', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null) =>
+    `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : 'removed'}${logoSummary ? `, ${logoSummary}` : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
+  logoSummaryRemoved: 'logo removed',
+  logoSummaryReplaced: (corner: string) => `new logo, ${corner}`,
   resultSizeLabel: 'Result size',
+  whenTooSmallTitle: 'If a photo is too small',
+  whenTooSmallAsk: 'Ask me (needs a check)',
+  whenTooSmallKeepSize: 'Keep the product at its own size',
+  enlargementSummary: (cap: string) => `Products may be enlarged up to ${cap}`,
+  enlargementAdjust: 'Adjust',
+  enlargementSliderLabel: 'Maximum enlargement',
+  enlargementValue: (value: number) => `${Number(value.toFixed(2)) === Math.round(value * 10) / 10 ? value.toFixed(1) : value.toFixed(2)}×`,
+  logoSectionTitle: 'Logo in the corner',
+  logoKeep: 'Keep it',
+  logoRemove: 'Remove it',
+  logoReplace: 'Replace it with…',
+  logoChooseFile: 'Choose Logo…',
+  logoChangeFile: 'Change Logo…',
+  logoSavedWithLook: 'Saving this look also saves the logo.',
+  logoCornerLabel: 'Corner',
+  logoCorners: Object.freeze({
+    'bottom-right': 'Bottom right',
+    'bottom-left': 'Bottom left',
+    'top-right': 'Top right',
+    'top-left': 'Top left',
+  }),
+  logoCornersLower: Object.freeze({
+    'bottom-right': 'bottom right',
+    'bottom-left': 'bottom left',
+    'top-right': 'top right',
+    'top-left': 'top left',
+  }),
+  logoWidthLabel: 'Logo width',
+  logoWidthValue: (percent: number) => `${percent}% of photo width`,
+  logoInsetLabel: 'Distance from edges',
+  logoInsetValue: (percent: number, pixels: number) => `${percent}% (${pixels} px)`,
+  logoPreviewTitle: 'Placement preview',
+  logoPreviewAlt: (sampleName: string, corner: string) => `Whole-frame preview of ${sampleName} with the replacement logo in the ${corner} corner`,
+  logoWhiteSwatch: 'On white',
+  logoDarkSwatch: 'On dark',
+  logoSwatchAlt: (surface: string) => `Replacement logo preview on a ${surface} swatch`,
+  logoMissingError: 'Choose a logo image before trying the look.',
+  logoTooLargeBytes: (limitKb: number, maxEdge: number) =>
+    `This logo is too large to save with a look (limit ${limitKb} KB as PNG, up to ${maxEdge.toLocaleString('en-US')} px). Choose a smaller or simpler image.`,
+  logoTooLargeDimensions: (width: number, height: number, maxEdge: number, limitKb: number) =>
+    `This logo is too large (${dimensionText(width, height)}). Use an image up to ${maxEdge.toLocaleString('en-US')} px on each side and ${limitKb} KB.`,
+  logoBlankError: 'This image looks blank. Choose a visible logo.',
+  logoUnreadableError: 'Couldn’t read that file. Choose a PNG, JPEG, or WebP logo.',
+  logoAnimatedError: 'Animated images aren’t supported for logos. Choose a still PNG, JPEG, or WebP image.',
+  logoTooTallError: 'At this size the logo is taller than a quarter of the photo. Make it smaller.',
+  logoOutOfBoundsError: 'The logo doesn’t fit inside the corner at this size and edge distance.',
   sameAsPhotos: (width: number, height: number) => `Same as these photos · ${dimensionText(width, height)}`,
   fittedToPhotos: (width: number, height: number) => `Fits these photos · ${dimensionText(width, height)}`,
   measuredMargin: 'Margin set so no product in the samples is enlarged.',
@@ -190,11 +256,14 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   largerThanOriginal: (width: number, height: number) => `Larger than the original (${dimensionText(width, height)}).`,
   largerCanvasPadding: 'The background fills the extra space.',
   productEnlarged: (factor: string) => `Product enlarged ${factor}`,
-  keptOriginalSize: (marginPercent: number) => `Kept at original size (${marginPercent}% margin)`,
-  logoKept: 'Corner logo kept',
-  logoRemoved: 'Corner logo removed',
-  logoReplaced: 'Corner logo replaced',
-  logoNotChecked: 'Corner logos not checked (needs 3 distinct photos)',
+  keptOriginalSize: 'Kept at its own size',
+  logoKept: 'Logo kept',
+  logoRemoved: 'Logo removed',
+  logoReplaced: 'New logo added',
+  logoNotFound: 'Logo not found',
+  logoNotChecked: 'Logos not checked',
+  logoNotCheckedDetail: 'Logos were not checked: fewer than 3 different photos.',
+  cardDetails: 'Details',
   acceptedCount: (count: number, total: number) => `${count} of ${total} accepted`,
   acceptRemaining: 'Accept All Remaining',
   acceptRemainingHelp: 'Accepts only samples that passed and are still undecided.',
@@ -228,6 +297,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   // Review
   reviewTitle: 'Review Results',
   resultSize: (width: number, height: number) => `Results are ${dimensionText(width, height)}`,
+  reviewNoSharedLogoLearned: 'Logos can be removed or replaced only when at least 3 photos share the same logo.',
   readySection: (count: number) => `Ready to keep (${count})`,
   keptSection: (count: number) => `Kept (${count})`,
   preparedSection: (count: number) => `Prepared results (${count})`,
@@ -370,33 +440,62 @@ export const PROJECT_METHOD_SUBJECT_REASONS = Object.freeze({
   busy: 'The background is too busy.',
 });
 
-export function formatMethodResultCardNotes(notes: {
+export interface MethodResultCardMarks {
+  readonly visible: readonly string[];
+  readonly overflow: readonly string[];
+  readonly details: readonly string[];
+}
+
+export function formatMethodResultCardMarks(notes: {
   readonly enlargementLabel?: string | null;
   readonly marginAdjusted?: boolean;
   readonly effectiveMargin?: number | null;
   readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked' | null;
-}): string | null {
-  const parts: string[] = [];
-  if (notes.enlargementLabel) parts.push(PROJECT_METHODS_COPY.productEnlarged(notes.enlargementLabel));
-  if (notes.marginAdjusted) {
-    const percent = typeof notes.effectiveMargin === 'number' ? Math.round(notes.effectiveMargin * 1000) / 10 : 0;
-    parts.push(PROJECT_METHODS_COPY.keptOriginalSize(percent));
+  readonly markNotFound?: boolean;
+  readonly markNotCheckedReason?: 'too-few-photos' | null;
+}): MethodResultCardMarks {
+  const marks: string[] = [];
+  const details: string[] = [];
+  if (notes.markAction === 'kept') marks.push(PROJECT_METHODS_COPY.logoKept);
+  else if (notes.markAction === 'removed') marks.push(PROJECT_METHODS_COPY.logoRemoved);
+  else if (notes.markAction === 'replaced') marks.push(PROJECT_METHODS_COPY.logoReplaced);
+  else if (notes.markAction === 'not-checked') {
+    marks.push(PROJECT_METHODS_COPY.logoNotChecked);
+    details.push(PROJECT_METHODS_COPY.logoNotCheckedDetail);
+  } else if (notes.markNotFound) {
+    marks.push(PROJECT_METHODS_COPY.logoNotFound);
   }
-  if (notes.markAction === 'kept') parts.push(PROJECT_METHODS_COPY.logoKept);
-  else if (notes.markAction === 'removed') parts.push(PROJECT_METHODS_COPY.logoRemoved);
-  else if (notes.markAction === 'replaced') parts.push(PROJECT_METHODS_COPY.logoReplaced);
-  else if (notes.markAction === 'not-checked') parts.push(PROJECT_METHODS_COPY.logoNotChecked);
-  return parts.length ? parts.join(' · ') : null;
+  if (notes.markNotCheckedReason === 'too-few-photos' && notes.markAction !== 'not-checked') {
+    marks.push(PROJECT_METHODS_COPY.logoNotChecked);
+    details.push(PROJECT_METHODS_COPY.logoNotCheckedDetail);
+  }
+  if (notes.enlargementLabel) {
+    marks.push(PROJECT_METHODS_COPY.productEnlarged(notes.enlargementLabel.replace(/x$/, '×')));
+  }
+  if (notes.marginAdjusted) marks.push(PROJECT_METHODS_COPY.keptOriginalSize);
+  return {
+    visible: marks.slice(0, 2),
+    overflow: marks.slice(2),
+    details,
+  };
+}
+
+export function formatMethodResultCardNotes(notes: Parameters<typeof formatMethodResultCardMarks>[0]): string | null {
+  const { visible } = formatMethodResultCardMarks(notes);
+  return visible.length ? visible.join(' · ') : null;
 }
 
 export const PROJECT_METHOD_MARK_REASONS = Object.freeze({
   overlap: 'The product would overlap the logo.',
   overlayText: 'Text over the product.',
+  marginText: 'Text beside the product.',
   possibleOverlayText: 'Possible text over the product.',
   edgeTextOrMarks: 'Text or marks at the edge of the photo.',
   adjacentTextOrMarks: 'Text or marks beside the product.',
   detachedInkIslands: 'Extra marks or fragments remain outside the product.',
   markNotFound: 'The logo could not be found on this photo.',
+  logoUncertain: 'Couldn’t tell whether this photo has a logo.',
+  logoDiffers: 'Logo differs from the look’s logo.',
   notPlainBackground: 'The corner logo does not sit on a plain background.',
   notVisible: 'The corner logo would not show against this background.',
   invalidReplacement: 'The replacement logo image could not be read.',
@@ -428,11 +527,14 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'model-unsure': 'The product outline is uncertain.',
   'mark-overlap': PROJECT_METHOD_MARK_REASONS.overlap,
   'overlay-text': PROJECT_METHOD_MARK_REASONS.overlayText,
+  'margin-text': PROJECT_METHOD_MARK_REASONS.marginText,
   'possible-overlay-text': PROJECT_METHOD_MARK_REASONS.possibleOverlayText,
   'edge-text-or-marks': PROJECT_METHOD_MARK_REASONS.edgeTextOrMarks,
   'adjacent-text-or-marks': PROJECT_METHOD_MARK_REASONS.adjacentTextOrMarks,
   'detached-ink-islands': PROJECT_METHOD_MARK_REASONS.detachedInkIslands,
   'mark-not-found': PROJECT_METHOD_MARK_REASONS.markNotFound,
+  'logo-uncertain': PROJECT_METHOD_MARK_REASONS.logoUncertain,
+  'logo-differs': PROJECT_METHOD_MARK_REASONS.logoDiffers,
   'mark-not-on-plain-background': PROJECT_METHOD_MARK_REASONS.notPlainBackground,
   'mark-not-visible': PROJECT_METHOD_MARK_REASONS.notVisible,
   'invalid-replacement-mark': PROJECT_METHOD_MARK_REASONS.invalidReplacement,
@@ -508,6 +610,10 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   'overlay-text': {
     title: 'Text over the product',
     fix: 'Open in the editor or Ask to clean up text over the product, or select in the project to set aside.',
+  },
+  'margin-text': {
+    title: 'Text beside the product',
+    fix: 'Open in the editor to clean up text beside the product, or select in the project to set aside.',
   },
   'possible-overlay-text': {
     title: 'Possible text over the product',

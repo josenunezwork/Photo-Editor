@@ -27,6 +27,8 @@ export type GeneralImageMethodRecipeTone = Readonly<{ mode: 'preserve' }> | Read
   linearRgb: readonly [number, number, number]; luminance: number;
 }>;
 export type GeneralImageMethodLogoCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+/** Minimum share of the margin-allotted space the product's longer side must reach under `whenTooSmall: 'keep-size'`. */
+export const KEEP_SIZE_MIN_FILL = 0.5;
 export const GENERAL_IMAGE_METHOD_MARK_LIMITS = Object.freeze({
   maxPngBytes: 32768,
   maxPngBase64Length: 43692,
@@ -39,6 +41,9 @@ export const GENERAL_IMAGE_METHOD_MARK_LIMITS = Object.freeze({
   minEnlargement: 1,
   maxEnlargement: 1.5,
   defaultEnlargement: 1.25,
+  minKeepSizeMinFill: 0.1,
+  maxKeepSizeMinFill: 1,
+  defaultKeepSizeMinFill: KEEP_SIZE_MIN_FILL,
 });
 export interface GeneralImageMethodReplacementMark {
   /** Base64-encoded straight-alpha RGBA8/sRGB PNG, capped at `GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes` raw bytes. */
@@ -49,8 +54,22 @@ export interface GeneralImageMethodReplacementMark {
   readonly corner: GeneralImageMethodLogoCorner;
   /** Placed mark width as a share of the output width (`0.05..0.35`). */
   readonly size: number;
-  /** Corner inset as a share of `min(outputWidth, outputHeight)` (`0..0.15`, default `0.02`). */
+  /** Corner inset as a share of `min(outputWidth, outputHeight)` (`0..0.15`, default `0.02`); used for both axes unless `insetX`/`insetY` override them. */
   readonly inset?: number;
+  /** Horizontal corner inset as a share of `min(outputWidth, outputHeight)` (`0..0.15`). */
+  readonly insetX?: number;
+  /** Vertical corner inset as a share of `min(outputWidth, outputHeight)` (`0..0.15`). */
+  readonly insetY?: number;
+}
+/** Resolves horizontal and vertical corner inset fractions; a single legacy `inset` applies equally to both axes. */
+export function resolveReplacementMarkInsets(
+  mark: Pick<GeneralImageMethodReplacementMark, 'inset' | 'insetX' | 'insetY'>,
+): { readonly insetX: number; readonly insetY: number } {
+  const fallback = mark.inset ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction;
+  return {
+    insetX: mark.insetX ?? fallback,
+    insetY: mark.insetY ?? fallback,
+  };
 }
 export type GeneralImageMethodLogos =
   | Readonly<{ policy: 'keep' }>
@@ -80,4 +99,6 @@ export interface GeneralImageMethodRecipeArtifact {
   readonly maxEnlargement?: number;
   /** What to do when reaching the look's margin would exceed `maxEnlargement`; defaults to `'needs-check'`. */
   readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
+  /** Minimum share of the margin-allotted space a native-size product must fill under `whenTooSmall: 'keep-size'` (`0.1..1`, default `0.5`). */
+  readonly keepSizeMinFill?: number;
 }

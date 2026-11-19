@@ -7,7 +7,7 @@ import {
 } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { MAX_PROJECT_METHOD_TARGETS, projectMethodSource } from './projectMethodTypes';
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
@@ -59,20 +59,62 @@ function formatMarkCheckError(error: unknown): string {
   if (!cleaned) return 'Unexpected error';
   return cleaned.length > 160 ? `${cleaned.slice(0, 157)}…` : cleaned;
 }
+/**
+ * Resolves the exact photo set to learn corner logos from. When the look was proved on a scoped subset
+ * (selection or size group), the run learns from that same scope (plus any extra run targets not already
+ * in it) rather than diluting or diverging onto unrelated photos elsewhere in the project.
+ */
+function resolveMarkLearningDocuments(
+  project: LibraryProject | null,
+  scope: Awaited<ReturnType<typeof readProjectMethodPlan>>['scope'],
+): readonly LibraryDocumentRef[] {
+  if (!project) return [];
+  if (!scope.markLearningDocumentIds?.length) {
+    return project.documents.slice(0, MAX_PROJECT_METHOD_TARGETS);
+  }
+  const byId = new Map(project.documents.map(doc => [doc.id, doc] as const));
+  const selected: LibraryDocumentRef[] = [];
+  const seen = new Set<string>();
+  for (const id of scope.markLearningDocumentIds) {
+    if (selected.length >= MAX_PROJECT_METHOD_TARGETS) break;
+    const doc = byId.get(id);
+    if (doc && !seen.has(id)) {
+      seen.add(id);
+      selected.push(doc);
+    }
+  }
+  for (const target of scope.targets) {
+    if (selected.length >= MAX_PROJECT_METHOD_TARGETS) break;
+    const doc = byId.get(target.documentRefId);
+    if (doc && !seen.has(target.documentRefId)) {
+      seen.add(target.documentRefId);
+      selected.push(doc);
+    }
+  }
+  return selected;
+}
+
 async function computePhotoSetDigest(
   projectId: string,
   scope: Awaited<ReturnType<typeof readProjectMethodPlan>>['scope'],
-  project: LibraryProject | null,
+  learningDocs: readonly LibraryDocumentRef[],
 ): Promise<string> {
+  const learningDocuments = await Promise.all(learningDocs.map(async doc => ({
+    id: doc.id,
+    tileDocumentId: doc.source.kind === 'snapshot' ? doc.source.tileDocumentId : null,
+    handleName: doc.source.kind === 'handle' ? doc.source.handle.name : null,
+    revisionAtAdd: doc.revisionAtAdd ?? null,
+    versionCount: doc.versions?.length ?? 0,
+    replacedTileDocumentId: doc.replacedSource?.tileDocumentId ?? null,
+    width: doc.width,
+    height: doc.height,
+    // Hash thumbnail data URLs before canonicalizing so 99–256 photo projects stay within methodJobJson's string budget.
+    thumbnailDigest: doc.thumbnail ? await sha256Text(doc.thumbnail) : null,
+  })));
   return sha256Text(methodJobJson({
     projectId,
     targets: scope.targets.map(t => ({ id: t.documentRefId, source: projectMethodSource(t) })),
-    projectDocuments: (project?.documents ?? []).slice(0, MAX_PROJECT_METHOD_TARGETS).map(doc => ({
-      id: doc.id,
-      tileDocumentId: doc.source.kind === 'snapshot' ? doc.source.tileDocumentId : null,
-      revisionAtAdd: doc.revisionAtAdd ?? null,
-      versionCount: doc.versions?.length ?? 0,
-    })),
+    learningDocuments,
   }));
 }
 export async function runProjectMethodJob(job: AutomationJobRecord, fence: AutomationJobFence, database: AutomationJobsDatabase,
@@ -118,7 +160,8 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     await guard.checkpoint?.(); guard.assertActive();
     const project = await getProject(projectId);
     guard.assertActive();
-    photoSetDigest = await computePhotoSetDigest(projectId, scope, project);
+    const learningDocs = resolveMarkLearningDocuments(project, scope);
+    photoSetDigest = await computePhotoSetDigest(projectId, scope, learningDocs);
     if (markCheckError !== null) {
       // Ensure any previously staged candidates are withdrawn and the failure is latched durably.
       const hasStaged = ledger.items.some(item => item.status === 'succeeded');
@@ -128,6 +171,10 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         ));
       }
     } else if (project) {
+      const learningProject: LibraryProject = learningDocs.length === project.documents.length
+        && learningDocs.every((doc, idx) => doc === project.documents[idx])
+        ? project
+        : { ...project, documents: [...learningDocs] };
       const recordedOk = recordedOutcome?.status === 'ok' ? recordedOutcome : null;
       const samePhotoSet = recordedOk !== null && recordedOk.photoSetDigest === photoSetDigest;
       const cacheKey = recordedOk ? `${job.id}:${photoSetDigest}:${recordedOk.markSetDigest}` : '';
@@ -150,10 +197,16 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
           }
         }
       }
-      if (!restored) {
+      if (restored && scope.provedWithLearnedMarks && (!learnedMarkSet || learnedMarkSet.templates.length === 0)) {
+        markCheckError = 'No shared logo was found for a look proved with a logo';
+        learnedMarkSet = undefined;
+        fresh = requireWrite(await database.failProjectMethodMarkLearning(
+          job.id, fence, photoSetDigest, markCheckError, COPY.markCheckFailed, MARK_CHECK_FAILED_JSON,
+        ));
+      } else if (!restored) {
         let learnedOk = false;
         try {
-          learnedMarkSet = await ports.learnBrandMarks(project, version.definition, photoSetDigest, guard.signal);
+          learnedMarkSet = await ports.learnBrandMarks(learningProject, version.definition, photoSetDigest, guard.signal);
           guard.assertActive();
           learnedOk = true;
         } catch (error) {
@@ -164,21 +217,30 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
           ));
         }
         if (learnedOk) {
-          const markSetJson = learnedMarkSet ? serializeBrandMarkSet(learnedMarkSet) : null;
-          const markSetDigest = markSetJson !== null ? await sha256Text(markSetJson) : NONE_MARK_SET_DIGEST;
-          if (samePhotoSet && markSetDigest !== recordedOk.markSetDigest) {
-            // An unchanged photo set must reproduce the exact recorded learned-set digest; mismatch fails the run.
-            markCheckError = 'Learned marks did not match the recorded set digest on resume';
+          if (scope.provedWithLearnedMarks && (!learnedMarkSet || learnedMarkSet.templates.length === 0)) {
+            // A look proved with a learned corner logo must never silently run against an empty mark set.
+            markCheckError = 'No shared logo was found for a look proved with a logo';
             learnedMarkSet = undefined;
             fresh = requireWrite(await database.failProjectMethodMarkLearning(
               job.id, fence, photoSetDigest, markCheckError, COPY.markCheckFailed, MARK_CHECK_FAILED_JSON,
             ));
           } else {
-            const discardStaged = recordedOk !== null && recordedOk.markSetDigest !== markSetDigest;
-            fresh = requireWrite(await database.recordProjectMethodMarkLearning(
-              job.id, fence, { status: 'ok', photoSetDigest, markSetDigest }, discardStaged, markSetJson,
-            ));
-            rememberLearnedMarkSet(`${job.id}:${photoSetDigest}:${markSetDigest}`, learnedMarkSet ?? null);
+            const markSetJson = learnedMarkSet ? serializeBrandMarkSet(learnedMarkSet) : null;
+            const markSetDigest = markSetJson !== null ? await sha256Text(markSetJson) : NONE_MARK_SET_DIGEST;
+            if (samePhotoSet && markSetDigest !== recordedOk.markSetDigest) {
+              // An unchanged photo set must reproduce the exact recorded learned-set digest; mismatch fails the run.
+              markCheckError = 'Learned marks did not match the recorded set digest on resume';
+              learnedMarkSet = undefined;
+              fresh = requireWrite(await database.failProjectMethodMarkLearning(
+                job.id, fence, photoSetDigest, markCheckError, COPY.markCheckFailed, MARK_CHECK_FAILED_JSON,
+              ));
+            } else {
+              const discardStaged = recordedOk !== null && recordedOk.markSetDigest !== markSetDigest;
+              fresh = requireWrite(await database.recordProjectMethodMarkLearning(
+                job.id, fence, { status: 'ok', photoSetDigest, markSetDigest }, discardStaged, markSetJson,
+              ));
+              rememberLearnedMarkSet(`${job.id}:${photoSetDigest}:${markSetDigest}`, learnedMarkSet ?? null);
+            }
           }
         }
       }
@@ -210,9 +272,13 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         if (!witness || methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
         else {
           let markEvidence: LocalMethodSource['markEvidence'];
-          if (learnedMarkSet) {
+          const effectiveMarkSet = learnedMarkSet
+            ?? (ports.learnBrandMarks && version.definition.schema === 'general-image-method-v6'
+              ? { photos: 0, distinctPhotos: 0, templates: [] }
+              : null);
+          if (effectiveMarkSet) {
             try {
-              markEvidence = await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest);
+              markEvidence = await buildLocalMethodMarkEvidence(source, effectiveMarkSet, witness.pixelDigest);
             } catch (error) {
               guard.assertActive();
               evidenceError = formatMarkCheckError(error);

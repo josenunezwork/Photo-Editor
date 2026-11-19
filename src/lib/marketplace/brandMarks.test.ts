@@ -1,6 +1,12 @@
+import { existsSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import jpeg from 'jpeg-js';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
 import {
   BRAND_MARK_RULES,
+  checkSourceCornerZonesEmpty,
   createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
@@ -8,6 +14,7 @@ import {
   findRenderedDetachedIslands,
   findRepeatedOverlay,
   learnBrandMarks,
+  matchReplacementMarkOnSource,
   type BrandMarkRaster,
 } from './brandMarks';
 
@@ -947,4 +954,308 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       expect(hit!.onPlainBackground).toBe(true);
     }
   });
+
+  it('matches a look replacement logo already in the target corner and refuses touching or mismatched marks', () => {
+    const makeWordmark = (w: number, h: number, transparentBg: boolean) => {
+      const rgba = new Uint8Array(w * h * 4);
+      if (!transparentBg) rgba.fill(255);
+      const fill = (x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) => {
+        for (let y = y0; y < y0 + rh; y++) for (let x = x0; x < x0 + rw; x++) {
+          rgba.set([rgb[0], rgb[1], rgb[2], 255], (y * w + x) * 4);
+        }
+      };
+      // Bold wordmark row + horizontal rule + lighter sub-line (same structure as the LOCKERS wordmark).
+      for (let k = 0; k < 7; k++) fill(6 + k * 24, 5, 17, 18, [44, 62, 82]);
+      fill(6, 27, w - 12, 3, [44, 62, 82]);
+      for (let k = 0; k < 14; k++) fill(6 + k * 12, 34, 8, 8, [160, 162, 166]);
+      return { width: w, height: h, rgba };
+    };
+
+    const logoCrop = makeWordmark(180, 46, false);
+    const logoTrans = makeWordmark(180, 46, true);
+    const photo = canvas(800, 800);
+    paintRect(photo, 220, 40, 360, 720, [52, 54, 58]);
+    // Place the wordmark in the bottom-right corner at 12 px right / 16 px bottom.
+    const ox = 800 - 12 - logoCrop.width, oy = 800 - 16 - logoCrop.height;
+    for (let y = 0; y < logoCrop.height; y++) {
+      for (let x = 0; x < logoCrop.width; x++) {
+        const sp = (y * logoCrop.width + x) * 4;
+        const dp = ((oy + y) * 800 + (ox + x)) * 4;
+        photo.rgba.set(logoCrop.rgba.subarray(sp, sp + 4), dp);
+      }
+    }
+
+    for (const art of [logoCrop, logoTrans]) {
+      const hit = matchReplacementMarkOnSource(photo, {
+        ...art, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+      });
+      expect(hit?.status).toBe('matched');
+      if (hit?.status === 'matched') {
+        expect(hit.onPlainBackground).toBe(true);
+        expect(hit.hasUnexplainedInk).toBe(false);
+        expect(hit.touchesProduct).toBe(false);
+      }
+    }
+
+    // Wrong corner or unrelated badge does not match.
+    expect(matchReplacementMarkOnSource(photo, {
+      ...logoCrop, corner: 'bottom-left', size: 0.225, insetX: 0.015, insetY: 0.02,
+    })).toBeNull();
+
+    const otherPhoto = canvas(800, 800);
+    paintRect(otherPhoto, 220, 40, 360, 720, [52, 54, 58]);
+    paintPillBadge(otherPhoto, 600, 720, 184, 62);
+    expect(matchReplacementMarkOnSource(otherPhoto, {
+      ...logoCrop, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+    })).toBeNull();
+
+    // Solid-colour rectangle lacks graphic contrast and never becomes a match template.
+    const solid = new Uint8Array(120 * 32 * 4);
+    for (let i = 0; i < 120 * 32; i++) solid.set([30, 50, 80, 255], i * 4);
+    expect(matchReplacementMarkOnSource(photo, {
+      width: 120, height: 32, rgba: solid, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+    })).toBeNull();
+
+    // Touching product blocks clearing (onPlainBackground = false).
+    const touching = { width: photo.width, height: photo.height, rgba: photo.rgba.slice() };
+    paintRect(touching, 560, 700, 70, 80, [52, 54, 58]);
+    const touchHit = matchReplacementMarkOnSource(touching, {
+      ...logoCrop, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+    });
+    expect(touchHit === null || touchHit.status === 'differs' || touchHit.onPlainBackground === false).toBe(true);
+
+    // True logo re-saved as JPEG quality 70 still matches cleanly.
+    const encoded70 = jpeg.encode({ width: photo.width, height: photo.height, data: Buffer.from(photo.rgba) }, 70);
+    const decoded70 = jpeg.decode(encoded70.data, { useTArray: true });
+    const jpg70 = {
+      width: decoded70.width,
+      height: decoded70.height,
+      rgba: new Uint8Array(decoded70.data.buffer, decoded70.data.byteOffset, decoded70.data.byteLength),
+    };
+    const jpgHit = matchReplacementMarkOnSource(jpg70, {
+      ...logoCrop, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+    });
+    expect(jpgHit?.status).toBe('matched');
+    if (jpgHit?.status === 'matched') {
+      expect(jpgHit.onPlainBackground).toBe(true);
+      expect(jpgHit.hasUnexplainedInk).toBe(false);
+    }
+
+    // Recoloured crimson variant (crimson instead of navy) must NOT match: returns near-miss 'differs'.
+    const crimson = { width: photo.width, height: photo.height, rgba: photo.rgba.slice() };
+    for (let y = oy; y < oy + logoCrop.height; y++) {
+      for (let x = ox; x < ox + logoCrop.width; x++) {
+        const p = (y * photo.width + x) * 4;
+        if (crimson.rgba[p + 2]! > crimson.rgba[p]! + 15) {
+          crimson.rgba[p] = 178; crimson.rgba[p + 1] = 28; crimson.rgba[p + 2] = 38;
+        }
+      }
+    }
+    const crimsonHit = matchReplacementMarkOnSource(crimson, {
+      ...logoCrop, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+    });
+    expect(crimsonHit?.status).toBe('differs');
+
+    // Altered lettering (one glyph removed/altered inside the wordmark) must NOT match: returns near-miss 'differs'.
+    const altered = { width: photo.width, height: photo.height, rgba: photo.rgba.slice() };
+    paintRect(altered, ox + 6 + 3 * 24, oy + 5, 17, 18, [255, 255, 255]);
+    const alteredHit = matchReplacementMarkOnSource(altered, {
+      ...logoCrop, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+    });
+    expect(alteredHit?.status).toBe('differs');
+  });
+
+  it('verifies all four corner zones are empty of non-product ink and detached or thinly attached matte components', () => {
+    const maskForRect = (w: number, h: number, rects: readonly { x: number; y: number; w: number; h: number }[]) => {
+      const alpha = new Uint8Array(w * h);
+      for (const r of rects) {
+        for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) alpha[y * w + x] = 255;
+      }
+      return alpha;
+    };
+
+    // 1. Clean product with empty corners -> empty.
+    const clean = canvas(240, 240);
+    paintRect(clean, 50, 44, 140, 152, [80, 95, 115]);
+    expect(checkSourceCornerZonesEmpty(clean, maskForRect(240, 240, [{ x: 50, y: 44, w: 140, h: 152 }])).empty).toBe(true);
+
+    // 2. Solid product entering corner zone with no badge -> empty.
+    const wide = canvas(240, 240);
+    paintRect(wide, 36, 28, 168, 196, [80, 95, 115]);
+    expect(checkSourceCornerZonesEmpty(wide, maskForRect(240, 240, [{ x: 36, y: 28, w: 168, h: 196 }])).empty).toBe(true);
+
+    // 3. Corner badge touching the product (included in matte) -> thinly-attached-matte.
+    const touching = canvas(240, 240);
+    paintRect(touching, 40, 30, 152, 192, [80, 95, 115]);
+    paintPillBadge(touching, 184, 218, 52, 16);
+    const touchRes = checkSourceCornerZonesEmpty(
+      touching,
+      maskForRect(240, 240, [{ x: 40, y: 30, w: 152, h: 192 }, { x: 184, y: 218, w: 52, h: 16 }]),
+    );
+    expect(touchRes).toMatchObject({ empty: false, corner: 'bottom-right', reason: 'thinly-attached-matte' });
+
+    // 4. Detached matte component inside top-left corner -> detached-matte.
+    const detached = canvas(240, 240);
+    paintRect(detached, 60, 50, 120, 140, [80, 95, 115]);
+    paintPillBadge(detached, 6, 6, 48, 14);
+    const detRes = checkSourceCornerZonesEmpty(
+      detached,
+      maskForRect(240, 240, [{ x: 60, y: 50, w: 120, h: 140 }, { x: 6, y: 6, w: 48, h: 14 }]),
+    );
+    expect(detRes).toMatchObject({ empty: false, corner: 'top-left', reason: 'detached-matte' });
+
+    // 5. Non-product ink in top-right corner outside matte -> non-product-ink.
+    const nonProd = canvas(240, 240);
+    paintRect(nonProd, 50, 44, 140, 152, [80, 95, 115]);
+    paintPillBadge(nonProd, 184, 6, 48, 14);
+    const inkRes = checkSourceCornerZonesEmpty(nonProd, maskForRect(240, 240, [{ x: 50, y: 44, w: 140, h: 152 }]));
+    expect(inkRes).toMatchObject({ empty: false, corner: 'top-right', reason: 'non-product-ink' });
+
+    // 6. Transparent photo with empty corners -> empty; transparent photo with corner ink outside matte -> non-product-ink.
+    const transClean = canvas(240, 240, [0, 0, 0], 0);
+    paintRect(transClean, 50, 44, 140, 152, [80, 95, 115]);
+    expect(checkSourceCornerZonesEmpty(transClean, maskForRect(240, 240, [{ x: 50, y: 44, w: 140, h: 152 }])).empty).toBe(true);
+    const transInk = { width: 240, height: 240, rgba: transClean.rgba.slice() };
+    paintRect(transInk, 10, 218, 44, 14, [24, 60, 120]);
+    expect(checkSourceCornerZonesEmpty(transInk, maskForRect(240, 240, [{ x: 50, y: 44, w: 140, h: 152 }]))).toMatchObject({
+      empty: false,
+      corner: 'bottom-left',
+      reason: 'non-product-ink',
+    });
+  });
+
+  it('keeps high-resolution template quality when blurry 320px thumbnails outnumber crisp 1000px photos at the same fractional size', async () => {
+    const paintCrispBadge = (img: BrandMarkRaster, x: number, y: number, w: number, h: number) => {
+      const pillH = Math.round(h * 0.74);
+      const border = Math.max(2, Math.round(h * 0.08));
+      paintRect(img, x + border, y, w - border * 2, pillH, [24, 24, 24]);
+      paintRect(img, x, y + border, w, pillH - border * 2, [24, 24, 24]);
+      paintRect(img, x + border, y + border, w - border * 2, pillH - border * 2, [146, 174, 206]);
+      // Crisp 2-line fine lettering inside the pill + tagline below.
+      for (let k = 0; k < 11; k++) {
+        const lx = x + Math.round(w * (0.09 + k * 0.075));
+        paintRect(img, lx, y + Math.round(pillH * 0.22), Math.max(2, Math.round(w * 0.032)), Math.max(2, Math.round(pillH * 0.28)), [20, 22, 26]);
+        paintRect(img, lx + 2, y + Math.round(pillH * 0.58), Math.max(1, Math.round(w * 0.026)), Math.max(1, Math.round(pillH * 0.16)), [24, 24, 28]);
+      }
+      for (let k = 0; k < 16; k++) {
+        const lx = x + Math.round(w * (0.08 + k * 0.052));
+        paintRect(img, lx, y + Math.round(h * 0.85), Math.max(1, Math.round(w * 0.022)), Math.max(1, Math.round(h * 0.09)), [40, 40, 44]);
+      }
+    };
+    const downscaleAndBlurJpeg = (src: BrandMarkRaster, target: number): BrandMarkRaster => {
+      const out = new Uint8Array(target * target * 4);
+      for (let y = 0; y < target; y++) {
+        const y0 = Math.floor(y * src.height / target), y1 = Math.max(y0 + 1, Math.ceil((y + 1) * src.height / target));
+        for (let x = 0; x < target; x++) {
+          const x0 = Math.floor(x * src.width / target), x1 = Math.max(x0 + 1, Math.ceil((x + 1) * src.width / target));
+          let r = 0, g = 0, b = 0, c = 0;
+          for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++) {
+            const p = (sy * src.width + sx) * 4;
+            r += src.rgba[p]!; g += src.rgba[p + 1]!; b += src.rgba[p + 2]!; c++;
+          }
+          out.set([Math.round(r / c), Math.round(g / c), Math.round(b / c), 255], (y * target + x) * 4);
+        }
+      }
+      const enc = jpeg.encode({ width: target, height: target, data: Buffer.from(out) }, 75);
+      const dec = jpeg.decode(enc.data, { useTArray: true, formatAsRGBA: true });
+      return { width: target, height: target, rgba: new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength) };
+    };
+
+    const crispPhotos: BrandMarkRaster[] = [];
+    for (let i = 0; i < 4; i++) {
+      const img = canvas(1000, 1000);
+      paintRect(img, 140 + i * 35, 60 + i * 25, 420, 760 - i * 30, [70 + i * 32, 110 + (i % 2) * 25, 145 - i * 18]);
+      paintCrispBadge(img, 740, 908, 250, 84);
+      crispPhotos.push(img);
+    }
+    const blurryThumbs: BrandMarkRaster[] = [];
+    for (let i = 0; i < 16; i++) {
+      const hi = canvas(1000, 1000);
+      paintRect(hi, 120 + (i % 5) * 40, 50 + Math.floor(i / 5) * 35, 400 + (i % 3) * 30, 700, [50 + i * 11, 130 - i * 4, 80 + (i % 4) * 35]);
+      paintCrispBadge(hi, 740, 908, 250, 84);
+      blurryThumbs.push(downscaleAndBlurJpeg(hi, 320));
+    }
+
+    const crispOnlyLearner = createBrandMarkLearner();
+    for (const img of crispPhotos) crispOnlyLearner.add(img);
+    const crispOnlySet = crispOnlyLearner.finish();
+
+    const mixedLearner = createBrandMarkLearner();
+    for (const img of [...blurryThumbs, ...crispPhotos]) mixedLearner.add(img);
+    const mixedSet = mixedLearner.finish();
+
+    for (const img of crispPhotos) {
+      const solo = findBrandMark(img, crispOnlySet);
+      const mixed = findBrandMark(img, mixedSet);
+      expect(solo).not.toBeNull();
+      expect(mixed).not.toBeNull();
+      expect(mixed!.onPlainBackground).toBe(true);
+      expect(mixed!.hasUnexplainedInk).toBe(false);
+      expect(mixed!.confidence).toBeGreaterThanOrEqual(solo!.confidence - 0.02);
+    }
+    for (const img of blurryThumbs) {
+      const hit = findBrandMark(img, mixedSet);
+      expect(hit).not.toBeNull();
+      expect(hit!.onPlainBackground).toBe(true);
+    }
+
+    // Real catalogue check (when fixtures are present): photos 92-99 must match with the same confidence as in a
+    // 1000px-only set, no previously matched locker stops matching, and mailboxes still learns its one logo on 41.
+    const smbCandidates = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb',
+    ];
+    const smbRoot = smbCandidates.find(p => existsSync(join(p, 'lockers')) && existsSync(join(p, 'mailboxes')));
+    if (smbRoot) {
+      const loadRaster = async (filePath: string): Promise<BrandMarkRaster> => {
+        const bytes = new Uint8Array(await readFile(filePath));
+        if (filePath.toLowerCase().endsWith('.png')) {
+          const dec = await decodePngPixels(bytes);
+          return { width: dec.width, height: dec.height, rgba: dec.data };
+        }
+        const dec = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true });
+        return { width: dec.width, height: dec.height, rgba: new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength) };
+      };
+      const lockerDir = join(smbRoot, 'lockers');
+      const lockerFiles = (await readdir(lockerDir)).filter(f => /\.(jpe?g|png)$/i.test(f)).sort();
+      const lockers = await Promise.all(lockerFiles.map(async name => ({ name, raster: await loadRaster(join(lockerDir, name)) })));
+      const allLearner = createBrandMarkLearner();
+      for (const l of lockers) allLearner.add(l.raster);
+      const allSet = allLearner.finish();
+
+      const bigLearner = createBrandMarkLearner();
+      for (const l of lockers.filter(x => Math.max(x.raster.width, x.raster.height) >= 1000)) bigLearner.add(l.raster);
+      const bigSet = bigLearner.finish();
+
+      for (const l of lockers.filter(x => /^9[2-9]-/.test(x.name))) {
+        const hitAll = findBrandMark(l.raster, allSet);
+        const hitBig = findBrandMark(l.raster, bigSet);
+        expect(hitBig).not.toBeNull();
+        expect(hitAll).not.toBeNull();
+        expect(hitAll!.onPlainBackground).toBe(true);
+        expect(hitAll!.hasUnexplainedInk).toBe(false);
+        expect(hitAll!.confidence).toBeGreaterThanOrEqual(hitBig!.confidence - 0.02);
+      }
+
+      let totalMatched = 0;
+      let totalPlain = 0;
+      for (const l of lockers) {
+        const hit = findBrandMark(l.raster, allSet);
+        if (hit) {
+          totalMatched++;
+          if (hit.onPlainBackground) totalPlain++;
+        }
+      }
+      expect(totalMatched).toBeGreaterThanOrEqual(86);
+      expect(totalPlain).toBeGreaterThanOrEqual(82);
+
+      const mbDir = join(smbRoot, 'mailboxes');
+      const mbFiles = (await readdir(mbDir)).filter(f => /\.(jpe?g|png)$/i.test(f)).sort();
+      const mbLearner = createBrandMarkLearner();
+      for (const name of mbFiles) mbLearner.add(await loadRaster(join(mbDir, name)));
+      const mbSet = mbLearner.finish();
+      expect(mbSet.templates).toHaveLength(1);
+      expect(mbSet.templates[0]!.members).toBe(41);
+    }
+  }, 45_000);
 });

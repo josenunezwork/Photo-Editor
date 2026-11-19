@@ -119,6 +119,11 @@ function getRedundantGroupCardReasons(): RedundantGroupCardReasons {
       PROJECT_METHODS_COPY.checkFailed,
       'Needs check',
     ]),
+    'margin-text': new Set([
+      projectMethodReasonText(['margin-text']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
     'possible-overlay-text': new Set([
       projectMethodReasonText(['possible-overlay-text']),
       PROJECT_METHODS_COPY.checkFailed,
@@ -257,11 +262,12 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
       if (token === 'person-or-animal') return 'person-or-animal';
       if (token === 'mark-overlap') return 'logo-overlap';
       if (token === 'overlay-text') return 'overlay-text';
+      if (token === 'margin-text') return 'margin-text';
       if (token === 'possible-overlay-text') return 'possible-overlay-text';
       if (token === 'edge-text-or-marks') return 'edge-text-or-marks';
       if (token === 'adjacent-text-or-marks') return 'adjacent-text-or-marks';
       if (token === 'detached-ink-islands') return 'background-check';
-      if (token === 'mark-not-found' || token === 'mark-not-on-plain-background' || token === 'mark-not-visible' || token === 'invalid-replacement-mark' || token === 'mark-check-failed') {
+      if (token === 'mark-not-found' || token === 'logo-uncertain' || token === 'logo-differs' || token === 'mark-not-on-plain-background' || token === 'mark-not-visible' || token === 'invalid-replacement-mark' || token === 'mark-check-failed') {
         return 'logo-check';
       }
       if (NO_PRODUCT_TOKENS.has(token)) return 'no-product-found';

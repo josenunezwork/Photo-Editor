@@ -1,6 +1,8 @@
 import Ajv from 'ajv';
 import { GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA } from './methodRecipeSchema';
 import { describe, expect, it, vi } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { bytesToBase64 } from './pixels';
 import { parseGeneralImageMethodRecipeArtifact } from './methodRecipeProtocol';
 import type { GeneralImageMethodRecipeArtifact, GeneralImageMethodRecipeHelper, GeneralImageMethodRecipeCheck } from './methodRecipeTypes';
 import type { GeneralImageMethodParameter } from './methodTypes';
@@ -75,8 +77,9 @@ describe('closed local method operations', () => {
   it('roundtrips additive logos, maxEnlargement and whenTooSmall fields and enforces both sides of each threshold', () => {
     const validate = new Ajv().compile(GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA);
     const base = artifact();
+    const realPng = encodeRgba8Png({ width: 120, height: 40, data: new Uint8Array(120 * 40 * 4).fill(255) });
     const mark = {
-      pngBase64: 'A'.repeat(64),
+      pngBase64: bytesToBase64(realPng),
       sha256: hash,
       width: 120,
       height: 40,
@@ -84,7 +87,22 @@ describe('closed local method operations', () => {
       size: 0.22,
       inset: 0.02,
     };
-    for (const logos of [{ policy: 'keep' as const }, { policy: 'remove' as const }, { policy: 'replace' as const, mark }]) {
+    const markWithAxes = {
+      pngBase64: bytesToBase64(realPng),
+      sha256: hash,
+      width: 120,
+      height: 40,
+      corner: 'bottom-right' as const,
+      size: 0.23,
+      insetX: 0.015,
+      insetY: 0.021,
+    };
+    for (const logos of [
+      { policy: 'keep' as const },
+      { policy: 'remove' as const },
+      { policy: 'replace' as const, mark },
+      { policy: 'replace' as const, mark: markWithAxes },
+    ]) {
       const candidate = { ...base, logos, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const };
       expect(validate(candidate), JSON.stringify(validate.errors)).toBe(true);
       expect(parseGeneralImageMethodRecipeArtifact(candidate, parameters)).toEqual(candidate);
@@ -94,12 +112,29 @@ describe('closed local method operations', () => {
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, maxEnlargement: 0.99 }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, maxEnlargement: 1.51 }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, whenTooSmall: 'stretch' }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 0.5 }, parameters)?.keepSizeMinFill).toBe(0.5);
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 0.1 }, parameters)?.keepSizeMinFill).toBe(0.1);
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 1 }, parameters)?.keepSizeMinFill).toBe(1);
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 0.09 }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 1.01 }, parameters)).toBeNull();
+    expect(validate({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 0.5 })).toBe(true);
+    expect(validate({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 0.05 })).toBe(false);
+    expect(validate({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 1.05 })).toBe(false);
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'keep', mark } }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace' } }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, size: 0.049 } } }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, size: 0.351 } } }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, inset: 0.16 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, insetX: -0.001 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, insetX: 0.16 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, insetY: -0.001 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, insetY: 0.16 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, insetZ: 0.02 } } }, parameters)).toBeNull();
+    expect(validate({ ...base, logos: { policy: 'replace', mark: { ...mark, insetX: 0.16 } } })).toBe(false);
+    expect(validate({ ...base, logos: { policy: 'replace', mark: { ...mark, insetY: -0.01 } } })).toBe(false);
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, width: 1025 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, width: 60 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, pngBase64: 'A'.repeat(64) } } }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, pngBase64: 'A'.repeat(43696) } } }, parameters)).toBeNull();
   });
 });

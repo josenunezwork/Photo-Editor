@@ -1,5 +1,8 @@
+import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 
+import { AutomationJobsDatabase } from './database';
+import { methodJobJson } from './projectMethodPlan';
 import {
   AUTOMATION_JOB_CRITIC_IDS,
   AUTOMATION_JOB_CRITIC_MAX_DELTA_BP,
@@ -13,6 +16,10 @@ import {
   decodeAutomationJobRecord,
   hasAutomationJobAttentionCondition,
 } from './types';
+import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodeReplacementLogoFile } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarkUi';
+import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import { PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS } from '@/lib/automation/project/projectBatchActionPolicy';
 import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
@@ -530,3 +537,313 @@ describe('CR9 — the library-version receipt is evidence with exact states', ()
   expect(decodeAutomationJobItem({ ...item, needsCheck: false })).toBeNull();
   expect(decodeAutomationJobItem({ ...item, status: 'succeeded', skipReason: null })).toBeNull();
  });
+
+describe('project-method-v1 replacement-logo metadata safety', () => {
+  const PNG_SIG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, index) => {
+    let value = index;
+    for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    return value >>> 0;
+  });
+  function crc32(bytes: Uint8Array): number {
+    let crc = 0xffffffff;
+    for (let i = 0; i < bytes.length; i += 1) crc = CRC_TABLE[(crc ^ bytes[i]!) & 0xff]! ^ (crc >>> 8);
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+  function makePngChunk(type: string, data: Uint8Array): Uint8Array {
+    const out = new Uint8Array(data.length + 12);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, data.length, false);
+    for (let i = 0; i < 4; i += 1) out[4 + i] = type.charCodeAt(i);
+    out.set(data, 8);
+    view.setUint32(data.length + 8, crc32(out.subarray(4, data.length + 8)), false);
+    return out;
+  }
+  function concatBytes(...parts: readonly Uint8Array[]): Uint8Array {
+    const total = parts.reduce((sum, p) => sum + p.byteLength, 0);
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const part of parts) { out.set(part, offset); offset += part.byteLength; }
+    return out;
+  }
+  function makePlainLogoPng(width = 32, height = 16): Uint8Array<ArrayBuffer> {
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = 20; data[i + 1] = 60; data[i + 2] = 140; data[i + 3] = 255;
+    }
+    return encodeRgba8Png({ width, height, data });
+  }
+  /** Builds a structurally valid plain PNG whose IDAT carries a literal ASCII string inside an uncompressed zlib block. */
+  function makePlainPngContainingLatin1(secretText: string): Uint8Array {
+    const payload = new TextEncoder().encode(secretText);
+    // Stored zlib stream (CMF=0x78, FLG=0x01, final stored block 0x01 + LEN + NLEN + payload + adler32 placeholder).
+    const zlib = new Uint8Array(2 + 5 + payload.length + 4);
+    zlib[0] = 0x78; zlib[1] = 0x01;
+    zlib[2] = 0x01;
+    zlib[3] = payload.length & 0xff; zlib[4] = (payload.length >>> 8) & 0xff;
+    const nlen = (~payload.length) & 0xffff;
+    zlib[5] = nlen & 0xff; zlib[6] = (nlen >>> 8) & 0xff;
+    zlib.set(payload, 7);
+    const ihdr = new Uint8Array(13);
+    const ihdrView = new DataView(ihdr.buffer);
+    ihdrView.setUint32(0, 8, false);
+    ihdrView.setUint32(4, 8, false);
+    ihdr[8] = 8; ihdr[9] = 6;
+    return concatBytes(PNG_SIG, makePngChunk('IHDR', ihdr), makePngChunk('IDAT', zlib), makePngChunk('IEND', new Uint8Array(0)));
+  }
+
+  const validPngBytes = makePlainLogoPng(32, 16);
+  const validPngBase64 = bytesToBase64(validPngBytes);
+
+  function projectMethodPlan(versionInput: Record<string, unknown> | string) {
+    const hash = 'a'.repeat(64);
+    return {
+      schemaVersion: 1,
+      kind: 'project-method-v1',
+      recipeId: 'method-1',
+      recipeVersion: '1',
+      recipeSnapshot: {
+        id: 'method-1',
+        name: 'Lockers 2026',
+        description: 'White background',
+        loop: 'product-cleanup',
+        tags: ['project-method'],
+        steps: [{ type: 'fit-to-window' }],
+      },
+      target: { kind: 'project', projectId: 'project-1', projectName: 'Lockers' },
+      parameters: {},
+      attachments: [{ kind: 'project-document', id: 'method:doc-1', projectId: 'project-1', documentRefId: 'doc-1', name: 'Locker 1' }],
+      steps: [
+        { id: 'run-batch', label: 'Prepare results', sideEffect: 'none' },
+        { id: 'record-report', label: 'Record report', sideEffect: 'none' },
+      ],
+      projectMethod: {
+        versionJson: typeof versionInput === 'string' ? versionInput : JSON.stringify(versionInput),
+        proofJson: JSON.stringify({ trials: [] }),
+        projectCreatedAt: 1000,
+        targets: [{
+          documentRefId: 'doc-1',
+          headTileDocumentId: 'tile-1',
+          revisionAtAdd: 0,
+          versionCount: 0,
+          sourceJson: JSON.stringify({
+            id: 'doc-1',
+            sourceIdentity: 'doc-1',
+            revision: 'snapshot:tile-1:0',
+            originalByteDigest: hash,
+            pixelDigest: hash,
+            width: 320,
+            height: 320,
+            decoder: 'library-snapshot-composite-v1',
+            orientation: 1,
+            profile: 'srgb',
+            originalProfile: null,
+          }),
+        }],
+      },
+    };
+  }
+
+  function validVersion(overrides: { purpose?: string; pngBase64?: string; width?: number; height?: number } = {}) {
+    return {
+      methodId: 'method-1',
+      version: 1,
+      definition: {
+        schema: 'general-image-method-v6',
+        name: 'Lockers 2026',
+        purpose: overrides.purpose ?? 'White background, new logo, bottom right',
+        artifact: {
+          kind: 'recipe',
+          limits: { steps: 64, pixels: 268435456, bytes: 1073741824, memoryBytes: 8589934592, checks: 32, milliseconds: 1200000 },
+          logos: {
+            policy: 'replace',
+            mark: {
+              pngBase64: overrides.pngBase64 ?? validPngBase64,
+              sha256: 'b'.repeat(64),
+              width: overrides.width ?? 32,
+              height: overrides.height ?? 16,
+              corner: 'bottom-right',
+              size: 0.22,
+              inset: 0.02,
+            },
+          },
+        },
+      },
+    };
+  }
+
+  it('decodes a project-method plan and record carrying a real plain replacement-logo PNG', () => {
+    const plan = projectMethodPlan(validVersion());
+    const decodedPlan = decodeAutomationJobPlan(plan);
+    expect(decodedPlan?.kind).toBe('project-method-v1');
+
+    const record = {
+      ...attentionRecord('succeeded'),
+      plan,
+      batchSummary: {
+        total: 1, completed: 1, processed: 1, skipped: 0, exported: 0, nextOrdinal: 1,
+        activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe',
+      },
+      steps: [
+        { id: 'run-batch', label: 'Prepare results', sideEffect: 'none', status: 'succeeded', startedAt: 1, endedAt: 2, error: null },
+        { id: 'record-report', label: 'Record report', sideEffect: 'none', status: 'succeeded', startedAt: 2, endedAt: 3, error: null },
+      ],
+    };
+    expect(decodeAutomationJobRecord(record)?.plan.kind).toBe('project-method-v1');
+  });
+
+  it('refuses credentials inside the exempt base64 field and inside decoded Latin-1 bytes', () => {
+    // Reviewer construction 1: PNG-signature string containing /AIza followed by 27 letters at the exempt path.
+    const aizaInBase64 = `iVBORw0KGgoAAAA/AIza${'A'.repeat(27)}=`;
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: aizaInBase64 })))).toBeNull();
+
+    // Structurally valid plain PNG whose base64 or decoded Latin-1 bytes contain credential patterns.
+    const aizaInBytes = bytesToBase64(makePlainPngContainingLatin1(`prefix AIza${'B'.repeat(27)} suffix`));
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: aizaInBytes, width: 8, height: 8 })))).toBeNull();
+
+    const bearerInBytes = bytesToBase64(makePlainPngContainingLatin1('Bearer synthetic-token-123'));
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: bearerInBytes, width: 8, height: 8 })))).toBeNull();
+
+    const skInBytes = bytesToBase64(makePlainPngContainingLatin1('sk-synthetic1234567890'));
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: skInBytes, width: 8, height: 8 })))).toBeNull();
+  });
+
+  it('refuses duplicate-key or non-canonical versionJson so checked bytes always equal stored bytes', async () => {
+    // Reviewer construction 2: duplicate key hiding a Bearer token before a harmless purpose.
+    const baseJson = JSON.stringify(validVersion({ purpose: 'Simple background' }));
+    const duplicateKeyJson = baseJson.replace(
+      '"purpose":"Simple background"',
+      '"purpose":"Bearer synthetic-token-123","purpose":"Simple background"',
+    );
+    expect(decodeAutomationJobPlan(projectMethodPlan(duplicateKeyJson))).toBeNull();
+
+    // Non-canonical whitespace in versionJson is also refused even without a secret.
+    const spacedJson = baseJson.replace('"purpose":"Simple background"', '"purpose": "Simple background"');
+    expect(decodeAutomationJobPlan(projectMethodPlan(spacedJson))).toBeNull();
+
+    // Duplicate key in a non-replace (keep) plan is also refused.
+    const keepVersion = {
+      methodId: 'method-1',
+      version: 1,
+      definition: { schema: 'general-image-method-v6', name: 'Lockers 2026', purpose: 'Simple background', artifact: { logos: { policy: 'keep' } } },
+    };
+    const keepDuplicateJson = JSON.stringify(keepVersion).replace(
+      '"purpose":"Simple background"',
+      '"purpose":"Bearer synthetic-token-123","purpose":"Simple background"',
+    );
+    expect(decodeAutomationJobPlan(projectMethodPlan(keepDuplicateJson))).toBeNull();
+
+    // IndexedDB submit refuses both constructions.
+    const db = new AutomationJobsDatabase({ databaseName: `brandfix-canonical-${crypto.randomUUID()}`, indexedDb: new IDBFactory() });
+    await expect(db.submit({ dedupeKey: 'dup-key', plan: projectMethodPlan(duplicateKeyJson) as never })).rejects.toThrow();
+    await expect(db.submit({ dedupeKey: 'aiza-key', plan: projectMethodPlan(validVersion({ pngBase64: `iVBORw0KGgoAAAA/AIza${'A'.repeat(27)}=` })) as never })).rejects.toThrow();
+  });
+
+  it('refuses invalid PNGs (32,768 and 32,769 bytes), ancillary chunks, bad CRCs, trailing bytes, and oversized IHDRs', () => {
+    // Reviewer construction 3: invalid PNGs of 32,768 and 32,769 raw bytes starting with PNG signature.
+    const invalid32768 = new Uint8Array(32_768);
+    invalid32768.set(PNG_SIG, 0);
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: bytesToBase64(invalid32768) })))).toBeNull();
+
+    const invalid32769 = new Uint8Array(32_769);
+    invalid32769.set(PNG_SIG, 0);
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: bytesToBase64(invalid32769) })))).toBeNull();
+
+    // Valid PNG with an ancillary tEXt chunk before IDAT must be refused.
+    const textChunk = makePngChunk('tEXt', new TextEncoder().encode('Comment\0hello'));
+    const withText = concatBytes(validPngBytes.subarray(0, 33), textChunk, validPngBytes.subarray(33));
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: bytesToBase64(withText) })))).toBeNull();
+
+    // Corrupted CRC on IHDR must be refused.
+    const badCrc = validPngBytes.slice();
+    badCrc[32] = (badCrc[32]! ^ 0xff);
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: bytesToBase64(badCrc) })))).toBeNull();
+
+    // Trailing byte after IEND must be refused.
+    const withTrailer = concatBytes(validPngBytes, Uint8Array.of(0x00));
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: bytesToBase64(withTrailer) })))).toBeNull();
+
+    // IHDR dimensions exceeding 1,024 px (or disagreeing with mark.width/height) must be refused.
+    const oversizedPng = makePlainLogoPng(1025, 4);
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: bytesToBase64(oversizedPng), width: 1025, height: 4 })))).toBeNull();
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: validPngBase64, width: 64, height: 16 })))).toBeNull();
+
+    // Original credential/format/oversize failures remain refused.
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ purpose: 'Bearer secret-token-123' })))).toBeNull();
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: 'Bearer secret-token-123' })))).toBeNull();
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: `/9j/4AAQ${'SkZJRgAB'.repeat(30)}` })))).toBeNull();
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: `iVBORw0KGgo${'A'.repeat(45000)}` })))).toBeNull();
+  });
+
+  it('runs credential patterns on every parsed string value of versionJson so JSON-escaped whitespace and escapes cannot hide secrets', async () => {
+    // Reviewer finding 3a: Bearer followed by a tab (serialized as \\t by JSON.stringify) in definition.purpose.
+    const bearerTabReplace = projectMethodPlan(validVersion({ purpose: 'Bearer\tsynthetic-token-123' }));
+    expect(bearerTabReplace.projectMethod.versionJson).toContain('Bearer\\tsynthetic-token-123');
+    expect(decodeAutomationJobPlan(bearerTabReplace)).toBeNull();
+
+    // Newline-escaped Bearer and non-replace (keep) plans must also fail closed.
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ purpose: 'Bearer\nsynthetic-token-123' })))).toBeNull();
+    const keepBearerTab = {
+      methodId: 'method-1',
+      version: 1,
+      definition: {
+        schema: 'general-image-method-v6',
+        name: 'Lockers 2026',
+        purpose: 'Bearer\tsynthetic-token-123',
+        artifact: { logos: { policy: 'keep' } },
+      },
+    };
+    expect(decodeAutomationJobPlan(projectMethodPlan(keepBearerTab))).toBeNull();
+
+    // Unicode-escaped credential prefix (\u0041Iza...) inside versionJson must also be caught on parsed values.
+    const unicodeEscapedJson = JSON.stringify(validVersion({ purpose: 'Simple background' })).replace(
+      '"purpose":"Simple background"',
+      `"purpose":"\\u0041Iza${'A'.repeat(35)}"`,
+    );
+    expect(decodeAutomationJobPlan(projectMethodPlan(unicodeEscapedJson))).toBeNull();
+
+    // IndexedDB submit refuses the tab-escaped Bearer payload before persistence.
+    const db = new AutomationJobsDatabase({ databaseName: `brandfix-escaped-${crypto.randomUUID()}`, indexedDb: new IDBFactory() });
+    await expect(db.submit({ dedupeKey: 'bearer-tab-key', plan: bearerTabReplace as never })).rejects.toThrow();
+  });
+
+  it('accepts a look saved through the real picker path and round-trips it through IndexedDB byte for byte', async () => {
+    const file = new File([makePlainLogoPng(80, 20)], 'shop-logo.png', { type: 'image/png' });
+    const picked = await decodeReplacementLogoFile(file, {
+      corner: 'bottom-right',
+      inset: 0.02,
+      targetSize: { width: 1200, height: 1200 },
+    });
+    expect(picked.ok).toBe(true);
+    if (!picked.ok) return;
+
+    const version = await handBuiltMethodVersion({
+      ...HAND_BUILT_DEFAULTS,
+      name: 'Lockers 2026',
+      request: 'White background, new logo, bottom right',
+      logos: { policy: 'replace', mark: picked.mark },
+    });
+    const versionJson = methodJobJson(version);
+    expect(JSON.stringify(JSON.parse(versionJson))).toBe(versionJson);
+
+    const plan = {
+      ...projectMethodPlan(versionJson),
+      recipeId: version.methodId,
+      recipeVersion: String(version.version),
+      recipeSnapshot: {
+        id: version.methodId,
+        name: version.definition.name,
+        description: version.definition.purpose,
+        loop: 'product-cleanup',
+        tags: ['project-method'],
+        steps: [{ type: 'fit-to-window' }],
+      },
+    };
+    const db = new AutomationJobsDatabase({ databaseName: `brandfix-roundtrip-${crypto.randomUUID()}`, indexedDb: new IDBFactory() });
+    const submitted = await db.submit({ dedupeKey: 'picker-roundtrip', plan: plan as never });
+    expect(submitted.status).toBe('created');
+    const loaded = await db.load(submitted.job.id);
+    expect(loaded.corrupt).toBe(false);
+    expect(loaded.job?.plan.projectMethod?.versionJson).toBe(versionJson);
+  });
+});

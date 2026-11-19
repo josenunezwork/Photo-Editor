@@ -1,10 +1,12 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { inspectPlainPngBytes } from '@/lib/image/plainPng';
 import {
   BRAND_MARK_LEARN_MAX_EDGE,
   BRAND_MARK_PATCH,
   BRAND_MARK_RULES,
+  checkSourceCornerZonesEmpty,
   createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
@@ -13,6 +15,8 @@ import {
   findRenderedDetachedIslands,
   findRepeatedOverlay,
   learnBrandMarks,
+  matchReplacementMarkOnSource,
+  REPLACEMENT_MARK_PIXEL_RULES,
   type BrandMarkBox,
   type BrandMarkCorner,
   type BrandMarkFinding,
@@ -21,11 +25,14 @@ import {
   type BrandMarkScaleAnchor,
   type BrandMarkSet,
   type BrandMarkTemplate,
+  type CornerZonesEmptyResult,
   type EdgeTextOrMarksFinding,
   type FrameEdgeSide,
   type OverlayTextFinding,
   type OverlayTextKind,
   type RenderedDetachedIslandsFinding,
+  type ReplacementMarkMatchInput,
+  type ReplacementMarkMatchResult,
   type RepeatedOverlaySpace,
   type RepeatedOverlayTemplate,
 } from '@/lib/marketplace/brandMarks';
@@ -34,6 +41,7 @@ import type { LocalMethodMarkEvidence, LocalMethodMarkNotCheckedReason } from '.
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from './methodProtocol';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  KEEP_SIZE_MIN_FILL,
   type GeneralImageMethodLogoCorner,
   type GeneralImageMethodLogos,
   type GeneralImageMethodReplacementMark,
@@ -46,6 +54,7 @@ export {
   BRAND_MARK_LEARN_MAX_EDGE,
   BRAND_MARK_PATCH,
   BRAND_MARK_RULES,
+  checkSourceCornerZonesEmpty,
   createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
@@ -54,7 +63,10 @@ export {
   findRenderedDetachedIslands,
   findRepeatedOverlay,
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  KEEP_SIZE_MIN_FILL,
   learnBrandMarks,
+  matchReplacementMarkOnSource,
+  REPLACEMENT_MARK_PIXEL_RULES,
   type BrandMarkBox,
   type BrandMarkCorner,
   type BrandMarkFinding,
@@ -63,6 +75,7 @@ export {
   type BrandMarkScaleAnchor,
   type BrandMarkSet,
   type BrandMarkTemplate,
+  type CornerZonesEmptyResult,
   type EdgeTextOrMarksFinding,
   type FrameEdgeSide,
   type GeneralImageMethodLogoCorner,
@@ -72,6 +85,8 @@ export {
   type OverlayTextFinding,
   type OverlayTextKind,
   type RenderedDetachedIslandsFinding,
+  type ReplacementMarkMatchInput,
+  type ReplacementMarkMatchResult,
   type RepeatedOverlaySpace,
   type RepeatedOverlayTemplate,
 };
@@ -140,7 +155,10 @@ export async function buildLocalMethodMarkEvidence(
           confidence: mark.confidence,
         }
       : null,
-    overlayText: overlayText ? { confidence: overlayText.confidence } : null,
+    overlayText: overlayText
+      ? { confidence: overlayText.confidence, kinds: overlayText.kinds, boxes: overlayText.boxes }
+      : null,
+    setLearnedLogos: markSet.templates.length > 0,
     ...(notCheckedReason ? { notCheckedReason } : {}),
   };
 }
@@ -153,11 +171,15 @@ export async function encodeReplacementMarkPng(input: {
   readonly corner?: GeneralImageMethodLogoCorner;
   readonly size?: number;
   readonly inset?: number;
+  readonly insetX?: number;
+  readonly insetY?: number;
 }): Promise<GeneralImageMethodReplacementMark> {
   const { width, height, rgba } = input;
   const corner = input.corner ?? 'bottom-right';
   const size = input.size ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultSizeFraction;
-  const inset = input.inset;
+  const { inset, insetX, insetY } = input;
+  const validInset = (v: number | undefined) =>
+    v === undefined || (Number.isFinite(v) && v >= 0 && v <= GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction);
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)
     || width < 1 || height < 1
     || width > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxDimension
@@ -169,7 +191,7 @@ export async function encodeReplacementMarkPng(input: {
     || !Number.isFinite(size)
     || size < GENERAL_IMAGE_METHOD_MARK_LIMITS.minSizeFraction
     || size > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxSizeFraction
-    || (inset !== undefined && (!Number.isFinite(inset) || inset < 0 || inset > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction))) {
+    || !validInset(inset) || !validInset(insetX) || !validInset(insetY)) {
     throw new Error('Replacement mark placement settings are out of range.');
   }
   let visible = 0;
@@ -178,6 +200,13 @@ export async function encodeReplacementMarkPng(input: {
   const pngBytes = encodeRgba8Png({ width, height, data: rgba });
   if (pngBytes.byteLength > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes) {
     throw new Error(`Replacement mark PNG exceeds the ${GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes}-byte limit.`);
+  }
+  const verified = inspectPlainPngBytes(pngBytes, {
+    maxBytes: GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes,
+    maxDimension: GENERAL_IMAGE_METHOD_MARK_LIMITS.maxDimension,
+  });
+  if (!verified || verified.width !== width || verified.height !== height) {
+    throw new Error('Replacement mark PNG failed plain-PNG verification.');
   }
   const sha256 = await sha256Bytes(pngBytes);
   return {
@@ -188,6 +217,8 @@ export async function encodeReplacementMarkPng(input: {
     corner,
     size,
     ...(inset !== undefined ? { inset } : {}),
+    ...(insetX !== undefined ? { insetX } : {}),
+    ...(insetY !== undefined ? { insetY } : {}),
   };
 }
 
@@ -198,6 +229,8 @@ export async function extractBrandMarkTemplatePng(
     readonly corner?: GeneralImageMethodLogoCorner;
     readonly size?: number;
     readonly inset?: number;
+    readonly insetX?: number;
+    readonly insetY?: number;
   },
 ): Promise<GeneralImageMethodReplacementMark> {
   const { width, height } = BRAND_MARK_PATCH;
@@ -222,6 +255,8 @@ export async function extractBrandMarkTemplatePng(
     corner: options?.corner ?? template.corner,
     size: options?.size ?? clampedSize,
     ...(options?.inset !== undefined ? { inset: options.inset } : {}),
+    ...(options?.insetX !== undefined ? { insetX: options.insetX } : {}),
+    ...(options?.insetY !== undefined ? { insetY: options.insetY } : {}),
   });
 }
 
@@ -266,7 +301,9 @@ export function serializeBrandMarkSet(markSet: BrandMarkSet): string {
         count: a.count,
       })),
     })),
-  }, { maxDepth: 12, maxNodes: 8000, maxStringCodeUnits: 200000, maxUtf8Bytes: 400000 });
+  // High-resolution fitted-composite learning can yield multiple templates with 768 px-scale sample crops;
+  // this JSON is persisted detached in the candidates store rather than inside job metadata.
+  }, { maxDepth: 12, maxNodes: 8000, maxStringCodeUnits: 2_000_000, maxUtf8Bytes: 2_500_000 });
 }
 
 function decodeBase64Bytes(value: unknown, expectedLength: number): Uint8Array | null {
@@ -284,7 +321,7 @@ function decodeBase64Bytes(value: unknown, expectedLength: number): Uint8Array |
 
 /** Inverse of `serializeBrandMarkSet`; returns null on any schema, type, or byte-length mismatch. */
 export function deserializeBrandMarkSet(json: string): BrandMarkSet | null {
-  if (typeof json !== 'string' || json.length === 0 || json.length > 400_000) return null;
+  if (typeof json !== 'string' || json.length === 0 || json.length > 2_500_000) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
@@ -406,7 +443,8 @@ export interface MethodResultCardNotes {
 export function describeMethodResultNotes(derived: LocalMethodDerivedSummary | undefined): MethodResultCardNotes {
   const enlargement = typeof derived?.enlargement === 'number' && derived.enlargement > 1.000001 ? derived.enlargement : null;
   const markAction = derived?.markAction && derived.markAction !== 'none' ? derived.markAction : null;
-  const markNotCheckedReason = markAction === 'not-checked' ? (derived?.markNotCheckedReason ?? 'too-few-photos') : null;
+  const markNotCheckedReason = derived?.markNotCheckedReason
+    ?? (markAction === 'not-checked' ? 'too-few-photos' : null);
   return {
     enlargement,
     enlargementLabel: enlargement ? formatEnlargementFactor(enlargement) : null,
@@ -424,15 +462,27 @@ export async function withLookPresentation(
     readonly logos?: GeneralImageMethodLogos | null;
     readonly maxEnlargement?: number | null;
     readonly whenTooSmall?: GeneralImageMethodWhenTooSmall | null;
+    readonly keepSizeMinFill?: number | null;
   },
 ): Promise<GeneralImageMethodVersion> {
   if (version.definition.schema !== 'general-image-method-v6') {
     throw new Error('Only general-image-method-v6 looks support on-device presentation options.');
   }
-  const { logos: prevLogos, maxEnlargement: prevMax, whenTooSmall: prevSmall, ...artifactBase } = version.definition.artifact;
+  const {
+    logos: prevLogos,
+    maxEnlargement: prevMax,
+    whenTooSmall: prevSmall,
+    keepSizeMinFill: prevKeepSizeMinFill,
+    ...artifactBase
+  } = version.definition.artifact;
   const nextLogos = options.logos === undefined ? prevLogos : options.logos ?? undefined;
   const nextMax = options.maxEnlargement === undefined ? prevMax : options.maxEnlargement ?? undefined;
   const nextSmall = options.whenTooSmall === undefined ? prevSmall : options.whenTooSmall ?? undefined;
+  const nextKeepSizeMinFill = options.keepSizeMinFill !== undefined
+    ? options.keepSizeMinFill ?? undefined
+    : nextSmall === 'keep-size'
+      ? (prevKeepSizeMinFill ?? KEEP_SIZE_MIN_FILL)
+      : undefined;
   const definition = parseStoredGeneralImageMethodDefinition({
     ...version.definition,
     artifact: {
@@ -440,6 +490,7 @@ export async function withLookPresentation(
       ...(nextLogos !== undefined ? { logos: nextLogos } : {}),
       ...(nextMax !== undefined ? { maxEnlargement: nextMax } : {}),
       ...(nextSmall !== undefined ? { whenTooSmall: nextSmall } : {}),
+      ...(nextKeepSizeMinFill !== undefined ? { keepSizeMinFill: nextKeepSizeMinFill } : {}),
     },
   });
   if (!definition) throw new Error('The updated look settings are invalid.');

@@ -747,3 +747,194 @@ it('fails mark learning and withdraws staged candidates if a cold recompute on a
   expect(await s.database.readMethodCandidate('method-job', 0)).toBeNull();
   expect((await s.database.load('method-job')).job?.methodMarkLearning?.status).toBe('failed');
 });
+
+it('uses the proof scope learning set during the run when a look was proved on a scope', async () => {
+  const s = await methodJobTestSetup();
+  // Add an extra unrelated photo to the project that was NOT in the proof scope.
+  const unrelatedRef = {
+    ...s.project.documents[0]!,
+    id: 'unrelated-project-photo',
+    title: 'Unrelated photo',
+    source: { kind: 'snapshot' as const, tileDocumentId: 'head-unrelated', fidelity: 'editable' as const },
+  };
+  const largerProject = { ...s.project, documents: [...s.project.documents, unrelatedRef] };
+  const scope = s.submission.plan.projectMethod!;
+  const proofScopeIds = s.project.documents.map(doc => doc.id);
+  const targets = scope.targets.slice(0, 2).map(target => ({ documentRefId: target.documentRefId, source: projectMethodSource(target) }));
+  const scopedSubmission = await createProjectMethodSubmission({
+    id: 'scoped-mark-job',
+    dedupeKey: 'scoped-mark-run',
+    project: largerProject,
+    version: s.version,
+    proof: s.proof,
+    targets,
+    markLearningDocumentIds: proofScopeIds,
+  });
+  await s.database.requestControl('method-job', 'cancel', 'tab');
+  await s.database.submit(scopedSubmission);
+
+  const claimed = await s.database.claim('scoped-mark-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing scoped job');
+  const seenDocIds: string[] = [];
+  const learnBrandMarks = vi.fn(async (proj: import('@/lib/library/types').LibraryProject) => {
+    seenDocIds.push(...proj.documents.map(doc => doc.id));
+    return { templates: [], photos: proj.documents.length, distinctPhotos: proj.documents.length };
+  });
+
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks,
+  }, async () => largerProject, { assertActive() {} });
+
+  expect(learnBrandMarks).toHaveBeenCalledOnce();
+  expect(seenDocIds).toEqual(proofScopeIds);
+  expect(seenDocIds).not.toContain('unrelated-project-photo');
+});
+
+it('refuses silently running with an empty learned mark set when the look was proved with a learned logo', async () => {
+  const s = await methodJobTestSetup();
+  const scope = s.submission.plan.projectMethod!;
+  const targets = scope.targets.map(target => ({ documentRefId: target.documentRefId, source: projectMethodSource(target) }));
+  const logoProvedSubmission = await createProjectMethodSubmission({
+    id: 'logo-proved-job',
+    dedupeKey: 'logo-proved-run',
+    project: s.project,
+    version: s.version,
+    proof: s.proof,
+    targets,
+    provedWithLearnedMarks: true,
+  });
+  await s.database.requestControl('method-job', 'cancel', 'tab');
+  await s.database.submit(logoProvedSubmission);
+
+  const claimed = await s.database.claim('logo-proved-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing logo-proved job');
+  const readSource = vi.fn(s.publication.readSource);
+  const learnBrandMarks = vi.fn(async () => ({ templates: [], photos: s.project.documents.length, distinctPhotos: s.project.documents.length }));
+
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource,
+    learnBrandMarks,
+  }, async () => s.project, { assertActive() {} });
+
+  const { items } = await s.database.listItems('logo-proved-job');
+  expect(items.length).toBeGreaterThanOrEqual(2);
+  expect(items.every(item => item.status === 'skipped' && item.needsCheck === true)).toBe(true);
+  expect(items.every(item => item.skipReason === COPY.markCheckFailed)).toBe(true);
+  expect(items.every(item => item.methodResult === undefined)).toBe(true);
+  expect(readSource).not.toHaveBeenCalled();
+  expect((await s.database.load('logo-proved-job')).job?.methodMarkLearning?.status).toBe('failed');
+});
+
+it('hashes thumbnails in computePhotoSetDigest so 99+ photo projects stay within the canonical JSON budget while remaining content-sensitive', async () => {
+  const s = await methodJobTestSetup();
+  const largeThumbA = `data:image/webp;base64,${'A'.repeat(4096)}`;
+  const largeThumbB = `data:image/webp;base64,${'B'.repeat(4096)}`;
+  const baseDoc = s.project.documents[0]!;
+  const extraDocs = Array.from({ length: 96 }, (_, i) => ({
+    ...baseDoc,
+    id: `extra-doc-${i}`,
+    title: `Extra ${i}`,
+    thumbnail: largeThumbA,
+    source: { kind: 'snapshot' as const, tileDocumentId: `head-extra-${i}`, fidelity: 'editable' as const },
+  }));
+  const projectA = {
+    ...s.project,
+    documents: [
+      ...s.project.documents.map(doc => ({ ...doc, thumbnail: largeThumbA })),
+      ...extraDocs,
+    ],
+  };
+  const projectB = {
+    ...projectA,
+    documents: projectA.documents.map((doc, i) => (i === 50 ? { ...doc, thumbnail: largeThumbB } : doc)),
+  };
+  const scope = s.submission.plan.projectMethod!;
+  const targets = scope.targets.slice(0, 1).map(target => ({ documentRefId: target.documentRefId, source: projectMethodSource(target) }));
+  await s.database.requestControl('method-job', 'cancel', 'tab');
+
+  const runWith = async (id: string, proj: typeof projectA) => {
+    const sub = await createProjectMethodSubmission({
+      id,
+      dedupeKey: `run-${id}`,
+      project: proj,
+      version: s.version,
+      proof: s.proof,
+      targets,
+    });
+    await s.database.submit(sub);
+    const claimed = await s.database.claim(id, 'tab', 100_000);
+    if (claimed.status !== 'claimed') throw new Error(`Missing ${id}`);
+    let capturedDigest = '';
+    await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+      readSource: s.publication.readSource,
+      learnBrandMarks: async (_p, _d, photoSetDigest) => {
+        capturedDigest = photoSetDigest;
+        return { templates: [], photos: proj.documents.length, distinctPhotos: proj.documents.length };
+      },
+    }, async () => proj, { assertActive() {} });
+    return capturedDigest;
+  };
+
+  const digestA = await runWith('large-thumbs-a', projectA);
+  const digestB = await runWith('large-thumbs-b', projectB);
+  expect(digestA).toMatch(/^[a-f0-9]{64}$/);
+  expect(digestB).toMatch(/^[a-f0-9]{64}$/);
+  expect(digestA).not.toBe(digestB);
+});
+
+it('round-trips a multi-template high-resolution learned BrandMarkSet through serializeBrandMarkSet/deserializeBrandMarkSet', async () => {
+  const { BRAND_MARK_PATCH, deserializeBrandMarkSet, serializeBrandMarkSet } = await import('@/lib/automation/generalImage/methodBrandMarks');
+  const patchLen = BRAND_MARK_PATCH.width * BRAND_MARK_PATCH.height;
+  // Five high-resolution 768 px-scale templates (~180x60 sample crops each) exceed the old 200k string budget.
+  const templates = Array.from({ length: 5 }, (_, i) => ({
+    id: `mark-${i + 1}-bottom-right`,
+    corner: 'bottom-right' as const,
+    witnesses: 10,
+    members: 12,
+    patchRgba: new Uint8Array(patchLen * 4).fill(180),
+    patchInk: new Uint8Array(patchLen).fill(1),
+    sample: { width: 180, height: 60, rgba: new Uint8Array(180 * 60 * 4).fill(200) },
+    scaleAnchors: [{ widthFraction: 0.22, heightFraction: 0.06, insetXFraction: 0.02, insetYFraction: 0.02, count: 12 }],
+  }));
+  const json = serializeBrandMarkSet({ photos: 99, distinctPhotos: 99, templates });
+  expect(json.length).toBeGreaterThan(200_000);
+  const roundTripped = deserializeBrandMarkSet(json);
+  expect(roundTripped).not.toBeNull();
+  expect(roundTripped?.templates).toHaveLength(5);
+  expect(roundTripped?.templates[0]?.sample.width).toBe(180);
+});
+
+it('enforces a hard 2.5 MB cap directly at detached mark-set storage', async () => {
+  const s = await methodJobTestSetup();
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Expected claimed job');
+  const { sha256Text } = await import('@/lib/automation/core/digest');
+  const photoSetDigest = 'a'.repeat(64);
+
+  // Reviewer construction: 2,500,001 bytes passed directly to storage with a valid digest must be refused.
+  const oversized = 'x'.repeat(2_500_001);
+  const oversizedDigest = await sha256Text(oversized);
+  const refused = await s.database.recordProjectMethodMarkLearning(
+    claimed.job.id,
+    claimed.fence,
+    { status: 'ok', photoSetDigest, markSetDigest: oversizedDigest },
+    false,
+    oversized,
+  );
+  expect(refused).toEqual({ status: 'invalid-transition' });
+  expect(await s.database.readProjectMethodMarkSetJson(claimed.job.id)).toBeNull();
+
+  // Exactly 2,500,000 bytes with matching digest is accepted and readable.
+  const atCap = 'x'.repeat(2_500_000);
+  const atCapDigest = await sha256Text(atCap);
+  const accepted = await s.database.recordProjectMethodMarkLearning(
+    claimed.job.id,
+    claimed.fence,
+    { status: 'ok', photoSetDigest, markSetDigest: atCapDigest },
+    false,
+    atCap,
+  );
+  expect(accepted.status).toBe('updated');
+  expect(await s.database.readProjectMethodMarkSetJson(claimed.job.id)).toBe(atCap);
+});

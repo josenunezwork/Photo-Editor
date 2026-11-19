@@ -133,14 +133,17 @@ it('uses a saved look from another project through sample trials and records Fro
     expect(screen.getByText(COPY.importedLookBanner('Mailboxes Look', 'Mailboxes Catalogue'))).toBeTruthy();
     expect((await readSavedProjectMethods(lockers.id))?.methods).toEqual([]);
 
-    for (const source of sources.slice(0, 3)) {
+    const wanted = new Set(sources.slice(0, 3).map(source => source.identity));
+    for (const source of sources) {
       const option = await screen.findByRole('button', { name: COPY.chooseSample(`Lockers Catalogue ${source.identity}.jpg`) });
-      if (option.getAttribute('aria-pressed') !== 'true') fireEvent.click(option);
+      const shouldBePressed = wanted.has(source.identity);
+      if ((option.getAttribute('aria-pressed') === 'true') !== shouldBePressed) fireEvent.click(option);
     }
     fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
 
     await screen.findByRole('heading', { name: COPY.proofTitle });
     await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample]')).toHaveLength(3));
+    await waitFor(() => expect(document.querySelector('[data-project-method-sample-progress="true"]')).toBeNull());
     const saveButton = screen.getByRole('button', { name: COPY.saveLook }) as HTMLButtonElement;
     expect(saveButton.disabled).toBe(true);
     expect((screen.getByRole('textbox', { name: COPY.nameLabel }) as HTMLInputElement).value).toBe('Mailboxes Look');
@@ -208,13 +211,16 @@ it('saves a look to a file and opens that file in a fresh project for sample tri
     await screen.findByRole('heading', { name: COPY.samplesTitle });
     expect(screen.getByText(COPY.importedLookBanner('Shared File Look'))).toBeTruthy();
 
-    for (const source of sources.slice(0, 3)) {
+    const wanted = new Set(sources.slice(0, 3).map(source => source.identity));
+    for (const source of sources) {
       const option = await screen.findByRole('button', { name: COPY.chooseSample(`Fresh Shop ${source.identity}.jpg`) });
-      if (option.getAttribute('aria-pressed') !== 'true') fireEvent.click(option);
+      const shouldBePressed = wanted.has(source.identity);
+      if ((option.getAttribute('aria-pressed') === 'true') !== shouldBePressed) fireEvent.click(option);
     }
     fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
     await screen.findByRole('heading', { name: COPY.proofTitle });
     await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample]')).toHaveLength(3));
+    await waitFor(() => expect(document.querySelector('[data-project-method-sample-progress="true"]')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: COPY.acceptRemaining }));
     const saveButton = screen.getByRole('button', { name: COPY.saveLook }) as HTMLButtonElement;
     await waitFor(() => expect(saveButton.disabled).toBe(false));

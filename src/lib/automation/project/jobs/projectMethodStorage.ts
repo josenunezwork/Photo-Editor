@@ -22,6 +22,15 @@ import {
 import { decodeAutomationJobItem, decodeAutomationJobRecord, type AutomationJobFence, type AutomationJobItem, type AutomationJobRecord } from './types';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
 
+/** Hard UTF-8 byte cap for detached serialized BrandMarkSet storage, matching `serializeBrandMarkSet`. */
+export const MAX_DETACHED_BRAND_MARK_SET_BYTES = 2_500_000;
+
+function withinDetachedMarkSetCap(json: string): boolean {
+  return json.length > 0
+    && json.length <= MAX_DETACHED_BRAND_MARK_SET_BYTES
+    && new TextEncoder().encode(json).byteLength <= MAX_DETACHED_BRAND_MARK_SET_BYTES;
+}
+
 interface ProjectMethodStoragePorts {
   transact<T>(stores: string | string[], mode: IDBTransactionMode, work: (context: { store: (name: string) => IDBObjectStore }) => Promise<T>): Promise<T>;
   load(jobId: string): Promise<AutomationJobLoadResult>;
@@ -209,8 +218,13 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
     ): Promise<AutomationJobMutationResult> {
       const parsed = decodeProjectMethodMarkLearningOutcome(outcome);
       if (!parsed || parsed.status !== 'ok') return { status: 'invalid-transition' };
-      if (typeof markSetJson === 'string' && await sha256Text(markSetJson) !== parsed.markSetDigest) {
-        return { status: 'invalid-transition' };
+      if (typeof markSetJson === 'string') {
+        if (!withinDetachedMarkSetCap(markSetJson)) {
+          return { status: 'invalid-transition' };
+        }
+        if (await sha256Text(markSetJson) !== parsed.markSetDigest) {
+          return { status: 'invalid-transition' };
+        }
       }
       return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
@@ -322,6 +336,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       const { job, stored } = snapshot;
       const outcome = job?.methodMarkLearning;
       if (!outcome || outcome.status !== 'ok' || !stored || typeof stored.markSetJson !== 'string'
+        || !withinDetachedMarkSetCap(stored.markSetJson)
         || stored.id !== `markset:${jobId}` || stored.jobId !== jobId
         || stored.photoSetDigest !== outcome.photoSetDigest || stored.markSetDigest !== outcome.markSetDigest) {
         return null;

@@ -6,6 +6,9 @@ import type { StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import { measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
 import type { Rect, Size } from '@/lib/marketplace/types';
+import { KEEP_SIZE_MIN_FILL } from './methodRecipeTypes';
+
+export { KEEP_SIZE_MIN_FILL };
 
 /** Fit the product on its limiting axis; reduce the frame before enlarging source pixels. */
 export function askSetFrameLayout(width: number, height: number, fill: AskSetBackgroundFillIntent, alpha: Uint8Array) {
@@ -67,6 +70,8 @@ export interface LocalMethodFramingOptions {
   readonly whenTooSmall?: 'needs-check' | 'keep-size';
   /** Original subject bounds on the source grid, used by `measureLocalMethodPlacement` without reading `transform`. */
   readonly sourceBox?: Rect;
+  /** Prefer vertically clearing a reserved corner logo (keeping horizontal centring) only when a verified mark was cleared. */
+  readonly preferVerticalClearance?: boolean;
 }
 
 export function markClearanceZone(mark: Rect, canvas: Size) {
@@ -152,14 +157,15 @@ function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number
   const zone = markClearanceZone(mark, canvas);
   const isBottom = mark.y + mark.height / 2 >= canvas.height / 2;
   const isRight = mark.x + mark.width / 2 >= canvas.width / 2;
-  const candidates: NonNullable<ReturnType<typeof placeSubjectInBand>>[] = [];
+  let vPlaced: NonNullable<ReturnType<typeof placeSubjectInBand>> | null = null;
+  let hPlaced: NonNullable<ReturnType<typeof placeSubjectInBand>> | null = null;
   if (isBottom ? !clipped?.bottom : !clipped?.top) {
     const vBand: Rect = isBottom
       ? { x: fullBand.x, y: fullBand.y, width: fullBand.width, height: zone.top - fullBand.y }
       : { x: fullBand.x, y: zone.bottom, width: fullBand.width, height: fullBand.y + fullBand.height - zone.bottom };
     const placed = placeSubjectInBand(box, canvas, vBand, clipped, maxEnlargement, keepSize);
     if (placed && placed.transform.scale >= full.transform.scale * 0.75 && !overlapsMarkClearance(placed.transform.placedBox, mark, canvas)) {
-      candidates.push(placed);
+      vPlaced = placed;
     }
   }
   if (isRight ? !clipped?.right : !clipped?.left) {
@@ -168,12 +174,20 @@ function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number
       : { x: zone.right, y: fullBand.y, width: fullBand.x + fullBand.width - zone.right, height: fullBand.height };
     const placed = placeSubjectInBand(box, canvas, hBand, clipped, maxEnlargement, keepSize);
     if (placed && placed.transform.scale >= full.transform.scale * 0.75 && !overlapsMarkClearance(placed.transform.placedBox, mark, canvas)) {
-      candidates.push(placed);
+      hPlaced = placed;
     }
   }
-  if (!candidates.length) return full;
-  candidates.sort((a, b) => (b.transform.scale - a.transform.scale) || (b.band.width * b.band.height - a.band.width * a.band.height));
-  return candidates[0]!;
+  // Prefer vertical clearance (keeping horizontal centring) only when a verified mark was actually cleared on this
+  // photo; looks without a cleared mark keep the exact scale-first band order.
+  if (vPlaced && hPlaced) {
+    if (options?.preferVerticalClearance) {
+      return vPlaced.transform.scale >= hPlaced.transform.scale * 0.90 ? vPlaced : hPlaced;
+    }
+    const candidates = [vPlaced, hPlaced];
+    candidates.sort((a, b) => (b.transform.scale - a.transform.scale) || (b.band.width * b.band.height - a.band.width * a.band.height));
+    return candidates[0]!;
+  }
+  return vPlaced ?? hPlaced ?? full;
 }
 
 export function planLocalMethodLayout(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions): LayoutTransform | null {
@@ -182,6 +196,23 @@ export function planLocalMethodLayout(box: Rect, source: Size, canvas: Size, mar
 
 export function isLocalMethodMarginAdjusted(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions): boolean {
   return chooseSubjectBand(box, source, canvas, margin, clipped, options)?.clampedToNative === true;
+}
+
+/**
+ * Under `whenTooSmall: 'keep-size'`, a photo kept at its native size is Ready only when the product's longer side
+ * reaches at least `minFill` (default `KEEP_SIZE_MIN_FILL = 0.5`) of the space the look's margin leaves for it.
+ */
+export function keepSizeMeetsMinimumFill(
+  box: Rect,
+  canvas: Size,
+  margin: number,
+  clipped?: ClippedEdges,
+  minFill = KEEP_SIZE_MIN_FILL,
+): boolean {
+  const band = fullMarginBand(canvas, margin, clipped);
+  if (band.width <= 0 || band.height <= 0) return false;
+  const fill = Math.max(box.width / band.width, box.height / band.height);
+  return fill >= minFill - 1e-6;
 }
 
 function axisPositionError(start: number, end: number, flushStart: boolean, flushEnd: boolean): number {

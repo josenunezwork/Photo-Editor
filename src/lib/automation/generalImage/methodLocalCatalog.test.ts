@@ -24,6 +24,8 @@ describe('installed local helper and check identities', () => {
     await expect(digestCanonicalJson([first, second], budget)).resolves.toMatch(/^[a-f0-9]{64}$/);
     expect(LOCAL_METHOD_IMPLEMENTATION_FILES).toEqual(expect.arrayContaining([
       'src/lib/automation/generalImage/methodBrandMarks.ts',
+      'src/lib/automation/generalImage/methodRecipeSchema.ts',
+      'src/lib/automation/generalImage/methodRecipeTypes.ts',
       'src/lib/selection/subjectBackgroundFill.ts',
       'src/lib/automation/project/jobs/projectMethodCandidate.ts',
       'src/lib/automation/project/jobs/projectMethodNativePixels.ts',
@@ -32,7 +34,9 @@ describe('installed local helper and check identities', () => {
       'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts',
       'src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts',
       'src/ui/projects/project-methods-lazy/projectMethodFlow.ts',
+      'src/ui/projects/project-methods-lazy/projectMethodSampleSubject.ts',
       'src/lib/image/pngDecoder.ts',
+      'src/lib/image/plainPng.ts',
       'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
       'scripts/catalogue/methodRun.ts',
     ]));

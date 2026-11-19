@@ -1007,7 +1007,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodQualification.ts': ['project-methods', 'agent-image-task'],
   'src/lib/automation/generalImage/methodRecipeProtocol.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodRecipeTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodRecipeTypes.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodReferenceWitness.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodReferenceWitnessTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodRegionPreparationProtocol.ts': ['project-method-contracts', 'agent-image-task'],

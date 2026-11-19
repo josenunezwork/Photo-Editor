@@ -2,7 +2,12 @@ import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodScope, decodeProjectMethodR
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import { type AutomationRecipe, type AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { parseStoredAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
-import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
+import { hasPortableCredentialOrToken, inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
+import {
+  inspectPlainPngBase64,
+  PLAIN_PNG_DEFAULT_MAX_BYTES,
+  PLAIN_PNG_DEFAULT_MAX_DIMENSION,
+} from '@/lib/image/plainPng';
 import {
   assertLookPresetSnapshotCoverage,
   type LookPresetSnapshotV1,
@@ -612,6 +617,110 @@ export function assertAutomationMetadataSafe(value: unknown, path = 'value'): vo
   }
 }
 
+function bytesToLatin1(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    out += String.fromCharCode(bytes[i]!);
+  }
+  return out;
+}
+
+/**
+ * Scans every parsed JSON string value with the credential and bearer rules so JSON escapes
+ * (such as `\\t`, `\\n`, or `\\u0041`) cannot disguise forbidden tokens from raw-text checks.
+ */
+function assertParsedJsonStringValuesCredentialSafe(value: unknown, path: string): void {
+  if (typeof value === 'string') {
+    if (hasPortableCredentialOrToken(value)) {
+      throw new Error(`${path} contains a forbidden credential or token value.`);
+    }
+    if (DURABLE_BEARER_VALUE.test(value)) {
+      throw new Error(`${path} contains a forbidden bearer-labelled durable value.`);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((entry, index) => assertParsedJsonStringValuesCredentialSafe(entry, `${path}[${index}]`));
+    return;
+  }
+  if (value !== null && typeof value === 'object') {
+    for (const [key, entry] of Object.entries(value)) {
+      assertParsedJsonStringValuesCredentialSafe(entry, `${path}.${key}`);
+    }
+  }
+}
+
+/**
+ * Exempts ONLY the generic opaque/long-payload rule for a structurally plain, bounded PNG `pngBase64`
+ * inside a canonical `project-method-v1` look's `replace` mark. Every credential-pattern rule still runs
+ * on every parsed string value of `versionJson` (and `proofJson`), on the base64 text, and on its decoded
+ * bytes read as Latin-1; non-canonical `versionJson` (duplicate keys, odd whitespace, or anything whose
+ * re-serialization differs from the stored bytes) fails closed.
+ */
+function projectMethodMetadataForSafetyCheck(plan: AutomationJobPlan): unknown {
+  if (plan.kind !== PROJECT_METHOD_JOB_KIND || !plan.projectMethod) return plan;
+  const raw = plan.projectMethod.versionJson;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return plan;
+  }
+  // Scan every parsed string value before any early return so JSON-escaped whitespace or characters are caught on all looks.
+  assertParsedJsonStringValuesCredentialSafe(parsed, 'plan.projectMethod.versionJson');
+  try {
+    const parsedProof: unknown = JSON.parse(plan.projectMethod.proofJson);
+    assertParsedJsonStringValuesCredentialSafe(parsedProof, 'plan.projectMethod.proofJson');
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  if (!isObject(parsed) || JSON.stringify(parsed) !== raw) return plan;
+  if (!Object.prototype.hasOwnProperty.call(parsed, 'definition')) return plan;
+  const def = parsed.definition;
+  if (!isObject(def) || def.schema !== 'general-image-method-v6' || !Object.prototype.hasOwnProperty.call(def, 'artifact')) return plan;
+  const artifact = def.artifact;
+  if (!isObject(artifact) || !Object.prototype.hasOwnProperty.call(artifact, 'logos')) return plan;
+  const logos = artifact.logos;
+  if (!isObject(logos) || logos.policy !== 'replace' || !Object.prototype.hasOwnProperty.call(logos, 'mark')) return plan;
+  const mark = logos.mark;
+  if (!isObject(mark) || !Object.prototype.hasOwnProperty.call(mark, 'pngBase64') || typeof mark.pngBase64 !== 'string') return plan;
+
+  const plainPng = inspectPlainPngBase64(mark.pngBase64, {
+    maxBytes: PLAIN_PNG_DEFAULT_MAX_BYTES,
+    maxDimension: PLAIN_PNG_DEFAULT_MAX_DIMENSION,
+  });
+  if (!plainPng) return plan;
+  if (mark.width !== plainPng.width || mark.height !== plainPng.height) return plan;
+
+  // The exemption excuses only the opaque/long-payload rule; every credential rule still runs on the base64 text
+  // and on its decoded bytes read as Latin-1.
+  const latin1 = bytesToLatin1(plainPng.bytes);
+  if (hasPortableCredentialOrToken(mark.pngBase64)
+    || DURABLE_BEARER_VALUE.test(mark.pngBase64)
+    || hasPortableCredentialOrToken(latin1)
+    || DURABLE_BEARER_VALUE.test(latin1)) {
+    return plan;
+  }
+
+  const { pngBase64: _boundedLogoPng, ...markRest } = mark;
+  return {
+    ...plan,
+    projectMethod: {
+      ...plan.projectMethod,
+      versionJson: JSON.stringify({
+        ...parsed,
+        definition: {
+          ...def,
+          artifact: {
+            ...artifact,
+            logos: { ...logos, mark: markRest },
+          },
+        },
+      }),
+    },
+  };
+}
+
 /** Durable Jobs ledgers are stricter than portable planning metadata: any Bearer-labelled value is excluded. */
 export function assertDurableAutomationMetadataSafe(value: unknown, path = 'value'): void {
   assertAutomationMetadataSafe(value, path);
@@ -1109,7 +1218,7 @@ export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | nul
       || attachments.some((a, i) => a?.kind !== 'project-document' || a.projectId !== target.projectId || a.documentRefId !== projectMethod.targets[i]?.documentRefId)) return null;
   } else if (value.projectMethod !== undefined) return null;
   const decoded: AutomationJobPlan = { schemaVersion: 1, kind: value.kind as AutomationJobPlan['kind'], recipeId: value.recipeId, recipeVersion: value.recipeVersion, recipeSnapshot, target, parameters, ...(projectMethod ? { projectMethod } : {}), attachments: attachments as AutomationJobAttachmentMeta[], steps, ...(hasLookPresetSnapshots ? { lookPresetSnapshots: snapshots } : {}), ...(plannerProvenance ? { plannerProvenance: { ...plannerProvenance } } : {}), ...(projectMissionScope ? { projectMissionScope } : {}), ...(goalEnvelopeSnapshot ? { goalEnvelopeSnapshot, envelopeFingerprint: envelopeFingerprint!, envelopeProvenance: envelopeProvenance! } : {}), ...(creativeSeries ? { creativeSeries } : {}), ...(projectLookRollout ? { projectLookRollout, executionAuthority: 'none' as const } : {}) };
-  try { assertDurableAutomationMetadataSafe(decoded); } catch { return null; }
+  try { assertDurableAutomationMetadataSafe(projectMethodMetadataForSafetyCheck(decoded)); } catch { return null; }
   return decoded;
 }
 
@@ -1304,7 +1413,13 @@ export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord |
       || (status === 'paused' && steps[0]?.status !== 'pending')
       || (status === 'interrupted' && steps[0]?.status !== 'uncertain')) return null;
   }
-  try { assertDurableAutomationMetadataSafe(value); } catch { return null; }
+  try {
+    assertDurableAutomationMetadataSafe(
+      plan.kind === PROJECT_METHOD_JOB_KIND
+        ? { ...value, plan: projectMethodMetadataForSafetyCheck(plan) }
+        : value,
+    );
+  } catch { return null; }
   return { ...value, plan, attempts: attempts as AutomationJobAttempt[], steps: steps as AutomationJobStep[], artifacts: artifacts as AutomationJobArtifact[], control, lease, outcome, ...(batchSummary ? { batchSummary } : {}), ...(methodMarkLearning ? { methodMarkLearning } : {}) } as AutomationJobRecord;
 }
 

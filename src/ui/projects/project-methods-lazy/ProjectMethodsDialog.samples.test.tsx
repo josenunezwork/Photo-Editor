@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { encodeReplacementMarkPng, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
@@ -11,10 +13,14 @@ import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.w
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, handBuiltMethodVersion } from './projectMethodHandBuilt';
 
-const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), connection: { phase: 'absent' } }));
+const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), learnBrandMarks: vi.fn(), connection: { phase: 'absent' } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => mocks.connection, subscribe: () => () => undefined, discover: vi.fn(), connect: vi.fn(),
 } }));
+vi.mock('./projectMethodBrandMarks', async importOriginal => ({
+  ...await importOriginal<typeof import('./projectMethodBrandMarks')>(),
+  learnProjectBrandMarks: mocks.learnBrandMarks,
+}));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: mocks.readSaved, tryProjectMethodOnSamples: mocks.tryOnSamples,
   acceptProjectSample: mocks.accept, proveProjectMethod: mocks.prove, saveProvenProjectMethod: mocks.save,
@@ -34,6 +40,7 @@ beforeEach(() => {
   release = [];
   mocks.readSaved.mockResolvedValue({ methods: [] });
   mocks.readSource.mockRejectedValue(new Error('Photo unavailable'));
+  mocks.learnBrandMarks.mockResolvedValue(null);
   // Each sample waits for the test to let it finish, as a real photo waits on its own trial.
   mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress: (done: number, trial: ProjectSampleTrial) => void) => {
     const trials: ProjectSampleTrial[] = [];
@@ -510,4 +517,153 @@ it('prompts before sample selection on mixed sizes, scopes to the chosen group, 
   await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(43));
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   expect(screen.getByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toHaveProperty('selected', true);
+});
+
+it('shows the detected logo crop on Samples, reports fewer than 3 different photos, and builds logos: keep when none is found', async () => {
+  stubPickerChecks();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  const foundSet: BrandMarkSet = {
+    photos: 43,
+    distinctPhotos: 43,
+    templates: [{
+      id: 'mark-1-bottom-right',
+      corner: 'bottom-right',
+      witnesses: 40,
+      members: 43,
+      patchRgba: new Uint8Array(96 * 32 * 4),
+      patchInk: new Uint8Array(96 * 32),
+      scaleAnchors: [{ widthFraction: 0.22, heightFraction: 0.06, insetXFraction: 0.02, insetYFraction: 0.02, count: 43 }],
+      sample: { width: 48, height: 14, rgba: new Uint8Array(48 * 14 * 4).fill(255) },
+    }],
+  };
+  mocks.learnBrandMarks.mockResolvedValueOnce(foundSet);
+  const documents = ids.map(id => ({
+    id, title: `Photo ${id}`, width: 1000, height: 1000, layerCount: 1,
+    thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: id },
+  }));
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  const foundBanner = await waitFor(() => {
+    const el = document.querySelector('[data-project-method-brand-marks="found"]');
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  expect(foundBanner.textContent).toContain('in this project');
+  expect(screen.getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
+
+  // Multi-template (including a second scale-band template in the same corner) renders every crop with its photo count.
+  cleanup();
+  const twoBandSet: BrandMarkSet = {
+    photos: 7,
+    distinctPhotos: 7,
+    templates: [
+      { ...foundSet.templates[0]!, id: 'mark-1-bottom-right', witnesses: 7, members: 7 },
+      { ...foundSet.templates[0]!, id: 'mark-2-bottom-right', witnesses: 3, members: 3, sample: { width: 32, height: 10, rgba: new Uint8Array(32 * 10 * 4).fill(200) } },
+    ],
+  };
+  mocks.learnBrandMarks.mockResolvedValueOnce(twoBandSet);
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  const multiBanner = await waitFor(() => {
+    const el = document.querySelector('[data-project-method-brand-marks="found"]');
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  const templateChips = multiBanner.querySelectorAll('[data-project-method-brand-mark-template]');
+  expect(templateChips).toHaveLength(2);
+  expect(templateChips[0]?.getAttribute('data-project-method-brand-mark-template')).toBe('mark-1-bottom-right');
+  expect(templateChips[0]?.textContent).toContain('7 photos');
+  expect(templateChips[1]?.getAttribute('data-project-method-brand-mark-template')).toBe('mark-2-bottom-right');
+  expect(templateChips[1]?.textContent).toContain('3 photos');
+  expect(within(multiBanner as HTMLElement).getAllByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toHaveLength(2);
+
+  cleanup();
+  mocks.learnBrandMarks.mockResolvedValueOnce({ ...foundSet, photos: 3, distinctPhotos: 3, templates: [{ ...foundSet.templates[0]!, members: 3 }] });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={ids.slice(0, 3)} /></TooltipProvider>);
+  const selectedBanner = await waitFor(() => {
+    const el = document.querySelector('[data-project-method-brand-marks="found"]');
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  expect(selectedBanner.textContent).toContain('selected');
+
+  cleanup();
+  mocks.learnBrandMarks.mockResolvedValueOnce({ photos: 3, distinctPhotos: 2, templates: [] });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  await screen.findByText(COPY.logosNotCheckedTooFew);
+
+  cleanup();
+  mocks.learnBrandMarks.mockResolvedValue({ photos: 4, distinctPhotos: 4, templates: [] });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(4));
+  expect(document.querySelector('[data-project-method-brand-marks]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+  expect(screen.queryByRole('group', { name: COPY.logoSectionTitle })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+  await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
+  expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.logos).toEqual({ policy: 'keep' });
+});
+
+it('names the logo policy in words on the saved look row', async () => {
+  const rgba = new Uint8Array(64 * 16 * 4);
+  for (let i = 0; i < rgba.length; i += 4) { rgba[i] = 15; rgba[i + 1] = 40; rgba[i + 2] = 120; rgba[i + 3] = 255; }
+  const png = encodeRgba8Png({ width: 64, height: 16, data: rgba });
+  expect(png.byteLength).toBeGreaterThan(0);
+  const mark = await encodeReplacementMarkPng({ width: 64, height: 16, rgba, corner: 'bottom-right', size: 0.22, inset: 0.02 });
+  const version = await handBuiltMethodVersion({
+    ...HAND_BUILT_DEFAULTS,
+    name: 'Lockers 2026',
+    request: 'Lockers 2026',
+    logos: { policy: 'replace', mark },
+  });
+  const proof = { trials: ids.slice(0, 3).map(id => ({ sample: { id } })), parameters: {} };
+  mocks.readSaved.mockResolvedValue({
+    methods: [{ methodId: version.methodId, name: 'Lockers 2026', versions: [{ version, proof, stale: false }] }],
+  });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+  const summary = await waitFor(() => {
+    const el = document.querySelector('[data-project-method-saved-summary="true"]');
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  expect(summary.textContent).toContain('new logo, bottom right');
+});
+
+it('waits for brand-mark learning before starting sample checks, shows Checking while pending, and passes the learned markSet to the worker', async () => {
+  const { photos, workers } = stubPickerChecks({ clipped: 'd' });
+  let resolveMarks!: (value: BrandMarkSet) => void;
+  mocks.learnBrandMarks.mockImplementationOnce(() => new Promise<BrandMarkSet>(resolve => { resolveMarks = resolve; }));
+
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  await waitForTiles();
+
+  // Before brand-mark learning finishes, the worker has not been started and chosen tiles show Checking rather than a premature verdict.
+  expect(workers).toHaveLength(0);
+  expect(within(tile('a')).getByText(COPY.sampleChecking)).toBeTruthy();
+  expect(within(tile('b')).getByText(COPY.sampleChecking)).toBeTruthy();
+  expect(within(tile('c')).getByText(COPY.sampleChecking)).toBeTruthy();
+  expect(within(tile('a')).queryByText(warning)).toBeNull();
+
+  const learnedSet: BrandMarkSet = {
+    photos: 4,
+    distinctPhotos: 4,
+    templates: [{
+      id: 'mark-1-bottom-right',
+      corner: 'bottom-right',
+      witnesses: 4,
+      members: 4,
+      patchRgba: new Uint8Array(96 * 32 * 4),
+      patchInk: new Uint8Array(96 * 32),
+      scaleAnchors: [{ widthFraction: 0.22, heightFraction: 0.06, insetXFraction: 0.02, insetYFraction: 0.02, count: 4 }],
+      sample: { width: 40, height: 12, rgba: new Uint8Array(40 * 12 * 4).fill(255) },
+    }],
+  };
+  await act(async () => { resolveMarks(learnedSet); });
+
+  await waitFor(() => expect(workers[0]?.postMessage).toHaveBeenCalled());
+  expect(workers[0]!.postMessage.mock.calls[0]![0]).toMatchObject({
+    id: 'a',
+    markSet: learnedSet,
+  });
+  workers[0]!.finish(found);
+  expect(within(tile('a')).queryByText(COPY.sampleChecking)).toBeNull();
 });

@@ -61,6 +61,8 @@ const replacementMarkSchema = {
     corner: enumeration('top-left', 'top-right', 'bottom-left', 'bottom-right'),
     size: { type: 'number', minimum: MARK.minSizeFraction, maximum: MARK.maxSizeFraction },
     inset: { type: 'number', minimum: 0, maximum: MARK.maxInsetFraction },
+    insetX: { type: 'number', minimum: 0, maximum: MARK.maxInsetFraction },
+    insetY: { type: 'number', minimum: 0, maximum: MARK.maxInsetFraction },
   },
 };
 const logosSchema = {
@@ -83,6 +85,7 @@ export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = {
     logos: logosSchema,
     maxEnlargement: { type: 'number', minimum: MARK.minEnlargement, maximum: MARK.maxEnlargement },
     whenTooSmall: enumeration('needs-check', 'keep-size'),
+    keepSizeMinFill: { type: 'number', minimum: MARK.minKeepSizeMinFill, maximum: MARK.maxKeepSizeMinFill },
   },
 };
 

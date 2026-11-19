@@ -66,3 +66,34 @@ The Projects screen has no control yet for the logo policy, a replacement logo, 
 the too-small behaviour; those are set by the look's defaults or from the command line. A
 replacement logo is placed by one inset value, which cannot express different right and bottom
 distances.
+
+## Amendment (2026-11-18) — Rules added
+
+Decided by the planning session under the owner's delegation on 2026-11-18:
+
+- **One learner for proof and run.** Sample proof and the batch run share one brand-mark learner.
+  Every learned template crop—including secondary scale-band templates—is shown with its photo
+  count on Samples and Request, and when a `remove` or `replace` run learns zero shared logos,
+  every photo is held in Need a check (`logo-check`) rather than using the corner-emptiness
+  shortcut.
+- **Logo recognition excuses only its own box and compares colour.** Recognising a corner logo
+  only excuses overlay text inside that logo's box, and compares colour as well as shape so
+  recoloured or altered logos hold as "Logo differs".
+- **Keep-size minimum fill `0.5` carried in the look.** Looks with `whenTooSmall: 'keep-size'`
+  carry `keepSizeMinFill: 0.5` (the default floor) so small originals are held rather than placed
+  tiny in a large frame.
+- **Fingerprint list now 56 files.** `LOCAL_METHOD_IMPLEMENTATION_FILES` covers 56 source files
+  (including `src/lib/image/plainPng.ts` and the brand-mark and job-storage modules) so any change
+  to pixels, logo handling, or verdicts invalidates older saved looks once.
+
+## Known limits (2026-11-18)
+
+- **(a)** A PNG whose compressed data does not match its header passes the structure check and is
+  refused at decode before drawing.
+- **(b)** Product detail within a few levels of pure white (RGB 245 and above) that runs into a
+  verified logo is cleared with it.
+- **(c)** When a set learned a logo and a photo matched none, a different badge fused to the
+  product edge can stay.
+- **(d)** A look re-run on its own output at logo width 22% reports "Logo differs" (a check, never
+  a wrong Ready).
+- **(e)** The run may learn from a larger set than the proof did.

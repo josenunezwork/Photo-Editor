@@ -2,6 +2,7 @@ import { localMethodCatalog, localMethodIdentity } from '@/lib/automation/genera
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  KEEP_SIZE_MIN_FILL,
   type GeneralImageMethodLogos,
   type GeneralImageMethodWhenTooSmall,
 } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -20,6 +21,7 @@ export interface HandBuiltMethodSettings {
   readonly logos?: GeneralImageMethodLogos;
   readonly maxEnlargement?: number;
   readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
+  readonly keepSizeMinFill?: number;
 }
 export const HAND_BUILT_SIZES = {
   'square-1200': { width: 1200, height: 1200 },
@@ -97,6 +99,11 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
       logos: settings.logos ?? HAND_BUILT_LOGOS_DEFAULT,
       maxEnlargement: settings.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
       ...(settings.whenTooSmall !== undefined ? { whenTooSmall: settings.whenTooSmall } : {}),
+      ...(settings.keepSizeMinFill !== undefined
+        ? { keepSizeMinFill: settings.keepSizeMinFill }
+        : settings.whenTooSmall === 'keep-size'
+          ? { keepSizeMinFill: KEEP_SIZE_MIN_FILL }
+          : {}),
     },
   });
   if (!definition) throw new Error('The on-device method could not be built.');
@@ -125,5 +132,6 @@ export function handBuiltSettingsOf(version: GeneralImageMethodVersion, fallback
     shadow: shadow === 'remove' || shadow === 'keep' ? shadow : fallback.shadow,
     ...(d.artifact.logos !== undefined ? { logos: d.artifact.logos } : {}),
     ...(d.artifact.maxEnlargement !== undefined ? { maxEnlargement: d.artifact.maxEnlargement } : {}),
-    ...(d.artifact.whenTooSmall !== undefined ? { whenTooSmall: d.artifact.whenTooSmall } : {}) };
+    ...(d.artifact.whenTooSmall !== undefined ? { whenTooSmall: d.artifact.whenTooSmall } : {}),
+    ...(d.artifact.keepSizeMinFill !== undefined ? { keepSizeMinFill: d.artifact.keepSizeMinFill } : {}) };
 }

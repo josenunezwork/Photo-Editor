@@ -1,5 +1,21 @@
-import type { GeneralImageMethodLogoCorner, GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
-import { detectOverlayText, verifyBrandMarkTemplateOnSource } from '@/lib/marketplace/brandMarks';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { inspectPlainPngBase64 } from '@/lib/image/plainPng';
+import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
+import {
+  GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  resolveReplacementMarkInsets,
+  type GeneralImageMethodLogoCorner,
+  type GeneralImageMethodRecipeArtifact,
+  type GeneralImageMethodReplacementMark,
+} from './methodRecipeTypes';
+import {
+  detectOverlayText,
+  matchReplacementMarkOnSource,
+  verifyBrandMarkTemplateOnSource,
+  type OverlayTextFinding,
+  type OverlayTextKind,
+  type ReplacementMarkMatchInput,
+} from '@/lib/marketplace/brandMarks';
 import { chooseMarketplaceCutout, estimateStudioSweepField, studioGlassContour, studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { isBusySceneOrMultiObject, segmentBusySceneSubject } from '@/lib/marketplace/busySceneCutout';
@@ -329,18 +345,31 @@ export interface LocalMethodMarkFindingInput {
 }
 export type LocalMethodMarkNotCheckedReason = 'too-few-photos';
 
+export interface LocalMethodMarkBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface LocalMethodMarkEvidence {
   readonly width: number;
   readonly height: number;
   readonly pixelDigest: string;
   readonly mark?: LocalMethodMarkFindingInput | null;
-  readonly overlayText?: { readonly confidence: 'high' | 'low' } | null;
+  readonly overlayText?: {
+    readonly confidence: 'high' | 'low';
+    readonly kinds?: readonly OverlayTextKind[];
+    readonly boxes?: readonly LocalMethodMarkBox[];
+  } | null;
   readonly notCheckedReason?: LocalMethodMarkNotCheckedReason;
+  /** Whether the run's brand-mark learner learned at least one shared template for this set. */
+  readonly setLearnedLogos?: boolean;
 }
 export interface ValidatedLocalMethodMark {
   readonly template: string;
   readonly corner: GeneralImageMethodLogoCorner;
-  readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly box: LocalMethodMarkBox;
   readonly ink: Uint8Array;
   readonly onPlainBackground: boolean;
   readonly hasUnexplainedInk: boolean;
@@ -353,11 +382,22 @@ export type ValidatedLocalMethodMarkEvidence =
   | {
       readonly ok: true;
       readonly overlayText: 'high' | 'low' | null;
+      readonly overlayTextPlacement?: 'over' | 'beside';
       readonly mark: ValidatedLocalMethodMark | null;
+      readonly replacementMarkDiffers?: boolean;
       readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
+      readonly setLearnedLogos?: boolean;
     };
 
 const MARK_CORNERS: readonly GeneralImageMethodLogoCorner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+const OVERLAY_TEXT_KINDS: readonly OverlayTextKind[] = [
+  'diagonal-stamp',
+  'cross-boundary-text',
+  'in-bounds-coloured-text',
+  'outlined-caption',
+  'margin-text',
+  'repeated-overlay',
+];
 
 function mergeOverlayConfidence(a: 'high' | 'low' | null, b: 'high' | 'low' | null): 'high' | 'low' | null {
   if (a === 'high' || b === 'high') return 'high';
@@ -365,27 +405,242 @@ function mergeOverlayConfidence(a: 'high' | 'low' | null, b: 'high' | 'low' | nu
   return null;
 }
 
+function allOverlayBoxesInsideMark(
+  boxes: readonly LocalMethodMarkBox[],
+  markBox: LocalMethodMarkBox,
+  sourceWidth: number,
+  sourceHeight: number,
+): boolean {
+  if (boxes.length === 0) return false;
+  // Allow only the native-pixel rounding slack from `detectOverlayText`'s 500-px working grid.
+  const pad = Math.max(2, Math.ceil(Math.max(sourceWidth, sourceHeight) / 500) + 1);
+  const mx0 = markBox.x - pad;
+  const my0 = markBox.y - pad;
+  const mx1 = markBox.x + markBox.width + pad;
+  const my1 = markBox.y + markBox.height + pad;
+  return boxes.every(b => b.x >= mx0 && b.y >= my0 && b.x + b.width <= mx1 && b.y + b.height <= my1);
+}
+
+function mergeOverlayFindings(a: OverlayTextFinding | null, b: OverlayTextFinding | null): OverlayTextFinding | null {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    confidence: a.confidence === 'high' || b.confidence === 'high' ? 'high' : 'low',
+    kinds: [...new Set([...a.kinds, ...b.kinds])],
+    boxes: [...a.boxes, ...b.boxes],
+  };
+}
+
+function resolveOverlayResult(
+  suppliedConfidence: 'high' | 'low' | null,
+  suppliedKinds: readonly OverlayTextKind[] | null,
+  suppliedBoxes: readonly LocalMethodMarkBox[] | null,
+  detected: OverlayTextFinding | null,
+  excusedBox: LocalMethodMarkBox | null,
+  sourceSize: { readonly width: number; readonly height: number },
+): { readonly overlayText: 'high' | 'low' | null; readonly overlayTextPlacement?: 'over' | 'beside' } {
+  // Recognising a corner logo may discount supplied overlay evidence ONLY when every supplied box lies
+  // inside that logo's box and no set-level repeated-overlay or untyped claim is present. Text anywhere
+  // else on the photo stays fail-closed.
+  let effConf = suppliedConfidence;
+  let effKinds = suppliedKinds;
+  if (
+    excusedBox !== null
+    && suppliedKinds !== null
+    && !suppliedKinds.includes('repeated-overlay')
+    && suppliedBoxes !== null
+    && allOverlayBoxesInsideMark(suppliedBoxes, excusedBox, sourceSize.width, sourceSize.height)
+  ) {
+    effConf = null;
+    effKinds = [];
+  }
+  const overlayText = mergeOverlayConfidence(effConf, detected?.confidence ?? null);
+  if (overlayText !== 'high') return { overlayText };
+  if (effConf === 'high' && effKinds === null) {
+    return { overlayText, overlayTextPlacement: 'over' };
+  }
+  const allKinds = [...(effKinds ?? []), ...(detected?.kinds ?? [])];
+  const overlayTextPlacement = allKinds.length > 0 && allKinds.every(k => k === 'margin-text') ? 'beside' : 'over';
+  return { overlayText, overlayTextPlacement };
+}
+
+function cleanVerifiedMarkPixels(
+  source: { readonly width: number; readonly rgba: Uint8Array },
+  box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  ink: Uint8Array,
+  fillRgb: readonly [number, number, number],
+): Uint8Array {
+  const cleanedRgba = source.rgba.slice();
+  for (let ly = 0; ly < box.height; ly++) {
+    for (let lx = 0; lx < box.width; lx++) {
+      if (!ink[ly * box.width + lx]) continue;
+      const p = ((box.y + ly) * source.width + (box.x + lx)) * 4;
+      cleanedRgba[p] = fillRgb[0];
+      cleanedRgba[p + 1] = fillRgb[1];
+      cleanedRgba[p + 2] = fillRgb[2];
+      cleanedRgba[p + 3] = 255;
+    }
+  }
+  return cleanedRgba;
+}
+
+/** Validates, digests, and decodes a look's embedded replacement-logo PNG once for matching and rendering. */
+export async function decodeReplacementMarkSpec(
+  spec: GeneralImageMethodReplacementMark,
+): Promise<ReplacementMarkMatchInput | null> {
+  const plainPng = inspectPlainPngBase64(spec.pngBase64, {
+    maxBytes: GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes,
+    maxDimension: GENERAL_IMAGE_METHOD_MARK_LIMITS.maxDimension,
+  });
+  if (!plainPng || plainPng.width !== spec.width || plainPng.height !== spec.height) return null;
+  if (await sha256Bytes(plainPng.bytes) !== spec.sha256 || !canDecodePngWithoutColorConversion(plainPng.bytes)) return null;
+  let decoded: Awaited<ReturnType<typeof decodePngPixels>>;
+  try {
+    decoded = await decodePngPixels(plainPng.bytes);
+  } catch {
+    return null;
+  }
+  if (decoded.width !== spec.width || decoded.height !== spec.height) return null;
+  const { insetX, insetY } = resolveReplacementMarkInsets(spec);
+  return {
+    width: decoded.width,
+    height: decoded.height,
+    rgba: decoded.data,
+    corner: spec.corner,
+    size: spec.size,
+    insetX,
+    insetY,
+  };
+}
+
 /**
  * Validates untrusted set-level mark evidence and always runs overlay-text detection against the exact `source.rgba`
  * bytes the runner is about to process. Before allowing any pixel to be masked as backdrop, the runner re-verifies
  * template correlation (`>= 0.82`) and clears only pixels explained by the template plus a 2-px antialias fringe.
+ * Under `logos: replace`, when no learned mark matched, also checks whether the target corner already carries the
+ * look's own replacement logo so re-running an updated photo is safe and idempotent.
  */
 export function validateLocalMethodMarkEvidence(
   source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
   pixelDigest: string,
   raw: LocalMethodMarkEvidence | undefined,
+  replacementMark?: ReplacementMarkMatchInput | null,
 ): ValidatedLocalMethodMarkEvidence {
-  if (raw === undefined) {
+  const matchExistingReplacement = (
+    suppliedOverlay: 'high' | 'low' | null,
+    suppliedKinds: readonly OverlayTextKind[] | null,
+    suppliedBoxes: readonly LocalMethodMarkBox[] | null,
+    markNotCheckedReason?: LocalMethodMarkNotCheckedReason,
+    setLearnedLogos?: boolean,
+  ): ValidatedLocalMethodMarkEvidence => {
+    const learnedField = setLearnedLogos !== undefined ? { setLearnedLogos } : {};
+    if (replacementMark) {
+      const matched = matchReplacementMarkOnSource(source, replacementMark);
+      if (matched?.status === 'differs') {
+        const unmasked = detectOverlayText(source, null);
+        const outsideDetected = unmasked && !allOverlayBoxesInsideMark(unmasked.boxes, matched.box, source.width, source.height)
+          ? unmasked
+          : null;
+        return {
+          ok: true,
+          ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, outsideDetected, matched.box, source),
+          mark: null,
+          replacementMarkDiffers: true,
+          ...(markNotCheckedReason ? { markNotCheckedReason } : {}),
+          ...learnedField,
+        };
+      }
+      if (matched?.status === 'matched') {
+        if (matched.onPlainBackground && !matched.hasUnexplainedInk) {
+          const fillRgb = matched.backgroundRgb;
+          const cleanedRgba = cleanVerifiedMarkPixels(source, matched.box, matched.ink, fillRgb);
+          const unmasked = detectOverlayText(source, null);
+          const masked = detectOverlayText(source, { box: matched.box, ink: matched.ink });
+          // Even in standalone mode (no supplied evidence), unmasked text extending outside the matched logo box
+          // is never excused by masking the corner logo.
+          const outsideUnmasked = unmasked && !allOverlayBoxesInsideMark(unmasked.boxes, matched.box, source.width, source.height)
+            ? unmasked
+            : null;
+          const detected = mergeOverlayFindings(masked, outsideUnmasked);
+          return {
+            ok: true,
+            ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detected, matched.box, source),
+            mark: {
+              template: 'replacement-logo',
+              corner: replacementMark.corner,
+              box: matched.box,
+              ink: matched.ink,
+              onPlainBackground: true,
+              hasUnexplainedInk: false,
+              fillRgb,
+              cleanedRgba,
+            },
+            ...(markNotCheckedReason ? { markNotCheckedReason } : {}),
+            ...learnedField,
+          };
+        }
+        const detected = detectOverlayText(source, null);
+        return {
+          ok: true,
+          ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detected, null, source),
+          mark: {
+            template: 'replacement-logo',
+            corner: replacementMark.corner,
+            box: matched.box,
+            ink: matched.ink,
+            onPlainBackground: false,
+            hasUnexplainedInk: matched.hasUnexplainedInk,
+            fillRgb: matched.backgroundRgb,
+            cleanedRgba: null,
+          },
+          ...(markNotCheckedReason ? { markNotCheckedReason } : {}),
+          ...learnedField,
+        };
+      }
+    }
     const detected = detectOverlayText(source, null);
-    return { ok: true, overlayText: detected?.confidence ?? null, mark: null };
+    return {
+      ok: true,
+      ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detected, null, source),
+      mark: null,
+      ...(markNotCheckedReason ? { markNotCheckedReason } : {}),
+      ...learnedField,
+    };
+  };
+
+  if (raw === undefined) {
+    return matchExistingReplacement(null, null, null);
   }
   if (!raw || typeof raw !== 'object' || raw.pixelDigest !== pixelDigest || raw.width !== source.width || raw.height !== source.height) {
     return { ok: false, reason: 'stale-mark-evidence' };
   }
   let suppliedOverlay: 'high' | 'low' | null = null;
+  let suppliedKinds: readonly OverlayTextKind[] | null = null;
+  let suppliedBoxes: readonly LocalMethodMarkBox[] | null = null;
   if (raw.overlayText !== undefined && raw.overlayText !== null) {
     if (typeof raw.overlayText !== 'object' || (raw.overlayText.confidence !== 'high' && raw.overlayText.confidence !== 'low')) {
       return { ok: false, reason: 'invalid-mark-evidence' };
+    }
+    if (raw.overlayText.kinds !== undefined) {
+      if (!Array.isArray(raw.overlayText.kinds) || raw.overlayText.kinds.some(k => !OVERLAY_TEXT_KINDS.includes(k))) {
+        return { ok: false, reason: 'invalid-mark-evidence' };
+      }
+      suppliedKinds = raw.overlayText.kinds;
+    }
+    if (raw.overlayText.boxes !== undefined) {
+      if (!Array.isArray(raw.overlayText.boxes)) return { ok: false, reason: 'invalid-mark-evidence' };
+      const parsedBoxes: LocalMethodMarkBox[] = [];
+      for (const b of raw.overlayText.boxes) {
+        if (!b || typeof b !== 'object'
+          || !Number.isSafeInteger(b.x) || !Number.isSafeInteger(b.y)
+          || !Number.isSafeInteger(b.width) || !Number.isSafeInteger(b.height)
+          || b.x < 0 || b.y < 0 || b.width < 1 || b.height < 1
+          || b.x + b.width > source.width || b.y + b.height > source.height) {
+          return { ok: false, reason: 'invalid-mark-evidence' };
+        }
+        parsedBoxes.push({ x: b.x, y: b.y, width: b.width, height: b.height });
+      }
+      suppliedBoxes = parsedBoxes;
     }
     suppliedOverlay = raw.overlayText.confidence;
   }
@@ -394,16 +649,18 @@ export function validateLocalMethodMarkEvidence(
     if (raw.notCheckedReason !== 'too-few-photos') return { ok: false, reason: 'invalid-mark-evidence' };
     markNotCheckedReason = raw.notCheckedReason;
   }
-  if (raw.mark === undefined || raw.mark === null) {
-    const detected = detectOverlayText(source, null);
-    return {
-      ok: true,
-      overlayText: mergeOverlayConfidence(suppliedOverlay, detected?.confidence ?? null),
-      mark: null,
-      ...(markNotCheckedReason ? { markNotCheckedReason } : {}),
-    };
+  let setLearnedLogos: boolean | undefined;
+  if (raw.setLearnedLogos !== undefined) {
+    if (typeof raw.setLearnedLogos !== 'boolean') return { ok: false, reason: 'invalid-mark-evidence' };
+    setLearnedLogos = raw.setLearnedLogos;
   }
-  if (markNotCheckedReason !== undefined) return { ok: false, reason: 'invalid-mark-evidence' };
+  if (markNotCheckedReason !== undefined && setLearnedLogos === true) {
+    return { ok: false, reason: 'invalid-mark-evidence' };
+  }
+  if (raw.mark === undefined || raw.mark === null) {
+    return matchExistingReplacement(suppliedOverlay, suppliedKinds, suppliedBoxes, markNotCheckedReason, setLearnedLogos);
+  }
+  if (markNotCheckedReason !== undefined || setLearnedLogos === false) return { ok: false, reason: 'invalid-mark-evidence' };
   const m = raw.mark;
   if (typeof m !== 'object' || typeof m.template !== 'string' || m.template.length < 1 || m.template.length > 80
     || !MARK_CORNERS.includes(m.corner) || typeof m.onPlainBackground !== 'boolean'
@@ -414,7 +671,7 @@ export function validateLocalMethodMarkEvidence(
     return { ok: false, reason: 'invalid-mark-evidence' };
   }
   const { x, y, width: bw, height: bh } = m.box;
-  const { width, height, rgba } = source;
+  const { width, height } = source;
   if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(bw) || !Number.isSafeInteger(bh)
     || x < 0 || y < 0 || bw < 4 || bh < 4 || x + bw > width || y + bh > height
     || bw > width * 0.40 || bh > height * 0.20 || bw * bh > width * height * 0.10
@@ -442,7 +699,7 @@ export function validateLocalMethodMarkEvidence(
     const detected = detectOverlayText(source, null);
     return {
       ok: true,
-      overlayText: mergeOverlayConfidence(suppliedOverlay, detected?.confidence ?? null),
+      ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detected, null, source),
       mark: {
         template: m.template,
         corner: m.corner,
@@ -453,6 +710,7 @@ export function validateLocalMethodMarkEvidence(
         fillRgb: verified.backgroundRgb,
         cleanedRgba: null,
       },
+      setLearnedLogos: true,
     };
   }
 
@@ -470,21 +728,11 @@ export function validateLocalMethodMarkEvidence(
   }
 
   const fillRgb = verified.backgroundRgb;
-  const cleanedRgba = rgba.slice();
-  for (let ly = 0; ly < vBox.height; ly++) {
-    for (let lx = 0; lx < vBox.width; lx++) {
-      if (!verified.ink[ly * vBox.width + lx]) continue;
-      const p = ((vBox.y + ly) * width + (vBox.x + lx)) * 4;
-      cleanedRgba[p] = fillRgb[0];
-      cleanedRgba[p + 1] = fillRgb[1];
-      cleanedRgba[p + 2] = fillRgb[2];
-      cleanedRgba[p + 3] = 255;
-    }
-  }
+  const cleanedRgba = cleanVerifiedMarkPixels(source, vBox, verified.ink, fillRgb);
   const detected = detectOverlayText(source, { box: vBox, ink: verified.ink });
   return {
     ok: true,
-    overlayText: mergeOverlayConfidence(suppliedOverlay, detected?.confidence ?? null),
+    ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detected, null, source),
     mark: {
       template: m.template,
       corner: m.corner,
@@ -495,13 +743,113 @@ export function validateLocalMethodMarkEvidence(
       fillRgb,
       cleanedRgba,
     },
+    setLearnedLogos: true,
   };
 }
 
-export function clearMarkFromAlpha(alpha: Uint8Array, sourceWidth: number, mark: ValidatedLocalMethodMark | null): void {
-  if (!mark?.onPlainBackground) return;
+export type ClearMarkFromAlphaResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: 'mark-overlap' };
+
+const MARK_EXPLAINED_INK_MARGIN_PX = 3;
+/** Ignore single-LSB cutout feathering noise (alpha=1) while catching every real soft bridge or edge (alpha >= 2). */
+const MARK_MATTE_CONTACT_ALPHA = 2;
+
+/**
+ * Inspects and clears a verified plain-background mark from the product matte.
+ *
+ * When `clearDetached` is true, measures 8-way connectivity on the matte BEFORE clearing anything (treating verified
+ * ink as the only allowed bridge). If anything inside `mark.box` is not explained by verified ink plus a 3-px margin,
+ * or if product matte connected outside `mark.box` touches or crosses verified ink, returns `{ ok: false, reason: 'mark-overlap' }`
+ * without mutating `alpha`. Otherwise clears only pixels strictly inside `mark.box` that were not connected outside it.
+ */
+export function clearMarkFromAlpha(
+  alpha: Uint8Array,
+  sourceWidth: number,
+  mark: ValidatedLocalMethodMark | null,
+  clearDetached = true,
+): ClearMarkFromAlphaResult {
+  if (!mark?.onPlainBackground) return { ok: true };
+  const sourceHeight = Math.floor(alpha.length / sourceWidth);
+  if (sourceWidth < 1 || sourceHeight < 1 || sourceWidth * sourceHeight !== alpha.length) return { ok: true };
   const { x, y, width: bw, height: bh } = mark.box;
-  for (let ly = 0; ly < bh; ly++) for (let lx = 0; lx < bw; lx++) {
-    if (mark.ink[ly * bw + lx]) alpha[(y + ly) * sourceWidth + (x + lx)] = 0;
+  if (!clearDetached) {
+    for (let ly = 0; ly < bh; ly++) for (let lx = 0; lx < bw; lx++) {
+      if (mark.ink[ly * bw + lx]) alpha[(y + ly) * sourceWidth + (x + lx)] = 0;
+    }
+    return { ok: true };
   }
+
+  const explained = new Uint8Array(bw * bh);
+  for (let ly = 0; ly < bh; ly++) {
+    const iRow = ly * bw;
+    for (let lx = 0; lx < bw; lx++) {
+      if (!mark.ink[iRow + lx]) continue;
+      const ny0 = Math.max(0, ly - MARK_EXPLAINED_INK_MARGIN_PX);
+      const ny1 = Math.min(bh - 1, ly + MARK_EXPLAINED_INK_MARGIN_PX);
+      const nx0 = Math.max(0, lx - MARK_EXPLAINED_INK_MARGIN_PX);
+      const nx1 = Math.min(bw - 1, lx + MARK_EXPLAINED_INK_MARGIN_PX);
+      for (let ny = ny0; ny <= ny1; ny++) {
+        const eRow = ny * bw;
+        for (let nx = nx0; nx <= nx1; nx++) explained[eRow + nx] = 1;
+      }
+    }
+  }
+
+  const onMatte = new Uint8Array(alpha.length);
+  for (let i = 0; i < alpha.length; i++) if (alpha[i]! >= MARK_MATTE_CONTACT_ALPHA) onMatte[i] = 1;
+  const rawMatte = labelComponents(onMatte, sourceWidth, sourceHeight, 8);
+  const mainMatteId = rawMatte.components.length
+    ? rawMatte.components.reduce((a, b) => (b.pixels > a.pixels ? b : a)).id
+    : 0;
+
+  const onWithInkBridge = onMatte.slice();
+  for (let ly = 0; ly < bh; ly++) {
+    const row = (y + ly) * sourceWidth + x;
+    const iRow = ly * bw;
+    for (let lx = 0; lx < bw; lx++) {
+      if (mark.ink[iRow + lx]) onWithInkBridge[row + lx] = 1;
+    }
+  }
+  const { labels } = labelComponents(onWithInkBridge, sourceWidth, sourceHeight, 8);
+  const connectedProduct = new Set<number>();
+  for (let py = 0; py < sourceHeight; py++) {
+    const inY = py >= y && py < y + bh;
+    const row = py * sourceWidth;
+    for (let px = 0; px < sourceWidth; px++) {
+      if (inY && px >= x && px < x + bw) continue;
+      const idx = row + px;
+      if (!onMatte[idx]) continue;
+      const lbl = labels[idx]!;
+      if (lbl <= 0) continue;
+      const distOutside = Math.max(0, x - px, px - (x + bw - 1), y - py, py - (y + bh - 1));
+      if (rawMatte.labels[idx] === mainMatteId || distOutside > MARK_EXPLAINED_INK_MARGIN_PX) {
+        connectedProduct.add(lbl);
+      }
+    }
+  }
+
+  for (let ly = 0; ly < bh; ly++) {
+    const row = (y + ly) * sourceWidth + x;
+    const iRow = ly * bw;
+    for (let lx = 0; lx < bw; lx++) {
+      const idx = row + lx;
+      if (onMatte[idx] && !explained[iRow + lx]) {
+        return { ok: false, reason: 'mark-overlap' };
+      }
+      if (mark.ink[iRow + lx] && connectedProduct.has(labels[idx]!)) {
+        return { ok: false, reason: 'mark-overlap' };
+      }
+    }
+  }
+
+  for (let ly = 0; ly < bh; ly++) {
+    const row = (y + ly) * sourceWidth + x;
+    for (let lx = 0; lx < bw; lx++) {
+      const idx = row + lx;
+      if (alpha[idx] === 0) continue;
+      if (!connectedProduct.has(labels[idx]!)) alpha[idx] = 0;
+    }
+  }
+  return { ok: true };
 }

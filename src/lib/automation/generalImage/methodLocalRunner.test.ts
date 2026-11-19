@@ -1,7 +1,16 @@
+import { existsSync } from 'node:fs';
+import { readFile, readdir } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import jpeg from 'jpeg-js';
+import * as pngDecoder from '@/lib/image/pngDecoder';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { bytesToBase64 } from './pixels';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
 import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, learnBrandMarks } from './methodBrandMarks';
 import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
+import { clearMarkFromAlpha, decodeReplacementMarkSpec, type ValidatedLocalMethodMark } from './methodLocalSubject';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import * as framing from './methodLocalFraming';
 import * as renderer from './methodLocalPixels';
@@ -252,7 +261,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(passed150.status).toBe('checks-passed');
     expect(passed150.receipt.derived?.enlargement).toBeCloseTo(96 / 66, 2);
 
-    // Tiny 48 px product in 120x120 needs 2.0x (> 1.5x): refused under needs-check, sharp scale=1 under keep-size.
+    // Tiny 48 px product in 120x120 needs 2.0x (> 1.5x): refused under needs-check, sharp scale=1 under keep-size (48/96 = 0.50 meets KEEP_SIZE_MIN_FILL).
     const tiny = studioProductWithCornerMark({ width: 120, height: 120, productBox: { x: 36, y: 36, w: 48, h: 48 }, withMark: false });
     expect((await runLocalMethod(upTo150, tiny)).receipt.failures).toEqual(['source-enlargement-required']);
     const keepSize = { ...base, artifact: { ...base.artifact, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const } };
@@ -265,6 +274,34 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(sharp.receipt.derived?.markAction).toBe('none');
       expect(sharp.receipt.derived?.effectiveMargin).toBeCloseTo((1 - 48 / 120) / 2, 3);
     }
+
+    // Below KEEP_SIZE_MIN_FILL (0.5): 46 px product in 120x120 (margin 0.1 -> space 96; 46/96 = 0.479 < 0.5) is held
+    // in the existing "Too small for this size" group (`source-enlargement-required`), even when older look omits keepSizeMinFill.
+    const lost = studioProductWithCornerMark({ width: 120, height: 120, productBox: { x: 37, y: 37, w: 46, h: 46 }, withMark: false });
+    const lostDefault = await runLocalMethod(keepSize, lost);
+    expect(lostDefault.status).toBe('needs-check');
+    expect(lostDefault.receipt.failures).toEqual(['source-enlargement-required']);
+
+    // A 320 px locker placed into a 1200x1200 keep-size frame (~0.27 of allotted width) is held, not Ready.
+    const locker320 = studioProductWithCornerMark({ width: 320, height: 320, productBox: { x: 24, y: 20, w: 272, h: 280 }, withMark: false });
+    const keepSize1200 = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 1200, height: 1200 },
+        maxEnlargement: 1.25,
+        whenTooSmall: 'keep-size' as const,
+      },
+    };
+    const lockerIn1200 = await runLocalMethod(keepSize1200, locker320);
+    expect(lockerIn1200.status).toBe('needs-check');
+    expect(lockerIn1200.receipt.failures).toEqual(['source-enlargement-required']);
+
+    // Stored `keepSizeMinFill` setting controls the fill floor without changing runner code.
+    const relaxedKeepSize = { ...base, artifact: { ...base.artifact, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const, keepSizeMinFill: 0.4 } };
+    expect((await runLocalMethod(relaxedKeepSize, lost)).status).toBe('checks-passed');
+    const strictKeepSize = { ...base, artifact: { ...base.artifact, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const, keepSizeMinFill: 0.6 } };
+    expect((await runLocalMethod(strictKeepSize, tiny)).receipt.failures).toEqual(['source-enlargement-required']);
   });
 
   it('refuses unclipped multi-product studio photos instead of passing two separated items as one', async () => {
@@ -337,7 +374,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(Array.from(removed.candidate.preview.rgba.slice(pIdx, pIdx + 4))).toEqual([255, 255, 255, 255]);
     }
 
-    // Corner ink touching the product with NO learned mark: keep leaves as-is with markAction='none'; remove refuses mark-not-found.
+    // Corner ink touching the product with NO learned mark: keep leaves as-is with markAction='none'; remove holds as logo-uncertain.
     const touchingUnlearned = studioProductWithCornerMark({ productBox: { x: 40, y: 30, w: 152, h: 192 }, withMark: true });
     const keptUnlearned = await runLocalMethod(noLogosMethod, touchingUnlearned);
     expect(keptUnlearned.status).toBe('checks-passed');
@@ -347,7 +384,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     }
     const removeUnlearned = await runLocalMethod(removeMethod, touchingUnlearned);
     expect(removeUnlearned.status).toBe('needs-check');
-    expect(removeUnlearned.receipt.failures).toEqual(['mark-not-found']);
+    expect(removeUnlearned.receipt.failures).toEqual(['logo-uncertain']);
 
     // Detached corner ink with NO learned mark still triggers more-than-one-product even under logos: 'remove'.
     const detachedUnlearned = await runLocalMethod(removeMethod, s1);
@@ -829,6 +866,1011 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       const res = await runLocalMethod(method, { ...source, markEvidence });
       expect(res.status).toBe('needs-check');
       expect(res.receipt.failures).toEqual(['mark-not-on-plain-background']);
+    }
+  });
+
+  it('places replacement logos with independent horizontal and vertical insets while keeping single-inset looks equal on both axes', async () => {
+    const learnedSet = learnBrandMarks([0, 1, 2].map(i => studioProductWithCornerMark({
+      width: 240, height: 240,
+      productBox: { x: 40 + i * 14, y: 24 + i * 8, w: 120, h: 160, rgb: [60 + i * 35, 80, 120 - i * 20] },
+      withMark: true,
+    })));
+    const clean = studioProductWithCornerMark({ width: 600, height: 600, productBox: { x: 160, y: 60, w: 280, h: 460 }, withMark: false });
+    const cleanEvidence = await buildLocalMethodMarkEvidence(clean, learnedSet);
+    const logoRgba = new Uint8Array(80 * 20 * 4);
+    for (let i = 0; i < 80 * 20; i++) logoRgba.set([24, 48, 96, 255], i * 4);
+    const asymmetric = await encodeReplacementMarkPng({
+      width: 80, height: 20, rgba: logoRgba, corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
+    });
+    const legacy = await encodeReplacementMarkPng({
+      width: 80, height: 20, rgba: logoRgba, corner: 'bottom-right', size: 0.23, inset: 0.02,
+    });
+    const base = await whiteMethod();
+    const targetProfile = { ...base.artifact.targetProfile, width: 1000, height: 1000 };
+    const asymMethod = { ...base, artifact: { ...base.artifact, targetProfile, logos: { policy: 'replace' as const, mark: asymmetric }, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const } };
+    const legacyMethod = { ...base, artifact: { ...base.artifact, targetProfile, logos: { policy: 'replace' as const, mark: legacy }, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const } };
+
+    const asymRes = await runLocalMethod(asymMethod, { ...clean, markEvidence: cleanEvidence });
+    expect(asymRes.status).toBe('checks-passed');
+    if (asymRes.status === 'checks-passed') {
+      const box = asymRes.candidate.logo!.box;
+      expect(1000 - (box.x + box.width)).toBe(15);
+      expect(1000 - (box.y + box.height)).toBe(21);
+    }
+
+    const legacyRes = await runLocalMethod(legacyMethod, { ...clean, markEvidence: cleanEvidence });
+    expect(legacyRes.status).toBe('checks-passed');
+    if (legacyRes.status === 'checks-passed') {
+      const box = legacyRes.candidate.logo!.box;
+      expect(1000 - (box.x + box.width)).toBe(20);
+      expect(1000 - (box.y + box.height)).toBe(20);
+    }
+  });
+
+  it('clears only detached pixels inside the cleared mark box without touching outside or connected product pixels', async () => {
+    const w = 320, h = 320;
+    const alpha = new Uint8Array(w * h);
+    // Main product: 100x260 rectangle
+    for (let y = 20; y < 280; y++) for (let x = 110; x < 210; x++) alpha[y * w + x] = 255;
+    // Detached badge pixels strictly inside mark.box on verified ink: cleared.
+    alpha[300 * w + 280] = 250;
+    alpha[300 * w + 281] = 250;
+    // Detached 1-px antialias pixel within 2 px of verified ink inside mark.box: cleared.
+    alpha[295 * w + 280] = 90;
+    // Pixel outside mark.box (even 2 px away): must NEVER be cleared!
+    alpha[286 * w + 318] = 250;
+    alpha[317 * w + 240] = 240;
+
+    const markInk = new Uint8Array(80 * 28);
+    for (let ly = 8; ly < 20; ly++) for (let lx = 30; lx < 60; lx++) markInk[ly * 80 + lx] = 255;
+    const mark: ValidatedLocalMethodMark = {
+      template: 'mark-1-bottom-right',
+      corner: 'bottom-right',
+      box: { x: 236, y: 288, width: 80, height: 28 },
+      ink: markInk,
+      onPlainBackground: true,
+      hasUnexplainedInk: false,
+      fillRgb: [255, 255, 255],
+      cleanedRgba: null,
+    };
+    expect(clearMarkFromAlpha(alpha, w, mark)).toEqual({ ok: true });
+    expect(alpha[300 * w + 280]).toBe(0);
+    expect(alpha[300 * w + 281]).toBe(0);
+    expect(alpha[295 * w + 280]).toBe(0);
+    // Pixels outside mark.box are untouched.
+    expect(alpha[286 * w + 318]).toBe(250);
+    expect(alpha[317 * w + 240]).toBe(240);
+  });
+
+  it('centres reported locker photos horizontally after clearing the old badge without speck-induced left shift', async () => {
+    const lockersDir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers',
+    ].find(dir => existsSync(join(dir, '78-66165gy-u_f.jpg')) && existsSync(join(dir, '17-72024BL-U_f1.jpg')));
+    if (!lockersDir) return;
+    const decodeJpeg = async (file: string) => {
+      const dec = jpeg.decode(await readFile(join(lockersDir, file)), { useTArray: true, maxResolutionInMP: 100 });
+      return { width: dec.width, height: dec.height, rgba: new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength) };
+    };
+    const files = (await readdir(lockersDir)).filter(f => f.endsWith('.jpg')).sort();
+    const imgs = new Map<string, { width: number; height: number; rgba: Uint8Array }>();
+    // Learn from the locker catalogue (first 25 JPEGs + target photos with corner badges include enough distinct witnesses).
+    const targets = ['10-54368TN-A_f.jpg', '17-72024BL-U_f1.jpg', '77-64358gy-u_f.jpg', '78-66165gy-u_f.jpg'];
+    for (const f of new Set([...files.slice(0, 25), ...targets])) imgs.set(f, await decodeJpeg(f));
+    const markSet = learnBrandMarks([...imgs.values()]);
+
+    const logoRgba = new Uint8Array(80 * 20 * 4);
+    for (let i = 0; i < 80 * 20; i++) logoRgba.set([24, 48, 96, 255], i * 4);
+    const replacementMark = await encodeReplacementMarkPng({
+      width: 80, height: 20, rgba: logoRgba, corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
+    });
+    const base = await whiteMethod();
+    for (const file of targets) {
+      const img = imgs.get(file)!;
+      const markEvidence = await buildLocalMethodMarkEvidence(img, markSet);
+      expect(markEvidence?.mark?.onPlainBackground, `${file} mark verified`).toBe(true);
+      const method = {
+        ...base,
+        artifact: {
+          ...base.artifact,
+          targetProfile: { ...base.artifact.targetProfile, width: img.width, height: img.height },
+          helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.05 } : h),
+          logos: { policy: 'replace' as const, mark: replacementMark },
+          maxEnlargement: 1,
+          whenTooSmall: 'keep-size' as const,
+        },
+      };
+      const res = await runLocalMethod(method, {
+        ...img, identity: file, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb', markEvidence,
+      });
+      expect(res.status, file).toBe('checks-passed');
+      if (res.status === 'checks-passed') {
+        const pb = res.candidate.transform.placedBox;
+        const dx = (pb.left + pb.right) / 2 - img.width / 2;
+        expect(Math.abs(dx), `${file} horizontal offset`).toBeLessThanOrEqual(1);
+      }
+    }
+  }, 30_000);
+
+  it('recognises a photo that already carries the replacement logo as ready with one logo and product untouched', async () => {
+    const w = 600, h = 600;
+    const logoW = 144, logoH = 38;
+    const logoRgba = new Uint8Array(logoW * logoH * 4).fill(255);
+    const paintBox = (buf: Uint8Array, bw: number, x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) => {
+      for (let y = y0; y < y0 + rh; y++) for (let x = x0; x < x0 + rw; x++) {
+        buf.set([rgb[0], rgb[1], rgb[2], 255], (y * bw + x) * 4);
+      }
+    };
+    for (let k = 0; k < 7; k++) paintBox(logoRgba, logoW, 5 + k * 19, 4, 14, 15, [42, 60, 82]);
+    paintBox(logoRgba, logoW, 5, 22, logoW - 10, 3, [42, 60, 82]);
+    for (let k = 0; k < 12; k++) paintBox(logoRgba, logoW, 5 + k * 11, 28, 7, 6, [158, 160, 164]);
+
+    const rgba = new Uint8Array(w * h * 4).fill(255);
+    paintBox(rgba, w, 170, 36, 260, 520, [52, 54, 58]);
+    const ox = w - 9 - logoW, oy = h - 13 - logoH;
+    for (let y = 0; y < logoH; y++) {
+      for (let x = 0; x < logoW; x++) {
+        const sp = (y * logoW + x) * 4, dp = ((oy + y) * w + (ox + x)) * 4;
+        rgba.set(logoRgba.subarray(sp, sp + 4), dp);
+      }
+    }
+    const alreadyBranded: LocalMethodSource = {
+      width: w, height: h, rgba, identity: 'already-branded', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    };
+    const mark = await encodeReplacementMarkPng({
+      width: logoW, height: logoH, rgba: logoRgba, corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
+    });
+    const base = await whiteMethod();
+    const replaceMethod = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 600, height: 600 },
+        helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.05 } : h),
+        logos: { policy: 'replace' as const, mark },
+        maxEnlargement: 1.25,
+        whenTooSmall: 'keep-size' as const,
+      },
+    };
+
+    // Standalone (no markEvidence) AND with a catalogue markSet containing a different old logo both succeed!
+    const oldSamples = [0, 1, 2].map(i => studioProductWithCornerMark({
+      width: 240, height: 240, productBox: { x: 40 + i * 14, y: 24 + i * 8, w: 120, h: 160, rgb: [60 + i * 35, 80, 120 - i * 20] },
+    }));
+    const oldSet = learnBrandMarks(oldSamples);
+    const catEvidence = await buildLocalMethodMarkEvidence(alreadyBranded, oldSet);
+    for (const source of [alreadyBranded, { ...alreadyBranded, markEvidence: catEvidence }]) {
+      const res = await runLocalMethod(replaceMethod, source);
+      expect(res.status).toBe('checks-passed');
+      if (res.status === 'checks-passed') {
+        expect(res.receipt.derived?.markAction).toBe('replaced');
+        expect(res.candidate.logo).toBeDefined();
+        // Corner logo excluded from product matte so product stays centred and logo is placed once.
+        expect(res.candidate.mask[(oy + 10) * w + (ox + 15)]).toBe(0);
+        const pb = res.candidate.transform.placedBox;
+        expect(Math.abs((pb.left + pb.right) / 2 - 300)).toBeLessThanOrEqual(1);
+      }
+    }
+
+    // Real owner reference photo test when fixtures are present on disk.
+    const refDir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/reference',
+    ].find(dir => existsSync(join(dir, 'lockers-see-through-4tier-3wide-new-logo.png')) && existsSync(join(dir, 'lockers-logo-2026-crop.png')));
+    if (refDir) {
+      const refPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-see-through-4tier-3wide-new-logo.png'))));
+      const cropPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-logo-2026-crop.png'))));
+      const refMark = await encodeReplacementMarkPng({
+        width: cropPng.width, height: cropPng.height, rgba: cropPng.data,
+        corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
+      });
+      const refMethod = {
+        ...base,
+        artifact: {
+          ...base.artifact,
+          targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+          helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.05 } : h),
+          logos: { policy: 'replace' as const, mark: refMark },
+          maxEnlargement: 1.25,
+          whenTooSmall: 'keep-size' as const,
+        },
+      };
+      const refSource: LocalMethodSource = {
+        width: refPng.width, height: refPng.height, rgba: refPng.data,
+        identity: 'owner-reference', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      };
+      const refEv = await buildLocalMethodMarkEvidence(refSource, oldSet);
+      const refRes = await runLocalMethod(refMethod, { ...refSource, markEvidence: refEv });
+      expect(refRes.status).toBe('checks-passed');
+      if (refRes.status === 'checks-passed') {
+        expect(refRes.receipt.derived?.markAction).toBe('replaced');
+        const lb = refRes.candidate.logo!.box;
+        expect(1000 - (lb.x + lb.width)).toBe(15);
+        expect(1000 - (lb.y + lb.height)).toBe(21);
+        // Existing corner logo is excluded from the product matte; locker stays centred.
+        expect(refRes.candidate.mask[945 * 1000 + 820]).toBe(0);
+        const pb = refRes.candidate.transform.placedBox;
+        expect(Math.abs((pb.left + pb.right) / 2 - 500)).toBeLessThanOrEqual(1);
+      }
+    }
+  }, 30_000);
+
+  it('holds marketing copy in a plain margin as margin-text distinct from text across the product', async () => {
+    const w = 400, h = 400;
+    const rgba = new Uint8Array(w * h * 4).fill(255);
+    // Product on the right half; row of grey glyph-sized blocks on the left white margin.
+    for (let y = 30; y < 370; y++) for (let x = 190; x < 360; x++) rgba.set([92, 96, 102, 255], (y * w + x) * 4);
+    for (let k = 0; k < 8; k++) {
+      for (let y = 160; y < 170; y++) for (let x = 24 + k * 14; x < 31 + k * 14; x++) {
+        rgba.set([135, 135, 135, 255], (y * w + x) * 4);
+      }
+    }
+    const base = await whiteMethod();
+    const method400 = { ...base, artifact: { ...base.artifact, targetProfile: { ...base.artifact.targetProfile, width: 400, height: 400 } } };
+    const marginRes = await runLocalMethod(method400, {
+      width: w, height: h, rgba, identity: 'margin-copy', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    });
+    expect(marginRes.status).toBe('needs-check');
+    expect(marginRes.receipt.failures).toEqual(['margin-text']);
+
+    // Real designer locker photo (80-designer-*) when present on disk: held as margin-text, not overlay-text.
+    const lockersDir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers',
+    ].find(dir => existsSync(join(dir, '80-designer-single-tier-3wide-31365gry_f.jpg')));
+    if (lockersDir) {
+      const dec = jpeg.decode(await readFile(join(lockersDir, '80-designer-single-tier-3wide-31365gry_f.jpg')), { useTArray: true, maxResolutionInMP: 100 });
+      const img = { width: dec.width, height: dec.height, rgba: new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength) };
+      const res80 = await runLocalMethod(method400, {
+        ...img, identity: 'designer-80', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      });
+      expect(res80.status).toBe('needs-check');
+      expect(res80.receipt.failures).toEqual(['margin-text']);
+    }
+  });
+
+  it('keeps framing and output digests bit-identical to main whenever no verified mark is cleared', async () => {
+    // Synthetic check: when a tall product enters a reserved bottom-right logo zone and NO mark is cleared
+    // (logos absent, logos: keep, or logos: replace on an unmarked photo), framing follows main's scale-first
+    // band selection (hBand) rather than the cleared-mark vertical-clearance preference (vBand).
+    const samples = [0, 1, 2].map(i => studioProductWithCornerMark({
+      width: 320, height: 320,
+      productBox: { x: 84 + i * 6, y: 12 + i * 4, w: 120, h: 250, rgb: [58 + i * 28, 86, 118 - i * 18] },
+      withMark: true,
+    }));
+    const markSet = learnBrandMarks(samples);
+    expect(markSet.templates).toHaveLength(1);
+
+    const markedTall = studioProductWithCornerMark({
+      width: 320, height: 320,
+      productBox: { x: 60, y: 16, w: 200, h: 264, rgb: [72, 88, 108] },
+      withMark: true,
+    });
+    const unmarkedTall = studioProductWithCornerMark({
+      width: 320, height: 320,
+      productBox: { x: 60, y: 16, w: 200, h: 264, rgb: [72, 88, 108] },
+      withMark: false,
+    });
+    const markEvidence = await buildLocalMethodMarkEvidence(markedTall, markSet);
+    expect(markEvidence?.mark?.onPlainBackground).toBe(true);
+
+    const logoRgba = new Uint8Array(80 * 20 * 4);
+    for (let i = 0; i < 80 * 20; i++) logoRgba.set([24, 48, 96, 255], i * 4);
+    const replacementMark = await encodeReplacementMarkPng({
+      width: 80, height: 20, rgba: logoRgba, corner: 'bottom-right', size: 0.25, insetX: 0.02, insetY: 0.02,
+    });
+    const base = await whiteMethod();
+    const mk = (logos?: { policy: 'keep' } | { policy: 'replace'; mark: typeof replacementMark }) => ({
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 320, height: 320 },
+        helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.05 } : h),
+        ...(logos ? { logos } : {}),
+        maxEnlargement: 1.25,
+        whenTooSmall: 'keep-size' as const,
+      },
+    });
+
+    // Under logos absent and logos: keep (no mark cleared), tall product uses main's hBand (larger scale, shifted left)
+    // and both recipes produce identical output digests.
+    const resAbsent = await runLocalMethod(mk(undefined), { ...markedTall, markEvidence });
+    const resKeep = await runLocalMethod(mk({ policy: 'keep' }), { ...markedTall, markEvidence });
+    expect(resAbsent.status).toBe('checks-passed');
+    expect(resKeep.status).toBe('checks-passed');
+    if (resAbsent.status === 'checks-passed' && resKeep.status === 'checks-passed') {
+      expect(resKeep.receipt.outputPixelDigest).toBe(resAbsent.receipt.outputPixelDigest);
+      const centerX = (resAbsent.candidate.transform.placedBox.left + resAbsent.candidate.transform.placedBox.right) / 2;
+      expect(centerX).toBeLessThan(150);
+    }
+
+    // Under logos: replace on an UNMARKED photo from a set that learned a logo, main's scale-first band still applies.
+    const unmarkedEvidence = await buildLocalMethodMarkEvidence(unmarkedTall, markSet);
+    const resReplaceUnmarked = await runLocalMethod(mk({ policy: 'replace', mark: replacementMark }), { ...unmarkedTall, markEvidence: unmarkedEvidence });
+    expect(resReplaceUnmarked.status).toBe('checks-passed');
+    if (resReplaceUnmarked.status === 'checks-passed') {
+      const centerX = (resReplaceUnmarked.candidate.transform.placedBox.left + resReplaceUnmarked.candidate.transform.placedBox.right) / 2;
+      expect(centerX).toBeLessThan(150);
+    }
+
+    // Under logos: replace on a MARKED photo (verified mark actually cleared), vertical clearance keeps horizontal centring.
+    const resReplaceMarked = await runLocalMethod(mk({ policy: 'replace', mark: replacementMark }), { ...markedTall, markEvidence });
+    expect(resReplaceMarked.status).toBe('checks-passed');
+    if (resReplaceMarked.status === 'checks-passed') {
+      const centerX = (resReplaceMarked.candidate.transform.placedBox.left + resReplaceMarked.candidate.transform.placedBox.right) / 2;
+      expect(Math.abs(centerX - 160)).toBeLessThanOrEqual(1);
+    }
+
+    // Real-photo digest parity check against main (be92075ab) for recipes with logos absent and logos: keep.
+    const lockersDir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers',
+    ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
+    const lockers1000Dir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers-1000'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000',
+    ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
+    if (lockersDir && lockers1000Dir) {
+      const expectedMainDigests: Readonly<Record<string, string>> = {
+        '01-61362GY-A_f1.jpg': '6a2db56020e2735bc7bf8cd2a454b616549664a6efb1c3adcd890121e2699420',
+        '06-66016TN-A_f.jpg': 'aaf1284a124d37e46a59fe1da20c8e375a532b3e192fe06383786cc9d5c990dd',
+        '10-54368TN-A_f.jpg': 'c0c32d233d99256c23569a1cf7195c0a96c5df248478a307c8be0699663d4552',
+        '29-41361SW_f.jpg': 'ee56593b1be9fd93a5e9b76ab45e25bc3aa30557224bf7e8063ec0dad6faa927',
+        '34-46368WF_f.jpg': '84e145708e6b07ba2dc2a663e7636404efa1a78da686986e7a9557903c3b5f36',
+        '78-66165gy-u_f.jpg': 'afb6ae5363e59d929a11db6d8dc03be44f1b6e91477a75e22d6f1b561842e93c',
+        '79-92368gy-u_f2.jpg': '15bef879ecfed90c778a1b05f217a3e206256238bbfeded844192ddb862c0632',
+      };
+      const decodePhoto = async (path: string) => {
+        const buf = await readFile(path);
+        if (path.endsWith('.png')) {
+          const p = await decodePngPixels(new Uint8Array(buf));
+          return { width: p.width, height: p.height, rgba: p.data };
+        }
+        const d = jpeg.decode(buf, { useTArray: true, maxResolutionInMP: 100 });
+        return { width: d.width, height: d.height, rgba: new Uint8Array(d.data.buffer, d.data.byteOffset, d.data.byteLength) };
+      };
+      const allFiles = (await readdir(lockersDir)).filter(f => /\.(jpg|png)$/i.test(f)).sort();
+      const loaded = new Map<string, { width: number; height: number; rgba: Uint8Array }>();
+      for (const f of allFiles) {
+        const upgraded = f !== '64-18-23364BLU_f.jpg' && existsSync(join(lockers1000Dir, f))
+          ? join(lockers1000Dir, f)
+          : join(lockersDir, f);
+        loaded.set(f, await decodePhoto(upgraded));
+      }
+      const catSet = learnBrandMarks([...loaded.values()]);
+      const mk1000 = (logos?: { policy: 'keep' }) => ({
+        ...base,
+        artifact: {
+          ...base.artifact,
+          targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+          helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.05 } : h),
+          checks: [
+            ...base.artifact.checks.map(c =>
+              c.metric === 'subject-position' || c.metric === 'subject-fill' ? { ...c, tolerance: 0.05 }
+                : c.metric === 'background-evenness' ? { ...c, maximum: 6 } : c),
+          ],
+          ...(logos ? { logos } : {}),
+          maxEnlargement: 1.25,
+          whenTooSmall: 'keep-size' as const,
+        },
+      });
+      const methodAbsent = mk1000(undefined);
+      const methodKeep = mk1000({ policy: 'keep' });
+      for (const [file, mainDigest] of Object.entries(expectedMainDigests)) {
+        const img = loaded.get(file)!;
+        const ev = await buildLocalMethodMarkEvidence(img, catSet);
+        const src: LocalMethodSource = {
+          ...img, identity: file, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb', markEvidence: ev,
+        };
+        const rA = await runLocalMethod(methodAbsent, src);
+        const rK = await runLocalMethod(methodKeep, src);
+        expect(rA.status, `${file} absent`).toBe('checks-passed');
+        expect(rK.status, `${file} keep`).toBe('checks-passed');
+        expect(rA.receipt.outputPixelDigest, `${file} absent digest`).toBe(mainDigest);
+        expect(rK.receipt.outputPixelDigest, `${file} keep digest`).toBe(mainDigest);
+      }
+      // Under keep-size with default keepSizeMinFill (0.5), 320px locker thumbnails are held instead of left tiny in a 1000px frame.
+      for (const smallFile of ['17-72024BL-U_f1.jpg', '22-OpenAccess_G11.jpg']) {
+        const img = loaded.get(smallFile)!;
+        const res = await runLocalMethod(methodAbsent, {
+          ...img,
+          identity: smallFile,
+          revision: '1',
+          decoder: 'test-srgb',
+          orientation: 1,
+          profile: 'srgb',
+          markEvidence: await buildLocalMethodMarkEvidence(img, catSet),
+        });
+        expect(res.status, `${smallFile} keep-size`).toBe('needs-check');
+        expect(res.receipt.failures, `${smallFile} failures`).toEqual(['source-enlargement-required']);
+      }
+    }
+  }, 60_000);
+
+  it('never drops small admitted product components from bounds or preservation and measures connectivity before clearing mark ink', async () => {
+    // 1. 400x400 with a 12x10 right-hand adapter (detached, alpha-12 linked, and alpha-30 linked) under a cleared mark:
+    //    bounds and preservation must include the adapter and keep it inside the frame.
+    const w = 400, h = 400;
+    const samples = [0, 1, 2].map(i => studioProductWithCornerMark({
+      width: w, height: h,
+      productBox: { x: 48 + i * 16, y: 40 + i * 10, w: 160, h: 240, rgb: [60 + i * 30, 88, 120 - i * 15] },
+      withMark: true,
+    }));
+    const markSet = learnBrandMarks(samples);
+    const logoRgba = new Uint8Array(64 * 16 * 4);
+    for (let i = 0; i < 64 * 16; i++) logoRgba.set([24, 48, 96, 255], i * 4);
+    const replacementMark = await encodeReplacementMarkPng({
+      width: 64, height: 16, rgba: logoRgba, corner: 'bottom-right', size: 0.16, insetX: 0.02, insetY: 0.02,
+    });
+    const base = await whiteMethod();
+    const method400 = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: w, height: h, shadow: 'remove' as const },
+        helpers: base.artifact.helpers.map(hp =>
+          hp.op === 'frame-subject' ? { ...hp, margin: 0.05 }
+            : hp.op === 'shadow' ? { ...hp, preserve: false } : hp),
+        logos: { policy: 'replace' as const, mark: replacementMark },
+        maxEnlargement: 1.5,
+      },
+    };
+    for (const bridgeAlpha of [0, 12, 30]) {
+      const marked = studioProductWithCornerMark({
+        width: w, height: h,
+        productBox: { x: 54, y: 50, w: 176, h: 300, rgb: [72, 87, 110] },
+        withMark: true,
+      });
+      const alpha = new Uint8Array(w * h);
+      for (let y = 50; y < 350; y++) for (let x = 54; x < 230; x++) alpha[y * w + x] = 255;
+      // 12x10 admitted adapter at x=345..357, y=150..160 (far from bottom-right mark at y=378..394).
+      for (let y = 150; y < 160; y++) for (let x = 345; x < 357; x++) {
+        marked.rgba.set([72, 87, 110, 255], (y * w + x) * 4);
+        alpha[y * w + x] = 255;
+      }
+      if (bridgeAlpha > 0) {
+        for (let x = 230; x < 345; x++) alpha[155 * w + x] = bridgeAlpha;
+      }
+      const digest = await sha256Bytes(marked.rgba);
+      const markEvidence = await buildLocalMethodMarkEvidence(marked, markSet, digest);
+      const res = await runLocalMethod(method400, {
+        ...marked,
+        evidence: { width: w, height: h, pixelDigest: digest, alpha, confidence: 0.99, route: 'sam31-text' },
+        markEvidence,
+      });
+      // Must NOT crop the adapter outside [0, 400] and report Ready!
+      expect(res.receipt.measurements?.sourceBounds.width, `bridgeAlpha=${bridgeAlpha}`).toBe(303);
+      if (res.status === 'checks-passed') {
+        const rightEdge = res.candidate.transform.scale * 357 + res.candidate.transform.translateX;
+        expect(rightEdge, `bridgeAlpha=${bridgeAlpha} rightEdge`).toBeLessThanOrEqual(w + 1e-4);
+      }
+    }
+
+    // 2. clearMarkFromAlpha must never zero a 4x8 accessory sitting outside mark.box (in the old fringe),
+    //    and must measure connectivity BEFORE clearing mark.ink so a bridge crossing verified ink is never severed.
+    const mw = 320, mh = 320;
+    const alpha = new Uint8Array(mw * mh);
+    for (let y = 20; y < 280; y++) for (let x = 110; x < 210; x++) alpha[y * mw + x] = 255;
+    // 4x8 accessory sitting left of mark.box (x=230..234, y=290..298 when mark.box.x=236): strictly outside mark.box.
+    for (let y = 290; y < 298; y++) for (let x = 230; x < 234; x++) alpha[y * mw + x] = 240;
+    // Alpha-12 bridge on a separate row (y=302) crossing verified mark.ink (x=240..250, y=292..306) to an endpoint inside mark.box.
+    for (let x = 210; x < 258; x++) alpha[302 * mw + x] = 12;
+    for (let y = 301; y < 305; y++) for (let x = 254; x < 258; x++) alpha[y * mw + x] = 255;
+
+    const markInk = new Uint8Array(80 * 28);
+    // Verified ink band inside mark.box at lx=4..14, ly=4..18 (x=240..250, y=292..306)
+    for (let ly = 4; ly < 18; ly++) for (let lx = 4; lx < 14; lx++) markInk[ly * 80 + lx] = 255;
+    const mark: ValidatedLocalMethodMark = {
+      template: 'mark-1-bottom-right',
+      corner: 'bottom-right',
+      box: { x: 236, y: 288, width: 80, height: 28 },
+      ink: markInk,
+      onPlainBackground: true,
+      hasUnexplainedInk: false,
+      fillRgb: [255, 255, 255],
+      cleanedRgba: null,
+    };
+    clearMarkFromAlpha(alpha, mw, mark, true);
+    // Accessory outside mark.box survives untouched.
+    expect(alpha[294 * mw + 231]).toBe(240);
+    // Bridge endpoint connected across verified ink survives untouched (never severed or deleted).
+    expect(alpha[302 * mw + 255]).toBe(255);
+  });
+
+  it('sends product matte inside the mark box or crossing mark ink to needs-check (mark-overlap) without zeroing it', async () => {
+    const w = 320, h = 320;
+    const samples = [0, 1, 2].map(i => studioProductWithCornerMark({
+      width: w, height: h,
+      productBox: { x: 48 + i * 16, y: 36 + i * 10, w: 120, h: 200, rgb: [56 + i * 28, 84, 122 - i * 18] },
+      withMark: true,
+    }));
+    const markSet = learnBrandMarks(samples);
+    const logoRgba = new Uint8Array(64 * 16 * 4);
+    for (let i = 0; i < 64 * 16; i++) logoRgba.set([24, 48, 96, 255], i * 4);
+    const replacementMark = await encodeReplacementMarkPng({
+      width: 64, height: 16, rgba: logoRgba, corner: 'bottom-right', size: 0.2, insetX: 0.02, insetY: 0.02,
+    });
+    const base = await whiteMethod();
+    const replaceMethod = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: w, height: h },
+        helpers: base.artifact.helpers.map(hp => hp.op === 'frame-subject' ? { ...hp, margin: 0.05 } : hp),
+        logos: { policy: 'replace' as const, mark: replacementMark },
+        maxEnlargement: 1.25,
+      },
+    };
+
+    // Case A: an admitted matte holds an unexplained 4x4 product patch inside mark.box away from the verified ink.
+    const markInk = new Uint8Array(48 * 16);
+    for (let ly = 0; ly < 16; ly++) for (let lx = 0; lx < 20; lx++) markInk[ly * 48 + lx] = 255;
+    const unitAlpha = new Uint8Array(w * h);
+    for (let y = 40; y < 240; y++) for (let x = 60; x < 180; x++) unitAlpha[y * w + x] = 255;
+    // Detached 4x4 patch inside mark.box at lx=36..40 (16 px from mark.ink): unexplained by verified ink!
+    for (let y = 300; y < 304; y++) for (let x = 300; x < 304; x++) unitAlpha[y * w + x] = 240;
+    const unitMark: ValidatedLocalMethodMark = {
+      template: 'mark-1-bottom-right',
+      corner: 'bottom-right',
+      box: { x: 264, y: 298, width: 48, height: 16 },
+      ink: markInk,
+      onPlainBackground: true,
+      hasUnexplainedInk: false,
+      fillRgb: [255, 255, 255],
+      cleanedRgba: null,
+    };
+    const unexplainedRes = clearMarkFromAlpha(unitAlpha, w, unitMark, true);
+    expect(unexplainedRes).toEqual({ ok: false, reason: 'mark-overlap' });
+    // Nothing zeroed when refusing.
+    expect(unitAlpha[301 * w + 301]).toBe(240);
+
+    // Case B: product matte reaches into mark.box via an alpha-12 bridge crossing the verified ink -> mark-overlap, nothing zeroed.
+    const photo = studioProductWithCornerMark({
+      width: w, height: h,
+      productBox: { x: 60, y: 40, w: 120, h: 200, rgb: [72, 88, 108] },
+      withMark: true,
+    });
+    const digest = await sha256Bytes(photo.rgba);
+    const markEvidence = await buildLocalMethodMarkEvidence(photo, markSet, digest);
+    expect(markEvidence?.mark?.onPlainBackground).toBe(true);
+    const mb = markEvidence!.mark!.box;
+    const bridgeAlpha = new Uint8Array(w * h);
+    for (let y = 40; y < 240; y++) for (let x = 60; x < 180; x++) bridgeAlpha[y * w + x] = 255;
+    // Soft alpha-12 bridge running from main product down and across the corner mark's ink box.
+    for (let y = 240; y <= mb.y + 6; y++) bridgeAlpha[y * w + 175] = 12;
+    for (let x = 175; x <= mb.x + mb.width - 4; x++) bridgeAlpha[(mb.y + 6) * w + x] = 12;
+    const beforeSnapshot = bridgeAlpha.slice();
+    const bridgeRun = await runLocalMethod(replaceMethod, {
+      ...photo,
+      evidence: { width: w, height: h, pixelDigest: digest, alpha: bridgeAlpha, confidence: 0.99, route: 'admitted-matte' },
+      markEvidence,
+    });
+    expect(bridgeRun.status).toBe('needs-check');
+    expect(bridgeRun.receipt.failures).toEqual(['mark-overlap']);
+    expect(bridgeAlpha).toEqual(beforeSnapshot);
+
+    // Case C: real owner reference photo with a 4x8 light-gray accessory at (745, 951) outside mark.box in the admitted matte
+    // must never return Ready with the accessory erased.
+    const refDir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/reference',
+    ].find(dir => existsSync(join(dir, 'lockers-see-through-4tier-3wide-new-logo.png')) && existsSync(join(dir, 'lockers-logo-2026-crop.png')));
+    if (refDir) {
+      const refPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-see-through-4tier-3wide-new-logo.png'))));
+      const cropPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-logo-2026-crop.png'))));
+      const refMark = await encodeReplacementMarkPng({
+        width: cropPng.width, height: cropPng.height, rgba: cropPng.data,
+        corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
+      });
+      const refMethod = {
+        ...base,
+        artifact: {
+          ...base.artifact,
+          targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+          helpers: base.artifact.helpers.map(hp => hp.op === 'frame-subject' ? { ...hp, margin: 0.05 } : hp),
+          logos: { policy: 'replace' as const, mark: refMark },
+          maxEnlargement: 1.25,
+          whenTooSmall: 'keep-size' as const,
+        },
+      };
+      const cleanRun = await runLocalMethod(refMethod, {
+        width: refPng.width, height: refPng.height, rgba: refPng.data,
+        identity: 'ref-clean', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      });
+      expect(cleanRun.status).toBe('checks-passed');
+      if (cleanRun.status === 'checks-passed') {
+        const modRgba = refPng.data.slice();
+        const modAlpha = cleanRun.candidate.mask.slice();
+        for (let y = 951; y < 959; y++) for (let x = 745; x < 749; x++) {
+          modRgba.set([200, 200, 200, 255], (y * 1000 + x) * 4);
+          modAlpha[y * 1000 + x] = 240;
+        }
+        const modDigest = await sha256Bytes(modRgba);
+        const modRun = await runLocalMethod(refMethod, {
+          width: 1000, height: 1000, rgba: modRgba,
+          identity: 'ref-accessory', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+          evidence: { width: 1000, height: 1000, pixelDigest: modDigest, alpha: modAlpha, confidence: 0.99, route: 'admitted-matte' },
+        });
+        // Accessory at (745, 951) is never silently zeroed to return Ready.
+        expect(modRun.status).toBe('needs-check');
+      }
+    }
+  }, 30_000);
+
+  it('excuses text only inside the matched replacement logo, rejects crimson/altered variants as logo-differs, and still matches JPEG Q70', async () => {
+    const w = 600, h = 600;
+    const logoW = 144, logoH = 38;
+    const paintBox = (buf: Uint8Array, bw: number, x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) => {
+      for (let y = y0; y < y0 + rh; y++) for (let x = x0; x < x0 + rw; x++) {
+        buf.set([rgb[0], rgb[1], rgb[2], 255], (y * bw + x) * 4);
+      }
+    };
+    const makeWordmark = (primary: readonly [number, number, number]) => {
+      const buf = new Uint8Array(logoW * logoH * 4).fill(255);
+      for (let k = 0; k < 7; k++) paintBox(buf, logoW, 5 + k * 19, 4, 14, 15, primary);
+      paintBox(buf, logoW, 5, 22, logoW - 10, 3, primary);
+      for (let k = 0; k < 12; k++) paintBox(buf, logoW, 5 + k * 11, 28, 7, 6, [158, 160, 164]);
+      return buf;
+    };
+    const navyLogo = makeWordmark([42, 60, 82]);
+    const crimsonLogo = makeWordmark([182, 24, 34]);
+    const ox = w - 9 - logoW, oy = h - 13 - logoH;
+    const makePhotoWithLogo = (logoBuf: Uint8Array) => {
+      const rgba = new Uint8Array(w * h * 4).fill(255);
+      paintBox(rgba, w, 170, 36, 260, 520, [52, 54, 58]);
+      for (let y = 0; y < logoH; y++) for (let x = 0; x < logoW; x++) {
+        rgba.set(logoBuf.subarray((y * logoW + x) * 4, (y * logoW + x) * 4 + 4), ((oy + y) * w + (ox + x)) * 4);
+      }
+      return rgba;
+    };
+    const base = await whiteMethod();
+    const mkReplace = async (logoBuf: Uint8Array) => {
+      const mark = await encodeReplacementMarkPng({
+        width: logoW, height: logoH, rgba: logoBuf, corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
+      });
+      return {
+        ...base,
+        artifact: {
+          ...base.artifact,
+          targetProfile: { ...base.artifact.targetProfile, width: w, height: h },
+          helpers: base.artifact.helpers.map(hp => hp.op === 'frame-subject' ? { ...hp, margin: 0.05 } : hp),
+          logos: { policy: 'replace' as const, mark },
+          maxEnlargement: 1.25,
+          whenTooSmall: 'keep-size' as const,
+        },
+      };
+    };
+    const navyMethod = await mkReplace(navyLogo);
+    const crimsonMethod = await mkReplace(crimsonLogo);
+
+    // 1. Recoloured crimson logo in corner under navy look -> logo-differs (never silently replaced).
+    const crimsonInCorner = makePhotoWithLogo(crimsonLogo);
+    const resCrimsonDiffers = await runLocalMethod(navyMethod, {
+      width: w, height: h, rgba: crimsonInCorner, identity: 'crimson-differs', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    });
+    expect(resCrimsonDiffers.status).toBe('needs-check');
+    expect(resCrimsonDiffers.receipt.failures).toEqual(['logo-differs']);
+
+    // 2. Altered lettering in corner logo under navy look -> logo-differs (never silently replaced).
+    const alteredCorner = makePhotoWithLogo(navyLogo);
+    paintBox(alteredCorner, w, ox + 5 + 3 * 19, oy + 4, 14, 15, [255, 255, 255]);
+    const resAlteredDiffers = await runLocalMethod(navyMethod, {
+      width: w, height: h, rgba: alteredCorner, identity: 'altered-differs', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    });
+    expect(resAlteredDiffers.status).toBe('needs-check');
+    expect(resAlteredDiffers.receipt.failures).toEqual(['logo-differs']);
+
+    // 3. Matching crimson logo in BOTH recipe and corner + red "SUPER SALE" strokes across the product ->
+    //    must STILL fail overlay-text (recognition may only discount text inside the matched logo box!).
+    const crimsonWithPromo = makePhotoWithLogo(crimsonLogo);
+    for (let k = 0; k < 10; k++) {
+      // Thin crimson glyph strokes crossing from the left margin onto the locker body.
+      paintBox(crimsonWithPromo, w, 120 + k * 28, 260, 16, 4, [210, 24, 34]);
+      paintBox(crimsonWithPromo, w, 120 + k * 28, 260, 4, 24, [210, 24, 34]);
+      paintBox(crimsonWithPromo, w, 120 + k * 28, 280, 16, 4, [210, 24, 34]);
+    }
+    const emptySet = learnBrandMarks([]);
+    const promoEvidence = await buildLocalMethodMarkEvidence({ width: w, height: h, rgba: crimsonWithPromo }, emptySet);
+    expect(promoEvidence?.overlayText?.confidence).toBe('high');
+    for (const ev of [undefined, promoEvidence]) {
+      const promoRun = await runLocalMethod(crimsonMethod, {
+        width: w, height: h, rgba: crimsonWithPromo, identity: 'crimson-promo', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+        ...(ev ? { markEvidence: ev } : {}),
+      });
+      expect(promoRun.status).toBe('needs-check');
+      expect(promoRun.receipt.failures).toEqual(['overlay-text']);
+    }
+
+    // 4. True logo re-saved as JPEG quality 70 still matches and returns Ready.
+    const trueNavy = makePhotoWithLogo(navyLogo);
+    const enc70 = jpeg.encode({ width: w, height: h, data: Buffer.from(trueNavy) }, 70);
+    const dec70 = jpeg.decode(enc70.data, { useTArray: true });
+    const jpg70Rgba = new Uint8Array(dec70.data.buffer, dec70.data.byteOffset, dec70.data.byteLength);
+    const jpg70Run = await runLocalMethod(navyMethod, {
+      width: w, height: h, rgba: jpg70Rgba, identity: 'navy-jpg70', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    });
+    expect(jpg70Run.status).toBe('checks-passed');
+    if (jpg70Run.status === 'checks-passed') {
+      expect(jpg70Run.receipt.derived?.markAction).toBe('replaced');
+    }
+
+    // 5. Real owner reference photo when on disk: JPEG Q70 still Ready; crimson & altered lettering -> logo-differs.
+    const refDir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/reference',
+    ].find(dir => existsSync(join(dir, 'lockers-see-through-4tier-3wide-new-logo.png')) && existsSync(join(dir, 'lockers-logo-2026-crop.png')));
+    if (refDir) {
+      const refPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-see-through-4tier-3wide-new-logo.png'))));
+      const cropPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-logo-2026-crop.png'))));
+      const refMark = await encodeReplacementMarkPng({
+        width: cropPng.width, height: cropPng.height, rgba: cropPng.data,
+        corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
+      });
+      const refMethod = {
+        ...base,
+        artifact: {
+          ...base.artifact,
+          targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+          helpers: base.artifact.helpers.map(hp => hp.op === 'frame-subject' ? { ...hp, margin: 0.05 } : hp),
+          logos: { policy: 'replace' as const, mark: refMark },
+          maxEnlargement: 1.25,
+          whenTooSmall: 'keep-size' as const,
+        },
+      };
+      // Real reference re-saved as JPEG quality 70 -> Ready!
+      const refEnc70 = jpeg.encode({ width: refPng.width, height: refPng.height, data: Buffer.from(refPng.data) }, 70);
+      const refDec70 = jpeg.decode(refEnc70.data, { useTArray: true });
+      const refJpg70 = new Uint8Array(refDec70.data.buffer, refDec70.data.byteOffset, refDec70.data.byteLength);
+      const refJpgRes = await runLocalMethod(refMethod, {
+        width: refPng.width, height: refPng.height, rgba: refJpg70,
+        identity: 'ref-jpg70', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      });
+      expect(refJpgRes.status).toBe('checks-passed');
+
+      // Real reference with crimson-recoloured corner logo -> logo-differs!
+      const refCrimson = refPng.data.slice();
+      for (let y = 920; y < 990; y++) for (let x = 740; x < 995; x++) {
+        const p = (y * 1000 + x) * 4;
+        const r = refCrimson[p]!, g = refCrimson[p + 1]!, b = refCrimson[p + 2]!;
+        if (255 - Math.min(r, g, b) > 20 && b > r + 4) {
+          const d = 255 - Math.min(r, g, b);
+          refCrimson[p] = Math.min(255, Math.round(255 - d * 0.25));
+          refCrimson[p + 1] = Math.max(0, Math.round(255 - d * 0.92));
+          refCrimson[p + 2] = Math.max(0, Math.round(255 - d * 0.85));
+        }
+      }
+      const refCrimsonRes = await runLocalMethod(refMethod, {
+        width: 1000, height: 1000, rgba: refCrimson,
+        identity: 'ref-crimson', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      });
+      expect(refCrimsonRes.status).toBe('needs-check');
+      expect(refCrimsonRes.receipt.failures).toEqual(['logo-differs']);
+
+      // Real reference with altered corner lettering -> logo-differs!
+      const refAltered = refPng.data.slice();
+      paintBox(refAltered, 1000, 830, 932, 16, 20, [255, 255, 255]);
+      const refAlteredRes = await runLocalMethod(refMethod, {
+        width: 1000, height: 1000, rgba: refAltered,
+        identity: 'ref-altered', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      });
+      expect(refAlteredRes.status).toBe('needs-check');
+      expect(refAlteredRes.receipt.failures).toEqual(['logo-differs']);
+    }
+  }, 30_000);
+
+  it('holds every remove/replace photo as logo-uncertain when the set learned zero shared logos, and applies corner-emptiness only when at least one logo was learned', async () => {
+    // Reviewer's exact two-photo construction: white 240x240 with product at (55, 24) size 123x188
+    // overlapped on its lower-right edge by a two-tone purple badge at (172, 183) size 31x27,
+    // paired with a clean 240x240 product photo (zero learned templates, distinctPhotos = 2).
+    const makePurpleBadgePhoto = (): LocalMethodSource => {
+      const w = 240, h = 240;
+      const rgba = new Uint8Array(w * h * 4).fill(255);
+      for (let y = 24; y < 24 + 188; y++) {
+        for (let x = 55; x < 55 + 123; x++) {
+          rgba.set([76, 94, 118, 255], (y * w + x) * 4);
+        }
+      }
+      for (let y = 183; y < 183 + 27; y++) {
+        for (let x = 172; x < 172 + 31; x++) {
+          const inner = x >= 176 && x < 199 && y >= 187 && y < 206;
+          rgba.set(inner ? [146, 72, 182, 255] : [88, 34, 128, 255], (y * w + x) * 4);
+        }
+      }
+      return {
+        width: w, height: h, rgba,
+        identity: 'reviewer-purple-badge', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      };
+    };
+    const purpleBadge = makePurpleBadgePhoto();
+    const cleanEmpty = studioProductWithCornerMark({
+      width: 240,
+      height: 240,
+      productBox: { x: 48, y: 40, w: 144, h: 160, rgb: [130, 82, 68] },
+      withMark: false,
+    });
+    const smallSet = learnBrandMarks([purpleBadge, cleanEmpty]);
+    expect(smallSet.templates).toHaveLength(0);
+    expect(smallSet.distinctPhotos).toBe(2);
+
+    const badgeEvidence = await buildLocalMethodMarkEvidence(purpleBadge, smallSet);
+    const cleanEvidence = await buildLocalMethodMarkEvidence(cleanEmpty, smallSet);
+    expect(badgeEvidence?.notCheckedReason).toBe('too-few-photos');
+    expect(cleanEvidence?.notCheckedReason).toBe('too-few-photos');
+
+    const base = await whiteMethod();
+    base.artifact.targetProfile.width = 240;
+    base.artifact.targetProfile.height = 240;
+    const shopRgba = new Uint8Array(40 * 16 * 4);
+    for (let i = 0; i < 40 * 16; i++) shopRgba.set([24, 48, 96, 255], i * 4);
+    const shopMark = await encodeReplacementMarkPng({ width: 40, height: 16, rgba: shopRgba, corner: 'bottom-left', size: 0.2, inset: 0.025 });
+
+    const replaceMethod = { ...base, artifact: { ...base.artifact, logos: { policy: 'replace' as const, mark: shopMark }, maxEnlargement: 1.25 } };
+    const removeMethod = { ...base, artifact: { ...base.artifact, logos: { policy: 'remove' as const }, maxEnlargement: 1.25 } };
+    const keepMethod = { ...base, artifact: { ...base.artifact, logos: { policy: 'keep' as const }, maxEnlargement: 1.25 } };
+
+    // Two-photo construction: BOTH the overlapping-badge photo AND the clean empty-corner photo are held
+    // as logo-uncertain under BOTH remove and replace, carrying too-few-photos.
+    for (const [label, photo, ev] of [
+      ['purple-badge', purpleBadge, badgeEvidence],
+      ['clean-empty', cleanEmpty, cleanEvidence],
+    ] as const) {
+      const replaceRes = await runLocalMethod(replaceMethod, { ...photo, markEvidence: ev });
+      expect(replaceRes.status, `${label} replace`).toBe('needs-check');
+      expect(replaceRes.receipt.failures, `${label} replace failures`).toEqual(['logo-uncertain']);
+      expect(replaceRes.receipt.markNotCheckedReason, `${label} replace reason`).toBe('too-few-photos');
+
+      const removeRes = await runLocalMethod(removeMethod, { ...photo, markEvidence: ev });
+      expect(removeRes.status, `${label} remove`).toBe('needs-check');
+      expect(removeRes.receipt.failures, `${label} remove failures`).toEqual(['logo-uncertain']);
+      expect(removeRes.receipt.markNotCheckedReason, `${label} remove reason`).toBe('too-few-photos');
+    }
+
+    // Even a 3-photo set that learned zero shared logos holds every photo under remove and replace.
+    const cleanThird = studioProductWithCornerMark({
+      width: 240,
+      height: 240,
+      productBox: { x: 60, y: 36, w: 120, h: 168, rgb: [54, 122, 82] },
+      withMark: false,
+    });
+    const zeroTemplatesThreePhotos = learnBrandMarks([purpleBadge, cleanEmpty, cleanThird]);
+    expect(zeroTemplatesThreePhotos.templates).toHaveLength(0);
+    expect(zeroTemplatesThreePhotos.distinctPhotos).toBe(3);
+    const cleanZeroEvidence = await buildLocalMethodMarkEvidence(cleanEmpty, zeroTemplatesThreePhotos);
+    expect((await runLocalMethod(removeMethod, { ...cleanEmpty, markEvidence: cleanZeroEvidence })).receipt.failures).toEqual(['logo-uncertain']);
+    expect((await runLocalMethod(replaceMethod, { ...cleanEmpty, markEvidence: cleanZeroEvidence })).receipt.failures).toEqual(['logo-uncertain']);
+
+    // Keep policy is unaffected when fewer than 3 photos are in scope.
+    const keepClean = await runLocalMethod(keepMethod, { ...cleanEmpty, markEvidence: cleanEvidence });
+    expect(keepClean.status).toBe('checks-passed');
+    if (keepClean.status === 'checks-passed') {
+      expect(keepClean.receipt.derived?.markAction).toBe('not-checked');
+      expect(keepClean.receipt.derived?.markNotCheckedReason).toBe('too-few-photos');
+    }
+
+    // When the set DID learn at least one shared logo, a photo that matched none uses the corner-emptiness shortcut:
+    // clean empty corners and a solid corner-entering product pass Ready; occupied corner ink still holds as logo-uncertain.
+    const learnedSet = learnBrandMarks([
+      studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 44, y: 24, w: 152, h: 168 }, withMark: true }),
+      studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 80, y: 50, w: 80, h: 100, rgb: [130, 60, 50] }, withMark: true }),
+      studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 48, y: 70, w: 130, h: 70, rgb: [40, 110, 75] }, withMark: true }),
+    ]);
+    expect(learnedSet.templates).toHaveLength(1);
+
+    const replaceCleanLearned = await runLocalMethod(replaceMethod, {
+      ...cleanEmpty,
+      markEvidence: await buildLocalMethodMarkEvidence(cleanEmpty, learnedSet),
+    });
+    expect(replaceCleanLearned.status).toBe('checks-passed');
+    if (replaceCleanLearned.status === 'checks-passed') {
+      expect(replaceCleanLearned.receipt.derived?.markAction).toBe('replaced');
+    }
+
+    const removeCleanLearned = await runLocalMethod(removeMethod, {
+      ...cleanEmpty,
+      markEvidence: await buildLocalMethodMarkEvidence(cleanEmpty, learnedSet),
+    });
+    expect(removeCleanLearned.status).toBe('checks-passed');
+
+    // Non-product ink sitting inside a corner zone (outside an admitted product matte) -> still held as logo-uncertain.
+    const withCornerInk = studioProductWithCornerMark({
+      width: 240,
+      height: 240,
+      productBox: { x: 48, y: 40, w: 144, h: 160, rgb: [130, 82, 68] },
+      withMark: false,
+    });
+    for (let y = 12; y < 30; y++) for (let x = 12; x < 42; x++) withCornerInk.rgba.set([120, 40, 150, 255], (y * 240 + x) * 4);
+    const admittedAlpha = new Uint8Array(240 * 240);
+    for (let y = 40; y < 200; y++) for (let x = 48; x < 192; x++) admittedAlpha[y * 240 + x] = 255;
+    const cornerInkRes = await runLocalMethod(replaceMethod, {
+      ...withCornerInk,
+      evidence: {
+        width: 240,
+        height: 240,
+        pixelDigest: await sha256Bytes(withCornerInk.rgba),
+        alpha: admittedAlpha,
+        confidence: 0.99,
+      },
+      markEvidence: await buildLocalMethodMarkEvidence(withCornerInk, learnedSet),
+    });
+    expect(cornerInkRes.status).toBe('needs-check');
+    expect(cornerInkRes.receipt.failures).toEqual(['logo-uncertain']);
+
+    // Solid rectangular product entering a corner zone with no badge -> still Ready when the set learned a logo.
+    const wideClean = studioProductWithCornerMark({
+      width: 240,
+      height: 240,
+      productBox: { x: 40, y: 30, w: 152, h: 192, rgb: [72, 92, 118] },
+      withMark: false,
+    });
+    const replaceWideClean = await runLocalMethod(replaceMethod, {
+      ...wideClean,
+      markEvidence: await buildLocalMethodMarkEvidence(wideClean, learnedSet),
+    });
+    expect(replaceWideClean.status).toBe('checks-passed');
+  });
+
+  it('inspects replacement-logo PNGs with inspectPlainPngBase64 before any pixel decode', async () => {
+    const plain = encodeRgba8Png({ width: 16, height: 8, data: new Uint8Array(16 * 8 * 4).fill(255) });
+    // Inject a valid CRC-32 tEXt chunk before the trailing 12-byte IEND chunk.
+    const textPayload = new TextEncoder().encode('Comment\0hello');
+    const textChunk = new Uint8Array(12 + textPayload.length);
+    const dv = new DataView(textChunk.buffer);
+    dv.setUint32(0, textPayload.length, false);
+    textChunk.set([0x74, 0x45, 0x58, 0x74], 4);
+    textChunk.set(textPayload, 8);
+    let crc = 0xffffffff;
+    for (let i = 4; i < 8 + textPayload.length; i++) {
+      crc ^= textChunk[i]!;
+      for (let b = 0; b < 8; b++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    dv.setUint32(8 + textPayload.length, (crc ^ 0xffffffff) >>> 0, false);
+    const withText = new Uint8Array(plain.length + textChunk.length);
+    withText.set(plain.subarray(0, plain.length - 12), 0);
+    withText.set(textChunk, plain.length - 12);
+    withText.set(plain.subarray(plain.length - 12), plain.length - 12 + textChunk.length);
+
+    const decodeSpy = vi.spyOn(pngDecoder, 'decodePngPixels');
+    try {
+      const ancillaryResult = await decodeReplacementMarkSpec({
+        pngBase64: bytesToBase64(withText),
+        sha256: await sha256Bytes(withText),
+        width: 16,
+        height: 8,
+        corner: 'bottom-right',
+        size: 0.2,
+        insetX: 0.02,
+        insetY: 0.03,
+      });
+      expect(ancillaryResult).toBeNull();
+      expect(decodeSpy).not.toHaveBeenCalled();
+
+      const mismatchedDims = await decodeReplacementMarkSpec({
+        pngBase64: bytesToBase64(plain),
+        sha256: await sha256Bytes(plain),
+        width: 32,
+        height: 8,
+        corner: 'bottom-right',
+        size: 0.2,
+      });
+      expect(mismatchedDims).toBeNull();
+      expect(decodeSpy).not.toHaveBeenCalled();
+
+      const valid = await decodeReplacementMarkSpec({
+        pngBase64: bytesToBase64(plain),
+        sha256: await sha256Bytes(plain),
+        width: 16,
+        height: 8,
+        corner: 'bottom-right',
+        size: 0.2,
+        insetX: 0.015,
+        insetY: 0.025,
+      });
+      expect(valid).not.toBeNull();
+      expect(valid?.insetX).toBe(0.015);
+      expect(valid?.insetY).toBe(0.025);
+      expect(decodeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      decodeSpy.mockRestore();
     }
   });
 
