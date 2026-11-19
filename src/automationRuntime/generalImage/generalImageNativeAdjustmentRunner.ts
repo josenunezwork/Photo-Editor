@@ -14,6 +14,7 @@ import { GENERAL_IMAGE_NATIVE_ADJUSTMENT_COPY as COPY } from './generalImageNati
 export interface GeneralImageNativeAdjustmentTask {
   readonly binding: GeneralImageSourceBinding; readonly source: GeneralImageAsset; readonly protectionMask: GeneralImageAsset | null;
   readonly canonicalRegionKey?: string | null; readonly areaEdit?: boolean;
+  readonly areaOrigin?: import('@/lib/automation/generalImage/editScope').GeneralImageAreaOrigin;
   readonly wholePhotoScope?: import('@/lib/automation/generalImage/editScope').GeneralImageWholePhotoFlag | null;
   readonly taskId: string; readonly intentEpoch: number; readonly remainingOperations: number;
   readonly signal: AbortSignal; readonly isCurrent: () => boolean; readonly now: () => number;
@@ -73,6 +74,7 @@ export async function runGeneralImageNativeAdjustmentStep(input: Readonly<{
       base,
       ...(task.canonicalRegionKey !== undefined ? { canonicalRegionKey: task.canonicalRegionKey } : {}),
       ...(task.areaEdit !== undefined ? { areaEdit: task.areaEdit } : {}),
+      ...(task.areaOrigin !== undefined ? { areaOrigin: task.areaOrigin } : {}),
       ...(task.wholePhotoScope !== undefined ? { wholePhotoScope: task.wholePhotoScope } : {}),
       signal: task.signal,
     });

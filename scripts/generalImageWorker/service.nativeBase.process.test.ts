@@ -27,7 +27,7 @@ async function fixture(imageEnabled=false,parent:'python'|'image-service'='pytho
  service=createGeneralImageWorkerService({backend,runner,origin,token,port});await service.listen();
  const call=(path:string,body:unknown=null)=>fetch(`http://127.0.0.1:${port}/v1/${path}`,{method:body===null?'GET':'POST',headers:{Origin:origin,Authorization:`Bearer ${token}`,...(body===null?{}:{'Content-Type':'application/json'})},body:body===null?null:JSON.stringify(body)});
  expect((await call('turn',context)).status).toBe(200);
- const produced=parent==='python'?await call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): pass',assets}):await call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint the first subject',source,mask:withMask?mask:null,imageService:descriptor,maxCostMicros:100});expect(produced.status).toBe(200);
+ const produced=parent==='python'?await call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): pass',assets}):await call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint the first subject',source,mask:withMask?mask:null,...(withMask?{maskOrigin:'person' as const}:{}),imageService:descriptor,maxCostMicros:100});expect(produced.status).toBe(200);
  const output=(await produced.json()).workingOutput as GeneralImageWorkingOutputProof;expect(output).toMatchObject({kind:parent,serviceContextDigest:imageEnabled?expect.any(String):null});
  const review:GeneralImageModelRequest={...context,role:'critic',routing:parent==='image-service'?{route:'expert-critic',reason:'generative-review'}:{route:'critic',reason:'critic'},planAllowed:false,requirements:[{id:'req-1',text:'Tint the first subject'}],previews:[await createGeneralImagePreview(source,'source','source'),await createGeneralImagePreview(candidate,'candidate','candidate')],workingReview:{outputId:output.outputId,scopeDigest:output.scopeDigest,candidate}};
  const accept=async()=>{const response=await call('turn',review);expect(response.status).toBe(200);const result=await response.json() as GeneralImageModelTurnResult;const accepted=result.workingAcceptedReview;expect(accepted).toMatchObject({outputId:output.outputId});return accepted!;};
@@ -43,7 +43,7 @@ describe('local native adjustment base attestation over authenticated HTTP',()=>
   vi.mocked(f.backend.status).mockRejectedValue(new Error('Provider unavailable'));
   const response=await f.call('native-adjustment/attest-base',f.request(accepted));expect(response.status).toBe(200);const attestation=await response.json() as GeneralImageNativeAdjustmentBaseAttestation;expect(attestation.serviceContextDigest).toBeNull();expect(attestation).not.toHaveProperty('candidate');
   const consumed=await f.call('native-adjustment/consume-base',f.consume(attestation));expect(consumed.status).toBe(200);expect(await consumed.json()).toEqual({...f.consume(attestation),consumed:true});expect((await f.call('native-adjustment/consume-base',f.consume(attestation))).status).toBe(409);
-  expect((await f.call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Unauthorized image edit',source,mask,imageService:descriptor,maxCostMicros:100,workingInput:{activationId:attestation.attestationId,selectionRevision:1,scopeDigest:attestation.scopeDigest,pixels:candidate}})).status).toBe(409);
+  expect((await f.call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Unauthorized image edit',source,mask,maskOrigin:'person',imageService:descriptor,maxCostMicros:100,workingInput:{activationId:attestation.attestationId,selectionRevision:1,scopeDigest:attestation.scopeDigest,pixels:candidate}})).status).toBe(409);
   expect(f.backend.status).toHaveBeenCalledTimes(calls);expect(f.backend.propose).toHaveBeenCalledTimes(models);expect(f.runner.experiment).toHaveBeenCalledTimes(experiments);expect(f.backend.imageEdit).not.toHaveBeenCalled();
  });
  it.each([false,true])('attests the actual registered footprint, including explicit original permission (masked=%s)',async withMask=>{
@@ -52,7 +52,7 @@ describe('local native adjustment base attestation over authenticated HTTP',()=>
  it('accepts an independently reviewed image parent without issuing or consuming image activation',async()=>{
   const f=await fixture(true,'image-service'),accepted=await f.accept(),calls=vi.mocked(f.backend.imageEdit).mock.calls.length;
   const response=await f.call('native-adjustment/attest-base',f.request(accepted));expect(response.status).toBe(200);const attestation=await response.json() as GeneralImageNativeAdjustmentBaseAttestation;expect((await f.call('native-adjustment/consume-base',f.consume(attestation))).status).toBe(200);expect(f.backend.imageEdit).toHaveBeenCalledTimes(calls);
-  const image:GeneralImageServiceRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint again',source,mask,imageService:descriptor,maxCostMicros:100,workingInput:{activationId:attestation.attestationId,selectionRevision:attestation.selectionRevision,scopeDigest:attestation.scopeDigest,pixels:candidate}};
+  const image:GeneralImageServiceRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint again',source,mask,maskOrigin:'person',imageService:descriptor,maxCostMicros:100,workingInput:{activationId:attestation.attestationId,selectionRevision:attestation.selectionRevision,scopeDigest:attestation.scopeDigest,pixels:candidate}};
   expect((await f.call('image-edit',image)).status).toBe(409);expect(f.backend.imageEdit).toHaveBeenCalledTimes(calls);
  });
  it('keeps native consumption independent from an equal-revision image activation',async()=>{
@@ -60,14 +60,14 @@ describe('local native adjustment base attestation over authenticated HTTP',()=>
   const {candidate:_pixels,footprint:_mask,purpose:_purpose,...activationRequest}=nativeRequest;
   const activated=await f.call('working-input/activate',activationRequest);expect(activated.status).toBe(200);const activation=await activated.json();
   expect((await f.call('native-adjustment/consume-base',f.consume(attestation))).status).toBe(200);
-  expect((await f.call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint again',source,mask,imageService:descriptor,maxCostMicros:100,workingInput:{activationId:activation.activationId,selectionRevision:1,scopeDigest:nativeRequest.scopeDigest,pixels:candidate}})).status).toBe(200);expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
+  expect((await f.call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint again',source,mask,maskOrigin:'person',imageService:descriptor,maxCostMicros:100,workingInput:{activationId:activation.activationId,selectionRevision:1,scopeDigest:nativeRequest.scopeDigest,pixels:candidate}})).status).toBe(200);expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
  });
  it('preserves the global uncertainty fence after an unknown paid image outcome',async()=>{
   const f=await fixture(true),accepted=await f.accept(),nativeRequest=f.request(accepted),issued=await f.call('native-adjustment/attest-base',nativeRequest);expect(issued.status).toBe(200);const attestation=await issued.json() as GeneralImageNativeAdjustmentBaseAttestation;
   const {candidate:_pixels,footprint:_mask,purpose:_purpose,...activationRequest}=nativeRequest;
   const activated=await f.call('working-input/activate',activationRequest);expect(activated.status).toBe(200);const activation=await activated.json();
   vi.mocked(f.backend.imageEdit).mockRejectedValue(new ImageServiceFailure('unknown','unknown'));
-  expect((await f.call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint again',source,mask,imageService:descriptor,maxCostMicros:100,workingInput:{activationId:activation.activationId,selectionRevision:1,scopeDigest:nativeRequest.scopeDigest,pixels:candidate}})).status).toBe(422);
+  expect((await f.call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint again',source,mask,maskOrigin:'person',imageService:descriptor,maxCostMicros:100,workingInput:{activationId:activation.activationId,selectionRevision:1,scopeDigest:nativeRequest.scopeDigest,pixels:candidate}})).status).toBe(422);
   expect((await f.call('native-adjustment/consume-base',f.consume(attestation))).status).toBe(409);expect((await f.call('native-adjustment/attest-base',f.request(accepted,2))).status).toBe(409);expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
  });
  it('revokes older native purpose authority when a newer image selection is activated',async()=>{

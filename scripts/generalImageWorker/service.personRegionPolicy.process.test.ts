@@ -904,7 +904,7 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
     });
     expect(pointedRes.status).toBe(200);
 
-    // 2) User-drawn mask on /v1/image-edit needs no auxiliary person detection -> 200.
+    // 2) User-drawn mask on /v1/image-edit with explicit maskOrigin: 'person' needs no auxiliary person detection -> 200.
     const editRes = await call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-people-policy',
@@ -912,6 +912,7 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
       prompt: 'Edit user-drawn area.',
       source,
       mask: userMask,
+      maskOrigin: 'person',
       imageService,
       maxCostMicros: 100,
     });

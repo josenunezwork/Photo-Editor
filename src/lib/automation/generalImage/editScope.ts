@@ -11,6 +11,24 @@ import { readExactDataRecord } from '@/lib/automation/core/exactData';
 const TASK_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 
 /**
+ * Who created an editable area:
+ * - `'person'`: an area the person drew or pointed in THIS turn (brush, lasso, point, or their own
+ *   active editor selection / imported mask file).
+ * - `'engine'`: an area segmented, derived, registered on top of, or carried over from an engine area.
+ *
+ * Every default is `'engine'`; a missing origin is always treated as `'engine'`.
+ */
+export type GeneralImageAreaOrigin = 'person' | 'engine';
+
+export function parseGeneralImageAreaOrigin(value: unknown): GeneralImageAreaOrigin | null {
+  return value === 'person' || value === 'engine' ? value : null;
+}
+
+export function resolveGeneralImageAreaOrigin(origin: GeneralImageAreaOrigin | null | undefined): GeneralImageAreaOrigin {
+  return origin === 'person' ? 'person' : 'engine';
+}
+
+/**
  * Coverage threshold above which an engine-derived effective editable region (after derive,
  * union, grow, invert, and person subtraction) is classified as whole-photo scope and requires
  * the person's explicit whole-photo click grant for that task and turn.

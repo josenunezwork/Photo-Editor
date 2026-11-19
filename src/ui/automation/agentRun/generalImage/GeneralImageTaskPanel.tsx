@@ -26,6 +26,7 @@ import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence, Gen
 import type { ChangeEvent } from 'react';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import { resolveGeneralImageAreaOrigin, type GeneralImageAreaOrigin } from '@/lib/automation/generalImage/editScope';
 import { generalImageResultScopeSentence } from '@/lib/automation/generalImage/pixelLock';
 import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { renderMaskOverlayPixels } from '@/lib/automation/generalImage/regionOverlay';
@@ -664,11 +665,19 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       setAssignmentProjectId(projectId);
       setAssignmentFence(fence);
       setError(null);
+      const importedMask = assets.find(asset => asset.role === 'mask') ?? null;
+      const hasCapturedArea = Boolean(sourceCapture.areaEdit || sourceCapture.selectionMask || sourceCapture.canonicalRegionKey);
+      const taskAreaOrigin: GeneralImageAreaOrigin | undefined = hasCapturedArea
+        ? resolveGeneralImageAreaOrigin(sourceCapture.areaOrigin)
+        : importedMask
+          ? 'person'
+          : undefined;
       const taskInput: GeneralImageTaskInput = { candidateCount, goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
         ...(originalReferenceSharing ? { originalReferenceSharing } : {}),
         ...(sourceCapture.canonicalRegionKey ? { canonicalRegionKey: sourceCapture.canonicalRegionKey } : {}),
         ...(sourceCapture.canonicalRegion ? { canonicalRegion: sourceCapture.canonicalRegion } : {}),
-        ...(sourceCapture.areaEdit || sourceCapture.selectionMask || sourceCapture.canonicalRegionKey ? { areaEdit: true } : {}),
+        ...(hasCapturedArea || importedMask ? { areaEdit: true } : {}),
+        ...(taskAreaOrigin !== undefined ? { areaOrigin: taskAreaOrigin } : {}),
         sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
       startedWith.current = startChoices();
       if (revisionHandoff) {

@@ -83,6 +83,7 @@ export interface GeneralImageNativeAdjustmentStageInput {
   readonly base: GeneralImageNativeAdjustmentBaseWitness | null;
   readonly canonicalRegionKey?: string | null;
   readonly areaEdit?: boolean;
+  readonly areaOrigin?: import('./editScope').GeneralImageAreaOrigin;
   readonly wholePhotoScope?: import('./editScope').GeneralImageWholePhotoFlag | null;
   readonly signal: AbortSignal;
 }

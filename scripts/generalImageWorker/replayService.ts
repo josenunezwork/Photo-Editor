@@ -22,6 +22,7 @@ import {
   isWholePhotoEngineRegionCoverage,
   measureMaskEditableFraction,
   parseGeneralImageWholePhotoGrantRequest,
+  resolveGeneralImageAreaOrigin,
 } from '@/lib/automation/generalImage/editScope';
 import { parseGeneralImageImageVariantsRequest } from '@/lib/automation/generalImage/imageVariantProtocol';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -198,10 +199,15 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
           && task.wholePhotoGrant.turnId === task.planner.intentEpoch
           && task.wholePhotoGrant.expiresAt > Date.now(),
         );
+        const maskOrigin = resolveGeneralImageAreaOrigin(parsed.maskOrigin);
         const effectiveMaskIsWholePhotoEngineRegion = Boolean(
-          parsed.mask === null
-          && effective !== null
-          && isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(effective, parsed.source.width * parsed.source.height)),
+          effective !== null
+            ? isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(effective, parsed.source.width * parsed.source.height))
+            : parsed.mask !== null && maskOrigin !== 'person' && (() => {
+              const decoded = decodeGeneralImagePixels(parsed.mask);
+              if (!decoded) return true;
+              return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, parsed.mask.width * parsed.mask.height));
+            })(),
         );
         if (!isAdmittedImageEditScope({
           taskId: parsed.taskId,
@@ -232,10 +238,17 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
           && task.wholePhotoGrant.turnId === task.planner.intentEpoch
           && task.wholePhotoGrant.expiresAt > Date.now(),
         );
+        const variantMaskOrigin = resolveGeneralImageAreaOrigin(parsed.maskOrigin);
+        const variantMaskIsWholePhotoEngine = parsed.mask !== null && variantMaskOrigin !== 'person' && (() => {
+          const decoded = decodeGeneralImagePixels(parsed.mask);
+          if (!decoded) return true;
+          return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, parsed.mask.width * parsed.mask.height));
+        })();
         if (!isAdmittedImageEditScope({
           taskId: parsed.taskId,
           intentEpoch: parsed.intentEpoch,
           hasEffectiveMask: parsed.mask !== null,
+          effectiveMaskIsWholePhotoEngineRegion: variantMaskIsWholePhotoEngine,
           hasWorkerWholePhotoGrant,
           editScope: parsed.editScope,
         })) {

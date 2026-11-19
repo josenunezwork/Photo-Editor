@@ -126,6 +126,8 @@ import { releaseGeneralImagePixelStringCache } from '@/lib/automation/generalIma
 import {
   isWholePhotoEngineRegionCoverage,
   measureMaskEditableFraction,
+  resolveGeneralImageAreaOrigin,
+  type GeneralImageAreaOrigin,
   type GeneralImageEditScope,
   type GeneralImageWholePhotoFlag,
 } from '@/lib/automation/generalImage/editScope';
@@ -1657,6 +1659,20 @@ export function createGeneralImageTaskController(
       || effectiveMaskForRegion !== null,
     );
     let resolvedCanonicalRegionKey: string | null = null;
+    const baseInputOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(input?.areaOrigin);
+    const parentAreaOrigin: GeneralImageAreaOrigin | null = parentCandidate
+      ? resolveGeneralImageAreaOrigin(parentCandidate.areaOrigin)
+      : null;
+    const maskIsUnmodifiedInputMask = effectiveMaskForRegion !== null && originalMask !== null && effectiveMaskForRegion === originalMask;
+    // Only an unmodified area created by the person in THIS turn stays 'person'; any engine derivation or engine ancestor is 'engine'.
+    const candidateAreaOrigin: GeneralImageAreaOrigin =
+      composition !== undefined || native !== undefined
+        ? (composition === undefined && native !== undefined && maskIsUnmodifiedInputMask && baseInputOrigin === 'person' && parentAreaOrigin !== 'engine' ? 'person' : 'engine')
+        : (maskIsUnmodifiedInputMask || (effectiveMaskForRegion === null && Boolean(input?.canonicalRegionKey)))
+          && baseInputOrigin === 'person'
+          && parentAreaOrigin !== 'engine'
+          ? 'person'
+          : 'engine';
     if (isAreaEdit) {
       const stagedCanonicalKey = composition?.canonicalRegionKey ?? native?.canonicalRegionKey ?? null;
       const inheritedKey = stagedCanonicalKey ?? parentCandidate?.canonicalRegionKey ?? input?.canonicalRegionKey ?? null;
@@ -1678,7 +1694,7 @@ export function createGeneralImageTaskController(
               binding: input.binding,
               region,
               baseRegionKey: inheritedKey,
-              origin: originalMask !== null || input.canonicalRegionKey ? 'user-drawn' : 'engine-region',
+              origin: candidateAreaOrigin,
             });
             if (registered !== null) resolvedCanonicalRegionKey = registered;
           }
@@ -1702,7 +1718,7 @@ export function createGeneralImageTaskController(
     routingReason = 'routine';
     placeholderRequirement = false;
     const candidate: GeneralImageCandidate = Object.freeze({
-      id: `candidate-${++candidateSequence}`, pixels: detached, summary: result.report.summary, measurement, ...(verifiedFacts ? { verifiedFacts } : {}), ...(pixelLock ? { pixelLock } : {}), ...(editScope ? { editScope } : {}), ...(isAreaEdit ? { areaEdit: true, canonicalRegionKey: resolvedCanonicalRegionKey } : {}),
+      id: `candidate-${++candidateSequence}`, pixels: detached, summary: result.report.summary, measurement, ...(verifiedFacts ? { verifiedFacts } : {}), ...(pixelLock ? { pixelLock } : {}), ...(editScope ? { editScope } : {}), ...(isAreaEdit ? { areaEdit: true, canonicalRegionKey: resolvedCanonicalRegionKey, areaOrigin: candidateAreaOrigin } : {}),
       hardChecks: measurement.maxOutsideMaskDelta === 0 || measurement.maxOutsideMaskDelta === null ? 'passed' : 'failed',
       review: measurement.maxOutsideMaskDelta === 0 || measurement.maxOutsideMaskDelta === null ? input?.sharePreviews ? 'pending' : 'unreviewed' : 'rejected',
       ...(localFallback || result.workingOutput?.kind === 'python' && view.attempts.filter(attempt => attempt.kind === 'image-edit').at(-1)?.outcome === 'failed' ? { localFallback: true } : {}),
@@ -2500,12 +2516,19 @@ export function createGeneralImageTaskController(
         if (!capacity || (count !== 2 && count !== 3 && !(humanOptions && retryOption && count === 1)) || capacity.maxVariantsNow < count || !input || !view.taskId || !pairedStatus?.imageService || pendingMethod || methods.loadedMethod() !== null || proposal.maskAssetId !== (maskAsset(input.assets)?.id ?? null)) { feedback = VARIANTS_COPY.unavailable; continue; }
         if (!(await suspendAt(runEpoch, 'before-image-edit', 'experimenting'))) return;
         const captured = input, task = view.taskId, service = pairedStatus.imageService, source = sourceAsset(captured.assets)!, mask = maskAsset(captured.assets), context = workingContext();
+        const variantMaskOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(captured.areaOrigin);
+        const variantEngineRegionIsWholePhoto = mask !== null && variantMaskOrigin !== 'person' && (() => {
+          const decoded = decodeGeneralImagePixels(mask);
+          if (!decoded) return true;
+          return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, mask.width * mask.height));
+        })();
+        const variantHasBoundedArea = mask !== null && !variantEngineRegionIsWholePhoto;
         const variantWholePhotoScope = currentWholePhotoScope();
-        if (mask === null && variantWholePhotoScope === null) {
+        if (!variantHasBoundedArea && variantWholePhotoScope === null) {
           pauseForEditScope(proposal, request, requestRevision, retryOption);
           return;
         }
-        const variantEditScope: GeneralImageEditScope = mask !== null ? Object.freeze({ kind: 'region' as const }) : variantWholePhotoScope!;
+        const variantEditScope: GeneralImageEditScope = variantHasBoundedArea ? Object.freeze({ kind: 'region' as const }) : variantWholePhotoScope!;
         const current = () => live(runEpoch) && !modelReceiptInvalid && input === captured && view.taskId === task && view.intentRevision === requestRevision && pendingDirection === null && sourceAsset(captured.assets) === source && maskAsset(captured.assets) === mask && pairedStatus?.imageService === service;
         if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         const refreshed = variantsCapacity(0, humanOptions, !!retryOption);
@@ -2529,7 +2552,7 @@ export function createGeneralImageTaskController(
         let outcome: Awaited<ReturnType<typeof runGeneralImageVariants>>;
         try {
           outcome = await runGeneralImageVariants({
-            request: { version: GENERAL_IMAGE_PROTOCOL, taskId: task, intentEpoch: requestRevision, requestId: batch.identity.requestId, ...(humanOptions ? { humanSelection: true } : {}), source, mask, variants: proposal.variants, imageService: service, maxCostMicrosPerCall: ceiling, reviewCeilingMicros: refreshed.expertReviewCeilingMicros, selectorCeilingMicros: refreshed.selectorCeilingMicros },
+            request: { version: GENERAL_IMAGE_PROTOCOL, taskId: task, intentEpoch: requestRevision, requestId: batch.identity.requestId, ...(humanOptions ? { humanSelection: true } : {}), source, mask, ...(mask !== null ? { maskOrigin: variantMaskOrigin } : {}), variants: proposal.variants, imageService: service, maxCostMicrosPerCall: ceiling, reviewCeilingMicros: refreshed.expertReviewCeilingMicros, selectorCeilingMicros: refreshed.selectorCeilingMicros },
             worker, signal: abort!.signal, holds: variantReviews, current: eligible, revoked: () => batch.revoked,
             onPartial: humanOptions ? (partial) => {
               if (!eligible() || view.candidates.length > 0) return;
@@ -3071,6 +3094,13 @@ export function createGeneralImageTaskController(
           const orderedStep: GeneralImageNativeAdjustmentStep = proposal.base === 'CURRENT' ? { base: 'CURRENT', operations: proposal.operations } : { base: 'ORIGINAL', operations: proposal.operations };
           const nativeFootprint = proposal.base === 'ORIGINAL' ? unionGeneralImageNativeFootprints(heldRegions, mask) : base?.footprint ?? mask;
           const nativeBaseKey = parent?.canonicalRegionKey ?? input.canonicalRegionKey ?? null;
+          const nativeOrigin: GeneralImageAreaOrigin = proposal.base === 'ORIGINAL'
+            && heldRegions.length === 0
+            && mask !== null
+            && nativeFootprint === mask
+            && resolveGeneralImageAreaOrigin(input.areaOrigin) === 'person'
+            ? 'person'
+            : 'engine';
           let nativeStageKey: string | null | undefined = nativeBaseKey ?? undefined;
           if (nativeFootprint !== null && canvas.registerCanonicalRegion) {
             const dimsDiffer = input.canonicalRegion != null
@@ -3083,6 +3113,7 @@ export function createGeneralImageTaskController(
                   binding: input.binding,
                   region: canonical,
                   baseRegionKey: nativeBaseKey,
+                  origin: nativeOrigin,
                 });
                 if (registered !== null) nativeStageKey = registered;
               }
@@ -3094,6 +3125,7 @@ export function createGeneralImageTaskController(
             task: {
               binding: input.binding, source, protectionMask: mask, taskId: view.taskId!, intentEpoch: requestRevision,
               remainingOperations: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments, signal: abort!.signal, isCurrent, now,
+              areaOrigin: nativeOrigin,
               ...(nativeStageKey !== undefined ? { canonicalRegionKey: nativeStageKey, areaEdit: true } : activeNativeWholePhoto ? { wholePhotoScope: { taskId: activeNativeWholePhoto.taskId, turnId: activeNativeWholePhoto.turnId, grantedBy: activeNativeWholePhoto.grantedBy } } : {}),
             },
             onDispatch: operations => { operationFamily = 'native:ordered-adjustments'; routineTriageStreak = 0; set({ phase: 'experimenting', experiments: view.experiments + operations, activeRequirementIds: claimed }); journal('experiment', NATIVE_COPY.dispatch(operations)); }, release: queueCompositionRelease });
@@ -3173,6 +3205,7 @@ export function createGeneralImageTaskController(
                   binding: stagingBinding,
                   region: canonical,
                   baseRegionKey: input!.canonicalRegionKey ?? null,
+                  origin: 'engine',
                 });
                 if (registered !== null) composeStageKey = registered;
               }
@@ -3187,6 +3220,7 @@ export function createGeneralImageTaskController(
             plan: proposal.plan,
             regions: [region],
             protectionMask: mask,
+            areaOrigin: 'engine',
             ...(composeStageKey !== undefined ? { canonicalRegionKey: composeStageKey, areaEdit: true } : activeComposeWholePhoto ? { wholePhotoScope: { taskId: activeComposeWholePhoto.taskId, turnId: activeComposeWholePhoto.turnId, grantedBy: activeComposeWholePhoto.grantedBy } } : {}),
             signal: abort!.signal,
           });
@@ -3387,9 +3421,10 @@ export function createGeneralImageTaskController(
           } else continuationReviews.reset();
         }
         if (proposal.reference && (!originalReferenceCapability() || requestRevision !== view.intentRevision || pendingDirection !== null)) { feedback = GENERAL_IMAGE_ORIGINAL_REFERENCE_COPY.unavailable; continue; }
-        // Structural edit-scope rule: scope is judged on the FINAL effective editable region at send time.
-        // An engine-derived region (no user-drawn mask) covering >= 90% of the photo IS whole-photo scope
-        // and requires the person's explicit click grant for this turn; a user-drawn mask is always allowed.
+        // Structural edit-scope rule: scope is judged on the FINAL effective editable region at send time
+        // by origin ('person' vs 'engine'), not merely by whether a mask asset is present.
+        // Any engine-origin region or mask covering >= 90% of the photo IS whole-photo scope and requires
+        // the person's explicit click grant for this turn; a mask drawn by the person in THIS turn is allowed.
         const sendTargetRegion = proposal.targetRegionId === undefined
           ? null
           : regionState.resources.get(proposal.targetRegionId) ?? null;
@@ -3400,7 +3435,11 @@ export function createGeneralImageTaskController(
             : mask !== null && proposal.maskAssetId === mask.id
               ? mask
               : null;
-        const engineRegionIsWholePhoto = mask === null && sendEffectiveMask !== null && (() => {
+        const sendMaskOrigin: GeneralImageAreaOrigin =
+          !repairSelection && sendTargetRegion === null && mask !== null && proposal.maskAssetId === mask.id
+            ? resolveGeneralImageAreaOrigin(input!.areaOrigin)
+            : 'engine';
+        const engineRegionIsWholePhoto = sendMaskOrigin !== 'person' && sendEffectiveMask !== null && (() => {
           const decoded = decodeGeneralImagePixels(sendEffectiveMask);
           if (!decoded) return true;
           return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, sendEffectiveMask.width * sendEffectiveMask.height));
@@ -3441,7 +3480,7 @@ export function createGeneralImageTaskController(
             decoded.fill(0);
             set({ partialPreview: Object.freeze({ index: partial.index, total: partial.total, pixels: Object.freeze({ width: partial.pixels.width, height: partial.pixels.height, rgbaBase64: partial.pixels.rgbaBase64 }) }) });
           };
-          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(proposal.reference ? { reference: proposal.reference } : {}), ...(currentWorking ? { workingInput: currentWorking } : {}), ...(repairSelection ? { repairInput: repairSelection.input } : {}), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(editTargetRects ? { targetRects: editTargetRects } : {}) }, abort!.signal, onPartial);
+          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, ...(serviceMask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}), maxCostMicros: reserved, ...(proposal.reference ? { reference: proposal.reference } : {}), ...(currentWorking ? { workingInput: currentWorking } : {}), ...(repairSelection ? { repairInput: repairSelection.input } : {}), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(editTargetRects ? { targetRects: editTargetRects } : {}) }, abort!.signal, onPartial);
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
           if (!Number.isSafeInteger(service.chargedMicros) || service.chargedMicros < 0 || service.chargedMicros > reserved && service.costStatus !== 'actual') { fail(runEpoch, 'invalid-receipt', 'The image service returned an invalid charge.'); return; }
           // A validated charge settles the hold to the adapter's computed bound or reported cost.
@@ -3699,6 +3738,10 @@ export function createGeneralImageTaskController(
     followupCanonicalRegionKey() {
       const selected = view.selectedCandidateId ? view.candidates.find(entry => entry.id === view.selectedCandidateId) ?? null : null;
       return selected?.canonicalRegionKey ?? input?.canonicalRegionKey ?? null;
+    },
+    followupAreaOrigin() {
+      const selected = view.selectedCandidateId ? view.candidates.find(entry => entry.id === view.selectedCandidateId) ?? null : null;
+      return resolveGeneralImageAreaOrigin(selected?.areaOrigin ?? input?.areaOrigin);
     },
     freezeForFollowup() {
       if (disposed || keeping || transition !== null || view.imageVariantsPending || modelReceiptInvalid || input === null
@@ -4013,11 +4056,18 @@ export function createGeneralImageTaskController(
             : null;
           const keepEffectiveMask = candidateEffectiveMasks.get(candidate.id) ?? null;
           const keepUserMask = maskAsset(input.assets);
-          const candidateIsWholePhotoEngineRegion = keepUserMask === null && !input.canonicalRegionKey && keepEffectiveMask !== null && (() => {
-            const decoded = decodeGeneralImagePixels(keepEffectiveMask);
-            if (!decoded) return true;
-            return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, keepEffectiveMask.width * keepEffectiveMask.height));
-          })();
+          const keepAreaOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(
+            candidate.areaOrigin ?? (keepEffectiveMask !== null && keepEffectiveMask === keepUserMask ? input.areaOrigin : undefined),
+          );
+          const candidateIsWholePhotoEngineRegion = keepAreaOrigin !== 'person' && (
+            (keepEffectiveMask !== null && (() => {
+              const decoded = decodeGeneralImagePixels(keepEffectiveMask);
+              if (!decoded) return true;
+              return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, keepEffectiveMask.width * keepEffectiveMask.height));
+            })())
+            || (keepEffectiveMask === null && candidateIsAreaEdit && input.canonicalRegion != null
+              && isWholePhotoEngineRegionCoverage(input.canonicalRegion.editablePixels / (input.canonicalRegion.width * input.canonicalRegion.height)))
+          );
           if (candidateIsWholePhotoEngineRegion && wholePhotoForKeep === null) {
             result = Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
           } else if (composition !== undefined) {
@@ -4118,7 +4168,36 @@ export function createGeneralImageTaskController(
         candidateFamilies.clear(); manualMethodReview = false;
         const continuityChanged = capture.sourceKey === null || currentSourceKey === null || capture.sourceKey !== currentSourceKey;
         criteriaReconciliation.clear();
-        assignmentTasks += 1; input = Object.freeze({ ...input, originalReferenceSharing: undefined, assets: Object.freeze(input.assets.map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset)), binding: capture.binding, sourceKey: capture.sourceKey, ...(capture.canonicalRegionKey !== undefined ? { canonicalRegionKey: capture.canonicalRegionKey } : {}), ...(capture.canonicalRegion !== undefined ? { canonicalRegion: capture.canonicalRegion } : {}), maxImageCostMicros: remainder, maxModelCostMicros: modelRemainder });
+        const carriedMaskIsWholePhoto = protectedMask !== null && (() => {
+          const decoded = decodeGeneralImagePixels(protectedMask);
+          if (!decoded) return true;
+          return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, protectedMask.width * protectedMask.height));
+        })();
+        const carriedCanonicalIsWholePhoto = input.canonicalRegion != null
+          && isWholePhotoEngineRegionCoverage(input.canonicalRegion.editablePixels / (input.canonicalRegion.width * input.canonicalRegion.height));
+        const stripCarriedArea = carriedMaskIsWholePhoto || carriedCanonicalIsWholePhoto;
+        const continuationAssets = stripCarriedArea
+          ? input.assets.filter(asset => asset.role !== 'mask').map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset)
+          : input.assets.map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset);
+        assignmentTasks += 1;
+        const { canonicalRegionKey: _oldKey, canonicalRegion: _oldRegion, areaEdit: _oldAreaEdit, areaOrigin: _oldAreaOrigin, ...restInput } = input;
+        const nextCanonicalKey = stripCarriedArea ? undefined : (capture.canonicalRegionKey ?? input.canonicalRegionKey);
+        const nextCanonicalRegion = stripCarriedArea ? undefined : (capture.canonicalRegion ?? input.canonicalRegion);
+        const nextAreaEdit = stripCarriedArea ? undefined : input.areaEdit;
+        const nextAreaOrigin = stripCarriedArea ? undefined : (capture.areaOrigin ?? input.areaOrigin);
+        input = Object.freeze({
+          ...restInput,
+          originalReferenceSharing: undefined,
+          assets: Object.freeze(continuationAssets),
+          binding: capture.binding,
+          sourceKey: capture.sourceKey,
+          ...(nextCanonicalKey !== undefined ? { canonicalRegionKey: nextCanonicalKey } : {}),
+          ...(nextCanonicalRegion !== undefined ? { canonicalRegion: nextCanonicalRegion } : {}),
+          ...(nextAreaEdit !== undefined ? { areaEdit: nextAreaEdit } : {}),
+          ...(nextAreaOrigin !== undefined ? { areaOrigin: nextAreaOrigin } : {}),
+          maxImageCostMicros: remainder,
+          maxModelCostMicros: modelRemainder,
+        });
         currentSourceKey = capture.sourceKey;
         if (direction !== null && direction.trim().length > 0) userDirections = Object.freeze([...userDirections, direction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
         humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; taskImageCeilings = 0; taskImageCalls = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;

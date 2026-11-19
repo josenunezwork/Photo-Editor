@@ -26,7 +26,7 @@ const context: GeneralImageModelRequest = {
   maxImageCostMicros: candidateFixtureService.maxCostMicrosPerCall, requirements: [{ id: 'req-1', text: 'Kitchen background', status: 'open' }], step: 1, regionCapabilities,
 };
 const chainRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: context.taskId, intentEpoch: 0, assets: [source, mask] };
-const imageRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: context.taskId, intentEpoch: 0, source, mask, maxCostMicros: context.maxImageCostMicros, imageService: candidateFixtureService, prompt: 'Replace the background with a sunlit kitchen' };
+const imageRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: context.taskId, intentEpoch: 0, source, mask, maskOrigin: 'person' as const, maxCostMicros: context.maxImageCostMicros, imageService: candidateFixtureService, prompt: 'Replace the background with a sunlit kitchen' };
 function chain(): GeneralImageRegionChainProposal {
   return {
     kind: 'chain',

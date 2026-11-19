@@ -337,11 +337,43 @@ describe('worker whole-photo region scope rule (>= 90% engine region is whole-ph
     expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
   });
 
-  it('a user-drawn mask covering 100% of the photo is the person’s own explicit area and is allowed without a whole-photo click', async () => {
+  it('a user-drawn mask covering 100% of the photo with explicit maskOrigin: person is allowed without a whole-photo click, while missing or engine maskOrigin is refused at >= 90%', async () => {
     const f = await startFixture();
     const taskId = 'task-user-full-mask';
-    await f.openTask(taskId, true, 300);
+    await f.openTask(taskId, true, 500);
 
+    // Omitted maskOrigin defaults to 'engine' -> refused at >= 90% without whole-photo click!
+    const refusedMissingOrigin = await f.call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId,
+      intentEpoch: 0,
+      prompt: 'Edit mask without origin.',
+      source,
+      mask: fullUserMask,
+      imageService: descriptor,
+      maxCostMicros: 100,
+    });
+    expect(refusedMissingOrigin.status).toBe(422);
+    expect(await refusedMissingOrigin.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
+    expect(f.backend.imageEdit).not.toHaveBeenCalled();
+
+    // Explicit maskOrigin: 'engine' at >= 90% -> refused without whole-photo click!
+    const refusedEngineOrigin = await f.call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId,
+      intentEpoch: 0,
+      prompt: 'Edit carried engine mask.',
+      source,
+      mask: fullUserMask,
+      maskOrigin: 'engine',
+      imageService: descriptor,
+      maxCostMicros: 100,
+    });
+    expect(refusedEngineOrigin.status).toBe(422);
+    expect(await refusedEngineOrigin.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
+    expect(f.backend.imageEdit).not.toHaveBeenCalled();
+
+    // Explicit maskOrigin: 'person' -> allowed as the person's own explicit area with no click!
     const okUserFull = await f.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId,
@@ -349,10 +381,189 @@ describe('worker whole-photo region scope rule (>= 90% engine region is whole-ph
       prompt: 'Edit user-drawn full photo mask.',
       source,
       mask: fullUserMask,
+      maskOrigin: 'person',
       imageService: descriptor,
       maxCostMicros: 100,
     });
     expect(okUserFull.status).toBe(200);
     expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
+
+    // After recording a whole-photo click grant for this turn, even an engine-origin >= 90% mask is admitted!
+    const grantRes = await f.call('edit-scope/whole-photo', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId,
+      turnId: 0,
+    });
+    expect(grantRes.status).toBe(200);
+    const okEngineAfterGrant = await f.call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId,
+      intentEpoch: 0,
+      prompt: 'Edit carried engine mask after click.',
+      source,
+      mask: fullUserMask,
+      maskOrigin: 'engine',
+      imageService: descriptor,
+      maxCostMicros: 100,
+    });
+    expect(okEngineAfterGrant.status).toBe(200);
+    expect(f.backend.imageEdit).toHaveBeenCalledTimes(2);
+  });
+
+  it('worker applies the people rule to engine-origin masks: subtracts detected people and fails closed (422) when person detection fails', async () => {
+    const port = await new Promise<number>((resolve, reject) => {
+      const listener = createServer();
+      listener.once('error', reject);
+      listener.listen(0, '127.0.0.1', () => {
+        const address = listener.address();
+        if (!address || typeof address === 'string') return reject(new Error('port-unavailable'));
+        listener.close(() => resolve(address.port));
+      });
+    });
+
+    // 40% carried engine mask covering indices 0..39; person detected on indices 0..9 (10 px = 25% of mask -> subtracted!).
+    const mask40Rgba = new Uint8Array(W * H * 4);
+    for (let i = 0; i < 40; i += 1) {
+      mask40Rgba[i * 4] = 255; mask40Rgba[i * 4 + 1] = 255; mask40Rgba[i * 4 + 2] = 255; mask40Rgba[i * 4 + 3] = 255;
+    }
+    const mask40 = { id: 'mask', name: 'Carried 40% mask', role: 'mask' as const, ...encodeGeneralImagePixels(W, H, mask40Rgba)! };
+    const person10 = makeCountMask(10, 0);
+
+    const edited = sourceBytes.slice();
+    for (let i = 0; i < edited.length; i += 4) edited[i] = Math.min(255, edited[i]! + 40);
+    const editedPixels = encodeGeneralImagePixels(W, H, edited)!;
+
+    let failPersonCheck = false;
+    const backend: GeneralImageWorkerBackend = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-engine-mask-people',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'routine',
+        providerReady: true,
+        modelRouting: policy,
+        imageService: descriptor,
+      })),
+      propose: vi.fn<GeneralImageWorkerBackend['propose']>(async (req): Promise<GeneralImageModelTurnResult> => ({
+        proposal: { kind: 'question', question: 'Ready?', options: [] },
+        receipt: {
+          taskId: req.taskId,
+          intentEpoch: req.intentEpoch,
+          policyId: policy.policyId,
+          route: req.routing.route,
+          model: policy[req.routing.route].model,
+          reservedMicros: policy[req.routing.route].maxCostMicrosPerCall,
+          usage: { inputTokens: 10, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 },
+        },
+      })),
+      imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async () => ({
+        pixels: editedPixels,
+        summary: 'Edited',
+        measurements: {},
+        chargedMicros: 100,
+        costStatus: 'upper-bound' as const,
+      })),
+    };
+    const runner: GeneralImageComputeRunner = {
+      available: vi.fn(async () => true),
+      experiment: vi.fn(async () => ({ kind: 'observation' as const, report: { summary: 'ok', measurements: {} } })),
+      cancel: vi.fn(async () => undefined),
+    };
+    const sam31: Sam31WorkerRunner = {
+      status: vi.fn(async () => ({
+        version: SAM31_VERSION,
+        state: 'ready' as const,
+        modelId: SAM31_MODEL_ID,
+        checkpointSha256: SAM31_CHECKPOINT_SHA256,
+        backend: 'mps' as const,
+        capabilities: ['interactive' as const, 'text' as const],
+      })),
+      segment: vi.fn(async req => {
+        if (failPersonCheck) throw new Error('sam31 crashed');
+        if (req.mode === 'text' && req.text === 'person') return samResponse(req, [person10]);
+        return samResponse(req, []);
+      }),
+      close: vi.fn(async () => undefined),
+    };
+
+    service = createGeneralImageWorkerService({ port, origin, token, backend, runner, sam31 });
+    await service.listen();
+    const call = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+      method: 'POST',
+      headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    const openTask = async (taskId: string) => {
+      const req: GeneralImageModelRequest = {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId,
+        intentEpoch: 0,
+        role: 'planner',
+        routingPolicyId: policy.policyId,
+        routing: { route: 'routine', reason: 'routine' },
+        maxModelCostMicros: 1000,
+        planAllowed: true,
+        goal: 'Edit photo',
+        assets: [source, mask40].map(({ id, name, role, width, height }) => ({ id, name, role, width, height })),
+        journal: [],
+        previews: [],
+        feedback: '',
+        previousProgram: null,
+        shareEvidence: true,
+        observations: [],
+        userDirections: [],
+        remainingExperiments: 4,
+        remainingInspections: 4,
+        imageServicesAllowed: true,
+        imageService: descriptor,
+        maxImageCostMicros: 300,
+        requirements: [{ id: 'req-1', text: 'Edit photo', status: 'open' }],
+        step: 1,
+      };
+      expect((await call('turn', req)).status).toBe(200);
+    };
+
+    // 1) Engine-origin 40% mask overlapping a detected person -> person pixels are subtracted from outbound mask & restored in result!
+    await openTask('task-engine-mask-subtract');
+    const subtractedRes = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-engine-mask-subtract',
+      intentEpoch: 0,
+      prompt: 'Edit carried 40% engine area.',
+      source,
+      mask: mask40,
+      maskOrigin: 'engine',
+      imageService: descriptor,
+      maxCostMicros: 100,
+    });
+    expect(subtractedRes.status).toBe(200);
+    const body = await subtractedRes.json() as { pixels: { width: number; height: number; rgbaBase64: string } };
+    const outBytes = new Uint8Array(Buffer.from(body.pixels.rgbaBase64, 'base64'));
+    // Every detected person pixel (indices 0..9) MUST remain identical to source!
+    for (let i = 0; i < 10; i += 1) {
+      expect(outBytes[i * 4]).toBe(sourceBytes[i * 4]);
+    }
+    // Non-person pixels well inside the 40% mask (indices 30..39) WERE edited.
+    expect(outBytes[35 * 4]).toBe(Math.min(255, sourceBytes[35 * 4]! + 40));
+
+    // 2) When person detection fails, an engine-origin mask fails closed (422 people-check-failed, 0 provider calls)!
+    failPersonCheck = true;
+    await openTask('task-engine-mask-fail-closed');
+    const failedRes = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-engine-mask-fail-closed',
+      intentEpoch: 0,
+      prompt: 'Edit carried 40% engine area when person check fails.',
+      source,
+      mask: mask40,
+      maskOrigin: 'engine',
+      imageService: descriptor,
+      maxCostMicros: 100,
+    });
+    expect(failedRes.status).toBe(422);
+    expect(await failedRes.json()).toMatchObject({ reason: 'people-check-failed', dispatch: 'notSent' });
+    expect(backend.imageEdit).toHaveBeenCalledTimes(1);
   });
 });

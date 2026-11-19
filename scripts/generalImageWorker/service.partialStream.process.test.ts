@@ -116,7 +116,7 @@ describe('worker service /v1/image-edit NDJSON partial streaming', () => {
       }),
     }, { capture: vi.fn(), publish });
     const running = controller.start({
-      goal: PARTIAL_STREAM_GOAL, assets: [source, mask],
+      goal: PARTIAL_STREAM_GOAL, assets: [source, mask], areaOrigin: 'person',
       binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: null,
       sharePreviews: false, maxImageCostMicros: PARTIAL_STREAM_CAP, maxModelCostMicros: 5_000_000,
     });
@@ -228,6 +228,7 @@ describe('worker service /v1/image-edit NDJSON partial streaming', () => {
       prompt: 'Add red balloon',
       source,
       mask,
+      maskOrigin: 'person',
       imageService: descriptor,
       maxCostMicros: 250_000,
     }, new AbortController().signal, partial => partials.push(partial));
@@ -245,6 +246,7 @@ describe('worker service /v1/image-edit NDJSON partial streaming', () => {
       prompt: 'Add red balloon',
       source,
       mask,
+      maskOrigin: 'person',
       imageService: descriptor,
       maxCostMicros: 250_000,
     }, new AbortController().signal);

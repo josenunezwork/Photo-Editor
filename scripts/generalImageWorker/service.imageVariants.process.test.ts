@@ -295,7 +295,7 @@ describe('human image choices over authenticated loopback', () => {
       chargedMicros: 100,
       costStatus: 'upper-bound' as const,
     })));
-    const response = await f.call('image-variants', { ...human(), taskId: 'masked-task', mask });
+    const response = await f.call('image-variants', { ...human(), taskId: 'masked-task', mask, maskOrigin: 'person' });
     expect(response.status).toBe(200);
     const events = (await response.text()).trim().split('\n').map(line => JSON.parse(line));
     const parsed = parseGeneralImageImageVariantsResult(events.at(-1)!.result);

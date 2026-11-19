@@ -92,6 +92,8 @@ import {
   isWholePhotoEngineRegionCoverage,
   measureMaskEditableFraction,
   parseGeneralImageWholePhotoGrantRequest,
+  resolveGeneralImageAreaOrigin,
+  type GeneralImageAreaOrigin,
 } from '@/lib/automation/generalImage/editScope';
 import { GeneralImageRegionAdmissionError, GeneralImageTaskRegionRegistry, executeGeneralImageRegionChain, generalImageRegionRefusalReason, regionChainAllowsImage, type GeneralImageRegionChainAdmission, type GeneralImageTaskRegionCapacityReservation } from './taskRegionRegistry';
 import { GeneralImageServiceScheduler, GeneralImageSchedulerBusyError } from './serviceScheduler';
@@ -554,6 +556,69 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       finalized.push(updated);
     }
     return finalized;
+  };
+  const finalizeEngineMaskWithoutPeople = async (
+    grant: TaskGrant,
+    mask: GeneralImageAsset,
+    source: Pick<GeneralImageAsset, 'width' | 'height' | 'rgbaBase64'>,
+    signal: AbortSignal,
+  ): Promise<GeneralImageAsset | null> => {
+    const sourceSha256 = sourceDigest(source);
+    const detection: PersonDetectionOutcome = sourceSha256
+      ? await queryTaskPersonMasks(grant, source, sourceSha256, signal)
+      : { ok: false, reason: 'invalid-response' };
+    if (!detection.ok) {
+      throw new PersonCheckFailedError(detection.reason);
+    }
+    if (detection.masks.length === 0) return mask;
+    const decoded = decodeGeneralImagePixels(mask);
+    if (!decoded) return null;
+    const pixelCount = mask.width * mask.height;
+    const rawAlpha = new Uint8Array(pixelCount);
+    for (let i = 0; i < pixelCount; i += 1) {
+      rawAlpha[i] = decoded[i * 4 + 3]!;
+    }
+    if (isRegionPersonByGeometry(rawAlpha, detection.masks)) {
+      return mask;
+    }
+    const subtracted = samMaskSubtract(rawAlpha, detection.masks, source.width, source.height, 2);
+    if (!subtracted.some(value => value > 0)) {
+      return null;
+    }
+    const updatedRgba = new Uint8Array(pixelCount * 4);
+    for (let i = 0; i < pixelCount; i += 1) {
+      const a = subtracted[i]!;
+      updatedRgba[i * 4] = 255;
+      updatedRgba[i * 4 + 1] = 255;
+      updatedRgba[i * 4 + 2] = 255;
+      updatedRgba[i * 4 + 3] = a;
+    }
+    const encoded = encodeGeneralImagePixels(mask.width, mask.height, updatedRgba);
+    return encoded ? Object.freeze({ ...mask, ...encoded }) : null;
+  };
+  const intersectMaskAssets = (left: GeneralImageAsset, right: GeneralImageAsset): GeneralImageAsset | null => {
+    if (left.width !== right.width || left.height !== right.height) return null;
+    const leftBytes = decodeGeneralImagePixels(left);
+    const rightBytes = decodeGeneralImagePixels(right);
+    if (!leftBytes || !rightBytes || leftBytes.length !== rightBytes.length) return null;
+    const out = new Uint8Array(leftBytes.length);
+    let anyEditable = false;
+    for (let i = 0; i < leftBytes.length; i += 4) {
+      const alpha = Math.min(leftBytes[i + 3]!, rightBytes[i + 3]!);
+      if (alpha > 0) {
+        out[i] = 255; out[i + 1] = 255; out[i + 2] = 255; out[i + 3] = alpha;
+        anyEditable = true;
+      }
+    }
+    if (!anyEditable) return null;
+    const encoded = encodeGeneralImagePixels(left.width, left.height, out);
+    return encoded ? Object.freeze({ ...left, ...encoded }) : null;
+  };
+  const isWholePhotoEngineMask = (maskPixels: GeneralImagePixels | null, originForMask: GeneralImageAreaOrigin): boolean => {
+    if (originForMask === 'person' || maskPixels === null) return false;
+    const decoded = decodeGeneralImagePixels(maskPixels);
+    if (!decoded) return true;
+    return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, maskPixels.width * maskPixels.height));
   };
   const region = async (request: NonNullable<ReturnType<typeof parseGeneralImageRegionRequest>>, grant: TaskGrant, signal: AbortSignal, strictCensus = false, capacity?: GeneralImageTaskRegionCapacityReservation, maxNativeInstances = 4, reservedOperation = false, refusal?: { reason?: GeneralImageRegionRefusalReason }, finalizePeople = true): Promise<GeneralImageRegionResult | null> => {
     if (signal.aborted || grant.revoked || grant.regionCalls + (reservedOperation ? 0 : grant.reservedRegionCalls) >= 8) return null;
@@ -1308,8 +1373,26 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const count=generated.variants.length;
         const capacity=imageVariantsCapacity(grant,policy,generated.maxCostMicrosPerCall,working.variantCandidateSlots(),generated.source.width,generated.source.height,generated.mask!==null,generated.humanSelection===true);
         if((count!==2&&count!==3&&!(generated.humanSelection&&count===1))||capacity.maxVariantsNow<count||!imageVariantsFitBounds({width:generated.source.width,height:generated.source.height,hasMask:generated.mask!==null,variants:count,availableCandidateSlots:capacity.candidateSlots})){send(response,409,{code:'image-variants-unavailable'},origin);return;}
-        // Last-door edit-scope guarantee: refuse unmasked variants without a worker-held grant (or with any forged body claim) before any reservation.
-        if(!isAdmittedImageEditScope({taskId:generated.taskId,intentEpoch:generated.intentEpoch,hasEffectiveMask:generated.mask!==null,hasWorkerWholePhotoGrant:hasValidWholePhotoGrant(generated.taskId,generated.intentEpoch,grant),editScope:generated.editScope})){send(response,422,{code:'image-service-failed',kind:'input',dispatch:'notSent',reason:'local-mask-required'},origin);return;}
+        const variantMaskOrigin = resolveGeneralImageAreaOrigin(generated.maskOrigin);
+        let effectiveVariantMask: GeneralImageAsset | null = generated.mask;
+        if (generated.mask !== null && variantMaskOrigin !== 'person') {
+          try {
+            effectiveVariantMask = await finalizeEngineMaskWithoutPeople(grant, generated.mask, generated.source, opSignal);
+          } catch (error) {
+            if (error instanceof PersonCheckFailedError) {
+              send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'people-check-failed' }, origin);
+              return;
+            }
+            throw error;
+          }
+          if (effectiveVariantMask === null) {
+            send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
+            return;
+          }
+        }
+        // Last-door edit-scope guarantee: judge scope by maskOrigin ('person' vs 'engine'), never inferring person-drawn
+        // from mask presence; refuse unmasked or >= 90% engine-origin variants without a worker-held grant before any reservation.
+        if (!isAdmittedImageEditScope({ taskId: generated.taskId, intentEpoch: generated.intentEpoch, hasEffectiveMask: effectiveVariantMask !== null, effectiveMaskIsWholePhotoEngineRegion: isWholePhotoEngineMask(effectiveVariantMask, variantMaskOrigin), hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(generated.taskId, generated.intentEpoch, grant), editScope: generated.editScope })) { send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin); return; }
         const pins=working.reserveVariantOutputs(count);
         if(!pins){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         const batchCurrent=()=>!closing&&liveGrant(input.taskId)===grant&&grant.intentEpoch===epoch&&grant.modelPolicy===policyIdentity&&JSON.stringify(grant.imageService)===imageIdentity&&grant.working===working&&!admittedRecord.revoked;
@@ -1323,7 +1406,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             if (variantOutcomeSent || response.destroyed || opSignal.aborted || !batchCurrent()) return;
             const partial = parseGeneralImagePartialPreview(rawPartial, { width: generated.source.width, height: generated.source.height });
             if (!partial || partial.index < nextVariantPartialIndex || partial.index >= GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS) return;
-            const masked = generated.mask ? enforceEffectiveMask({ kind: 'candidate', pixels: partial.pixels, report: { summary: 'partial', measurements: {} } }, regions.sourceAsset(), generated.mask) : { kind: 'candidate' as const, pixels: partial.pixels };
+            const masked = effectiveVariantMask ? enforceEffectiveMask({ kind: 'candidate', pixels: partial.pixels, report: { summary: 'partial', measurements: {} } }, regions.sourceAsset(), effectiveVariantMask) : { kind: 'candidate' as const, pixels: partial.pixels };
             if (!masked || masked.kind !== 'candidate') return;
             nextVariantPartialIndex = partial.index + 1;
             response.write(JSON.stringify({ partial: { index: partial.index, total: partial.total, pixels: masked.pixels } }) + '\n');
@@ -1333,14 +1416,15 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             if (!parsedResult) return raw;
             // Each option gets the same outside-region restore as a single edit; a padded-looking option is never cropped here,
             // since this path does not say whether framing was asked for.
-            const mask = generated.mask;
+            const mask = effectiveVariantMask;
             const critic = runGeneralImageLocalCritic({ source: generated.source, result: parsedResult.pixels, mask, ...(mask ? { restore: (pixels: GeneralImagePixels) => { const checked = enforceEffectiveMask({ kind: 'candidate', pixels, report: { summary: '', measurements: {} } }, regions.sourceAsset(), mask); return checked?.kind === 'candidate' ? checked.pixels : null; } } : {}) });
             if (critic) return { ...parsedResult, pixels: critic.pixels };
-            if (!generated.mask) return raw;
-            const checked = enforceEffectiveMask({ kind: 'candidate', pixels: parsedResult.pixels, report: { summary: parsedResult.summary, measurements: parsedResult.measurements } }, regions.sourceAsset(), generated.mask);
+            if (!effectiveVariantMask) return raw;
+            const checked = enforceEffectiveMask({ kind: 'candidate', pixels: parsedResult.pixels, report: { summary: parsedResult.summary, measurements: parsedResult.measurements } }, regions.sourceAsset(), effectiveVariantMask);
             return checked?.kind === 'candidate' ? { ...parsedResult, pixels: checked.pixels } : raw;
           };
-          const result=await batch.generate({imageEdit:(request,signal,onPartial)=>(onPartial?options.backend.imageEdit(request,signal,onPartial):options.backend.imageEdit(request,signal)).then(clampVariantResult), ...(generated.humanSelection && count === 3 && options.backend.imageEditMany ? { imageEditMany: (request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener) => (onPartial ? options.backend.imageEditMany!(request, 3, signal, onPartial) : options.backend.imageEditMany!(request, 3, signal)).then(items => items.map(clampVariantResult)) } : {}), ...(generated.humanSelection ? { onPartial: emitVariantPartial, onOutcome: (outcome: import('@/lib/automation/generalImage/imageVariantTypes').GeneralImageImageVariantOutcome) => { variantOutcomeSent = true; if (!response.destroyed && !opSignal.aborted) response.write(JSON.stringify({ outcome }) + '\n'); } } : {}), acquireImage:signal=>scheduler.acquireImage(signal),verifyCurrent,signal:opSignal});
+          const outboundVariantRequest = (request: GeneralImageServiceRequest): GeneralImageServiceRequest => ({ ...request, mask: effectiveVariantMask });
+          const result=await batch.generate({imageEdit:(request,signal,onPartial)=>(onPartial?options.backend.imageEdit(outboundVariantRequest(request),signal,onPartial):options.backend.imageEdit(outboundVariantRequest(request),signal)).then(clampVariantResult), ...(generated.humanSelection && count === 3 && options.backend.imageEditMany ? { imageEditMany: (request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener) => (onPartial ? options.backend.imageEditMany!(outboundVariantRequest(request), 3, signal, onPartial) : options.backend.imageEditMany!(outboundVariantRequest(request), 3, signal)).then(items => items.map(clampVariantResult)) } : {}), ...(generated.humanSelection ? { onPartial: emitVariantPartial, onOutcome: (outcome: import('@/lib/automation/generalImage/imageVariantTypes').GeneralImageImageVariantOutcome) => { variantOutcomeSent = true; if (!response.destroyed && !opSignal.aborted) response.write(JSON.stringify({ outcome }) + '\n'); } } : {}), acquireImage:signal=>scheduler.acquireImage(signal),verifyCurrent,signal:opSignal});
           if(admittedRecord.revoked||!await verifyCurrent(opSignal)||!current()||grant.variants!==batch){batch.finish();if(!controller.signal.aborted) { if (response.headersSent) response.destroy(); else send(response,409,{code:'image-variants-unavailable'},origin); } return;}
           if (generated.humanSelection) response.end(JSON.stringify({ result }) + '\n'); else send(response,200,result,origin);
         }catch(error){if (response.headersSent) response.destroy(); if(grant.variants===batch)grant.variants=undefined;batch.finish();throw error;}
@@ -1867,8 +1951,35 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         }
         if (finalized.length === 0) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       }
-      const targetMask = parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;
+      let targetMask = parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;
       if (!registry || (parsed.targetRegionId !== undefined && targetMask === null)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+      const maskOrigin = resolveGeneralImageAreaOrigin(parsed.maskOrigin);
+      let finalizedMask: GeneralImageAsset | null = parsed.mask;
+      if (parsed.mask !== null && maskOrigin !== 'person') {
+        try {
+          finalizedMask = await finalizeEngineMaskWithoutPeople(grant, parsed.mask, registry.sourceAsset(), controller.signal);
+        } catch (error) {
+          if (error instanceof PersonCheckFailedError) {
+            if (child) child.finish();
+            send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'people-check-failed' }, origin);
+            return;
+          }
+          throw error;
+        }
+        if (finalizedMask === null) {
+          if (child) child.finish();
+          send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
+          return;
+        }
+        if (targetMask !== null && finalizedMask !== parsed.mask) {
+          targetMask = intersectMaskAssets(targetMask, finalizedMask);
+          if (targetMask === null) {
+            if (child) child.finish();
+            send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
+            return;
+          }
+        }
+      }
       operation!.taskId = parsed.taskId; armTaskDeadline(grant);
       const status = await options.backend.status(controller.signal);
       const currentPlannerPolicy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
@@ -1880,14 +1991,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (!grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry)) { if(child) child.finish(); send(response,409,{code:'task-unavailable'},origin); return; }
       // Last-door edit-scope guarantee for non-repair calls (ordinary, retries, current-photo, resumed tasks, methods, collection children):
       // judge scope on the FINAL effective editable mask after derive/union/grow/invert and person subtraction,
-      // before consuming working input or reserving budget/slots. A user-drawn mask (parsed.mask !== null) is always allowed.
-      const isWholePhotoEngineMask = (maskPixels: GeneralImagePixels | null): boolean => {
-        if (parsed.mask !== null || maskPixels === null) return false;
-        const decoded = decodeGeneralImagePixels(maskPixels);
-        if (!decoded) return true;
-        return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, maskPixels.width * maskPixels.height));
-      };
-      if (!parsed.repairInput && !isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: (targetMask ?? parsed.mask) !== null, effectiveMaskIsWholePhotoEngineRegion: isWholePhotoEngineMask(targetMask), hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(parsed.taskId, parsed.intentEpoch, grant), editScope: parsed.editScope })) {
+      // by origin ('person' vs 'engine'), before consuming working input or reserving budget/slots.
+      const preDispatchMask = targetMask ?? finalizedMask;
+      const preDispatchOrigin: GeneralImageAreaOrigin = targetMask !== null ? 'engine' : maskOrigin;
+      if (!parsed.repairInput && !isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: preDispatchMask !== null, effectiveMaskIsWholePhotoEngineRegion: isWholePhotoEngineMask(preDispatchMask, preDispatchOrigin), hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(parsed.taskId, parsed.intentEpoch, grant), editScope: parsed.editScope })) {
         if (child) child.finish();
         send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
         return;
@@ -1896,9 +2003,13 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const currentInput=parsed.workingInput&&!child&&inputRegistry?await inputRegistry.consume(parsed,controller.signal):null;
       const repairInput=parsed.repairInput&&!child&&inputRegistry?await inputRegistry.consumeRepair(parsed,controller.signal):null;
       const consumedInput=repairInput??currentInput,currentPixels=consumedInput?.pixels??null;
-      const effectiveMask=repairInput?repairInput.effectiveMask:targetMask??parsed.mask;
+      let effectiveMask: GeneralImagePixels | null = repairInput ? repairInput.effectiveMask : preDispatchMask;
+      if (repairInput && effectiveMask !== null && finalizedMask !== null && finalizedMask !== parsed.mask) {
+        effectiveMask = intersectMaskAssets({ id: 'mask', name: 'Mask', role: 'mask', ...effectiveMask }, finalizedMask);
+      }
       if(consumedInput&&inputRegistry)workingExecution={registry:inputRegistry,token:consumedInput.token};
-      if (!isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: effectiveMask !== null, effectiveMaskIsWholePhotoEngineRegion: isWholePhotoEngineMask(effectiveMask), hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(parsed.taskId, parsed.intentEpoch, grant), editScope: parsed.editScope })) {
+      const postDispatchOrigin: GeneralImageAreaOrigin = repairInput ? (parsed.mask !== null ? maskOrigin : 'engine') : preDispatchOrigin;
+      if (!isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: effectiveMask !== null, effectiveMaskIsWholePhotoEngineRegion: isWholePhotoEngineMask(effectiveMask, postDispatchOrigin), hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(parsed.taskId, parsed.intentEpoch, grant), editScope: parsed.editScope })) {
         if (child) child.finish();
         send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
         return;
@@ -1908,8 +2019,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const dispatchPolicy=await routingPolicy(controller.signal);
         if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'task-unavailable'},origin); return; }
       }
-      const { method, workingInput: _workingInput, repairInput:_repairInput, editScope:_editScope, ...imageRequest } = parsed;
-      const outbound:GeneralImageServiceRequest={...imageRequest,...(currentPixels?{source:{...parsed.source,...currentPixels}}:{}),mask:repairInput?(effectiveMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...effectiveMask}:null):targetMask??parsed.mask};
+      const { method, workingInput: _workingInput, repairInput:_repairInput, editScope:_editScope, maskOrigin:_maskOrigin, ...imageRequest } = parsed;
+      const outbound:GeneralImageServiceRequest={...imageRequest,...(currentPixels?{source:{...parsed.source,...currentPixels}}:{}),mask:effectiveMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...effectiveMask}:null};
       let referenceHost:OriginalReferenceHost|null=null,referenceCall:OriginalReferenceCall|null=null;
       if(parsed.reference){
         const capability=originalReferenceCapability(status),coverage=grant.originalReferenceAdmission,execution=consumedInput&&inputRegistry?inputRegistry.referenceImageExecution(consumedInput.token):null;
@@ -1921,7 +2032,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (child && (!reservation || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (grant.regionChain) grant.regionChain.targetRegionId = null;
       grant.cost += ceiling; grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-      const restoreMask=repairInput?effectiveMask:targetMask;
+      const restoreMask=repairInput?effectiveMask:(targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
       const restoreSource=repairInput?{...parsed.source,...repairInput.pixels}:registry.sourceAsset();
       const acceptsNdjson = typeof request.headers.accept === 'string' && request.headers.accept.includes('application/x-ndjson') && !referenceCall && !child;
       let ndjsonStarted = false;

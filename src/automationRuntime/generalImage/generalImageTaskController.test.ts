@@ -894,7 +894,7 @@ describe('general image task controller', () => {
     vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([14, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source, [mask]).binding, sourceKey: 'source-key' });
-    await controller.start({ ...input(source, [mask]), sourceKey: 'source-key' }); await controller.keep('human');
+    await controller.start({ ...input(source, [mask]), areaOrigin: 'person', sourceKey: 'source-key' }); await controller.keep('human');
     vi.mocked(canvas.capture).mockResolvedValue({ binding: { documentId: 'doc-1', revision: 3, generation: 4 }, asset: { ...source, ...pixels([14, 20, 30, 255]) }, sourceKey: 'changed-key' });
     await controller.continueAssignment(null);
     expect(controller.getSnapshot().summary).toContain('protected mask');
@@ -909,7 +909,7 @@ describe('general image task controller', () => {
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Next step.', unmet: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([15, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source, [mask]).binding, sourceKey: 'fresh-post-keep' });
-    await controller.start({ ...input(source, [mask]), sourceKey: 'pre-keep' }); await controller.keep('human');
+    await controller.start({ ...input(source, [mask]), areaOrigin: 'person', sourceKey: 'pre-keep' }); await controller.keep('human');
     vi.mocked(canvas.capture).mockResolvedValue({ binding: { documentId: 'doc-1', revision: 3, generation: 4 }, asset: { ...source, ...pixels([15, 20, 30, 255]) }, sourceKey: 'fresh-post-keep' });
     await controller.continueAssignment(null);
     expect(worker.propose).toHaveBeenCalledTimes(2);

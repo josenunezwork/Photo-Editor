@@ -34,7 +34,7 @@ async function fixture(modelBudget=1000,catalog?:readonly GeneralImageMethodMeta
  const review:GeneralImageModelRequest={...criticContext,role:'critic',routing:{route:'critic',reason:'critic'},planAllowed:false,requirements:[{id:'req-1',text:'Tint both subjects'}],previews:[await createGeneralImagePreview(source,'source','source'),await createGeneralImagePreview(current,'candidate','candidate')],workingReview:{outputId:output.outputId,scopeDigest:output.scopeDigest,candidate:current}};
  const accept=async()=>{const response=await call('turn',review);expect(response.status).toBe(200);const accepted=(await response.json()).workingAcceptedReview as GeneralImageWorkingAcceptedReview;expect(accepted).toMatchObject({outputId:output.outputId,scopeDigest:output.scopeDigest});return accepted;};
  const activation=(accepted:GeneralImageWorkingAcceptedReview,selectionRevision=1):GeneralImageWorkingActivationRequest=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,outputId:output.outputId,acceptedReviewId:accepted.acceptedReviewId,selectionRevision,scopeDigest:output.scopeDigest,sourceSha256:output.sourceSha256,protectionMaskSha256:output.protectionMaskSha256,serviceContextDigest:output.serviceContextDigest!,width:source.width,height:source.height,goal:context.goal,userDirections:context.userDirections,requirements:context.requirements.map(({id,text,proof})=>({id,text,...(proof?{proof}:{})}))});
- const image=(activationId:string,selectionRevision=1):GeneralImageServiceRequest=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint the second subject',source,mask,imageService:descriptor,maxCostMicros:100,workingInput:{activationId,selectionRevision,scopeDigest:output.scopeDigest,pixels:current}});
+ const image=(activationId:string,selectionRevision=1):GeneralImageServiceRequest=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint the second subject',source,mask,maskOrigin:'person',imageService:descriptor,maxCostMicros:100,workingInput:{activationId,selectionRevision,scopeDigest:output.scopeDigest,pixels:current}});
  return{backend,runner,call,output,review,accept,activation,image};
 }
 
@@ -78,7 +78,7 @@ describe('ordinary CURRENT image input over authenticated HTTP',()=>{
  it('returns a successful legacy ORIGINAL result with a noncanonical source ID without attaching CURRENT proof',async()=>{
   const f=await fixture(),legacySource={...source,id:'input'};
   expect((await f.call('turn',{...context,taskId:'legacy',assets:[legacySource,mask].map(({id,name,role,width,height})=>({id,name,role,width,height}))})).status).toBe(200);
-  const response=await f.call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'legacy',intentEpoch:0,prompt:'Tint the second subject',source:legacySource,mask,imageService:descriptor,maxCostMicros:100});
+  const response=await f.call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'legacy',intentEpoch:0,prompt:'Tint the second subject',source:legacySource,mask,maskOrigin:'person',imageService:descriptor,maxCostMicros:100});
   expect(response.status).toBe(200);const result=await response.json();expect(result.pixels).toEqual(candidate);expect(result).not.toHaveProperty('workingOutput');
   expect(vi.mocked(f.backend.imageEdit).mock.calls.at(-1)![0].source).toEqual(legacySource);
  });
@@ -176,7 +176,7 @@ it.each([80,120])('settles %i before rejecting a CURRENT preservation failure',a
  const response=await f.call('image-edit',f.image(activation.activationId));
  expect(response.status).toBe(502);expect(await response.json()).toMatchObject({code:'image-service-failed',receipt});
  if(chargedMicros>100){
-  expect((await f.call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint',source,mask,imageService:descriptor,maxCostMicros:100})).status).toBe(409);
+  expect((await f.call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint',source,mask,maskOrigin:'person',imageService:descriptor,maxCostMicros:100})).status).toBe(409);
   expect(f.backend.imageEdit).toHaveBeenCalledOnce();
  }
 });
