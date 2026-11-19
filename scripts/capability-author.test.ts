@@ -13,6 +13,7 @@ import {
   CAPABILITY_SET_REDUCTION_EDGE,
   computeCapabilityPhotoDigest,
   parseSavedCapabilityJson,
+  verifyAndOpenSavedCapabilitySandbox,
   verifyCapabilityProof,
   type CapabilityNamedPhoto,
 } from '@/lib/automation/generalImage/capability/capabilityProof';
@@ -708,6 +709,106 @@ function run(photo, std, summary) {
       if (previousTmpdir === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = previousTmpdir;
       await rm(work, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('opens a verified saved capability end to end through the production Node sandbox entrypoint', async () => {
+    const makeTilePhoto = (id: string, variant: number, withBlueCorner: boolean): CapabilityNamedPhoto => {
+      const width = 48;
+      const height = 48;
+      const rgba = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const idx = (y * width + x) * 4;
+          const base = variant === 0
+            ? (x < 24 ? 225 : 190)
+            : variant === 1
+              ? (y < 24 ? 235 : 175)
+              : variant === 2
+                ? (((x + y) % 10 < 5) ? 230 : 185)
+                : variant === 3
+                  ? ((x > 16 && y > 16) ? 160 : 240)
+                  : (((x * 2 + y) % 12 < 6) ? 220 : 170);
+          rgba[idx] = base;
+          rgba[idx + 1] = base;
+          rgba[idx + 2] = base;
+          rgba[idx + 3] = 255;
+        }
+      }
+      if (withBlueCorner) {
+        for (let y = 0; y < 8; y += 1) {
+          for (let x = 0; x < 8; x += 1) {
+            const idx = (y * width + x) * 4;
+            rgba[idx] = 15;
+            rgba[idx + 1] = 25;
+            rgba[idx + 2] = 240;
+          }
+        }
+      }
+      return { id, width, height, rgba };
+    };
+    const blueSource = `
+function run(photo, std) {
+  const n = photo.width * photo.height;
+  const out = std.u8(n);
+  for (let i = 0; i < n; i++) {
+    const p = i * 4;
+    if (photo.rgba[p + 2] > 180 && photo.rgba[p] < 60 && photo.rgba[p + 1] < 60) {
+      out[i] = 255;
+    }
+  }
+  return out;
+}
+`.trim();
+    const expectedPos = {
+      kind: 'mask' as const,
+      mustCoverBoxes: [{ x: 0, y: 0, width: 8, height: 8 }],
+      mustStayClearBoxes: [{ x: 16, y: 16, width: 24, height: 24 }],
+    };
+    const expectedNeg = { kind: 'mask' as const, expectEmpty: true as const };
+    const samples = [
+      { photo: makeTilePhoto('s1.png', 0, true), expected: expectedPos },
+      { photo: makeTilePhoto('s2.png', 1, false), expected: expectedNeg },
+    ];
+    const heldOut = [
+      { photo: makeTilePhoto('h1.png', 2, true), expected: expectedPos },
+      { photo: makeTilePhoto('h2.png', 3, true), expected: expectedPos },
+      { photo: makeTilePhoto('h3.png', 4, false), expected: expectedNeg },
+    ];
+    const task = {
+      kind: 'mask' as const,
+      sentence: 'Mask solid blue corner mark on test tiles.',
+      maskKind: 'exclusion-mask' as const,
+      regionBound: { scope: 'corners' as const, maxChangedFraction: 0.25 },
+    };
+
+    const authored = await authorCapability({
+      task,
+      samples,
+      heldOut,
+      author: async () => ({ source: blueSource }),
+      openSandbox: (def) => openNodeCapabilitySandbox(def),
+    });
+    expect(authored.status).toBe('proven');
+
+    const opened = await verifyAndOpenSavedCapabilitySandbox(
+      authored.saved!,
+      { samples, heldOut },
+      task,
+      { openSandbox: (def) => openNodeCapabilitySandbox(def) },
+    );
+    expect(opened.status).toBe('valid');
+    expect(opened.valid).toBe(true);
+    if (!opened.valid) throw new Error('Expected verified Node open to succeed');
+    try {
+      expect(opened.definition.selfTests).toEqual([]);
+      const exec = await opened.session.executePhoto(samples[0]!.photo);
+      expect(exec.result.kind).toBe('exclusion-mask');
+      if (exec.result.kind === 'exclusion-mask') {
+        expect(exec.result.nonZeroPixels).toBe(64);
+      }
+    } finally {
+      await opened.session.close();
     }
   }, 30_000);
 });

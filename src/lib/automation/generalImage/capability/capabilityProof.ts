@@ -40,18 +40,18 @@ import {
 import { CapabilityCompileError, compileCapabilityUnit } from './capabilityCompiler';
 import {
   buildCapabilityDefinition,
-  buildVerifiedSavedCapabilityDefinitionInternal,
   CAPABILITY_HARD_CEILINGS,
-  CAPABILITY_JSON_BUDGET,
   CAPABILITY_RUNTIME_ID,
   CAPABILITY_SANDBOX_ERROR_MESSAGES,
   CAPABILITY_STD_REVISION,
   CAPABILITY_VERDICT_REASONS,
   CapabilitySandboxError,
   classifyCapabilityRuntimeError,
+  computeCapabilityDigest,
   computeCapabilitySourceDigest,
   isSupportedCapabilityStdRevision,
   maxChangedFractionForOutputKind,
+  parseCapabilityDefinition,
   PROJECT_CAPABILITY_SCHEMA,
   sha256BytesSync,
   sha256Utf8Sync,
@@ -125,12 +125,34 @@ export const MAX_SAVED_CAPABILITY_JSON_BYTES = 512 * 1024;
 export const MAX_PROOF_PHOTOS_PER_SPLIT = 256;
 export const MAX_PROOF_ATTEMPTS = 16;
 
+// Literal ceilings mirror `CAPABILITY_HARD_CEILINGS` so module evaluation stays TDZ-safe
+// regardless of whether `capabilityProtocol.ts` or `capabilityProof.ts` is imported first.
 export const DEFAULT_CAPABILITY_EXECUTION_LIMITS: CapabilityLimits = Object.freeze({
-  maxCodeBytes: CAPABILITY_HARD_CEILINGS.maxCodeBytes,
-  maxMemoryBytes: CAPABILITY_HARD_CEILINGS.maxMemoryBytes,
+  maxCodeBytes: 16_384,
+  maxMemoryBytes: 96 * 1024 * 1024,
   maxFuel: 45_000_000,
   maxMilliseconds: 500,
 });
+
+const RUNTIME_DIGEST_JSON_BUDGET: CanonicalJsonBudget = Object.freeze({
+  maxDepth: 10,
+  maxNodes: 300_000,
+  maxStringCodeUnits: 48_000,
+  maxUtf8Bytes: 256 * 1024,
+});
+
+const verifiedSavedEmptySelfTestDefs = new WeakSet<CapabilityDefinition>();
+
+/**
+ * Read-only predicate used by `capabilityProtocol.parseCapabilityDefinition` to recognize exact
+ * frozen `CapabilityDefinition` objects minted privately inside `verifyAndOpenSavedCapabilitySandbox`
+ * after proof verification succeeds. No minting function is exported anywhere.
+ */
+export function isVerifiedSavedEmptySelfTestDefinition(value: unknown): value is CapabilityDefinition {
+  return typeof value === 'object'
+    && value !== null
+    && verifiedSavedEmptySelfTestDefs.has(value as CapabilityDefinition);
+}
 
 export const SAVED_CAPABILITY_JSON_BUDGET: CanonicalJsonBudget = Object.freeze({
   maxDepth: 10,
@@ -601,11 +623,11 @@ export function computeCapabilityRuntimeDigest(
   const payload = canonicalStableJson(
     {
       schema: 'capability-runtime-source-digest-v2',
-      runtime: CAPABILITY_RUNTIME_ID,
-      stdRevision: CAPABILITY_STD_REVISION,
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
       files,
     },
-    CAPABILITY_JSON_BUDGET,
+    RUNTIME_DIGEST_JSON_BUDGET,
   );
   const digest = sha256Utf8Sync(payload, CAPABILITY_RUNTIME_DIGEST_DOMAIN);
   if (isDefault) cachedDefaultRuntimeDigest = digest;
@@ -2896,55 +2918,23 @@ function isDirectTaskArgument(value: unknown): value is CapabilityVerificationTa
   return kindProp.present && !taskProp.present;
 }
 
-/**
- * Re-verifies a saved capability strictly against the caller's task, expected answers, and photo
- * split. Deep-copies and freezes the caller's task, photo rasters, and reference masks at entry
- * before hashing, opening the sandbox, or scoring. Nothing from the saved record is ever used to
- * configure the sandbox, specification, thresholds, or scoring; saved fields that duplicate task
- * content are checked for exact equality and otherwise ignored. Executes through the single
- * internal `runAndScore` path shared with `authorCapability`.
- */
-export async function verifyCapabilityProof(
-  saved: unknown,
-  photos: CapabilityVerificationPhotoInput,
-  task: CapabilityVerificationTaskSpec,
-  options?: CapabilityProofVerificationRuntimeOptions,
-): Promise<CapabilityProofVerificationResult>;
-export async function verifyCapabilityProof(
-  saved: unknown,
-  photos: CapabilityVerificationPhotoInput,
-  options?: CapabilityProofVerificationOptions,
-): Promise<CapabilityProofVerificationResult>;
-export async function verifyCapabilityProof(
-  saved: unknown,
-  photos: CapabilityVerificationPhotoInput,
-  taskOrOptions?: CapabilityVerificationTaskSpec | CapabilityProofVerificationOptions,
-  maybeRuntimeOptions?: CapabilityProofVerificationRuntimeOptions,
-): Promise<CapabilityProofVerificationResult> {
-  // Synchronously resolve arguments and snapshot all caller inputs BEFORE any await.
-  const directTask = isDirectTaskArgument(taskOrOptions);
-  const runtimeOptions: CapabilityProofVerificationOptions | undefined = directTask
-    ? maybeRuntimeOptions
-    : (taskOrOptions as CapabilityProofVerificationOptions | undefined);
-  const expectedRuntimeDigest = runtimeOptions?.expectedRuntimeDigest ?? CAPABILITY_RUNTIME_DIGEST;
+async function verifySnapshottedCapabilityProof(params: {
+  readonly parsed: SavedCapability | null;
+  readonly normalized: ReturnType<typeof normalizeVerificationPhotos>;
+  readonly frozenTaskRes: ReturnType<typeof freezeCapabilityTask>;
+  readonly frozenSplitRes: ReturnType<typeof freezeCapabilityPhotoSplit> | null;
+  readonly expectedRuntimeDigest: string;
+  readonly openSandbox: CapabilitySandboxFactory | null;
+}): Promise<CapabilityProofVerificationResult> {
+  const {
+    parsed,
+    normalized,
+    frozenTaskRes,
+    frozenSplitRes,
+    expectedRuntimeDigest,
+    openSandbox,
+  } = params;
 
-  const normalized = normalizeVerificationPhotos(photos);
-  const rawCallerTask: unknown = directTask
-    ? taskOrOptions
-    : (runtimeOptions?.task ?? normalized?.task);
-
-  const frozenTaskRes = freezeCapabilityTask(rawCallerTask, {
-    requireSentence: false,
-    runtimeLimits: runtimeOptions?.limits,
-    maskThresholdsFallback: directTask ? undefined : runtimeOptions?.maskThresholds,
-    thresholdPolicyFallback: directTask ? undefined : runtimeOptions?.thresholdPolicy,
-  });
-
-  const frozenSplitRes = normalized && frozenTaskRes.ok
-    ? freezeCapabilityPhotoSplit(normalized.samples, normalized.heldOut, frozenTaskRes.task)
-    : null;
-
-  const parsed = parseSavedCapabilityStructure(saved, false);
   if (!parsed) {
     return Object.freeze({
       status: 'stale',
@@ -3137,8 +3127,6 @@ export async function verifyCapabilityProof(
     });
   }
 
-  const openSandbox: CapabilitySandboxFactory | null = runtimeOptions?.openSandbox
-    ?? (typeof document !== 'undefined' ? (def) => openBrowserCapabilitySandbox(def) : null);
   if (!openSandbox) {
     addReason('sandbox-unavailable', 'No capability sandbox factory was provided in a non-browser environment.');
     return Object.freeze({
@@ -3210,6 +3198,68 @@ export async function verifyCapabilityProof(
   });
 }
 
+/**
+ * Re-verifies a saved capability strictly against the caller's task, expected answers, and photo
+ * split. Deep-copies and freezes the caller's task, photo rasters, and reference masks at entry
+ * before hashing, opening the sandbox, or scoring. Nothing from the saved record is ever used to
+ * configure the sandbox, specification, thresholds, or scoring; saved fields that duplicate task
+ * content are checked for exact equality and otherwise ignored. Executes through the single
+ * internal `runAndScore` path shared with `authorCapability`.
+ */
+export async function verifyCapabilityProof(
+  saved: unknown,
+  photos: CapabilityVerificationPhotoInput,
+  task: CapabilityVerificationTaskSpec,
+  options?: CapabilityProofVerificationRuntimeOptions,
+): Promise<CapabilityProofVerificationResult>;
+export async function verifyCapabilityProof(
+  saved: unknown,
+  photos: CapabilityVerificationPhotoInput,
+  options?: CapabilityProofVerificationOptions,
+): Promise<CapabilityProofVerificationResult>;
+export async function verifyCapabilityProof(
+  saved: unknown,
+  photos: CapabilityVerificationPhotoInput,
+  taskOrOptions?: CapabilityVerificationTaskSpec | CapabilityProofVerificationOptions,
+  maybeRuntimeOptions?: CapabilityProofVerificationRuntimeOptions,
+): Promise<CapabilityProofVerificationResult> {
+  // Synchronously resolve arguments and snapshot all caller inputs BEFORE any await.
+  const directTask = isDirectTaskArgument(taskOrOptions);
+  const runtimeOptions: CapabilityProofVerificationOptions | undefined = directTask
+    ? maybeRuntimeOptions
+    : (taskOrOptions as CapabilityProofVerificationOptions | undefined);
+  const expectedRuntimeDigest = runtimeOptions?.expectedRuntimeDigest ?? CAPABILITY_RUNTIME_DIGEST;
+  const openSandbox: CapabilitySandboxFactory | null = runtimeOptions?.openSandbox
+    ?? (typeof document !== 'undefined' ? (def) => openBrowserCapabilitySandbox(def) : null);
+
+  const normalized = normalizeVerificationPhotos(photos);
+  const rawCallerTask: unknown = directTask
+    ? taskOrOptions
+    : (runtimeOptions?.task ?? normalized?.task);
+
+  const frozenTaskRes = freezeCapabilityTask(rawCallerTask, {
+    requireSentence: false,
+    runtimeLimits: runtimeOptions?.limits,
+    maskThresholdsFallback: directTask ? undefined : runtimeOptions?.maskThresholds,
+    thresholdPolicyFallback: directTask ? undefined : runtimeOptions?.thresholdPolicy,
+  });
+
+  const frozenSplitRes = normalized && frozenTaskRes.ok
+    ? freezeCapabilityPhotoSplit(normalized.samples, normalized.heldOut, frozenTaskRes.task)
+    : null;
+
+  const parsed = parseSavedCapabilityStructure(saved, false);
+
+  return verifySnapshottedCapabilityProof({
+    parsed,
+    normalized,
+    frozenTaskRes,
+    frozenSplitRes,
+    expectedRuntimeDigest,
+    openSandbox,
+  });
+}
+
 export type VerifiedSavedCapabilityOpenResult<TSession extends CapabilitySandboxSession> =
   | {
       readonly status: 'valid';
@@ -3229,7 +3279,8 @@ export type VerifiedSavedCapabilityOpenResult<TSession extends CapabilitySandbox
 /**
  * Verifies a saved capability proof against the caller's photos and task, and ONLY when
  * verification passes in this same call path, constructs a verified `CapabilityDefinition` with
- * empty `selfTests: []` (no dummy placeholder) and opens the sandbox session.
+ * empty `selfTests: []` (no dummy placeholder) from the exact pre-await snapshots and opens the
+ * sandbox session.
  *
  * Display-only fields (`saved.capabilityId`, `saved.name`, `saved.sentence`) are never consulted
  * during verification or execution configuration; the caller's frozen task remains authoritative.
@@ -3244,8 +3295,44 @@ export async function verifyAndOpenSavedCapabilitySandbox<
     readonly openSandbox: (definition: CapabilityDefinition) => TSession | Promise<TSession>;
   },
 ): Promise<VerifiedSavedCapabilityOpenResult<TSession>> {
-  const verification = await verifyCapabilityProof(saved, photos, task, options);
-  if (!verification.valid) {
+  // Synchronously snapshot saved record, task, photos, and runtime options BEFORE any await so
+  // mutating caller objects during verification can never redirect the final opened definition.
+  const optionsObj = typeof options === 'object' && options !== null ? options : null;
+  const openSandboxProp = optionsObj ? readOwnProp(optionsObj, 'openSandbox') : { present: false as const };
+  const expectedDigestProp = optionsObj ? readOwnProp(optionsObj, 'expectedRuntimeDigest') : { present: false as const };
+  const limitsProp = optionsObj ? readOwnProp(optionsObj, 'limits') : { present: false as const };
+
+  const openSandboxSnapshot: ((definition: CapabilityDefinition) => TSession | Promise<TSession>) | null =
+    openSandboxProp.present && typeof openSandboxProp.value === 'function'
+      ? (openSandboxProp.value as (definition: CapabilityDefinition) => TSession | Promise<TSession>)
+      : null;
+  const expectedRuntimeDigestSnapshot =
+    expectedDigestProp.present && typeof expectedDigestProp.value === 'string'
+      ? expectedDigestProp.value
+      : CAPABILITY_RUNTIME_DIGEST;
+  const runtimeLimitsSnapshot = limitsProp.present
+    ? (limitsProp.value as Partial<CapabilityLimits> | undefined)
+    : undefined;
+
+  const parsedSnapshot = parseSavedCapabilityStructure(saved, false);
+  const normalizedSnapshot = normalizeVerificationPhotos(photos);
+  const frozenTaskRes = freezeCapabilityTask(task, {
+    requireSentence: false,
+    runtimeLimits: runtimeLimitsSnapshot,
+  });
+  const frozenSplitRes = normalizedSnapshot && frozenTaskRes.ok
+    ? freezeCapabilityPhotoSplit(normalizedSnapshot.samples, normalizedSnapshot.heldOut, frozenTaskRes.task)
+    : null;
+
+  const verification = await verifySnapshottedCapabilityProof({
+    parsed: parsedSnapshot,
+    normalized: normalizedSnapshot,
+    frozenTaskRes,
+    frozenSplitRes,
+    expectedRuntimeDigest: expectedRuntimeDigestSnapshot,
+    openSandbox: openSandboxSnapshot,
+  });
+  if (!verification.valid || !parsedSnapshot || !frozenTaskRes.ok || !openSandboxSnapshot) {
     return Object.freeze({
       status: 'stale',
       valid: false,
@@ -3255,52 +3342,60 @@ export async function verifyAndOpenSavedCapabilitySandbox<
     });
   }
 
-  const parsed = parseSavedCapability(saved);
-  const frozenTaskRes = freezeCapabilityTask(task, {
-    requireSentence: false,
-    runtimeLimits: options.limits,
-  });
-  if (!parsed || !frozenTaskRes.ok) {
-    return Object.freeze({
-      status: 'stale',
-      valid: false,
-      verification: Object.freeze({
-        status: 'stale',
-        valid: false,
-        reasons: Object.freeze(['invalid-saved-capability'] as const),
-        details: Object.freeze(['Saved capability or caller task changed during verified open.']),
-        runtimeDigest: verification.runtimeDigest,
-      }),
-      definition: null,
-      session: null,
-    });
-  }
-
   const frozenTask = frozenTaskRes.task;
-  const inputKind: CapabilityInputKind = parsed.setReducerSource !== undefined
+  const inputKind: CapabilityInputKind = parsedSnapshot.setReducerSource !== undefined
     ? 'photo-and-set-summary'
     : 'photo-rgba8';
 
-  const definition = buildVerifiedSavedCapabilityDefinitionInternal({
+  const sourceDigest = computeCapabilitySourceDigest({
+    runtime: CAPABILITY_RUNTIME_ID,
+    stdRevision: parsedSnapshot.proof.stdRevision,
+    source: parsedSnapshot.source,
+    ...(parsedSnapshot.setReducerSource !== undefined
+      ? { setReducerSource: parsedSnapshot.setReducerSource }
+      : {}),
+  });
+  const withoutContentDigest: Omit<CapabilityDefinition, 'contentDigest'> = {
     schema: PROJECT_CAPABILITY_SCHEMA,
     capabilityId: frozenTask.capabilityId,
     version: 1,
     name: frozenTask.name,
     description: frozenTask.sentence.slice(0, 160),
     runtime: CAPABILITY_RUNTIME_ID,
-    stdRevision: parsed.proof.stdRevision,
+    stdRevision: parsedSnapshot.proof.stdRevision,
     stage: frozenTask.stage,
     inputKind,
     outputKind: frozenTask.outputKind,
-    ...(frozenTask.regionBound !== undefined ? { regionBound: frozenTask.regionBound } : {}),
-    ...(frozenTask.measurementSpec !== undefined ? { measurementSpec: frozenTask.measurementSpec } : {}),
-    limits: frozenTask.limits,
-    source: parsed.source,
-    ...(parsed.setReducerSource !== undefined ? { setReducerSource: parsed.setReducerSource } : {}),
+    ...(frozenTask.regionBound !== undefined
+      ? { regionBound: Object.freeze({ ...frozenTask.regionBound }) }
+      : {}),
+    ...(frozenTask.measurementSpec !== undefined
+      ? { measurementSpec: Object.freeze({ ...frozenTask.measurementSpec }) }
+      : {}),
+    limits: Object.freeze({ ...frozenTask.limits }),
+    source: parsedSnapshot.source,
+    sourceDigest,
+    ...(parsedSnapshot.setReducerSource !== undefined
+      ? { setReducerSource: parsedSnapshot.setReducerSource }
+      : {}),
     selfTests: Object.freeze([]),
+  };
+  const contentDigest = computeCapabilityDigest(withoutContentDigest);
+  const definition: CapabilityDefinition = Object.freeze({
+    ...withoutContentDigest,
+    contentDigest,
   });
 
-  const session = await options.openSandbox(definition);
+  // Mint empty-selfTest authority privately in this helper only after verification succeeded, and
+  // confirm full structural + digest validation before handing it to the snapshotted sandbox opener.
+  verifiedSavedEmptySelfTestDefs.add(definition);
+  const validated = parseCapabilityDefinition(definition);
+  if (validated !== definition) {
+    verifiedSavedEmptySelfTestDefs.delete(definition);
+    throw new Error(`Invalid verified capability definition '${frozenTask.capabilityId}'.`);
+  }
+
+  const session = await openSandboxSnapshot(definition);
   return Object.freeze({
     status: 'valid',
     valid: true,

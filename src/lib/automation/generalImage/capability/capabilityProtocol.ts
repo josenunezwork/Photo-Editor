@@ -16,6 +16,8 @@
 import { canonicalStableJson, type CanonicalJsonBudget } from '@/lib/automation/core/canonicalJson';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 
+import { isVerifiedSavedEmptySelfTestDefinition } from './capabilityProof';
+
 export const PROJECT_CAPABILITY_SCHEMA = 'project-capability-v1' as const;
 export const CAPABILITY_RUNTIME_ID = 'capability-js-v1' as const;
 export const CAPABILITY_STD_REVISION_V1 = 'capability-std-v1' as const;
@@ -168,29 +170,35 @@ export const CAPABILITY_JSON_BUDGET: CanonicalJsonBudget = Object.freeze({
   maxUtf8Bytes: CAPABILITY_HARD_CEILINGS.maxUntrustedJsonBytes,
 });
 
-const textEncoder = new TextEncoder();
+function getTextEncoder(): TextEncoder {
+  return new TextEncoder();
+}
 
 export function utf8ByteLength(value: string): number {
-  return textEncoder.encode(value).byteLength;
+  return getTextEncoder().encode(value).byteLength;
 }
 
 // FIPS 180-4 round constants for synchronous, zero-dependency SHA-256 in browser and Node.
-const SHA256_K = new Uint32Array([
-  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-]);
+// Returned from a hoisted function so digest helpers remain safe under any ESM evaluation order.
+function getSha256K(): readonly number[] {
+  return [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+}
 
 export function sha256BytesSync(input: Uint8Array, domain?: string): string {
+  const kTable = getSha256K();
   let bytes = input;
   if (domain !== undefined) {
     if (domain.includes('\u0000')) throw new TypeError('SHA-256 digest domains cannot contain NUL.');
-    const prefix = textEncoder.encode(`${domain}\u0000`);
+    const prefix = getTextEncoder().encode(`${domain}\u0000`);
     const combined = new Uint8Array(prefix.length + input.length);
     combined.set(prefix);
     combined.set(input, prefix.length);
@@ -242,7 +250,7 @@ export function sha256BytesSync(input: Uint8Array, domain?: string): string {
     for (let i = 0; i < 64; i += 1) {
       const s1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
       const ch = (e & f) ^ (~e & g);
-      const temp1 = (h + s1 + ch + SHA256_K[i]! + w[i]!) >>> 0;
+      const temp1 = (h + s1 + ch + kTable[i]! + w[i]!) >>> 0;
       const s0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
       const maj = (a & b) ^ (a & c) ^ (b & c);
       const temp2 = (s0 + maj) >>> 0;
@@ -273,7 +281,7 @@ export function sha256BytesSync(input: Uint8Array, domain?: string): string {
 }
 
 export function sha256Utf8Sync(text: string, domain?: string): string {
-  return sha256BytesSync(textEncoder.encode(text), domain);
+  return sha256BytesSync(getTextEncoder().encode(text), domain);
 }
 
 /** Memory allowed for one Worker call scales with input size: 64 MiB ceiling up to 4 MP, 96 MiB above. */
@@ -549,8 +557,6 @@ function validStageOutputPair(stage: unknown, outputKind: unknown): stage is Cap
   return false;
 }
 
-const verifiedSavedEmptySelfTestDefs = new WeakSet<CapabilityDefinition>();
-
 function parseCapabilityDefinitionCore(
   value: unknown,
   allowEmptySelfTests: boolean,
@@ -723,43 +729,17 @@ function parseCapabilityDefinitionCore(
 /**
  * Strict bounded parser for untrusted capability records. Returns a detached, frozen record or `null`.
  * Standalone definitions always require at least one self-test; empty `selfTests` are accepted only
- * for exact frozen definition objects minted by `verifyAndOpenSavedCapabilitySandbox` in the same
- * verified call path.
+ * for exact frozen definition objects minted privately by `verifyAndOpenSavedCapabilitySandbox` in
+ * `capabilityProof.ts` after verification succeeds. When a verified empty-selfTest definition passes
+ * full structural and digest re-validation, the same frozen verified object is returned so internal
+ * re-validation across sandbox open and worker/VM source generation preserves its authority without
+ * exposing any minting seam.
  */
 export function parseCapabilityDefinition(value: unknown): CapabilityDefinition | null {
-  const allowEmptySelfTests = typeof value === 'object'
-    && value !== null
-    && verifiedSavedEmptySelfTestDefs.has(value as CapabilityDefinition);
-  return parseCapabilityDefinitionCore(value, allowEmptySelfTests);
-}
-
-/**
- * Internal seam used exclusively by `capabilityProof.ts` immediately after `verifyCapabilityProof`
- * succeeds in the same call path, allowing an already-verified saved capability to open a sandbox
- * without dummy placeholder self-tests. Guarded by `capabilityCompiler.policy.test.ts`.
- */
-export function buildVerifiedSavedCapabilityDefinitionInternal(
-  input: CapabilityDefinitionInput,
-): CapabilityDefinition {
-  const sourceDigest = computeCapabilitySourceDigest({
-    runtime: input.runtime,
-    stdRevision: input.stdRevision,
-    source: input.source,
-    ...(input.setReducerSource !== undefined ? { setReducerSource: input.setReducerSource } : {}),
-  });
-  const withoutContentDigest: Omit<CapabilityDefinition, 'contentDigest'> = {
-    ...input,
-    sourceDigest,
-    selfTests: Object.freeze([]),
-  };
-  const contentDigest = computeCapabilityDigest(withoutContentDigest);
-  const candidate = { ...withoutContentDigest, contentDigest };
-  const validated = parseCapabilityDefinitionCore(candidate, true);
-  if (!validated) {
-    throw new Error(`Invalid verified capability definition '${input.capabilityId}'.`);
-  }
-  verifiedSavedEmptySelfTestDefs.add(validated);
-  return validated;
+  const allowEmptySelfTests = isVerifiedSavedEmptySelfTestDefinition(value);
+  const parsed = parseCapabilityDefinitionCore(value, allowEmptySelfTests);
+  if (!parsed) return null;
+  return allowEmptySelfTests ? (value as CapabilityDefinition) : parsed;
 }
 
 /** Bounds raw JSON byte size before calling `JSON.parse`, then runs `parseCapabilityDefinition`. */
@@ -1270,7 +1250,7 @@ export function encodeCapabilityBinaryReplyFrame(
   headerObj: Record<string, unknown>,
   payload?: ArrayBuffer | null,
 ): ArrayBuffer {
-  const headerBytes = textEncoder.encode(JSON.stringify(headerObj));
+  const headerBytes = getTextEncoder().encode(JSON.stringify(headerObj));
   if (headerBytes.byteLength === 0 || headerBytes.byteLength > CAPABILITY_BINARY_FRAME_HEADER_MAX_BYTES) {
     throw new CapabilitySandboxError('capability-invalid-worker-message', 'header-bytes-out-of-range');
   }

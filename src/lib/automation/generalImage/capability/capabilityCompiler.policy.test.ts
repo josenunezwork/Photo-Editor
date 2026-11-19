@@ -704,6 +704,16 @@ describe('capability sandbox production vs test-only entry boundary guard', () =
       },
       {
         symbol: 'buildVerifiedSavedCapabilityDefinitionInternal',
+        allowedRels: [],
+      },
+      {
+        symbol: 'verifiedSavedEmptySelfTestDefs',
+        allowedRels: [
+          'src/lib/automation/generalImage/capability/capabilityProof.ts',
+        ],
+      },
+      {
+        symbol: 'isVerifiedSavedEmptySelfTestDefinition',
         allowedRels: [
           'src/lib/automation/generalImage/capability/capabilityProtocol.ts',
           'src/lib/automation/generalImage/capability/capabilityProof.ts',

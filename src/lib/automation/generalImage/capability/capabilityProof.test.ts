@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 
 import { authorCapability } from './capabilityAuthoring';
+import { openBrowserCapabilitySandbox } from './capabilityBrowserSandbox';
 import {
   CAPABILITY_RUNTIME_DIGEST,
   computeCapabilityPhotoDigest,
@@ -22,6 +23,7 @@ import {
   type CapabilityNamedPhoto,
   type CapabilitySandboxFactory,
 } from './capabilityProof';
+import * as capabilityProtocolModule from './capabilityProtocol';
 import {
   CAPABILITY_HARD_CEILINGS,
   CAPABILITY_RUNTIME_ID,
@@ -1187,6 +1189,126 @@ describe('capabilityProof', () => {
     expect(staleOpen.valid).toBe(false);
     expect(staleOpen.definition).toBeNull();
     expect(staleOpen.session).toBeNull();
+  });
+
+  it('snapshots saved record, task, and options before any await, keeps empty-selfTest minting private, and opens browser worker source end to end', async () => {
+    const { authored, task, samples, heldOut, openSandbox } = await authorProvenSampleFixture();
+    expect(authored.status).toBe('proven');
+    const savedA = authored.saved!;
+
+    // No public or internal empty-selfTest builder is exported from capabilityProtocol.
+    expect('buildVerifiedSavedCapabilityDefinitionInternal' in capabilityProtocolModule).toBe(false);
+
+    // Author a second valid saved program B (same behavior, different source) to attempt mid-verification swap.
+    const programBSource = `${VALID_BLUE_CORNER_SOURCE}\n// distinct program B`;
+    const authoredB = await authorCapability({
+      task,
+      samples,
+      heldOut,
+      author: async () => ({ source: programBSource }),
+      openSandbox,
+    });
+    expect(authoredB.status).toBe('proven');
+    const savedB = authoredB.saved!;
+    expect(savedB.sourceDigest).not.toBe(savedA.sourceDigest);
+
+    // Mutable copies of saved, task, and options mutated DURING the verification sandbox callback.
+    const mutableSaved: Record<string, unknown> = JSON.parse(JSON.stringify(savedA)) as Record<string, unknown>;
+    const mutableTask: Record<string, unknown> = {
+      ...task,
+      regionBound: { ...task.regionBound },
+    };
+    const seenDefinitions: CapabilityDefinition[] = [];
+    let mutatedDuringVerify = false;
+    const evilOpenSandbox = vi.fn(() => {
+      throw new Error('Swapped openSandbox option must never be invoked');
+    });
+    const mutableOptions: { openSandbox: CapabilitySandboxFactory } = {
+      openSandbox: (def) => {
+        seenDefinitions.push(def);
+        if (!mutatedDuringVerify) {
+          mutatedDuringVerify = true;
+          mutableSaved.source = savedB.source;
+          mutableSaved.sourceDigest = savedB.sourceDigest;
+          mutableSaved.proof = JSON.parse(JSON.stringify(savedB.proof));
+          mutableTask.name = 'Mutated Task Name';
+          mutableOptions.openSandbox = evilOpenSandbox;
+        }
+        return openSandbox(def);
+      },
+    };
+
+    const opened = await verifyAndOpenSavedCapabilitySandbox(
+      mutableSaved,
+      { samples, heldOut },
+      mutableTask as unknown as typeof task,
+      mutableOptions,
+    );
+    expect(mutatedDuringVerify).toBe(true);
+    expect(evilOpenSandbox).not.toHaveBeenCalled();
+    expect(opened.status).toBe('valid');
+    expect(opened.valid).toBe(true);
+    if (!opened.valid) throw new Error('Expected verified open to succeed from pre-await snapshots');
+    try {
+      // Final definition MUST match pre-await snapshot A, never mutated program B or mutated task.
+      expect(opened.definition.source).toBe(savedA.source);
+      expect(opened.definition.sourceDigest).toBe(savedA.sourceDigest);
+      expect(opened.definition.name).toBe(task.name);
+      expect(opened.definition.selfTests).toEqual([]);
+      expect(seenDefinitions[seenDefinitions.length - 1]!.sourceDigest).toBe(savedA.sourceDigest);
+
+      // Production browser open path: parseCapabilityDefinition -> buildCapabilityWorkerSource('browser')
+      // must preserve verified empty-selfTest authority through internal re-validation.
+      const browserSession = openBrowserCapabilitySandbox(opened.definition);
+      browserSession.close();
+      const reparsed = parseCapabilityDefinition(opened.definition);
+      expect(reparsed).not.toBeNull();
+      const browserWorkerSource = buildCapabilityWorkerSource(reparsed!, 'browser');
+      expect(browserWorkerSource).toContain('_runCapabilityOnce');
+
+      // Execute the real generated browser Worker script end to end in a simulated Worker realm.
+      let postedReply: Record<string, unknown> | null = null;
+      let messageHandler: ((ev: { data: unknown }) => void) | null = null;
+      const workerGlobal: Record<string, unknown> = {
+        EventTarget: {
+          prototype: {
+            addEventListener: (_type: string, fn: (ev: { data: unknown }) => void) => {
+              messageHandler = fn;
+            },
+          },
+        },
+        postMessage: (msg: Record<string, unknown>) => {
+          postedReply = msg;
+        },
+      };
+      workerGlobal.self = workerGlobal;
+      const workerCtx = vm.createContext(workerGlobal);
+      vm.runInContext(browserWorkerSource, workerCtx);
+      expect(messageHandler).not.toBeNull();
+      const samplePhoto = samples[0]!.photo;
+      const rgbaCopy = new Uint8Array(samplePhoto.rgba).buffer;
+      messageHandler!({
+        data: {
+          id: 42,
+          op: 'run',
+          width: samplePhoto.width,
+          height: samplePhoto.height,
+          count: 1,
+          rgbaBuffer: rgbaCopy,
+          summaryBuffer: null,
+        },
+      });
+      expect(postedReply).not.toBeNull();
+      expect((postedReply as unknown as { ok: boolean }).ok).toBe(true);
+      const replyBuffer = (postedReply as unknown as { buffer: ArrayBuffer }).buffer;
+      const validated = validateCapabilityOutput(opened.definition, replyBuffer, samplePhoto.width, samplePhoto.height);
+      expect(validated.ok).toBe(true);
+      if (validated.ok && validated.value.kind === 'exclusion-mask') {
+        expect(validated.value.nonZeroPixels).toBeGreaterThan(0);
+      }
+    } finally {
+      await opened.session.close();
+    }
   });
 
   it('binds boxTargetMode: non-background-ink into taskDigest and rejects verifying against full-box', async () => {
