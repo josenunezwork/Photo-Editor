@@ -123,7 +123,12 @@ import {
 } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { releaseGeneralImagePixelStringCache } from '@/lib/automation/generalImage/pixelStringCache';
-import type { GeneralImageEditScope, GeneralImageWholePhotoFlag } from '@/lib/automation/generalImage/editScope';
+import {
+  isWholePhotoEngineRegionCoverage,
+  measureMaskEditableFraction,
+  type GeneralImageEditScope,
+  type GeneralImageWholePhotoFlag,
+} from '@/lib/automation/generalImage/editScope';
 import { buildGeneralImagePixelLockSummary, createCanonicalApprovedRegion, enforceServiceCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
 import { renderRegionOverlayPixels } from '@/lib/automation/generalImage/regionOverlay';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
@@ -1673,6 +1678,7 @@ export function createGeneralImageTaskController(
               binding: input.binding,
               region,
               baseRegionKey: inheritedKey,
+              origin: originalMask !== null || input.canonicalRegionKey ? 'user-drawn' : 'engine-region',
             });
             if (registered !== null) resolvedCanonicalRegionKey = registered;
           }
@@ -3376,19 +3382,31 @@ export function createGeneralImageTaskController(
           } else continuationReviews.reset();
         }
         if (proposal.reference && (!originalReferenceCapability() || requestRevision !== view.intentRevision || pendingDirection !== null)) { feedback = GENERAL_IMAGE_ORIGINAL_REFERENCE_COPY.unavailable; continue; }
-        // Structural edit-scope rule: every image-model edit requires either an effective region/mask
-        // OR the task's recorded user-click whole-photo flag. Never guess from words; pause before any reservation.
-        const hasEffectiveRegion = Boolean(
-          repairSelection
-            ? repairSelection.footprint !== null
-            : (proposal.targetRegionId !== undefined || (mask !== null && proposal.maskAssetId === mask.id)),
-        );
+        // Structural edit-scope rule: scope is judged on the FINAL effective editable region at send time.
+        // An engine-derived region (no user-drawn mask) covering >= 90% of the photo IS whole-photo scope
+        // and requires the person's explicit click grant for this turn; a user-drawn mask is always allowed.
+        const sendTargetRegion = proposal.targetRegionId === undefined
+          ? null
+          : regionState.resources.get(proposal.targetRegionId) ?? null;
+        const sendEffectiveMask = repairSelection
+          ? repairSelection.footprint
+          : sendTargetRegion !== null
+            ? effectiveRegionMaskAsset(sendTargetRegion, mask)
+            : mask !== null && proposal.maskAssetId === mask.id
+              ? mask
+              : null;
+        const engineRegionIsWholePhoto = mask === null && sendEffectiveMask !== null && (() => {
+          const decoded = decodeGeneralImagePixels(sendEffectiveMask);
+          if (!decoded) return true;
+          return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, sendEffectiveMask.width * sendEffectiveMask.height));
+        })();
+        const hasBoundedArea = sendEffectiveMask !== null && !engineRegionIsWholePhoto;
         const wholePhotoScope = currentWholePhotoScope();
-        if (!hasEffectiveRegion && wholePhotoScope === null) {
+        if (!hasBoundedArea && wholePhotoScope === null) {
           pauseForEditScope(proposal, request, requestRevision);
           return;
         }
-        dispatchedEditScope = hasEffectiveRegion ? Object.freeze({ kind: 'region' as const }) : wholePhotoScope!;
+        dispatchedEditScope = hasBoundedArea ? Object.freeze({ kind: 'region' as const }) : wholePhotoScope!;
         if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         const reserved = serviceCeiling;
         assignmentReserved += reserved; taskImageCeilings += reserved; taskImageCalls += 1;
@@ -3988,7 +4006,16 @@ export function createGeneralImageTaskController(
           const wholePhotoForKeep = activeWholePhoto
             ? Object.freeze({ taskId: activeWholePhoto.taskId, turnId: activeWholePhoto.turnId, grantedBy: activeWholePhoto.grantedBy })
             : null;
-          if (composition !== undefined) {
+          const keepEffectiveMask = candidateEffectiveMasks.get(candidate.id) ?? null;
+          const keepUserMask = maskAsset(input.assets);
+          const candidateIsWholePhotoEngineRegion = keepUserMask === null && !input.canonicalRegionKey && keepEffectiveMask !== null && (() => {
+            const decoded = decodeGeneralImagePixels(keepEffectiveMask);
+            if (!decoded) return true;
+            return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, keepEffectiveMask.width * keepEffectiveMask.height));
+          })();
+          if (candidateIsWholePhotoEngineRegion && wholePhotoForKeep === null) {
+            result = Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
+          } else if (composition !== undefined) {
             if (canvas.registerCanonicalRegion && candidateIsAreaEdit) {
               const expectedKey = candidate.canonicalRegionKey ?? null;
               if (!expectedKey || composition.canonicalRegionKey !== expectedKey) {
@@ -4010,7 +4037,11 @@ export function createGeneralImageTaskController(
               name: `General image step ${view.step}`,
               form,
               ...(candidateIsAreaEdit
-                ? { areaEdit: true, canonicalRegionKey: candidate.canonicalRegionKey ?? input.canonicalRegionKey ?? null }
+                ? {
+                    areaEdit: true,
+                    canonicalRegionKey: candidate.canonicalRegionKey ?? input.canonicalRegionKey ?? null,
+                    ...(wholePhotoForKeep !== null ? { wholePhotoScope: wholePhotoForKeep } : {}),
+                  }
                 : wholePhotoForKeep !== null
                   ? { wholePhotoScope: wholePhotoForKeep }
                   : {}),

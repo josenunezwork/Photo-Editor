@@ -87,7 +87,12 @@ import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './
 import { cleanSam31ResponseMasks, samMaskSubtract } from './samMaskCleanup';
 import { filterRepeatedPaneBank } from './samBankRegularity';
 import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
-import { isAdmittedImageEditScope, parseGeneralImageWholePhotoGrantRequest } from '@/lib/automation/generalImage/editScope';
+import {
+  isAdmittedImageEditScope,
+  isWholePhotoEngineRegionCoverage,
+  measureMaskEditableFraction,
+  parseGeneralImageWholePhotoGrantRequest,
+} from '@/lib/automation/generalImage/editScope';
 import { GeneralImageRegionAdmissionError, GeneralImageTaskRegionRegistry, executeGeneralImageRegionChain, generalImageRegionRefusalReason, regionChainAllowsImage, type GeneralImageRegionChainAdmission, type GeneralImageTaskRegionCapacityReservation } from './taskRegionRegistry';
 import { GeneralImageServiceScheduler, GeneralImageSchedulerBusyError } from './serviceScheduler';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -1787,8 +1792,15 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (!await validImageMethodExecution(parsed, imageService!,supportSetCap) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (!grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry)) { if(child) child.finish(); send(response,409,{code:'task-unavailable'},origin); return; }
       // Last-door edit-scope guarantee for non-repair calls (ordinary, retries, current-photo, resumed tasks, methods, collection children):
-      // check the worker's own grant table before consuming working input or reserving budget/slots.
-      if (!parsed.repairInput && !isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: (targetMask ?? parsed.mask) !== null, hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(parsed.taskId, parsed.intentEpoch, grant), editScope: parsed.editScope })) {
+      // judge scope on the FINAL effective editable mask after derive/union/grow/invert and person subtraction,
+      // before consuming working input or reserving budget/slots. A user-drawn mask (parsed.mask !== null) is always allowed.
+      const isWholePhotoEngineMask = (maskPixels: GeneralImagePixels | null): boolean => {
+        if (parsed.mask !== null || maskPixels === null) return false;
+        const decoded = decodeGeneralImagePixels(maskPixels);
+        if (!decoded) return true;
+        return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, maskPixels.width * maskPixels.height));
+      };
+      if (!parsed.repairInput && !isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: (targetMask ?? parsed.mask) !== null, effectiveMaskIsWholePhotoEngineRegion: isWholePhotoEngineMask(targetMask), hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(parsed.taskId, parsed.intentEpoch, grant), editScope: parsed.editScope })) {
         if (child) child.finish();
         send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
         return;
@@ -1799,7 +1811,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const consumedInput=repairInput??currentInput,currentPixels=consumedInput?.pixels??null;
       const effectiveMask=repairInput?repairInput.effectiveMask:targetMask??parsed.mask;
       if(consumedInput&&inputRegistry)workingExecution={registry:inputRegistry,token:consumedInput.token};
-      if (!isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: effectiveMask !== null, hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(parsed.taskId, parsed.intentEpoch, grant), editScope: parsed.editScope })) {
+      if (!isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: effectiveMask !== null, effectiveMaskIsWholePhotoEngineRegion: isWholePhotoEngineMask(effectiveMask), hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(parsed.taskId, parsed.intentEpoch, grant), editScope: parsed.editScope })) {
         if (child) child.finish();
         send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
         return;

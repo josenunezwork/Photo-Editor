@@ -10,6 +10,38 @@ import { readExactDataRecord } from '@/lib/automation/core/exactData';
 
 const TASK_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 
+/**
+ * Coverage threshold above which an engine-derived effective editable region (after derive,
+ * union, grow, invert, and person subtraction) is classified as whole-photo scope and requires
+ * the person's explicit whole-photo click grant for that task and turn.
+ * A mask explicitly drawn by the person is always allowed as their own area regardless of coverage.
+ */
+export const GENERAL_IMAGE_WHOLE_PHOTO_REGION_COVERAGE_THRESHOLD = 0.9;
+
+/** Measures the editable pixel fraction (0..1) of an alpha8 or RGBA8 mask buffer. */
+export function measureMaskEditableFraction(mask: Uint8Array, pixelCount: number): number {
+  if (!Number.isSafeInteger(pixelCount) || pixelCount < 1) return 0;
+  let editable = 0;
+  if (mask.length === pixelCount) {
+    for (let i = 0; i < pixelCount; i += 1) {
+      if (mask[i]! > 0) editable += 1;
+    }
+    return editable / pixelCount;
+  }
+  if (mask.length === pixelCount * 4) {
+    for (let i = 3; i < mask.length; i += 4) {
+      if (mask[i]! > 0) editable += 1;
+    }
+    return editable / pixelCount;
+  }
+  return 0;
+}
+
+/** True when an engine-derived effective region covers at least 90% of the photo (whole-photo scope). */
+export function isWholePhotoEngineRegionCoverage(editableFraction: number): boolean {
+  return Number.isFinite(editableFraction) && editableFraction >= GENERAL_IMAGE_WHOLE_PHOTO_REGION_COVERAGE_THRESHOLD;
+}
+
 export interface GeneralImageWholePhotoFlag {
   readonly taskId: string;
   readonly turnId: number;
@@ -120,7 +152,13 @@ export interface AdmittedImageEditScopeInput {
   readonly taskId: string;
   readonly intentEpoch: number;
   readonly hasEffectiveMask: boolean;
-  /** True ONLY when the worker's own grant table holds a live, non-expired grant for this taskId and turnId <= intentEpoch. */
+  /**
+   * True when the final effective mask is an engine-derived region (not drawn by the person)
+   * covering at least `GENERAL_IMAGE_WHOLE_PHOTO_REGION_COVERAGE_THRESHOLD` (90%) of the photo.
+   * Treated identically to whole-photo scope: requires a worker-held whole-photo grant.
+   */
+  readonly effectiveMaskIsWholePhotoEngineRegion?: boolean;
+  /** True ONLY when the worker's own grant table holds a live, non-expired grant for this taskId and turnId === intentEpoch. */
   readonly hasWorkerWholePhotoGrant: boolean;
   readonly editScope?: GeneralImageEditScope | undefined;
 }
@@ -128,14 +166,16 @@ export interface AdmittedImageEditScopeInput {
 /**
  * Last-door scope check for every image-model dispatch:
  * - Any `whole-photo` claim inside the request body is ALWAYS refused (a request cannot self-authorize).
- * - With a region/mask: admitted when no contradictory `whole-photo` claim was sent.
- * - Without a region/mask: admitted ONLY when the worker's own grant table holds a valid grant for THIS exact task.
+ * - With a bounded area (or user-drawn mask): admitted when no contradictory `whole-photo` claim was sent.
+ * - Without a mask, OR with an engine-derived effective region covering >= 90% of the photo:
+ *   admitted ONLY when the worker's own grant table holds a valid grant for THIS exact task and turn.
  */
 export function isAdmittedImageEditScope(input: AdmittedImageEditScopeInput): boolean {
   if (input.editScope?.kind === 'whole-photo') {
     return false;
   }
-  if (input.hasEffectiveMask) {
+  const actsAsWholePhoto = !input.hasEffectiveMask || input.effectiveMaskIsWholePhotoEngineRegion === true;
+  if (!actsAsWholePhoto) {
     return input.editScope === undefined || input.editScope.kind === 'region';
   }
   return (
@@ -143,6 +183,6 @@ export function isAdmittedImageEditScope(input: AdmittedImageEditScopeInput): bo
     && TASK_ID_RE.test(input.taskId)
     && Number.isSafeInteger(input.intentEpoch)
     && input.intentEpoch >= 0
-    && input.editScope === undefined
+    && (input.editScope === undefined || (input.hasEffectiveMask && input.editScope.kind === 'region'))
   );
 }

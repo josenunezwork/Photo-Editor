@@ -43,6 +43,7 @@ import {
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import {
   isGeneralImageWholePhotoFlag,
+  isWholePhotoEngineRegionCoverage,
   type GeneralImageWholePhotoFlag,
 } from '@/lib/automation/generalImage/editScope';
 import {
@@ -757,10 +758,10 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
   let nextCanonicalRegion = 1;
   let stagedCompositionBytes = 0;
   const captures = new WeakMap<object, SourceRecord>();
-  const canonicalRegionStore = new Map<string, Readonly<{ documentId: string; region: CanonicalApprovedRegion }>>();
-  const storeCanonicalRegion = (documentId: string, region: CanonicalApprovedRegion): string => {
+  const canonicalRegionStore = new Map<string, Readonly<{ documentId: string; region: CanonicalApprovedRegion; origin: 'user-drawn' | 'engine-region' }>>();
+  const storeCanonicalRegion = (documentId: string, region: CanonicalApprovedRegion, origin: 'user-drawn' | 'engine-region' = 'user-drawn'): string => {
     const key = `canonical-region-${nextCanonicalRegion++}-${region.sha256.slice(0, 12)}`;
-    canonicalRegionStore.set(key, Object.freeze({ documentId, region }));
+    canonicalRegionStore.set(key, Object.freeze({ documentId, region, origin }));
     while (canonicalRegionStore.size > 256) {
       const oldest = canonicalRegionStore.keys().next().value;
       if (oldest === undefined) break;
@@ -768,6 +769,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     }
     return key;
   };
+  const canonicalRegionRequiresWholePhotoGrant = (
+    stored: Readonly<{ region: CanonicalApprovedRegion; origin: 'user-drawn' | 'engine-region' }>,
+  ): boolean => (
+    stored.origin === 'engine-region'
+    && isWholePhotoEngineRegionCoverage(stored.region.editablePixels / (stored.region.width * stored.region.height))
+  );
   /**
    * Single internal commit boundary for every Keep path in this host.
    * Requires a VerifiedKeepScope (verified canonical region OR recorded whole-photo scope);
@@ -1450,7 +1457,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         ...(canonicalRegionKey ? { canonicalRegionKey } : {}),
       }));
     },
-    registerCanonicalRegion: async ({ binding, region, baseRegionKey }: Parameters<NonNullable<GeneralImageCanvasPort['registerCanonicalRegion']>>[0]): Promise<string | null> => {
+    registerCanonicalRegion: async ({ binding, region, baseRegionKey, origin }: Parameters<NonNullable<GeneralImageCanvasPort['registerCanonicalRegion']>>[0]): Promise<string | null> => {
       const state = useEditorStore.getState();
       const target = state.document;
       const capture = captures.get(binding);
@@ -1473,6 +1480,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       }
       const effectiveBaseKey = baseRegionKey ?? bindingCanonicalRegionKeys.get(binding) ?? null;
       let effectiveRegion = region;
+      let resolvedOrigin: 'user-drawn' | 'engine-region' = origin ?? 'engine-region';
       if (effectiveBaseKey !== null) {
         const baseStored = canonicalRegionStore.get(effectiveBaseKey) ?? null;
         if (
@@ -1485,9 +1493,10 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           return null;
         }
         effectiveRegion = await intersectCanonicalApprovedRegion(baseStored.region, region.alpha8);
+        if (baseStored.origin === 'user-drawn') resolvedOrigin = 'user-drawn';
       }
       if (effectiveRegion.editablePixels === 0) return null;
-      return storeCanonicalRegion(target.id, effectiveRegion);
+      return storeCanonicalRegion(target.id, effectiveRegion, resolvedOrigin);
     },
     // ── 5. Full-Resolution Candidate Publication ──────────────────────────────
     publish: async ({ binding, pixels, name, form, canonicalRegionKey, areaEdit, wholePhotoScope, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
@@ -1570,6 +1579,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           }
           activeCanonicalRegion = stored.region;
           resolvedCanonicalKey = lookupKey;
+          if (canonicalRegionRequiresWholePhotoGrant(stored) && !isGeneralImageWholePhotoFlag(wholePhotoScope)) {
+            return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
+          }
           if (activeCanonicalRegion.editablePixels === 0) {
             return Object.freeze({
               status: 'invalid' as const,
@@ -2117,7 +2129,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
               : baseStoredRegion;
           }
           if (finalCanonicalRegion !== null) {
-            resolvedCanonicalRegionKey = storeCanonicalRegion(target.id, finalCanonicalRegion);
+            const stageOrigin: 'user-drawn' | 'engine-region' = protectionMask !== null || baseStoredRegion !== null ? 'user-drawn' : 'engine-region';
+            resolvedCanonicalRegionKey = storeCanonicalRegion(target.id, finalCanonicalRegion, stageOrigin);
+          }
+          if (isGeneralImageWholePhotoFlag(wholePhotoScope)) {
+            resolvedWholePhotoScope = wholePhotoScope;
           }
         }
         if (!generalImageSignalIsLive(signal)) return null;
@@ -2313,7 +2329,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
                 : nativeBaseRegion;
             }
             if (nativeCanonicalRegion !== null) {
-              nativeCanonicalRegionKey = storeCanonicalRegion(target.id, nativeCanonicalRegion);
+              const nativeOrigin: 'user-drawn' | 'engine-region' = input.protectionMask !== null || nativeBaseRegion !== null ? 'user-drawn' : 'engine-region';
+              nativeCanonicalRegionKey = storeCanonicalRegion(target.id, nativeCanonicalRegion, nativeOrigin);
+              if (isGeneralImageWholePhotoFlag(input.wholePhotoScope)) nativeWholePhotoScope = input.wholePhotoScope;
             } else if (isGeneralImageWholePhotoFlag(input.wholePhotoScope)) {
               nativeWholePhotoScope = input.wholePhotoScope;
             } else {
@@ -2404,6 +2422,10 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
                 return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.missingCanonicalRegion });
               }
             }
+          }
+          if (canonicalRegionRequiresWholePhotoGrant(stored) && !isGeneralImageWholePhotoFlag(staged.wholePhotoScope)) {
+            releaseStagedInsideGate(stagedId);
+            return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
           }
           let beforeDoc: { width: number; height: number; data: Uint8Array };
           let afterDoc: { width: number; height: number; data: Uint8Array };

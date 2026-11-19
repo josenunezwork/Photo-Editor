@@ -137,6 +137,7 @@ describe('general image canvas host', () => {
       plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject cutout' },
       regions: [await sourceBoundRegion(capture.asset, [255, 255])],
       protectionMask: null,
+      wholePhotoScope: { taskId: 'task-cutout', turnId: 0, grantedBy: 'user-click' },
       signal: controller.signal,
     });
     if (!staged || !('stagedId' in staged)) throw new Error('Expected staged composition.');
@@ -243,7 +244,7 @@ describe('general image canvas host', () => {
     const signal = new AbortController().signal;
     const capture = await port.capture(signal);
     if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
-    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal });
+    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, wholePhotoScope: { taskId: 'task-adj', turnId: 0, grantedBy: 'user-click' }, signal });
     if (!staged || !('stagedId' in staged)) throw new Error('Expected staged adjustment.');
     await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toMatchObject({ status: 'published' });
     expect(useEditorStore.getState().document?.layers[1]?.effects[0]?.params).toMatchObject(plan.values);
@@ -271,7 +272,7 @@ describe('general image canvas host', () => {
     const started = new Promise<void>(resolve => { entered = resolve; });
     const blocker = automationExecutionGate.runExclusive(async () => { entered(); await held; });
     await started;
-    const pending = port.stageComposition({ binding: capture.binding, source: capture.asset, plan, regions, protectionMask: null, signal });
+    const pending = port.stageComposition({ binding: capture.binding, source: capture.asset, plan, regions, protectionMask: null, wholePhotoScope: { taskId: 'task-cb', turnId: 0, grantedBy: 'user-click' }, signal });
     cyanRed[1] = 0.9; magentaGreen[0] = 0.9; yellowBlue[2] = 0.9;
     release(); await blocker;
     const staged = await pending;
@@ -325,7 +326,7 @@ describe('general image canvas host', () => {
     const signal = new AbortController().signal;
     const capture = await port.capture(signal);
     if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
-    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'layer-transform', regionId: 'subject', x: 3, y: 2, scale: 2, rotation: 15, name: 'Framed subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal });
+    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'layer-transform', regionId: 'subject', x: 3, y: 2, scale: 2, rotation: 15, name: 'Framed subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, wholePhotoScope: { taskId: 'task-xform', turnId: 0, grantedBy: 'user-click' }, signal });
     expect(staged).not.toBeNull();
     if (!staged || !('stagedId' in staged)) throw new Error('Expected staged composition.');
     await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toMatchObject({ status: 'published', form: 'replacement' });

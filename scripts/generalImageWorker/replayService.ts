@@ -17,7 +17,12 @@ import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageRegionChainRequest, parseGeneralImageModelRequest, parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
-import { isAdmittedImageEditScope, parseGeneralImageWholePhotoGrantRequest } from '@/lib/automation/generalImage/editScope';
+import {
+  isAdmittedImageEditScope,
+  isWholePhotoEngineRegionCoverage,
+  measureMaskEditableFraction,
+  parseGeneralImageWholePhotoGrantRequest,
+} from '@/lib/automation/generalImage/editScope';
 import { parseGeneralImageImageVariantsRequest } from '@/lib/automation/generalImage/imageVariantProtocol';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REGION_CHAIN_FEATURE, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, type GeneralImageModelRequest, type GeneralImageRegionChainProposal } from '@/lib/automation/generalImage/types';
@@ -193,10 +198,16 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
           && task.wholePhotoGrant.turnId === task.planner.intentEpoch
           && task.wholePhotoGrant.expiresAt > Date.now(),
         );
+        const effectiveMaskIsWholePhotoEngineRegion = Boolean(
+          parsed.mask === null
+          && effective !== null
+          && isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(effective, parsed.source.width * parsed.source.height)),
+        );
         if (!isAdmittedImageEditScope({
           taskId: parsed.taskId,
           intentEpoch: parsed.intentEpoch,
           hasEffectiveMask: parsed.mask !== null || Boolean(effective),
+          effectiveMaskIsWholePhotoEngineRegion,
           hasWorkerWholePhotoGrant,
           editScope: parsed.editScope,
         })) {
