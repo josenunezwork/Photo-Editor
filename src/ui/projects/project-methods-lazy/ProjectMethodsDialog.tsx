@@ -520,7 +520,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const markScopePhotos = sourcePhotos.length ? sourcePhotos : project.documents;
   const markScopeIsSubset = markScopePhotos.length < project.documents.length;
   const markScopeKey = useMemo(
-    () => markScopePhotos.map(documentContentVersionKey).join('|'),
+    () => markScopePhotos.map(documentContentVersionKey).sort().join('|'),
     [markScopePhotos],
   );
   const [brandMarksState, setBrandMarksState] = useState<{ readonly key: string; readonly markSet: BrandMarkSet | null } | null>(null);
