@@ -13,7 +13,11 @@ vi.mock('@/lib/project/photoshop', () => ({ parsePhotoshopBuffer: vi.fn() }));
 vi.mock('@/lib/project/gimpshop', () => ({ parseGimpshopProject: vi.fn() }));
 vi.mock('@/lib/project/openRaster', () => ({ parseOpenRasterArchive: vi.fn() }));
 vi.mock('./syncArchive', () => ({ decodePngToPixels: vi.fn(), decodeInterchangePngToPixels: vi.fn() }));
-vi.mock('./projectDocuments', () => ({ saveProjectDocumentSnapshotAtIdV1: vi.fn(), discardFreshProjectDocumentSnapshotV1: vi.fn() }));
+vi.mock('./projectDocuments', () => ({
+  saveProjectDocumentSnapshotAtIdV1: vi.fn(),
+  discardFreshProjectDocumentSnapshotV1: vi.fn(),
+  loadProjectDocumentSnapshot: vi.fn(),
+}));
 
 import { openImageFile } from '@/lib/image/open';
 import { parsePhotoshopBuffer } from '@/lib/project/photoshop';
@@ -21,7 +25,11 @@ import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
 
 import { decodePngToPixels } from './syncArchive';
-import { discardFreshProjectDocumentSnapshotV1, saveProjectDocumentSnapshotAtIdV1 } from './projectDocuments';
+import {
+  discardFreshProjectDocumentSnapshotV1,
+  loadProjectDocumentSnapshot,
+  saveProjectDocumentSnapshotAtIdV1,
+} from './projectDocuments';
 import {
   discardIngestedSnapshots,
   INGEST_WRITE_BATCH,
@@ -41,6 +49,7 @@ const parseOpenRasterArchiveMock = vi.mocked(parseOpenRasterArchive);
 const decodePngToPixelsMock = vi.mocked(decodePngToPixels);
 const saveSnapshotMock = vi.mocked(saveProjectDocumentSnapshotAtIdV1);
 const discardSnapshotMock = vi.mocked(discardFreshProjectDocumentSnapshotV1);
+const loadSnapshotMock = vi.mocked(loadProjectDocumentSnapshot);
 
 function makeFile(name: string): File {
   return new File([new Uint8Array([1, 2, 3, 4])], name, { type: 'application/octet-stream' });
@@ -742,23 +751,51 @@ describe('photos already read when storage runs out', () => {
     }
   });
 
-  it('skips dropped files matching an existing photo or archived original by name, pixel size, and bytes, while importing different bytes of the same size', async () => {
+  it('skips dropped files only when the stored copy is provably readable and its bytes match now, importing whenever handles fail, snapshots are missing, or bytes differ', async () => {
     const bytesA = new Uint8Array([10, 20, 30, 40]);
     const bytesB = new Uint8Array([50, 60, 70, 80]);
     const bytesDiff = new Uint8Array([99, 98, 97, 96]);
     const fileA = new File([bytesA], '01-61362GY-A_f1.jpg', { type: 'image/jpeg' });
     const fileB = new File([bytesB], '02-62362TN-A_f.jpg', { type: 'image/jpeg' });
     const fileDiff = new File([bytesDiff], '03-63362BL-A_f1.jpg', { type: 'image/jpeg' });
+    const pixelsA = pixels(10, 10, 11);
+    const pixelsB = pixels(4, 4, 22);
+    const pixelsDiff = pixels(4, 4, 33);
 
     openImageFileMock.mockImplementation(async (file: File) => {
       if (file.name.startsWith('01-')) {
-        return { width: 1000, height: 1000, originalWidth: 1000, originalHeight: 1000, pixels: pixels(1, 1) } as never;
+        return { width: 10, height: 10, originalWidth: 10, originalHeight: 10, pixels: pixelsA } as never;
       }
-      return { width: 320, height: 320, originalWidth: 320, originalHeight: 320, pixels: pixels(1, 1) } as never;
+      if (file.name.startsWith('02-')) {
+        return { width: 4, height: 4, originalWidth: 4, originalHeight: 4, pixels: pixelsB } as never;
+      }
+      return { width: 4, height: 4, originalWidth: 4, originalHeight: 4, pixels: pixelsDiff } as never;
     });
-    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'snap-new', estimatedBytes: 1024, fidelity: 'editable' });
+    const storedSnapshots = new Map<string, { width: number; height: number; composite: PixelBuffer }>();
+    let snapSeq = 0;
+    saveSnapshotMock.mockImplementation(async (input) => {
+      snapSeq += 1;
+      const tileDocumentId = `snap-${snapSeq}`;
+      storedSnapshots.set(tileDocumentId, {
+        width: input.document.width,
+        height: input.document.height,
+        composite: input.composite,
+      });
+      return { tileDocumentId, estimatedBytes: 1024, fidelity: 'editable' };
+    });
+    loadSnapshotMock.mockImplementation(async (tileDocumentId: string) => {
+      const entry = storedSnapshots.get(tileDocumentId);
+      if (!entry) return null;
+      return {
+        fidelity: 'editable',
+        document: { width: entry.width, height: entry.height, layers: [{ id: 'l1', type: 'raster', hasMask: false }] } as never,
+        composite: entry.composite,
+        layerPixels: new Map([['l1', entry.composite]]),
+        maskPixels: new Map(),
+      };
+    });
 
-    // First import establishes sourceByteHash on the ingested refs.
+    // First import establishes sourceByteHash on the ingested refs and stores their snapshots.
     const initial = captureRefs();
     const first = await ingestFilesToProject([{ file: fileA }, { file: fileB }], 'p1', initial.deps);
     expect(first.added).toBe(2);
@@ -766,23 +803,25 @@ describe('photos already read when storage runs out', () => {
     expect(initial.refs[1]!.sourceByteHash).toMatch(/^[0-9a-f]{64}$/u);
 
     // Simulate fileB having been replaced by a larger file, archiving original fileB in versions[0].
+    const archivedTileId = initial.refs[1]!.source.kind === 'snapshot' ? initial.refs[1]!.source.tileDocumentId : '';
     const existingDocuments: LibraryDocumentRef[] = [
       initial.refs[0]!,
       {
         ...initial.refs[1]!,
-        width: 1000,
-        height: 1000,
+        width: 10,
+        height: 10,
+        source: { kind: 'snapshot', tileDocumentId: 'snap-head-replaced', fidelity: 'editable' },
         sourceByteHash: 'a'.repeat(64),
         versions: [
           {
             id: 'ver-orig',
-            tileDocumentId: 'tile-orig-b',
+            tileDocumentId: archivedTileId,
             savedAt: 1,
             estimatedBytes: 512,
             revisionAtSave: 1,
             title: initial.refs[1]!.title,
-            width: 320,
-            height: 320,
+            width: 4,
+            height: 4,
             sourceByteHash: initial.refs[1]!.sourceByteHash,
           },
         ],
@@ -791,8 +830,8 @@ describe('photos already read when storage runs out', () => {
         ...initial.refs[1]!,
         id: 'doc-c',
         title: '03-63362BL-A_f1',
-        width: 320,
-        height: 320,
+        width: 4,
+        height: 4,
         sourceByteHash: 'b'.repeat(64),
       },
     ];
@@ -820,5 +859,187 @@ describe('photos already read when storage runs out', () => {
       .toBe('27 photos are already in this project.');
     expect(ingestSummaryToast({ added: 0, alreadyInProject: 1, skipped: [], total: 1, stopped: false }))
       .toBe('1 photo is already in this project.');
+  });
+
+  it('imports a dropped file when the matching linked handle is moved, unreadable, or has changed bytes on disk', async () => {
+    const originalBytes = new Uint8Array([1, 2, 3, 4, 5, 6]);
+    const modifiedSameLength = new Uint8Array([9, 2, 3, 4, 5, 6]);
+    const file = new File([originalBytes], 'moved.png', { type: 'image/png' });
+    openImageFileMock.mockResolvedValue({
+      width: 8,
+      height: 8,
+      originalWidth: 8,
+      originalHeight: 8,
+      pixels: pixels(8, 8, 7),
+    } as never);
+    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'snap-rescued', estimatedBytes: 256, fidelity: 'editable' });
+
+    const readableHandle = {
+      kind: 'file',
+      name: 'moved.png',
+      queryPermission: vi.fn(async () => 'granted' as PermissionState),
+      getFile: vi.fn(async () => new File([originalBytes], 'moved.png', { type: 'image/png' })),
+    } as unknown as FileSystemFileHandle;
+
+    const first = captureRefs();
+    await ingestFilesToProject([{ file, handle: readableHandle }], 'p1', first.deps);
+    const linkedRef = first.refs[0]!;
+    expect(linkedRef.sourceByteHash).toMatch(/^[0-9a-f]{64}$/u);
+
+    // Readable matching handle IS proven and skipped.
+    const repeatWhileReadable = captureRefs();
+    const skippedRes = await ingestFilesToProject(
+      [{ file: new File([originalBytes], 'moved.png', { type: 'image/png' }) }],
+      'p1',
+      repeatWhileReadable.deps,
+      { existingDocuments: [linkedRef] },
+    );
+    expect(skippedRes.added).toBe(0);
+    expect(skippedRes.alreadyInProject).toBe(1);
+
+    // Moved handle (getFile throws NotFoundError): must IMPORT, never discard the only readable copy.
+    const movedRef: LibraryDocumentRef = {
+      ...linkedRef,
+      source: {
+        kind: 'handle',
+        handle: {
+          kind: 'file',
+          name: 'moved.png',
+          queryPermission: vi.fn(async () => 'granted' as PermissionState),
+          getFile: vi.fn(async () => { throw new DOMException('File not found', 'NotFoundError'); }),
+        } as unknown as FileSystemFileHandle,
+      },
+    };
+    const afterMoved = captureRefs();
+    const movedRes = await ingestFilesToProject(
+      [{ file: new File([originalBytes], 'moved.png', { type: 'image/png' }) }],
+      'p1',
+      afterMoved.deps,
+      { existingDocuments: [movedRef] },
+    );
+    expect(movedRes.added).toBe(1);
+    expect(movedRes.alreadyInProject).toBeUndefined();
+
+    // Unpermitted handle (queryPermission !== 'granted'): must IMPORT without trusting cached hash.
+    const unpermittedRef: LibraryDocumentRef = {
+      ...linkedRef,
+      source: {
+        kind: 'handle',
+        handle: {
+          kind: 'file',
+          name: 'moved.png',
+          queryPermission: vi.fn(async () => 'prompt' as PermissionState),
+          getFile: vi.fn(async () => new File([originalBytes], 'moved.png', { type: 'image/png' })),
+        } as unknown as FileSystemFileHandle,
+      },
+    };
+    const afterUnpermitted = captureRefs();
+    const unpermittedRes = await ingestFilesToProject(
+      [{ file: new File([originalBytes], 'moved.png', { type: 'image/png' }) }],
+      'p1',
+      afterUnpermitted.deps,
+      { existingDocuments: [unpermittedRef] },
+    );
+    expect(unpermittedRes.added).toBe(1);
+    expect(unpermittedRes.alreadyInProject).toBeUndefined();
+
+    // Mutated linked file on disk (same size, different bytes, stale cached sourceByteHash): must IMPORT.
+    const mutatedRef: LibraryDocumentRef = {
+      ...linkedRef,
+      source: {
+        kind: 'handle',
+        handle: {
+          kind: 'file',
+          name: 'moved.png',
+          queryPermission: vi.fn(async () => 'granted' as PermissionState),
+          getFile: vi.fn(async () => new File([modifiedSameLength], 'moved.png', { type: 'image/png' })),
+        } as unknown as FileSystemFileHandle,
+      },
+    };
+    const afterMutated = captureRefs();
+    const mutatedRes = await ingestFilesToProject(
+      [{ file: new File([originalBytes], 'moved.png', { type: 'image/png' }) }],
+      'p1',
+      afterMutated.deps,
+      { existingDocuments: [mutatedRef] },
+    );
+    expect(mutatedRes.added).toBe(1);
+    expect(mutatedRes.alreadyInProject).toBeUndefined();
+  });
+
+  it('imports a dropped file when the matching head snapshot or archived version snapshot is missing or has different stored bytes', async () => {
+    const bytes = new Uint8Array([42, 43, 44, 45]);
+    const file = new File([bytes], 'snap-check.png', { type: 'image/png' });
+    openImageFileMock.mockResolvedValue({
+      width: 4,
+      height: 4,
+      originalWidth: 4,
+      originalHeight: 4,
+      pixels: pixels(4, 4, 55),
+    } as never);
+    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'snap-fresh', estimatedBytes: 64, fidelity: 'editable' });
+
+    const first = captureRefs();
+    await ingestFilesToProject([{ file }], 'p1', first.deps);
+    const savedRef = first.refs[0]!;
+
+    // Case 1: head snapshot is missing from IndexedDB.
+    loadSnapshotMock.mockResolvedValue(null);
+    const missingHead = captureRefs();
+    const res1 = await ingestFilesToProject(
+      [{ file: new File([bytes], 'snap-check.png', { type: 'image/png' }) }],
+      'p1',
+      missingHead.deps,
+      { existingDocuments: [savedRef] },
+    );
+    expect(res1.added).toBe(1);
+    expect(res1.alreadyInProject).toBeUndefined();
+
+    // Case 2: archived version snapshot is missing from IndexedDB.
+    const withMissingVersion: LibraryDocumentRef = {
+      ...savedRef,
+      source: { kind: 'snapshot', tileDocumentId: 'head-other', fidelity: 'editable' },
+      sourceByteHash: 'c'.repeat(64),
+      versions: [
+        {
+          id: 'v-missing',
+          tileDocumentId: 'tile-missing-version',
+          savedAt: 1,
+          estimatedBytes: 64,
+          revisionAtSave: 1,
+          title: savedRef.title,
+          width: 4,
+          height: 4,
+          sourceByteHash: savedRef.sourceByteHash,
+        },
+      ],
+    };
+    const missingVersion = captureRefs();
+    const res2 = await ingestFilesToProject(
+      [{ file: new File([bytes], 'snap-check.png', { type: 'image/png' }) }],
+      'p1',
+      missingVersion.deps,
+      { existingDocuments: [withMissingVersion] },
+    );
+    expect(res2.added).toBe(1);
+    expect(res2.alreadyInProject).toBeUndefined();
+
+    // Case 3: head snapshot exists but its stored pixels do not match (stale sourceByteHash).
+    loadSnapshotMock.mockResolvedValue({
+      fidelity: 'editable',
+      document: { width: 4, height: 4, layers: [{ id: 'l1', type: 'raster', hasMask: false }] } as never,
+      composite: pixels(4, 4, 99),
+      layerPixels: new Map([['l1', pixels(4, 4, 99)]]),
+      maskPixels: new Map(),
+    });
+    const stalePixels = captureRefs();
+    const res3 = await ingestFilesToProject(
+      [{ file: new File([bytes], 'snap-check.png', { type: 'image/png' }) }],
+      'p1',
+      stalePixels.deps,
+      { existingDocuments: [savedRef] },
+    );
+    expect(res3.added).toBe(1);
+    expect(res3.alreadyInProject).toBeUndefined();
   });
 });

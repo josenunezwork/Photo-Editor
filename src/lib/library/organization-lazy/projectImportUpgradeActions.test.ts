@@ -1056,4 +1056,88 @@ describe('projectImportUpgradeActions', () => {
     expect(matchDoc.productFamily).toEqual({ kind: 'family', id: 'manual:tan', label: 'Tan Units' });
     expect(matchDoc.replacedSource).toBeUndefined();
   });
+
+  it('stamps fresh hashes computed from the bytes actually read during handle replacement rather than stale cached hashes', async () => {
+    const oldHandle = { kind: 'file', name: 'STALE-SKU.jpg' } as unknown as FileSystemFileHandle;
+    const newHandle = { kind: 'file', name: 'STALE-SKU.png' } as unknown as FileSystemFileHandle;
+    const staleOldHash = '11'.repeat(32);
+    const staleNewHash = '22'.repeat(32);
+    const freshOldBytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const freshNewBytes = new Uint8Array([9, 10, 11, 12, 13, 14, 15, 16]);
+    const freshOldFile = new File([freshOldBytes], 'STALE-SKU.jpg', { type: 'image/jpeg' });
+    const freshNewFile = new File([freshNewBytes], 'STALE-SKU.png', { type: 'image/png' });
+    const { sha256Blob } = await import('@/lib/automation/core/digest');
+    const expectedOldHash = await sha256Blob(freshOldFile);
+    const expectedNewHash = await sha256Blob(freshNewFile);
+
+    const existing: LibraryDocumentRef = {
+      id: 'ex-stale',
+      title: 'STALE-SKU',
+      width: 320,
+      height: 320,
+      layerCount: 1,
+      thumbnail: THUMB_SMALL,
+      source: { kind: 'handle', handle: oldHandle },
+      addedAt: 100,
+      sourceByteHash: staleOldHash,
+    };
+    const incoming: LibraryDocumentRef = {
+      id: 'in-stale',
+      title: 'STALE-SKU',
+      width: 1200,
+      height: 1200,
+      layerCount: 1,
+      thumbnail: THUMB_LARGE,
+      source: { kind: 'handle', handle: newHandle },
+      addedAt: 200,
+      sourceByteHash: staleNewHash,
+    };
+
+    await saveProject({
+      id: 'proj-stale-hash',
+      name: 'Stale Hash Project',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [existing, incoming],
+    });
+    const before = (await loadProjectStrict('proj-stale-hash'))!;
+    const pairs = await findImportUpgradeMatches({
+      documents: before.documents,
+      priorDocumentIds: new Set(['ex-stale']),
+    });
+    expect(pairs).toHaveLength(1);
+
+    const runResult = await replaceProjectImportUpgrades(
+      { projectId: 'proj-stale-hash', projectCreatedAt: 10, pairs },
+      {
+        verifySnapshotExists: async () => true,
+        ensureHandleReadable: async () => true,
+        readHandleFile: async (handle) => (handle.name === 'STALE-SKU.jpg' ? freshOldFile : freshNewFile),
+        saveFileSnapshot: async (file) => ({
+          receipt: {
+            tileDocumentId: file === freshOldFile ? 'tile-old-fresh' : 'tile-new-fresh',
+            estimatedBytes: 1024,
+            fidelity: 'editable',
+          },
+          width: file === freshOldFile ? 320 : 1200,
+          height: file === freshOldFile ? 320 : 1200,
+          layerCount: 1,
+          revision: 1,
+          thumbnail: file === freshOldFile ? THUMB_SMALL : THUMB_LARGE,
+          sourceByteHash: file === freshOldFile ? expectedOldHash : expectedNewHash,
+        }),
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+        now: () => 500,
+      },
+    );
+
+    expect(runResult.replacedCount).toBe(1);
+    const after = (await loadProjectStrict('proj-stale-hash'))!;
+    const upgraded = after.documents[0]!;
+    expect(upgraded.sourceByteHash).toBe(expectedNewHash);
+    expect(upgraded.sourceByteHash).not.toBe(staleNewHash);
+    expect(upgraded.versions?.[0]?.sourceByteHash).toBe(expectedOldHash);
+    expect(upgraded.versions?.[0]?.sourceByteHash).not.toBe(staleOldHash);
+  });
 });

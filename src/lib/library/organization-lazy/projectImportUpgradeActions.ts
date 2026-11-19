@@ -1,3 +1,4 @@
+import { sha256Blob } from '@/lib/automation/core/digest';
 import { ingestSaveFailureSentence, saveIngestFileSnapshot, type SavedIngestFileSnapshot } from '@/lib/library/bulkIngest';
 import {
   libraryThumbnailDataUrl,
@@ -159,6 +160,14 @@ export interface ImportUpgradeActionPorts {
   readonly onProjectCommitted?: (project: LibraryProject) => void;
   readonly now?: () => number;
   readonly pause?: () => Promise<void>;
+}
+
+async function computeFreshFileHash(file: File): Promise<string | undefined> {
+  try {
+    return await sha256Blob(file);
+  } catch {
+    return undefined;
+  }
 }
 
 function defaultIsPhotoOpenInCurrentTab(_projectId: string, _refId: string): boolean {
@@ -344,6 +353,7 @@ export async function replaceProjectImportUpgrades(
         let committed = false;
         try {
           let savedPrior: SavedIngestFileSnapshot | null = null;
+          let priorSourceByteHash: string | undefined;
           let priorTileDocumentId: string;
           if (existingRef.source.kind === 'snapshot') {
             priorTileDocumentId = existingRef.source.tileDocumentId;
@@ -355,7 +365,9 @@ export async function replaceProjectImportUpgrades(
               return COPY.refusal.unreadableFile;
             }
             const file = await readHandleFile(existingRef.source.handle);
+            priorSourceByteHash = await computeFreshFileHash(file);
             savedPrior = await saveFileSnapshot(file);
+            priorSourceByteHash ??= savedPrior.sourceByteHash;
             staged.push(savedPrior.receipt);
             priorTileDocumentId = savedPrior.receipt.tileDocumentId;
             if (!await verifySnapshotExists(priorTileDocumentId)) {
@@ -390,6 +402,7 @@ export async function replaceProjectImportUpgrades(
               return COPY.refusal.unreadableFile;
             }
             const file = await readHandleFile(incomingRef.source.handle);
+            const freshNextHash = await computeFreshFileHash(file);
             savedNext = await saveFileSnapshot(file);
             staged.push(savedNext.receipt);
             nextTileDocumentId = savedNext.receipt.tileDocumentId;
@@ -402,7 +415,8 @@ export async function replaceProjectImportUpgrades(
             nextHeight = savedNext.height;
             nextLayerCount = savedNext.layerCount;
             nextRevision = savedNext.revision;
-            nextSourceByteHash = incomingRef.sourceByteHash ?? savedNext.sourceByteHash;
+            // Always stamp the hash computed from the bytes actually read in this replacement, never a cached value.
+            nextSourceByteHash = freshNextHash ?? savedNext.sourceByteHash;
           }
 
           const [priorExistingThumb, priorIncomingThumb] = await Promise.all([
@@ -468,8 +482,9 @@ export async function replaceProjectImportUpgrades(
               if (!savedPrior) return null;
               expectedHeadTileDocumentId = savedPrior.receipt.tileDocumentId;
               expectedHeadRevisionAtAdd = savedPrior.revision;
+              const { sourceByteHash: _stalePriorHash, ...existingBase } = liveExisting;
               const promoted: LibraryDocumentRef = {
-                ...liveExisting,
+                ...existingBase,
                 originalHandle: liveExisting.originalHandle ?? liveExisting.source.handle,
                 source: {
                   kind: 'snapshot',
@@ -478,9 +493,7 @@ export async function replaceProjectImportUpgrades(
                 },
                 storageBytes: savedPrior.receipt.estimatedBytes,
                 revisionAtAdd: savedPrior.revision,
-                ...((liveExisting.sourceByteHash ?? savedPrior.sourceByteHash) !== undefined
-                  ? { sourceByteHash: liveExisting.sourceByteHash ?? savedPrior.sourceByteHash }
-                  : {}),
+                ...(priorSourceByteHash !== undefined ? { sourceByteHash: priorSourceByteHash } : {}),
               };
               baseProject = {
                 ...fresh,
