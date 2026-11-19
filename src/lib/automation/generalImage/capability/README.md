@@ -103,3 +103,26 @@ and set summaries).
 - **Run duration is visible to the parent.** The host measures elapsed wall-clock time (`elapsedMs`)
   around each call; timing of the capability's own execution is not hidden from the parent
   coordinator.
+- **Pre-author held-out hashing and near-duplicate screening timing.** `authorCapability` hashes
+  held-out photos and runs the 96 × 96 grayscale near-duplicate screen before issuing the first
+  author request so disjointness and distinct-held-out gates refuse bad splits before any model
+  call. An observer who knows the exact start time of the authoring call can infer coarse held-out
+  pixel volume from the delay before the first callback even though author request payloads contain
+  zero held-out identifiers, digests, pixels, or scores. This timing side-channel is accepted as
+  out of scope.
+- **Grayscale near-duplicate screen does not match mirrors or RGB colour inversions.** The
+  near-duplicate screen and similarity-family clustering use 96 × 96 Rec.601 grayscale Pearson
+  correlation (`>= 0.90`). This flags resizes, JPEG re-encodes, and mild tone shifts, while
+  horizontal/vertical mirrors and RGB colour inversions produce low or negative pixel correlations
+  and are counted as distinct. Exact byte-for-byte duplicates within samples, within held-out, or
+  across splits are always refused by SHA-256 content digest before any author call.
+
+## CLI file boundary (`scripts/capability-author.ts`)
+
+- **Command-line inputs (`--candidates`, `--task`)** are chosen explicitly by the caller and may
+  live anywhere on disk.
+- **Referenced files** named from inside `--task` (such as `referenceMaskPng`) and all input photos
+  must resolve, after following links, strictly inside `--photos`.
+- **Output proof (`--out`)**: the script creates no directories at all. The parent directory of
+  `--out` must already exist as a real directory (not a symbolic link) outside `--photos`, and the
+  proof file itself is created exclusively (`O_CREAT | O_EXCL | O_NOFOLLOW`).
