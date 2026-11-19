@@ -2199,7 +2199,7 @@ export function createGeneralImageTaskController(
       return 'ready';
     }
     if (verdict.verdict !== 'accept') {
-      if (paidImageDraft) {
+      if (paidImageDraft && !localRepairParent()) {
         // One paid draft per press of Start: the critic may recommend a retry and say why, never automatically spend again.
         const reviewedPaid = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
         const settled = settledGate(reviewedPaid);

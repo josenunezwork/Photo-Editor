@@ -1129,7 +1129,11 @@ describe('paired worker HTTP boundary', () => {
   await started;
   const stopped=call('cancel',{taskId:'task'}); await cancelled; release();
   expect((await stopped).status).toBe(200);
-  expect((await result).status).toBe(409);
+  const late = await result;
+  expect(late.status).toBe(422);
+  const lateBody = await late.json() as Record<string, unknown>;
+  expect(lateBody).toMatchObject({ code: 'image-service-failed', dispatch: 'sent', receipt: { chargedMicros: 250000, costStatus: 'upper-bound' } });
+  expect(lateBody).not.toHaveProperty('pixels');
  });
  it('reserves a complete external image allowance before a billed request', async () => {
   const {call,backend} = await fixture(); await call('turn',payload);
