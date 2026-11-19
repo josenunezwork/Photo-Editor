@@ -3526,7 +3526,59 @@ function formatPrecacheExtBreakdown(countsByExt: Readonly<Record<string, number>
   return `: ${entries.map(([ext, count]) => `${count.toString()} ${ext.replace(/^\./u, '').toUpperCase()}`).join(', ')}`;
 }
 
-function formatBundleGuardReport(params: {
+export interface WorkingTreeBaselineLoadResult {
+  readonly path: string;
+  readonly baseline: BundleBaseline | null;
+  readonly error: string | null;
+}
+
+/**
+ * Loads the committed working-tree `scripts/bundle-baseline.json` (or explicit
+ * `--baseline-pin` override) without throwing, so callers can both verify the
+ * pin and use it as the fallback attribution baseline on first landings.
+ */
+export function loadWorkingTreeBaseline(
+  repoRoot: string,
+  baselineRelPath: string = BUNDLE_BASELINE_PATH,
+): WorkingTreeBaselineLoadResult {
+  const pinFilePath = resolve(repoRoot, baselineRelPath);
+  if (!existsSync(pinFilePath)) {
+    return {
+      path: baselineRelPath,
+      baseline: null,
+      error: `Missing ${baselineRelPath}; run npm run pins.`,
+    };
+  }
+  try {
+    const baseline = parseBundleBaseline(
+      JSON.parse(readFileSync(pinFilePath, 'utf8')),
+      baselineRelPath,
+    );
+    return { path: baselineRelPath, baseline, error: null };
+  } catch (error) {
+    return {
+      path: baselineRelPath,
+      baseline: null,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+/**
+ * Returns true when the working-tree standalone baseline pin must be verified
+ * against the built artifact. Always runs when `--verify-baseline-pin` is
+ * passed OR when the comparison base is unresolvable (so shallow clones and
+ * missing refs still verify the committed working-tree pin).
+ */
+export function shouldVerifyWorkingTreeBaselinePin(
+  mode: CspBuildMode,
+  verifyFlag: boolean,
+  comparisonStatus: ComparisonBaselineResolution['status'],
+): boolean {
+  return mode === 'standalone' && (verifyFlag || comparisonStatus === 'base-unresolvable');
+}
+
+export function formatBundleGuardReport(params: {
   readonly mode: CspBuildMode;
   readonly distDisplay: string;
   readonly report: BundleReport;
@@ -3537,6 +3589,7 @@ function formatBundleGuardReport(params: {
   readonly wasmReport: WasmReport;
   readonly firstUseEvaluation: FirstUseEvaluation;
   readonly comparison: ComparisonBaselineResolution;
+  readonly workingTreeBaseline?: WorkingTreeBaselineLoadResult | null;
   readonly growthEvaluation: GrowthAlarmEvaluation | null;
   readonly attribution: DistAttributionSummary;
   readonly crossModeNotice: string | null;
@@ -3691,37 +3744,41 @@ function formatBundleGuardReport(params: {
   }
   lines.push('');
 
-  if (params.comparison.baseline !== null && params.comparison.mergeBase !== null) {
-    const base = params.comparison.baseline;
-    const shortSha = params.comparison.mergeBase.slice(0, 9);
-    lines.push(`3. Top Contributors Since ${shortSha} (top ${DEFAULT_SOURCE_DIFF_TOP_N.toString()} per changed group)`);
+  const attributionBase: BundleBaseline | null = params.comparison.baseline
+    ?? params.workingTreeBaseline?.baseline
+    ?? null;
+  if (attributionBase !== null) {
+    const heading = params.comparison.baseline !== null && params.comparison.mergeBase !== null
+      ? `3. Top Contributors Since ${params.comparison.mergeBase.slice(0, 9)} (top ${DEFAULT_SOURCE_DIFF_TOP_N.toString()} per changed group)`
+      : `3. Top Contributors vs Working-Tree Baseline (${params.workingTreeBaseline?.path ?? BUNDLE_BASELINE_PATH}, rev ${attributionBase.editorRevision.slice(0, 9)}) (top ${DEFAULT_SOURCE_DIFF_TOP_N.toString()} per changed group)`;
+    lines.push(heading);
     const groupSpecs: readonly {
       readonly key: 'entry' | 'boot' | 'precache' | 'firstUse';
       readonly label: string;
       readonly beforeTotal: number;
       readonly afterTotal: number;
-    }[] = params.mode === base.mode
+    }[] = params.mode === attributionBase.mode
       ? [
-          { key: 'entry', label: 'Entry', beforeTotal: base.totals.entryGzipBytes, afterTotal: params.totals.entryGzipBytes },
-          { key: 'boot', label: 'Boot', beforeTotal: base.totals.bootGzipBytes, afterTotal: params.totals.bootGzipBytes },
-          { key: 'precache', label: 'Install precache JS', beforeTotal: base.totals.precacheJsGzipBytes, afterTotal: params.totals.precacheJsGzipBytes },
+          { key: 'entry', label: 'Entry', beforeTotal: attributionBase.totals.entryGzipBytes, afterTotal: params.totals.entryGzipBytes },
+          { key: 'boot', label: 'Boot', beforeTotal: attributionBase.totals.bootGzipBytes, afterTotal: params.totals.bootGzipBytes },
+          { key: 'precache', label: 'Install precache JS', beforeTotal: attributionBase.totals.precacheJsGzipBytes, afterTotal: params.totals.precacheJsGzipBytes },
           {
             key: 'firstUse',
             label: 'First-use JS',
-            beforeTotal: base.totals.agentOnDemandGzipBytes + base.totals.nonAgentOnDemandGzipBytes,
+            beforeTotal: attributionBase.totals.agentOnDemandGzipBytes + attributionBase.totals.nonAgentOnDemandGzipBytes,
             afterTotal: params.totals.agentOnDemandGzipBytes + params.totals.nonAgentOnDemandGzipBytes,
           },
         ]
       : [
-          { key: 'entry', label: 'Entry (cross-mode info)', beforeTotal: base.totals.entryGzipBytes, afterTotal: params.totals.entryGzipBytes },
-          { key: 'boot', label: 'Boot (cross-mode info)', beforeTotal: base.totals.bootGzipBytes, afterTotal: params.totals.bootGzipBytes },
+          { key: 'entry', label: 'Entry (cross-mode info)', beforeTotal: attributionBase.totals.entryGzipBytes, afterTotal: params.totals.entryGzipBytes },
+          { key: 'boot', label: 'Boot (cross-mode info)', beforeTotal: attributionBase.totals.bootGzipBytes, afterTotal: params.totals.bootGzipBytes },
         ];
 
     for (const groupSpec of groupSpecs) {
       const diff = computeGroupDiffs({
-        beforeSources: base.sources[groupSpec.key],
+        beforeSources: attributionBase.sources[groupSpec.key],
         afterSources: params.attribution.sourcesByGroup[groupSpec.key],
-        beforeChunks: baselineChunksForGroup(base.chunks, groupSpec.key, params.attribution.chunksByGroup[groupSpec.key]),
+        beforeChunks: baselineChunksForGroup(attributionBase.chunks, groupSpec.key, params.attribution.chunksByGroup[groupSpec.key]),
         afterChunks: params.attribution.chunksByGroup[groupSpec.key],
         missingSourcemaps: params.attribution.missingSourcemapsByGroup[groupSpec.key],
         topN: DEFAULT_SOURCE_DIFF_TOP_N,
@@ -3751,8 +3808,12 @@ function formatBundleGuardReport(params: {
     }
     lines.push('');
   } else {
+    const workingTreePath = params.workingTreeBaseline?.path ?? BUNDLE_BASELINE_PATH;
+    const skipReason = params.comparison.status === 'missing-at-base'
+      ? `no ${BUNDLE_BASELINE_PATH} at merge base ${params.comparison.mergeBase.slice(0, 9)} and no working-tree ${workingTreePath} to compare`
+      : `could not resolve merge base "${params.comparison.baseRef}" and no working-tree ${workingTreePath} to compare`;
     lines.push('3. Top Contributors Since Merge Base');
-    lines.push('  (skipped: no merge-base baseline available)');
+    lines.push(`  (skipped: ${skipReason})`);
     lines.push('');
   }
 
@@ -3960,21 +4021,23 @@ function run(): void {
     }
   }
 
+  const baselinePinRelPath = cli.baselinePinPath ?? BUNDLE_BASELINE_PATH;
+  const verifyWorkingTreePin = shouldVerifyWorkingTreeBaselinePin(
+    artifactMode,
+    cli.verifyBaselinePin,
+    comparison.status,
+  );
+  const workingTreeBaseline: WorkingTreeBaselineLoadResult | null =
+    verifyWorkingTreePin || comparison.status !== 'resolved'
+      ? loadWorkingTreeBaseline(repoRoot, baselinePinRelPath)
+      : null;
+
   const baselinePinErrors: string[] = [];
-  if (cli.verifyBaselinePin && artifactMode === 'standalone') {
-    const pinFilePath = resolve(repoRoot, cli.baselinePinPath ?? BUNDLE_BASELINE_PATH);
-    if (!existsSync(pinFilePath)) {
-      baselinePinErrors.push(`Missing ${cli.baselinePinPath ?? BUNDLE_BASELINE_PATH}; run npm run pins.`);
+  if (verifyWorkingTreePin) {
+    if (workingTreeBaseline === null || workingTreeBaseline.error !== null || workingTreeBaseline.baseline === null) {
+      baselinePinErrors.push(workingTreeBaseline?.error ?? `Missing ${baselinePinRelPath}; run npm run pins.`);
     } else {
-      try {
-        const pinned = parseBundleBaseline(
-          JSON.parse(readFileSync(pinFilePath, 'utf8')),
-          cli.baselinePinPath ?? BUNDLE_BASELINE_PATH,
-        );
-        baselinePinErrors.push(...verifyBundleBaselinePin(currentBaseline, pinned));
-      } catch (error) {
-        baselinePinErrors.push(error instanceof Error ? error.message : String(error));
-      }
+      baselinePinErrors.push(...verifyBundleBaselinePin(currentBaseline, workingTreeBaseline.baseline));
     }
   }
 
@@ -4017,6 +4080,7 @@ function run(): void {
     wasmReport,
     firstUseEvaluation,
     comparison,
+    workingTreeBaseline,
     growthEvaluation,
     attribution,
     crossModeNotice,

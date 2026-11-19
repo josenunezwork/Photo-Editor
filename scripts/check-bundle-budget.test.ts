@@ -58,9 +58,11 @@ import {
   findUnmeasuredJavaScriptOutputs,
   firstUseClosureWarnCeilingForMode,
   formatBundleBudgetLimits,
+  formatBundleGuardReport,
   formatInstallPrecacheMeasurement,
   isPlaceholderAllowanceReason,
   isRawDecoderWasmPath,
+  loadWorkingTreeBaseline,
   logicalChunkStem,
   parseBundleBaseline,
   parseBundleGrowthAllowances,
@@ -70,6 +72,8 @@ import {
   readBundleReport,
   readPrecacheStorageTotals,
   resolveComparisonBaseline,
+  shouldVerifyWorkingTreeBaselinePin,
+  summarizeStartupResidency,
   verifyBundleBaselinePin,
   type PrecachePolicy,
   type SourcePathPin,
@@ -1319,6 +1323,152 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       baselinePinPath: null,
     });
     expect(() => parseBundleGuardCliArgs(['--unknown-flag'])).toThrow('Unknown CLI flag');
+  });
+
+  it('prints source attribution against the working-tree baseline on first landing, explains when absent, and verifies the pin on an unresolvable base regardless of flag', () => {
+    // Unresolvable base forces working-tree pin verification on standalone even without --verify-baseline-pin.
+    expect(shouldVerifyWorkingTreeBaselinePin('standalone', false, 'base-unresolvable')).toBe(true);
+    expect(shouldVerifyWorkingTreeBaselinePin('standalone', false, 'missing-at-base')).toBe(false);
+    expect(shouldVerifyWorkingTreeBaselinePin('standalone', false, 'resolved')).toBe(false);
+    expect(shouldVerifyWorkingTreeBaselinePin('standalone', true, 'resolved')).toBe(true);
+    expect(shouldVerifyWorkingTreeBaselinePin('hosted', false, 'base-unresolvable')).toBe(false);
+    expect(shouldVerifyWorkingTreeBaselinePin('agentic', false, 'base-unresolvable')).toBe(false);
+
+    const rev = 'a'.repeat(40);
+    const mergeBase = 'b'.repeat(40);
+    const workingBaseline: BundleBaseline = buildBundleBaseline({
+      mode: 'standalone',
+      editorRevision: rev,
+      nodeVersion: 'v24.20.0',
+      zlibVersion: '1.3.2',
+      totals: {
+        entryGzipBytes: 280_000,
+        bootGzipBytes: 640_000,
+        precacheJsGzipBytes: 1_500_000,
+        precacheTotalRawBytes: 5_400_000,
+        precacheTotalGzipBytes: 1_540_000,
+        agentOnDemandGzipBytes: 450_000,
+        nonAgentOnDemandGzipBytes: 900_000,
+      },
+      chunksByStem: { 'assets/index': 280_000 },
+      sourcesByGroup: {
+        entry: { 'src/main.tsx': 280_000 },
+        boot: { 'src/main.tsx': 280_000, 'src/state/editorStore.ts': 360_000 },
+        precache: { 'src/main.tsx': 280_000 },
+        firstUse: {},
+      },
+    });
+
+    const repo = mkdtempSync(resolve(tmpdir(), 'gimpshop-wt-baseline-'));
+    try {
+      const missingLoad = loadWorkingTreeBaseline(repo);
+      expect(missingLoad.baseline).toBeNull();
+      expect(missingLoad.error).toContain('Missing scripts/bundle-baseline.json');
+
+      mkdirSync(resolve(repo, 'scripts'), { recursive: true });
+      writeFileSync(resolve(repo, 'scripts/bundle-baseline.json'), JSON.stringify(workingBaseline));
+      const presentLoad = loadWorkingTreeBaseline(repo);
+      expect(presentLoad.error).toBeNull();
+      expect(presentLoad.baseline).toEqual(workingBaseline);
+    } finally {
+      rmSync(repo, { force: true, recursive: true });
+    }
+
+    const sampleReport = cleanReport({
+      chunkGzipBytes: { 'index-abc.js': 285_000, 'vendor-def.js': 365_000 },
+      bootChunks: ['index-abc.js', 'vendor-def.js'],
+    });
+    const sampleTotals = {
+      entryGzipBytes: 285_000,
+      bootGzipBytes: 650_000,
+      precacheJsGzipBytes: 1_510_000,
+      precacheTotalRawBytes: 5_450_000,
+      precacheTotalGzipBytes: 1_550_000,
+      agentOnDemandGzipBytes: 450_000,
+      nonAgentOnDemandGzipBytes: 900_000,
+    };
+    const sampleAttribution = {
+      chunksByStem: { 'assets/index': 285_000 },
+      chunksByGroup: {
+        entry: { 'assets/index': 285_000 },
+        boot: { 'assets/index': 285_000, 'assets/vendor': 365_000 },
+        precache: { 'assets/index': 285_000 },
+        firstUse: {},
+      },
+      sourcesByGroup: {
+        entry: { 'src/main.tsx': 285_000 },
+        boot: { 'src/main.tsx': 285_000, 'src/state/editorStore.ts': 365_000 },
+        precache: { 'src/main.tsx': 285_000 },
+        firstUse: {},
+      },
+      missingSourcemapsByGroup: { entry: [], boot: [], precache: [], firstUse: [] },
+    };
+    const sampleStartup = summarizeStartupResidency(
+      sampleReport,
+      { 'assets/index-abc.js': '', 'assets/vendor-def.js': '' },
+      [],
+    );
+    const sharedFormatParams = {
+      mode: 'standalone' as const,
+      distDisplay: 'dist',
+      report: sampleReport,
+      budget: defaultBundleBudgetForMode('standalone'),
+      totals: sampleTotals,
+      startupResidency: sampleStartup,
+      precacheReport: { offlineArtifact: true, urls: ['./', './index.html'] },
+      wasmReport: { files: {} },
+      firstUseEvaluation: { chunks: [], errors: [], warnings: [] },
+      growthEvaluation: null,
+      attribution: sampleAttribution,
+      crossModeNotice: null,
+      structuralStatus: {
+        precacheImportClean: true,
+        shapeClean: true,
+        startupResidencyClean: true,
+        wasmClean: true,
+        provenanceAndRoutingClean: true,
+      },
+    };
+
+    // First landing WITH working-tree baseline: prints source contributor report against working tree.
+    const firstLandingWithWt = formatBundleGuardReport({
+      ...sharedFormatParams,
+      comparison: { status: 'missing-at-base', baseRef: 'origin/main', mergeBase, baseline: null },
+      workingTreeBaseline: { path: 'scripts/bundle-baseline.json', baseline: workingBaseline, error: null },
+    });
+    expect(firstLandingWithWt).toContain('skipped per-change alarms');
+    expect(firstLandingWithWt).toContain('3. Top Contributors vs Working-Tree Baseline');
+    expect(firstLandingWithWt).toContain('src/main.tsx');
+    expect(firstLandingWithWt).toContain('+5.00 kB');
+
+    // First landing WITHOUT working-tree baseline: says in one line why there is nothing to compare.
+    const firstLandingWithoutWt = formatBundleGuardReport({
+      ...sharedFormatParams,
+      comparison: { status: 'missing-at-base', baseRef: 'origin/main', mergeBase, baseline: null },
+      workingTreeBaseline: {
+        path: 'scripts/bundle-baseline.json',
+        baseline: null,
+        error: 'Missing scripts/bundle-baseline.json; run npm run pins.',
+      },
+    });
+    expect(firstLandingWithoutWt).toContain('3. Top Contributors');
+    expect(firstLandingWithoutWt).toContain('no scripts/bundle-baseline.json at merge base');
+    expect(firstLandingWithoutWt).toContain('no working-tree scripts/bundle-baseline.json');
+
+    // Unresolvable base: keeps the printed skip line.
+    const unresolvableOutput = formatBundleGuardReport({
+      ...sharedFormatParams,
+      comparison: {
+        status: 'base-unresolvable',
+        baseRef: 'refs/remotes/origin/missing',
+        mergeBase: null,
+        baseline: null,
+      },
+      workingTreeBaseline: { path: 'scripts/bundle-baseline.json', baseline: workingBaseline, error: null },
+    });
+    expect(unresolvableOutput).toContain(
+      'Baseline comparison: skipped per-change alarms — could not resolve merge base with "refs/remotes/origin/missing"',
+    );
   });
 });
 
