@@ -1,0 +1,355 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  type BrandMarkSet,
+  type GeneralImageMethodLogoCorner,
+  type GeneralImageMethodLogos,
+  type GeneralImageMethodReplacementMark,
+} from '@/lib/automation/generalImage/methodBrandMarks';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { Size } from '@/lib/marketplace/types';
+import { dimensionText } from '@/lib/shell/copyFormat';
+import {
+  decodeReplacementLogoFile,
+  decodeReplacementMarkRgba,
+  loadSampleCornerPreviewSource,
+  readReplacementMarkInsets,
+  renderReplacementLogoCornerPreview,
+  replacementMarkPlacementIssue,
+  withReplacementMarkInset,
+  type SampleCornerPreviewSource,
+} from './projectMethodBrandMarkUi';
+import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { BUTTON } from './projectMethodsStyles';
+import { RgbaView, type RgbaPixels } from './RgbaView';
+
+const INPUT = 'focus-ring rounded border border-border bg-input px-2 py-1 text-[12px] text-primary';
+const CORNERS: readonly GeneralImageMethodLogoCorner[] = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
+
+function roundPercent(fraction: number): number {
+  return Math.round(fraction * 1000) / 10;
+}
+
+export interface ProjectMethodLogoControlProps {
+  readonly logos: GeneralImageMethodLogos | undefined;
+  readonly targetSize: Size;
+  readonly backgroundHex: string;
+  readonly margin: number;
+  readonly disabled: boolean;
+  readonly markSet?: BrandMarkSet | null;
+  readonly firstSample?: LibraryDocumentRef;
+  readonly replaceOpen: boolean;
+  readonly onReplaceOpenChange: (open: boolean) => void;
+  readonly onChange: (next: GeneralImageMethodLogos) => void;
+  readonly onErrorIdChange?: (errorId: string | undefined) => void;
+}
+
+export function ProjectMethodLogoControl({
+  logos,
+  targetSize,
+  backgroundHex,
+  margin,
+  disabled,
+  markSet,
+  firstSample,
+  replaceOpen,
+  onReplaceOpenChange,
+  onChange,
+  onErrorIdChange,
+}: ProjectMethodLogoControlProps) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const errorId = useId();
+  const [savedMark, setSavedMark] = useState<GeneralImageMethodReplacementMark | null>(
+    logos?.policy === 'replace' ? logos.mark : null,
+  );
+  const [decoded, setDecoded] = useState<{ readonly sha256: string; readonly pixels: RgbaPixels } | null>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [samplePreview, setSamplePreview] = useState<{
+    readonly key: string;
+    readonly source: SampleCornerPreviewSource | null;
+  } | null>(null);
+
+  const activeMark = logos?.policy === 'replace' ? logos.mark : null;
+  const effectivePolicy: 'keep' | 'remove' | 'replace' = replaceOpen || logos?.policy === 'replace'
+    ? 'replace'
+    : logos?.policy ?? 'keep';
+
+  useEffect(() => {
+    if (activeMark) setSavedMark(activeMark);
+  }, [activeMark]);
+
+  // Decode embedded replacement PNG bytes when editing or importing a look that already carries a logo.
+  useEffect(() => {
+    if (!activeMark) return;
+    if (decoded?.sha256 === activeMark.sha256) return;
+    let active = true;
+    void decodeReplacementMarkRgba(activeMark).then(pixels => {
+      if (active && pixels) setDecoded({ sha256: activeMark.sha256, pixels });
+    });
+    return () => { active = false; };
+  }, [activeMark, decoded?.sha256]);
+
+  const sampleKey = firstSample ? `${firstSample.id}:${firstSample.thumbnail ?? ''}:${markSet?.templates.length ?? 0}` : '';
+  useEffect(() => {
+    if (effectivePolicy !== 'replace' || !firstSample) return;
+    if (samplePreview?.key === sampleKey) return;
+    const controller = new AbortController();
+    void loadSampleCornerPreviewSource(firstSample, markSet, controller.signal)
+      .then(source => {
+        if (!controller.signal.aborted) setSamplePreview({ key: sampleKey, source });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSamplePreview({ key: sampleKey, source: null });
+      });
+    return () => controller.abort();
+  }, [effectivePolicy, firstSample, markSet, sampleKey, samplePreview?.key]);
+
+  const placementIssue = activeMark ? replacementMarkPlacementIssue(activeMark, targetSize) : null;
+  const placementError = placementIssue === 'too-tall' ? COPY.logoTooTallError
+    : placementIssue === 'out-of-bounds' ? COPY.logoOutOfBoundsError
+      : null;
+  const missingLogoError = effectivePolicy === 'replace' && !activeMark ? COPY.logoMissingError : null;
+  const blockingError = fileError ?? placementError ?? missingLogoError;
+
+  useEffect(() => {
+    onErrorIdChange?.(blockingError ? errorId : undefined);
+  }, [blockingError, errorId, onErrorIdChange]);
+
+  const logoPixels = activeMark && decoded?.sha256 === activeMark.sha256 ? decoded.pixels : null;
+  const cornerPreview = useMemo(() => {
+    if (!activeMark || !logoPixels) return null;
+    return renderReplacementLogoCornerPreview({
+      target: targetSize,
+      backgroundHex,
+      margin,
+      mark: activeMark,
+      logoPixels,
+      sample: samplePreview?.key === sampleKey ? samplePreview.source : null,
+    });
+  }, [activeMark, backgroundHex, logoPixels, margin, sampleKey, samplePreview, targetSize]);
+
+  const openFilePicker = () => {
+    if (!fileInputRef.current) return;
+    fileInputRef.current.value = '';
+    fileInputRef.current.click();
+  };
+
+  const handleFilePicked = async (file: File | undefined) => {
+    if (!file) return;
+    setFileError(null);
+    const current = activeMark ?? savedMark;
+    const result = await decodeReplacementLogoFile(file, {
+      corner: current?.corner ?? 'bottom-right',
+      inset: current?.inset ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction,
+      targetSize,
+    });
+    if (!result.ok) {
+      setFileError(result.message);
+      return;
+    }
+    setFileName(file.name);
+    setDecoded({ sha256: result.mark.sha256, pixels: result.pixels });
+    setSavedMark(result.mark);
+    onReplaceOpenChange(true);
+    onChange({ policy: 'replace', mark: result.mark });
+  };
+
+  const selectPolicy = (policy: 'keep' | 'remove' | 'replace', openPicker = false) => {
+    setFileError(null);
+    if (policy === 'replace') {
+      onReplaceOpenChange(true);
+      if (savedMark) {
+        onChange({ policy: 'replace', mark: savedMark });
+      } else if (openPicker) {
+        openFilePicker();
+      }
+      return;
+    }
+    onReplaceOpenChange(false);
+    onChange({ policy });
+  };
+
+  const insets = activeMark ? readReplacementMarkInsets(activeMark) : null;
+  const insetPercent = insets ? roundPercent(insets.insetX) : roundPercent(GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction);
+  const insetPixels = Math.round(Math.min(targetSize.width, targetSize.height) * (insets?.insetX ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction));
+  const widthPercent = activeMark ? roundPercent(activeMark.size) : roundPercent(GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultSizeFraction);
+
+  return (
+    <fieldset className="grid gap-2 rounded border border-border bg-panel-raised p-2.5 text-[12px] text-primary" data-project-method-logo-control="true">
+      <legend className="px-1 font-medium text-primary">{COPY.logoSectionTitle}</legend>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        <label className="flex items-center gap-1.5">
+          <input
+            checked={effectivePolicy === 'keep'}
+            disabled={disabled}
+            name="project-method-logos"
+            onChange={() => selectPolicy('keep')}
+            type="radio"
+          />
+          {COPY.logoKeep}
+        </label>
+        <label className="flex items-center gap-1.5">
+          <input
+            checked={effectivePolicy === 'remove'}
+            disabled={disabled}
+            name="project-method-logos"
+            onChange={() => selectPolicy('remove')}
+            type="radio"
+          />
+          {COPY.logoRemove}
+        </label>
+        <label className="flex items-center gap-1.5">
+          <input
+            checked={effectivePolicy === 'replace'}
+            disabled={disabled}
+            name="project-method-logos"
+            onChange={() => selectPolicy('replace')}
+            onClick={event => {
+              if (event.detail > 0 && !activeMark && !savedMark) openFilePicker();
+            }}
+            type="radio"
+          />
+          {COPY.logoReplace}
+        </label>
+      </div>
+
+      <input
+        accept="image/png,image/jpeg,image/webp"
+        className="sr-only"
+        data-project-method-logo-file-input="true"
+        disabled={disabled}
+        onChange={event => void handleFilePicked(event.currentTarget.files?.[0])}
+        ref={fileInputRef}
+        tabIndex={-1}
+        type="file"
+      />
+
+      {effectivePolicy === 'replace' ? (
+        <div className="grid gap-2.5 border-t border-border pt-2.5" data-project-method-logo-replace="true">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button className={BUTTON} disabled={disabled} onClick={openFilePicker} type="button">
+              {activeMark ? COPY.logoChangeFile : COPY.logoChooseFile}
+            </button>
+            {activeMark ? (
+              <span className="text-[11px] text-secondary tabular-nums">
+                {fileName ? `${fileName} · ` : ''}{dimensionText(activeMark.width, activeMark.height)}
+              </span>
+            ) : null}
+            <span className="text-[11px] text-secondary">{COPY.logoSavedWithLook}</span>
+          </div>
+
+          {fileError ? (
+            <p className="text-[11px] text-primary" data-project-method-logo-error="true" id={errorId} role="status">
+              {fileError}
+            </p>
+          ) : null}
+
+          {activeMark ? (
+            <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
+              <div className="grid content-start gap-2.5">
+                {logoPixels ? (
+                  <div className="flex flex-wrap items-center gap-2" data-project-method-logo-swatches="true">
+                    <figure className="grid gap-0.5">
+                      <span className="flex h-11 min-w-[112px] items-center justify-center rounded border border-border bg-white p-1.5">
+                        <RgbaView className="max-h-8 max-w-[136px] object-contain" label={COPY.logoSwatchAlt('white')} pixels={logoPixels} />
+                      </span>
+                      <figcaption className="text-[10px] text-secondary">{COPY.logoWhiteSwatch}</figcaption>
+                    </figure>
+                    <figure className="grid gap-0.5">
+                      <span className="flex h-11 min-w-[112px] items-center justify-center rounded border border-border bg-neutral-900 p-1.5">
+                        <RgbaView className="max-h-8 max-w-[136px] object-contain" label={COPY.logoSwatchAlt('dark')} pixels={logoPixels} />
+                      </span>
+                      <figcaption className="text-[10px] text-secondary">{COPY.logoDarkSwatch}</figcaption>
+                    </figure>
+                  </div>
+                ) : null}
+
+                <div className="flex flex-wrap items-start gap-x-5 gap-y-2">
+                  <label className="grid gap-1 text-[12px] text-primary">
+                    {COPY.logoCornerLabel}
+                    <select
+                      className={INPUT}
+                      disabled={disabled}
+                      onChange={event => onChange({
+                        policy: 'replace',
+                        mark: { ...activeMark, corner: event.currentTarget.value as GeneralImageMethodLogoCorner },
+                      })}
+                      value={activeMark.corner}
+                    >
+                      {CORNERS.map(corner => (
+                        <option key={corner} value={corner}>{COPY.logoCorners[corner]}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="grid w-44 gap-1 text-[12px] text-primary">
+                    <span>
+                      {COPY.logoWidthLabel}{' '}
+                      <span aria-hidden="true" className="tabular-nums text-secondary">{widthPercent}%</span>
+                    </span>
+                    <input
+                      aria-valuetext={COPY.logoWidthValue(widthPercent)}
+                      disabled={disabled}
+                      max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxSizeFraction * 100}
+                      min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minSizeFraction * 100}
+                      onChange={event => onChange({
+                        policy: 'replace',
+                        mark: { ...activeMark, size: Math.round(Number(event.currentTarget.value) * 10) / 1000 },
+                      })}
+                      step={1}
+                      type="range"
+                      value={widthPercent}
+                    />
+                  </label>
+
+                  <label className="grid w-44 gap-1 text-[12px] text-primary">
+                    <span>
+                      {COPY.logoInsetLabel}{' '}
+                      <span aria-hidden="true" className="tabular-nums text-secondary">{COPY.logoInsetValue(insetPercent, insetPixels)}</span>
+                    </span>
+                    <input
+                      aria-valuetext={COPY.logoInsetValue(insetPercent, insetPixels)}
+                      disabled={disabled}
+                      max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction * 100}
+                      min={0}
+                      onChange={event => onChange({
+                        policy: 'replace',
+                        mark: withReplacementMarkInset(activeMark, Number(event.currentTarget.value) / 100),
+                      })}
+                      step={0.5}
+                      type="range"
+                      value={insetPercent}
+                    />
+                  </label>
+                </div>
+
+                {placementError ? (
+                  <p className="text-[11px] text-primary" id={!fileError ? errorId : undefined} role="status">
+                    {placementError}
+                  </p>
+                ) : null}
+              </div>
+
+              {cornerPreview ? (
+                <figure className="grid content-start gap-1" data-project-method-logo-preview="true">
+                  <figcaption className="text-[11px] text-secondary">{COPY.logoPreviewTitle}</figcaption>
+                  <div className="max-w-full overflow-auto rounded border border-border bg-input">
+                    <RgbaView
+                      actual
+                      className="block"
+                      label={COPY.logoPreviewAlt(COPY.logoCornersLower[activeMark.corner])}
+                      pixels={cornerPreview}
+                    />
+                  </div>
+                </figure>
+              ) : null}
+            </div>
+          ) : !fileError ? (
+            <p className="text-[11px] text-secondary" id={errorId} role="status">{COPY.logoMissingError}</p>
+          ) : null}
+        </div>
+      ) : null}
+    </fieldset>
+  );
+}
