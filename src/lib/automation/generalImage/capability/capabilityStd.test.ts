@@ -117,4 +117,190 @@ describe('capability-std-v1 frozen primitives, determinism, and O(n) fuel accoun
     const m = std.u8(100);
     expect(() => std.dilate(m, 10, 10, 1)).toThrow('capability-fuel-exhausted');
   });
+
+  it('reuses internal scratch buffers and optional out destinations so an 8-iteration 1 MP opening loop stays < 12 MiB and a 12 MP erode + labelComponents fits in 96 MiB', () => {
+    // 1 MP (1000 x 1000) 8-iteration erode + dilate opening loop using ping-pong out buffers.
+    const w1 = 1000;
+    const h1 = 1000;
+    const n1 = w1 * h1;
+    let fuel1 = 200_000_000;
+    const env1 = createCapabilityStd(12 * 1024 * 1024, (steps) => {
+      fuel1 -= steps;
+      if (fuel1 <= 0) throw new Error('capability-fuel-exhausted');
+    });
+    const a = env1.std.u8(n1);
+    const b = env1.std.u8(n1);
+    for (let y = 200; y < 800; y += 1) {
+      for (let x = 200; x < 800; x += 1) {
+        a[y * w1 + x] = 255;
+      }
+    }
+    for (let iter = 0; iter < 8; iter += 1) {
+      env1.std.erode(a, w1, h1, 1, b);
+      env1.std.dilate(b, w1, h1, 1, a);
+    }
+    // 2 live 1 MB buffers + 1 reusable 1 MB scratchU8 high-water = 3,000,000 B (< 12 MiB).
+    expect(env1.getUsedBytes()).toBe(3 * n1);
+    expect(env1.getUsedBytes()).toBeLessThan(12 * 1024 * 1024);
+    expect(a[500 * w1 + 500]).toBe(255);
+    expect(a[0]).toBe(0);
+
+    // 12 MP (4000 x 3000) erode + labelComponents succeeds inside the 96 MiB ceiling.
+    const w12 = 4000;
+    const h12 = 3000;
+    const n12 = w12 * h12;
+    let fuel12 = 200_000_000;
+    const env12 = createCapabilityStd(96 * 1024 * 1024, (steps) => {
+      fuel12 -= steps;
+      if (fuel12 <= 0) throw new Error('capability-fuel-exhausted');
+    });
+    const mask12 = env12.std.u8(n12);
+    for (let y = 100; y < 300; y += 1) {
+      mask12.fill(255, y * w12 + 100, y * w12 + 400);
+    }
+    for (let y = 2000; y < 2200; y += 1) {
+      mask12.fill(255, y * w12 + 3000, y * w12 + 3300);
+    }
+    env12.std.erode(mask12, w12, h12, 1, mask12);
+    const cc12 = env12.std.labelComponents(mask12, w12, h12);
+    expect(cc12.count).toBe(2);
+    expect(cc12.pixels[1]).toBe(198 * 298);
+    expect(cc12.pixels[2]).toBe(198 * 298);
+    expect(env12.getUsedBytes()).toBeLessThanOrEqual(96 * 1024 * 1024);
+  });
+
+  it('enforces exact live+scratch memory accounting and refuses unsafe or protected buffer aliasing', () => {
+    const protectedRgba = new Uint8Array(4 * 4 * 4).fill(200);
+    const protectedSummary = new Uint8Array(16).fill(1);
+    const { std, getUsedBytes } = createCapabilityStd(
+      64,
+      () => {},
+      [protectedRgba, protectedSummary],
+    );
+
+    // Allocate 48 B live; 16 B remain.
+    const buf = std.u8(48);
+    expect(getUsedBytes()).toBe(48);
+    // Reusing `buf` for a 4x4=16 B erode needs 16 B scratchU8 -> 48 + 16 = 64 B (exact fit).
+    const small = std.u8(0);
+    expect(small.length).toBe(0);
+
+    // Tight ceiling: 64 B budget with 48 B live leaves 16 B; a 4x5 (20 B) scratch cannot fit even if out is reused!
+    const envTight = createCapabilityStd(39, () => {}, [protectedRgba, protectedSummary]);
+    const tightMask = envTight.std.u8(20); // 20 B live, 19 B remaining (< 20 B scratch needed for 5x4 erode)
+    tightMask.fill(255);
+    expect(() => envTight.std.erode(tightMask, 5, 4, 1, tightMask)).toThrow('capability-memory-limit');
+    expect(envTight.getUsedBytes()).toBe(20);
+
+    // Protected input buffers (photo.rgba / summary) cannot be aliased as `out`.
+    const envAlias = createCapabilityStd(4096, () => {}, [protectedRgba, protectedSummary]);
+    const m16 = envAlias.std.u8(16);
+    expect(() => envAlias.std.notMask(m16, protectedSummary)).toThrow('capability-std-invalid-args');
+    expect(() => envAlias.std.rgbToLuma(protectedRgba, 4, 4, protectedSummary)).toThrow('capability-std-invalid-args');
+
+    // Overlapping input/output views where in-place execution is unsafe MUST be refused.
+    const rawBacking = new ArrayBuffer(64);
+    const rgbaView = new Uint8Array(rawBacking, 0, 64); // 4x4 RGBA
+    const overlappingLumaOut = new Uint8Array(rawBacking, 0, 16);
+    expect(() => envAlias.std.rgbToLuma(rgbaView, 4, 4, overlappingLumaOut)).toThrow('capability-std-invalid-args');
+
+    const dtBacking = new ArrayBuffer(64);
+    const dtMask = new Uint8Array(dtBacking, 0, 16);
+    const dtOut = new Int32Array(dtBacking, 0, 16);
+    expect(() => envAlias.std.distanceTransformSq(dtMask, 4, 4, dtOut)).toThrow('capability-std-invalid-args');
+
+    const shiftBacking = new ArrayBuffer(32);
+    const viewA = new Uint8Array(shiftBacking, 0, 16);
+    const viewB = new Uint8Array(shiftBacking, 1, 16); // shifted overlapping view
+    expect(() => envAlias.std.notMask(viewA, viewB)).toThrow('capability-std-invalid-args');
+    expect(() => envAlias.std.dilate(viewA, 4, 4, 1, viewB)).toThrow('capability-std-invalid-args');
+    expect(() => envAlias.std.boxFilter(viewA, 4, 4, 1, viewB)).toThrow('capability-std-invalid-args');
+  });
+
+  it('computes boxFilter, rgbToLuma, thresholdAbove/Below, notMask, andMask, orMask and matches BFS labelComponents bit-for-bit', () => {
+    const { std } = createCapabilityStd(4 * 1024 * 1024, () => {});
+
+    // rgbToLuma + thresholdAbove/Below + boolean mask ops + boxFilter
+    const rgba = new Uint8Array([
+      255, 255, 255, 255,
+      0, 0, 0, 255,
+      255, 0, 0, 255,
+      0, 255, 0, 255,
+    ]);
+    const luma = std.rgbToLuma(rgba, 2, 2);
+    expect(Array.from(luma)).toEqual([255, 0, 77, 149]);
+
+    const hi = std.thresholdAbove(luma, 100);
+    expect(Array.from(hi)).toEqual([255, 0, 0, 255]);
+    const lo = std.thresholdBelow(luma, 100);
+    expect(Array.from(lo)).toEqual([0, 255, 255, 0]);
+    expect(Array.from(std.notMask(hi))).toEqual([0, 255, 255, 0]);
+    expect(Array.from(std.andMask(hi, lo))).toEqual([0, 0, 0, 0]);
+    expect(Array.from(std.orMask(hi, lo))).toEqual([255, 255, 255, 255]);
+
+    const flat = std.u8(9);
+    flat.fill(100);
+    expect(Array.from(std.boxFilter(flat, 3, 3, 1))).toEqual(new Array(9).fill(100));
+    // Safe in-place matches out-of-place
+    const inPlace = luma.slice();
+    const outOfPlace = std.boxFilter(luma, 2, 2, 1);
+    std.boxFilter(inPlace, 2, 2, 1, inPlace);
+    expect(Array.from(inPlace)).toEqual(Array.from(outOfPlace));
+
+    // Reference BFS vs 2-pass union-find labelComponents parity on U-shape + diagonal + pseudo-random mask.
+    const refBfs = (mask: Uint8Array, w: number, h: number) => {
+      const n = w * h;
+      const labels = new Int32Array(n);
+      const queue = new Int32Array(n);
+      const pixels: number[] = [0];
+      let count = 0;
+      for (let i = 0; i < n; i += 1) {
+        if (mask[i] === 0 || labels[i] !== 0) continue;
+        count += 1;
+        labels[i] = count;
+        let head = 0;
+        let tail = 0;
+        queue[tail++] = i;
+        let px = 0;
+        while (head < tail) {
+          const cur = queue[head++]!;
+          const cx = cur % w;
+          const cy = (cur - cx) / w;
+          px += 1;
+          for (let dy = -1; dy <= 1; dy += 1) {
+            const ny = cy + dy;
+            if (ny < 0 || ny >= h) continue;
+            for (let dx = -1; dx <= 1; dx += 1) {
+              if (dx === 0 && dy === 0) continue;
+              const nx = cx + dx;
+              if (nx < 0 || nx >= w) continue;
+              const ni = ny * w + nx;
+              if (mask[ni]! > 0 && labels[ni] === 0) {
+                labels[ni] = count;
+                queue[tail++] = ni;
+              }
+            }
+          }
+        }
+        pixels[count] = px;
+      }
+      return { count, labels, pixels };
+    };
+
+    const w = 31;
+    const h = 29;
+    const mask = new Uint8Array(w * h);
+    let seed = 1337;
+    for (let i = 0; i < mask.length; i += 1) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      mask[i] = (seed % 100) < 38 ? 255 : 0;
+    }
+    const got = std.labelComponents(mask, w, h);
+    const exp = refBfs(mask, w, h);
+    expect(got.count).toBe(exp.count);
+    expect(Array.from(got.labels)).toEqual(Array.from(exp.labels));
+    for (let id = 1; id <= exp.count; id += 1) {
+      expect(got.pixels[id]).toBe(exp.pixels[id]);
+    }
+  });
 });

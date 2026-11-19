@@ -104,6 +104,7 @@ function buildRealmLockdownPreamble(
     const _TypedArrayBufferGetter = _getOwnPropertyDescriptor(_TypedArrayProto, 'buffer').get;
     const _TypedArrayLengthGetter = _getOwnPropertyDescriptor(_TypedArrayProto, 'length').get;
     const _TypedArrayByteLengthGetter = _getOwnPropertyDescriptor(_TypedArrayProto, 'byteLength').get;
+    const _TypedArrayByteOffsetGetter = _getOwnPropertyDescriptor(_TypedArrayProto, 'byteOffset').get;
     const _nativeTypedArrayFill = _TypedArrayProto.fill;
     const _nativeTypedArraySet = _TypedArrayProto.set;
 
@@ -333,6 +334,8 @@ function buildRealmLockdownPreamble(
 
     const _DECLARED_MAX_MEM = ${validated.limits.maxMemoryBytes};
     const _HARD_MAX_MEM = ${CAPABILITY_HARD_CEILINGS.maxMemoryBytes};
+    const _SMALL_INPUT_MAX_MEM = ${CAPABILITY_HARD_CEILINGS.maxMemoryBytesSmallInput};
+    const _LARGE_INPUT_PIXELS = ${CAPABILITY_HARD_CEILINGS.largeInputMemoryThresholdPixels};
     const _BASE_MEM_FLOOR = ${CAPABILITY_HARD_CEILINGS.baseMemoryFloorBytes};
     const _MEM_PER_INPUT_BYTE = ${CAPABILITY_HARD_CEILINGS.maxMemoryPerInputByte};
     const _MAX_SUMMARY_BYTES = ${CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes};
@@ -362,12 +365,24 @@ function buildRealmLockdownPreamble(
       const rgbaByteLength = hasRgba ? rgbaBuf.byteLength : 0;
       const summaryByteLength = hasSummary ? summaryBuf.byteLength : 0;
       const inputBytes = rgbaByteLength + summaryByteLength;
+      const wInt = width | 0;
+      const hInt = height | 0;
+      const cInt = count | 0;
+      const inputPixels = opCode === 1 ? (cInt * wInt * hInt) : (wInt * hInt);
+      const hardCeilingForInput = inputPixels > _LARGE_INPUT_PIXELS ? _HARD_MAX_MEM : _SMALL_INPUT_MAX_MEM;
       const effectiveBudget = _Math.min(
         _DECLARED_MAX_MEM,
-        _HARD_MAX_MEM,
+        hardCeilingForInput,
         _BASE_MEM_FLOOR + inputBytes * _MEM_PER_INPUT_BYTE,
       );
-      const { std, fillArray, setArray, subarrayCopy, getUsedBytes } = _makeStd(effectiveBudget, consumeFuel);
+      const inputRgbaView = hasRgba ? new _Uint8Array(rgbaBuf) : null;
+      const inputSummaryView = hasSummary ? new _Uint8Array(summaryBuf) : new _Uint8Array(0);
+      const protectedInputs = inputRgbaView ? [inputRgbaView, inputSummaryView] : [inputSummaryView];
+      const { std, fillArray, setArray, subarrayCopy, getUsedBytes } = _makeStd(
+        effectiveBudget,
+        consumeFuel,
+        protectedInputs,
+      );
       _activeFill = fillArray;
       _activeSet = setArray;
       _activeSubarray = subarrayCopy;
@@ -379,12 +394,12 @@ function buildRealmLockdownPreamble(
 
         if (opCode === 1) {
           if (!cap.reduceSet) throw new _Error('no-set-reducer');
-          if (!hasRgba) throw new _Error('invalid-input-buffer');
+          if (!inputRgbaView) throw new _Error('invalid-input-buffer');
           const rastersInput = _freeze({
-            count: count | 0,
-            width: width | 0,
-            height: height | 0,
-            rgba: new _Uint8Array(rgbaBuf),
+            count: cInt,
+            width: wInt,
+            height: hInt,
+            rgba: inputRgbaView,
           });
           const summary = cap.reduceSet(rastersInput, std);
           if (!(summary instanceof _Uint8Array) || _TypedArrayByteLengthGetter.call(summary) > _MAX_SUMMARY_BYTES) {
@@ -397,16 +412,13 @@ function buildRealmLockdownPreamble(
         }
 
         if (!cap.run) throw new _Error('missing-entry-run');
-        if (!hasRgba) throw new _Error('invalid-input-buffer');
+        if (!inputRgbaView) throw new _Error('invalid-input-buffer');
         const photo = _freeze({
-          width: width | 0,
-          height: height | 0,
-          rgba: new _Uint8Array(rgbaBuf),
+          width: wInt,
+          height: hInt,
+          rgba: inputRgbaView,
         });
-        const summary = hasSummary
-          ? new _Uint8Array(summaryBuf)
-          : new _Uint8Array(0);
-        const res = cap.run(photo, std, summary);
+        const res = cap.run(photo, std, inputSummaryView);
         if (!(res instanceof _EXPECTED_CTOR)) {
           throw new _Error('invalid-output-type');
         }

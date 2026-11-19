@@ -18,8 +18,15 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 
 export const PROJECT_CAPABILITY_SCHEMA = 'project-capability-v1' as const;
 export const CAPABILITY_RUNTIME_ID = 'capability-js-v1' as const;
-export const CAPABILITY_STD_REVISION = 'capability-std-v1' as const;
+export const CAPABILITY_STD_REVISION_V1 = 'capability-std-v1' as const;
+export const CAPABILITY_STD_REVISION_V2 = 'capability-std-v2' as const;
+export const CAPABILITY_STD_REVISION = CAPABILITY_STD_REVISION_V2;
+export type CapabilityStdRevision = typeof CAPABILITY_STD_REVISION_V1 | typeof CAPABILITY_STD_REVISION_V2;
 export const CAPABILITY_SOURCE_DIGEST_DOMAIN = 'project-capability-source-v1' as const;
+
+export function isSupportedCapabilityStdRevision(value: unknown): value is CapabilityStdRevision {
+  return value === CAPABILITY_STD_REVISION_V1 || value === CAPABILITY_STD_REVISION_V2;
+}
 
 export type CapabilityStage = 'pre-subject' | 'post-subject' | 'pre-check';
 export type CapabilityInputKind = 'photo-rgba8' | 'photo-and-set-summary';
@@ -81,7 +88,7 @@ export interface CapabilityDefinition {
   readonly name: string;
   readonly description: string;
   readonly runtime: typeof CAPABILITY_RUNTIME_ID;
-  readonly stdRevision: typeof CAPABILITY_STD_REVISION;
+  readonly stdRevision: CapabilityStdRevision;
   readonly stage: CapabilityStage;
   readonly inputKind: CapabilityInputKind;
   readonly outputKind: CapabilityOutputKind;
@@ -120,7 +127,9 @@ export const CAPABILITY_VERDICT_REASONS = Object.freeze([
 
 export const CAPABILITY_HARD_CEILINGS = Object.freeze({
   maxCodeBytes: 16_384,
-  maxMemoryBytes: 64 * 1024 * 1024,
+  maxMemoryBytes: 96 * 1024 * 1024,
+  maxMemoryBytesSmallInput: 64 * 1024 * 1024,
+  largeInputMemoryThresholdPixels: 4_000_000,
   minMemoryBytes: 1_024,
   baseMemoryFloorBytes: 4 * 1024 * 1024,
   maxMemoryPerInputByte: 8,
@@ -257,21 +266,31 @@ export function sha256Utf8Sync(text: string, domain?: string): string {
   return sha256BytesSync(textEncoder.encode(text), domain);
 }
 
-/** Memory allowed for one Worker call scales with the input raster and never exceeds declared or hard ceilings. */
-export function effectiveCapabilityMemoryBytes(declaredMaxMemoryBytes: number, inputByteLength: number): number {
+/** Memory allowed for one Worker call scales with input size: 64 MiB ceiling up to 4 MP, 96 MiB above. */
+export function effectiveCapabilityMemoryBytes(
+  declaredMaxMemoryBytes: number,
+  inputByteLength: number,
+  inputPixels?: number,
+): number {
   const safeInput = Number.isSafeInteger(inputByteLength) && inputByteLength >= 0 ? inputByteLength : 0;
+  const safePixels = inputPixels !== undefined && Number.isSafeInteger(inputPixels) && inputPixels >= 0
+    ? inputPixels
+    : Math.floor(safeInput / 4);
+  const hardCeiling = safePixels > CAPABILITY_HARD_CEILINGS.largeInputMemoryThresholdPixels
+    ? CAPABILITY_HARD_CEILINGS.maxMemoryBytes
+    : CAPABILITY_HARD_CEILINGS.maxMemoryBytesSmallInput;
   const inputProportional = CAPABILITY_HARD_CEILINGS.baseMemoryFloorBytes
     + safeInput * CAPABILITY_HARD_CEILINGS.maxMemoryPerInputByte;
   return Math.min(
     declaredMaxMemoryBytes,
-    CAPABILITY_HARD_CEILINGS.maxMemoryBytes,
+    hardCeiling,
     inputProportional,
   );
 }
 
 export function computeCapabilitySourceDigest(input: {
   readonly runtime: typeof CAPABILITY_RUNTIME_ID;
-  readonly stdRevision: typeof CAPABILITY_STD_REVISION;
+  readonly stdRevision: CapabilityStdRevision;
   readonly source: string;
   readonly setReducerSource?: string;
 }): string {
@@ -543,7 +562,7 @@ export function parseCapabilityDefinition(value: unknown): CapabilityDefinition 
   if (!isPlainSingleLine(rec.name, 60)) return null;
   if (!isPlainSingleLine(rec.description, 160)) return null;
   if (rec.runtime !== CAPABILITY_RUNTIME_ID) return null;
-  if (rec.stdRevision !== CAPABILITY_STD_REVISION) return null;
+  if (!isSupportedCapabilityStdRevision(rec.stdRevision)) return null;
   if (rec.inputKind !== 'photo-rgba8' && rec.inputKind !== 'photo-and-set-summary') return null;
   if (
     rec.outputKind !== 'exclusion-mask'

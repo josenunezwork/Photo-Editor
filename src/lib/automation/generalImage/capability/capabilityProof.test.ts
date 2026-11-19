@@ -24,6 +24,7 @@ import {
   CAPABILITY_HARD_CEILINGS,
   CAPABILITY_RUNTIME_ID,
   CAPABILITY_STD_REVISION,
+  CAPABILITY_STD_REVISION_V1,
   CapabilitySandboxError,
   classifyCapabilityRuntimeError,
   computeCapabilitySourceDigest,
@@ -1070,5 +1071,46 @@ describe('capabilityProof', () => {
       expect(authRes.status, `author snapshot (${kind})`).toBe('proven');
       expect(authRes.proof.taskDigest, `author snapshot (${kind})`).toBe(saved.proof.taskDigest);
     }
+  });
+
+  it('preserves capability-std-v1 source digests while marking old-runtime saved proofs stale honestly via runtime-digest-mismatch', async () => {
+    const { authored, task, samples, heldOut, openSandbox } = await authorProvenSampleFixture();
+    expect(authored.status).toBe('proven');
+    const saved = authored.saved!;
+
+    const v1SourceDigest = computeCapabilitySourceDigest({
+      runtime: CAPABILITY_RUNTIME_ID,
+      stdRevision: CAPABILITY_STD_REVISION_V1,
+      source: saved.source,
+    });
+    expect(v1SourceDigest).not.toBe(saved.sourceDigest);
+
+    const oldRuntimeDigest = '1'.repeat(64);
+    const v1ProofBase = {
+      ...saved.proof,
+      stdRevision: CAPABILITY_STD_REVISION_V1,
+      runtimeDigest: oldRuntimeDigest,
+      sourceDigest: v1SourceDigest,
+    };
+    const v1Saved = {
+      ...saved,
+      sourceDigest: v1SourceDigest,
+      proof: {
+        ...v1ProofBase,
+        proofDigest: computeCapabilityProofDigest(v1ProofBase),
+      },
+    };
+
+    // Old rev-1 saved proof still parses with its own v1 sourceDigest intact.
+    const parsedV1 = parseSavedCapability(v1Saved);
+    expect(parsedV1).not.toBeNull();
+    expect(parsedV1?.proof.stdRevision).toBe(CAPABILITY_STD_REVISION_V1);
+
+    // Verification refuses it honestly through runtime-digest-mismatch (never silently valid, never false source mismatch).
+    const verifyV1 = await verifyCapabilityProof(parsedV1!, { samples, heldOut }, task, { openSandbox });
+    expect(verifyV1.status).toBe('stale');
+    expect(verifyV1.valid).toBe(false);
+    expect(verifyV1.reasons).toContain('runtime-digest-mismatch');
+    expect(verifyV1.reasons).not.toContain('source-digest-mismatch');
   });
 });

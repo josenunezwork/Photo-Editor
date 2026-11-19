@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import {
+  buildCapabilityDefinition,
   CAPABILITY_HARD_CEILINGS,
+  CAPABILITY_RUNTIME_ID,
   CAPABILITY_SANDBOX_ERROR_MESSAGES,
+  CAPABILITY_STD_REVISION,
+  CAPABILITY_STD_REVISION_V1,
   CAPABILITY_VERDICT_REASONS,
   CapabilitySandboxError,
   classifyCapabilityRuntimeError,
+  computeCapabilitySourceDigest,
   decodeCapabilityBinaryReplyFrame,
   effectiveCapabilityMemoryBytes,
   encodeCapabilityBinaryReplyFrame,
@@ -240,19 +245,60 @@ describe('parseCapabilityDefinition and parseCapabilityDefinitionJson', () => {
 });
 
 describe('input-proportional memory bound and output / envelope validators', () => {
-  it('bounds effective memory by input raster size even when declared maxMemoryBytes is 64 MiB', () => {
+  it('bounds effective memory by input raster size: 64 MiB ceiling up to 4 MP, 96 MiB ceiling above 4 MP', () => {
     const small16x16Bytes = 16 * 16 * 4;
-    const smallCap = effectiveCapabilityMemoryBytes(64 * 1024 * 1024, small16x16Bytes);
+    const smallCap = effectiveCapabilityMemoryBytes(96 * 1024 * 1024, small16x16Bytes, 16 * 16);
     expect(smallCap).toBe(CAPABILITY_HARD_CEILINGS.baseMemoryFloorBytes + small16x16Bytes * 8);
     expect(smallCap).toBeLessThan(5 * 1024 * 1024);
 
     const photo1000x1000Bytes = 1000 * 1000 * 4;
-    const medCap = effectiveCapabilityMemoryBytes(32 * 1024 * 1024, photo1000x1000Bytes);
+    const medCap = effectiveCapabilityMemoryBytes(32 * 1024 * 1024, photo1000x1000Bytes, 1_000_000);
     expect(medCap).toBe(32 * 1024 * 1024);
 
+    // At exactly 4 MP (2000x2000), ceiling stays 64 MiB even when declared limit is 96 MiB.
+    const fourMpBytes = 2000 * 2000 * 4;
+    expect(effectiveCapabilityMemoryBytes(96 * 1024 * 1024, fourMpBytes, 4_000_000)).toBe(64 * 1024 * 1024);
+
+    // Above 4 MP (4000x3000 = 12 MP), ceiling rises to 96 MiB (still bounded by declared limit).
     const huge12MpBytes = 4000 * 3000 * 4;
-    const hardCapped = effectiveCapabilityMemoryBytes(64 * 1024 * 1024, huge12MpBytes);
-    expect(hardCapped).toBe(CAPABILITY_HARD_CEILINGS.maxMemoryBytes);
+    expect(effectiveCapabilityMemoryBytes(96 * 1024 * 1024, huge12MpBytes, 12_000_000)).toBe(96 * 1024 * 1024);
+    expect(effectiveCapabilityMemoryBytes(64 * 1024 * 1024, huge12MpBytes, 12_000_000)).toBe(64 * 1024 * 1024);
+  });
+
+  it('keeps capability-std-v1 definitions working with distinct v1 source digests alongside capability-std-v2', () => {
+    const src = 'function run(photo, std) { return std.u8(photo.width * photo.height); }';
+    const v1Def = buildCapabilityDefinition({
+      schema: PROJECT_CAPABILITY_SCHEMA,
+      capabilityId: 'cap-rev1-compat',
+      version: 1,
+      name: 'Rev 1 Compatible',
+      description: 'Validates revision 1 std compatibility.',
+      runtime: CAPABILITY_RUNTIME_ID,
+      stdRevision: CAPABILITY_STD_REVISION_V1,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'full-frame', maxChangedFraction: 0.25 },
+      limits: { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 100_000, maxMilliseconds: 200 },
+      source: src,
+      selfTests: [{
+        name: 'empty',
+        width: 2,
+        height: 2,
+        rgba: new Array<number>(16).fill(255),
+        expectNonZeroMin: 0,
+        expectNonZeroMax: 0,
+      }],
+    });
+    const parsedV1 = parseCapabilityDefinition(v1Def);
+    expect(parsedV1).not.toBeNull();
+    expect(parsedV1?.stdRevision).toBe(CAPABILITY_STD_REVISION_V1);
+    const v2Digest = computeCapabilitySourceDigest({
+      runtime: CAPABILITY_RUNTIME_ID,
+      stdRevision: CAPABILITY_STD_REVISION,
+      source: src,
+    });
+    expect(parsedV1?.sourceDigest).not.toBe(v2Digest);
   });
 
   it('validates mask, measurement, and verdict outputs for exact type, length, range, and region', () => {

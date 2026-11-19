@@ -27,10 +27,10 @@ export const CAPABILITY_RUNTIME_SOURCE_FILES = Object.freeze([
 export type CapabilityRuntimeSourceFile = (typeof CAPABILITY_RUNTIME_SOURCE_FILES)[number];
 
 export const CAPABILITY_RUNTIME_FILE_DIGESTS: Readonly<Record<CapabilityRuntimeSourceFile, string>> = Object.freeze({
-  'src/lib/automation/generalImage/capability/capabilityCompiler.ts': '01e05cb7232367d32fb7d0c7dff6c5816649d4a9151ba7c5b5ebfd26e1a00bac',
-  'src/lib/automation/generalImage/capability/capabilityStd.ts': 'b2cba28b18e7a1a829da196932e4207a04a857368223d4fffc98a1b3ad64b95d',
-  'src/lib/automation/generalImage/capability/capabilityWorkerSource.ts': '1319dfe6135597f39b2d223b1258a5c286e4b2ac50bca75d395f210764ad4e4b',
-  'src/lib/automation/generalImage/capability/capabilityProtocol.ts': '25e0e6abc6b38b39ffd270f003c69c85514485617cf5daafd1431add6707a0b4',
-  'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts': 'dca6cbedc689ec77f3ca1457981070b518b4ed359f852a0f457c5bd93e045f95',
-  'scripts/catalogue/capabilityNodeSandbox.ts': '40530f2ce55f91dbae51979f3f691ec1fcaa2449f917a9ed0a2a8f4bed42f97d',
+  'src/lib/automation/generalImage/capability/capabilityCompiler.ts': '0321e5c6cc8cdb59b9be08ee0024c2b6e09a5be49fee55e4ad3b7974a0a5e806',
+  'src/lib/automation/generalImage/capability/capabilityStd.ts': 'e8121bb4071f7354e9afe9164f96e0ca72937b23ee408f0fc654411382fc8df6',
+  'src/lib/automation/generalImage/capability/capabilityWorkerSource.ts': '99527a29236737da9e2383ec41734b626d83db295ad5404d4c7a4a93e9905fc4',
+  'src/lib/automation/generalImage/capability/capabilityProtocol.ts': 'ed944410e5ce8d887ea506e4ead51c02d4f36d1b198c311c0847642688f3126a',
+  'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts': '9a0a7fb2af62c1360d90fa9c2e44ff86a6d971c76dbfe2b0ad7e4e75ee524179',
+  'scripts/catalogue/capabilityNodeSandbox.ts': '3d7c3a6769c6716a2bb1908c2d399e979ea1d2c6d500f894882764c140609d7a',
 });

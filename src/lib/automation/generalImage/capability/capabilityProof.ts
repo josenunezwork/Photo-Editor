@@ -49,6 +49,7 @@ import {
   CapabilitySandboxError,
   classifyCapabilityRuntimeError,
   computeCapabilitySourceDigest,
+  isSupportedCapabilityStdRevision,
   PROJECT_CAPABILITY_SCHEMA,
   sha256BytesSync,
   sha256Utf8Sync,
@@ -62,6 +63,7 @@ import {
   type CapabilitySandboxErrorCode,
   type CapabilitySelfTest,
   type CapabilityStage,
+  type CapabilityStdRevision,
   type CapabilityValidatedResult,
 } from './capabilityProtocol';
 import {
@@ -122,7 +124,7 @@ export const MAX_PROOF_ATTEMPTS = 16;
 
 export const DEFAULT_CAPABILITY_EXECUTION_LIMITS: CapabilityLimits = Object.freeze({
   maxCodeBytes: CAPABILITY_HARD_CEILINGS.maxCodeBytes,
-  maxMemoryBytes: 32 * 1024 * 1024,
+  maxMemoryBytes: CAPABILITY_HARD_CEILINGS.maxMemoryBytes,
   maxFuel: 45_000_000,
   maxMilliseconds: 500,
 });
@@ -180,7 +182,7 @@ export interface CapabilityProofPhotoRecord {
 export interface CapabilityProof {
   readonly schema: typeof CAPABILITY_PROOF_SCHEMA;
   readonly languageVersion: typeof CAPABILITY_RUNTIME_ID;
-  readonly stdRevision: typeof CAPABILITY_STD_REVISION;
+  readonly stdRevision: CapabilityStdRevision;
   readonly runtimeDigest: string;
   readonly taskDigest: string;
   readonly taskKind: CapabilityTaskKind;
@@ -961,7 +963,7 @@ export function buildSavedCapability(input: {
 }): SavedCapability {
   const sourceDigest = computeCapabilitySourceDigest({
     runtime: CAPABILITY_RUNTIME_ID,
-    stdRevision: CAPABILITY_STD_REVISION,
+    stdRevision: input.proof.stdRevision,
     source: input.source,
     ...(input.setReducerSource !== undefined ? { setReducerSource: input.setReducerSource } : {}),
   });
@@ -1245,7 +1247,7 @@ function parseSavedCapabilityStructure(
   }
   if (checkDigests) {
     if (proofRec.languageVersion !== CAPABILITY_RUNTIME_ID) return null;
-    if (proofRec.stdRevision !== CAPABILITY_STD_REVISION) return null;
+    if (!isSupportedCapabilityStdRevision(proofRec.stdRevision)) return null;
   }
   if (!isSha256Hex(proofRec.runtimeDigest) || !isSha256Hex(proofRec.taskDigest)) return null;
   if (proofRec.taskKind !== 'mask' && proofRec.taskKind !== 'measure' && proofRec.taskKind !== 'verdict') return null;
@@ -1427,7 +1429,7 @@ function parseSavedCapabilityStructure(
   const proof: CapabilityProof = Object.freeze({
     schema: proofRec.schema,
     languageVersion: proofRec.languageVersion as typeof CAPABILITY_RUNTIME_ID,
-    stdRevision: proofRec.stdRevision as typeof CAPABILITY_STD_REVISION,
+    stdRevision: proofRec.stdRevision as CapabilityStdRevision,
     runtimeDigest: proofRec.runtimeDigest,
     taskDigest: proofRec.taskDigest,
     taskKind: proofRec.taskKind,
@@ -1456,7 +1458,7 @@ function parseSavedCapabilityStructure(
   if (checkDigests) {
     const expectedSourceDigest = computeCapabilitySourceDigest({
       runtime: CAPABILITY_RUNTIME_ID,
-      stdRevision: CAPABILITY_STD_REVISION,
+      stdRevision: proof.stdRevision,
       source: rec.source,
       ...(rec.setReducerSource !== undefined ? { setReducerSource: rec.setReducerSource } : {}),
     });
@@ -2766,9 +2768,12 @@ export async function verifyCapabilityProof(
 
   const { proof } = parsed;
 
+  const digestStdRevision: CapabilityStdRevision = isSupportedCapabilityStdRevision(proof.stdRevision)
+    ? proof.stdRevision
+    : CAPABILITY_STD_REVISION;
   const actualSourceDigest = computeCapabilitySourceDigest({
     runtime: CAPABILITY_RUNTIME_ID,
-    stdRevision: CAPABILITY_STD_REVISION,
+    stdRevision: digestStdRevision,
     source: parsed.source,
     ...(parsed.setReducerSource !== undefined ? { setReducerSource: parsed.setReducerSource } : {}),
   });
