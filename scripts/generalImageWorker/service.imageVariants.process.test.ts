@@ -18,7 +18,7 @@ const descriptor = { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall
 const px = (red = 10) => encodeGeneralImagePixels(3, 1, new Uint8Array([red, 20, 30, 255, 40, 50, 60, 1, 70, 80, 90, 0]))!;
 const source = { id: 'source', name: 'Source', role: 'source' as const, ...px() };
 const context: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 1000, planAllowed: true, goal: 'Tint the subject', assets: [source].map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: true, imageService: descriptor, maxImageCostMicros: 1000, requirements: [{ id: 'req-1', text: 'Tint the subject', status: 'open' }], step: 1 };
-const request: GeneralImageImageVariantsRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, requestId: 'request', source, mask: null, editScope: { kind: 'whole-photo', taskId: 'task', turnId: 0, grantedBy: 'user-click' }, variants: [{ prompt: 'Tint A', explanation: 'First choice' }, { prompt: 'Tint B', explanation: 'Second choice' }], imageService: descriptor, maxCostMicrosPerCall: 100, reviewCeilingMicros: 20, selectorCeilingMicros: 20 };
+const request: GeneralImageImageVariantsRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, requestId: 'request', source, mask: null, variants: [{ prompt: 'Tint A', explanation: 'First choice' }, { prompt: 'Tint B', explanation: 'Second choice' }], imageService: descriptor, maxCostMicrosPerCall: 100, reviewCeilingMicros: 20, selectorCeilingMicros: 20 };
 const revokeRequest = { version, taskId: 'task', intentEpoch: 0, requestId: 'request' };
 const releases: (() => void)[] = [];
 function gate() {
@@ -49,6 +49,7 @@ async function fixture(duplicateOutputs = false, tight = false, imageAllowance =
   service = createGeneralImageWorkerService({ backend, runner, origin, token, port }); await service.listen();
   const call = (path: string, body: unknown = null) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }) }, body: body === null ? null : JSON.stringify(body) });
   expect((await call('turn', taskContext)).status).toBe(200);
+  expect((await call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', turnId: 0 })).status).toBe(200);
   const generate = async () => {
     const response = await call('image-variants', request);
     expect(response.status, await response.clone().text()).toBe(200);
@@ -294,7 +295,7 @@ describe('human image choices over authenticated loopback', () => {
       chargedMicros: 100,
       costStatus: 'upper-bound' as const,
     })));
-    const response = await f.call('image-variants', { ...human(), taskId: 'masked-task', mask, editScope: { kind: 'region' as const } });
+    const response = await f.call('image-variants', { ...human(), taskId: 'masked-task', mask });
     expect(response.status).toBe(200);
     const events = (await response.text()).trim().split('\n').map(line => JSON.parse(line));
     const parsed = parseGeneralImageImageVariantsResult(events.at(-1)!.result);

@@ -28,7 +28,7 @@ export async function generateHumanImageCandidates(request: GeneralImageImageVar
   const forwardPartial: GeneralImagePartialPreviewListener | undefined = ports.onPartial
     ? partial => { if (!outcomeSettled && host.current() && !signal.aborted) ports.onPartial!(partial); }
     : undefined;
-  const outbound = (ordinal: number): GeneralImageServiceRequest => ({ version: GENERAL_IMAGE_PROTOCOL, taskId: request.taskId, intentEpoch: request.intentEpoch, source: request.source, mask: request.mask, ...(request.editScope ? { editScope: request.editScope } : {}), prompt: request.variants[ordinal]!.prompt, maxCostMicros: request.maxCostMicrosPerCall, imageService: request.imageService });
+  const outbound = (ordinal: number): GeneralImageServiceRequest => ({ version: GENERAL_IMAGE_PROTOCOL, taskId: request.taskId, intentEpoch: request.intentEpoch, source: request.source, mask: request.mask, prompt: request.variants[ordinal]!.prompt, maxCostMicros: request.maxCostMicrosPerCall, imageService: request.imageService });
   let nativeDispatchedAt: number | null = null;
   const native = ports.imageEditMany ? (async () => {
     const release = await ports.acquireImage(signal);

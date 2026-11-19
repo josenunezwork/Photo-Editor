@@ -2476,7 +2476,7 @@ export function createGeneralImageTaskController(
         let outcome: Awaited<ReturnType<typeof runGeneralImageVariants>>;
         try {
           outcome = await runGeneralImageVariants({
-            request: { version: GENERAL_IMAGE_PROTOCOL, taskId: task, intentEpoch: requestRevision, requestId: batch.identity.requestId, ...(humanOptions ? { humanSelection: true } : {}), source, mask, editScope: variantEditScope, variants: proposal.variants, imageService: service, maxCostMicrosPerCall: ceiling, reviewCeilingMicros: refreshed.expertReviewCeilingMicros, selectorCeilingMicros: refreshed.selectorCeilingMicros },
+            request: { version: GENERAL_IMAGE_PROTOCOL, taskId: task, intentEpoch: requestRevision, requestId: batch.identity.requestId, ...(humanOptions ? { humanSelection: true } : {}), source, mask, variants: proposal.variants, imageService: service, maxCostMicrosPerCall: ceiling, reviewCeilingMicros: refreshed.expertReviewCeilingMicros, selectorCeilingMicros: refreshed.selectorCeilingMicros },
             worker, signal: abort!.signal, holds: variantReviews, current: eligible, revoked: () => batch.revoked,
             onPartial: humanOptions ? (partial) => {
               if (!eligible() || view.candidates.length > 0) return;
@@ -3313,7 +3313,7 @@ export function createGeneralImageTaskController(
             decoded.fill(0);
             set({ partialPreview: Object.freeze({ index: partial.index, total: partial.total, pixels: Object.freeze({ width: partial.pixels.width, height: partial.pixels.height, rgbaBase64: partial.pixels.rgbaBase64 }) }) });
           };
-          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, editScope: dispatchedEditScope, ...(proposal.reference ? { reference: proposal.reference } : {}), ...(currentWorking ? { workingInput: currentWorking } : {}), ...(repairSelection ? { repairInput: repairSelection.input } : {}), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(editTargetRects ? { targetRects: editTargetRects } : {}) }, abort!.signal, onPartial);
+          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(proposal.reference ? { reference: proposal.reference } : {}), ...(currentWorking ? { workingInput: currentWorking } : {}), ...(repairSelection ? { repairInput: repairSelection.input } : {}), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(editTargetRects ? { targetRects: editTargetRects } : {}) }, abort!.signal, onPartial);
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
           if (!Number.isSafeInteger(service.chargedMicros) || service.chargedMicros < 0 || service.chargedMicros > reserved && service.costStatus !== 'actual') { fail(runEpoch, 'invalid-receipt', 'The image service returned an invalid charge.'); return; }
           // A validated charge settles the hold to the adapter's computed bound or reported cost.
@@ -3633,9 +3633,30 @@ export function createGeneralImageTaskController(
       if (stopTeardown || taskRetired() || disposed || running || keeping || transition !== null) return;
       if (view.phase !== 'needs-input' || !view.question?.canAuthorizeWholePhoto || view.taskId === null || input === null) return;
       if (now() >= deadline) { stopForDeadline(view.taskId); return; }
+      const authorizedTaskId = view.taskId;
+      const authorizedTurnId = view.intentRevision;
+      const grantSignal = abort?.signal ?? new AbortController().signal;
+      if (worker.authorizeWholePhoto) {
+        try {
+          const recorded = await worker.authorizeWholePhoto({
+            version: GENERAL_IMAGE_PROTOCOL,
+            taskId: authorizedTaskId,
+            turnId: authorizedTurnId,
+          }, grantSignal);
+          if (recorded.taskId !== authorizedTaskId || recorded.turnId !== authorizedTurnId || recorded.grantedBy !== 'user-click') {
+            return;
+          }
+        } catch {
+          // Fail closed: never authorize whole-photo locally if the worker did not record the grant.
+          return;
+        }
+        if (stopTeardown || taskRetired() || disposed || running || keeping || transition !== null || view.taskId !== authorizedTaskId || view.intentRevision !== authorizedTurnId) {
+          return;
+        }
+      }
       const flag: GeneralImageWholePhotoFlag = Object.freeze({
-        taskId: view.taskId,
-        turnId: view.intentRevision,
+        taskId: authorizedTaskId,
+        turnId: authorizedTurnId,
         grantedBy: 'user-click',
       });
       wholePhotoFlag = flag;

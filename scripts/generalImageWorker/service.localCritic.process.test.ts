@@ -36,7 +36,7 @@ function checkered(): Uint8Array {
   return out;
 }
 const context: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 1000, planAllowed: true, goal: 'Tint the source', assets: [{ id: source.id, name: source.name, role: source.role, width: W, height: H }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: true, imageService: descriptor, maxImageCostMicros: 1000, requirements: [{ id: 'req-1', text: 'Tint the source', status: 'open' }], step: 1 };
-const edit = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Tint', source, mask: null, editScope: { kind: 'whole-photo' as const, taskId: 'task', turnId: 0, grantedBy: 'user-click' as const }, imageService: descriptor, maxCostMicros: 100 };
+const edit = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Tint', source, mask: null, imageService: descriptor, maxCostMicros: 100 };
 const resultOf = (bytes: Uint8Array) => ({ pixels: encodeGeneralImagePixels(W, H, bytes)!, summary: 'Candidate', measurements: {}, chargedMicros: 100, costStatus: 'upper-bound' as const });
 let service: GeneralImageWorkerService | null = null;
 afterEach(async () => { await service?.close(); service = null; });
@@ -51,6 +51,7 @@ async function fixture(goal = context.goal, userDirections: readonly string[] = 
   await service.listen();
   const call = (path: string, body: unknown = null) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }) }, body: body === null ? null : JSON.stringify(body) });
   expect((await call('turn', { ...context, goal, userDirections })).status).toBe(200);
+  expect((await call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', turnId: 0 })).status).toBe(200);
   return { backend, call };
 }
 const meanDifference = (a: Uint8Array, b: Uint8Array): number => { let sum = 0; for (let i = 0; i < a.length; i++) if (i % 4 !== 3) sum += Math.abs(a[i]! - b[i]!); return sum / (a.length * 0.75); };

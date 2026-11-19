@@ -10,7 +10,7 @@ const policy = { policyId: 'b'.repeat(64), plannerProvider: 'openai' as const, p
 const descriptor = { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 100, executionRevision: 'fixture-v1' };
 const source = { id: 'source', name: 'Source', role: 'source' as const, width: 1, height: 1, rgbaBase64: 'AQID/w==' };
 const context: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 1000, planAllowed: true, goal: 'Tint the source', assets: [{ id: source.id, name: source.name, role: source.role, width: source.width, height: source.height }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: true, imageService: descriptor, maxImageCostMicros: 100, requirements: [{ id: 'req-1', text: 'Tint the source', status: 'open' }], step: 1 };
-const edit = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Tint', source, mask: null, editScope: { kind: 'whole-photo' as const, taskId: 'task', turnId: 0, grantedBy: 'user-click' as const }, imageService: descriptor, maxCostMicros: 100 };
+const edit = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Tint', source, mask: null, imageService: descriptor, maxCostMicros: 100 };
 const diagnostic = { revision, reason: 'image-geometry' as const, expectedWidth: 2048, expectedHeight: 512, observedWidth: 2064, observedHeight: 512 };
 const legacy = { code: 'image-service-failed', kind: 'invalid', dispatch: 'sent' };
 let service: GeneralImageWorkerService | null = null;
@@ -26,6 +26,7 @@ async function fixture(maxImageCostMicros=100) {
   await service.listen();
   const call = (path: string, body: unknown = null) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }) }, body: body === null ? null : JSON.stringify(body) });
   expect((await call('turn', {...context,maxImageCostMicros})).status).toBe(200);
+  expect((await call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', turnId: 0 })).status).toBe(200);
   return { backend, call };
 }
 

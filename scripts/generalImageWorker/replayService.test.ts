@@ -35,6 +35,7 @@ it('pairs, replays a complete fixture result, cancels and reconnects without a p
   expect(status?.workerId).toBe(REPLAY_ENGINE_ID);
   const turn = parseGeneralImageModelTurnResult(await (await call('turn', token, planner)).json());
   expect(turn?.proposal.kind).toBe('image-edit');
+  expect((await call('edit-scope/whole-photo', token, { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', turnId: 0 })).status).toBe(200);
   const editPacket = await encodeImagePacket({
     version: GENERAL_IMAGE_PROTOCOL,
     taskId: 'task',

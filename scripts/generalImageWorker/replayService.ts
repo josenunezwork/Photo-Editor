@@ -17,6 +17,7 @@ import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageRegionChainRequest, parseGeneralImageModelRequest, parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
+import { isAdmittedImageEditScope, parseGeneralImageWholePhotoGrantRequest } from '@/lib/automation/generalImage/editScope';
 import { parseGeneralImageImageVariantsRequest } from '@/lib/automation/generalImage/imageVariantProtocol';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REGION_CHAIN_FEATURE, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, type GeneralImageModelRequest, type GeneralImageRegionChainProposal } from '@/lib/automation/generalImage/types';
@@ -43,7 +44,7 @@ export const REPLAY_ENGINE_LABEL = 'Replay engine — no real generation';
 export function createGeneralImageReplayService(options: Readonly<{ port: number; origin: string; regionChain?: boolean; criticVerdict?: 'accept' | 'revise'; criticSummary?: string }>) {
   const pairing = createEnginePairing();
   const imageCache = new ImagePacketCache();
-  const tasks = new Map<string, { planner: GeneralImageModelRequest; expires: number; cancelled: boolean; chain?: GeneralImageRegionChainAdmission; registry?: GeneralImageTaskRegionRegistry }>();
+  const tasks = new Map<string, { planner: GeneralImageModelRequest; expires: number; cancelled: boolean; wholePhotoGrant?: Readonly<{ turnId: number; expiresAt: number }>; chain?: GeneralImageRegionChainAdmission; registry?: GeneralImageTaskRegionRegistry }>();
   const server = createServer((request, response) => {
     const release = pairing.hold(request.headers.authorization ?? '');
     const commonHeaders = {
@@ -168,6 +169,15 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
         task.chain.targetRegionId = result.targetRegionId;
         await replyPacketOrJson(200, result); return;
       }
+      if (path === '/v1/edit-scope/whole-photo') {
+        const parsed = parseGeneralImageWholePhotoGrantRequest(body);
+        const task = parsed ? tasks.get(parsed.taskId) : undefined;
+        if (!parsed) { reply(400, { code: 'invalid-request' }); return; }
+        if (!task || task.cancelled || parsed.turnId > task.planner.intentEpoch) { reply(409, { code: 'task-unavailable' }); return; }
+        task.wholePhotoGrant = Object.freeze({ turnId: parsed.turnId, expiresAt: task.expires });
+        reply(200, { version: parsed.version, taskId: parsed.taskId, turnId: parsed.turnId, grantedBy: 'user-click', expiresAt: task.expires });
+        return;
+      }
       if (path === '/v1/image-edit') {
         const parsed = parseGeneralImageServiceRequest(body), task = parsed ? tasks.get(parsed.taskId) : undefined;
         if (!parsed || !task || task.cancelled || parsed.intentEpoch !== task.planner.intentEpoch) { reply(409, { code: 'task-unavailable' }); return; }
@@ -175,6 +185,17 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
         const effective = task.chain?.targetRegionId && task.registry?.matchesAssets([parsed.source, ...(parsed.mask ? [parsed.mask] : [])])
           ? task.registry.getEffectiveMask(task.chain.targetRegionId) : null;
         if (task.chain && !effective) { reply(409, { code: 'task-unavailable' }); return; }
+        const hasWorkerWholePhotoGrant = Boolean(task.wholePhotoGrant && task.wholePhotoGrant.turnId <= parsed.intentEpoch && task.wholePhotoGrant.expiresAt > Date.now());
+        if (!isAdmittedImageEditScope({
+          taskId: parsed.taskId,
+          intentEpoch: parsed.intentEpoch,
+          hasEffectiveMask: parsed.mask !== null || Boolean(effective),
+          hasWorkerWholePhotoGrant,
+          editScope: parsed.editScope,
+        })) {
+          reply(422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' });
+          return;
+        }
         if (task.chain) task.chain.targetRegionId = null;
         const rgba = new Uint8Array(decodeGeneralImagePixels(parsed.source)!);
         for (let offset = 0; offset < rgba.length; offset += 4) if (!effective || effective[offset / 4]) rgba[offset] = Math.min(255, rgba[offset]! + 25);
@@ -187,6 +208,17 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
         const parsed = parseGeneralImageImageVariantsRequest(body), task = parsed ? tasks.get(parsed.taskId) : undefined;
         if (!parsed || !task || task.cancelled || !parsed.humanSelection || parsed.intentEpoch !== task.planner.intentEpoch) { reply(409, { code: 'task-unavailable' }); return; }
         if (task.expires <= Date.now()) { reply(409, { code: 'task-cancelled' }); return; }
+        const hasWorkerWholePhotoGrant = Boolean(task.wholePhotoGrant && task.wholePhotoGrant.turnId <= parsed.intentEpoch && task.wholePhotoGrant.expiresAt > Date.now());
+        if (!isAdmittedImageEditScope({
+          taskId: parsed.taskId,
+          intentEpoch: parsed.intentEpoch,
+          hasEffectiveMask: parsed.mask !== null,
+          hasWorkerWholePhotoGrant,
+          editScope: parsed.editScope,
+        })) {
+          reply(422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' });
+          return;
+        }
         response.writeHead(200, { 'Content-Type': 'application/x-ndjson', ...commonHeaders });
         const outcomes = await streamCandidateFixtureOutcomes(parsed, task.planner, outcome => {
           if (!response.destroyed && !response.writableEnded && !task.cancelled) {

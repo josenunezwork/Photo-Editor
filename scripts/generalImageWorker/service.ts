@@ -87,7 +87,7 @@ import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './
 import { cleanSam31ResponseMasks, samMaskSubtract } from './samMaskCleanup';
 import { filterRepeatedPaneBank } from './samBankRegularity';
 import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
-import { isAdmittedImageEditScope } from '@/lib/automation/generalImage/editScope';
+import { isAdmittedImageEditScope, parseGeneralImageWholePhotoGrantRequest } from '@/lib/automation/generalImage/editScope';
 import { GeneralImageTaskRegionRegistry, executeGeneralImageRegionChain, generalImageRegionRefusalReason, regionChainAllowsImage, type GeneralImageRegionChainAdmission, type GeneralImageTaskRegionCapacityReservation } from './taskRegionRegistry';
 import { GeneralImageServiceScheduler, GeneralImageSchedulerBusyError } from './serviceScheduler';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -261,6 +261,25 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const taskRetirementIdentities=new WeakMap<TaskGrant,object>();
   const diagnosticRetirementAcks=new Map<string,{identity:object;revoked:boolean;intentEpoch:number;sourceDigest:string;drain:Promise<void>}>();
   const grants = new Map<string, TaskGrant>(); const revokedUnknown = new Set<string>(); const ordinaryTaskIds=new Set<string>();
+  const wholePhotoGrants = new Map<string, Readonly<{ taskId: string; turnId: number; grantedBy: 'user-click'; grantedAt: number; expiresAt: number; taskGrant: TaskGrant }>>();
+  const clearWholePhotoGrantForGrant = (grant: TaskGrant): void => {
+    for (const [id, entry] of wholePhotoGrants) {
+      if (entry.taskGrant === grant) wholePhotoGrants.delete(id);
+    }
+  };
+  const hasValidWholePhotoGrant = (taskId: string, intentEpoch: number, grant: TaskGrant): boolean => {
+    const entry = wholePhotoGrants.get(taskId);
+    const nowMs = Date.now();
+    return (
+      entry !== undefined
+      && entry.taskGrant === grant
+      && !grant.revoked
+      && nowMs < entry.expiresAt
+      && nowMs < grant.expires
+      && entry.turnId >= 0
+      && entry.turnId <= intentEpoch
+    );
+  };
   /** Adds an id, first forgetting the oldest remembered id that no live grant still uses. */
   const rememberTaskId = (ids: Set<string>, id: string) => {
     if (ids.size >= MAX_TASK_TOMBSTONES && !ids.has(id)) for (const old of ids) if (!grants.has(old)) { ids.delete(old); break; }
@@ -297,9 +316,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const referenceCapability=():GeneralImageCollectionReferenceCapability=>({version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,ready:!!collection&&collection.ready&&typeof collection.beginReferenceRegistration==='function'&&typeof collection.registerReference==='function'&&typeof collection.childAssets==='function'});
   const collectionExecutionCapability=(runtimeReady:boolean):GeneralImageCollectionExecutionCapability=>({version:GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION,ready:runtimeReady&&!!collection&&collection.ready&&typeof collection.deriveExperiment==='function',supportedSchemas:collection?.compactExecutionSchemas??['general-image-method-v1']});
   const imageCache = new ImagePacketCache();
-  const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;grant.variants?.revoke();grant.variants=undefined;for(const record of grant.variantRequests?.values()??[])record.controller.abort();grant.diagnosticCandidateEnded=true;grant.diagnosticCandidate?.retire();grant.diagnosticBudget?.retire();grant.diagnosticRasters?.retire();grant.diagnosticRetired=true; grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
+  const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;clearWholePhotoGrantForGrant(grant);grant.variants?.revoke();grant.variants=undefined;for(const record of grant.variantRequests?.values()??[])record.controller.abort();grant.diagnosticCandidateEnded=true;grant.diagnosticCandidate?.retire();grant.diagnosticBudget?.retire();grant.diagnosticRasters?.retire();grant.diagnosticRetired=true; grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
-  const sweepExpired = (): void => { const now = Date.now(); imageCache.prune(now); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
+  const sweepExpired = (): void => { const now = Date.now(); imageCache.prune(now); for (const [id, entry] of wholePhotoGrants) if (entry.expiresAt <= now || entry.taskGrant.revoked) wholePhotoGrants.delete(id); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
   const expirySweep = setInterval(sweepExpired, Math.min(30_000, GENERAL_IMAGE_LIMITS.taskTimeoutMs));
   expirySweep.unref();
   const cleanup = (operation: Operation): Promise<void> => {
@@ -345,7 +364,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     const grant=grants.get(id);
     if(grant?.revoked)idleRetirements.add(id);
     if(!idleRetirements.has(id)||!scheduler.isTaskIdle(id)||[...operations].some(operation=>operation.taskId===id&&operation!==settling))return;
-    if(grant){retireGrant(grant);grants.delete(id);}idleRetirements.delete(id);
+    if(grant){retireGrant(grant);grants.delete(id);}wholePhotoGrants.delete(id);idleRetirements.delete(id);
     if(collection?.hasTask(id))await collection.retireTask(id,new AbortController().signal);
   };
   const trackRetirement=(id:string):void=>{
@@ -645,7 +664,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const authorStatus = request.method === 'GET' && path === authorPath;
       const authorRun = request.method === 'POST' && path === authorPath;
       const isControl = authorStatus || authorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
-      const isOperation = authorRun || request.method === 'POST' && ['/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
+      const isOperation = authorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
@@ -973,6 +992,34 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         value=derived;path='/v1/experiment';
       }
       if (child && !['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/method/region-prepare','/v1/collection/repair/propose','/v1/collection/repair/execute'].includes(path)) { send(response, 403, { code: 'task-unavailable' }, origin); return; }
+      if (path === '/v1/edit-scope/whole-photo') {
+        const parsed = parseGeneralImageWholePhotoGrantRequest(value);
+        if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        const grant = liveGrant(parsed.taskId);
+        const currentEpoch = grant?.intentEpoch ?? 0;
+        if (!grant || child || !ordinaryTaskIds.has(parsed.taskId) || parsed.turnId > currentEpoch) {
+          send(response, 409, { code: 'task-unavailable' }, origin);
+          return;
+        }
+        const nowMs = Date.now();
+        const expiresAt = Math.min(grant.expires, nowMs + GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+        wholePhotoGrants.set(parsed.taskId, Object.freeze({
+          taskId: parsed.taskId,
+          turnId: parsed.turnId,
+          grantedBy: 'user-click' as const,
+          grantedAt: nowMs,
+          expiresAt,
+          taskGrant: grant,
+        }));
+        send(response, 200, {
+          version: parsed.version,
+          taskId: parsed.taskId,
+          turnId: parsed.turnId,
+          grantedBy: 'user-click',
+          expiresAt,
+        }, origin);
+        return;
+      }
       if(path==='/v1/diagnostic-candidate'){
         const parsed=parseGeneralImageDiagnosticCandidateRequest(value),grant=parsed?liveGrant(parsed.taskId):null;
         if(!parsed||!grant||child||!grant.sharing||grant.diagnosticCandidateEnded||grant.diagnosticCandidateBlocked||!grant.workingContext?.diagnosticCandidate?.ready||!diagnosticCandidateContext(grant.workingContext)||grant.intentEpoch!==parsed.intentEpoch||grant.experiments>=GENERAL_IMAGE_LIMITS.maxExperiments||parsed.selection.observationRevision<=(grant.diagnosticCandidateThrough??-1)){send(response,409,{code:'diagnostic-candidate-unavailable'},origin);return;}
@@ -1101,8 +1148,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const count=generated.variants.length;
         const capacity=imageVariantsCapacity(grant,policy,generated.maxCostMicrosPerCall,working.variantCandidateSlots(),generated.source.width,generated.source.height,generated.mask!==null,generated.humanSelection===true);
         if((count!==2&&count!==3&&!(generated.humanSelection&&count===1))||capacity.maxVariantsNow<count||!imageVariantsFitBounds({width:generated.source.width,height:generated.source.height,hasMask:generated.mask!==null,variants:count,availableCandidateSlots:capacity.candidateSlots})){send(response,409,{code:'image-variants-unavailable'},origin);return;}
-        // Last-door edit-scope guarantee: refuse unmasked variants without a valid task-bound user-click whole-photo flag before any reservation.
-        if(!isAdmittedImageEditScope({taskId:generated.taskId,intentEpoch:generated.intentEpoch,hasEffectiveMask:generated.mask!==null,editScope:generated.editScope})){send(response,422,{code:'image-service-failed',kind:'input',dispatch:'notSent',reason:'local-mask-required'},origin);return;}
+        // Last-door edit-scope guarantee: refuse unmasked variants without a worker-held grant (or with any forged body claim) before any reservation.
+        if(!isAdmittedImageEditScope({taskId:generated.taskId,intentEpoch:generated.intentEpoch,hasEffectiveMask:generated.mask!==null,hasWorkerWholePhotoGrant:hasValidWholePhotoGrant(generated.taskId,generated.intentEpoch,grant),editScope:generated.editScope})){send(response,422,{code:'image-service-failed',kind:'input',dispatch:'notSent',reason:'local-mask-required'},origin);return;}
         const pins=working.reserveVariantOutputs(count);
         if(!pins){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         const batchCurrent=()=>!closing&&liveGrant(input.taskId)===grant&&grant.intentEpoch===epoch&&grant.modelPolicy===policyIdentity&&JSON.stringify(grant.imageService)===imageIdentity&&grant.working===working&&!admittedRecord.revoked;
@@ -1581,8 +1628,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (!await validImageMethodExecution(parsed, imageService!,supportSetCap) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (!grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry)) { if(child) child.finish(); send(response,409,{code:'task-unavailable'},origin); return; }
       // Last-door edit-scope guarantee for non-repair calls (ordinary, retries, current-photo, resumed tasks, methods, collection children):
-      // check before consuming working input or reserving budget/slots.
-      if (!parsed.repairInput && !isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: (targetMask ?? parsed.mask) !== null, editScope: parsed.editScope })) {
+      // check the worker's own grant table before consuming working input or reserving budget/slots.
+      if (!parsed.repairInput && !isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: (targetMask ?? parsed.mask) !== null, hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(parsed.taskId, parsed.intentEpoch, grant), editScope: parsed.editScope })) {
         if (child) child.finish();
         send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
         return;
@@ -1593,7 +1640,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const consumedInput=repairInput??currentInput,currentPixels=consumedInput?.pixels??null;
       const effectiveMask=repairInput?repairInput.effectiveMask:targetMask??parsed.mask;
       if(consumedInput&&inputRegistry)workingExecution={registry:inputRegistry,token:consumedInput.token};
-      if (!isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: effectiveMask !== null, editScope: parsed.editScope })) {
+      if (!isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: effectiveMask !== null, hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(parsed.taskId, parsed.intentEpoch, grant), editScope: parsed.editScope })) {
         if (child) child.finish();
         send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
         return;
@@ -1603,7 +1650,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const dispatchPolicy=await routingPolicy(controller.signal);
         if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'task-unavailable'},origin); return; }
       }
-      const { method, workingInput: _workingInput, repairInput:_repairInput, ...imageRequest } = parsed;
+      const { method, workingInput: _workingInput, repairInput:_repairInput, editScope:_editScope, ...imageRequest } = parsed;
       const outbound:GeneralImageServiceRequest={...imageRequest,...(currentPixels?{source:{...parsed.source,...currentPixels}}:{}),mask:repairInput?(effectiveMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...effectiveMask}:null):targetMask??parsed.mask};
       let referenceHost:OriginalReferenceHost|null=null,referenceCall:OriginalReferenceCall|null=null;
       if(parsed.reference){
@@ -1772,6 +1819,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); void nativeReadiness.start().catch(error=>{if(error instanceof SamCleanupUncertainError){quarantine();}});resolve(); }); }),
     async close() {
       imageCache.clear();
+      wholePhotoGrants.clear();
       closing = true;
       prewarmShutdown.abort();
       clearInterval(expirySweep);

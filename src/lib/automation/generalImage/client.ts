@@ -14,6 +14,7 @@ import {
 import { canPreparePixelsInWorker, preparePixelsInWorker } from './pixelPreparationClient';
 import { seedQuickGeneralImagePreviewUrl } from './pixels';
 import { parseGeneralImagePhotoWarmupRequest, parseGeneralImagePhotoWarmupResult } from './photoWarmup';
+import { parseGeneralImageWholePhotoGrantRequest, parseGeneralImageWholePhotoGrantResult } from './editScope';
 import { createGeneralImageStatusRequest } from './statusRequest';
 import { parseGeneralImagePairing } from './discovery';
 import { readGeneralImageWorkerStatus } from './statusDiscovery';
@@ -550,6 +551,12 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       return result;
     },
     async imageEdit(input, signal, onPartial) { const sent = input.reference === undefined ? input : sendable(parseGeneralImageServiceRequest(input)); const result = admitted(parseGeneralImageServiceResult(await requestImageEdit(`image-edit?features=${GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION}${sent.reference ? `,${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}` : ''}${localCriticAdvertised ? `,${GENERAL_IMAGE_LOCAL_CRITIC_FEATURE}` : ''}`, sent, { width: sent.source.width, height: sent.source.height }, signal, onPartial))); if (result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
+    async authorizeWholePhoto(input, signal) {
+      const sent = sendable(parseGeneralImageWholePhotoGrantRequest(input));
+      const result = admitted(parseGeneralImageWholePhotoGrantResult(await request('edit-scope/whole-photo', sent, signal, SHORT_REQUEST_TIMEOUT_MS)));
+      if (result.taskId !== sent.taskId || result.turnId !== sent.turnId) throw new Error('The image worker returned an invalid whole-photo grant.');
+      return result;
+    },
     async prepareMethodRegion(input, signal, preparedReferenceCapability, supportSetCapability) { if (input.method.definition.schema === 'general-image-method-v4' || input.method.definition.schema === 'general-image-method-v5') sendable(parseGeneralImageMethodRegionPreparationRequest(input, preparedReferenceCapability, supportSetCapability)); const result = admitted(parseGeneralImageMethodRegionPreparationResult(await request('method/region-prepare', input, signal), preparedReferenceCapability, supportSetCapability)); if (result.receipt.taskId !== input.taskId || result.receipt.intentEpoch !== input.intentEpoch || result.receipt.methodContentDigest !== input.method.contentDigest || result.receipt.originalInvocationDigest !== input.invocationDigest) throw new Error('The image worker returned an invalid response.'); return result; },
     async regionChain(input, signal) {
       const sent = sendable(parseGeneralImageRegionChainRequest(input));

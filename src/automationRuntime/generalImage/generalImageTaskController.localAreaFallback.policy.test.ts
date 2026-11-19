@@ -191,16 +191,23 @@ describe('structural edit scope for image-model edits', () => {
     expect(worker.imageEdit).not.toHaveBeenCalled();
     const pausedTaskId = controller.getSnapshot().taskId!;
 
+    const authorizeGrant = vi.fn(async (req: { version: 'general-image-v13'; taskId: string; turnId: number }) => ({
+      ...req,
+      grantedBy: 'user-click' as const,
+      expiresAt: Date.now() + 60_000,
+    }));
+    worker.authorizeWholePhoto = authorizeGrant;
     await controller.authorizeWholePhoto!();
 
+    expect(authorizeGrant).toHaveBeenCalledTimes(1);
+    expect(authorizeGrant).toHaveBeenCalledWith(
+      { version: GENERAL_IMAGE_PROTOCOL, taskId: pausedTaskId, turnId: 0 },
+      expect.any(AbortSignal),
+    );
     expect(worker.imageEdit).toHaveBeenCalledTimes(1);
     const sent = vi.mocked(worker.imageEdit).mock.calls[0]![0];
-    expect(sent.editScope).toEqual({
-      kind: 'whole-photo',
-      taskId: pausedTaskId,
-      turnId: 0,
-      grantedBy: 'user-click',
-    });
+    // Image-edit request carries NO whole-photo scope claim — the worker holds the grant.
+    expect(sent.editScope).toBeUndefined();
     const readySnap = controller.getSnapshot();
     expect(readySnap.phase).toBe('ready');
     expect(readySnap.wholePhotoAuthorized).toEqual({
@@ -208,7 +215,12 @@ describe('structural edit scope for image-model edits', () => {
       turnId: 0,
       grantedBy: 'user-click',
     });
-    expect(readySnap.candidates[0]?.editScope).toEqual(sent.editScope);
+    expect(readySnap.candidates[0]?.editScope).toEqual({
+      kind: 'whole-photo',
+      taskId: pausedTaskId,
+      turnId: 0,
+      grantedBy: 'user-click',
+    });
 
     // Starting a new task must clear the flag and pause again before any spend.
     await controller.start({
@@ -273,17 +285,24 @@ describe('structural edit scope for image-model edits', () => {
     expect(controller.getSnapshot().phase).toBe('needs-input');
     expect(controller.getSnapshot().imageCostMicros).toBe(0);
 
+    const authorizeGrant = vi.fn(async (req: { version: 'general-image-v13'; taskId: string; turnId: number }) => ({
+      ...req,
+      grantedBy: 'user-click' as const,
+      expiresAt: Date.now() + 60_000,
+    }));
+    worker.authorizeWholePhoto = authorizeGrant;
     const taskId = controller.getSnapshot().taskId!;
     await controller.authorizeWholePhoto!();
 
+    expect(authorizeGrant).toHaveBeenCalledTimes(1);
+    expect(authorizeGrant).toHaveBeenCalledWith(
+      { version: GENERAL_IMAGE_PROTOCOL, taskId, turnId: 0 },
+      expect.any(AbortSignal),
+    );
     expect(worker.imageVariants).toHaveBeenCalledTimes(1);
     const req = vi.mocked(worker.imageVariants!).mock.calls[0]![0];
-    expect(req.editScope).toEqual({
-      kind: 'whole-photo',
-      taskId,
-      turnId: 0,
-      grantedBy: 'user-click',
-    });
+    // Variant request carries NO whole-photo scope claim — the worker holds the grant.
+    expect(req.editScope).toBeUndefined();
     expect(controller.getSnapshot().candidates.length).toBe(3);
   });
 

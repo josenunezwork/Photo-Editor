@@ -189,7 +189,8 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(await refused.json()).toMatchObject({ code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' });
     expect(f.backend.imageEdit).not.toHaveBeenCalled();
 
-    // Full budget (100) must still be available once the task's user-click flag is attached.
+    // Full budget (100) must still be available once the worker records a task-bound whole-photo grant.
+    expect((await f.call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-ord', turnId: 0 })).status).toBe(200);
     const admitted = await f.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-ord',
@@ -197,7 +198,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
       prompt: 'Make it warmer',
       source,
       mask: null,
-      editScope: { kind: 'whole-photo', taskId: 'task-ord', turnId: 0, grantedBy: 'user-click' },
       imageService: descriptor,
       maxCostMicros: 100,
     } satisfies GeneralImageServiceRequest);
@@ -250,11 +250,11 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(f.backend.imageEdit).not.toHaveBeenCalled();
     expect(f.backend.imageEditMany).not.toHaveBeenCalled();
 
-    // Budget (300 = 3 * 100) was NOT consumed by the three refused calls, so an authorized batch succeeds.
+    // Budget (300 = 3 * 100) was NOT consumed by the three refused calls, so an authorized batch succeeds after worker grant.
+    expect((await f.call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-var', turnId: 0 })).status).toBe(200);
     const admitted = await f.call('image-variants', {
       ...threeOptions,
       requestId: 'req-authorized',
-      editScope: { kind: 'whole-photo', taskId: 'task-var', turnId: 0, grantedBy: 'user-click' },
     });
     expect(admitted.status).toBe(200);
     expect(f.backend.imageEditMany).toHaveBeenCalledTimes(1);
@@ -264,36 +264,35 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     const f = await startFixture();
     expect((await f.call('turn', baseContext('task-retry', false, 300))).status).toBe(200);
 
-    // First attempt authorized, provider fails notSent.
-    vi.mocked(f.backend.imageEdit).mockRejectedValueOnce(new ImageServiceFailure('rate', 'notSent'));
-    const failed = await f.call('image-edit', {
+    // First attempt arrives without mask and without worker grant -> refused 422, 0 provider calls.
+    const first = await f.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-retry',
       intentEpoch: 0,
       prompt: 'First attempt',
       source,
       mask: null,
-      editScope: { kind: 'whole-photo', taskId: 'task-retry', turnId: 0, grantedBy: 'user-click' },
       imageService: descriptor,
       maxCostMicros: 100,
     } satisfies GeneralImageServiceRequest);
-    expect(failed.status).toBe(422);
-    expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
+    expect(first.status).toBe(422);
+    expect(f.backend.imageEdit).not.toHaveBeenCalled();
 
-    // Retry arrives WITHOUT editScope and WITHOUT mask -> refused before provider!
+    // Retry arrives with a forged body claim and no worker grant -> still refused 422, 0 provider calls!
     const retryRefused = await f.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-retry',
       intentEpoch: 0,
-      prompt: 'Retry without scope',
+      prompt: 'Retry with forged scope',
       source,
       mask: null,
+      editScope: { kind: 'whole-photo', taskId: 'task-retry', turnId: 0, grantedBy: 'user-click' },
       imageService: descriptor,
       maxCostMicros: 100,
     } satisfies GeneralImageServiceRequest);
     expect(retryRefused.status).toBe(422);
     expect(await retryRefused.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
-    expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
+    expect(f.backend.imageEdit).not.toHaveBeenCalled();
   });
 
   it('4. repair caller: refuses unmasked REPAIR input with 422 and 0 provider calls', async () => {
@@ -581,5 +580,150 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(await refused.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
     expect(f.backend.imageEdit).not.toHaveBeenCalled();
     expect(f.events.some(e => e.kind === 'image-settlement' || e.kind === 'image-overage' || e.kind === 'charge')).toBe(false);
+  });
+
+  it('9. refuses direct /v1/image-edit and /v1/image-variants requests carrying a forged user-click claim without a worker-held grant (422, 0 dispatches)', async () => {
+    const f = await startFixture();
+    const taskId = 'forged-claim-task';
+    expect((await f.call('turn', baseContext(taskId, false))).status).toBe(200);
+
+    const forgedEdit = await f.call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId,
+      intentEpoch: 0,
+      prompt: 'Change the whole photo.',
+      source,
+      mask: null,
+      editScope: { kind: 'whole-photo', taskId, turnId: 0, grantedBy: 'user-click' },
+      imageService: descriptor,
+      maxCostMicros: 100,
+    });
+    expect(forgedEdit.status).toBe(422);
+    expect(await forgedEdit.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
+
+    const forgedVariants = await f.call('image-variants', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId,
+      intentEpoch: 0,
+      requestId: 'forged-var-1',
+      source,
+      mask: null,
+      editScope: { kind: 'whole-photo', taskId, turnId: 0, grantedBy: 'user-click' },
+      variants: [{ prompt: 'Option A', explanation: 'A' }, { prompt: 'Option B', explanation: 'B' }],
+      imageService: descriptor,
+      maxCostMicrosPerCall: 100,
+      reviewCeilingMicros: 20,
+      selectorCeilingMicros: 20,
+    });
+    expect(forgedVariants.status).toBe(422);
+    expect(await forgedVariants.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
+    expect(f.backend.imageEdit).not.toHaveBeenCalled();
+  });
+
+  it('10. allows unmasked edit with NO scope claim only after authenticated /v1/edit-scope/whole-photo grant for that exact task, refuses a different task, and clears on worker restart', async () => {
+    const f1 = await startFixture();
+    const taskA = 'granted-task-a';
+    const taskB = 'other-task-b';
+    expect((await f1.call('turn', baseContext(taskA, false))).status).toBe(200);
+    expect((await f1.call('turn', baseContext(taskB, false))).status).toBe(200);
+
+    // Record grant for taskA via dedicated authenticated route.
+    const grantRes = await f1.call('edit-scope/whole-photo', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: taskA,
+      turnId: 0,
+    });
+    expect(grantRes.status).toBe(200);
+    expect(await grantRes.json()).toMatchObject({ taskId: taskA, turnId: 0, grantedBy: 'user-click' });
+
+    // Request for taskA with NO scope claim in body -> allowed (200).
+    const allowedA = await f1.call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: taskA,
+      intentEpoch: 0,
+      prompt: 'Warm the photo.',
+      source,
+      mask: null,
+      imageService: descriptor,
+      maxCostMicros: 100,
+    });
+    expect(allowedA.status).toBe(200);
+    expect(f1.backend.imageEdit).toHaveBeenCalledTimes(1);
+
+    // Request for different taskB -> refused (422), 0 additional dispatches.
+    const refusedB = await f1.call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: taskB,
+      intentEpoch: 0,
+      prompt: 'Warm the photo.',
+      source,
+      mask: null,
+      imageService: descriptor,
+      maxCostMicros: 100,
+    });
+    expect(refusedB.status).toBe(422);
+    expect(await refusedB.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
+    expect(f1.backend.imageEdit).toHaveBeenCalledTimes(1);
+
+    // Restart worker -> in-memory grant table is empty, taskA must fail closed (422).
+    await service?.close();
+    service = null;
+    const f2 = await startFixture();
+    expect((await f2.call('turn', baseContext(taskA, false))).status).toBe(200);
+    const afterRestart = await f2.call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: taskA,
+      intentEpoch: 0,
+      prompt: 'Warm the photo.',
+      source,
+      mask: null,
+      imageService: descriptor,
+      maxCostMicros: 100,
+    });
+    expect(afterRestart.status).toBe(422);
+    expect(await afterRestart.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
+    expect(f2.backend.imageEdit).not.toHaveBeenCalled();
+  });
+
+  it('11. clears the whole-photo grant when the task ends (cancel) and refuses grants for unknown or ended tasks', async () => {
+    const f = await startFixture();
+    const taskId = 'task-cancel-grant';
+
+    // No active task yet -> grant endpoint refuses (409).
+    const beforeTurn = await f.call('edit-scope/whole-photo', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId,
+      turnId: 0,
+    });
+    expect(beforeTurn.status).toBe(409);
+
+    expect((await f.call('turn', baseContext(taskId, false))).status).toBe(200);
+    expect((await f.call('edit-scope/whole-photo', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId,
+      turnId: 0,
+    })).status).toBe(200);
+
+    // End task -> grant is cleared and subsequent grant/image-edit fails closed.
+    expect((await f.call('cancel', { taskId })).status).toBe(200);
+    const grantAfterCancel = await f.call('edit-scope/whole-photo', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId,
+      turnId: 0,
+    });
+    expect(grantAfterCancel.status).toBe(409);
+
+    const editAfterCancel = await f.call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId,
+      intentEpoch: 0,
+      prompt: 'Warm the photo.',
+      source,
+      mask: null,
+      imageService: descriptor,
+      maxCostMicros: 100,
+    });
+    expect(editAfterCancel.status).toBe(409);
+    expect(f.backend.imageEdit).not.toHaveBeenCalled();
   });
 });
