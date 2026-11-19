@@ -133,7 +133,9 @@ export class GeneralImageDeliveryGateCache {
     const instances: IdentityInstance[] = entry.instances.map(instance => {
       let overlap = 0;
       // Only products can be exempted as recolour targets; people remain protected even when a harmonisation mask covers them,
-      // and a product mask overlapping a detected person (>= 30%) is never exempted as a target either.
+      // and a product mask overlapping a detected person (>= 30%) is never exempted in targetInstanceIds.
+      // Protected product masks still exclude dilate(targetMask, 3) inside evaluateIdentityGate so edits confined to the
+      // approved area (glass panes, red text, badges, or a locker next to a person) are not vetoed as product-hue drift.
       let overlapsPerson = false;
       if (instance.kind === 'product' && dimensionsMatch && target) {
         for (const person of personInstances) {

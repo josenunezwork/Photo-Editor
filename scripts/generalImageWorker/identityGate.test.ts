@@ -1019,4 +1019,38 @@ describe('identity gate', () => {
       expect(gradeDmgRes.failures, `${label}: uniform grade + B-derived damage must fail person-identity`).toContain('person-identity');
     }
   });
+
+  it('subtracts dilate(targetMask, 3) from protected product-hue checks and skips wholly-targeted instances (< 64 untargeted px)', async () => {
+    const s = await scene();
+    // 1. Sub-region edit wholly inside targetMask (< 50% of product): protected product still passes product-hue.
+    const subTarget = new Uint8Array(N);
+    const candSub = new Uint8Array(s.source);
+    for (let y = 24; y < 44; y++) for (let x = 24; x < 44; x++) {
+      const i = y * W + x;
+      subTarget[i] = 1;
+      candSub[i * 4] = 220; candSub[i * 4 + 1] = 40; candSub[i * 4 + 2] = 30;
+    }
+    const subRes = evaluateIdentityGate({ source: s.source, candidate: candSub, width: W, height: H, instances: s.instances(), targetMask: subTarget });
+    expect(subRes.pass).toBe(true);
+    expect(subRes.failures).toEqual([]);
+    expect(subRes.measured).toContain('product-hue');
+    expect(subRes.metrics.products!.de_p95).toBeLessThan(IDENTITY_GATE_THRESHOLDS.productHueDeP95);
+
+    // 2. Adding untargeted hue drift outside dilate(targetMask, 3) on the same protected product still fails product-hue.
+    const candDrift = new Uint8Array(candSub);
+    for (let y = 52; y < 68; y++) for (let x = 52; x < 72; x++) {
+      const i = y * W + x;
+      candDrift[i * 4] = 220; candDrift[i * 4 + 1] = 40; candDrift[i * 4 + 2] = 30;
+    }
+    const driftRes = evaluateIdentityGate({ source: s.source, candidate: candDrift, width: W, height: H, instances: s.instances(), targetMask: subTarget });
+    expect(driftRes.pass).toBe(false);
+    expect(driftRes.failures).toContain('product-hue');
+
+    // 3. Protected product wholly covered by targetMask (< 64 untargeted pixels remaining): product-hue skipped, passes.
+    const fullRes = evaluateIdentityGate({ source: s.source, candidate: await s.cand('hue'), width: W, height: H, instances: s.instances('protected'), targetMask: s.product });
+    expect(fullRes.pass).toBe(true);
+    expect(fullRes.failures).toEqual([]);
+    expect(fullRes.measured).not.toContain('product-hue');
+    expect(fullRes.metrics.unmeasured['product-hue']).toBe('protected product region is inside the edited area');
+  });
 });
