@@ -459,12 +459,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrary.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrarySidecar.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLearning.ts' },
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodModelCopy.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodQualification.ts' },
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodReferenceWitness.ts' },
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodReferenceWitnessTypes.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodUnavailable.ts' },
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/modelRouting.ts' },
   // Set review's Compare view and the set measurements behind it download on the first switch to Compare.
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx' },
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetCompare.ts' },
@@ -758,6 +754,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-size-pack', match: 'prefix', path: 'src/ui/projects/image-size-pack-lazy/' },
   { chunk: 'image-size-pack', match: 'prefix', path: 'src/lib/export/pngSizePack/' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts' },
+  // Only saved-look execution and sample review detect brand marks; leaving it on the marketplace prefix
+  // couples project-method to the MarketplaceBatchDialog UI chunk.
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
   // Shared cutout and fill math has worker-safe identities above; batch UI keeps its own first-use boundary.
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/ui/projects/marketplace-batch-lazy/' },
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/lib/marketplace/' },
@@ -783,10 +782,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Export Selected's settings review, its settings model and the per-photo conversion load when an export starts.
   { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
-  // The lazy methods dialog already loads the image-task chunk, and Jobs imports the adapter
-  // on demand. The raster reads the SAM protocol, so it must stay out of the install precache.
-  { chunk: 'agent-image-task', match: 'exact', path: 'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts' },
-  { chunk: 'agent-image-task', match: 'exact', path: 'src/lib/segmentation/localSamRaster.ts' },
+  // Saved-look subject resolution uses the SAM adapter and raster on demand; keeping them in project-method
+  // prevents Ask's agent-image-task chunk from statically pulling project-method and brand-mark code.
+  { chunk: 'project-method', match: 'exact', path: 'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/segmentation/localSamRaster.ts' },
   // Make These Consistent: sample proof, saved versions, run review and per-photo Keep load when the person opens it.
   { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/project-methods-lazy/' },
   // Only the open look dialog reaches these. Unpinned, Rollup shares them with Ask command helpers in an install-precached
@@ -1115,8 +1114,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodSourceReader.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodAutomation.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodInvocation.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodBrandMarks.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalRunner.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSam.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSubject.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodModelCopy.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSamProtocol.ts' },
   // The object fallback reads saved-method matte checks. Warming selection must not load that graph.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/segmentation/localObjectSubject.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleProof.ts' },
@@ -1134,10 +1137,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/methodRecipeTypes.ts',
     'src/lib/automation/generalImage/methodTypes.ts',
     'src/lib/automation/generalImage/methodReferenceWitness.ts',
+    'src/lib/automation/generalImage/methodReferenceWitnessTypes.ts',
     'src/lib/automation/generalImage/methodSupportSetPreparationProtocol.ts',
     'src/lib/automation/generalImage/methodSupportSetPreparationTypes.ts',
     'src/lib/automation/generalImage/methodRegionPreparationProtocol.ts',
     'src/lib/automation/generalImage/methodRegionPreparationTypes.ts',
+    'src/lib/automation/generalImage/modelRouting.ts',
     'src/lib/automation/generalImage/collection/collectionRepairProtocol.ts',
     'src/lib/automation/generalImage/collection/collectionRepairTypes.ts',
   ] as const).map((path): ManualChunkSourcePin => ({

@@ -384,18 +384,20 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     }
   });
 
-  it('loads the saved method SAM adapter and raster with their protocol at first use', () => {
+  it('loads the saved method SAM adapter, brand marks and raster with project-method at first use', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const path of [
         'src/lib/segmentation/localSamRaster.ts',
         'src/lib/automation/generalImage/methodSamProtocol.ts',
         'src/lib/automation/generalImage/methodLocalSam.ts',
+        'src/lib/automation/generalImage/methodBrandMarks.ts',
+        'src/lib/marketplace/brandMarks.ts',
         'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts',
       ]) {
-        expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('agent-image-task');
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('project-method');
       }
     }
-    expect(emittedChunkFileName('agent-image-task')).toBe('agent-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('project-method')).toBe('project-method-lazy/[name]-[hash].js');
   });
 
   it('defers the other-photo review and recipe saver until its sheet opens', () => {
@@ -987,6 +989,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/criticCoverageKernel.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/detailRetention.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/methodAutomation.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodBrandMarks.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodInvocation.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLearning.ts': ['project-methods', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLibrary.ts': ['project-methods', 'agent-image-task'],
@@ -997,17 +1000,19 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodLocalOperations.ts': ['agent-set-pixels', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalPixels.ts': ['agent-set-pixels', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalRunner.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLocalSam.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalSubject.ts': ['project-method', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodModelCopy.ts': ['project-methods', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodModelCopy.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodOutputs.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodQualification.ts': ['project-methods', 'agent-image-task'],
   'src/lib/automation/generalImage/methodRecipeProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodRecipeTypes.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodReferenceWitness.ts': ['project-methods', 'project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodReferenceWitnessTypes.ts': ['project-methods', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodReferenceWitness.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodReferenceWitnessTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodRegionPreparationProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodRegionPreparationTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodSamProtocol.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodSampleProof.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodSampleSelection.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodSupportSetPreparationProtocol.ts': ['project-method-contracts', 'agent-image-task'],
@@ -1015,7 +1020,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodUnavailable.ts': ['project-methods', 'agent-image-task'],
   'src/lib/automation/generalImage/methodVersionModel.ts': ['project-method', 'agent-image-task'],
-  'src/lib/automation/generalImage/modelRouting.ts': ['project-methods', 'agent-image-task'],
+  'src/lib/automation/generalImage/modelRouting.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/partialApplicationDiagnostics.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelPreparation.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelPreparation.worker.ts': ['pixelPreparation.worker', 'agent-image-task'],
@@ -1043,6 +1048,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/image/srgbSource.ts': ['worker-codec-core', 'image-open'],
   'src/lib/layer/layerQuad.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/layer/layerTransform.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/marketplace/brandMarks.ts': ['project-method', 'marketplace-batch'],
   'src/lib/marketplace/busySceneCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/color.ts': ['codec-worker-pack', 'marketplace-batch'],
   'src/lib/marketplace/contrastSubjectCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
@@ -1257,7 +1263,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/dialogs/colorRangeSelection.ts': ['native-selection', 'color-range-dialog'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts': ['local-segmentation', 'marketplace-batch'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts': ['segmentation-worker-math', 'marketplace-batch'],
-  'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts': ['agent-image-task', 'project-methods'],
+  'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts': ['project-method', 'project-methods'],
   'src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts': ['snapshot-open-identity', 'library-snapshot-open'],
 } as const;
 
@@ -1418,6 +1424,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
 ] as const;
 
 const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/marketplace/pointProductBackdrop.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
