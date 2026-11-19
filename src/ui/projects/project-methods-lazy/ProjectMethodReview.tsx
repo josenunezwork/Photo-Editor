@@ -458,9 +458,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       setActivity(null);
     }
   };
-  const latestSavedArtifact = savedMethod?.versions.at(-1)?.version.definition.schema === 'general-image-method-v6'
-    ? savedMethod.versions.at(-1)!.version.definition.artifact
-    : null;
+  const latestSavedDef = savedMethod?.versions.at(-1)?.version.definition;
+  const latestSavedArtifact = latestSavedDef?.schema === 'general-image-method-v6' ? latestSavedDef.artifact : null;
   const canSaveMarginTextToLook = Boolean(
     groupResolveNotice?.override === 'margin-text-leave-out'
     && groupResolveNotice.promoted > 0

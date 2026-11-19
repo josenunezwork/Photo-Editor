@@ -90,8 +90,9 @@ function isRowKeepSizeEligible(
     if (typeof frame.margin === 'number') {
       margin = frame.margin;
     } else {
-      const param = parameters?.[frame.margin.parameter]
-        ?? lookDefinition.parameters.find(p => p.name === frame.margin.parameter)?.default;
+      const paramName = frame.margin.parameter;
+      const param = parameters?.[paramName]
+        ?? lookDefinition.parameters.find(p => p.name === paramName)?.default;
       if (typeof param === 'number' && Number.isFinite(param)) margin = param;
     }
   }
