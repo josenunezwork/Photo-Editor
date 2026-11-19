@@ -814,9 +814,11 @@ describe('Stop always settles in-flight paid reservations without timeout releas
       f.controller.dispose();
     }
 
-    // Source scan (Ruling 5): verify clearUnconfirmedHold has NO unauthorized callers anywhere in src/.
+    // Source scan: verify clearUnconfirmedHold and resetUnreadableSpendLedger each have exactly one controller
+    // method and one UI caller (the Details button handler), with no unauthorized callers anywhere in src/.
     const srcRoot = join(process.cwd(), 'src');
-    const foundCallers: string[] = [];
+    const clearCallers: string[] = [];
+    const resetCallers: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir)) {
         const full = join(dir, entry);
@@ -826,18 +828,27 @@ describe('Stop always settles in-flight paid reservations without timeout releas
         } else if ((entry.endsWith('.ts') || entry.endsWith('.tsx')) && !entry.includes('.test.')) {
           const text = readFileSync(full, 'utf8');
           if (text.includes('clearUnconfirmedHold(') || text.includes('clearUnconfirmedHold?.(')) {
-            foundCallers.push(relative(srcRoot, full).replace(/\\/g, '/'));
+            clearCallers.push(relative(srcRoot, full).replace(/\\/g, '/'));
+          }
+          if (text.includes('resetUnreadableSpendLedger(') || text.includes('resetUnreadableSpendLedger?.(')) {
+            resetCallers.push(relative(srcRoot, full).replace(/\\/g, '/'));
           }
         }
       }
     };
     walk(srcRoot);
-    expect(foundCallers.sort()).toEqual([
+    const expectedAllowed = [
       'automationRuntime/generalImage/generalImageFollowupController.ts',
       'automationRuntime/generalImage/generalImageTaskController.ts',
       'lib/automation/generalImage/client.ts',
       'ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx',
-    ]);
+    ];
+    expect(clearCallers.sort()).toEqual(expectedAllowed);
+    expect(resetCallers.sort()).toEqual(expectedAllowed);
+    // Verify each Details button handler in GeneralImageTaskPanel.tsx is the sole invocation in UI.
+    const panelSource = readFileSync(join(srcRoot, 'ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx'), 'utf8');
+    expect(panelSource.match(/controller\??\.clearUnconfirmedHold(?:\?\.)?\(/g)).toHaveLength(1);
+    expect(panelSource.match(/controller\??\.resetUnreadableSpendLedger(?:\?\.)?\(/g)).toHaveLength(1);
   });
 
   it('Ruling 7 & 9: preserves estimated label after Stop on an already-settled no-usage reply and formats $2.100001 overage as $2.101', async () => {

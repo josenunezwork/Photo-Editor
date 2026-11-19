@@ -241,11 +241,27 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
     usage = parsedUsage;
   }
 
-  // A settled record must carry a valid chargedMicros figure; corrupt settled entries fail closed.
-  if (v.status === 'settled' && typeof v.chargedMicros !== 'number') return null;
-  if (v.costStatus === 'actual' && v.usage === undefined && v.status === 'settled' && v.estimated !== true) {
-    // Allow actual settled entries with or without usage only when usage is present or explicitly marked;
-    // keep usage required whenever provided and reject inconsistent usageStatus with usage.
+  // Validate record fields against status so crash-damaged or contradictory entries fail closed.
+  const hasSettlementFields =
+    v.chargedMicros !== undefined
+    || v.costStatus !== undefined
+    || v.estimated !== undefined
+    || v.invalidUsageFlag !== undefined
+    || usage !== undefined
+    || v.usageStatus !== undefined
+    || v.overageMicros !== undefined
+    || v.settledAfterClear !== undefined
+    || v.conflictCount !== undefined
+    || conflictingMicros !== undefined
+    || conflicts !== undefined;
+
+  if (v.status === 'settled') {
+    if (typeof v.chargedMicros !== 'number' || v.costStatus === undefined) return null;
+  } else {
+    if (hasSettlementFields) return null;
+    if (v.status === 'released' && v.clearedAt !== undefined) return null;
+    if ((v.status === 'held' || v.status === 'unconfirmed') && (v.settledAt !== undefined || v.clearedAt !== undefined)) return null;
+    if (v.status === 'cleared' && v.settledAt !== undefined) return null;
   }
   if (v.usageStatus === 'unavailable' && usage !== undefined) return null;
 

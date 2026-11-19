@@ -376,6 +376,9 @@ function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): 
     for (const item of parsed.active) {
       const record = parseV1Record(item);
       if (!record || state.records.has(record.reservationId)) return { ok: false };
+      if (!state.assignments.has(record.assignmentId)) {
+        state.assignments.set(record.assignmentId, 0);
+      }
       state.records.set(record.reservationId, record);
     }
     return { ok: true, state, migrated: true };
@@ -407,7 +410,7 @@ function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): 
   let migrated = false;
   for (const item of parsed.records) {
     const record = parseGeneralImageSpendCallEntry(item);
-    if (!record || state.records.has(record.reservationId)) {
+    if (!record || state.records.has(record.reservationId) || !state.assignments.has(record.assignmentId)) {
       return { ok: false };
     }
     if (transitionHeldToUnconfirmed && record.status === 'held') {
@@ -422,6 +425,9 @@ function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): 
     for (const item of parsed.unmatched) {
       const entry = parseGeneralImageSpendUnmatchedReceipt(item);
       if (!entry) return { ok: false };
+      if (entry.assignmentId !== UNASSIGNED_UNMATCHED_ASSIGNMENT && !state.assignments.has(entry.assignmentId)) {
+        return { ok: false };
+      }
       state.unmatched.push(entry);
     }
   }

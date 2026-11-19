@@ -172,6 +172,33 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(missingFile.health()).toBe('unreadable');
     expect(await missingFile.reserve({ reservationId: 'res-5', assignmentId: 'asg-1', taskId: 't-5', reservedMicros: 1_500_000 })).toBe(false);
     await missingFile.close();
+
+    // Case E: Released record carrying a charge -> unreadable (fail closed).
+    const releasedWithCharge = JSON.parse(intactRaw) as { version: number; assignments: unknown[]; records: Record<string, unknown>[] };
+    releasedWithCharge.records[0]!.status = 'released';
+    await writeFile(filePath, JSON.stringify(releasedWithCharge), 'utf8');
+    const badReleased = await openTracked(filePath);
+    expect(badReleased.health()).toBe('unreadable');
+    expect(await badReleased.reserve({ reservationId: 'res-6', assignmentId: 'asg-1', taskId: 't-6', reservedMicros: 1_500_000 })).toBe(false);
+    await badReleased.close();
+
+    // Case F: Settled record missing costStatus -> unreadable (fail closed).
+    const settledMissingCostStatus = JSON.parse(intactRaw) as { version: number; assignments: unknown[]; records: Record<string, unknown>[] };
+    delete settledMissingCostStatus.records[0]!.costStatus;
+    await writeFile(filePath, JSON.stringify(settledMissingCostStatus), 'utf8');
+    const badSettled = await openTracked(filePath);
+    expect(badSettled.health()).toBe('unreadable');
+    expect(await badSettled.reserve({ reservationId: 'res-7', assignmentId: 'asg-1', taskId: 't-7', reservedMicros: 1_500_000 })).toBe(false);
+    await badSettled.close();
+
+    // Case G: Record naming an assignmentId absent from assignments -> unreadable (fail closed).
+    const orphanAssignment = JSON.parse(intactRaw) as { version: number; assignments: unknown[]; records: Record<string, unknown>[] };
+    orphanAssignment.records[0]!.assignmentId = 'asg-missing';
+    await writeFile(filePath, JSON.stringify(orphanAssignment), 'utf8');
+    const badAssignment = await openTracked(filePath);
+    expect(badAssignment.health()).toBe('unreadable');
+    expect(await badAssignment.reserve({ reservationId: 'res-8', assignmentId: 'asg-1', taskId: 't-8', reservedMicros: 1_500_000 })).toBe(false);
+    await badAssignment.close();
   });
 
   it('Ruling 2: enforces one writer via exclusive lock and recovers only provably stale locks', async () => {
