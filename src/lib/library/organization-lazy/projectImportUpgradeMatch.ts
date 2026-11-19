@@ -20,6 +20,7 @@ export interface ImportUpgradeMatchPair {
   readonly incomingHead: ProjectPhotoHead;
   readonly sizeChange: 'larger' | 'same' | 'smaller';
   readonly matchedAsCopy: boolean;
+  readonly looksDifferent: boolean;
   readonly warning: ImportUpgradePairWarning | null;
   readonly defaultSelected: boolean;
 }
@@ -178,6 +179,9 @@ export interface FindImportUpgradeMatchesInput {
   readonly priorDocumentIds: ReadonlySet<string>;
   readonly written?: readonly { readonly id: string; readonly fileName?: string }[];
   readonly attemptedSourceNames?: readonly string[];
+  readonly evaluateVisualMismatches?: (
+    pairs: readonly ImportUpgradeMatchPair[],
+  ) => Promise<ReadonlyMap<string, boolean>>;
   readonly signal?: AbortSignal;
   readonly pause?: () => Promise<void>;
 }
@@ -291,8 +295,20 @@ export async function findImportUpgradeMatches(
       incomingHead,
       sizeChange: classification.sizeChange,
       matchedAsCopy,
+      looksDifferent: false,
       warning: classification.warning,
       defaultSelected: classification.defaultSelected && !matchedAsCopy,
+    });
+  }
+
+  if (pairs.length > 0 && input.evaluateVisualMismatches) {
+    signal?.throwIfAborted();
+    const mismatches = await input.evaluateVisualMismatches(pairs);
+    signal?.throwIfAborted();
+    return pairs.map(pair => {
+      const looksDifferent = mismatches.get(pair.existingId) === true;
+      if (!looksDifferent) return pair;
+      return { ...pair, looksDifferent: true, defaultSelected: false };
     });
   }
 

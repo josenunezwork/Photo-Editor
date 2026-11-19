@@ -297,4 +297,89 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
       expect(afterUndo.documents[0]!.width).toBe(320);
     });
   });
+
+  it('marks a visually different picture unticked with "Looks like a different picture" and still lets the person tick and replace it', async () => {
+    const existing = [makeDoc('ex-diff', '64-18-23364BLU_f', 320, 320, THUMB_A)];
+    const incoming = [makeDoc('in-diff', '64-18-23364BLU_f', 1000, 1000, THUMB_B)];
+    await saveProject({ id: 'p1', name: 'Lockers', createdAt: 1, updatedAt: 1, documents: [...existing, ...incoming] });
+    useLibraryStore.setState({ projects: [(await loadProjectStrict('p1'))!] });
+
+    const { ProjectImportUpgradeDialog } = await import('./ProjectImportUpgradeDialog');
+    const startUpgrade = vi.fn();
+    const close = vi.fn();
+    const review = {
+      id: 1,
+      mode: 'upgrade' as const,
+      projectId: 'p1',
+      opener: new WeakRef(document.createElement('button')),
+      fallback: null,
+      phase: 'ready' as const,
+      Body: null,
+    };
+    render(
+      <ProjectImportUpgradeDialog
+        result={{
+          id: 1,
+          projectId: 'p1',
+          projectCreatedAt: 1,
+          projectName: { text: 'Lockers', truncated: false },
+          route: 'detail-drop',
+          kind: 'returned',
+          stopped: false,
+          resolvedTotal: 1,
+          reportedAdded: 1,
+          skipped: 0,
+          unattempted: 0,
+          rows: [],
+          omittedSkipped: 0,
+          omittedUnattempted: 0,
+          truncatedFields: 0,
+          scanLimitReached: false,
+          failure: null,
+          upgrade: {
+            phase: 'available',
+            noticeText: '1 of these matches a photo already here (larger: 320 px → 1000 px)',
+            actionLabel: 'Replace 1 with the New File…',
+            pairs: [{
+              stem: '64-18-23364blu_f',
+              existingId: 'ex-diff',
+              incomingId: 'in-diff',
+              title: '64-18-23364BLU_f',
+              incomingFileName: '64-18-23364BLU_f.jpg',
+              existingWidth: 320,
+              existingHeight: 320,
+              incomingWidth: 1000,
+              incomingHeight: 1000,
+              existingHead: { tileDocumentId: 'tile-ex-diff', revisionAtAdd: 1 },
+              incomingHead: { tileDocumentId: 'tile-in-diff', revisionAtAdd: 1 },
+              sizeChange: 'larger',
+              matchedAsCopy: false,
+              looksDifferent: true,
+              warning: null,
+              defaultSelected: false,
+            }],
+          },
+        }}
+        review={review}
+        workflow={{ close, dismiss: vi.fn(), restoreFocus: vi.fn(), startUpgrade }}
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+    expect(within(dialog).getByText('Looks like a different picture')).toBeTruthy();
+    const checkbox = within(dialog).getByRole<HTMLInputElement>('checkbox');
+    expect(checkbox.checked).toBe(false);
+    expect(checkbox.disabled).toBe(false);
+
+    const confirmBtn = within(dialog).getByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.confirmReplace(0) });
+    expect(confirmBtn.disabled).toBe(true);
+
+    // Person may tick it and proceed.
+    fireEvent.click(checkbox);
+    expect(checkbox.checked).toBe(true);
+    const enabledConfirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.confirmReplace(1) });
+    expect(enabledConfirm.disabled).toBe(false);
+    fireEvent.click(enabledConfirm);
+    expect(startUpgrade).toHaveBeenCalledTimes(1);
+  });
 });

@@ -214,4 +214,33 @@ describe('findImportUpgradeMatches', () => {
 
     expect(pairs.map(pair => pair.existingId)).toEqual(['ex-larger']);
   });
+
+  it('lists visually different pictures unticked by default while keeping matching pictures ticked', async () => {
+    const existing = [
+      makePhoto('ex-same-pic', 'SKU-601', 320, 320),
+      makePhoto('ex-diff-pic', 'SKU-602', 320, 320),
+    ];
+    const incoming = [
+      makePhoto('in-same-pic', 'SKU-601', 1000, 1000),
+      makePhoto('in-diff-pic', 'SKU-602', 1000, 1000),
+    ];
+    const pairs = await findImportUpgradeMatches({
+      documents: [...existing, ...incoming],
+      priorDocumentIds: new Set(existing.map(doc => doc.id)),
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+      evaluateVisualMismatches: async () => new Map([
+        ['ex-same-pic', false],
+        ['ex-diff-pic', true],
+      ]),
+    });
+
+    expect(pairs.map(pair => ({
+      existingId: pair.existingId,
+      looksDifferent: pair.looksDifferent,
+      defaultSelected: pair.defaultSelected,
+    }))).toEqual([
+      { existingId: 'ex-same-pic', looksDifferent: false, defaultSelected: true },
+      { existingId: 'ex-diff-pic', looksDifferent: true, defaultSelected: false },
+    ]);
+  });
 });

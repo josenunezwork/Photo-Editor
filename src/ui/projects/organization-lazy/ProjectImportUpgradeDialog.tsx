@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { X } from 'lucide-react';
 import { PROJECT_IMPORT_UPGRADE_COPY as COPY } from '@/lib/library/organization-lazy/projectImportUpgradeCopy';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -85,6 +86,14 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
         >
           <div className={DIALOG_HEADER_CLASS}>
             <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{COPY.dialogTitle}</DialogPrimitive.Title>
+            <button
+              type="button"
+              aria-label={COPY.closeDialog}
+              className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              onClick={() => workflow.close(review)}
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
           <div className={DIALOG_BODY_CLASS}>
             <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">
@@ -92,7 +101,13 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
             </DialogPrimitive.Description>
             {pairs.length > 1 ? (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="text-secondary">{COPY.keptSeparateNote}</span>
+                <span className="text-secondary">
+                  <span className="font-medium tabular-nums text-primary" data-import-upgrade-selection-count>
+                    {COPY.selectionSummary(activeSelectedIds.size, pairs.length)}
+                  </span>
+                  {' · '}
+                  {COPY.keptSeparateNote}
+                </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -171,7 +186,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                               <LibraryThumbnailImage
                                 value={existingRef?.thumbnail}
                                 className="h-full w-full object-contain"
-                                wrapperClassName="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded bg-input"
+                                wrapperClassName="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded bg-input"
                                 fallback={<span className="text-[10px] text-secondary">—</span>}
                               />
                               <span className="min-w-0">
@@ -188,7 +203,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                               <LibraryThumbnailImage
                                 value={incomingRef?.thumbnail}
                                 className="h-full w-full object-contain"
-                                wrapperClassName="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded bg-input"
+                                wrapperClassName="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded bg-input"
                                 fallback={<span className="text-[10px] text-secondary">—</span>}
                               />
                               <span className="min-w-0">
@@ -205,6 +220,14 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                         </span>
                       </label>
                     </div>
+                    {pair.looksDifferent ? (
+                      <p
+                        data-import-upgrade-different-picture
+                        className="mt-2.5 rounded border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
+                      >
+                        {COPY.differentPictureNote}
+                      </p>
+                    ) : null}
                     {pair.matchedAsCopy ? (
                       <p
                         data-import-upgrade-copy-note

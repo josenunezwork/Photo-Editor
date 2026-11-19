@@ -7,6 +7,7 @@ import {
   type FindImportUpgradeMatchesInput,
   type ImportUpgradeMatchPair,
 } from '@/lib/library/organization-lazy/projectImportUpgradeMatch';
+import { compareThumbnailsLookDifferent } from '@/lib/library/organization-lazy/projectImportUpgradeVisual';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
@@ -31,6 +32,8 @@ export async function detectImportUpgradeState(
     priorDocumentIds: input.priorDocumentIds,
     written: input.written,
     attemptedSourceNames: input.attemptedSourceNames,
+    evaluateVisualMismatches: input.evaluateVisualMismatches
+      ?? (candidates => compareThumbnailsLookDifferent(candidates, input.documents, input.signal)),
     signal: input.signal,
   });
   if (input.signal.aborted || pairs.length === 0) return null;
@@ -276,7 +279,9 @@ export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectIm
           <span className="min-w-0 flex-1 text-primary">{upgrade.noticeText}</span>
           <button
             aria-disabled={shown !== null}
-            className="focus-ring inline-flex h-7 items-center rounded-full border border-action-border bg-action px-2.5 text-[11px] font-medium text-white hover:bg-action-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+            className={upgrade.pairs.some(pair => pair.defaultSelected)
+              ? 'focus-ring inline-flex h-7 items-center rounded-full border border-action-border bg-action px-2.5 text-[11px] font-medium text-white hover:bg-action-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11'
+              : 'focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11'}
             data-project-import-upgrade-open
             onClick={event => workflow.openUpgrade?.(result.id, event.currentTarget)}
             type="button"

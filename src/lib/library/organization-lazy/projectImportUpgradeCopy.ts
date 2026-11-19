@@ -51,10 +51,13 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
   undoingAction: 'Undoing…',
   undoLifetime: 'Undo is available until you leave this page',
   dialogTitle: 'Replace Matching Photos',
+  closeDialog: 'Close',
   dialogDescription:
     'Each selected photo gets the new file as its current version. Ratings, flags and details stay on the photo, and the current photo stays in Versions.',
   selectAll: 'Select All Safe Matches',
   clearSelection: 'Clear Selection',
+  selectionSummary: (selected: number, total: number): string =>
+    `${selected.toLocaleString()} of ${total.toLocaleString()} selected`,
   currentLabel: 'Current photo',
   incomingLabel: 'New file',
   keptSeparateNote: 'Unselected pairs stay in your project as separate photos.',
@@ -73,6 +76,7 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
   ): string =>
     `Replace “${title}” (${arrowText(dimensionText(beforeWidth, beforeHeight), dimensionText(afterWidth, afterHeight))})`,
   copyMatchNote: 'Named as a copy: check it is the same photo',
+  differentPictureNote: 'Looks like a different picture',
   pairWarning: (warning: ImportUpgradePairWarning): string => {
     if (warning === 'smaller-and-different-shape') {
       return 'New file is smaller and a different shape — unticked by default';
