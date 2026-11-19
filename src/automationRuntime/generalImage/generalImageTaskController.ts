@@ -34,7 +34,7 @@ import { sameGeneralImageCurrentRegionBase, generalImageTaskRegionCurrentInput, 
 import type { GeneralImageCurrentRegionSelection } from './generalImageWorkingInput';
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, isGeneralImageCriticInspectionFeedback } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspectionCopy';
-import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings } from './generalImageCriticEvidence';
+import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, generalImageTargetCropEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings } from './generalImageCriticEvidence';
 import { createGeneralImageSubjectMaskCache, extractCollateralBoxes, formatGeneralImageCoverageBox as formatCoverageBox, generalImageCriticCoverage, generalImageCriticCoverageFeedback as criticCoverageFeedback, type GeneralImageCriticCoverage } from './generalImageChangeAtlas';
 import { GENERAL_IMAGE_BUDGET_DELIVERY_CALLS, GENERAL_IMAGE_BUDGET_DELIVERY_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_COPY, generalImageCycleEstimate, generalImageCycleFits, generalImageMinorFindingDelivery, generalImageWithinDeadlineReserve } from './generalImageDeadlineReserve';
 import { generalImageRegionChainProposalAllowed, parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
@@ -563,8 +563,9 @@ export function createGeneralImageTaskController(
     stalled: number;
   } | null = null;
   const criticCoverageOn = options.criticCoverage === 'atlas+rim';
-  // Coverage feedback per reviewed candidate's pixels, and the task whose one coverage downgrade is spent.
+  // Coverage and per-target crop measurements per reviewed candidate's pixels, and the task whose one coverage downgrade is spent.
   const criticCoverageNotes = new WeakMap<GeneralImagePixels, string>();
+  const candidateTargetCropNotes = new WeakMap<GeneralImagePixels, string>();
   let coverageDowngradeTask: string | null = null;
   const bestEffortOn = options.deliveryPolicy?.bestEffort !== false;
   const relaxedAcceptOn = options.deliveryPolicy?.relaxedAccept === true;
@@ -1571,8 +1572,9 @@ export function createGeneralImageTaskController(
     const base = `Browser-created candidate measurements: ${explanationForMeasurement(candidate.measurement)}`;
     const partial = await partialApplicationFor(candidate);
     const partialText = partial ? formatPartialApplicationCriticFeedback(partial) : '';
+    const targetCropText = candidateTargetCropNotes.get(candidate.pixels) ?? '';
     const coverage = criticCoverageOn ? criticCoverageNotes.get(candidate.pixels) ?? '' : '';
-    return [base, partialText, coverage].filter(Boolean).join('\n');
+    return [base, partialText, targetCropText, coverage].filter(Boolean).join('\n');
   };
 
   const plannerObservations = (): readonly GeneralImageObservation[] => Object.freeze(view.observations.filter(observation => 'diagnostic' in observation || input?.sharePreviews));
@@ -2191,7 +2193,14 @@ export function createGeneralImageTaskController(
           const coverage = criticCoverageOn && requiresGenerative && expert !== 'none';
           const effectiveMaskForRects = candidateEffectiveMask(candidate, maskAsset(input.assets));
           const targets = generalImageCoveringRects(candidateTargetRects.get(candidate.id) ?? [], width, height, maxAutoRects);
-          const targetComponentRects = parent ? [] : generalImageTargetComponentRects(evidenceBinding.source, candidate.pixels, effectiveMaskForRects, Math.min(2, maxAutoRects));
+          // Full-frame previews downsample only above 512 px; attach 100% target crops (even on continuation/repair reviews) whenever downsampled.
+          const targetCropEvidence = Math.max(width, height) > 512
+            ? generalImageTargetCropEvidence(evidenceBinding.source, candidate.pixels, effectiveMaskForRects, Math.min(3, maxAutoRects))
+            : null;
+          const targetComponentRects = targetCropEvidence?.rects ?? [];
+          if (targetCropEvidence && targetComponentRects.length > 0) {
+            candidateTargetCropNotes.set(candidate.pixels, formatGeneralImageTargetCropEvidence(targetCropEvidence));
+          }
           const prior = generalImagePriorFindingRects(priorFindingCandidate(candidate.id)?.qualityEvidence, width, height, maxAutoRects);
           const generic = [...targets, ...targetComponentRects, ...partial?.recommendedCropRects ?? []];
           // With coverage on, the change atlas and rim sweep take the measured-change slots, one fewer on a fresh review so the
@@ -2216,10 +2225,11 @@ export function createGeneralImageTaskController(
           if (covered) criticCoverageNotes.set(candidate.pixels, criticCoverageFeedback(covered, candidate.summary));
           const autoRects = covered ? generalImageAutoEvidenceRects(ordinary, [], coverageSlots, [...covered.atlasPairs, ...covered.sweepPairs]) : ordinary;
           if (autoRects.length > 0) {
-            const autoCrops = await Promise.all(autoRects.flatMap(rect => [
-              createGeneralImagePreviewCrop(evidenceBinding.source, evidenceBinding.source.id, 'source', rect),
-              createGeneralImagePreviewCrop(candidate.pixels, candidate.id, 'candidate', rect),
-            ])).catch(() => null);
+            const autoCrops = await createGeneralImageTargetCropPairs(
+              { id: evidenceBinding.source.id, pixels: evidenceBinding.source },
+              { id: candidate.id, pixels: candidate.pixels },
+              autoRects,
+            ).catch(() => null);
             if (autoCrops && live(run) && reviewRevision === view.intentRevision) {
               evidence.retain(evidenceBinding, autoCrops, false, false);
             }
