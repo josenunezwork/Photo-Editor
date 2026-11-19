@@ -700,4 +700,70 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(resNoEvidence.status, `${placement}-raw`).toBe('needs-check');
     }
   });
+
+  it('refuses photos carrying a set-level repeated non-crimson overlay as overlay-text and never erases it', async () => {
+    const baseMethod = await whiteMethod();
+    const method = {
+      ...baseMethod,
+      artifact: {
+        ...baseMethod.artifact,
+        targetProfile: { ...baseMethod.artifact.targetProfile, width: 240, height: 240 },
+        maxEnlargement: 1.5,
+      },
+    };
+    const glyphs: Record<string, readonly string[]> = {
+      S: [' ####', '#    ', ' ### ', '    #', '#### '],
+      A: ['  #  ', ' # # ', '#####', '#   #', '#   #'],
+      L: ['#    ', '#    ', '#    ', '#    ', '#####'],
+      E: ['#####', '#    ', '#### ', '#    ', '#####'],
+      ' ': ['     ', '     ', '     ', '     ', '     '],
+      N: ['#   #', '##  #', '# # #', '#  ##', '#   #'],
+      O: [' ### ', '#   #', '#   #', '#   #', ' ### '],
+      W: ['#   #', '#   #', '# # #', '## ##', '#   #'],
+    };
+    const paintBlueStamp = (rgba: Uint8Array, w: number, h: number) => {
+      let cx = 64;
+      for (const ch of 'SALE NOW') {
+        const g = glyphs[ch]!;
+        for (let gy = 0; gy < 5; gy++) for (let gx = 0; gx < 5; gx++) if (g[gy]![gx] === '#') {
+          for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) {
+            const x = cx + gx * 4 + dx, y = 170 + gy * 4 + dy;
+            if (x >= 0 && x < w && y >= 0 && y < h) rgba.set([20, 68, 210, 255], (y * w + x) * 4);
+          }
+        }
+        cx += 24;
+      }
+    };
+    const makeProd = (v: number): LocalMethodSource => {
+      const w = 360, h = 360;
+      const rgba = new Uint8Array(w * h * 4).fill(255);
+      const fill = (x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) => {
+        for (let y = y0; y < y0 + rh; y++) for (let x = x0; x < x0 + rw; x++) rgba.set([rgb[0], rgb[1], rgb[2], 255], (y * w + x) * 4);
+      };
+      if (v === 0) fill(98, 70, 164, 220, [122, 92, 68]);
+      else if (v === 1) {
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          if (((x - 180) / 105) ** 2 + ((y - 180) / 85) ** 2 <= 1) rgba.set([56, 114, 152, 255], (y * w + x) * 4);
+        }
+      } else if (v === 2) { fill(65, 125, 230, 115, [72, 126, 84]); fill(150, 65, 60, 65, [48, 86, 56]); }
+      else if (v === 3) {
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const ny = (y - 70) / 220;
+          if (ny >= 0 && ny <= 1 && Math.abs(x - 180) <= 28 + 86 * ny) rgba.set([138, 82, 112, 255], (y * w + x) * 4);
+        }
+      } else { fill(78, 76, 204, 72, [158, 128, 62]); fill(136, 148, 88, 142, [92, 74, 38]); }
+      return { width: w, height: h, rgba, identity: `prod-${v}`, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' };
+    };
+    const stamped = [0, 1, 2, 3, 4].map(v => {
+      const p = makeProd(v);
+      paintBlueStamp(p.rgba, p.width, p.height);
+      return p;
+    });
+    const markSet = learnBrandMarks(stamped);
+    expect(markSet.overlayTemplates?.length ?? 0).toBeGreaterThanOrEqual(1);
+    const ev0 = await buildLocalMethodMarkEvidence(stamped[0]!, markSet);
+    const res = await runLocalMethod(method, { ...stamped[0]!, markEvidence: ev0 });
+    expect(res.status).toBe('needs-check');
+    expect(res.receipt.failures).toEqual(['overlay-text']);
+  });
 });

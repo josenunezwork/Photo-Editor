@@ -12,6 +12,7 @@ import {
   downscaleForBrandMarkLearning,
   findBrandMark,
   findRenderedDetachedIslands,
+  findRepeatedOverlay,
   learnBrandMarks,
   validateBrandMarkTemplatePatch,
   type BrandMarkBox,
@@ -27,6 +28,8 @@ import {
   type OverlayTextFinding,
   type OverlayTextKind,
   type RenderedDetachedIslandsFinding,
+  type RepeatedOverlaySpace,
+  type RepeatedOverlayTemplate,
 } from '@/lib/marketplace/brandMarks';
 import type { LocalMethodDerivedSummary } from './methodLocalRunner';
 import type { LocalMethodMarkEvidence, LocalMethodMarkNotCheckedReason } from './methodLocalSubject';
@@ -51,6 +54,7 @@ export {
   downscaleForBrandMarkLearning,
   findBrandMark,
   findRenderedDetachedIslands,
+  findRepeatedOverlay,
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   learnBrandMarks,
   type BrandMarkBox,
@@ -70,6 +74,8 @@ export {
   type OverlayTextFinding,
   type OverlayTextKind,
   type RenderedDetachedIslandsFinding,
+  type RepeatedOverlaySpace,
+  type RepeatedOverlayTemplate,
 };
 
 export interface PhotoBrandMarkAnalysis {
@@ -79,10 +85,22 @@ export interface PhotoBrandMarkAnalysis {
 
 const CORNERS: readonly BrandMarkCorner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
-/** Runs set-level brand-mark matching and advisory overlay-text detection on one decoded photo. */
+/**
+ * Runs set-level brand-mark matching, set-level repeated-overlay verification, and single-photo overlay-text
+ * detection on one decoded photo. Single-photo promo text in arbitrary colours or angles is not detected on the
+ * device; the review step is the check, and an engine-written capability is the planned route.
+ */
 export function analyzePhotoForBrandMarks(image: BrandMarkRaster, markSet: BrandMarkSet): PhotoBrandMarkAnalysis {
   const mark = findBrandMark(image, markSet);
-  const overlayText = detectOverlayText(image, mark ? { box: mark.box, ink: mark.ink } : null);
+  const singleOverlay = detectOverlayText(image, mark ? { box: mark.box, ink: mark.ink } : null);
+  const repeatedOverlay = findRepeatedOverlay(image, markSet, mark?.box ?? null);
+  const overlayText: OverlayTextFinding | null = singleOverlay && repeatedOverlay
+    ? {
+        confidence: 'high',
+        kinds: [...new Set([...singleOverlay.kinds, ...repeatedOverlay.kinds])],
+        boxes: [...singleOverlay.boxes, ...repeatedOverlay.boxes],
+      }
+    : (repeatedOverlay ?? singleOverlay);
   return { mark, overlayText };
 }
 
@@ -210,6 +228,21 @@ export function serializeBrandMarkSet(markSet: BrandMarkSet): string {
     photos: markSet.photos,
     ...(markSet.distinctPhotos !== undefined && markSet.distinctPhotos !== markSet.photos ? { distinctPhotos: markSet.distinctPhotos } : {}),
     ...(markSet.unreadablePhotos && markSet.unreadablePhotos > 0 ? { unreadablePhotos: markSet.unreadablePhotos } : {}),
+    ...(markSet.overlayTemplates?.length
+      ? {
+          overlayTemplates: markSet.overlayTemplates.map(o => ({
+            id: o.id,
+            space: o.space,
+            witnesses: o.witnesses,
+            members: o.members,
+            boxFraction: o.boxFraction,
+            patchWidth: o.patchWidth,
+            patchHeight: o.patchHeight,
+            patchRgbaBase64: bytesToBase64(o.patchRgba),
+            patchMaskBase64: bytesToBase64(o.patchMask),
+          })),
+        }
+      : {}),
     templates: markSet.templates.map(t => ({
       id: t.id,
       corner: t.corner,
@@ -235,14 +268,19 @@ export function serializeBrandMarkSet(markSet: BrandMarkSet): string {
 
 export function parseBrandMarkSet(jsonText: string): BrandMarkSet {
   const parsed: unknown = JSON.parse(jsonText);
-  const root = readExactDataRecord(parsed, { required: ['schema', 'photos', 'templates'], optional: ['distinctPhotos', 'unreadablePhotos'] });
+  const root = readExactDataRecord(parsed, {
+    required: ['schema', 'photos', 'templates'],
+    optional: ['distinctPhotos', 'unreadablePhotos', 'overlayTemplates'],
+  });
   const rawTemplates = root && readDenseDataArray(root.templates, 16);
   const distinctPhotos = root && 'distinctPhotos' in root ? root.distinctPhotos : undefined;
   const unreadablePhotos = root && 'unreadablePhotos' in root ? root.unreadablePhotos : undefined;
+  const rawOverlays = root && 'overlayTemplates' in root ? readDenseDataArray(root.overlayTemplates, 8) : undefined;
   if (!root || root.schema !== 'brand-mark-set-v1'
     || typeof root.photos !== 'number' || !Number.isSafeInteger(root.photos) || root.photos < 0 || root.photos > 100_000
     || (distinctPhotos !== undefined && (typeof distinctPhotos !== 'number' || !Number.isSafeInteger(distinctPhotos) || distinctPhotos < 0 || distinctPhotos > root.photos))
     || (unreadablePhotos !== undefined && (typeof unreadablePhotos !== 'number' || !Number.isSafeInteger(unreadablePhotos) || unreadablePhotos < 0 || unreadablePhotos > 100_000))
+    || ('overlayTemplates' in root && !rawOverlays)
     || !rawTemplates) {
     throw new Error('Invalid brand-mark set file.');
   }
@@ -311,10 +349,46 @@ export function parseBrandMarkSet(jsonText: string): BrandMarkSet {
       sample: { width: sampleRec.width, height: sampleRec.height, rgba: sampleRgba },
     });
   }
+  const overlayTemplates: RepeatedOverlayTemplate[] = [];
+  if (rawOverlays) {
+    for (const rawOverlay of rawOverlays) {
+      const o = readExactDataRecord(rawOverlay, {
+        required: ['id', 'space', 'witnesses', 'members', 'boxFraction', 'patchWidth', 'patchHeight', 'patchRgbaBase64', 'patchMaskBase64'],
+      });
+      const bf = o && readExactDataRecord(o.boxFraction, { required: ['x', 'y', 'width', 'height'] });
+      if (!o || !bf || typeof o.id !== 'string' || o.id.length < 1 || o.id.length > 80
+        || (o.space !== 'frame' && o.space !== 'product-bbox')
+        || typeof o.witnesses !== 'number' || !Number.isSafeInteger(o.witnesses) || o.witnesses < 0 || o.witnesses > 100_000
+        || typeof o.members !== 'number' || !Number.isSafeInteger(o.members) || o.members < o.witnesses || o.members > 100_000
+        || typeof o.patchWidth !== 'number' || !Number.isSafeInteger(o.patchWidth) || o.patchWidth < 4 || o.patchWidth > 96
+        || typeof o.patchHeight !== 'number' || !Number.isSafeInteger(o.patchHeight) || o.patchHeight < 3 || o.patchHeight > 96
+        || typeof bf.x !== 'number' || typeof bf.y !== 'number' || typeof bf.width !== 'number' || typeof bf.height !== 'number'
+        || !Number.isFinite(bf.x) || !Number.isFinite(bf.y) || !Number.isFinite(bf.width) || !Number.isFinite(bf.height)
+        || bf.x < 0 || bf.y < 0 || bf.width <= 0 || bf.height <= 0 || bf.x + bf.width > 1.01 || bf.y + bf.height > 1.01
+        || typeof o.patchRgbaBase64 !== 'string' || typeof o.patchMaskBase64 !== 'string') {
+        throw new Error('Invalid repeated-overlay template entry.');
+      }
+      const patchRgba = decodeGeneralImageBytes(o.patchRgbaBase64, o.patchWidth * o.patchHeight * 4);
+      const patchMask = decodeGeneralImageBytes(o.patchMaskBase64, o.patchWidth * o.patchHeight);
+      if (!patchRgba || !patchMask) throw new Error('Invalid repeated-overlay template raster.');
+      overlayTemplates.push({
+        id: o.id,
+        space: o.space as RepeatedOverlaySpace,
+        witnesses: 0,
+        members: 0,
+        boxFraction: { x: bf.x, y: bf.y, width: bf.width, height: bf.height },
+        patchWidth: o.patchWidth,
+        patchHeight: o.patchHeight,
+        patchRgba,
+        patchMask,
+      });
+    }
+  }
   return {
     photos: root.photos,
     ...(distinctPhotos !== undefined ? { distinctPhotos } : {}),
     ...(unreadablePhotos !== undefined && unreadablePhotos > 0 ? { unreadablePhotos } : {}),
+    ...(overlayTemplates.length ? { overlayTemplates } : {}),
     templates,
   };
 }

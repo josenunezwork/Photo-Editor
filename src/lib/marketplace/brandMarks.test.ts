@@ -6,6 +6,7 @@ import {
   detectOverlayText,
   findBrandMark,
   findRenderedDetachedIslands,
+  findRepeatedOverlay,
   learnBrandMarks,
   type BrandMarkRaster,
 } from './brandMarks';
@@ -590,5 +591,186 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     const hit = findBrandMark(probe, set);
     expect(hit).not.toBeNull();
     expect(hit!.onPlainBackground).toBe(true);
+  });
+
+  it('learns colour- and angle-agnostic repeated overlays across >=3 different products (frame and product-bbox relative), states single-photo limits, and avoids locker-part false positives', () => {
+    const FONT: Record<string, readonly string[]> = {
+      A: ['  #  ', ' # # ', '#####', '#   #', '#   #'],
+      C: [' ####', '#    ', '#    ', '#    ', ' ####'],
+      E: ['#####', '#    ', '#### ', '#    ', '#####'],
+      I: ['#####', '  #  ', '  #  ', '  #  ', '#####'],
+      L: ['#    ', '#    ', '#    ', '#    ', '#####'],
+      M: ['#   #', '## ##', '# # #', '#   #', '#   #'],
+      N: ['#   #', '##  #', '# # #', '#  ##', '#   #'],
+      O: [' ### ', '#   #', '#   #', '#   #', ' ### '],
+      P: ['#### ', '#   #', '#### ', '#    ', '#    '],
+      S: [' ####', '#    ', ' ### ', '    #', '#### '],
+      T: ['#####', '  #  ', '  #  ', '  #  ', '  #  '],
+      U: ['#   #', '#   #', '#   #', '#   #', ' ### '],
+      V: ['#   #', '#   #', '#   #', ' # # ', '  #  '],
+      W: ['#   #', '#   #', '# # #', '## ##', '#   #'],
+      ' ': ['     ', '     ', '     ', '     ', '     '],
+    };
+
+    const drawStamp = (
+      img: BrandMarkRaster,
+      text: string,
+      cx: number,
+      cy: number,
+      scale: number,
+      rgb: readonly [number, number, number],
+      opts?: { angleDeg?: number; italic?: boolean; outlineRgb?: readonly [number, number, number] },
+    ) => {
+      const textW = text.length * 6 * scale;
+      const textH = 5 * scale;
+      const rad = ((opts?.angleDeg ?? 0) * Math.PI) / 180;
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+      const pts: Array<[number, number]> = [];
+      let ox = -textW / 2;
+      for (const ch of text) {
+        const g = FONT[ch] ?? FONT[' ']!;
+        for (let gy = 0; gy < 5; gy++) {
+          for (let gx = 0; gx < 5; gx++) {
+            if (g[gy]![gx] !== '#') continue;
+            for (let dy = 0; dy < scale; dy++) {
+              for (let dx = 0; dx < scale; dx++) {
+                const lx = ox + gx * scale + dx + (opts?.italic ? (textH - (gy * scale + dy)) * 0.3 : 0);
+                const ly = -textH / 2 + gy * scale + dy;
+                const px = Math.round(cx + lx * cos - ly * sin);
+                const py = Math.round(cy + lx * sin + ly * cos);
+                if (px >= 1 && px < img.width - 1 && py >= 1 && py < img.height - 1) pts.push([px, py]);
+              }
+            }
+          }
+        }
+        ox += 6 * scale;
+      }
+      if (opts?.outlineRgb) {
+        for (const [px, py] of pts) {
+          for (let oy = -1; oy <= 1; oy++) for (let ox2 = -1; ox2 <= 1; ox2++) {
+            img.rgba.set([opts.outlineRgb[0], opts.outlineRgb[1], opts.outlineRgb[2], 255], ((py + oy) * img.width + (px + ox2)) * 4);
+          }
+        }
+      }
+      for (const [px, py] of pts) {
+        img.rgba.set([rgb[0], rgb[1], rgb[2], 255], (py * img.width + px) * 4);
+      }
+    };
+
+    // Five genuinely distinct synthetic products (different silhouettes, proportions, and tones).
+    const makeDistinctProduct = (variant: number, shiftX = 0, shiftY = 0, scaleMul = 1): BrandMarkRaster => {
+      const img = canvas(360, 360);
+      const cx = 180 + shiftX, cy = 180 + shiftY;
+      if (variant === 0) {
+        paintRect(img, Math.round(cx - 82 * scaleMul), Math.round(cy - 110 * scaleMul), Math.round(164 * scaleMul), Math.round(220 * scaleMul), [122, 92, 68]);
+        paintRect(img, Math.round(cx - 50 * scaleMul), Math.round(cy - 70 * scaleMul), Math.round(100 * scaleMul), Math.round(40 * scaleMul), [60, 44, 34]);
+      } else if (variant === 1) {
+        for (let y = 0; y < 360; y++) for (let x = 0; x < 360; x++) {
+          const dx = (x - cx) / (105 * scaleMul), dy = (y - cy) / (85 * scaleMul);
+          if (dx * dx + dy * dy <= 1) img.rgba.set([56, 114, 152, 255], (y * 360 + x) * 4);
+        }
+      } else if (variant === 2) {
+        paintRect(img, Math.round(cx - 115 * scaleMul), Math.round(cy - 55 * scaleMul), Math.round(230 * scaleMul), Math.round(115 * scaleMul), [72, 126, 84]);
+        paintRect(img, Math.round(cx - 30 * scaleMul), Math.round(cy - 115 * scaleMul), Math.round(60 * scaleMul), Math.round(65 * scaleMul), [48, 86, 56]);
+      } else if (variant === 3) {
+        for (let y = 0; y < 360; y++) for (let x = 0; x < 360; x++) {
+          const ny = (y - (cy - 110 * scaleMul)) / (220 * scaleMul);
+          if (ny >= 0 && ny <= 1 && Math.abs(x - cx) <= (28 + 86 * ny) * scaleMul) {
+            img.rgba.set([138, 82, 112, 255], (y * 360 + x) * 4);
+          }
+        }
+      } else {
+        paintRect(img, Math.round(cx - 102 * scaleMul), Math.round(cy - 104 * scaleMul), Math.round(204 * scaleMul), Math.round(72 * scaleMul), [158, 128, 62]);
+        paintRect(img, Math.round(cx - 44 * scaleMul), Math.round(cy - 32 * scaleMul), Math.round(88 * scaleMul), Math.round(142 * scaleMul), [92, 74, 38]);
+      }
+      return img;
+    };
+
+    // 1) Frame-relative repeated overlays across colour/style variants (blue, black, white, outlined white, orange-red, italic, 30° rotated, three large letters, diagonal CUSTOM).
+    const cases: Array<{ name: string; paint: (img: BrandMarkRaster) => void }> = [
+      { name: 'blue-sale', paint: img => drawStamp(img, 'SALE NOW', 180, 180, 4, [20, 68, 210]) },
+      { name: 'black-save', paint: img => drawStamp(img, 'SAVE NOW', 180, 180, 4, [18, 18, 18]) },
+      { name: 'white-new', paint: img => drawStamp(img, 'NEW', 180, 180, 6, [252, 252, 252]) },
+      { name: 'outlined-white', paint: img => drawStamp(img, 'SALE', 180, 180, 5, [252, 252, 252], { outlineRgb: [16, 16, 16] }) },
+      { name: 'orange-red', paint: img => drawStamp(img, 'SALE NOW', 180, 180, 4, [235, 92, 24]) },
+      { name: 'italic-blue', paint: img => drawStamp(img, 'CUSTOM', 180, 180, 4, [22, 82, 198], { italic: true }) },
+      { name: 'rotated-30', paint: img => drawStamp(img, 'CUSTOM', 180, 180, 4, [196, 28, 36], { angleDeg: -30 }) },
+      { name: 'three-large-letters', paint: img => drawStamp(img, 'VIP', 180, 180, 7, [24, 62, 178]) },
+    ];
+
+    for (const tc of cases) {
+      const photos = [0, 1, 2, 3, 4].map(v => {
+        const img = makeDistinctProduct(v);
+        tc.paint(img);
+        return img;
+      });
+      const set = learnBrandMarks(photos);
+      expect(set.overlayTemplates?.length ?? 0, tc.name).toBeGreaterThanOrEqual(1);
+      for (let i = 0; i < photos.length; i++) {
+        const hit = findRepeatedOverlay(photos[i]!, set);
+        expect(hit, `${tc.name}[${i}]`).not.toBeNull();
+        expect(hit?.confidence, `${tc.name}[${i}]`).toBe('high');
+        expect(hit?.kinds, `${tc.name}[${i}]`).toContain('repeated-overlay');
+      }
+      // Clean photo without the stamp does NOT match.
+      expect(findRepeatedOverlay(makeDistinctProduct(0), set), `${tc.name}-clean`).toBeNull();
+    }
+
+    // 2) Product-bbox-relative repeated overlay: products shifted/scaled to different positions across frames,
+    //    with the stamp placed at the same relative position inside each product's bounding box.
+    const placements: ReadonlyArray<[number, number, number]> = [
+      [-36, -24, 1.0],
+      [34, -18, 1.0],
+      [-28, 28, 1.0],
+      [32, 24, 1.0],
+      [0, -30, 1.0],
+    ];
+    const bboxPhotos = placements.map(([sx, sy, sm], v) => {
+      const img = makeDistinctProduct(v, sx, sy, sm);
+      // Find actual product bounding box so the stamp is placed relative to the product bbox.
+      let x0 = img.width, y0 = img.height, x1 = 0, y1 = 0;
+      for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+        const p = (y * img.width + x) * 4;
+        if (img.rgba[p]! < 245 || img.rgba[p + 1]! < 245 || img.rgba[p + 2]! < 245) {
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+      }
+      const pcx = Math.round((x0 + x1) / 2);
+      const pcy = Math.round((y0 + y1) / 2);
+      drawStamp(img, 'CUSTOM', pcx, pcy, 4, [24, 72, 204], { angleDeg: -25 });
+      return img;
+    });
+    const bboxSet = learnBrandMarks(bboxPhotos);
+    expect(bboxSet.overlayTemplates?.some(t => t.space === 'product-bbox')).toBe(true);
+    for (let i = 0; i < bboxPhotos.length; i++) {
+      const hit = findRepeatedOverlay(bboxPhotos[i]!, bboxSet);
+      expect(hit, `bbox[${i}]`).not.toBeNull();
+      expect(hit?.kinds).toContain('repeated-overlay');
+    }
+
+    // 3) Honest stated limit: a SINGLE unique non-crimson/rotated promo overlay on 1 photo (with 4 clean photos)
+    //    is not detected on the device.
+    const singlePromo = makeDistinctProduct(0);
+    drawStamp(singlePromo, 'SALE NOW', 180, 180, 4, [20, 68, 210], { angleDeg: -30 });
+    const singleSet = learnBrandMarks([singlePromo, makeDistinctProduct(1), makeDistinctProduct(2), makeDistinctProduct(3), makeDistinctProduct(4)]);
+    expect(singleSet.overlayTemplates ?? []).toHaveLength(0);
+    expect(findRepeatedOverlay(singlePromo, singleSet)).toBeNull();
+    expect(detectOverlayText(singlePromo)).toBeNull();
+
+    // 4) Same-model lockers in 5 different colours with identical louvres/keypad/number plate must NOT trigger a repeated overlay.
+    const lockerColours: ReadonlyArray<readonly [number, number, number]> = [
+      [172, 162, 146], [132, 140, 150], [72, 108, 154], [146, 86, 78], [94, 128, 102],
+    ];
+    const lockers = lockerColours.map(col => {
+      const img = canvas(360, 360);
+      paintRect(img, 100, 30, 160, 300, col);
+      // Louvres (horizontal dark slits), keypad, and silver number plate at identical positions on the same locker model.
+      for (let s = 0; s < 5; s++) paintRect(img, 136, 74 + s * 10, 88, 4, [28, 28, 30]);
+      paintRect(img, 166, 52, 28, 14, [222, 224, 228]);
+      paintRect(img, 220, 155, 22, 36, [34, 34, 38]);
+      return img;
+    });
+    const lockerSet = learnBrandMarks(lockers);
+    expect(lockerSet.overlayTemplates ?? []).toHaveLength(0);
   });
 });
