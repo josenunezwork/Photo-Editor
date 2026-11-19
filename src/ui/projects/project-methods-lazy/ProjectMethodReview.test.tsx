@@ -664,3 +664,45 @@ it('exports kept results from the review footer with the look name', async () =>
   fireEvent.click(exportButton);
   expect(onExportKept).toHaveBeenCalledWith(['a'], 'White Catalogue', false);
 });
+
+it('shows at most two card marks from receipts on review cards and hides extras behind Details', async () => {
+  const version = await sampleTestVersion();
+  await capacityJob([0, 1, 2], version);
+  items.value = [
+    item(0, 'succeeded', {
+      methodResult: {
+        executionJson: JSON.stringify({
+          derived: { enlargement: 1.2, marginAdjusted: true, effectiveMargin: 0.3, markAction: 'replaced' },
+        }),
+      },
+    }),
+    item(1, 'succeeded', {
+      methodResult: {
+        executionJson: JSON.stringify({
+          derived: { enlargement: 1, marginAdjusted: false, markAction: 'not-checked', markNotCheckedReason: 'too-few-photos' },
+        }),
+      },
+    }),
+    item(2, 'skipped', {
+      needsCheck: true,
+      skipReason: 'No logo',
+      methodFailureJson: JSON.stringify({ failures: ['mark-not-found'] }),
+    }),
+  ];
+  renderReview();
+
+  const cardA = (await screen.findByText('Photo a')).closest('li')!;
+  expect(cardA.querySelector('[data-project-method-card-notes="true"]')?.textContent)
+    .toBe(`${COPY.logoReplaced} · ${COPY.productEnlarged('1.2×')}`);
+  const detailsA = cardA.querySelector('[data-project-method-card-details="true"]') as HTMLDetailsElement | null;
+  expect(detailsA).not.toBeNull();
+  expect(detailsA?.open).toBe(false);
+  expect(detailsA?.textContent).toContain(COPY.keptOriginalSize);
+
+  const cardB = screen.getByText('Photo b').closest('li')!;
+  expect(cardB.querySelector('[data-project-method-card-notes="true"]')?.textContent).toBe(COPY.logoNotChecked);
+  expect(cardB.querySelector('[data-project-method-card-details="true"]')?.textContent).toContain(COPY.logoNotCheckedDetail);
+
+  const cardC = screen.getByText('Photo c').closest('li')!;
+  expect(cardC.querySelector('[data-project-method-card-notes="true"]')?.textContent).toBe(COPY.logoNotFound);
+});

@@ -107,10 +107,10 @@ it('says when a sample result is much smaller than its original and stays quiet 
   expect(screen.queryByText(/Smaller than the original/)).toBeNull();
 });
 
-it('shows enlargement, kept-original-size margin, and corner-logo treatment notes on passing cards and stays quiet for plain 1x results', async () => {
+it('shows enlargement, kept-original-size, and logo marks capped at two per card with extras behind details', async () => {
   const { trial, result } = await passedSample();
   renderSample({ refId: 'Plain', witness: trial.sample, trial, reason: null });
-  expect(screen.queryByText(/Product enlarged|Kept at original size|Corner logo/)).toBeNull();
+  expect(screen.queryByText(/Product enlarged|Kept at its own size|Logo/)).toBeNull();
 
   cleanup();
   renderSample({
@@ -128,7 +128,7 @@ it('shows enlargement, kept-original-size margin, and corner-logo treatment note
     },
     reason: null,
   });
-  expect(screen.getByText(`${COPY.productEnlarged('1.2x')} · ${COPY.logoKept}`)).toBeTruthy();
+  expect(screen.getByText(`${COPY.logoKept} · ${COPY.productEnlarged('1.2×')}`)).toBeTruthy();
 
   cleanup();
   renderSample({
@@ -146,7 +146,30 @@ it('shows enlargement, kept-original-size margin, and corner-logo treatment note
     },
     reason: null,
   });
-  expect(screen.getByText(`${COPY.keptOriginalSize(30)} · ${COPY.logoRemoved}`)).toBeTruthy();
+  expect(screen.getByText(`${COPY.logoRemoved} · ${COPY.keptOriginalSize}`)).toBeTruthy();
+
+  cleanup();
+  renderSample({
+    refId: 'ThreeMarks',
+    witness: trial.sample,
+    trial: {
+      ...trial,
+      result: {
+        ...result,
+        receipt: {
+          ...result.receipt,
+          derived: { ...result.receipt.derived!, enlargement: 1.2, marginAdjusted: true, effectiveMargin: 0.3, markAction: 'replaced' },
+        },
+      },
+    },
+    reason: null,
+  });
+  const noteLine = document.querySelector('[data-project-method-card-notes="true"]');
+  expect(noteLine?.textContent).toBe(`${COPY.logoReplaced} · ${COPY.productEnlarged('1.2×')}`);
+  const details = document.querySelector('[data-project-method-card-details="true"]') as HTMLDetailsElement | null;
+  expect(details).not.toBeNull();
+  expect(details?.open).toBe(false);
+  expect(details?.textContent).toContain(COPY.keptOriginalSize);
 
   cleanup();
   renderSample({
@@ -165,4 +188,20 @@ it('shows enlargement, kept-original-size margin, and corner-logo treatment note
     reason: null,
   });
   expect(screen.getByText(COPY.logoNotChecked)).toBeTruthy();
+  expect(document.querySelector('[data-project-method-card-details="true"]')?.textContent).toContain(COPY.logoNotCheckedDetail);
+
+  cleanup();
+  renderSample({
+    refId: 'MissingLogo',
+    witness: trial.sample,
+    trial: {
+      ...trial,
+      result: {
+        status: 'needs-check',
+        receipt: { ...result.receipt, checks: [], failures: ['mark-not-found'] },
+      },
+    },
+    reason: projectMethodReasonText(['mark-not-found']),
+  });
+  expect(screen.getByText(COPY.logoNotFound)).toBeTruthy();
 });

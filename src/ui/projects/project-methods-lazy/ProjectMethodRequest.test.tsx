@@ -1,27 +1,73 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { LibraryProject } from '@/lib/library/types';
+import type { Size } from '@/lib/marketplace/types';
 import { ProjectMethodRequest } from './ProjectMethodRequest';
-import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const project: LibraryProject = {
   id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [],
   brief: { objective: '', keep: ['Keep the background white', 'Preserve label colours'], avoid: [], successChecks: [], updatedAt: 1 },
 };
 
-function Request({ brief = project.brief, onTry = vi.fn(), measuringMargin = false }: {
-  brief?: LibraryProject['brief']; onTry?: () => void; measuringMargin?: boolean;
+const detectedMarkSet: BrandMarkSet = {
+  photos: 43,
+  distinctPhotos: 43,
+  templates: [{
+    id: 'mark-1-bottom-right',
+    corner: 'bottom-right',
+    witnesses: 40,
+    members: 43,
+    patchRgba: new Uint8Array(96 * 32 * 4),
+    patchInk: new Uint8Array(96 * 32),
+    scaleAnchors: [{ widthFraction: 0.22, heightFraction: 0.06, insetXFraction: 0.02, insetYFraction: 0.02, count: 43 }],
+    sample: { width: 40, height: 12, rgba: new Uint8Array(40 * 12 * 4).fill(255) },
+  }],
+};
+
+function makePngFile(width: number, height: number, name = 'new-logo.png'): File {
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 24;
+    data[i + 1] = 80;
+    data[i + 2] = 170;
+    data[i + 3] = 255;
+  }
+  return new File([encodeRgba8Png({ width, height, data })], name, { type: 'image/png' });
+}
+
+function Request({
+  brief = project.brief,
+  onTry = vi.fn(),
+  measuringMargin = false,
+  markSet = null,
+  sizeScope,
+  initialSettings,
+  onSettingsCapture,
+}: {
+  brief?: LibraryProject['brief'];
+  onTry?: () => void;
+  measuringMargin?: boolean;
+  markSet?: BrandMarkSet | null;
+  sizeScope?: readonly Size[];
+  initialSettings?: Partial<HandBuiltMethodSettings>;
+  onSettingsCapture?: (settings: HandBuiltMethodSettings) => void;
 }) {
-  const [settings, setSettings] = useState<HandBuiltMethodSettings>({ ...HAND_BUILT_DEFAULTS, name: '', request: '' });
+  const [settings, setSettings] = useState<HandBuiltMethodSettings>({ ...HAND_BUILT_DEFAULTS, name: '', request: '', ...initialSettings });
   return <ProjectMethodRequest project={{ ...project, brief }} samples={[]} readSource={vi.fn()}
     lastRun={null} onBusy={vi.fn()} onRunChange={vi.fn()} onAuthored={vi.fn()}
+    markSet={markSet}
     measuringMargin={measuringMargin}
-    settings={settings} engineBusy={false} blockedReason={null} onSettingsChange={setSettings}
+    sizeScope={sizeScope}
+    settings={settings} engineBusy={false} blockedReason={null}
+    onSettingsChange={next => { setSettings(next); onSettingsCapture?.(next); }}
     onTry={onTry} onUseOnDevice={vi.fn()} localOnly />;
 }
 
@@ -54,4 +100,89 @@ it('shows sample measurement progress beside Margin without blocking Try on Samp
   expect(tryButton).toHaveProperty('disabled', false);
   fireEvent.click(tryButton);
   expect(onTry).toHaveBeenCalledOnce();
+});
+
+it('hides the logo question when no mark was found and builds a look carrying logos: keep', async () => {
+  let latest: HandBuiltMethodSettings = { ...HAND_BUILT_DEFAULTS, name: 'No logo set', request: '' };
+  const view = render(<Request initialSettings={latest} onSettingsCapture={next => { latest = next; }} />);
+  expect(view.queryByRole('group', { name: COPY.logoSectionTitle })).toBeNull();
+  const built = await handBuiltMethodVersion(latest);
+  expect(built.definition.schema).toBe('general-image-method-v6');
+  if (built.definition.schema !== 'general-image-method-v6') return;
+  expect(built.definition.artifact.logos).toEqual({ policy: 'keep' });
+  expect(built.definition.artifact.maxEnlargement).toBe(1.25);
+  expect(built.definition.artifact.whenTooSmall).toBeUndefined();
+});
+
+it('shows the logo question when a mark was found and builds exact recipe fields for keep, remove, and replace', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  let latest: HandBuiltMethodSettings = { ...HAND_BUILT_DEFAULTS, name: 'Brand set', request: '' };
+  const view = render(<Request initialSettings={latest} markSet={detectedMarkSet} onSettingsCapture={next => { latest = next; }} />);
+
+  const group = within(view.getByRole('group', { name: COPY.logoSectionTitle }));
+  expect(group.getByRole<HTMLInputElement>('radio', { name: COPY.logoKeep }).checked).toBe(true);
+
+  fireEvent.click(group.getByRole('radio', { name: COPY.logoRemove }));
+  expect(latest.logos).toEqual({ policy: 'remove' });
+  const removedBuilt = await handBuiltMethodVersion(latest);
+  if (removedBuilt.definition.schema !== 'general-image-method-v6') throw new Error('expected v6');
+  expect(removedBuilt.definition.artifact.logos).toEqual({ policy: 'remove' });
+  expect(view.getByText(/logo removed/)).toBeTruthy();
+
+  fireEvent.click(group.getByRole('radio', { name: COPY.logoReplace }));
+  expect(group.getByText(COPY.logoSavedWithLook)).toBeTruthy();
+  expect(view.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', true);
+
+  const input = document.querySelector<HTMLInputElement>('[data-project-method-logo-file-input="true"]')!;
+  const oversized = makePngFile(1025, 40, 'huge.png');
+  fireEvent.change(input, { target: { files: [oversized] } });
+  await waitFor(() => expect(document.querySelector('[data-project-method-logo-error="true"]')?.textContent).toContain('1,024'));
+  expect(view.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', true);
+
+  const validLogo = makePngFile(120, 30, 'shop-mark.png');
+  fireEvent.change(input, { target: { files: [validLogo] } });
+  await waitFor(() => expect(latest.logos?.policy).toBe('replace'));
+  expect(document.querySelector('[data-project-method-logo-swatches="true"]')).not.toBeNull();
+  expect(document.querySelector('[data-project-method-logo-preview="true"]')).not.toBeNull();
+  expect(view.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
+
+  fireEvent.change(group.getByRole('combobox', { name: COPY.logoCornerLabel }), { target: { value: 'top-left' } });
+  fireEvent.change(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) }), { target: { value: '28' } });
+  fireEvent.change(group.getByRole('slider', { name: new RegExp(COPY.logoInsetLabel) }), { target: { value: '3.5' } });
+
+  expect(latest.logos).toMatchObject({
+    policy: 'replace',
+    mark: { width: 120, height: 30, corner: 'top-left', size: 0.28, inset: 0.035 },
+  });
+  expect(view.getByText(/new logo, top left/)).toBeTruthy();
+
+  const replacedBuilt = await handBuiltMethodVersion(latest);
+  if (replacedBuilt.definition.schema !== 'general-image-method-v6') throw new Error('expected v6');
+  expect(replacedBuilt.definition.artifact.logos).toEqual(latest.logos);
+});
+
+it('shows too-small handling only when smaller photos exist and adjusts maxEnlargement inside the Adjust disclosure', async () => {
+  let latest: HandBuiltMethodSettings = { ...HAND_BUILT_DEFAULTS, name: 'Small set', request: '' };
+  const noSmall = render(<Request initialSettings={latest} sizeScope={[{ width: 1400, height: 1400 }]} onSettingsCapture={next => { latest = next; }} />);
+  expect(noSmall.queryByRole('group', { name: COPY.whenTooSmallTitle })).toBeNull();
+  expect(noSmall.getByText(COPY.enlargementSummary('1.25×'))).toBeTruthy();
+  const adjustDetails = noSmall.getByText(COPY.enlargementAdjust).closest('details') as HTMLDetailsElement;
+  expect(adjustDetails.open).toBe(false);
+  fireEvent.click(noSmall.getByText(COPY.enlargementAdjust));
+  fireEvent.change(noSmall.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) }), { target: { value: '1.4' } });
+  expect(latest.maxEnlargement).toBe(1.4);
+  expect(noSmall.getByText(COPY.enlargementSummary('1.4×'))).toBeTruthy();
+
+  cleanup();
+  const withSmall = render(<Request initialSettings={latest} sizeScope={[{ width: 320, height: 320 }]} onSettingsCapture={next => { latest = next; }} />);
+  const smallGroup = within(withSmall.getByRole('group', { name: COPY.whenTooSmallTitle }));
+  expect(smallGroup.getByRole<HTMLInputElement>('radio', { name: COPY.whenTooSmallAsk }).checked).toBe(true);
+  fireEvent.click(smallGroup.getByRole('radio', { name: COPY.whenTooSmallKeepSize }));
+  expect(latest.whenTooSmall).toBe('keep-size');
+
+  const built = await handBuiltMethodVersion(latest);
+  if (built.definition.schema !== 'general-image-method-v6') throw new Error('expected v6');
+  expect(built.definition.artifact.maxEnlargement).toBe(1.4);
+  expect(built.definition.artifact.whenTooSmall).toBe('keep-size');
 });

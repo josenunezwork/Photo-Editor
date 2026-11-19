@@ -23,7 +23,7 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
-import { formatMethodResultCardNotes, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
@@ -475,11 +475,19 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
             || message === COPY.keepOutcome['keep-storage'] || message === COPY.keepOutcome['versions-full']
             || refusal === 'stale-source' || refusal === 'redone-undo-first' || refusal === 'rekeep-fresh' || redone || message === COPY.undoOutcome.edited
             || message === COPY.undoOutcome['editor-check'] || message === COPY.undoOutcome['close-editor'] || editorConflict;
-          const cardNotes = formatMethodResultCardNotes(row);
+          const cardMarks = formatMethodResultCardMarks(row);
+          const cardNotes = cardMarks.visible.length ? cardMarks.visible.join(' · ') : null;
+          const extraCardDetails = [...cardMarks.overflow, ...cardMarks.details];
           return <li className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
             data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal}>
             <ProjectMethodComparison afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview} comparison={comparison ?? null} title={title} />
             {cardNotes ? <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p> : null}
+            {extraCardDetails.length ? <details className="text-[11px] text-secondary" data-project-method-card-details="true">
+              <summary className="focus-ring w-fit cursor-pointer">{COPY.cardDetails}</summary>
+              <ul className="mt-1 grid gap-1 pl-3">
+                {extraCardDetails.map(detail => <li key={detail}>{detail}</li>)}
+              </ul>
+            </details> : null}
             <div className="flex min-h-8 flex-wrap items-center gap-2">
               {row.state === 'changed' && terminal && actions && !refusal
                 ? <button className={PRIMARY} disabled={busy || checking} onClick={() => void keep([row.ordinal], 'card')} type="button">{COPY.keep}</button> : null}
