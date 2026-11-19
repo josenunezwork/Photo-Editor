@@ -60,6 +60,14 @@ const ZERO_PENDING_PAID_ACTION: PendingPaidActionDescription = Object.freeze({
   heldMicros: 0,
 });
 
+const ACTIVE_OR_HELD_TURN_PHASES = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'held']);
+
+function remainingTurnImages(view: GeneralImageTaskView | null): number {
+  const pendingTurn = view?.pendingPaidTurn ?? null;
+  if (pendingTurn) return Math.max(0, pendingTurn.remainingImages);
+  return view?.humanCandidates ? 3 : 1;
+}
+
 /**
  * Computes the exact paid image count and combined hold that a paid control will send.
  * Reads directly from the paused scope-replay proposal or the active turn's remaining paid calls
@@ -95,25 +103,22 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
       images = 1;
       break;
     case 'send':
-      // Resuming a held turn continues under that turn's remaining paid calls; corrections start a 1-image turn.
-      images = view?.phase === 'held'
-        ? (pendingTurn ? Math.max(0, pendingTurn.remainingImages) : (view.humanCandidates ? 3 : 1))
+      // Steering or resuming an active/held turn continues under that turn's remaining paid calls;
+      // revoking an in-flight variant batch or starting a correction/continuation starts a 1-image turn.
+      images = view && ACTIVE_OR_HELD_TURN_PHASES.has(view.phase) && !view.imageVariantsPending
+        ? remainingTurnImages(view)
         : 1;
       break;
     case 'whole-photo-confirm':
       if (pendingTurn && pendingTurn.pausedProposalImages !== null) {
         images = Math.max(0, pendingTurn.pausedProposalImages);
-      } else if (pendingTurn) {
-        images = Math.max(0, pendingTurn.remainingImages);
       } else {
-        images = view?.humanCandidates ? 3 : 1;
+        images = remainingTurnImages(view);
       }
       break;
     case 'answer':
     case 'question-answer':
-      images = pendingTurn
-        ? Math.max(0, pendingTurn.remainingImages)
-        : (view?.humanCandidates ? 3 : 1);
+      images = remainingTurnImages(view);
       break;
   }
 

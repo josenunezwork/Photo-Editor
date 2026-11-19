@@ -8,13 +8,17 @@ import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { GENERAL_IMAGE_FOLLOWUP_COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { setGeneralImageCandidateCount } from '@/lib/automation/generalImage/candidateOptions';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { candidateFixtureResult, candidateFixtureStatus, streamCandidateFixtureOutcomes } from '@/test/generalImageCandidateFixture';
+import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import { GeneralImageCandidateFilmstrip } from './GeneralImageCandidateFilmstrip';
 import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageRetry } from './GeneralImageRetry';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import {
   GENERAL_IMAGE_PAID_CONTROLLER_METHODS,
@@ -40,6 +44,7 @@ vi.mock('./generalImageOriginalReferenceIntake', () => ({
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  generalImageSessionSetup.clear();
   setGeneralImageCandidateCount(1);
   if (!URL.createObjectURL) {
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: vi.fn(() => 'blob:mock') });
@@ -496,5 +501,141 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       .toBe('3 images · up to $4.50 held');
     expect(container.querySelector('[data-general-image-paid-hold="answer"]')?.textContent)
       .toBe('3 images · up to $4.50 held');
+  });
+
+  it('Three Options + new direction while the planner is slow discloses 3 images ($4.50) on Send and matches the revised turn dispatch', async () => {
+    const perImageMicros = 1_500_000;
+    // Unit check on describePendingPaidAction: Send uses the active turn's remaining image count.
+    expect(describePendingPaidAction({
+      entry: 'send',
+      allowImageServices: true,
+      perImageMicros,
+      view: { ...makeQuestionView(), phase: 'planning', pendingPaidTurn: { remainingImages: 3, pausedProposalImages: null } },
+    })).toEqual({ images: 3, heldMicros: 4_500_000 });
+    expect(describePendingPaidAction({
+      entry: 'send',
+      allowImageServices: true,
+      perImageMicros,
+      view: { ...makeQuestionView(), phase: 'experimenting', pendingPaidTurn: { remainingImages: 2, pausedProposalImages: null } },
+    })).toEqual({ images: 2, heldMicros: 3_000_000 });
+    expect(describePendingPaidAction({
+      entry: 'send',
+      allowImageServices: true,
+      perImageMicros,
+      view: { ...makeQuestionView(), phase: 'ready', humanCandidates: true, pendingPaidTurn: { remainingImages: 0, pausedProposalImages: null } },
+    })).toEqual({ images: 1, heldMicros: 1_500_000 });
+    expect(describePendingPaidAction({
+      entry: 'send',
+      allowImageServices: true,
+      perImageMicros,
+      view: { ...makeQuestionView(), phase: 'experimenting', imageVariantsPending: true, humanCandidates: true, pendingPaidTurn: { remainingImages: 0, pausedProposalImages: null } },
+    })).toEqual({ images: 1, heldMicros: 1_500_000 });
+
+    // Full panel + real controller reproduction: Three Options, previews, selected area, slow planner.
+    const sourcePixels = encodeGeneralImagePixels(4, 2, new Uint8Array(4 * 2 * 4).fill(120))!;
+    const sourceAsset: GeneralImageAsset = { id: 'source', name: 'photo.png', role: 'source', ...sourcePixels };
+    const maskBytes = new Uint8Array(4 * 2 * 4);
+    for (let i = 0; i < 4; i += 1) maskBytes.set([255, 255, 255, 255], i * 4);
+    const areaCapture: GeneralImageCapture = {
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-1',
+      asset: sourceAsset,
+      selectionMask: { id: 'mask', name: 'mask.png', role: 'mask', ...encodeGeneralImagePixels(4, 2, maskBytes)! },
+      areaOrigin: 'person',
+    };
+    const workerStatus: GeneralImageWorkerStatus = {
+      ...candidateFixtureStatus,
+      imageService: { ...candidateFixtureStatus.imageService, maxCostMicrosPerCall: perImageMicros },
+    };
+    let resolveSlowPlanner!: () => void;
+    let firstPlannerStarted!: () => void;
+    const plannerStarted = new Promise<void>(resolve => { firstPlannerStarted = resolve; });
+    let plannerCalls = 0;
+    let lastPlannerReq: import('@/lib/automation/generalImage/types').GeneralImageModelRequest | null = null;
+    let dispatchedCount = 0;
+    let dispatchedHeldMicros = 0;
+    let taskSeq = 0;
+    const worker: import('@/lib/automation/generalImage/types').GeneralImageWorkerPort = {
+      status: vi.fn(async () => workerStatus),
+      propose: vi.fn(async req => {
+        plannerCalls += 1;
+        lastPlannerReq = req;
+        const src = req.assets.find(asset => asset.role === 'source')!;
+        const msk = req.assets.find(asset => asset.role === 'mask');
+        const turn = generalImageTestTurn(req, {
+          kind: 'image-edit',
+          sourceAssetId: src.id,
+          ...(msk ? { maskAssetId: msk.id } : {}),
+          prompt: plannerCalls === 1 ? 'Initial dramatic sky' : 'Make it warmer at sunset',
+          explanation: 'Three options.',
+        });
+        if (plannerCalls === 1) {
+          firstPlannerStarted();
+          return await new Promise<ReturnType<typeof generalImageTestTurn>>(resolve => {
+            resolveSlowPlanner = () => resolve(turn);
+          });
+        }
+        return turn;
+      }),
+      experiment: vi.fn(async () => { throw new Error('unused'); }),
+      imageEdit: vi.fn(async () => { throw new Error('unused'); }),
+      imageVariants: vi.fn(async (req, _signal, onOutcome) => {
+        dispatchedCount += req.variants.length;
+        dispatchedHeldMicros += req.variants.length * req.maxCostMicrosPerCall;
+        const outcomes = await streamCandidateFixtureOutcomes(req, lastPlannerReq!, onOutcome);
+        return candidateFixtureResult(req, outcomes);
+      }),
+      selectImageVariants: vi.fn(),
+      finishImageVariants: vi.fn(async req => ({ ...req, finished: true as const })),
+      revokeImageVariants: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas: import('@/lib/automation/generalImage/types').GeneralImageCanvasPort = {
+      capture: vi.fn(async () => areaCapture),
+      publish: vi.fn(async () => ({ status: 'invalid' as const })),
+    };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      createTaskId: () => `slow-plan-${++taskSeq}`,
+      createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+    });
+
+    setGeneralImageCandidateCount(3);
+    try {
+      const { container } = render(
+        <GeneralImageTaskPanel
+          initialGoal="Make the sky dramatic"
+          onClose={vi.fn()}
+          pairWorker={vi.fn(async () => ({ controller, status: workerStatus }))}
+          readAsset={vi.fn(async () => null)}
+          captureCurrentPhoto={vi.fn(async () => areaCapture)}
+        />,
+      );
+      fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'http://127.0.0.1:48732#token' } });
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+      await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+      fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.previews }));
+      fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+      fireEvent.change(screen.getByLabelText(SETUP_COPY.maximumCost), { target: { value: '6.00' } });
+      await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
+      fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+      await plannerStarted;
+      await waitFor(() => expect(container.querySelector('[data-general-image-paid-hold="send"]')).toBeTruthy(), { timeout: 1000 });
+
+      // Enter a new direction while the planner is slow -> Send must disclose 3 images · up to $4.50 held.
+      const directionInput = screen.getByLabelText(ACTION_COPY.direction) as HTMLInputElement;
+      fireEvent.change(directionInput, { target: { value: 'Make it warmer at sunset' } });
+      expect(container.querySelector('[data-general-image-paid-hold="send"]')?.textContent)
+        .toBe('3 images · up to $4.50 held');
+
+      fireEvent.click(screen.getByRole('button', { name: COPY.sendDirection }));
+      resolveSlowPlanner();
+
+      await waitFor(() => expect(dispatchedCount).toBe(3), { timeout: 1000 });
+      expect(dispatchedHeldMicros).toBe(4_500_000);
+    } finally {
+      controller.dispose();
+      setGeneralImageCandidateCount(1);
+    }
   });
 });
