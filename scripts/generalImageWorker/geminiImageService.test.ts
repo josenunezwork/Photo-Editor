@@ -8,6 +8,9 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createExperimentalGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
+import { createInMemoryImageReservationLedger } from './imageReservationLedger';
+import { ImageServiceFailure } from './imageServiceFailure';
+import { createPaidImageCallRunner, getAdapterSettlementEvidence } from './paidImageCall';
 import { geminiImageCostBound } from './imagePrices';
 import { createGeminiFrameMapping, mapGeminiFullFrame, pasteGeminiFullFrame, prepareGeminiFullFrame } from './geminiFrameMapping';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
@@ -560,4 +563,96 @@ it('Ruling 7: settles Gemini HTTP 500 and invalid HTTP 200 image replies without
       reservedMicros: cap,
     },
   });
+});
+
+it('settles the $0.041942 parsed usage receipt ($0 unconfirmed) when Stop arrives during JPEG decoding or decoding fails', async () => {
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    return output(image, { usage: capturedUsage });
+  });
+
+  // Case 1: Stop arrives while decodeGeminiJpeg is running -> $0.041942 settled, $0 unconfirmed.
+  let decodeStarted!: () => void;
+  const started = new Promise<void>(resolve => { decodeStarted = resolve; });
+  const decodeSpy = vi.spyOn(jpegDecode, 'decodeGeminiJpeg').mockImplementationOnce(async (_bytes, _w, _h, decodeSignal) => {
+    decodeStarted();
+    return await new Promise<Uint8Array>((_resolve, reject) => {
+      const onAbort = () => reject(new DOMException('Request cancelled.', 'AbortError'));
+      if (decodeSignal.aborted) { onAbort(); return; }
+      decodeSignal.addEventListener('abort', onAbort, { once: true });
+    });
+  });
+
+  try {
+    const ledger = createInMemoryImageReservationLedger();
+    await ledger.checkOrCreateAssignment('asg-decode-stop', 2_000_000);
+    const runner = createPaidImageCallRunner(() => ledger, 5_000);
+    const reservationId = (await runner.reserveSingle({ assignmentId: 'asg-decode-stop', taskId: 'task-1', reservedMicros: cap }))!;
+    const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const abort = new AbortController();
+
+    const pending = runner.dispatchReserved({
+      reservationId,
+      assignmentId: 'asg-decode-stop',
+      reservedMicros: cap,
+      signal: abort.signal,
+      dispatch: adapterSignal => adapter.imageEdit({ ...request, mask: null }, adapterSignal),
+    });
+
+    await started;
+    abort.abort();
+
+    const outcome = await pending;
+    expect(outcome.kind).toBe('failed-settled');
+    if (outcome.kind === 'failed-settled') {
+      expect(outcome.receipt).toMatchObject({
+        chargedMicros: 41_942,
+        costStatus: 'actual',
+        reservedMicros: cap,
+      });
+      expect(getAdapterSettlementEvidence(outcome.failure)?.reportedUsage?.chargedMicros).toBe(41_942);
+    }
+    const snap = ledger.assignmentSnapshot('asg-decode-stop')!;
+    expect(snap.settledMicros).toBe(41_942);
+    expect(snap.unconfirmedMicros).toBe(0);
+    expect(snap.heldMicros).toBe(0);
+    expect(snap.remainingMicros).toBe(2_000_000 - 41_942);
+  } finally {
+    decodeSpy.mockRestore();
+  }
+
+  // Case 2: decodeGeminiJpeg fails locally (e.g. decoder timeout / exit without receipt) -> $0.041942 still settled, $0 unconfirmed.
+  const failDecodeSpy = vi.spyOn(jpegDecode, 'decodeGeminiJpeg').mockRejectedValueOnce(
+    new ImageServiceFailure('unknown', 'sent', 'Gemini JPEG decode timed out.'),
+  );
+  try {
+    const ledger = createInMemoryImageReservationLedger();
+    await ledger.checkOrCreateAssignment('asg-decode-fail', 2_000_000);
+    const runner = createPaidImageCallRunner(() => ledger, 5_000);
+    const reservationId = (await runner.reserveSingle({ assignmentId: 'asg-decode-fail', taskId: 'task-2', reservedMicros: cap }))!;
+    const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+
+    const outcome = await runner.dispatchReserved({
+      reservationId,
+      assignmentId: 'asg-decode-fail',
+      reservedMicros: cap,
+      signal: signal(),
+      dispatch: adapterSignal => adapter.imageEdit({ ...request, mask: null }, adapterSignal),
+    });
+
+    expect(outcome.kind).toBe('failed-settled');
+    if (outcome.kind === 'failed-settled') {
+      expect(outcome.receipt).toMatchObject({
+        chargedMicros: 41_942,
+        costStatus: 'actual',
+        reservedMicros: cap,
+      });
+    }
+    const snap = ledger.assignmentSnapshot('asg-decode-fail')!;
+    expect(snap.settledMicros).toBe(41_942);
+    expect(snap.unconfirmedMicros).toBe(0);
+    expect(snap.heldMicros).toBe(0);
+  } finally {
+    failDecodeSpy.mockRestore();
+  }
 });

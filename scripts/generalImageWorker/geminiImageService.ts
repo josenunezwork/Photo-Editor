@@ -584,75 +584,71 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           ? { reportedUsage: { ...actual, costStatus: 'actual' as const } }
           : { invalidUsageFlag: invalidUsage }),
       };
-      // An already-sent Gemini call cannot be cancelled upstream; settle reported usage (or request pricing bound) and discard pixels.
-      if (signal.aborted) {
-        throw attachAdapterSettlementEvidence(
-          new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipt),
+      const stoppedFailure = () => attachAdapterSettlementEvidence(
+        new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipt),
+        settlementEvidence,
+      );
+      const wrapPostResponseError = (error: unknown): ImageServiceFailure => {
+        if (signal.aborted) return stoppedFailure();
+        if (error instanceof GeminiJpegDecodeFailure) {
+          return attachAdapterSettlementEvidence(responseFailure('image-decode', receipt), settlementEvidence);
+        }
+        if (error instanceof ImageServiceFailure) {
+          const withReceipt = error.receipt && error.dispatch === 'sent'
+            ? error
+            : new ImageServiceFailure(error.kind, 'sent', error.message, error.diagnostic, error.reason, error.receipt ?? receipt);
+          return attachAdapterSettlementEvidence(withReceipt, settlementEvidence);
+        }
+        return attachAdapterSettlementEvidence(
+          new ImageServiceFailure('unknown', 'sent', error instanceof Error ? error.message : 'Image edit post-processing failed.', undefined, undefined, receipt),
           settlementEvidence,
         );
-      }
+      };
+      // An already-sent Gemini call cannot be cancelled upstream; settle reported usage (or request pricing bound) and discard pixels.
+      if (signal.aborted) throw stoppedFailure();
       const bindingFailure = () => attachAdapterSettlementEvidence(
         new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.', undefined, undefined, receipt),
         settlementEvidence,
       );
       if (!stillBound()) throw bindingFailure();
-      abortIfNeeded(signal);
-      let bytes: Uint8Array;
+      // Once usage is parsed from the provider response, Stop or any local decode/post-processing failure
+      // must still settle that parsed receipt and evidence instead of falling back to an unconfirmed hold.
       try {
-        bytes = imageBytes(payload, model, canvas, receipt);
-      } catch (error) {
-        if (error instanceof ImageServiceFailure) attachAdapterSettlementEvidence(error, settlementEvidence);
-        throw error;
-      }
-      let decoded: Uint8Array;
-      try { decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal, imageSize); }
-      catch (error) {
-        if (!signal.aborted && error instanceof GeminiJpegDecodeFailure) {
-          throw attachAdapterSettlementEvidence(responseFailure('image-decode', receipt), settlementEvidence);
+        const bytes = imageBytes(payload, model, canvas, receipt);
+        const decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal, imageSize);
+        if (signal.aborted) throw stoppedFailure();
+        // Every carrier re-renders through the model and JPEG: colour drift is calibrated outside the mask (and removed under
+        // it only in 'apply' mode), then structurally unedited areas regain source detail.
+        // A focus window runs drift, restoration and the detail guard inside the window, then pastes under (mask ∩ window).
+        const frame = mapping ? mapGeminiFullFrame(decoded, mapping) : carrierWindow(decoded, width, height, canvas, x, y);
+        const targetRects = gateMode === 'report' ? requestTargetRects(request) : null;
+        const composed = composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt,
+          checkpoint: () => { if (signal.aborted) throw stoppedFailure(); if (!stillBound()) throw bindingFailure(); } });
+        const output = composed.pixels;
+        const pixels = encodeGeneralImagePixels(width, height, output);
+        if (!pixels) {
+          throw attachAdapterSettlementEvidence(
+            new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.', undefined, undefined, receipt),
+            settlementEvidence,
+          );
         }
-        throw error;
-      }
-      abortIfNeeded(signal);
-      // Every carrier re-renders through the model and JPEG: colour drift is calibrated outside the mask (and removed under
-      // it only in 'apply' mode), then structurally unedited areas regain source detail.
-      // A focus window runs drift, restoration and the detail guard inside the window, then pastes under (mask ∩ window).
-      const frame = mapping ? mapGeminiFullFrame(decoded, mapping) : carrierWindow(decoded, width, height, canvas, x, y);
-      const targetRects = gateMode === 'report' ? requestTargetRects(request) : null;
-      let composed: ReturnType<typeof composeGeminiCarrierResult>;
-      try {
-        composed = composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt,
-          checkpoint: () => { abortIfNeeded(signal); if (!stillBound()) throw bindingFailure(); } });
+        // Carrier coverage describes the input transport, never proof that the model preserves registration.
+        // The result protocol admits 32 measurements (best-of then keeps its own only while they fit); the provenance and the
+        // gate's verdict and strong tier are reserved, and the gate's other metrics come last, so its evidence-tier ones drop first.
+        const measurements = capGeminiMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
+          carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
+          providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
+          ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements });
+        const result: GeneralImageServiceResult = {
+          pixels,
+          summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',
+          measurements,
+          ...(actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : { chargedMicros: boundMicros, costStatus: 'upper-bound' as const }),
+        };
+        return attachAdapterSettlementEvidence(result, settlementEvidence);
       } catch (error) {
-        if (error instanceof ImageServiceFailure) {
-          const withReceipt = error.receipt
-            ? error
-            : new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, receipt);
-          throw attachAdapterSettlementEvidence(withReceipt, settlementEvidence);
-        }
-        throw error;
+        throw wrapPostResponseError(error);
       }
-      const output = composed.pixels;
-      const pixels = encodeGeneralImagePixels(width, height, output);
-      if (!pixels) {
-        throw attachAdapterSettlementEvidence(
-          new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.', undefined, undefined, receipt),
-          settlementEvidence,
-        );
-      }
-      // Carrier coverage describes the input transport, never proof that the model preserves registration.
-      // The result protocol admits 32 measurements (best-of then keeps its own only while they fit); the provenance and the
-      // gate's verdict and strong tier are reserved, and the gate's other metrics come last, so its evidence-tier ones drop first.
-      const measurements = capGeminiMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
-        carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
-        providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
-        ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements });
-      const result: GeneralImageServiceResult = {
-        pixels,
-        summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',
-        measurements,
-        ...(actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : { chargedMicros: boundMicros, costStatus: 'upper-bound' as const }),
-      };
-      return attachAdapterSettlementEvidence(result, settlementEvidence);
   }
   return Object.freeze({
     status,
