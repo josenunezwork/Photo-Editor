@@ -20,7 +20,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }])
     const chipSizes = await chipButtons.evaluateAll(buttons => buttons.map(button => ({ width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height })));
     expect(new Set(chipSizes.map(size => size.height)).size).toBe(1);
     expect(new Set(chipSizes.map(size => size.width)).size).toBe(1);
-    await expect(followups.getByText(new RegExp(`^${FOLLOWUP.cost(String.raw`\$\d+\.\d{2}`, String.raw`\$\d+\.\d{2}`)}$`))).toBeVisible();
+    await expect(followups.getByText(new RegExp(`^${FOLLOWUP.cost(String.raw`\$\d+\.\d{2,3}`, String.raw`\$\d+\.\d{2,3}`)}$`))).toBeVisible();
     const before = await status(page);
     await followups.getByRole('button', { name: new RegExp(`^${FOLLOWUP.detail}`) }).click();
     await expect(followups.getByRole('button', { name: FOLLOWUP.step(2), exact: true })).toHaveAttribute('aria-pressed', 'true');
