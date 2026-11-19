@@ -135,7 +135,7 @@ describe('identity gate', () => {
     const inst: IdentityInstance[] = [{ kind: 'person', mask: personMask, id: 'person-0' }];
     const clone = () => new Uint8Array(base);
 
-    // 1. Acceptable gentle luminance match (-8% brightness) + clothing-only cooling + 2px outer edge blend -> MUST PASS
+    // 1. Acceptable gentle luminance match (-7% brightness, neutral WB) + 2px outer edge blend -> MUST PASS
     const gentle = clone();
     for (let y = 20; y < 180; y++) for (let x = 50; x < 110; x++) {
       const i = (y * pw + x) * 4;
@@ -144,10 +144,6 @@ describe('identity gate', () => {
         gentle[i] = Math.round(gentle[i]! * 0.75 + 175 * 0.25);
         gentle[i + 1] = Math.round(gentle[i + 1]! * 0.75 + 182 * 0.25);
         gentle[i + 2] = Math.round(gentle[i + 2]! * 0.75 + 188 * 0.25);
-      } else if (y >= 65) {
-        gentle[i] = Math.round(gentle[i]! * 0.93);
-        gentle[i + 1] = Math.round(gentle[i + 1]! * 0.94);
-        gentle[i + 2] = Math.round(gentle[i + 2]! * 0.97);
       } else {
         gentle[i] = Math.round(gentle[i]! * 0.93);
         gentle[i + 1] = Math.round(gentle[i + 1]! * 0.93);
@@ -684,5 +680,94 @@ describe('identity gate', () => {
     }
     expect(evaluateIdentityGate({ source: bfSrc, candidate: bfGray, width: gn, height: gn, instances: [{ kind: 'person', mask: bfMask, id: 'tight' }] }).pass, 'tight frame-filling uniform grayscale must pass').toBe(true);
     expect(evaluateIdentityGate({ source: bfSrc, candidate: bfLocal, width: gn, height: gn, instances: [{ kind: 'person', mask: bfMask, id: 'tight' }] }).pass, 'tight frame-filling local damage must fail').toBe(false);
+  });
+
+  it('applies one strict threshold across the whole person (no head/body split): catches subtle face casts upright, rotated 90°, with raised arms, seated, wearing a hat, on headless crops, and on a child beside an adult', () => {
+    const clamp8 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+    // Upright standing person in 120x200 frame: bbox x=[36..84), y=[20..180); face at y=[26..62), x=[44..76).
+    const pw = 120, ph = 200;
+    const makePose = (w: number, h: number, personFn: (x: number, y: number) => boolean, faceFn: (x: number, y: number) => boolean, cast: readonly [number, number, number]) => {
+      const src = new Uint8Array(w * h * 4);
+      const mask = new Uint8Array(w * h);
+      const cand = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        let r = 152, g = 156, b = 160;
+        if (personFn(x, y)) {
+          mask[i] = 1;
+          if (faceFn(x, y)) { r = 212; g = 168; b = 138; }
+          else { r = 54; g = 82; b = 112; }
+        }
+        src.set([r, g, b, 255], i * 4);
+        if (personFn(x, y) && faceFn(x, y)) {
+          cand.set([clamp8(r + cast[0]), clamp8(g + cast[1]), clamp8(b + cast[2]), 255], i * 4);
+        } else {
+          cand.set([r, g, b, 255], i * 4);
+        }
+      }
+      return { src, cand, mask };
+    };
+    const subtleCast: readonly [number, number, number] = [-4, 0, +4]; // Lab ab ~2.7, hue ~4.0°, closs ~10% -> combined > 1.0 under strict (3.0/5.5/12%), < 1.0 under loose body (5.5/10/24%)
+
+    // 1. Upright
+    const up = makePose(pw, ph, (x, y) => x >= 36 && x < 84 && y >= 20 && y < 180, (x, y) => x >= 44 && x < 76 && y >= 26 && y < 62, subtleCast);
+    expect(evaluateIdentityGate({ source: up.src, candidate: up.cand, width: pw, height: ph, instances: [{ kind: 'person', mask: up.mask }] }).pass, 'upright subtle face cast must fail').toBe(false);
+
+    // 2. Rotated 90° and 180° (face is completely outside top 28% of mask bbox) -> MUST FAIL.
+    const rotW = ph, rotH = pw;
+    const rotSrc = new Uint8Array(rotW * rotH * 4), rotCand = new Uint8Array(rotW * rotH * 4), rotMask = new Uint8Array(rotW * rotH);
+    const flipSrc = new Uint8Array(pw * ph * 4), flipCand = new Uint8Array(pw * ph * 4), flipMask = new Uint8Array(pw * ph);
+    for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+      const rx = y, ry = pw - 1 - x;
+      const si = y * pw + x, di = ry * rotW + rx, fi = (ph - 1 - y) * pw + (pw - 1 - x);
+      rotMask[di] = up.mask[si]!;
+      rotSrc.set(up.src.subarray(si * 4, si * 4 + 4), di * 4);
+      rotCand.set(up.cand.subarray(si * 4, si * 4 + 4), di * 4);
+      flipMask[fi] = up.mask[si]!;
+      flipSrc.set(up.src.subarray(si * 4, si * 4 + 4), fi * 4);
+      flipCand.set(up.cand.subarray(si * 4, si * 4 + 4), fi * 4);
+    }
+    expect(evaluateIdentityGate({ source: rotSrc, candidate: rotCand, width: rotW, height: rotH, instances: [{ kind: 'person', mask: rotMask }] }).pass, '90°-rotated subtle face cast must fail').toBe(false);
+    expect(evaluateIdentityGate({ source: flipSrc, candidate: flipCand, width: pw, height: ph, instances: [{ kind: 'person', mask: flipMask }] }).pass, '180°-rotated subtle face cast must fail').toBe(false);
+
+    // 3. Raised arms extending 90 px above the head (face is at y=[116..152), far below top 28%!)
+    const raH = 290;
+    const raised = makePose(
+      pw, raH,
+      (x, y) => (x >= 36 && x < 84 && y >= 110 && y < 270) || (x >= 20 && x < 38 && y >= 10 && y < 130),
+      (x, y) => x >= 44 && x < 76 && y >= 116 && y < 152,
+      subtleCast,
+    );
+    expect(evaluateIdentityGate({ source: raised.src, candidate: raised.cand, width: pw, height: raH, instances: [{ kind: 'person', mask: raised.mask }] }).pass, 'raised-arm subtle face cast must fail').toBe(false);
+
+    // 4. Seated (cropped waist) and tall hat
+    const seated = makePose(pw, 120, (x, y) => x >= 36 && x < 84 && y >= 16 && y < 110, (x, y) => x >= 44 && x < 76 && y >= 22 && y < 58, subtleCast);
+    expect(evaluateIdentityGate({ source: seated.src, candidate: seated.cand, width: pw, height: 120, instances: [{ kind: 'person', mask: seated.mask }] }).pass, 'seated subtle face cast must fail').toBe(false);
+    const hat = makePose(pw, 230, (x, y) => (x >= 36 && x < 84 && y >= 60 && y < 210) || (x >= 46 && x < 74 && y >= 10 && y < 60), (x, y) => x >= 44 && x < 76 && y >= 66 && y < 102, subtleCast);
+    expect(evaluateIdentityGate({ source: hat.src, candidate: hat.cand, width: pw, height: 230, instances: [{ kind: 'person', mask: hat.mask }] }).pass, 'tall-hat subtle face cast must fail').toBe(false);
+
+    // 5. Headless crop (torso/hand patch cast fails; unchanged passes)
+    const headless = makePose(pw, 140, (x, y) => x >= 36 && x < 84 && y >= 10 && y < 130, (x, y) => x >= 44 && x < 76 && y >= 70 && y < 106, subtleCast);
+    expect(evaluateIdentityGate({ source: headless.src, candidate: headless.cand, width: pw, height: 140, instances: [{ kind: 'person', mask: headless.mask }] }).pass, 'headless crop subtle cast must fail').toBe(false);
+    expect(evaluateIdentityGate({ source: headless.src, candidate: headless.src, width: pw, height: 140, instances: [{ kind: 'person', mask: headless.mask }] }).pass, 'headless crop unchanged must pass').toBe(true);
+
+    // 6. Child beside adult (two instances: subtle cast on small child fails; control passes)
+    const cw = 200, ch = 200;
+    const adultMask = new Uint8Array(cw * ch), childMask = new Uint8Array(cw * ch);
+    const cSrc = new Uint8Array(cw * ch * 4), cCand = new Uint8Array(cw * ch * 4);
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+      const i = y * cw + x;
+      let r = 152, g = 156, b = 160;
+      const inAdult = x >= 24 && x < 84 && y >= 20 && y < 185;
+      const inChild = x >= 120 && x < 156 && y >= 105 && y < 185;
+      const inChildFace = x >= 125 && x < 151 && y >= 110 && y < 138;
+      if (inAdult) { adultMask[i] = 1; r = 212; g = 168; b = 138; }
+      else if (inChild) { childMask[i] = 1; r = inChildFace ? 212 : 54; g = inChildFace ? 168 : 82; b = inChildFace ? 138 : 112; }
+      cSrc.set([r, g, b, 255], i * 4);
+      if (inChildFace) cCand.set([clamp8(r + subtleCast[0]), clamp8(g + subtleCast[1]), clamp8(b + subtleCast[2]), 255], i * 4);
+      else cCand.set([r, g, b, 255], i * 4);
+    }
+    expect(evaluateIdentityGate({ source: cSrc, candidate: cCand, width: cw, height: ch, instances: [{ kind: 'person', mask: adultMask }, { kind: 'person', mask: childMask }] }).pass, 'child beside adult subtle face cast must fail').toBe(false);
+    expect(evaluateIdentityGate({ source: cSrc, candidate: cSrc, width: cw, height: ch, instances: [{ kind: 'person', mask: adultMask }, { kind: 'person', mask: childMask }] }).pass, 'child beside adult control must pass').toBe(true);
   });
 });

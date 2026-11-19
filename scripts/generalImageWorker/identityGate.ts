@@ -46,21 +46,18 @@ import { squaredDistanceTransform } from './targetBoxes';
 export const IDENTITY_GATE_VERSION = 2;
 /**
  * Thresholds for product identity and person safety.
- * Person safety measures the person region itself (every interior pixel, regardless of colour or complexion), with a
- * stricter band for the head/face than for the body. Calibrated against Attempt B (left head ab ~6.4, chroma loss
- * ~41%; right head ab ~4.4, chroma loss ~24.5%) vs gentle luminance harmonisations (head ab <=1.9, chroma loss <=7%).
+ * Person safety applies one strict threshold across every interior pixel of every detected person (no head/body split,
+ * so pose, rotation, hats, raised arms, and crops never loosen the check on a real face). Calibrated against Attempt B
+ * vs gentle luminance harmonisations.
  */
 export const IDENTITY_GATE_THRESHOLDS = Object.freeze({
   productHueDeP95: 5,
   productLetteringEdgeF1: 0.9945,
   personSsim: 0.6,
   personDeP95: 15,
-  personHeadAbMean: 3.0,
-  personHeadHueDeg: 5.5,
-  personHeadChromaLoss: 0.12,
-  personBodyAbMean: 5.5,
-  personBodyHueDeg: 10.0,
-  personBodyChromaLoss: 0.24,
+  personAbMean: 3.0,
+  personHueDeg: 5.5,
+  personChromaLoss: 0.12,
   personSeamLabJump: 3.5,
   personSeamMinPixels: 12,
   personEdgeBandNominalPx: 2,
@@ -68,8 +65,8 @@ export const IDENTITY_GATE_THRESHOLDS = Object.freeze({
   personEdgeBandSevereFrac: 0.02,
   personEdgeBandExcessDeP95: 5.0,
   personEdgeBandMinDeP95: 10.0,
-  personFaceSsim: 0.85,
-  personFaceEdgeF1: 0.85,
+  personStructureSsim: 0.85,
+  personStructureEdgeF1: 0.85,
 });
 export type IdentityGateThresholds = { readonly [K in keyof typeof IDENTITY_GATE_THRESHOLDS]: number };
 export const IDENTITY_GATE_REASONS = Object.freeze({
@@ -103,7 +100,7 @@ export interface IdentityInstance {
   readonly id?: string;
   /** Default 'protected'. */
   readonly role?: IdentityInstanceRole;
-  /** Optional detector face box in pixel coordinates; when absent, the top portion of the person mask defines the head band. */
+  /** Optional detector face box metadata; the gate applies strict thresholds uniformly across the entire person region. */
   readonly faceBox?: IdentityFaceBox;
 }
 export type IdentityGateFailure = 'product-hue' | 'product-lettering' | 'person-identity' | 'collateral-strong' | 'dimensions';
@@ -120,27 +117,20 @@ export interface IdentityRegionMetrics extends IdentityTextProxy {
   readonly ssim: number;
 }
 export interface IdentityPersonSafetyMetrics {
-  readonly head_px: number;
-  readonly body_px: number;
-  readonly head_ab_mean: number;
-  readonly head_hue_deg: number;
-  readonly head_chroma_loss: number;
-  readonly head_tile_ab_p95: number;
-  readonly head_tile_ab_max: number;
-  readonly head_combined_max: number;
-  readonly body_ab_mean: number;
-  readonly body_hue_deg: number;
-  readonly body_chroma_loss: number;
-  readonly body_tile_ab_p95: number;
-  readonly body_tile_ab_max: number;
-  readonly body_combined_max: number;
+  readonly person_px: number;
+  readonly ab_mean: number;
+  readonly hue_deg: number;
+  readonly chroma_loss: number;
+  readonly tile_ab_p95: number;
+  readonly tile_ab_max: number;
+  readonly combined_max: number;
   readonly seam_lab_p98: number;
   readonly edge_band_de_p95: number;
   readonly edge_band_excess_de_p95: number;
   readonly edge_band_severe_frac: number;
-  readonly face_ssim: number | null;
-  readonly face_edge_f1: number | null;
-  readonly global_transform_applied: boolean;
+  readonly structure_ssim: number | null;
+  readonly structure_edge_f1: number | null;
+  readonly surroundings_transform_applied: boolean;
   readonly notes: readonly string[];
   readonly reasons: readonly string[];
 }
@@ -882,7 +872,7 @@ function estimateLocalSurroundingsExpected(
   return { kind: 'model', expectedCrop, cropX0, cropY0, cropW, cropH, isRegional };
 }
 
-interface BandTileSummary {
+interface PersonTileSummary {
   readonly abMax: number;
   readonly abP95: number;
   readonly hueMax: number;
@@ -893,24 +883,23 @@ interface BandTileSummary {
 }
 
 /**
- * Measures colour shift locally over 50%-overlapping tiles inside a band mask (`bandCode`: 1 = head, 2 = body)
- * so localized damage (half a face or a greyed hand) is never diluted by averaging over the whole person.
+ * Measures colour shift locally over 50%-overlapping tiles across the entire person interior using one strict budget,
+ * so localized damage (half a face, rotated pose, raised arms, greyed hand) is never diluted or placed in a looser band.
  */
-function measureBandTiles(
+function measurePersonTiles(
   labRef: Float32Array,
   labCand: Float32Array,
-  interiorBand: Uint8Array,
+  interior: Uint8Array,
   w: number,
   x0: number,
   y0: number,
   x1: number,
   y1: number,
-  bandCode: 1 | 2,
   tileSize: number,
   tAb: number,
   tHue: number,
   tChromaLoss: number,
-): BandTileSummary {
+): PersonTileSummary {
   const stride = Math.max(4, tileSize >> 1);
   const minPx = Math.max(24, Math.ceil(0.5 * tileSize * tileSize));
   const abList: number[] = [];
@@ -923,7 +912,7 @@ function measureBandTiles(
       const row = y * w;
       for (let x = bx0; x < bx1; x++) {
         const i = row + x;
-        if (interiorBand[i] !== bandCode) continue;
+        if (!interior[i]) continue;
         n++;
         const as = labRef[i * 3 + 1]!, bs = labRef[i * 3 + 2]!;
         const ac = labCand[i * 3 + 1]!, bc = labCand[i * 3 + 2]!;
@@ -964,83 +953,131 @@ function measureBandTiles(
 }
 
 /**
- * Evaluates per-person safety on the person region itself (every interior pixel, regardless of complexion, greyscale or
- * scene tint): local tile grids with combined perceptual budgets for head and body, interior shift-seam detection,
- * edge-band smear past nominal defringe width, and facial-feature geometry.
+ * Evaluates local structural fidelity (SSIM and Canny edge F1) over overlapping tiles across the entire person
+ * interior so shifted facial or body structure is caught regardless of pose, rotation, or framing.
+ */
+function measureStructureTiles(
+  ssim: Float64Array,
+  edgesS: Uint8Array,
+  edgesC: Uint8Array,
+  structMask: Uint8Array,
+  w: number,
+  h: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  tileSize: number,
+): { worstSsim: number | null; worstEdgeF1: number | null } {
+  const bw = x1 - x0, bh = y1 - y0;
+  const esSub = sliceU8(edgesS, w, x0, y0, bw, bh);
+  const ecSub = sliceU8(edgesC, w, x0, y0, bw, bh);
+  const esDil = dilate(esSub, bw, bh, 1);
+  const ecDil = dilate(ecSub, bw, bh, 1);
+  const stride = Math.max(8, tileSize >> 1);
+  const minPx = Math.max(64, Math.ceil(0.5 * tileSize * tileSize));
+  let worstSsim: number | null = null;
+  let worstEdgeF1: number | null = null;
+  let anyTile = false;
+
+  const evalBox = (bx0: number, by0: number, bx1: number, by1: number, requiredPx: number) => {
+    let n = 0, ssimSum = 0, nS = 0, nC = 0, tpS = 0, tpC = 0;
+    for (let y = by0; y < by1; y++) {
+      const row = y * w;
+      const subRow = (y - y0) * bw;
+      for (let x = bx0; x < bx1; x++) {
+        const i = row + x;
+        if (!structMask[i]) continue;
+        n++;
+        ssimSum += ssim[i]!;
+        const si = subRow + (x - x0);
+        if (esSub[si]) { nS++; if (ecDil[si]) tpS++; }
+        if (ecSub[si]) { nC++; if (esDil[si]) tpC++; }
+      }
+    }
+    if (n < requiredPx) return;
+    anyTile = true;
+    const meanSsim = ssimSum / n;
+    if (worstSsim === null || meanSsim < worstSsim) worstSsim = meanSsim;
+    if (nS >= 16) {
+      const prec = tpC / Math.max(1, nC), rec = tpS / Math.max(1, nS);
+      const f1 = (2 * prec * rec) / Math.max(1e-9, prec + rec);
+      if (worstEdgeF1 === null || f1 < worstEdgeF1) worstEdgeF1 = f1;
+    }
+  };
+
+  for (let ty = y0; ty < y1; ty += stride) {
+    const ty1 = Math.min(y1, ty + tileSize);
+    for (let tx = x0; tx < x1; tx += stride) {
+      const tx1 = Math.min(x1, tx + tileSize);
+      evalBox(tx, ty, tx1, ty1, minPx);
+    }
+  }
+  if (!anyTile) evalBox(x0, y0, x1, y1, 64);
+  void h;
+  return { worstSsim, worstEdgeF1 };
+}
+
+/**
+ * Evaluates per-person safety uniformly across the entire person region (every interior pixel, regardless of
+ * complexion, pose, rotation, greyscale or scene tint): strict local tile grids with combined perceptual budgets,
+ * interior shift-seam detection, edge-band smear past nominal defringe width, and local tile structure fidelity.
  */
 function evaluatePersonSafety(
   frame: Frame,
   personInstances: readonly IdentityInstance[],
   thresholds: IdentityGateThresholds,
-  globalTransformApplied: boolean,
+  surroundingsTransformApplied: boolean,
 ): IdentityPersonSafetyMetrics {
   const { w, h, labS, labC, ssim, edgesS, edgesC } = frame, N = w * h;
   const nominalSq = thresholds.personEdgeBandNominalPx * thresholds.personEdgeBandNominalPx;
   const interiorErodePx = thresholds.personEdgeBandNominalPx + 2;
   const interiorSq = interiorErodePx * interiorErodePx;
   const maxBandSq = thresholds.personEdgeBandMaxPx * thresholds.personEdgeBandMaxPx;
-  const headEdgeErodeSq = (thresholds.personEdgeBandNominalPx + 1) * (thresholds.personEdgeBandNominalPx + 1);
-  let totalHeadPx = 0, totalBodyPx = 0;
-  let worstHeadAb = 0, worstHeadHue = 0, worstHeadChromaLoss = 0;
-  let worstHeadTileAbP95 = 0, worstHeadTileAbMax = 0, worstHeadCombined = 0;
-  let worstBodyAb = 0, worstBodyHue = 0, worstBodyChromaLoss = 0;
-  let worstBodyTileAbP95 = 0, worstBodyTileAbMax = 0, worstBodyCombined = 0;
+  const structEdgeErodeSq = (thresholds.personEdgeBandNominalPx + 1) * (thresholds.personEdgeBandNominalPx + 1);
+  let totalPersonPx = 0;
+  let worstAb = 0, worstHue = 0, worstChromaLoss = 0;
+  let worstTileAbP95 = 0, worstTileAbMax = 0, worstCombined = 0;
   let worstSeamP98 = 0, seamTriggered = false;
   let toneTriggered = false, greyTriggered = false;
   let worstEdgeDeP95 = 0, worstEdgeExcessP95 = 0, worstEdgeSevereFrac = 0;
-  let worstFaceSsim: number | null = null, worstFaceEdgeF1: number | null = null;
-  let edgesSDilated: Uint8Array | null = null, edgesCDilated: Uint8Array | null = null;
+  let worstStructureSsim: number | null = null, worstStructureEdgeF1: number | null = null;
   const notes: string[] = [];
 
   for (const instance of personInstances) {
     const mask = toBinary(instance.mask, N);
-    let minX = w, maxX = -1, minY = h, maxY = -1, count = 0;
-    for (let y = 0; y < h; y++) {
-      const row = y * w;
-      for (let x = 0; x < w; x++) {
-        if (!mask[row + x]) continue;
-        count++;
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-    if (count === 0) continue;
-    const outside = new Uint8Array(N);
-    for (let i = 0; i < N; i++) outside[i] = mask[i] ? 0 : 1;
-    const distSq = squaredDistanceTransform(outside, w, h);
+    const bbox = maskBBox(mask, w, h);
+    if (bbox.count === 0) continue;
+    const { minX, maxX, minY, maxY } = bbox;
     const bboxW = maxX - minX + 1;
     const bboxH = maxY - minY + 1;
-    const headCutoffY = minY + Math.floor(0.28 * bboxH);
-    const fb = instance.faceBox;
-    let useFaceBox = false;
-    if (fb && Number.isFinite(fb.x0) && Number.isFinite(fb.y0) && Number.isFinite(fb.x1) && Number.isFinite(fb.y1) && fb.x1 > fb.x0 && fb.y1 > fb.y0) {
-      const fx0 = Math.max(0, Math.floor(fb.x0)), fy0 = Math.max(0, Math.floor(fb.y0));
-      const fx1 = Math.min(w, Math.ceil(fb.x1)), fy1 = Math.min(h, Math.ceil(fb.y1));
-      let fbInterior = 0;
-      for (let y = fy0; y < fy1 && fbInterior < 16; y++) {
-        for (let x = fx0; x < fx1 && fbInterior < 16; x++) {
-          const i = y * w + x;
-          if (mask[i] && distSq[i]! > nominalSq) fbInterior++;
-        }
-      }
-      useFaceBox = fbInterior >= 16;
+
+    // Distance transform on the person's own padded bbox (1 px border of outside) so cost scales with the person, not the frame.
+    const dx0 = Math.max(0, minX - 1), dy0 = Math.max(0, minY - 1);
+    const dx1 = Math.min(w, maxX + 2), dy1 = Math.min(h, maxY + 2);
+    const dw = dx1 - dx0, dh = dy1 - dy0;
+    const outsideSub = new Uint8Array(dw * dh);
+    for (let y = 0; y < dh; y++) {
+      const fRow = (dy0 + y) * w + dx0;
+      const sRow = y * dw;
+      for (let x = 0; x < dw; x++) outsideSub[sRow + x] = mask[fRow + x] ? 0 : 1;
     }
+    // Treat pixels touching the frame edge as inside-bounded rather than outside if mask reaches the frame edge.
+    const distSqSub = squaredDistanceTransform(outsideSub, dw, dh);
+    const distAt = (x: number, y: number) => distSqSub[(y - dy0) * dw + (x - dx0)]!;
 
     let deepInteriorCount = 0;
     for (let y = minY; y <= maxY && deepInteriorCount < 32; y++) {
       const row = y * w;
       for (let x = minX; x <= maxX && deepInteriorCount < 32; x++) {
-        if (mask[row + x] && distSq[row + x]! > interiorSq) deepInteriorCount++;
+        if (mask[row + x] && distAt(x, y) > interiorSq) deepInteriorCount++;
       }
     }
-    const isSmallPerson = bboxH < 48 || bboxW < 16 || deepInteriorCount < 32;
+    const isSmallPerson = Math.max(bboxW, bboxH) < 48 || Math.min(bboxW, bboxH) < 16 || deepInteriorCount < 32;
     if (isSmallPerson) {
       const smallNote = 'Small person region checked without erosion using overall relative colour shift.';
       if (!notes.includes(smallNote)) notes.push(smallNote);
       let sN = 0, sAbSum = 0, sCsSum = 0, sCcSum = 0, sAsSum = 0, sBsSum = 0, sAcSum = 0, sBcSum = 0;
-      let sHeadN = 0, sHeadAbSum = 0, sHeadCsSum = 0, sHeadCcSum = 0, sHeadAsSum = 0, sHeadBsSum = 0, sHeadAcSum = 0, sHeadBcSum = 0;
       for (let y = minY; y <= maxY; y++) {
         const row = y * w;
         for (let x = minX; x <= maxX; x++) {
@@ -1052,65 +1089,38 @@ function evaluatePersonSafety(
           const cs = Math.hypot(as, bs), cc = Math.hypot(ac, bc);
           sN++; sAbSum += dab; sAsSum += as; sBsSum += bs; sAcSum += ac; sBcSum += bc;
           if (cs >= 8) { sCsSum += cs; sCcSum += cc; }
-          const inHead = useFaceBox
-            ? x >= fb!.x0 && x < fb!.x1 && y >= fb!.y0 && y < fb!.y1
-            : y <= headCutoffY;
-          if (inHead) {
-            sHeadN++; sHeadAbSum += dab; sHeadAsSum += as; sHeadBsSum += bs; sHeadAcSum += ac; sHeadBcSum += bc;
-            if (cs >= 8) { sHeadCsSum += cs; sHeadCcSum += cc; }
-          }
         }
       }
-      totalHeadPx += sHeadN;
-      totalBodyPx += sN - sHeadN;
-      const evalWholeSmall = (n: number, abSum: number, csSum: number, ccSum: number, asSum: number, bsSum: number, acSum: number, bcSum: number, tAb: number, tHue: number, tCloss: number, isHead: boolean) => {
-        if (n <= 0) return;
-        const ab = abSum / n;
-        const mAs = asSum / n, mBs = bsSum / n, mAc = acSum / n, mBc = bcSum / n;
+      totalPersonPx += sN;
+      if (sN > 0) {
+        const ab = sAbSum / sN;
+        const mAs = sAsSum / sN, mBs = sBsSum / sN, mAc = sAcSum / sN, mBc = sBcSum / sN;
         const hue = Math.hypot(mAs, mBs) >= 8 && Math.hypot(mAc, mBc) >= 4
           ? wrapAngle180((Math.atan2(mBc, mAc) - Math.atan2(mBs, mAs)) * (180 / Math.PI))
           : 0;
-        const closs = csSum > 1e-6 ? Math.max(0, (csSum - ccSum) / csSum) : 0;
-        const combined = Math.hypot(ab / tAb, hue / tHue, closs / tCloss);
-        if (isHead) {
-          if (ab > worstHeadAb) worstHeadAb = ab;
-          if (hue > worstHeadHue) worstHeadHue = hue;
-          if (closs > worstHeadChromaLoss) worstHeadChromaLoss = closs;
-          if (combined > worstHeadCombined) worstHeadCombined = combined;
-        } else {
-          if (ab > worstBodyAb) worstBodyAb = ab;
-          if (hue > worstBodyHue) worstBodyHue = hue;
-          if (closs > worstBodyChromaLoss) worstBodyChromaLoss = closs;
-          if (combined > worstBodyCombined) worstBodyCombined = combined;
-        }
-        if (ab >= tAb || hue >= tHue || (combined >= 1.0 && Math.max(ab / tAb, hue / tHue) >= 0.5)) toneTriggered = true;
-        if (closs >= tCloss || (combined >= 1.0 && closs / tCloss >= 0.5)) greyTriggered = true;
-      };
-      if (sHeadN >= 8) {
-        evalWholeSmall(sHeadN, sHeadAbSum, sHeadCsSum, sHeadCcSum, sHeadAsSum, sHeadBsSum, sHeadAcSum, sHeadBcSum,
-          thresholds.personHeadAbMean, thresholds.personHeadHueDeg, thresholds.personHeadChromaLoss, true);
+        const closs = sCsSum > 1e-6 ? Math.max(0, (sCsSum - sCcSum) / sCsSum) : 0;
+        const combined = Math.hypot(ab / thresholds.personAbMean, hue / thresholds.personHueDeg, closs / thresholds.personChromaLoss);
+        if (ab > worstAb) worstAb = ab;
+        if (hue > worstHue) worstHue = hue;
+        if (closs > worstChromaLoss) worstChromaLoss = closs;
+        if (combined > worstCombined) worstCombined = combined;
+        if (ab >= thresholds.personAbMean || hue >= thresholds.personHueDeg || (combined >= 1.0 && Math.max(ab / thresholds.personAbMean, hue / thresholds.personHueDeg) >= 0.5)) toneTriggered = true;
+        if (closs >= thresholds.personChromaLoss || (combined >= 1.0 && closs / thresholds.personChromaLoss >= 0.5)) greyTriggered = true;
       }
-      evalWholeSmall(sN, sAbSum, sCsSum, sCcSum, sAsSum, sBsSum, sAcSum, sBcSum,
-        thresholds.personHeadAbMean, thresholds.personHeadHueDeg, thresholds.personHeadChromaLoss, sHeadN < 8);
       continue;
     }
 
-    const interiorBand = new Uint8Array(N); // 0 = outside/rim, 1 = head interior, 2 = body interior
-    let headN = 0, headAbSum = 0, headHueSum = 0, headHueN = 0, headCsSum = 0, headCcSum = 0;
-    let bodyN = 0, bodyAbSum = 0, bodyHueSum = 0, bodyHueN = 0, bodyCsSum = 0, bodyCcSum = 0;
+    const interior = new Uint8Array(N);
+    const structMask = new Uint8Array(N);
+    let innerN = 0, abSum = 0, hueSum = 0, hueN = 0, csSum = 0, ccSum = 0;
     const ringVals: number[] = [], coreVals: number[] = [];
-    let headInnerN = 0, headSsimSum = 0;
-    let headNS = 0, headNC = 0, headTpC = 0, headTpS = 0;
 
     for (let y = minY; y <= maxY; y++) {
       const row = y * w;
       for (let x = minX; x <= maxX; x++) {
         const i = row + x;
         if (!mask[i]) continue;
-        const d2 = distSq[i]!;
-        const inHead = useFaceBox
-          ? x >= fb!.x0 && x < fb!.x1 && y >= fb!.y0 && y < fb!.y1
-          : y <= headCutoffY;
+        const d2 = distAt(x, y);
         const ls = labS[i * 3]!, as = labS[i * 3 + 1]!, bs = labS[i * 3 + 2]!;
         const lc = labC[i * 3]!, ac = labC[i * 3 + 1]!, bc = labC[i * 3 + 2]!;
         const de76 = Math.hypot(lc - ls, ac - as, bc - bs);
@@ -1118,74 +1128,42 @@ function evaluatePersonSafety(
         else if (d2 > maxBandSq) coreVals.push(de76);
 
         if (d2 > interiorSq) {
-          interiorBand[i] = inHead ? 1 : 2;
+          interior[i] = 1;
           const dab = Math.hypot(ac - as, bc - bs);
           const cs = Math.hypot(as, bs), cc = Math.hypot(ac, bc);
           const dh = cs >= 8 && cc >= 4 ? wrapAngle180((Math.atan2(bc, ac) - Math.atan2(bs, as)) * (180 / Math.PI)) : -1;
-          if (inHead) {
-            headN++; headAbSum += dab;
-            if (cs >= 8) { headCsSum += cs; headCcSum += cc; }
-            if (dh >= 0) { headHueSum += dh; headHueN++; }
-          } else {
-            bodyN++; bodyAbSum += dab;
-            if (cs >= 8) { bodyCsSum += cs; bodyCcSum += cc; }
-            if (dh >= 0) { bodyHueSum += dh; bodyHueN++; }
-          }
+          innerN++; abSum += dab;
+          if (cs >= 8) { csSum += cs; ccSum += cc; }
+          if (dh >= 0) { hueSum += dh; hueN++; }
         }
-        if (inHead && d2 > headEdgeErodeSq) {
-          headInnerN++;
-          headSsimSum += ssim[i]!;
-          if (edgesS[i] || edgesC[i]) {
-            if (!edgesSDilated) { edgesSDilated = dilate(edgesS, w, h, 1); edgesCDilated = dilate(edgesC, w, h, 1); }
-            if (edgesS[i]) { headNS++; if (edgesCDilated![i]) headTpS++; }
-            if (edgesC[i]) { headNC++; if (edgesSDilated[i]) headTpC++; }
-          }
+        if (d2 > structEdgeErodeSq) {
+          structMask[i] = 1;
         }
       }
     }
 
-    totalHeadPx += headN;
-    totalBodyPx += bodyN;
-    if (headN > 0) {
-      const abMean = headAbSum / headN;
-      const hueMean = headHueN > 0 ? headHueSum / headHueN : 0;
-      const chromaLoss = headCsSum > 1e-6 ? Math.max(0, (headCsSum - headCcSum) / headCsSum) : 0;
-      if (abMean > worstHeadAb) worstHeadAb = abMean;
-      if (hueMean > worstHeadHue) worstHeadHue = hueMean;
-      if (chromaLoss > worstHeadChromaLoss) worstHeadChromaLoss = chromaLoss;
-    }
-    if (bodyN > 0) {
-      const abMean = bodyAbSum / bodyN;
-      const hueMean = bodyHueN > 0 ? bodyHueSum / bodyHueN : 0;
-      const chromaLoss = bodyCsSum > 1e-6 ? Math.max(0, (bodyCsSum - bodyCcSum) / bodyCsSum) : 0;
-      if (abMean > worstBodyAb) worstBodyAb = abMean;
-      if (hueMean > worstBodyHue) worstBodyHue = hueMean;
-      if (chromaLoss > worstBodyChromaLoss) worstBodyChromaLoss = chromaLoss;
+    totalPersonPx += innerN;
+    if (innerN > 0) {
+      const abMean = abSum / innerN;
+      const hueMean = hueN > 0 ? hueSum / hueN : 0;
+      const chromaLoss = csSum > 1e-6 ? Math.max(0, (csSum - ccSum) / csSum) : 0;
+      if (abMean > worstAb) worstAb = abMean;
+      if (hueMean > worstHue) worstHue = hueMean;
+      if (chromaLoss > worstChromaLoss) worstChromaLoss = chromaLoss;
     }
 
-    // Local overlapping tile checks so single-region damage (half a face, a greyed hand) cannot be averaged away.
-    const tileSize = Math.max(8, Math.min(16, Math.round(bboxH / 20)));
-    if (headN > 0) {
-      const headTiles = measureBandTiles(
-        labS, labC, interiorBand, w, minX, minY, maxX + 1, maxY + 1, 1, tileSize,
-        thresholds.personHeadAbMean, thresholds.personHeadHueDeg, thresholds.personHeadChromaLoss,
+    // Rotation-invariant local overlapping tile checks with one strict threshold everywhere inside the person.
+    const tileSize = Math.max(8, Math.min(16, Math.round(Math.max(bboxW, bboxH) / 20)));
+    if (innerN > 0) {
+      const tiles = measurePersonTiles(
+        labS, labC, interior, w, minX, minY, maxX + 1, maxY + 1, tileSize,
+        thresholds.personAbMean, thresholds.personHueDeg, thresholds.personChromaLoss,
       );
-      if (headTiles.abP95 > worstHeadTileAbP95) worstHeadTileAbP95 = headTiles.abP95;
-      if (headTiles.abMax > worstHeadTileAbMax) worstHeadTileAbMax = headTiles.abMax;
-      if (headTiles.combinedMax > worstHeadCombined) worstHeadCombined = headTiles.combinedMax;
-      if (headTiles.toneTriggered) toneTriggered = true;
-      if (headTiles.greyTriggered) greyTriggered = true;
-    }
-    if (bodyN > 0) {
-      const bodyTiles = measureBandTiles(
-        labS, labC, interiorBand, w, minX, minY, maxX + 1, maxY + 1, 2, tileSize,
-        thresholds.personBodyAbMean, thresholds.personBodyHueDeg, thresholds.personBodyChromaLoss,
-      );
-      if (bodyTiles.abP95 > worstBodyTileAbP95) worstBodyTileAbP95 = bodyTiles.abP95;
-      if (bodyTiles.abMax > worstBodyTileAbMax) worstBodyTileAbMax = bodyTiles.abMax;
-      if (bodyTiles.combinedMax > worstBodyCombined) worstBodyCombined = bodyTiles.combinedMax;
-      if (bodyTiles.toneTriggered) toneTriggered = true;
-      if (bodyTiles.greyTriggered) greyTriggered = true;
+      if (tiles.abP95 > worstTileAbP95) worstTileAbP95 = tiles.abP95;
+      if (tiles.abMax > worstTileAbMax) worstTileAbMax = tiles.abMax;
+      if (tiles.combinedMax > worstCombined) worstCombined = tiles.combinedMax;
+      if (tiles.toneTriggered) toneTriggered = true;
+      if (tiles.greyTriggered) greyTriggered = true;
     }
 
     // Interior shift-seam detection: a strong spatial discontinuity in the edit delta (cand - ref) across 4 px inside
@@ -1200,10 +1178,10 @@ function evaluatePersonSafety(
       const row = y * w;
       for (let x = minX + halfStep; x <= maxX - halfStep; x++) {
         const i = row + x;
-        if (!interiorBand[i]) continue;
+        if (!interior[i]) continue;
         let jump = 0;
         const il = i - halfStep, ir = i + halfStep;
-        if (interiorBand[il] && interiorBand[ir]) {
+        if (interior[il] && interior[ir]) {
           const dLl = labC[il * 3]! - labS[il * 3]!, dLr = labC[ir * 3]! - labS[ir * 3]!;
           const dal = labC[il * 3 + 1]! - labS[il * 3 + 1]!, dar = labC[ir * 3 + 1]! - labS[ir * 3 + 1]!;
           const dbl = labC[il * 3 + 2]! - labS[il * 3 + 2]!, dbr = labC[ir * 3 + 2]! - labS[ir * 3 + 2]!;
@@ -1214,7 +1192,7 @@ function evaluatePersonSafety(
           if (jx > jump) jump = jx;
         }
         const iu = (y - halfStep) * w + x, id = (y + halfStep) * w + x;
-        if (interiorBand[iu] && interiorBand[id]) {
+        if (interior[iu] && interior[id]) {
           const dLu = labC[iu * 3]! - labS[iu * 3]!, dLd = labC[id * 3]! - labS[id * 3]!;
           const dau = labC[iu * 3 + 1]! - labS[iu * 3 + 1]!, dad = labC[id * 3 + 1]! - labS[id * 3 + 1]!;
           const dbu = labC[iu * 3 + 2]! - labS[iu * 3 + 2]!, dbd = labC[id * 3 + 2]! - labS[id * 3 + 2]!;
@@ -1255,29 +1233,21 @@ function evaluatePersonSafety(
       if (severeFrac > worstEdgeSevereFrac) worstEdgeSevereFrac = severeFrac;
     }
 
-    if (headInnerN >= 64) {
-      const fSsim = headSsimSum / headInnerN;
-      if (worstFaceSsim === null || fSsim < worstFaceSsim) worstFaceSsim = fSsim;
-      if (headNS >= 16) {
-        const prec = headTpC / Math.max(1, headNC), rec = headTpS / Math.max(1, headNS);
-        const f1 = (2 * prec * rec) / Math.max(1e-9, prec + rec);
-        if (worstFaceEdgeF1 === null || f1 < worstFaceEdgeF1) worstFaceEdgeF1 = f1;
-      }
+    const structTileSize = Math.max(24, Math.min(48, Math.round(Math.min(bboxW, bboxH) * 0.6)));
+    const structTiles = measureStructureTiles(ssim, edgesS, edgesC, structMask, w, h, minX, minY, maxX + 1, maxY + 1, structTileSize);
+    if (structTiles.worstSsim !== null && (worstStructureSsim === null || structTiles.worstSsim < worstStructureSsim)) {
+      worstStructureSsim = structTiles.worstSsim;
+    }
+    if (structTiles.worstEdgeF1 !== null && (worstStructureEdgeF1 === null || structTiles.worstEdgeF1 < worstStructureEdgeF1)) {
+      worstStructureEdgeF1 = structTiles.worstEdgeF1;
     }
   }
 
   const reasons: string[] = [];
-  if (
-    toneTriggered ||
-    worstHeadAb >= thresholds.personHeadAbMean || worstHeadHue >= thresholds.personHeadHueDeg ||
-    worstBodyAb >= thresholds.personBodyAbMean || worstBodyHue >= thresholds.personBodyHueDeg
-  ) {
+  if (toneTriggered || worstAb >= thresholds.personAbMean || worstHue >= thresholds.personHueDeg) {
     reasons.push(IDENTITY_GATE_REASONS.personToneShifted);
   }
-  if (
-    greyTriggered ||
-    worstHeadChromaLoss >= thresholds.personHeadChromaLoss || worstBodyChromaLoss >= thresholds.personBodyChromaLoss
-  ) {
+  if (greyTriggered || worstChromaLoss >= thresholds.personChromaLoss) {
     reasons.push(IDENTITY_GATE_REASONS.personGreyed);
   }
   if (seamTriggered) {
@@ -1290,34 +1260,27 @@ function evaluatePersonSafety(
     reasons.push(IDENTITY_GATE_REASONS.edgesSmeared);
   }
   if (
-    (worstFaceSsim !== null && worstFaceSsim < thresholds.personFaceSsim) ||
-    (worstFaceEdgeF1 !== null && worstFaceEdgeF1 < thresholds.personFaceEdgeF1)
+    (worstStructureSsim !== null && worstStructureSsim < thresholds.personStructureSsim) ||
+    (worstStructureEdgeF1 !== null && worstStructureEdgeF1 < thresholds.personStructureEdgeF1)
   ) {
     reasons.push(IDENTITY_GATE_REASONS.facialFeaturesShifted);
   }
 
   return {
-    head_px: totalHeadPx,
-    body_px: totalBodyPx,
-    head_ab_mean: round(worstHeadAb, 3),
-    head_hue_deg: round(worstHeadHue, 3),
-    head_chroma_loss: round(worstHeadChromaLoss, 4),
-    head_tile_ab_p95: round(worstHeadTileAbP95, 3),
-    head_tile_ab_max: round(worstHeadTileAbMax, 3),
-    head_combined_max: round(worstHeadCombined, 3),
-    body_ab_mean: round(worstBodyAb, 3),
-    body_hue_deg: round(worstBodyHue, 3),
-    body_chroma_loss: round(worstBodyChromaLoss, 4),
-    body_tile_ab_p95: round(worstBodyTileAbP95, 3),
-    body_tile_ab_max: round(worstBodyTileAbMax, 3),
-    body_combined_max: round(worstBodyCombined, 3),
+    person_px: totalPersonPx,
+    ab_mean: round(worstAb, 3),
+    hue_deg: round(worstHue, 3),
+    chroma_loss: round(worstChromaLoss, 4),
+    tile_ab_p95: round(worstTileAbP95, 3),
+    tile_ab_max: round(worstTileAbMax, 3),
+    combined_max: round(worstCombined, 3),
     seam_lab_p98: round(worstSeamP98, 3),
     edge_band_de_p95: round(worstEdgeDeP95, 3),
     edge_band_excess_de_p95: round(worstEdgeExcessP95, 3),
     edge_band_severe_frac: round(worstEdgeSevereFrac, 4),
-    face_ssim: worstFaceSsim === null ? null : round(worstFaceSsim, 4),
-    face_edge_f1: worstFaceEdgeF1 === null ? null : round(worstFaceEdgeF1, 4),
-    global_transform_applied: globalTransformApplied,
+    structure_ssim: worstStructureSsim === null ? null : round(worstStructureSsim, 4),
+    structure_edge_f1: worstStructureEdgeF1 === null ? null : round(worstStructureEdgeF1, 4),
+    surroundings_transform_applied: surroundingsTransformApplied,
     notes,
     reasons,
   };
@@ -1401,11 +1364,10 @@ function evaluatePeopleWithSurroundings(
     return candidateAchromaticCached;
   };
 
-  let headPx = 0, bodyPx = 0;
-  let headAb = 0, headHue = 0, headChromaLoss = 0, headTileAbP95 = 0, headTileAbMax = 0, headCombined = 0;
-  let bodyAb = 0, bodyHue = 0, bodyChromaLoss = 0, bodyTileAbP95 = 0, bodyTileAbMax = 0, bodyCombined = 0;
+  let personPx = 0;
+  let abMean = 0, hueDeg = 0, chromaLoss = 0, tileAbP95 = 0, tileAbMax = 0, combinedMax = 0;
   let seamP98 = 0, edgeDeP95 = 0, edgeExcessP95 = 0, edgeSevereFrac = 0;
-  let faceSsim: number | null = null, faceEdgeF1: number | null = null;
+  let structureSsim: number | null = null, structureEdgeF1: number | null = null;
   let anyTransformApplied = false;
   let anyFailed = false;
   let anyUnchecked = false;
@@ -1415,27 +1377,20 @@ function evaluatePeopleWithSurroundings(
   const addReason = (r: string) => { if (!reasons.includes(r)) reasons.push(r); };
 
   const absorb = (s: IdentityPersonSafetyMetrics) => {
-    headPx += s.head_px;
-    bodyPx += s.body_px;
-    if (s.head_ab_mean > headAb) headAb = s.head_ab_mean;
-    if (s.head_hue_deg > headHue) headHue = s.head_hue_deg;
-    if (s.head_chroma_loss > headChromaLoss) headChromaLoss = s.head_chroma_loss;
-    if (s.head_tile_ab_p95 > headTileAbP95) headTileAbP95 = s.head_tile_ab_p95;
-    if (s.head_tile_ab_max > headTileAbMax) headTileAbMax = s.head_tile_ab_max;
-    if (s.head_combined_max > headCombined) headCombined = s.head_combined_max;
-    if (s.body_ab_mean > bodyAb) bodyAb = s.body_ab_mean;
-    if (s.body_hue_deg > bodyHue) bodyHue = s.body_hue_deg;
-    if (s.body_chroma_loss > bodyChromaLoss) bodyChromaLoss = s.body_chroma_loss;
-    if (s.body_tile_ab_p95 > bodyTileAbP95) bodyTileAbP95 = s.body_tile_ab_p95;
-    if (s.body_tile_ab_max > bodyTileAbMax) bodyTileAbMax = s.body_tile_ab_max;
-    if (s.body_combined_max > bodyCombined) bodyCombined = s.body_combined_max;
+    personPx += s.person_px;
+    if (s.ab_mean > abMean) abMean = s.ab_mean;
+    if (s.hue_deg > hueDeg) hueDeg = s.hue_deg;
+    if (s.chroma_loss > chromaLoss) chromaLoss = s.chroma_loss;
+    if (s.tile_ab_p95 > tileAbP95) tileAbP95 = s.tile_ab_p95;
+    if (s.tile_ab_max > tileAbMax) tileAbMax = s.tile_ab_max;
+    if (s.combined_max > combinedMax) combinedMax = s.combined_max;
     if (s.seam_lab_p98 > seamP98) seamP98 = s.seam_lab_p98;
     if (s.edge_band_de_p95 > edgeDeP95) edgeDeP95 = s.edge_band_de_p95;
     if (s.edge_band_excess_de_p95 > edgeExcessP95) edgeExcessP95 = s.edge_band_excess_de_p95;
     if (s.edge_band_severe_frac > edgeSevereFrac) edgeSevereFrac = s.edge_band_severe_frac;
-    if (s.face_ssim !== null && (faceSsim === null || s.face_ssim < faceSsim)) faceSsim = s.face_ssim;
-    if (s.face_edge_f1 !== null && (faceEdgeF1 === null || s.face_edge_f1 < faceEdgeF1)) faceEdgeF1 = s.face_edge_f1;
-    if (s.global_transform_applied) anyTransformApplied = true;
+    if (s.structure_ssim !== null && (structureSsim === null || s.structure_ssim < structureSsim)) structureSsim = s.structure_ssim;
+    if (s.structure_edge_f1 !== null && (structureEdgeF1 === null || s.structure_edge_f1 < structureEdgeF1)) structureEdgeF1 = s.structure_edge_f1;
+    if (s.surroundings_transform_applied) anyTransformApplied = true;
     for (const n of s.notes) addNote(n);
     for (const r of s.reasons) addReason(r);
   };
@@ -1513,27 +1468,20 @@ function evaluatePeopleWithSurroundings(
 
   return {
     safety: {
-      head_px: headPx,
-      body_px: bodyPx,
-      head_ab_mean: round(headAb, 3),
-      head_hue_deg: round(headHue, 3),
-      head_chroma_loss: round(headChromaLoss, 4),
-      head_tile_ab_p95: round(headTileAbP95, 3),
-      head_tile_ab_max: round(headTileAbMax, 3),
-      head_combined_max: round(headCombined, 3),
-      body_ab_mean: round(bodyAb, 3),
-      body_hue_deg: round(bodyHue, 3),
-      body_chroma_loss: round(bodyChromaLoss, 4),
-      body_tile_ab_p95: round(bodyTileAbP95, 3),
-      body_tile_ab_max: round(bodyTileAbMax, 3),
-      body_combined_max: round(bodyCombined, 3),
+      person_px: personPx,
+      ab_mean: round(abMean, 3),
+      hue_deg: round(hueDeg, 3),
+      chroma_loss: round(chromaLoss, 4),
+      tile_ab_p95: round(tileAbP95, 3),
+      tile_ab_max: round(tileAbMax, 3),
+      combined_max: round(combinedMax, 3),
       seam_lab_p98: round(seamP98, 3),
       edge_band_de_p95: round(edgeDeP95, 3),
       edge_band_excess_de_p95: round(edgeExcessP95, 3),
       edge_band_severe_frac: round(edgeSevereFrac, 4),
-      face_ssim: faceSsim === null ? null : round(faceSsim, 4),
-      face_edge_f1: faceEdgeF1 === null ? null : round(faceEdgeF1, 4),
-      global_transform_applied: anyTransformApplied,
+      structure_ssim: structureSsim === null ? null : round(structureSsim, 4),
+      structure_edge_f1: structureEdgeF1 === null ? null : round(structureEdgeF1, 4),
+      surroundings_transform_applied: anyTransformApplied,
       notes,
       reasons,
     },
