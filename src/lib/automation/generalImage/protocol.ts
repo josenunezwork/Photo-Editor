@@ -1,5 +1,6 @@
 import { parseGeneralImageImageReceipt } from './imageReceipt';
 import { parseGeneralImageLocalCriticCapability, parseGeneralImageLocalCriticReport } from './localCriticProtocol';
+import { parseGeneralImageEditScope } from './editScope';
 import { parseGeneralImagePixelLockSummary } from './pixelLock';
 import { generalImagePngDataUrl } from './base64Shape';
 import { parseGeneralImageImageVariantsProposal, parseGeneralImageImageVariantsCapability, parseGeneralImageImageVariantsCapacity } from './imageVariantProtocol';
@@ -675,8 +676,10 @@ export function parseGeneralImageExperimentResult(value: unknown): GeneralImageE
   return pixels && report ? { pixels, ...report } : null;
 }
 export function parseGeneralImageServiceRequest(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageServiceRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'prompt', 'source', 'mask', 'maxCostMicros'], optional: ['reference', 'targetRegionId', 'targetRects', 'imageService', 'method', 'collectionBinding', 'workingInput', 'repairInput'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'prompt', 'source', 'mask', 'maxCostMicros'], optional: ['reference', 'targetRegionId', 'targetRects', 'editScope', 'imageService', 'method', 'collectionBinding', 'workingInput', 'repairInput'] });
   if (!v || v.version !== VERSION || !id(v.taskId) || !count(v.intentEpoch) || !text(v.prompt) || !count(v.maxCostMicros, 100_000_000) || v.maxCostMicros === 0) return null;
+  const editScope = v.editScope === undefined ? undefined : parseGeneralImageEditScope(v.editScope);
+  if (v.editScope !== undefined && !editScope) return null;
   const source = parseGeneralImageAsset(v.source); const mask = v.mask === null ? null : parseGeneralImageAsset(v.mask);
   const imageService = v.imageService === undefined ? null : parseGeneralImageImageServiceDescriptor(v.imageService);
   const reference = v.reference === undefined ? null : parseGeneralImageOriginalReferenceSelection(v.reference);
@@ -709,7 +712,7 @@ export function parseGeneralImageServiceRequest(value: unknown, preparedReferenc
   if (collectionBinding?.referenceSetDigest !== undefined) return null;
   if (collectionBinding && (source.id !== 'source' || source.name !== 'Source' || mask !== null)) return null;
   if (method && (method.definition.artifact.kind !== 'image-service' || renderGeneralImageMethodPrompt(method.definition, method.invocation) !== v.prompt || (method.invocation.targetRegionId ?? null) !== (v.targetRegionId ?? null))) return null;
-  return { version: VERSION, ...(reference ? { reference } : {}), taskId: v.taskId, intentEpoch: v.intentEpoch, prompt: v.prompt, source, mask, maxCostMicros: v.maxCostMicros, ...(repairInput ? { repairInput } : {}), ...(workingInput ? { workingInput } : {}), ...(imageService ? { imageService } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(rects ? { targetRects: rects } : {}) };
+  return { version: VERSION, ...(reference ? { reference } : {}), taskId: v.taskId, intentEpoch: v.intentEpoch, prompt: v.prompt, source, mask, maxCostMicros: v.maxCostMicros, ...(repairInput ? { repairInput } : {}), ...(workingInput ? { workingInput } : {}), ...(imageService ? { imageService } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(rects ? { targetRects: rects } : {}), ...(editScope ? { editScope } : {}) };
 }
 export function parseGeneralImageServiceResult(value: unknown): GeneralImageServiceResult | null {
   const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'], optional: ['method', 'workingOutput', 'usage', 'reservedMicros', 'usageStatus', 'localCritic', 'pixelLock'] });

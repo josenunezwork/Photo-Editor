@@ -71,3 +71,26 @@ export function renderRegionOverlayPixels(
     return null;
   }
 }
+
+/** Renders a source-bound overlay preview for a user-marked RGBA mask asset (where red channel >= 128 marks the editable area). */
+export function renderMaskOverlayPixels(
+  source: GeneralImageAsset,
+  mask: GeneralImageAsset,
+): GeneralImagePixels | null {
+  if (source.width !== mask.width || source.height !== mask.height) return null;
+  const sourceBytes = decodeGeneralImagePixels(source);
+  const maskBytes = decodeGeneralImagePixels(mask);
+  if (sourceBytes === null || maskBytes === null) return null;
+  const output = new Uint8Array(sourceBytes);
+  const total = source.width * source.height;
+  for (let i = 0; i < total; i += 1) {
+    const offset = i * 4;
+    const m = maskBytes[offset]!;
+    if (m === 0) continue;
+    const strength = m / 510;
+    output[offset] = Math.round(output[offset]! * (1 - strength) + REGION_OVERLAY_DETECTED_RGB[0] * strength);
+    output[offset + 1] = Math.round(output[offset + 1]! * (1 - strength) + REGION_OVERLAY_DETECTED_RGB[1] * strength);
+    output[offset + 2] = Math.round(output[offset + 2]! * (1 - strength) + REGION_OVERLAY_DETECTED_RGB[2] * strength);
+  }
+  return encodeGeneralImagePixels(source.width, source.height, output);
+}

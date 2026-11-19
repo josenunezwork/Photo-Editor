@@ -62,6 +62,7 @@ export interface GeneralImageImageVariantsRequest {
   readonly requestId: string;
   readonly source: GeneralImageAsset;
   readonly mask: GeneralImageAsset | null;
+  readonly editScope?: import('./editScope').GeneralImageEditScope;
   readonly variants: readonly GeneralImageImageVariantPrompt[];
   readonly imageService: GeneralImageImageServiceDescriptor;
   readonly maxCostMicrosPerCall: number;

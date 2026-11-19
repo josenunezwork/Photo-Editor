@@ -25,7 +25,9 @@ import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY } from './gener
 import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence, GeneralImageSelectedMethodLearning } from '@/lib/automation/generalImage/methodTypes';
 import type { ChangeEvent } from 'react';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { renderMaskOverlayPixels } from '@/lib/automation/generalImage/regionOverlay';
 import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
@@ -949,6 +951,26 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const followups = generalImageFollowups(state.controller);
   const refiningResult = !!followups?.snapshot().count && !!view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase);
   const mask = preparedTaskAssets?.find(asset => asset.role === 'mask') ?? assets.find(asset => asset.role === 'mask') ?? null;
+  const activeSelection = useEditorStore(store => store.document?.selection ?? null);
+  const sendMaskAsset = sourceCapture?.selectionMask ?? mask;
+  const [sendRegionOverlayUrl, setSendRegionOverlayUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!cardActive || !sendMaskAsset) { setSendRegionOverlayUrl(null); return undefined; }
+    const sourceAssetForOverlay = sourceCapture?.asset ?? assets.find(asset => asset.role === 'source') ?? null;
+    if (!sourceAssetForOverlay || sourceAssetForOverlay.width !== sendMaskAsset.width || sourceAssetForOverlay.height !== sendMaskAsset.height) {
+      setSendRegionOverlayUrl(null);
+      return undefined;
+    }
+    let current = true;
+    const overlay = renderMaskOverlayPixels(sourceAssetForOverlay, sendMaskAsset);
+    if (!overlay) { setSendRegionOverlayUrl(null); return undefined; }
+    void createGeneralImagePreview(overlay, 'send-region-overlay', 'region').then(
+      preview => { if (current) setSendRegionOverlayUrl(preview.dataUrl); },
+      () => { if (current) setSendRegionOverlayUrl(null); },
+    );
+    return () => { current = false; };
+  }, [cardActive, sendMaskAsset, sourceCapture, assets]);
+  const sendRegionSummary = (sendMaskAsset || sourceCapture?.areaEdit || activeSelection) ? COPY.regionDetails(1) : null;
   const areaScopedResult = Boolean(sourceCapture?.areaEdit || sourceCapture?.selectionMask || mask !== null);
   const scaledRasterResult = Boolean(
     sourceCapture?.scaledPhoto?.downscaled
@@ -1018,6 +1040,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {(launching || expressActive) && !view?.taskId ? <p role="status" data-general-image-preparing="true" className="text-[13px] leading-5 text-primary">{GENERAL_IMAGE_STATUS_COPY.planning}</p> : null}
           {settingUp && cardActive ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
             imageServiceDisclosure={allowImageServices && state.worker?.imageService ? `${SETUP_COPY.imageServiceConsentMeaning(generalImageServiceName(state.worker)!)} ${costDisclosure}` : null}
+            regionSummary={sendRegionSummary}
+            regionOverlayUrl={sendRegionOverlayUrl}
+            onAdjustArea={sendRegionSummary ? (mode => {
+              beginAskAreaPendingRequest({ key: 'engine-send-area', text: goal, prompt: PIXEL_LOCK_COPY.showAreaHeadline, mode });
+              setAskAreaToolMode(mode);
+            }) : undefined}
             sending={launching || starting || loadingAsset} blockedReason={cardBlockedReason} onSend={launch} onMoreOptions={() => setCardActive(false)} /> : null}
           {settingUp && !cardActive ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={requestFromAskShown && !collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
           {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
@@ -1055,6 +1083,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                           beginAskAreaPendingRequest({ key: `engine-area:${view.taskId}:${view.intentRevision}`, text: view.goal, prompt: question.text, mode: 'brush' });
                           setAskAreaToolMode('brush');
                         }}>{ASK_AREA_COPY.brushToolShort}</button>
+                      {question.canAuthorizeWholePhoto ? (
+                        <button type="button" data-general-image-whole-photo-control="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
+                          onClick={() => void state.controller?.authorizeWholePhoto?.()}>{PIXEL_LOCK_COPY.showAreaWholePhotoOption}</button>
+                      ) : null}
                     </div>
                   ) : null}
                   <label className={`${ASK_CONTROL_CLASS} focus-ring-within w-fit`}><span>{SETUP_COPY.addReference}</span><input type="file" accept="image/*" className="sr-only" disabled={view.transitionPending || starting || pairing || loadingAsset} onChange={event => void addFile('reference', event)} /></label>
@@ -1111,6 +1143,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               </div> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }} />
+              {view.regions && view.regions.length > 0 && !selected ? (
+                <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
+                  activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={false}
+                  onAdjustArea={mode => {
+                    beginAskAreaPendingRequest({ key: `engine-area:${view.taskId}:${view.intentRevision}`, text: view.goal, prompt: PIXEL_LOCK_COPY.showAreaHeadline, mode });
+                    setAskAreaToolMode(mode);
+                  }} />
+              ) : null}
               <details data-general-image-details="true" open={detailsOpen} className="border-t border-border pt-1"
                 onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open);
                   // Closing it at Keep (addition C) is not the person's choice, so it is not remembered.
@@ -1142,8 +1182,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
             <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
             {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods retrievalContext={methodRetrievalContext} projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
           </section>
-              <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
-                activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={selected !== null} />
+              {!(view.regions && view.regions.length > 0 && !selected) ? <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
+                activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={selected !== null} /> : null}
               {selected && view.source ? <details className="border-t border-border pt-2">
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
                 <div className="mt-2 grid gap-2 break-words text-[12px] leading-5 text-secondary">

@@ -1,6 +1,7 @@
 import { generalImagePngDataUrl } from './base64Shape';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseGeneralImageAsset, parseGeneralImagePixels, parseGeneralImageImageServiceDescriptor, parseGeneralImageServiceResult, GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
+import { parseGeneralImageEditScope } from './editScope';
 import { parseGeneralImageModelReceipt } from './modelRouting';
 import { parseGeneralImageImageServiceFailure } from './errors';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS, GENERAL_IMAGE_PROTOCOL, type GeneralImagePreview, type GeneralImageRequirementInfo } from './types';
@@ -46,7 +47,9 @@ export function parseGeneralImageImageVariantsProposal(value: unknown): GeneralI
     ? Object.freeze({ kind: 'image-edit-variants', sourceAssetId: 'source', maskAssetId: v.maskAssetId, variants, explanation: v.explanation, requirementIds: Object.freeze(ids as string[]) }) : null;
 }
 export function parseGeneralImageImageVariantsRequest(value: unknown): GeneralImageImageVariantsRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'requestId', 'source', 'mask', 'variants', 'imageService', 'maxCostMicrosPerCall', 'reviewCeilingMicros', 'selectorCeilingMicros'], optional: ['humanSelection'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'requestId', 'source', 'mask', 'variants', 'imageService', 'maxCostMicrosPerCall', 'reviewCeilingMicros', 'selectorCeilingMicros'], optional: ['humanSelection', 'editScope'] });
+  const editScope = v?.editScope === undefined ? undefined : parseGeneralImageEditScope(v.editScope);
+  if (v?.editScope !== undefined && !editScope) return null;
   const source = v ? parseGeneralImageAsset(v.source) : null;
   const mask = v?.mask === null ? null : parseGeneralImageAsset(v?.mask);
   const variants = v ? prompts(v.variants, v.humanSelection === true) : null;
@@ -55,7 +58,7 @@ export function parseGeneralImageImageVariantsRequest(value: unknown): GeneralIm
     || v.mask !== null && (!mask || mask.role !== 'mask' || mask.id === source.id || mask.width !== source.width || mask.height !== source.height)
     || !variants || v.humanSelection === true && variants.length !== 3 && variants.length !== 1 || !imageService || !ceiling(v.maxCostMicrosPerCall) || v.maxCostMicrosPerCall > imageService.maxCostMicrosPerCall || !ceiling(v.reviewCeilingMicros) || !ceiling(v.selectorCeilingMicros)
     || !imageVariantsFitBounds({ width: source.width, height: source.height, hasMask: mask !== null, variants: variants.length as 1 | 2 | 3, availableCandidateSlots: GENERAL_IMAGE_LIMITS.maxCandidates })) return null;
-  const result = Object.freeze({ version: GENERAL_IMAGE_PROTOCOL, taskId: v.taskId, intentEpoch: v.intentEpoch, requestId: v.requestId, ...(v.humanSelection === true ? { humanSelection: true as const } : {}), source: Object.freeze(source), mask: mask ? Object.freeze(mask) : null, variants, imageService: Object.freeze(imageService), maxCostMicrosPerCall: v.maxCostMicrosPerCall, reviewCeilingMicros: v.reviewCeilingMicros, selectorCeilingMicros: v.selectorCeilingMicros });
+  const result = Object.freeze({ version: GENERAL_IMAGE_PROTOCOL, taskId: v.taskId, intentEpoch: v.intentEpoch, requestId: v.requestId, ...(v.humanSelection === true ? { humanSelection: true as const } : {}), source: Object.freeze(source), mask: mask ? Object.freeze(mask) : null, ...(editScope ? { editScope } : {}), variants, imageService: Object.freeze(imageService), maxCostMicrosPerCall: v.maxCostMicrosPerCall, reviewCeilingMicros: v.reviewCeilingMicros, selectorCeilingMicros: v.selectorCeilingMicros });
   return fitsWire(result) ? result : null;
 }
 function receipt(value: unknown): GeneralImageImageVariantReceipt | null {

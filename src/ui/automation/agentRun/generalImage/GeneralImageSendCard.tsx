@@ -2,6 +2,7 @@ import { engineEstimate } from './generalImageEstimate';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { useId } from 'react';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_SEND_CARD_COPY as COPY } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageRoutingSummary, generalImageWorkerSummary } from './generalImageSetupCopy';
@@ -14,6 +15,10 @@ export interface GeneralImageSendCardProps {
   readonly photoUrl: string | null;
   readonly maxModelCostMicros: number;
   readonly imageServiceDisclosure?: string | null;
+  /** Optional marked-area summary shown with the overlay so the person can correct it before a paid send. */
+  readonly regionSummary?: string | null;
+  readonly regionOverlayUrl?: string | null;
+  readonly onAdjustArea?: (mode: 'point' | 'brush') => void;
   /** Capturing or starting after a send button: both buttons wait. */
   readonly sending: boolean;
   /** Why the request cannot start yet, other than the photo the send button captures; null when it can. */
@@ -28,7 +33,7 @@ export interface GeneralImageSendCardProps {
  * press that captures the photo shown here (ADR 0091). What Start discloses (ADR 0092) is in the card or under its
  * What Is Shared, in the form's own sentences; the full form is one step away under More Options.
  */
-export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, imageServiceDisclosure = null, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, imageServiceDisclosure = null, regionSummary = null, regionOverlayUrl = null, onAdjustArea, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady;
   const modelMissing = worker !== null && !worker.providerReady;
@@ -42,6 +47,14 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         : <div aria-hidden="true" className="h-14 w-20 rounded border border-dashed border-border" />}
       <p className="text-[12px] leading-4 text-secondary">{COPY.photoMeaning}</p>
     </div>
+    {regionSummary ? <div data-general-image-send-region="true" className="grid gap-2 rounded border border-border bg-panel p-2">
+      <p className="text-[12px] font-medium text-primary">{regionSummary}</p>
+      {regionOverlayUrl ? <img data-general-image-send-region-overlay="true" src={regionOverlayUrl} alt={regionSummary} className="max-h-32 w-full rounded border border-border object-contain" /> : null}
+      {onAdjustArea ? <div className="flex flex-wrap gap-2">
+        <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={sending} onClick={() => onAdjustArea('point')}>{ASK_AREA_COPY.pointToolShort}</button>
+        <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={sending} onClick={() => onAdjustArea('brush')}>{ASK_AREA_COPY.brushToolShort}</button>
+      </div> : null}
+    </div> : null}
     <p data-engine-estimate="true" className="w-fit rounded-full border border-border px-2 py-1 text-[11px] text-secondary">{connected ? ENGINE_CONNECTION_COPY.estimate(estimate.minutes, imageServiceDisclosure ? null : estimate.costMicros) : modelMissing ? ENGINE_CONNECTION_COPY.modelMissing : ENGINE_CONNECTION_COPY.checking}</p>
     {connected ? <p data-general-image-send-recipient="true" className="text-[12px] leading-5 text-primary">{COPY.recipient(`${worker.provider} / ${worker.model}`, generalImageModelMoney(maxModelCostMicros))}</p>
       : <p role="status" className="text-[12px] leading-5 text-secondary">{modelMissing ? ENGINE_CONNECTION_COPY.providerSetup : COPY.connecting}</p>}
