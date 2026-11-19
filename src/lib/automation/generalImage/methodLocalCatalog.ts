@@ -64,7 +64,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'ddc549c0dfb4fcb244e0e1bde35c00cce210ab1d3a2afbd133ffb4059bec35d9';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '9dbdd5ef2e4df9780dfa43292ebde968ddcf69c6984de71b80f0db9b34ad73f8';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',
