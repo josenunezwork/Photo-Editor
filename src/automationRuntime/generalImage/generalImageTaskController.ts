@@ -72,6 +72,8 @@ import {
   type GeneralImageCandidate,
   type GeneralImageCanvasPort,
   type GeneralImageImageReceipt,
+  type GeneralImageSpendCallEntry,
+  type GeneralImageSpendLedgerSnapshot,
   type GeneralImageStopSettlement,
   type GeneralImageDelivery,
   type GeneralImageDeliveryGateResult,
@@ -164,8 +166,8 @@ export interface GeneralImageTaskControllerOptions {
   readonly createPreview?: typeof createGeneralImagePreview;
   /** Per-task model-call cap for experiments (safe integer 8..48); absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */
   readonly maxModelCalls?: number;
-  /** Maximum wait after Stop for an in-flight paid image call to report usage before releasing the hold (default 20s). */
-  readonly stopSettlementTimeoutMs?: number;
+  /** Interval between worker spend-ledger polls while stopped holds are settling (default 250ms). */
+  readonly spendLedgerPollMs?: number;
   /** Consecutive revise rounds with no measurable progress before stopping early (default 4; null disables). */
   readonly maxStalledReviseRounds?: number | null;
   /**
@@ -227,7 +229,7 @@ function createInitialView(): GeneralImageTaskView {
     partialPreview: null,
     taskId: null, assignmentId: null, step: 0, criteriaRevisions: Object.freeze([]), requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'idle', goal: '', journal: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0,
     pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: null, deadlineAt: null, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0,
-    question: null, summary: '', unmet: [], terminalReason: null, modelRefusalCause: null, delivery: null, experiments: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 0, modelReceipts: [], observations: [], inspections: 0, error: null,
+    question: null, summary: '', unmet: [], terminalReason: null, modelRefusalCause: null, delivery: null, experiments: 0, modelCalls: 0, imageCostMicros: 0, imageHeldMicros: 0, imageUnconfirmedMicros: 0, unconfirmedHolds: Object.freeze([]), stopSettlement: null, modelCostMicros: 0, modelAllowanceMicros: 0, modelReceipts: [], observations: [], inspections: 0, error: null,
   };
 }
 
@@ -254,6 +256,7 @@ function cloneView(view: GeneralImageTaskView): GeneralImageTaskView {
     requirements: Object.freeze(view.requirements.map(requirement => Object.freeze({ ...requirement }))),
     steps: Object.freeze(view.steps.map(step => Object.freeze({ ...step, requirementIds: Object.freeze([...step.requirementIds]) }))),
     partialPreview: view.partialPreview ? Object.freeze({ ...view.partialPreview, pixels: Object.freeze({ ...view.partialPreview.pixels }) }) : null,
+    ...(view.unconfirmedHolds === undefined ? {} : { unconfirmedHolds: Object.freeze([...view.unconfirmedHolds]) }),
     ...(view.regionPreviews === undefined ? {} : { regionPreviews: Object.freeze([...view.regionPreviews]) }),
   });
 }
@@ -461,76 +464,305 @@ export function createGeneralImageTaskController(
   let running = false;
   let keeping = false;
   let assignmentAllowance = 0;
+  let assignmentSettled = 0;
   let assignmentReserved = 0;
   let imageHeldMicros = 0;
-  const stopSettlementTimeoutMs = Math.max(10, Math.round(options.stopSettlementTimeoutMs ?? 20_000));
+  let imageUnconfirmedMicros = 0;
+  let unconfirmedHolds: readonly GeneralImageSpendCallEntry[] = Object.freeze([]);
+  let stoppedTaskId: string | null = null;
+  let localUnconfirmedSeq = 0;
+  const spendLedgerPollMs = Math.max(20, Math.round(options.spendLedgerPollMs ?? 250));
+  let ledgerPollTimer: ReturnType<typeof setInterval> | null = null;
+  let ledgerSyncSeq = 0;
+  const recomputeAssignmentReserved = (): void => {
+    assignmentReserved = assignmentSettled + imageHeldMicros + imageUnconfirmedMicros;
+  };
   interface InFlightImageEdit {
     readonly assignmentId: string | null;
     readonly taskId: string | null;
     readonly reserved: number;
+    readonly count: number;
+    readonly kind: 'single' | 'variants';
     readonly callAbort: AbortController;
-    stopTimer: ReturnType<typeof setTimeout> | null;
     stopped: boolean;
     settled: boolean;
   }
-  let inFlightImageEdit: InFlightImageEdit | null = null;
-  const clearInFlightImageEdit = (abortCall = true): void => {
-    const activeCall = inFlightImageEdit;
-    inFlightImageEdit = null;
-    imageHeldMicros = 0;
-    if (!activeCall) return;
-    activeCall.settled = true;
-    if (activeCall.stopTimer !== null) {
-      clearTimeout(activeCall.stopTimer);
-      activeCall.stopTimer = null;
+  const openImageCalls = new Set<InFlightImageEdit>();
+  const stopLedgerPoll = (): void => {
+    if (ledgerPollTimer !== null) {
+      clearInterval(ledgerPollTimer);
+      ledgerPollTimer = null;
     }
-    if (abortCall) activeCall.callAbort.abort();
+  };
+  const clearOpenImageCalls = (abortCalls = true): void => {
+    stopLedgerPoll();
+    for (const activeCall of openImageCalls) {
+      activeCall.settled = true;
+      if (abortCalls) activeCall.callAbort.abort();
+    }
+    openImageCalls.clear();
+    imageHeldMicros = 0;
+    recomputeAssignmentReserved();
+  };
+  const buildStopSettlementFromLedger = (
+    ledger: GeneralImageSpendLedgerSnapshot,
+    targetTaskId: string | null,
+  ): GeneralImageStopSettlement => {
+    const taskCalls = targetTaskId ? ledger.calls.filter(call => call.taskId === targetTaskId) : ledger.calls;
+    const heldCalls = taskCalls.filter(call => call.status === 'held');
+    if (ledger.heldMicros > 0) {
+      return Object.freeze({
+        status: 'settling' as const,
+        totalSpentMicros: ledger.settledMicros,
+        stoppedCallMicros: 0,
+        heldMicros: ledger.heldMicros,
+        unconfirmedMicros: ledger.unconfirmedMicros,
+        stoppedCallCount: Math.max(1, heldCalls.length || ledger.calls.filter(call => call.status === 'held').length),
+      });
+    }
+    const unconfirmedCalls = taskCalls.filter(call => call.status === 'unconfirmed');
+    const allUnconfirmed = ledger.calls.filter(call => call.status === 'unconfirmed');
+    if (unconfirmedCalls.length > 0 || ledger.unconfirmedMicros > 0) {
+      return Object.freeze({
+        status: 'unconfirmed' as const,
+        totalSpentMicros: ledger.settledMicros,
+        stoppedCallMicros: 0,
+        heldMicros: 0,
+        unconfirmedMicros: ledger.unconfirmedMicros,
+        stoppedCallCount: Math.max(1, unconfirmedCalls.length || allUnconfirmed.length),
+      });
+    }
+    const settledCalls = taskCalls.filter(call => call.status === 'settled');
+    if (settledCalls.length > 0) {
+      const stoppedCallMicros = settledCalls.reduce((sum, call) => sum + (call.chargedMicros ?? call.reservedMicros), 0);
+      const isEstimated = settledCalls.some(call => call.estimated === true || call.costStatus === 'upper-bound');
+      const overageCall = settledCalls.find(call => (call.overageMicros ?? 0) > 0 && call.chargedMicros !== undefined);
+      const overage = overageCall
+        ? Object.freeze({ reportedMicros: overageCall.chargedMicros!, heldMicros: overageCall.reservedMicros })
+        : undefined;
+      return Object.freeze({
+        status: isEstimated ? 'settled-estimated' as const : 'settled' as const,
+        totalSpentMicros: ledger.settledMicros,
+        stoppedCallMicros,
+        ...(isEstimated ? { estimated: true } : {}),
+        heldMicros: 0,
+        unconfirmedMicros: 0,
+        stoppedCallCount: settledCalls.length,
+        ...(overage ? { overage } : {}),
+      });
+    }
+    const releasedCalls = taskCalls.filter(call => call.status === 'released');
+    if (releasedCalls.length > 0) {
+      return Object.freeze({
+        status: 'released-not-sent' as const,
+        totalSpentMicros: ledger.settledMicros,
+        stoppedCallMicros: 0,
+        heldMicros: 0,
+        unconfirmedMicros: 0,
+        stoppedCallCount: releasedCalls.length,
+      });
+    }
+    return Object.freeze({
+      status: 'idle' as const,
+      totalSpentMicros: ledger.settledMicros,
+      stoppedCallMicros: 0,
+      heldMicros: 0,
+      unconfirmedMicros: ledger.unconfirmedMicros,
+    });
+  };
+  const applyWorkerLedger = (ledger: GeneralImageSpendLedgerSnapshot): void => {
+    if (disposed || view.assignmentId !== ledger.assignmentId) return;
+    if (ledger.calls.length === 0 && openImageCalls.size > 0) return;
+    assignmentSettled = ledger.settledMicros;
+    imageHeldMicros = ledger.heldMicros;
+    imageUnconfirmedMicros = ledger.unconfirmedMicros;
+    unconfirmedHolds = Object.freeze(ledger.calls.filter(call => call.status === 'unconfirmed'));
+    recomputeAssignmentReserved();
+    if (ledger.heldMicros === 0) {
+      for (const call of [...openImageCalls]) {
+        if (call.assignmentId === ledger.assignmentId && call.stopped) {
+          call.settled = true;
+          openImageCalls.delete(call);
+        }
+      }
+      if (openImageCalls.size === 0) stopLedgerPoll();
+    }
+    const ledgerReceipts: GeneralImageImageReceipt[] = ledger.calls
+      .filter(call => call.status === 'settled' && call.chargedMicros !== undefined)
+      .map(call => Object.freeze({
+        chargedMicros: call.chargedMicros!,
+        costStatus: call.costStatus ?? 'upper-bound',
+        reservedMicros: call.reservedMicros,
+        ...(call.usage ? { usage: call.usage } : {}),
+        ...(call.usageStatus ? { usageStatus: call.usageStatus } : {}),
+      }));
+    const hadBillingOverage = ledger.calls.some(call => (call.overageMicros ?? 0) > 0);
+    if (hadBillingOverage) imageServiceBlocked = 'billing';
+    const nextSettlement = view.phase === 'stopped'
+      ? buildStopSettlementFromLedger(ledger, stoppedTaskId)
+      : view.stopSettlement;
+    const prevStatus = view.stopSettlement?.status ?? null;
+    const prevSpent = view.stopSettlement?.totalSpentMicros ?? null;
+    const prevHeld = view.stopSettlement?.heldMicros ?? null;
+    const prevUnconfirmed = view.stopSettlement?.unconfirmedMicros ?? null;
+    set({
+      imageCostMicros: assignmentReserved,
+      imageHeldMicros,
+      imageUnconfirmedMicros,
+      unconfirmedHolds,
+      ...(ledgerReceipts.length > 0 ? { imageReceipts: Object.freeze(ledgerReceipts) } : {}),
+      ...(view.phase === 'stopped' ? { stopSettlement: nextSettlement } : {}),
+    });
+    if (
+      view.phase === 'stopped'
+      && nextSettlement
+      && (nextSettlement.status !== prevStatus || nextSettlement.totalSpentMicros !== prevSpent || nextSettlement.heldMicros !== prevHeld || nextSettlement.unconfirmedMicros !== prevUnconfirmed)
+    ) {
+      journal('plan', generalImageStopSettlementCopy(nextSettlement));
+    }
+  };
+  const syncFromWorkerLedger = async (): Promise<GeneralImageSpendLedgerSnapshot | null> => {
+    if (disposed || !worker.spendLedger || !view.assignmentId) return null;
+    const assignmentId = view.assignmentId;
+    const seq = ++ledgerSyncSeq;
+    try {
+      const response = await worker.spendLedger(assignmentId, new AbortController().signal);
+      if (disposed || seq !== ledgerSyncSeq || view.assignmentId !== assignmentId) return null;
+      if (response.assignment) {
+        applyWorkerLedger(response.assignment);
+        return response.assignment;
+      }
+      if (response.unconfirmed.length > 0 && unconfirmedHolds.length === 0) {
+        const assignmentUnconfirmed = response.unconfirmed.filter(entry => entry.assignmentId === assignmentId);
+        if (assignmentUnconfirmed.length > 0) {
+          unconfirmedHolds = Object.freeze([...assignmentUnconfirmed]);
+          imageUnconfirmedMicros = assignmentUnconfirmed.reduce((sum, entry) => sum + entry.reservedMicros, 0);
+          recomputeAssignmentReserved();
+          set({ imageCostMicros: assignmentReserved, imageUnconfirmedMicros, unconfirmedHolds });
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+  const startLedgerPoll = (): void => {
+    if (disposed || !worker.spendLedger || ledgerPollTimer !== null) return;
+    ledgerPollTimer = setInterval(() => {
+      if (disposed || (imageHeldMicros === 0 && openImageCalls.size === 0)) {
+        stopLedgerPoll();
+        return;
+      }
+      void syncFromWorkerLedger();
+    }, spendLedgerPollMs);
   };
   const settleStoppedImageEdit = (
     activeCall: InFlightImageEdit,
     outcome:
       | Readonly<{ kind: 'receipt'; receipt: GeneralImageImageReceipt }>
       | Readonly<{ kind: 'notSent' }>
-      | Readonly<{ kind: 'timeout' }>,
+      | Readonly<{ kind: 'unconfirmed' }>,
   ): void => {
     if (activeCall.settled || disposed) return;
     activeCall.settled = true;
-    if (activeCall.stopTimer !== null) {
-      clearTimeout(activeCall.stopTimer);
-      activeCall.stopTimer = null;
-    }
-    if (inFlightImageEdit === activeCall) inFlightImageEdit = null;
+    openImageCalls.delete(activeCall);
     if (view.assignmentId !== activeCall.assignmentId) return;
+    if (worker.spendLedger) {
+      // The worker's on-disk ledger owns settlement; refresh immediately and keep polling if other calls stay open.
+      void syncFromWorkerLedger();
+      return;
+    }
     imageHeldMicros = Math.max(0, imageHeldMicros - activeCall.reserved);
-    let settlement: GeneralImageStopSettlement;
     let appendedReceipt: GeneralImageImageReceipt | null = null;
     if (outcome.kind === 'receipt') {
       const receipt = outcome.receipt;
-      assignmentReserved -= activeCall.reserved - receipt.chargedMicros;
-      taskImageCeilings -= activeCall.reserved - receipt.chargedMicros;
-      appendedReceipt = { ...receipt, reservedMicros: receipt.reservedMicros ?? activeCall.reserved };
-      const reported = receipt.costStatus === 'actual' || receipt.costStatus === 'reported';
-      settlement = Object.freeze(reported
-        ? { status: 'settled' as const, spentMicros: receipt.chargedMicros, totalSpentMicros: assignmentReserved }
-        : { status: 'settled-cap' as const, spentMicros: receipt.chargedMicros, totalSpentMicros: assignmentReserved });
+      // After moving to a fresh continuation without a worker ledger, an unverified self-reported figure cannot refund below the hold.
+      const unverifiedLateAfterContinuation = view.taskId !== activeCall.taskId
+        && receipt.costStatus === 'reported'
+        && receipt.usage === undefined;
+      const effectiveCharge = unverifiedLateAfterContinuation
+        ? Math.max(activeCall.reserved, receipt.chargedMicros)
+        : receipt.chargedMicros;
+      assignmentSettled += effectiveCharge;
+      if (view.taskId === activeCall.taskId) taskImageCeilings -= activeCall.reserved - effectiveCharge;
+      if (!unverifiedLateAfterContinuation) {
+        appendedReceipt = { ...receipt, reservedMicros: receipt.reservedMicros ?? activeCall.reserved };
+      }
+      if (effectiveCharge > activeCall.reserved) imageServiceBlocked = 'billing';
     } else if (outcome.kind === 'notSent') {
-      assignmentReserved -= activeCall.reserved;
-      taskImageCeilings -= activeCall.reserved;
-      turnPaidImageCalls = Math.max(0, turnPaidImageCalls - 1);
-      settlement = Object.freeze({ status: 'released-not-sent' as const, releasedMicros: activeCall.reserved, totalSpentMicros: assignmentReserved });
+      if (view.taskId === activeCall.taskId) {
+        taskImageCeilings -= activeCall.reserved;
+        turnPaidImageCalls = Math.max(0, turnPaidImageCalls - activeCall.count);
+      }
     } else {
-      activeCall.callAbort.abort();
-      assignmentReserved -= activeCall.reserved;
-      taskImageCeilings -= activeCall.reserved;
-      settlement = Object.freeze({ status: 'released-timeout' as const, releasedMicros: activeCall.reserved, timeoutMs: stopSettlementTimeoutMs, totalSpentMicros: assignmentReserved });
+      const entry: GeneralImageSpendCallEntry = Object.freeze({
+        reservationId: `unconfirmed-${++localUnconfirmedSeq}`,
+        assignmentId: activeCall.assignmentId ?? 'assignment',
+        taskId: activeCall.taskId ?? 'task',
+        status: 'unconfirmed',
+        reservedMicros: activeCall.reserved,
+        heldAt: now(),
+      });
+      unconfirmedHolds = Object.freeze([...unconfirmedHolds, entry]);
+      imageUnconfirmedMicros += activeCall.reserved;
+    }
+    recomputeAssignmentReserved();
+    let settlement: GeneralImageStopSettlement | undefined;
+    if (view.phase === 'stopped') {
+      if (imageHeldMicros > 0) {
+        settlement = Object.freeze({
+          status: 'settling' as const,
+          totalSpentMicros: assignmentSettled,
+          stoppedCallMicros: 0,
+          heldMicros: imageHeldMicros,
+          unconfirmedMicros: imageUnconfirmedMicros,
+          stoppedCallCount: Math.max(1, [...openImageCalls].reduce((sum, c) => sum + c.count, 0)),
+        });
+      } else if (outcome.kind === 'unconfirmed' || imageUnconfirmedMicros > 0) {
+        settlement = Object.freeze({
+          status: 'unconfirmed' as const,
+          totalSpentMicros: assignmentSettled,
+          stoppedCallMicros: 0,
+          heldMicros: 0,
+          unconfirmedMicros: imageUnconfirmedMicros,
+          stoppedCallCount: activeCall.count,
+        });
+      } else if (outcome.kind === 'receipt') {
+        const receipt = outcome.receipt;
+        const reported = receipt.costStatus === 'actual' || receipt.costStatus === 'reported';
+        const overage = receipt.chargedMicros > activeCall.reserved
+          ? Object.freeze({ reportedMicros: receipt.chargedMicros, heldMicros: activeCall.reserved })
+          : undefined;
+        settlement = Object.freeze({
+          status: reported ? 'settled' as const : 'settled-estimated' as const,
+          stoppedCallMicros: receipt.chargedMicros,
+          totalSpentMicros: assignmentSettled,
+          ...(reported ? {} : { estimated: true }),
+          heldMicros: 0,
+          unconfirmedMicros: 0,
+          stoppedCallCount: activeCall.count,
+          ...(overage ? { overage } : {}),
+        });
+      } else {
+        settlement = Object.freeze({
+          status: 'released-not-sent' as const,
+          stoppedCallMicros: 0,
+          totalSpentMicros: assignmentSettled,
+          heldMicros: 0,
+          unconfirmedMicros: 0,
+          stoppedCallCount: activeCall.count,
+        });
+      }
     }
     set({
       imageCostMicros: assignmentReserved,
       imageHeldMicros,
-      stopSettlement: settlement,
+      imageUnconfirmedMicros,
+      unconfirmedHolds,
+      ...(settlement ? { stopSettlement: settlement } : {}),
       ...(appendedReceipt ? { imageReceipts: [...(view.imageReceipts ?? []), appendedReceipt] } : {}),
     });
-    journal('plan', generalImageStopSettlementCopy(settlement));
+    if (settlement) journal('plan', generalImageStopSettlementCopy(settlement));
   };
   let originalReferenceSharing: GeneralImageOriginalReferenceSharing | null = null;
   let originalReferenceTask: string | null = null;
@@ -1351,7 +1583,7 @@ export function createGeneralImageTaskController(
       && view.candidates.some(candidate => candidate.review === 'revise' && candidate.reviewRevision === view.intentRevision);
     const methodPlanning = methodSurface() && !polish;
     const request: GeneralImageModelRequest = {
-      version: GENERAL_IMAGE_PROTOCOL, ...(criteriaRevision ? { criteriaRevision } : {}), taskId: view.taskId!, intentEpoch: revision, role: 'planner', routingPolicyId: status!.modelRouting.policyId, routing: routingReason === 'routine' ? { route: 'routine', reason: 'routine' } : { route: 'repair', reason: routingReason === 'localization-no-progress' ? 'no-progress' : routingReason }, maxModelCostMicros: input.maxModelCostMicros, ...modelCallCapField, planAllowed: !criteriaRevision && !planAdmitted && !polish, ...(planRequired && !planAdmitted && !criteriaRevision && !polish ? { planRequired: true } : {}), goal: view.goal,
+      version: GENERAL_IMAGE_PROTOCOL, ...(criteriaRevision ? { criteriaRevision } : {}), taskId: view.taskId!, ...(view.assignmentId ? { assignmentId: view.assignmentId, assignmentAllowanceMicros: assignmentAllowance } : {}), intentEpoch: revision, role: 'planner', routingPolicyId: status!.modelRouting.policyId, routing: routingReason === 'routine' ? { route: 'routine', reason: 'routine' } : { route: 'repair', reason: routingReason === 'localization-no-progress' ? 'no-progress' : routingReason }, maxModelCostMicros: input.maxModelCostMicros, ...modelCallCapField, planAllowed: !criteriaRevision && !planAdmitted && !polish, ...(planRequired && !planAdmitted && !criteriaRevision && !polish ? { planRequired: true } : {}), goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: observationEvidence.previews, ...(observationTool ? { diagnosticCandidate: { ...observationTool, ready: candidateDiagnostics.available(diagnostics.snapshot().records.length) && view.experiments < GENERAL_IMAGE_LIMITS.maxExperiments } } : {}), ...(observedRead && observationTarget ? { diagnosticCandidateSelection: observedRead.selection, diagnosticCandidateTarget: observationTarget } : {}), ...(observationEvidence.descriptors.length ? { diagnosticCandidates: observationEvidence.descriptors } : {}), ...(diagnosticEvidence.descriptors.length ? { diagnosticRasters: diagnosticEvidence.descriptors } : {}), ...(diagnosticTool ? { diagnosticRaster: { ...diagnosticTool, ready: diagnostics.available() && diagnostics.snapshot().records.length + candidateDiagnostics.snapshot().records.length < 2 && view.experiments < GENERAL_IMAGE_LIMITS.maxExperiments } } : {}), feedback: boundedFeedback, previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       ...(!observedRead && current ? { currentRegionInput: status!.currentRegionInput } : {}),
       ...(workingAvailable() ? { workingInput: status!.workingInput } : {}),
@@ -2422,7 +2654,19 @@ export function createGeneralImageTaskController(
     const release = generalImageVariantsRevokeRelease(state, value);
     if (!release || state.imagesAccounted && !release.admitted) { set({ summary: VARIANTS_COPY.revokeUnconfirmed }); journal('failure', VARIANTS_COPY.revokeUnconfirmed); return; }
     if (!state.imagesAccounted) {
-      state.imagesAccounted = true; assignmentReserved -= release.assignmentMicros; taskImageCeilings -= release.ceilingMicros; taskImageCalls -= release.calls;
+      state.imagesAccounted = true;
+      const batchReserved = state.count * state.ceiling;
+      const batchRetained = Math.max(0, batchReserved - release.assignmentMicros);
+      for (const call of [...openImageCalls]) {
+        if (call.kind === 'variants' && call.taskId === identity.taskId) {
+          call.settled = true;
+          openImageCalls.delete(call);
+          imageHeldMicros = Math.max(0, imageHeldMicros - call.reserved);
+        }
+      }
+      assignmentSettled += batchRetained;
+      recomputeAssignmentReserved();
+      taskImageCeilings -= release.ceilingMicros; taskImageCalls -= release.calls;
       for (const receipt of release.actualReceipts ?? []) {
         set({imageReceipts:[...(view.imageReceipts ?? []),receipt]}); journal('plan',generalImageSpendCopy(receipt));
         if (receipt.reservedMicros !== undefined && receipt.chargedMicros > receipt.reservedMicros) imageServiceBlocked = 'billing';
@@ -2430,7 +2674,8 @@ export function createGeneralImageTaskController(
     }
     state.acknowledged = true; variantRevoke = null;
     variantReviews.clear(); variantBatch.pins.clear(); if (!variantBatch.active) variantBatch.state = null;
-    set({ imageCostMicros: assignmentReserved, imageVariantsPending: false, pendingDirection: null, summary: VARIANTS_COPY.revoked });
+    set({ imageCostMicros: assignmentReserved, imageHeldMicros, imageVariantsPending: false, pendingDirection: null, summary: VARIANTS_COPY.revoked });
+    if (worker.spendLedger) void syncFromWorkerLedger();
     journal('plan', VARIANTS_COPY.revoked);
     const text = record.direction?.text ?? null;
     if (running || variantBatch.active) { if (text === null) advanceIntent(); else queueDirection(text); }
@@ -2642,14 +2887,29 @@ export function createGeneralImageTaskController(
         const eligible = () => current() && !batch.revoked;
         let imageBoundMicros = previousBatch?.imageBoundMicros ?? 0;
         const failures: import('@/lib/automation/generalImage/types').GeneralImageHumanOptionFailure[] = previousBatch?.failures?.filter(failure => failure.option !== retryOption) ?? [];
-        assignmentReserved += count * ceiling; taskImageCeilings += count * ceiling; taskImageCalls += count; turnPaidImageCalls += count;
+        const batchReserved = count * ceiling;
+        imageHeldMicros += batchReserved;
+        recomputeAssignmentReserved();
+        taskImageCeilings += batchReserved; taskImageCalls += count; turnPaidImageCalls += count;
+        const variantCall: InFlightImageEdit = {
+          assignmentId: view.assignmentId,
+          taskId: task,
+          reserved: batchReserved,
+          count,
+          kind: 'variants',
+          callAbort: new AbortController(),
+          stopped: false,
+          settled: false,
+        };
+        openImageCalls.add(variantCall);
         variantBatch.state = batch;
+        // Keep earlier results visible until a replacement actually arrives; stopping leaves them in place.
+        const priorCandidates = humanOptions && !retryOption ? view.candidates : [];
+        let replacedPreviousCandidates = false;
         if (humanOptions && !retryOption) {
           humanRetry = { proposal, request };
-          for (const candidate of view.candidates) { workingInputs.forget(candidate.id); candidatePrograms.delete(candidate.id); candidateLedgerShapes.delete(candidate.id); candidateEffectiveMasks.delete(candidate.id); }
-          set({ candidates: [], selectedCandidateId: null, incumbentCandidateId: null, partialPreview: null });
         }
-        set({ phase: 'experimenting', humanCandidates: humanOptions, humanCandidateBatch: retryOption ? previousBatch : undefined, imageVariantsPending: true, imageCostMicros: assignmentReserved, activeRequirementIds: Object.freeze(claimed) });
+        set({ phase: 'experimenting', humanCandidates: humanOptions, humanCandidateBatch: retryOption ? previousBatch : undefined, imageVariantsPending: true, imageCostMicros: assignmentReserved, imageHeldMicros, stopSettlement: null, activeRequirementIds: Object.freeze(claimed) });
         journal('plan', VARIANTS_COPY.admitted(count, count * ceiling, humanOptions ? 0 : count * refreshed.expertReviewCeilingMicros, humanOptions ? 0 : refreshed.selectorCeilingMicros));
         variantBatch.active = true;
         let outcome: Awaited<ReturnType<typeof runGeneralImageVariants>>;
@@ -2673,8 +2933,13 @@ export function createGeneralImageTaskController(
             accountImages: result => {
               if (batch.imagesAccounted) return;
               batch.imagesAccounted = true;
+              if (!variantCall.settled) {
+                variantCall.settled = true;
+                openImageCalls.delete(variantCall);
+                imageHeldMicros = Math.max(0, imageHeldMicros - variantCall.reserved);
+              }
               for (const arm of result.outcomes) {
-                assignmentReserved -= ceiling - arm.receipt.retainedMicros;
+                assignmentSettled += arm.receipt.retainedMicros;
                 if (arm.kind === 'candidate' || arm.receipt.actual) taskImageCeilings -= ceiling - arm.receipt.retainedMicros;
                 // Keep the computed price for the completed batch; new requests still reserve the configured ceiling.
                 if (arm.kind === 'candidate') imageBoundMicros = Math.max(imageBoundMicros, arm.receipt.reservedMicros);
@@ -2688,7 +2953,9 @@ export function createGeneralImageTaskController(
                 }
                 if (arm.kind === 'failed') { failures.push({ option: retryOption ?? arm.receipt.ordinal + 1, kind: arm.failure.kind, dispatch: arm.failure.dispatch }); if (arm.failure.kind === 'auth' || arm.failure.kind === 'billing' || arm.failure.kind === 'model-unavailable') imageServiceBlocked = arm.failure.kind; const detail = VARIANTS_COPY.armFailed(arm.failure.kind, arm.failure.dispatch); recordAttempt('image-edit', 'failed', claimed, null, detail); journal('failure', detail); }
               }
-              set({ imageCostMicros: assignmentReserved });
+              recomputeAssignmentReserved();
+              set({ imageCostMicros: assignmentReserved, imageHeldMicros });
+              if (worker.spendLedger) void syncFromWorkerLedger();
             },
             add: async arm => {
               if (!arm.result.workingOutput) return null;
@@ -2702,7 +2969,18 @@ export function createGeneralImageTaskController(
               if (!eligible()) return null;
               if (humanOptions && retained && candidate.hardChecks === 'passed' && candidate.measurement.changedPixels > 0) {
                 const ready: GeneralImageCandidate = Object.freeze({ ...candidate, humanOptionNumber: retryOption ?? arm.receipt.ordinal + 1, review: 'unreviewed', reviewSummary: VARIANTS_COPY.humanChoice });
-                set({ candidates: Object.freeze([...view.candidates, ready].sort((a, b) => (a.humanOptionNumber ?? 0) - (b.humanOptionNumber ?? 0))), selectedCandidateId: view.selectedCandidateId ?? ready.id, partialPreview: null });
+                if (!retryOption && !replacedPreviousCandidates && priorCandidates.length > 0) {
+                  for (const oldCandidate of priorCandidates) {
+                    workingInputs.forget(oldCandidate.id);
+                    candidatePrograms.delete(oldCandidate.id);
+                    candidateLedgerShapes.delete(oldCandidate.id);
+                    candidateEffectiveMasks.delete(oldCandidate.id);
+                  }
+                  replacedPreviousCandidates = true;
+                  set({ candidates: Object.freeze([ready]), selectedCandidateId: ready.id, incumbentCandidateId: null, partialPreview: null });
+                } else {
+                  set({ candidates: Object.freeze([...view.candidates, ready].sort((a, b) => (a.humanOptionNumber ?? 0) - (b.humanOptionNumber ?? 0))), selectedCandidateId: view.selectedCandidateId ?? ready.id, partialPreview: null });
+                }
                 return ready;
               }
               if (!retained || candidate.measurement.changedPixels === 0) { updateCandidate(candidate, 'unreviewed', VARIANTS_COPY.reviewUnavailable, []); return null; }
@@ -2721,6 +2999,30 @@ export function createGeneralImageTaskController(
           });
         } finally {
           variantBatch.active = false;
+          if (!batch.imagesAccounted && !batch.revoked && !variantCall.settled) {
+            if (worker.spendLedger) {
+              void syncFromWorkerLedger();
+              if (variantCall.stopped) startLedgerPoll();
+            } else if (variantCall.stopped) {
+              settleStoppedImageEdit(variantCall, { kind: 'unconfirmed' });
+            } else {
+              variantCall.settled = true;
+              openImageCalls.delete(variantCall);
+              imageHeldMicros = Math.max(0, imageHeldMicros - variantCall.reserved);
+              const entry: GeneralImageSpendCallEntry = Object.freeze({
+                reservationId: `unconfirmed-${++localUnconfirmedSeq}`,
+                assignmentId: variantCall.assignmentId ?? 'assignment',
+                taskId: variantCall.taskId ?? 'task',
+                status: 'unconfirmed',
+                reservedMicros: variantCall.reserved,
+                heldAt: now(),
+              });
+              unconfirmedHolds = Object.freeze([...unconfirmedHolds, entry]);
+              imageUnconfirmedMicros += variantCall.reserved;
+              recomputeAssignmentReserved();
+              if (!disposed) set({ imageCostMicros: assignmentReserved, imageHeldMicros, imageUnconfirmedMicros, unconfirmedHolds });
+            }
+          }
           if (variantBatch.state === batch && variantRevoke?.state !== batch && variantReviews.canReserve()) variantBatch.state = null;
           if (variantReviews.canReserve()) variantBatch.pins.clear();
           if (view.taskId === task && !disposed) set({ imageVariantsPending: !variantReviews.canReserve() || variantRevoke?.state === batch });
@@ -3605,7 +3907,9 @@ export function createGeneralImageTaskController(
         if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         if (turnPaidImageCalls >= turnPaidImageCallLimit) { feedback = generalImageServiceAvailabilityFeedback('call-limit'); continue; }
         const reserved = serviceCeiling;
-        assignmentReserved += reserved; taskImageCeilings += reserved; imageHeldMicros += reserved; taskImageCalls += 1; turnPaidImageCalls += 1;
+        imageHeldMicros += reserved;
+        recomputeAssignmentReserved();
+        taskImageCeilings += reserved; taskImageCalls += 1; turnPaidImageCalls += 1;
         const reservationAssignment = view.assignmentId; const reservationTask = view.taskId;
         set({ phase: 'experimenting', imageCostMicros: assignmentReserved, imageHeldMicros, stopSettlement: null, activeRequirementIds: claimed }); journal('plan', proposal.explanation);
         if (proposal.reference) journal('plan', GENERAL_IMAGE_ORIGINAL_REFERENCE_COPY.using, repairParent?.id ?? incumbent?.id);
@@ -3615,10 +3919,11 @@ export function createGeneralImageTaskController(
         const active = beginRequest('image-edit', { reservedMicros: reserved });
         const releasePreDispatch = () => {
           if (view.assignmentId === reservationAssignment && view.taskId === reservationTask) {
-            assignmentReserved -= reserved; taskImageCeilings -= reserved; imageHeldMicros = Math.max(0, imageHeldMicros - reserved); turnPaidImageCalls = Math.max(0, turnPaidImageCalls - 1); set({ imageCostMicros: assignmentReserved, imageHeldMicros });
+            taskImageCeilings -= reserved; imageHeldMicros = Math.max(0, imageHeldMicros - reserved); recomputeAssignmentReserved(); turnPaidImageCalls = Math.max(0, turnPaidImageCalls - 1); set({ imageCostMicros: assignmentReserved, imageHeldMicros });
           }
         };
         let activeImageCall: InFlightImageEdit | null = null;
+        let keepActiveForLateSettlement = false;
         try {
           if (!live(runEpoch)) { releasePreDispatch(); return; }
           if (requestRevision !== view.intentRevision || pendingDirection !== null) { releasePreDispatch(); feedback = 'Direction changed. Re-plan before image service.'; continue; }
@@ -3637,14 +3942,64 @@ export function createGeneralImageTaskController(
             assignmentId: reservationAssignment,
             taskId: reservationTask,
             reserved,
+            count: 1,
+            kind: 'single',
             callAbort: new AbortController(),
-            stopTimer: null,
             stopped: false,
             settled: false,
           };
           activeImageCall = inFlight;
-          inFlightImageEdit = inFlight;
-          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, ...(serviceMask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}), maxCostMicros: reserved, ...(proposal.reference ? { reference: proposal.reference } : {}), ...(currentWorking ? { workingInput: currentWorking } : {}), ...(repairSelection ? { repairInput: repairSelection.input } : {}), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(editTargetRects ? { targetRects: editTargetRects } : {}) }, inFlight.callAbort.signal, onPartial);
+          openImageCalls.add(inFlight);
+          const editPromise = worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, ...(serviceMask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}), maxCostMicros: reserved, ...(proposal.reference ? { reference: proposal.reference } : {}), ...(currentWorking ? { workingInput: currentWorking } : {}), ...(repairSelection ? { repairInput: repairSelection.input } : {}), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(editTargetRects ? { targetRects: editTargetRects } : {}) }, inFlight.callAbort.signal, onPartial);
+          let detachedOnStop = false;
+          const raceSignal = abort!.signal;
+          const service = await new Promise<Awaited<typeof editPromise> | null>((resolve, reject) => {
+            const onTaskAbort = () => {
+              detachedOnStop = true;
+              keepActiveForLateSettlement = true;
+              resolve(null);
+            };
+            if (raceSignal.aborted) {
+              onTaskAbort();
+              return;
+            }
+            raceSignal.addEventListener('abort', onTaskAbort, { once: true });
+            editPromise.then(
+              value => {
+                raceSignal.removeEventListener('abort', onTaskAbort);
+                if (detachedOnStop) {
+                  try {
+                    const validStoppedCharge = Number.isSafeInteger(value.chargedMicros) && value.chargedMicros >= 0 && (value.chargedMicros <= reserved || value.costStatus === 'actual');
+                    const stoppedReceipt: GeneralImageImageReceipt = validStoppedCharge
+                      ? generalImageReceiptFromResult(value)
+                      : { chargedMicros: reserved, costStatus: 'upper-bound', reservedMicros: reserved };
+                    settleStoppedImageEdit(inFlight, { kind: 'receipt', receipt: stoppedReceipt });
+                  } finally {
+                    endRequest(active);
+                  }
+                  return;
+                }
+                resolve(value);
+              },
+              error => {
+                raceSignal.removeEventListener('abort', onTaskAbort);
+                if (detachedOnStop) {
+                  try {
+                    const classified = error instanceof GeneralImageImageServiceError ? error : null;
+                    if (classified?.receipt) settleStoppedImageEdit(inFlight, { kind: 'receipt', receipt: classified.receipt });
+                    else if (classified?.dispatch === 'notSent') settleStoppedImageEdit(inFlight, { kind: 'notSent' });
+                    else if (classified?.dispatch === 'sent') settleStoppedImageEdit(inFlight, { kind: 'receipt', receipt: { chargedMicros: reserved, costStatus: 'upper-bound', reservedMicros: reserved } });
+                    else settleStoppedImageEdit(inFlight, { kind: 'unconfirmed' });
+                  } finally {
+                    endRequest(active);
+                  }
+                  return;
+                }
+                reject(error);
+              },
+            );
+          });
+          if (detachedOnStop || service === null) return;
           if (inFlight.settled) return;
           if (inFlight.stopped || !live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) {
             const validStoppedCharge = Number.isSafeInteger(service.chargedMicros) && service.chargedMicros >= 0 && (service.chargedMicros <= reserved || service.costStatus === 'actual');
@@ -3655,16 +4010,29 @@ export function createGeneralImageTaskController(
             return;
           }
           inFlight.settled = true;
-          if (inFlightImageEdit === inFlight) inFlightImageEdit = null;
+          openImageCalls.delete(inFlight);
           imageHeldMicros = Math.max(0, imageHeldMicros - reserved);
-          if (!Number.isSafeInteger(service.chargedMicros) || service.chargedMicros < 0 || service.chargedMicros > reserved && service.costStatus !== 'actual') { set({ imageHeldMicros }); fail(runEpoch, 'invalid-receipt', 'The image service returned an invalid charge.'); return; }
+          if (!Number.isSafeInteger(service.chargedMicros) || service.chargedMicros < 0 || service.chargedMicros > reserved && service.costStatus !== 'actual') {
+            assignmentSettled += reserved;
+            recomputeAssignmentReserved();
+            set({ imageCostMicros: assignmentReserved, imageHeldMicros });
+            fail(runEpoch, 'invalid-receipt', 'The image service returned an invalid charge.');
+            return;
+          }
           // A validated charge settles the hold to the adapter's computed bound or reported cost.
-          if (service.costStatus === 'actual' || service.costStatus === 'reported' || service.costStatus === 'upper-bound') { assignmentReserved -= reserved - service.chargedMicros; taskImageCeilings -= reserved - service.chargedMicros; set({ imageCostMicros: assignmentReserved, imageHeldMicros }); }
-          else set({ imageHeldMicros });
+          if (service.costStatus === 'actual' || service.costStatus === 'reported' || service.costStatus === 'upper-bound') {
+            assignmentSettled += service.chargedMicros;
+            taskImageCeilings -= reserved - service.chargedMicros;
+          } else {
+            assignmentSettled += reserved;
+          }
+          recomputeAssignmentReserved();
+          set({ imageCostMicros: assignmentReserved, imageHeldMicros });
           const imageReceipt = { ...generalImageReceiptFromResult(service), reservedMicros: reserved };
           set({ imageReceipts: [...(view.imageReceipts ?? []), imageReceipt] });
           journal('plan', generalImageSpendCopy(imageReceipt));
           if (service.chargedMicros > reserved) { imageServiceBlocked = 'billing'; set({ error: generalImageSpendCopy(imageReceipt) }); }
+          if (worker.spendLedger) void syncFromWorkerLedger();
           if (pendingMethod && (!service.method || service.method.contentDigest !== pendingMethod.execution.contentDigest || service.method.invocationDigest !== pendingMethod.execution.invocationDigest || service.method.serviceContextDigest !== pendingMethod.execution.serviceContextDigest)) { fail(runEpoch, 'invalid-receipt', 'The image service returned an invalid method receipt.'); return; }
           if (!pendingMethod && service.method !== undefined) { fail(runEpoch, 'invalid-receipt', 'The image service returned an unexpected method receipt.'); return; }
           if (requestRevision !== view.intentRevision || pendingDirection !== null) {
@@ -3699,15 +4067,14 @@ export function createGeneralImageTaskController(
           if (activeImageCall?.settled) return;
           if (activeImageCall && (activeImageCall.stopped || !live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask)) {
             if (classified?.receipt) settleStoppedImageEdit(activeImageCall, { kind: 'receipt', receipt: classified.receipt });
-            else if (classified?.reason === 'cancel-timeout') settleStoppedImageEdit(activeImageCall, { kind: 'timeout' });
             else if (classified?.dispatch === 'notSent') settleStoppedImageEdit(activeImageCall, { kind: 'notSent' });
             else if (classified?.dispatch === 'sent') settleStoppedImageEdit(activeImageCall, { kind: 'receipt', receipt: { chargedMicros: reserved, costStatus: 'upper-bound', reservedMicros: reserved } });
-            else settleStoppedImageEdit(activeImageCall, { kind: 'timeout' });
+            else settleStoppedImageEdit(activeImageCall, { kind: 'unconfirmed' });
             return;
           }
           if (activeImageCall) {
             activeImageCall.settled = true;
-            if (inFlightImageEdit === activeImageCall) inFlightImageEdit = null;
+            openImageCalls.delete(activeImageCall);
           }
           imageHeldMicros = Math.max(0, imageHeldMicros - reserved);
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
@@ -3715,19 +4082,37 @@ export function createGeneralImageTaskController(
           if (currentWorking && incumbent && classified?.dispatch !== 'notSent') workingInputs.fence(incumbent.id);
           if (repairSelection && repairParent && classified?.dispatch !== 'notSent') { workingInputs.fence(repairParent.id); if (repairCandidateId === repairParent.id) selectRepairCandidate(null); }
           const released = classified?.dispatch === 'notSent' && requestRevision === view.intentRevision && active.token === requestSequence;
-          if (released) { assignmentReserved -= reserved; taskImageCeilings -= reserved; turnPaidImageCalls = Math.max(0, turnPaidImageCalls - 1); }
           const failureReceipt = classified?.receipt;
-          if (failureReceipt && !released) {
-            assignmentReserved += failureReceipt.chargedMicros - reserved; taskImageCeilings += failureReceipt.chargedMicros - reserved;
+          if (released) {
+            taskImageCeilings -= reserved;
+            turnPaidImageCalls = Math.max(0, turnPaidImageCalls - 1);
+          } else if (failureReceipt) {
+            assignmentSettled += failureReceipt.chargedMicros;
+            taskImageCeilings += failureReceipt.chargedMicros - reserved;
             set({ imageReceipts: [...(view.imageReceipts ?? []), failureReceipt] });
             journal('plan', generalImageSpendCopy(failureReceipt));
             if (failureReceipt.chargedMicros > reserved) { imageServiceBlocked = 'billing'; set({ error: generalImageSpendCopy(failureReceipt) }); }
+          } else if (classified?.dispatch === 'sent') {
+            assignmentSettled += reserved;
+          } else {
+            const entry: GeneralImageSpendCallEntry = Object.freeze({
+              reservationId: `unconfirmed-${++localUnconfirmedSeq}`,
+              assignmentId: reservationAssignment ?? 'assignment',
+              taskId: reservationTask ?? 'task',
+              status: 'unconfirmed',
+              reservedMicros: reserved,
+              heldAt: now(),
+            });
+            unconfirmedHolds = Object.freeze([...unconfirmedHolds, entry]);
+            imageUnconfirmedMicros += reserved;
           }
+          recomputeAssignmentReserved();
           const blocked = classified && (classified.kind === 'billing' || classified.kind === 'auth' || classified.kind === 'model-unavailable');
           if (blocked) imageServiceBlocked = classified.kind;
           const reason = classified?.reason ? classified.message : classified?.kind === 'billing' && classified.dispatch === 'notSent' ? VARIANTS_COPY.spendingLimit : blocked ? `Image service unavailable (${classified.kind}); fix its setup before starting a new task.` : 'The image-service call failed.';
           const accounting = failureReceipt ? generalImageSpendCopy(failureReceipt) : released ? 'The request was not sent; its reservation was released.' : 'Its reservation remains spent.';
-          set({ activeRequirementIds: [], imageCostMicros: assignmentReserved, imageHeldMicros });
+          set({ activeRequirementIds: [], imageCostMicros: assignmentReserved, imageHeldMicros, imageUnconfirmedMicros, unconfirmedHolds });
+          if (worker.spendLedger) void syncFromWorkerLedger();
           recordAttempt(attemptKind, 'failed', claimed, null, `${reason} ${accounting}`, null, requestRevision);
           journal('failure', `${reason} ${accounting}`);
           if (classified?.dispatch === 'notSent' && !blocked) {
@@ -3743,7 +4128,7 @@ export function createGeneralImageTaskController(
           feedback = blocked ? `${reason} Continue with local work or finish.` : `${reason} ${accounting}`;
           continue;
         }
-        finally { endRequest(active); }
+        finally { if (!keepActiveForLateSettlement) endRequest(active); }
       } else { fail(runEpoch, 'internal', 'The planner returned an unsupported response.'); return; }
       if (!live(runEpoch)) return;
       set({ activeRequirementIds: [] });
@@ -3906,6 +4291,82 @@ export function createGeneralImageTaskController(
   const eligibleMethodCandidates = () => new Set(view.candidates.filter(candidate => candidate.hardChecks === 'passed' && (candidate.review === 'accepted' && candidate.reviewRevision === view.intentRevision || view.steps.some(step => step.taskId === view.taskId && step.candidateId === candidate.id && step.basis === 'human'))).map(candidate => candidate.id));
   const canExportMethod = () => !criteriaReconciliation.hasPending() && !disposed && pendingDirection === null && view.taskId !== null && !['idle', 'stopped', 'expired', 'failed'].includes(view.phase);
 
+  const runContinuation = async (direction: string | null, requestedCount: 1 | 3): Promise<void> => {
+    if (stopTeardown || variantBatch.active || disposed || transition !== null || publicationUncertain || modelReceiptInvalid || input === null || !(['published', 'stopped', 'expired'].includes(view.phase) || deadlineEnded()) || assignmentTasks >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || (direction !== null && (direction.trim().length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters))) return;
+    const oldTask = view.taskId; const continuationEpoch = ++epoch; const captureAbort = new AbortController(); transition = { epoch: continuationEpoch, abort: captureAbort, kind: 'continue' }; set({ transitionPending: true });
+    try {
+      if (!(await retireWorker(oldTask))) { if (!disposed && transition?.epoch === continuationEpoch) set({ summary: 'The previous worker task could not be retired. Continue is blocked.', notice: { kind: 'retirement-failed', text: 'The previous worker task could not be retired.' } }); return; }
+      if (disposed || transition?.epoch !== continuationEpoch || captureAbort.signal.aborted) return;
+      if (worker.spendLedger) {
+        await syncFromWorkerLedger();
+        if (disposed || transition?.epoch !== continuationEpoch || captureAbort.signal.aborted) return;
+      }
+      const active = beginRequest('capture');
+      let capture: Awaited<ReturnType<GeneralImageCanvasPort['capture']>>;
+      try {
+        capture = await canvas.capture(captureAbort.signal);
+      } finally {
+        endRequest(active);
+      }
+      if (capture === null || disposed || transition?.epoch !== continuationEpoch || captureAbort.signal.aborted) return;
+      const protectedMask = maskAsset(input.assets);
+      if (capture.asset.role !== 'source' || !isValidAsset(capture.asset) || capture.asset.width !== view.source?.width || capture.asset.height !== view.source?.height) { set({ summary: 'The captured photo dimensions or pixels changed. Start a new task.', notice: { kind: 'continuation-refused', text: 'The captured photo dimensions or pixels changed.' } }); return; }
+      if (capture.binding.documentId !== input.binding!.documentId || (protectedMask !== null && (capture.sourceKey === null || currentSourceKey === null || capture.sourceKey !== currentSourceKey))) { const text = protectedMask === null ? 'The current photo is from a different document. Start a new task.' : 'The protected mask cannot be carried to this changed photo. Start a new task with a new mask.'; set({ summary: text, notice: { kind: 'continuation-refused', text } }); return; }
+      const remainder = assignmentAllowance - assignmentReserved;
+      const modelRemainder = modelAllowance - modelReserved;
+      if (remainder < 0 || modelRemainder < 0) return;
+      if (requestedCount === 3 && !generalImageCandidateCostFits(3, status?.imageService?.maxCostMicrosPerCall, remainder)) {
+        set({ summary: VARIANTS_COPY.multipliedLimit });
+        return;
+      }
+      const continuationPace = view.pace;
+      if (view.source === null || !samePixels(view.source, capture.asset)) progress.clear();
+      candidateFamilies.clear(); manualMethodReview = false;
+      const continuityChanged = capture.sourceKey === null || currentSourceKey === null || capture.sourceKey !== currentSourceKey;
+      criteriaReconciliation.clear();
+      const carriedMaskIsWholePhoto = protectedMask !== null && (() => {
+        const decoded = decodeGeneralImagePixels(protectedMask);
+        if (!decoded) return true;
+        return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, protectedMask.width * protectedMask.height));
+      })();
+      const carriedCanonicalIsWholePhoto = input.canonicalRegion != null
+        && isWholePhotoEngineRegionCoverage(input.canonicalRegion.editablePixels / (input.canonicalRegion.width * input.canonicalRegion.height));
+      const stripCarriedArea = carriedMaskIsWholePhoto || carriedCanonicalIsWholePhoto;
+      const continuationAssets = stripCarriedArea
+        ? input.assets.filter(asset => asset.role !== 'mask').map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset)
+        : input.assets.map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset);
+      assignmentTasks += 1;
+      const { canonicalRegionKey: _oldKey, canonicalRegion: _oldRegion, areaEdit: _oldAreaEdit, areaOrigin: _oldAreaOrigin, ...restInput } = input;
+      const nextCanonicalKey = stripCarriedArea ? undefined : (capture.canonicalRegionKey ?? input.canonicalRegionKey);
+      const nextCanonicalRegion = stripCarriedArea ? undefined : (capture.canonicalRegion ?? input.canonicalRegion);
+      const nextAreaEdit = stripCarriedArea ? undefined : input.areaEdit;
+      const nextAreaOrigin = stripCarriedArea ? undefined : (capture.areaOrigin ?? input.areaOrigin);
+      input = Object.freeze({
+        ...restInput,
+        candidateCount: requestedCount,
+        originalReferenceSharing: undefined,
+        assets: Object.freeze(continuationAssets),
+        binding: capture.binding,
+        sourceKey: capture.sourceKey,
+        ...(nextCanonicalKey !== undefined ? { canonicalRegionKey: nextCanonicalKey } : {}),
+        ...(nextCanonicalRegion !== undefined ? { canonicalRegion: nextCanonicalRegion } : {}),
+        ...(nextAreaEdit !== undefined ? { areaEdit: nextAreaEdit } : {}),
+        ...(nextAreaOrigin !== undefined ? { areaOrigin: nextAreaOrigin } : {}),
+        maxImageCostMicros: remainder,
+        maxModelCostMicros: modelRemainder,
+      });
+      currentSourceKey = capture.sourceKey;
+      if (direction !== null && direction.trim().length > 0) userDirections = Object.freeze([...userDirections, direction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
+      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = requestedCount; paidImageCandidateIds.clear(); status = null; stoppedTaskId = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+      const reopen = Object.freeze(view.requirements.map(requirement => (requirement.proof !== undefined && requirement.proof.kind !== 'visual') || requirement.status === 'declined' || (continuityChanged && ['met', 'kept'].includes(requirement.status)) ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
+      candidateDiagnostics.reset();
+      transition = null;
+      // Earlier open image calls remain counted in imageHeldMicros / imageUnconfirmedMicros until settled.
+      view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), taskId: makeTaskId(), assignmentId: view.assignmentId, step: assignmentTasks, goal: view.goal, requirements: reopen, steps: view.steps, tasks: view.tasks, source: capture.asset, imageCostMicros: assignmentReserved, imageHeldMicros, imageUnconfirmedMicros, unconfirmedHolds, stopSettlement: null, modelCostMicros: modelReserved, modelAllowanceMicros: modelAllowance, modelReceipts: view.modelReceipts, imageReceipts: view.imageReceipts, pace: continuationPace, startedAt: now(), deadlineAt: deadline, canContinue: false }; emit();
+      await begin(direction?.trim() ? `Continuation: ${direction.trim()}` : 'Continue the assignment from the current captured photo.');
+    } finally { if (transition?.epoch === continuationEpoch) { transition = null; set({ transitionPending: false }); } }
+  };
+
   // ── 6. Public controls and publication ────────────────────────────────
   return {
     async prewarmPhoto(source, signal) {
@@ -3987,8 +4448,13 @@ export function createGeneralImageTaskController(
       retireDiagnostics(); diagnostics.reset(); candidateDiagnostics.reset();
       humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = false; placeholderRequirement = true; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; status = null; pairedStatus = null;
       originalReferenceTask = null; originalReferenceSharing = null;
-      assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; clearInFlightImageEdit(true); imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; modelReserved = 0; taskModelReserved = 0; repairModelCalls = 0; routingReason = 'routine'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = input.candidateCount === 3 ? 3 : 1; paidImageCandidateIds.clear(); assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
-      view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), pace: view.pace, taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), imageCostMicros: 0, imageHeldMicros: 0, stopSettlement: null, modelAllowanceMicros: modelAllowance }; emit();
+      assignmentAllowance = input.assignmentAllowanceMicros ?? input.maxImageCostMicros; assignmentSettled = 0; imageUnconfirmedMicros = 0; unconfirmedHolds = Object.freeze([]); stoppedTaskId = null; clearOpenImageCalls(true); imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; modelReserved = 0; taskModelReserved = 0; repairModelCalls = 0; routingReason = 'routine'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = input.candidateCount === 3 ? 3 : 1; paidImageCandidateIds.clear(); assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
+      const nextTaskId = makeTaskId();
+      const nextAssignmentId = input.assignmentId ?? makeTaskId();
+      view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), pace: view.pace, taskId: nextTaskId, assignmentId: nextAssignmentId, step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), imageCostMicros: 0, imageHeldMicros: 0, imageUnconfirmedMicros: 0, unconfirmedHolds: Object.freeze([]), stopSettlement: null, modelAllowanceMicros: modelAllowance }; emit();
+      if (input.assignmentId && worker.spendLedger) {
+        await syncFromWorkerLedger();
+      }
       const initializedTask = view.taskId;
       if (disposed || epoch !== startEpoch || startAbort.signal.aborted || view.taskId !== initializedTask) return;
       deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
@@ -4086,7 +4552,11 @@ export function createGeneralImageTaskController(
       criteriaReconciliation.arm(current, correction.trim());
       const intentEpoch = epoch;
       if (advanceIntent() === null) return;
-      turnPaidImageCalls = 0; turnPaidImageCallLimit = input.candidateCount === 3 ? 3 : 1;
+      // Corrections always default to one paid image; never silently inherit a prior three-option count.
+      if (input.candidateCount === 3) {
+        input = Object.freeze({ ...input, candidateCount: 1 });
+      }
+      turnPaidImageCalls = 0; turnPaidImageCallLimit = 1;
       userDirections = Object.freeze([...userDirections, correction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
       journal('plan', `Correction received: ${correction.trim()}`);
       if (disposed || epoch !== intentEpoch) return;
@@ -4339,70 +4809,51 @@ export function createGeneralImageTaskController(
       finally { keeping = false; transition = null; set({ transitionPending: false }); }
     },
     async continueAssignment(direction) {
-      if (stopTeardown || variantBatch.active || disposed || transition !== null || publicationUncertain || modelReceiptInvalid || input === null || !(['published', 'stopped', 'expired'].includes(view.phase) || deadlineEnded()) || assignmentTasks >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || (direction !== null && (direction.trim().length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters))) return;
-      const oldTask = view.taskId; const continuationEpoch = ++epoch; const captureAbort = new AbortController(); transition = { epoch: continuationEpoch, abort: captureAbort, kind: 'continue' }; set({ transitionPending: true });
-      try {
-        if (!(await retireWorker(oldTask))) { if (!disposed && transition?.epoch === continuationEpoch) set({ summary: 'The previous worker task could not be retired. Continue is blocked.', notice: { kind: 'retirement-failed', text: 'The previous worker task could not be retired.' } }); return; }
-        if (disposed || transition?.epoch !== continuationEpoch || captureAbort.signal.aborted) return;
-        const active = beginRequest('capture');
-        let capture: Awaited<ReturnType<GeneralImageCanvasPort['capture']>>;
+      await runContinuation(direction, 1);
+    },
+    async continueWithThreeOptions(direction = null) {
+      await runContinuation(direction, 3);
+    },
+    async clearUnconfirmedHold(reservationId) {
+      if (disposed || !reservationId.trim()) return false;
+      if (worker.clearUnconfirmedHold) {
         try {
-          capture = await canvas.capture(captureAbort.signal);
-        } finally {
-          endRequest(active);
+          const response = await worker.clearUnconfirmedHold(reservationId, view.assignmentId, new AbortController().signal);
+          if (disposed) return false;
+          if (response.assignment && response.assignment.assignmentId === view.assignmentId) {
+            applyWorkerLedger(response.assignment);
+            return response.cleared;
+          }
+          await syncFromWorkerLedger();
+          return response.cleared;
+        } catch {
+          return false;
         }
-        if (capture === null || disposed || transition?.epoch !== continuationEpoch || captureAbort.signal.aborted) return;
-        const protectedMask = maskAsset(input.assets);
-        if (capture.asset.role !== 'source' || !isValidAsset(capture.asset) || capture.asset.width !== view.source?.width || capture.asset.height !== view.source?.height) { set({ summary: 'The captured photo dimensions or pixels changed. Start a new task.', notice: { kind: 'continuation-refused', text: 'The captured photo dimensions or pixels changed.' } }); return; }
-        if (capture.binding.documentId !== input.binding!.documentId || (protectedMask !== null && (capture.sourceKey === null || currentSourceKey === null || capture.sourceKey !== currentSourceKey))) { const text = protectedMask === null ? 'The current photo is from a different document. Start a new task.' : 'The protected mask cannot be carried to this changed photo. Start a new task with a new mask.'; set({ summary: text, notice: { kind: 'continuation-refused', text } }); return; }
-        const remainder = assignmentAllowance - assignmentReserved;
-        const modelRemainder = modelAllowance - modelReserved;
-        if (remainder < 0 || modelRemainder < 0) return;
-        const continuationPace = view.pace;
-        if (view.source === null || !samePixels(view.source, capture.asset)) progress.clear();
-        candidateFamilies.clear(); manualMethodReview = false;
-        const continuityChanged = capture.sourceKey === null || currentSourceKey === null || capture.sourceKey !== currentSourceKey;
-        criteriaReconciliation.clear();
-        const carriedMaskIsWholePhoto = protectedMask !== null && (() => {
-          const decoded = decodeGeneralImagePixels(protectedMask);
-          if (!decoded) return true;
-          return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, protectedMask.width * protectedMask.height));
-        })();
-        const carriedCanonicalIsWholePhoto = input.canonicalRegion != null
-          && isWholePhotoEngineRegionCoverage(input.canonicalRegion.editablePixels / (input.canonicalRegion.width * input.canonicalRegion.height));
-        const stripCarriedArea = carriedMaskIsWholePhoto || carriedCanonicalIsWholePhoto;
-        const continuationAssets = stripCarriedArea
-          ? input.assets.filter(asset => asset.role !== 'mask').map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset)
-          : input.assets.map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset);
-        assignmentTasks += 1;
-        const { canonicalRegionKey: _oldKey, canonicalRegion: _oldRegion, areaEdit: _oldAreaEdit, areaOrigin: _oldAreaOrigin, ...restInput } = input;
-        const nextCanonicalKey = stripCarriedArea ? undefined : (capture.canonicalRegionKey ?? input.canonicalRegionKey);
-        const nextCanonicalRegion = stripCarriedArea ? undefined : (capture.canonicalRegion ?? input.canonicalRegion);
-        const nextAreaEdit = stripCarriedArea ? undefined : input.areaEdit;
-        const nextAreaOrigin = stripCarriedArea ? undefined : (capture.areaOrigin ?? input.areaOrigin);
-        input = Object.freeze({
-          ...restInput,
-          originalReferenceSharing: undefined,
-          assets: Object.freeze(continuationAssets),
-          binding: capture.binding,
-          sourceKey: capture.sourceKey,
-          ...(nextCanonicalKey !== undefined ? { canonicalRegionKey: nextCanonicalKey } : {}),
-          ...(nextCanonicalRegion !== undefined ? { canonicalRegion: nextCanonicalRegion } : {}),
-          ...(nextAreaEdit !== undefined ? { areaEdit: nextAreaEdit } : {}),
-          ...(nextAreaOrigin !== undefined ? { areaOrigin: nextAreaOrigin } : {}),
-          maxImageCostMicros: remainder,
-          maxModelCostMicros: modelRemainder,
-        });
-        currentSourceKey = capture.sourceKey;
-        if (direction !== null && direction.trim().length > 0) userDirections = Object.freeze([...userDirections, direction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
-        humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = input.candidateCount === 3 ? 3 : 1; paidImageCandidateIds.clear(); status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
-        const reopen = Object.freeze(view.requirements.map(requirement => (requirement.proof !== undefined && requirement.proof.kind !== 'visual') || requirement.status === 'declined' || (continuityChanged && ['met', 'kept'].includes(requirement.status)) ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
-        candidateDiagnostics.reset();
-        transition = null;
-        clearInFlightImageEdit(true);
-        view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), taskId: makeTaskId(), assignmentId: view.assignmentId, step: assignmentTasks, goal: view.goal, requirements: reopen, steps: view.steps, tasks: view.tasks, source: capture.asset, imageCostMicros: assignmentReserved, imageHeldMicros: 0, stopSettlement: null, modelCostMicros: modelReserved, modelAllowanceMicros: modelAllowance, modelReceipts: view.modelReceipts, imageReceipts: view.imageReceipts, pace: continuationPace, startedAt: now(), deadlineAt: deadline, canContinue: false }; emit();
-        await begin(direction?.trim() ? `Continuation: ${direction.trim()}` : 'Continue the assignment from the current captured photo.');
-      } finally { if (transition?.epoch === continuationEpoch) { transition = null; set({ transitionPending: false }); } }
+      }
+      const nextHolds = unconfirmedHolds.filter(entry => entry.reservationId !== reservationId);
+      if (nextHolds.length === unconfirmedHolds.length) return false;
+      unconfirmedHolds = Object.freeze(nextHolds);
+      imageUnconfirmedMicros = nextHolds.reduce((sum, entry) => sum + entry.reservedMicros, 0);
+      recomputeAssignmentReserved();
+      const nextSettlement = view.phase === 'stopped'
+        ? Object.freeze(
+            imageHeldMicros > 0
+              ? { status: 'settling' as const, totalSpentMicros: assignmentSettled, stoppedCallMicros: 0, heldMicros: imageHeldMicros, unconfirmedMicros: imageUnconfirmedMicros }
+              : imageUnconfirmedMicros > 0
+                ? { status: 'unconfirmed' as const, totalSpentMicros: assignmentSettled, stoppedCallMicros: 0, heldMicros: 0, unconfirmedMicros: imageUnconfirmedMicros }
+                : { status: 'idle' as const, totalSpentMicros: assignmentSettled, stoppedCallMicros: 0, heldMicros: 0, unconfirmedMicros: 0 },
+          )
+        : view.stopSettlement;
+      set({
+        imageCostMicros: assignmentReserved,
+        imageUnconfirmedMicros,
+        unconfirmedHolds,
+        ...(view.phase === 'stopped' ? { stopSettlement: nextSettlement } : {}),
+      });
+      return true;
+    },
+    async refreshSpendLedger() {
+      return (await syncFromWorkerLedger()) !== null;
     },
     stop() {
       if (disposed || stopTeardown || stopClaimedEpoch === epoch || (view.taskId === null && transition === null)) return;
@@ -4418,27 +4869,51 @@ export function createGeneralImageTaskController(
         criteriaReconciliation.clear();
         if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
         workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); clearVariantRevoke(); wholePhotoFlag = null; pausedScopeReplay = null;
-        const pendingImageCall = inFlightImageEdit !== null && !inFlightImageEdit.settled ? inFlightImageEdit : null;
+        stoppedTaskId = view.taskId;
+        const pendingCalls = [...openImageCalls].filter(call => !call.settled && call.assignmentId === view.assignmentId);
         let stopSettlement: GeneralImageStopSettlement;
-        if (pendingImageCall !== null) {
-          pendingImageCall.stopped = true;
-          stopSettlement = Object.freeze({ status: 'settling' as const, heldMicros: pendingImageCall.reserved, timeoutMs: stopSettlementTimeoutMs });
-          if (pendingImageCall.stopTimer === null) {
-            pendingImageCall.stopTimer = setTimeout(() => settleStoppedImageEdit(pendingImageCall, { kind: 'timeout' }), stopSettlementTimeoutMs);
-          }
+        if (pendingCalls.length > 0 || imageHeldMicros > 0) {
+          for (const pendingCall of pendingCalls) pendingCall.stopped = true;
+          const stoppedCallCount = Math.max(1, pendingCalls.reduce((sum, call) => sum + call.count, 0));
+          stopSettlement = Object.freeze({
+            status: 'settling' as const,
+            totalSpentMicros: assignmentSettled,
+            stoppedCallMicros: 0,
+            heldMicros: imageHeldMicros,
+            unconfirmedMicros: imageUnconfirmedMicros,
+            stoppedCallCount,
+          });
+        } else if (imageUnconfirmedMicros > 0) {
+          stopSettlement = Object.freeze({
+            status: 'unconfirmed' as const,
+            totalSpentMicros: assignmentSettled,
+            stoppedCallMicros: 0,
+            heldMicros: 0,
+            unconfirmedMicros: imageUnconfirmedMicros,
+            stoppedCallCount: Math.max(1, unconfirmedHolds.length),
+          });
         } else {
-          imageHeldMicros = 0;
-          stopSettlement = Object.freeze({ status: 'idle' as const, totalSpentMicros: assignmentReserved });
+          stopSettlement = Object.freeze({
+            status: 'idle' as const,
+            totalSpentMicros: assignmentSettled,
+            stoppedCallMicros: 0,
+            heldMicros: 0,
+            unconfirmedMicros: 0,
+          });
         }
         abortWorker();
+        if (worker.spendLedger && (pendingCalls.length > 0 || imageHeldMicros > 0 || imageUnconfirmedMicros > 0)) {
+          startLedgerPoll();
+          void syncFromWorkerLedger();
+        }
         // Retained candidates still own their staged publication data until a new task or disposal.
         const candidates = Object.freeze(view.candidates.map(candidate => candidate.review === 'pending' ? Object.freeze({ ...candidate, review: 'unreviewed' as const, reviewSummary: QUALITY_COPY.stopped }) : candidate));
-        set({ phase: 'stopped', terminalReason: 'stopped', imageHeldMicros, stopSettlement, ...(view.wholePhotoAuthorized ? { wholePhotoAuthorized: null } : {}), candidates, activeRequest: null, requirements: Object.freeze(view.requirements.map(requirement => requirement.proof && requirement.proof.kind !== 'visual' ? { ...requirement, status: 'open' as const, step: null, basis: null } : requirement)), question: null, activeRequirementIds: [], canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('failure', 'The task was stopped.', undefined, undefined, 'stop');
+        set({ phase: 'stopped', terminalReason: 'stopped', partialPreview: null, imageHeldMicros, imageUnconfirmedMicros, unconfirmedHolds, stopSettlement, ...(view.wholePhotoAuthorized ? { wholePhotoAuthorized: null } : {}), candidates, activeRequest: null, requirements: Object.freeze(view.requirements.map(requirement => requirement.proof && requirement.proof.kind !== 'visual' ? { ...requirement, status: 'open' as const, step: null, basis: null } : requirement)), question: null, activeRequirementIds: [], canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('failure', 'The task was stopped.', undefined, undefined, 'stop');
         recordTask('stopped');
       } finally {
         stopTeardown = false;
       }
     },
-    dispose() { if (disposed) return; clearInFlightImageEdit(true); wholePhotoFlag = null; pausedScopeReplay = null; releaseGeneralImagePixelStringCache(); gateAbort.abort(); clearVariantRevoke(); criteriaReconciliation.clear(); candidateDiagnostics.retire(); syncCandidateDiagnostics(); retireDiagnostics(); syncDiagnostics(); disposed = true; workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; endDeadline(); listeners.clear(); },
+    dispose() { if (disposed) return; clearOpenImageCalls(true); wholePhotoFlag = null; pausedScopeReplay = null; releaseGeneralImagePixelStringCache(); gateAbort.abort(); clearVariantRevoke(); criteriaReconciliation.clear(); candidateDiagnostics.retire(); syncCandidateDiagnostics(); retireDiagnostics(); syncDiagnostics(); disposed = true; workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; endDeadline(); listeners.clear(); },
   };
 }

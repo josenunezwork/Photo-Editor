@@ -112,6 +112,34 @@ describe('human image candidates', () => {
     } finally { f.controller.dispose(); }
   });
 
+  it('S5: starting Try 3 more never clears earlier results until a replacement arrives, so stopping keeps them', async () => {
+    const f = fixture();
+    try {
+      await f.controller.start({ ...f.input, maxImageCostMicros: 600_000 });
+      const firstSet = f.controller.getSnapshot().candidates;
+      expect(firstSet).toHaveLength(3);
+
+      let startedSecond!: () => void;
+      const secondStarted = new Promise<void>(resolve => { startedSecond = resolve; });
+      vi.mocked(f.worker.imageVariants!).mockImplementationOnce(() => {
+        startedSecond();
+        return new Promise(() => { /* stopped before any replacement arrives */ });
+      });
+
+      const retrying = f.controller.tryThreeMore!();
+      await secondStarted;
+      // While the new set is running and before any replacement arrives, earlier 3 options STAY intact!
+      expect(f.controller.getSnapshot().candidates).toEqual(firstSet);
+
+      f.controller.stop();
+      // Stopping leaves all 3 earlier results in place.
+      expect(f.controller.getSnapshot().phase).toBe('stopped');
+      expect(f.controller.getSnapshot().candidates).toHaveLength(3);
+      expect(f.controller.getSnapshot().candidates.map(c => c.id)).toEqual(firstSet.map(c => c.id));
+      void retrying;
+    } finally { f.controller.dispose(); }
+  });
+
   it('does not replay the old image prompt after a new direction ends without an image batch', async () => {
     const f = fixture();
     try {

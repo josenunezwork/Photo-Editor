@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { candidateFixtureResult, candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
@@ -37,7 +38,6 @@ function makeTaskFixture(options: Readonly<{
   criticVerdict: 'accept' | 'revise' | 'reject' | 'uncertain';
   pace?: GeneralImagePace;
   twoRequirements?: boolean;
-  stopSettlementTimeoutMs?: number;
 }>) {
   let editIndex = 0;
   let plannerStep = 0;
@@ -110,7 +110,6 @@ function makeTaskFixture(options: Readonly<{
   const controller = createGeneralImageTaskController(worker, canvas, {
     createTaskId: () => `task-${++seq}`,
     createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
-    ...(options.stopSettlementTimeoutMs !== undefined ? { stopSettlementTimeoutMs: options.stopSettlementTimeoutMs } : {}),
   });
   if (options.pace) controller.setPace(options.pace);
   const start = () => controller.start({
@@ -243,66 +242,79 @@ describe('one paid draft per Start policy (no automatic paid repair loop)', () =
   });
 });
 
-describe('Stop always settles in-flight paid reservations', () => {
-  it('settles reported $0.05 usage late after Stop, discards pixels, and leaves $0 held', async () => {
-    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted', stopSettlementTimeoutMs: 5_000 });
-    let resolveEdit!: (result: GeneralImageServiceResult) => void;
-    let imageSignal!: AbortSignal;
-    vi.mocked(f.worker.imageEdit).mockImplementationOnce((_req, signal) => {
-      imageSignal = signal;
-      return new Promise(resolve => { resolveEdit = resolve; });
-    });
+describe('Stop always settles in-flight paid reservations without timeout release (Rulings 1, 2, 3, 4, 5)', () => {
+  it('S3 (5s and 25s): settles reported $0.047 usage late after Stop without a 20s timeout release, discards pixels, and leaves $0 held', async () => {
+    vi.useFakeTimers();
     try {
-      const pending = f.start();
-      await vi.waitFor(() => expect(f.worker.imageEdit).toHaveBeenCalledTimes(1));
-      expect(f.controller.getSnapshot().imageHeldMicros).toBe(1_500_000);
-
-      f.controller.stop();
-      expect(f.worker.cancel).toHaveBeenCalledWith('task-1');
-      // Stop must not abort the settlement channel before the provider's usage arrives.
-      expect(imageSignal.aborted).toBe(false);
-      expect(f.controller.getSnapshot().phase).toBe('stopped');
-      expect(f.controller.getSnapshot().stopSettlement).toEqual({
-        status: 'settling',
-        heldMicros: 1_500_000,
-        timeoutMs: 5_000,
+      const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
+      let resolveEdit!: (result: GeneralImageServiceResult) => void;
+      let imageSignal!: AbortSignal;
+      vi.mocked(f.worker.imageEdit).mockImplementationOnce((_req, signal) => {
+        imageSignal = signal;
+        return new Promise(resolve => { resolveEdit = resolve; });
       });
+      try {
+        const pending = f.start();
+        await vi.waitFor(() => expect(f.worker.imageEdit).toHaveBeenCalledTimes(1));
+        expect(f.controller.getSnapshot().imageHeldMicros).toBe(1_500_000);
 
-      // Provider finishes in the background and reports $0.05 usage late.
-      resolveEdit({
-        pixels: editedPixels(30),
-        summary: 'Late Gemini draft',
-        measurements: {},
-        chargedMicros: 50_000,
-        costStatus: 'actual',
-        reservedMicros: 1_500_000,
-      });
-      await pending;
+        f.controller.stop();
+        expect(f.worker.cancel).toHaveBeenCalledWith('task-1');
+        expect(imageSignal.aborted).toBe(false);
+        expect(f.controller.getSnapshot().phase).toBe('stopped');
+        expect(f.controller.getSnapshot().stopSettlement).toMatchObject({
+          status: 'settling',
+          heldMicros: 1_500_000,
+          totalSpentMicros: 0,
+        });
 
-      const settled = f.controller.getSnapshot();
-      expect(settled.phase).toBe('stopped');
-      expect(settled.imageHeldMicros).toBe(0);
-      expect(settled.imageCostMicros).toBe(50_000);
-      expect(settled.candidates).toEqual([]);
-      expect(settled.imageReceipts).toEqual([
-        expect.objectContaining({ chargedMicros: 50_000, costStatus: 'actual', reservedMicros: 1_500_000 }),
-      ]);
-      expect(settled.stopSettlement).toEqual({
-        status: 'settled',
-        spentMicros: 50_000,
-        totalSpentMicros: 50_000,
-      });
-      expect(generalImageStopSettlementCopy(settled.stopSettlement!)).toBe(
-        'Stopped. $0.05 spent on the image that was in progress; nothing else is held.',
-      );
-      expect(settled.journal.some(entry => entry.summary === 'Stopped. $0.05 spent on the image that was in progress; nothing else is held.')).toBe(true);
+        // 25 seconds later: hold is STILL open (NEVER released because a clock ran out!).
+        await vi.advanceTimersByTimeAsync(25_000);
+        expect(imageSignal.aborted).toBe(false);
+        expect(f.controller.getSnapshot().imageHeldMicros).toBe(1_500_000);
+        expect(f.controller.getSnapshot().stopSettlement?.status).toBe('settling');
+
+        // Provider finishes at 25s and reports $0.047 usage late.
+        resolveEdit({
+          pixels: editedPixels(30),
+          summary: 'Late Gemini draft',
+          measurements: {},
+          chargedMicros: 47_000,
+          costStatus: 'actual',
+          reservedMicros: 1_500_000,
+        });
+        await pending;
+
+        const settled = f.controller.getSnapshot();
+        expect(settled.phase).toBe('stopped');
+        expect(settled.imageHeldMicros).toBe(0);
+        expect(settled.imageUnconfirmedMicros ?? 0).toBe(0);
+        expect(settled.imageCostMicros).toBe(47_000);
+        expect(settled.candidates).toEqual([]);
+        expect(settled.imageReceipts).toEqual([
+          expect.objectContaining({ chargedMicros: 47_000, costStatus: 'actual', reservedMicros: 1_500_000 }),
+        ]);
+        expect(settled.stopSettlement).toMatchObject({
+          status: 'settled',
+          stoppedCallMicros: 47_000,
+          totalSpentMicros: 47_000,
+          heldMicros: 0,
+          unconfirmedMicros: 0,
+        });
+        const sentence = generalImageStopSettlementCopy(settled.stopSettlement!);
+        expect(sentence).not.toMatch(/^Stopped/);
+        expect(sentence).toContain('$0.047');
+        expect(sentence).toContain('nothing is held');
+      } finally {
+        f.controller.dispose();
+      }
     } finally {
-      f.controller.dispose();
+      vi.useRealTimers();
     }
   });
 
-  it('settles via worker 422 receipt error after Stop and charges held cap when provider reports no usage', async () => {
-    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted', stopSettlementTimeoutMs: 5_000 });
+  it('settles via worker 422 receipt error after Stop and labels a no-usage pricing-code figure as estimated', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
     let rejectEdit!: (error: Error) => void;
     vi.mocked(f.worker.imageEdit).mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectEdit = reject; }));
     try {
@@ -311,7 +323,7 @@ describe('Stop always settles in-flight paid reservations', () => {
 
       f.controller.stop();
       rejectEdit(new GeneralImageImageServiceError('unknown', 'sent', undefined, undefined, {
-        chargedMicros: 1_500_000,
+        chargedMicros: 795_456,
         costStatus: 'upper-bound',
         reservedMicros: 1_500_000,
       }));
@@ -319,74 +331,320 @@ describe('Stop always settles in-flight paid reservations', () => {
 
       const settled = f.controller.getSnapshot();
       expect(settled.imageHeldMicros).toBe(0);
-      expect(settled.imageCostMicros).toBe(1_500_000);
-      expect(settled.stopSettlement).toEqual({
-        status: 'settled-cap',
-        spentMicros: 1_500_000,
-        totalSpentMicros: 1_500_000,
+      expect(settled.imageCostMicros).toBe(795_456);
+      expect(settled.stopSettlement).toMatchObject({
+        status: 'settled-estimated',
+        stoppedCallMicros: 795_456,
+        totalSpentMicros: 795_456,
+        estimated: true,
+        heldMicros: 0,
       });
-      expect(generalImageStopSettlementCopy(settled.stopSettlement!)).toContain('$1.50 charged');
-      expect(generalImageStopSettlementCopy(settled.stopSettlement!)).toContain('did not report usage');
-      expect(generalImageStopSettlementCopy(settled.stopSettlement!)).toContain('nothing else is held.');
+      const copy = generalImageStopSettlementCopy(settled.stopSettlement!);
+      expect(copy).toContain('$0.795');
+      expect(copy).toContain('estimated');
+      expect(copy).toContain('did not report usage');
     } finally {
       f.controller.dispose();
     }
   });
 
-  it('releases the hold after the stated timeout when the stub never returns after Stop and says so', async () => {
-    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted', stopSettlementTimeoutMs: 40 });
-    let resolveLate!: (result: GeneralImageServiceResult) => void;
-    let imageSignal!: AbortSignal;
-    vi.mocked(f.worker.imageEdit).mockImplementationOnce((_req, signal) => {
-      imageSignal = signal;
-      return new Promise(resolve => { resolveLate = resolve; });
-    });
+  it('marks an unanswered stopped call as unconfirmed (counted at the held amount, never released to zero)', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
+    let rejectEdit!: (error: Error) => void;
+    vi.mocked(f.worker.imageEdit).mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectEdit = reject; }));
     try {
       const pending = f.start();
       await vi.waitFor(() => expect(f.worker.imageEdit).toHaveBeenCalledTimes(1));
 
       f.controller.stop();
-      expect(f.controller.getSnapshot().imageHeldMicros).toBe(1_500_000);
-
-      await vi.waitFor(() => {
-        expect(f.controller.getSnapshot().stopSettlement?.status).toBe('released-timeout');
-      }, { timeout: 1_000 });
-
-      expect(imageSignal.aborted).toBe(true);
-      const released = f.controller.getSnapshot();
-      expect(released.imageHeldMicros).toBe(0);
-      expect(released.imageCostMicros).toBe(0);
-      expect(released.stopSettlement).toEqual({
-        status: 'released-timeout',
-        releasedMicros: 1_500_000,
-        timeoutMs: 40,
-        totalSpentMicros: 0,
-      });
-      const line = generalImageStopSettlementCopy(released.stopSettlement!);
-      expect(line).toContain('40ms');
-      expect(line).toContain('$1.50 hold was released');
-      expect(line).toContain('nothing else is held.');
-      expect(released.journal.some(entry => entry.summary === line)).toBe(true);
-
-      // A late arrival after timeout is ignored and never resurrects spend or candidates.
-      resolveLate({
-        pixels: editedPixels(40),
-        summary: 'Too late',
-        measurements: {},
-        chargedMicros: 50_000,
-        costStatus: 'actual',
-      });
+      rejectEdit(new GeneralImageImageServiceError('unknown', 'unknown'));
       await pending;
-      expect(f.controller.getSnapshot().imageHeldMicros).toBe(0);
-      expect(f.controller.getSnapshot().imageCostMicros).toBe(0);
-      expect(f.controller.getSnapshot().candidates).toEqual([]);
+
+      const unconfirmed = f.controller.getSnapshot();
+      expect(unconfirmed.imageHeldMicros).toBe(0);
+      expect(unconfirmed.imageUnconfirmedMicros).toBe(1_500_000);
+      expect(unconfirmed.imageCostMicros).toBe(1_500_000);
+      expect(unconfirmed.stopSettlement).toMatchObject({
+        status: 'unconfirmed',
+        totalSpentMicros: 0,
+        heldMicros: 0,
+        unconfirmedMicros: 1_500_000,
+      });
+      expect(generalImageStopSettlementCopy(unconfirmed.stopSettlement!)).toContain(
+        '$1.50 is counted for an image the service has not confirmed.',
+      );
     } finally {
       f.controller.dispose();
     }
   });
 
+  it('S4: Start Again while an earlier call is still open on a $2.00 allowance dispatches zero extra paid calls (never $2.60)', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
+    let resolveFirst!: (result: GeneralImageServiceResult) => void;
+    vi.mocked(f.worker.imageEdit).mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve; }));
+    vi.mocked(f.canvas.capture).mockResolvedValue({
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-1',
+      asset: sourceAsset,
+    });
+    try {
+      const pending = f.controller.start({
+        goal: 'Make locker glass look real.',
+        assets: [sourceAsset, personMask],
+        areaEdit: true,
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 2_000_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      await vi.waitFor(() => expect(f.worker.imageEdit).toHaveBeenCalledTimes(1));
+      f.controller.stop();
+
+      // Call 1 is STILL open ($1.50 held of $2.00 -> $0.50 left < $1.50).
+      // Pressing Start Again MUST NOT dispatch a second paid call!
+      await f.controller.continueAssignment(null);
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+
+      // Call 1 settles at $1.30 -> total spent is $1.30 <= $2.00.
+      resolveFirst({
+        pixels: editedPixels(30),
+        summary: 'First late',
+        measurements: {},
+        chargedMicros: 1_300_000,
+        costStatus: 'actual',
+        reservedMicros: 1_500_000,
+      });
+      await pending;
+      expect(f.controller.getSnapshot().imageCostMicros).toBe(1_300_000);
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('S1: Start Again after a stopped 3-option run always dispatches ONE image, never inheriting 3', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
+    let variantsCalls = 0;
+    f.worker.status = vi.fn(async () => ({
+      ...candidateFixtureStatus,
+      workerId: 'worker-spend',
+      modelRouting: GENERAL_IMAGE_TEST_POLICY,
+      imageService: geminiService,
+    }));
+    f.worker.imageVariants = vi.fn(async req => {
+      variantsCalls += 1;
+      return candidateFixtureResult(req, req.variants.map((_v, ordinal) => ({
+        kind: 'failed' as const,
+        receipt: { taskId: req.taskId, intentEpoch: req.intentEpoch, batchId: 'batch', variantId: `v-${ordinal}`, ordinal, reservedMicros: 1_500_000, retainedMicros: 47_000, dispatch: 'sent' as const, dispatchedAt: 1, settledAt: 2, actual: { chargedMicros: 47_000, costStatus: 'actual' as const, reservedMicros: 1_500_000, usage: { textInputTokens: 1, imageInputTokens: 1, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1 } } },
+        failure: { code: 'image-service-failed' as const, kind: 'unknown' as const, dispatch: 'sent' as const },
+      })));
+    });
+    f.worker.selectImageVariants = vi.fn();
+    f.worker.finishImageVariants = vi.fn(async req => ({ ...req, finished: true as const }));
+    f.worker.revokeImageVariants = vi.fn();
+    vi.mocked(f.canvas.capture).mockResolvedValue({
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-1',
+      asset: sourceAsset,
+    });
+    try {
+      await f.controller.start({
+        candidateCount: 3,
+        goal: 'Make locker glass look real.',
+        assets: [sourceAsset, personMask],
+        areaEdit: true,
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 10_000_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      expect(variantsCalls).toBe(1);
+      f.controller.stop();
+
+      // Start Again (continueAssignment) MUST dispatch ONE single edit, NEVER another 3-option batch!
+      await f.controller.continueAssignment(null);
+      expect(variantsCalls).toBe(1);
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('S1 + Ruling 4: continueWithThreeOptions is explicit, and correct() after 3 options dispatches at most 1 image', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
+    let variantsCalls = 0;
+    f.worker.status = vi.fn(async () => ({
+      ...candidateFixtureStatus,
+      workerId: 'worker-spend',
+      modelRouting: GENERAL_IMAGE_TEST_POLICY,
+      imageService: geminiService,
+    }));
+    f.worker.imageVariants = vi.fn(async req => {
+      variantsCalls += 1;
+      return candidateFixtureResult(req, req.variants.map((_v, ordinal) => ({
+        kind: 'failed' as const,
+        receipt: { taskId: req.taskId, intentEpoch: req.intentEpoch, batchId: 'batch', variantId: `v-${ordinal}`, ordinal, reservedMicros: 1_500_000, retainedMicros: 47_000, dispatch: 'sent' as const, dispatchedAt: 1, settledAt: 2, actual: { chargedMicros: 47_000, costStatus: 'actual' as const, reservedMicros: 1_500_000, usage: { textInputTokens: 1, imageInputTokens: 1, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1 } } },
+        failure: { code: 'image-service-failed' as const, kind: 'unknown' as const, dispatch: 'sent' as const },
+      })));
+    });
+    f.worker.selectImageVariants = vi.fn();
+    f.worker.finishImageVariants = vi.fn(async req => ({ ...req, finished: true as const }));
+    f.worker.revokeImageVariants = vi.fn();
+    vi.mocked(f.canvas.capture).mockResolvedValue({
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-1',
+      asset: sourceAsset,
+    });
+    try {
+      await f.controller.start({
+        candidateCount: 3,
+        goal: 'Make locker glass look real.',
+        assets: [sourceAsset, personMask],
+        areaEdit: true,
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 10_000_000,
+        maxModelCostMicros: 20_000_000,
+      });
+      expect(variantsCalls).toBe(1);
+      f.controller.stop();
+
+      // Explicit continueWithThreeOptions dispatches a 3-option batch.
+      await f.controller.continueWithThreeOptions!(null);
+      expect(variantsCalls).toBe(2);
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(0);
+
+      // Stopping and calling continueAssignment (Start Again) still dispatches only 1 image.
+      f.controller.stop();
+      await f.controller.continueAssignment(null);
+      expect(variantsCalls).toBe(2);
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('S2 + Ruling 1 & 2: polls worker.spendLedger after stopping 3 in-flight variants and settles all 3 late + supports clearing unconfirmed holds', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
+    let ledgerState: 'held' | 'settled' | 'unconfirmed' | 'cleared' = 'held';
+    let lastAssignmentId = '';
+    let lastTaskId = '';
+    f.worker.status = vi.fn(async () => ({
+      ...candidateFixtureStatus,
+      workerId: 'worker-spend',
+      modelRouting: GENERAL_IMAGE_TEST_POLICY,
+      imageService: geminiService,
+    }));
+    let rejectVariants!: (err: Error) => void;
+    f.worker.imageVariants = vi.fn((req, signal) => {
+      lastTaskId = req.taskId;
+      return new Promise((_resolve, reject) => {
+        rejectVariants = reject;
+        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    });
+    f.worker.selectImageVariants = vi.fn();
+    f.worker.finishImageVariants = vi.fn(async req => ({ ...req, finished: true as const }));
+    f.worker.revokeImageVariants = vi.fn();
+    const makeLedger = () => {
+      const calls = [0, 1, 2].map(idx => {
+        if (ledgerState === 'held') {
+          return { reservationId: `res-${idx}`, assignmentId: lastAssignmentId, taskId: lastTaskId, status: 'held' as const, reservedMicros: 1_500_000, heldAt: 1 };
+        }
+        if (ledgerState === 'settled') {
+          return { reservationId: `res-${idx}`, assignmentId: lastAssignmentId, taskId: lastTaskId, status: 'settled' as const, reservedMicros: 1_500_000, heldAt: 1, chargedMicros: 47_000, costStatus: 'actual' as const, overageMicros: 0, usage: { textInputTokens: 1, imageInputTokens: 1, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1 }, settledAt: 2 };
+        }
+        if (ledgerState === 'unconfirmed') {
+          return { reservationId: `res-${idx}`, assignmentId: lastAssignmentId, taskId: lastTaskId, status: 'unconfirmed' as const, reservedMicros: 1_500_000, heldAt: 1 };
+        }
+        return { reservationId: `res-${idx}`, assignmentId: lastAssignmentId, taskId: lastTaskId, status: 'cleared' as const, reservedMicros: 1_500_000, heldAt: 1, clearedAt: 3 };
+      });
+      const settledMicros = ledgerState === 'settled' ? 141_000 : 0;
+      const heldMicros = ledgerState === 'held' ? 4_500_000 : 0;
+      const unconfirmedMicros = ledgerState === 'unconfirmed' ? 4_500_000 : 0;
+      return {
+        assignmentId: lastAssignmentId,
+        allowanceMicros: 10_000_000,
+        settledMicros,
+        heldMicros,
+        unconfirmedMicros,
+        remainingMicros: 10_000_000 - settledMicros - heldMicros - unconfirmedMicros,
+        calls,
+      };
+    };
+    f.worker.spendLedger = vi.fn(async assignmentId => {
+      if (assignmentId) lastAssignmentId = assignmentId;
+      const assignment = makeLedger();
+      return { version: GENERAL_IMAGE_PROTOCOL, assignment, unconfirmed: assignment.calls.filter(c => c.status === 'unconfirmed') };
+    });
+    f.worker.clearUnconfirmedHold = vi.fn(async reservationId => {
+      ledgerState = 'cleared';
+      const assignment = makeLedger();
+      return { version: GENERAL_IMAGE_PROTOCOL, cleared: true as const, reservationId, assignment, unconfirmed: assignment.calls.filter(c => c.status === 'unconfirmed') };
+    });
+    // Use a fast poll interval for test speed.
+    const fastController = createGeneralImageTaskController(f.worker, f.canvas, {
+      createTaskId: () => `fast-${Math.random().toString(36).slice(2, 8)}`,
+      createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+      spendLedgerPollMs: 25,
+    });
+    try {
+      const pending = fastController.start({
+        candidateCount: 3,
+        goal: 'Make locker glass look real.',
+        assets: [sourceAsset, personMask],
+        areaEdit: true,
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 10_000_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      await vi.waitFor(() => expect(f.worker.imageVariants).toHaveBeenCalledTimes(1));
+      lastAssignmentId = fastController.getSnapshot().assignmentId!;
+
+      fastController.stop();
+      await pending;
+
+      // Immediately after Stop, all 3 holds ($4.50) remain counted while settling in the worker.
+      expect(fastController.getSnapshot().imageHeldMicros).toBe(4_500_000);
+      expect(fastController.getSnapshot().stopSettlement?.status).toBe('settling');
+
+      // Worker settles all 3 late at $0.047 each ($0.141 total) -> controller picks it up from ledger.
+      ledgerState = 'settled';
+      await vi.waitFor(() => expect(fastController.getSnapshot().stopSettlement?.status).toBe('settled'));
+      expect(fastController.getSnapshot().imageHeldMicros).toBe(0);
+      expect(fastController.getSnapshot().imageCostMicros).toBe(141_000);
+      expect(fastController.getSnapshot().stopSettlement).toMatchObject({
+        status: 'settled',
+        totalSpentMicros: 141_000,
+        stoppedCallMicros: 141_000,
+        stoppedCallCount: 3,
+      });
+
+      // Also verify clearUnconfirmedHold updates the view from the worker's response.
+      ledgerState = 'unconfirmed';
+      await fastController.refreshSpendLedger!();
+      expect(fastController.getSnapshot().imageUnconfirmedMicros).toBe(4_500_000);
+      await fastController.clearUnconfirmedHold!('res-0');
+      expect(fastController.getSnapshot().imageUnconfirmedMicros).toBe(0);
+      expect(fastController.getSnapshot().imageCostMicros).toBe(0);
+      void rejectVariants;
+    } finally {
+      fastController.dispose();
+      f.controller.dispose();
+    }
+  });
+
   it('aborts and cancels cleanly when disposed while a paid call is in flight', async () => {
-    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted', stopSettlementTimeoutMs: 5_000 });
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
     let imageSignal!: AbortSignal;
     let rejectEdit!: (error: Error) => void;
     vi.mocked(f.worker.imageEdit).mockImplementationOnce((_req, signal) => {

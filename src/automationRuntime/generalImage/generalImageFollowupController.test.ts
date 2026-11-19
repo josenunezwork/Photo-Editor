@@ -314,3 +314,83 @@ it('shows the whole-photo question instead of "couldn’t make that change" whil
   expect(session.snapshot().notice).toBeNull();
   controller.dispose();
 });
+
+it('S5: preserves phase stopped, stopSettlement with combined spend, canContinue, and the prior result when a follow-up pass is stopped', async () => {
+  const sourceBytes = new Uint8Array(4 * 2 * 4).fill(120);
+  const source: GeneralImageAsset = { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(4, 2, sourceBytes)! };
+  const maskBytes = new Uint8Array(4 * 2 * 4);
+  for (let i = 0; i < 4; i += 1) maskBytes.set([255, 255, 255, 255], i * 4);
+  const mask: GeneralImageAsset = { id: 'mask', name: 'area', role: 'mask', ...encodeGeneralImagePixels(4, 2, maskBytes)! };
+  const imageService = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'fixed' };
+  let passNumber = 0;
+  let resolveSecond!: (result: import('@/lib/automation/generalImage/types').GeneralImageServiceResult) => void;
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService }),
+    propose: vi.fn(async request => generalImageTestTurn(request, request.role === 'critic'
+      ? { kind: 'critique', verdict: 'accept', summary: 'Done.', issues: [] }
+      : { kind: 'image-edit', sourceAssetId: 'source', maskAssetId: 'mask', prompt: request.goal, explanation: 'Edit photo.' })),
+    experiment: vi.fn(),
+    imageEdit: vi.fn(async request => {
+      passNumber += 1;
+      const bytes = new Uint8Array(decodeGeneralImagePixels(request.source)!);
+      bytes[0] = Math.min(255, bytes[0]! + 20 * passNumber);
+      const reply = { pixels: encodeGeneralImagePixels(request.source.width, request.source.height, bytes)!, summary: `Edited pass ${passNumber}.`, measurements: {}, chargedMicros: 47_000, costStatus: 'actual' as const, reservedMicros: 1_500_000 };
+      if (passNumber === 1) return reply;
+      return new Promise(resolve => { resolveSecond = resolve; });
+    }),
+    cancel: vi.fn().mockResolvedValue(undefined),
+  };
+  const canvas: GeneralImageCanvasPort = {
+    capture: vi.fn(),
+    publish: vi.fn(),
+  };
+  let task = 0;
+  const controller = createGeneralImageFollowupController(
+    () => createGeneralImageTaskController(worker, canvas, { createTaskId: () => `task-${++task}`, createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) }),
+    canvas,
+    GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall,
+  );
+  const session = generalImageFollowups(controller)!;
+
+  try {
+    await controller.start({ goal: 'Warm the area', assets: [source, mask], areaEdit: true, areaOrigin: 'person', binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'k-1', sharePreviews: false, maxImageCostMicros: 4_000_000, maxModelCostMicros: 2_000_000 });
+    expect(controller.getSnapshot().phase).toBe('ready');
+    expect(controller.getSnapshot().imageCostMicros).toBe(47_000);
+
+    const pass2 = session.send('make it warmer still');
+    await vi.waitFor(() => expect(worker.imageEdit).toHaveBeenCalledTimes(2));
+
+    controller.stop();
+    const stoppedWhileSettling = controller.getSnapshot();
+    expect(stoppedWhileSettling.phase).toBe('stopped');
+    expect(stoppedWhileSettling.stopSettlement?.status).toBe('settling');
+    expect(stoppedWhileSettling.candidates).toHaveLength(1);
+
+    resolveSecond({
+      pixels: encodeGeneralImagePixels(4, 2, sourceBytes)!,
+      summary: 'Late pass 2',
+      measurements: {},
+      chargedMicros: 47_000,
+      costStatus: 'actual',
+      reservedMicros: 1_500_000,
+    });
+    await pass2;
+
+    const finalView = controller.getSnapshot();
+    expect(finalView.phase).toBe('stopped');
+    expect(finalView.canContinue).toBe(true);
+    expect(finalView.imageCostMicros).toBe(94_000);
+    expect(finalView.imageHeldMicros).toBe(0);
+    expect(finalView.stopSettlement).toMatchObject({
+      status: 'settled',
+      totalSpentMicros: 94_000,
+      stoppedCallMicros: 47_000,
+      heldMicros: 0,
+    });
+    // Earlier pass 1 result is still preserved as the last result.
+    expect(finalView.candidates).toHaveLength(1);
+    expect(finalView.selectedCandidateId).toBe(finalView.candidates[0]!.id);
+  } finally {
+    controller.dispose();
+  }
+});
