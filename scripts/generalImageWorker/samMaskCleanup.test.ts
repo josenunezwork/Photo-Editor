@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
-import { cleanSam31ResponseMasks, cleanSamMask, growTextOverlayMask, TEXT_OVERLAY_MIN_DILATE_AT_1000, TEXT_OVERLAY_SHADOW_SEARCH_MAX_PX } from './samMaskCleanup';
+import { cleanSam31ResponseMasks, cleanSamMask, growTextOverlayMask, refineRecolorProductMask, TEXT_OVERLAY_MIN_DILATE_AT_1000, TEXT_OVERLAY_SHADOW_SEARCH_MAX_PX } from './samMaskCleanup';
 
 function mask(width: number, height: number, fill: (x: number, y: number) => boolean): Uint8Array {
   const alpha = new Uint8Array(width * height);
@@ -124,22 +124,23 @@ describe('cleanSam31ResponseMasks', () => {
   });
 });
 
+function makeRgba(width: number, height: number, fill: readonly [number, number, number, number]): Uint8Array {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < rgba.length; i += 4) {
+    rgba[i] = fill[0]; rgba[i + 1] = fill[1]; rgba[i + 2] = fill[2]; rgba[i + 3] = fill[3];
+  }
+  return rgba;
+}
+function paintRect(rgba: Uint8Array, width: number, x0: number, y0: number, bw: number, bh: number, color: readonly [number, number, number, number]): void {
+  for (let y = y0; y < y0 + bh; y += 1) {
+    for (let x = x0; x < x0 + bw; x += 1) {
+      const off = (y * width + x) * 4;
+      rgba[off] = color[0]; rgba[off + 1] = color[1]; rgba[off + 2] = color[2]; rgba[off + 3] = color[3];
+    }
+  }
+}
+
 describe('growTextOverlayMask shadow and halo dilation', () => {
-  function makeRgba(width: number, height: number, fill: readonly [number, number, number, number]): Uint8Array {
-    const rgba = new Uint8Array(width * height * 4);
-    for (let i = 0; i < rgba.length; i += 4) {
-      rgba[i] = fill[0]; rgba[i + 1] = fill[1]; rgba[i + 2] = fill[2]; rgba[i + 3] = fill[3];
-    }
-    return rgba;
-  }
-  function paintRect(rgba: Uint8Array, width: number, x0: number, y0: number, bw: number, bh: number, color: readonly [number, number, number, number]): void {
-    for (let y = y0; y < y0 + bh; y += 1) {
-      for (let x = x0; x < x0 + bw; x += 1) {
-        const off = (y * width + x) * 4;
-        rgba[off] = color[0]; rgba[off + 1] = color[1]; rgba[off + 2] = color[2]; rgba[off + 3] = color[3];
-      }
-    }
-  }
 
   it('defaults to at least 8 px at 1000 px scale without falsely inflating on a dark bronze surface', () => {
     expect(TEXT_OVERLAY_MIN_DILATE_AT_1000).toBe(8);
@@ -182,5 +183,59 @@ describe('growTextOverlayMask shadow and halo dilation', () => {
     expect(grown.radiusPx).toBeGreaterThanOrEqual(11);
     expect(grown.radiusPx).toBeLessThanOrEqual(16);
     expect(grown.alpha[(450 - 11) * w + 400]).toBe(255);
+  });
+});
+
+describe('refineRecolorProductMask', () => {
+  it('excludes studio-white perforation holes and dilates 4 px into missed neutral steel without painting background or nearby badge', () => {
+    const w = 160;
+    const h = 120;
+    const rgba = makeRgba(w, h, [255, 255, 255, 255]);
+    // Grey steel locker panel [30..120) x [20..100)
+    paintRect(rgba, w, 30, 20, 90, 80, [176, 174, 171, 255]);
+    // Studio-white diamond/square vent holes inside the panel
+    paintRect(rgba, w, 85, 35, 6, 6, [255, 255, 255, 255]);
+    paintRect(rgba, w, 100, 55, 6, 6, [255, 255, 255, 255]);
+    // Dark corner badge separated by a 2 px white gap at x=122..145
+    paintRect(rgba, w, 122, 85, 23, 18, [30, 50, 80, 255]);
+    // SAM mask stops 4 px short on top and right, and erroneously covers the white vent holes
+    const sam = mask(w, h, rect(30, 24, 116, 100));
+
+    const refined = refineRecolorProductMask(sam, rgba, w, h);
+    expect(refined.studioWhiteBackground).toBe(true);
+    expect(refined.excludedWhiteHolePixels).toBe(72);
+    expect(refined.dilatedPixels).toBeGreaterThan(500);
+    // White vent holes are excluded
+    expect(refined.alpha[37 * w + 87]).toBe(0);
+    expect(refined.alpha[57 * w + 102]).toBe(0);
+    // Missed 4 px steel edge is included
+    expect(refined.alpha[20 * w + 70]).toBe(255);
+    expect(refined.alpha[60 * w + 119]).toBe(255);
+    // Exterior white background and badge across the 2 px gap remain 0
+    expect(refined.alpha[19 * w + 70]).toBe(0);
+    expect(refined.alpha[60 * w + 120]).toBe(0);
+    expect(refined.alpha[92 * w + 130]).toBe(0);
+  });
+
+  it('dilates a chromatic tan surface by 4 px guarded against white background and skips white products', () => {
+    const w = 160;
+    const h = 120;
+    const rgba = makeRgba(w, h, [255, 255, 255, 255]);
+    paintRect(rgba, w, 30, 20, 90, 80, [218, 186, 150, 255]);
+    const sam = mask(w, h, rect(34, 24, 116, 96));
+    const refined = refineRecolorProductMask(sam, rgba, w, h, { dilateRadiusPx: 4 });
+    expect(refined.alpha[20 * w + 70]).toBe(255);
+    expect(refined.alpha[60 * w + 30]).toBe(255);
+    expect(refined.alpha[60 * w + 119]).toBe(255);
+    expect(refined.alpha[19 * w + 70]).toBe(0);
+    expect(refined.alpha[60 * w + 120]).toBe(0);
+
+    // White product on white background must not be erased
+    const whiteRgba = makeRgba(w, h, [255, 255, 255, 255]);
+    paintRect(whiteRgba, w, 30, 20, 90, 80, [245, 245, 245, 255]);
+    const whiteMask = mask(w, h, rect(30, 20, 120, 100));
+    const whiteRes = refineRecolorProductMask(whiteMask, whiteRgba, w, h);
+    expect(whiteRes.excludedWhiteHolePixels).toBe(0);
+    expect(whiteRes.alpha[50 * w + 60]).toBe(255);
   });
 });

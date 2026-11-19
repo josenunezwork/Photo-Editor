@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/localRepairInputTypes';
 import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
-import { formatUpscaleHonestyMessage, prepareGeneralImageModelContract, upscaleExceedsSourceDimensions, validateGeneralImageModelProposal } from './modelContract';
+import { formatUpscaleHonestyMessage, isRecolorPerimeterFleckRepair, prepareGeneralImageModelContract, upscaleExceedsSourceDimensions, validateGeneralImageModelProposal } from './modelContract';
 import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
 interface BenchTask {
@@ -344,5 +344,71 @@ describe('bench planner policy contracts', () => {
     };
     expect(ajv.validate(repairContract.schema, invalidMixed)).toBe(false);
     expect(() => validateGeneralImageModelProposal(invalidMixed, repairReq)).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
+  });
+
+  it('keeps perimeter-fleck and thin edge-strip recolour repairs strictly on device (T11, T12) while still allowing image-edit for gate/material failures', () => {
+    const ajv = new Ajv();
+    for (const [taskId, feedback] of [
+      ['T11-recolor-92', 'Recolored the locker dark blue but left patchy gray along the top rail and right upright.'],
+      ['T12-recolor-95', 'Original tan paint remains on the top rail and outer uprights. A tan patch remains on the short recessed foot beneath the right door.'],
+    ] as const) {
+      const req = makeBenchPlannerRequest(taskId, { width: 1000, height: 1000 }, {
+        step: 5,
+        planAllowed: false,
+        routing: { route: 'repair', reason: 'candidate-revision' },
+        feedback,
+      });
+      expect(isRecolorPerimeterFleckRepair(req), taskId).toBe(true);
+      const contract = prepareGeneralImageModelContract(req);
+      expect(contract.turnGuidance, taskId).not.toContain('Image allowance left unused at the deadline is wasted');
+      expect(contract.turnGuidance, taskId).toContain('keep this repair strictly on device');
+
+      const paidRepair = {
+        proposal: {
+          kind: 'image-edit',
+          prompt: 'LOCAL EDIT: Recolour the remaining tan paint along the top rail and outer uprights.',
+          sourceAssetId: 'source',
+          maskAssetId: null,
+          explanation: 'Patch edge flecks with image-edit.',
+          targetRegionId: null,
+          requirementIds: ['req-1'],
+        },
+      };
+      expect(ajv.validate(contract.schema, paidRepair), taskId).toBe(false);
+      expect(() => validateGeneralImageModelProposal(paidRepair, req), taskId).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
+
+      const localExperiment = {
+        proposal: {
+          kind: 'experiment',
+          program: "def edit(images, context):\n    return {'pixels': images[context['sourceAssetId']].copy(), 'summary': 'Refined the dark blue edges.', 'measurements': {'ok': 1}}",
+          explanation: 'Extend the mask and rerun recolor_to_target on device.',
+          targetRegionId: null,
+          requirementIds: ['req-1'],
+        },
+      };
+      expect(ajv.validate(contract.schema, localExperiment), taskId).toBe(true);
+      expect(validateGeneralImageModelProposal(localExperiment, req)).toMatchObject({ kind: 'experiment' });
+    }
+
+    // Delivery-gate failure or material-synthesis feedback still allows image-edit so legitimate synthesis is never deadlocked.
+    const gateFailReq = makeBenchPlannerRequest('T12-recolor-95', { width: 1000, height: 1000 }, {
+      step: 5,
+      planAllowed: false,
+      routing: { route: 'repair', reason: 'candidate-revision' },
+      feedback: 'The delivery gate failed product-hue and material synthesis is required for a brushed finish change.',
+    });
+    expect(isRecolorPerimeterFleckRepair(gateFailReq)).toBe(false);
+    const gateFailContract = prepareGeneralImageModelContract(gateFailReq);
+    expect(ajv.validate(gateFailContract.schema, {
+      proposal: {
+        kind: 'image-edit',
+        prompt: 'LOCAL EDIT: Apply brushed dark blue finish.',
+        sourceAssetId: 'source',
+        maskAssetId: null,
+        explanation: 'Use image-edit after gate failure.',
+        targetRegionId: null,
+        requirementIds: ['req-1'],
+      },
+    })).toBe(true);
   });
 });
