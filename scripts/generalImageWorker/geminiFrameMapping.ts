@@ -155,7 +155,7 @@ export interface GeminiFocusWindow {
   readonly height: number;
   readonly mapping: GeminiFrameMapping;
 }
-export const GEMINI_FOCUS_WINDOW_LIMITS = Object.freeze({ maxBoxAreaFraction: 0.68, minMarginPixels: 64, marginOfLongSide: 0.24, minLinearScaleGain: 1.25 });
+export const GEMINI_FOCUS_WINDOW_LIMITS = Object.freeze({ maxBoxAreaFraction: 0.68, minMarginPixels: 64, marginOfLongSide: 0.24, minLinearScaleGain: 1.25, maxAspectDistortion: 1.06 });
 /** Grows [start, end) to `length` about its centre, then shifts it inside [0, limit) without uncovering the original span. */
 function growSpan(start: number, end: number, length: number, limit: number): readonly [number, number] {
   const size = Math.min(limit, Math.max(end - start, length));
@@ -205,18 +205,26 @@ export function planGeminiFocusWindow(
   const snappedHeight = Math.max(y1 - y0, Math.round((x1 - x0) / ratio), Math.ceil(carrierHeight / 8));
   [x0, x1] = growSpan(x0, x1, snappedWidth, sourceWidth);
   [y0, y1] = growSpan(y0, y1, snappedHeight, sourceHeight);
-  // If one axis hit the frame edge, trim excess context margin on the other axis so aspect stays inside the 1.25x mapping limit.
-  const maxAdmittedWidth = Math.floor((y1 - y0) * ratio * 1.24);
-  if (x1 - x0 > maxAdmittedWidth && boxWidth <= maxAdmittedWidth) {
-    [x0, x1] = trimMarginSpan(x0, x1, minX, maxX + 1, maxAdmittedWidth);
+  // If one axis hit the frame edge, trim only excess context margin above the minimum 64 px band so aspect stays within maxAspectDistortion.
+  const minMargin = GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels;
+  const maxDistortion = GEMINI_FOCUS_WINDOW_LIMITS.maxAspectDistortion;
+  const protectedStartX = Math.max(0, minX - minMargin);
+  const protectedEndX = Math.min(sourceWidth, maxX + 1 + minMargin);
+  const protectedStartY = Math.max(0, minY - minMargin);
+  const protectedEndY = Math.min(sourceHeight, maxY + 1 + minMargin);
+  const maxAdmittedWidth = Math.floor((y1 - y0) * ratio * maxDistortion);
+  if (x1 - x0 > maxAdmittedWidth && protectedEndX - protectedStartX <= maxAdmittedWidth) {
+    [x0, x1] = trimMarginSpan(x0, x1, protectedStartX, protectedEndX, maxAdmittedWidth);
   }
-  const maxAdmittedHeight = Math.floor((x1 - x0) / ratio * 1.24);
-  if (y1 - y0 > maxAdmittedHeight && boxHeight <= maxAdmittedHeight) {
-    [y0, y1] = trimMarginSpan(y0, y1, minY, maxY + 1, maxAdmittedHeight);
+  const maxAdmittedHeight = Math.floor((x1 - x0) / ratio * maxDistortion);
+  if (y1 - y0 > maxAdmittedHeight && protectedEndY - protectedStartY <= maxAdmittedHeight) {
+    [y0, y1] = trimMarginSpan(y0, y1, protectedStartY, protectedEndY, maxAdmittedHeight);
   }
   if (x1 - x0 === sourceWidth && y1 - y0 === sourceHeight) return null;
   const mapping = createGeminiFrameMapping(x1 - x0, y1 - y0, carrierWidth, carrierHeight);
   if (!mapping) return null;
+  // Focus windows must stay near-isotropic so the image model never receives a heavily stretched crop that defeats alignment.
+  if (Math.max(mapping.scaleX / mapping.scaleY, mapping.scaleY / mapping.scaleX) > maxDistortion) return null;
   const fullW = fullFrameCarrier?.width ?? carrierWidth;
   const fullH = fullFrameCarrier?.height ?? carrierHeight;
   const fullFrameLinearScale = Math.min(fullW / sourceWidth, fullH / sourceHeight);

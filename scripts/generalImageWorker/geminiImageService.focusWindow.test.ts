@@ -140,6 +140,19 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     // Unmasked 1500x1000 (> 1024) -> 2K full frame; unmasked 1000x1000 (<= 1024) -> 1K full frame.
     expect(selectGeminiFullFramePlan(1500, 1000, null, 'Harmonize lighting.', 'auto', 'auto')).toMatchObject({ imageSize: '2K', focus: null });
     expect(selectGeminiFullFramePlan(1000, 1000, null, 'Harmonize lighting.', 'auto', 'auto')).toMatchObject({ imageSize: '1K', focus: null });
+
+    // T2-composite repair IE1 (two finding rects spanning 629x473 in 1376x695): must pick undistorted landscape 3:2 (1264x848),
+    // never portrait 3:4 (896x1200) which caused a 1.239x vertical stretch and 7 px side margins.
+    const t2Mask = new Uint8Array(1376 * 695 * 4);
+    for (const r of [{ x: 625, y: 580, w: 151, h: 66 }, { x: 147, y: 173, w: 76, h: 74 }]) {
+      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) t2Mask[(y * 1376 + x) * 4 + 3] = 255;
+    }
+    const t2Plan = selectGeminiFullFramePlan(1376, 695, t2Mask, 'LOCAL EDIT: Repair the locker-to-floor join within the approved repair area.', 'auto', 'auto')!;
+    expect(t2Plan).not.toBeNull();
+    expect(t2Plan.focus).not.toBeNull();
+    expect(t2Plan.canvas).toMatchObject({ ratio: '3:2', width: 1264, height: 848 });
+    const t2Distortion = Math.max(t2Plan.mapping.scaleX / t2Plan.mapping.scaleY, t2Plan.mapping.scaleY / t2Plan.mapping.scaleX);
+    expect(t2Distortion).toBeLessThanOrEqual(1.06);
   });
 
   it('sends zero reference bytes when approvedReference is absent, attaches only when disclosed, and fails closed if undisclosed', async () => {
