@@ -674,11 +674,29 @@ it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the 
   const input = join(root, 'in'), out = join(root, 'out');
   await mkdir(input);
   const w = 600, h = 600;
-  const rgba = new Uint8Array(w * h * 4).fill(255);
-  for (let y = 60; y < 520; y++) {
-    for (let x = 160; x < 440; x++) rgba.set([64, 82, 108, 255], (y * w + x) * 4);
+  const paintSharedCornerBadge = (rgba: Uint8Array) => {
+    for (let y = h - 54; y < h - 14; y++) {
+      for (let x = w - 138; x < w - 14; x++) {
+        const rx = x - (w - 138), ry = y - (h - 54);
+        const border = rx < 3 || rx >= 121 || ry < 3 || ry >= 37;
+        const letter = ry >= 10 && ry < 30 && ((rx >= 14 && rx < 34) || (rx >= 46 && rx < 68) || (rx >= 80 && rx < 106));
+        if (border || letter) rgba.set([36, 72, 132, 255], (y * w + x) * 4);
+      }
+    }
+  };
+  const products = [
+    { name: 'locker-1.png', x: 160, y: 60, pw: 280, ph: 460, rgb: [64, 82, 108] as const },
+    { name: 'locker-2.png', x: 110, y: 65, pw: 310, ph: 450, rgb: [128, 76, 62] as const },
+    { name: 'locker-3.png', x: 190, y: 50, pw: 240, ph: 440, rgb: [54, 114, 78] as const },
+  ];
+  for (const p of products) {
+    const rgba = new Uint8Array(w * h * 4).fill(255);
+    for (let y = p.y; y < p.y + p.ph; y++) {
+      for (let x = p.x; x < p.x + p.pw; x++) rgba.set([p.rgb[0], p.rgb[1], p.rgb[2], 255], (y * w + x) * 4);
+    }
+    paintSharedCornerBadge(rgba);
+    await writeFile(join(input, p.name), encodeRgba8Png({ width: w, height: h, data: rgba }));
   }
-  await writeFile(join(input, 'locker.png'), encodeRgba8Png({ width: w, height: h, data: rgba }));
 
   const logoRgba = new Uint8Array(80 * 20 * 4);
   for (let i = 0; i < 80 * 20; i++) logoRgba.set([20, 42, 74, 255], i * 4);
@@ -697,9 +715,9 @@ it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the 
       whenTooSmall: 'keep-size' as const,
     },
   };
-  const receipt = await runMethodFiles({ method, input, out, jobs: 1, execute: executeMethodWork, brandMarks: 'off' });
-  expect(receipt).toMatchObject({ count: 1, written: 1, needsCheck: 0 });
-  const outPng = await decodeRgba8Png(await readFile(join(out, '0001-locker.png-result.png')));
+  const receipt = await runMethodFiles({ method, input, out, jobs: 1, execute: executeMethodWork, brandMarks: 'auto' });
+  expect(receipt).toMatchObject({ count: 3, written: 3, needsCheck: 0 });
+  const outPng = await decodeRgba8Png(await readFile(join(out, '0001-locker-1.png-result.png')));
   // At 1000x1000, 23% width = 230x58, insetX = 15 -> x=755..984, insetY = 21 -> y=921..978.
   const insideLogo = (950 * 1000 + 980) * 4;
   expect(Array.from(outPng.data.slice(insideLogo, insideLogo + 3))).toEqual([20, 42, 74]);
@@ -707,4 +725,9 @@ it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the 
   expect(Array.from(outPng.data.slice(rightMargin, rightMargin + 3))).toEqual([255, 255, 255]);
   const bottomMargin = (985 * 1000 + 900) * 4;
   expect(Array.from(outPng.data.slice(bottomMargin, bottomMargin + 3))).toEqual([255, 255, 255]);
+
+  // With brandMarks off (no shared logo learned), replace holds every photo rather than staging a replacement.
+  const outOff = join(root, 'out-off');
+  const offReceipt = await runMethodFiles({ method, input, out: outOff, jobs: 1, execute: executeMethodWork, brandMarks: 'off' });
+  expect(offReceipt).toMatchObject({ count: 3, written: 0, needsCheck: 3 });
 });
