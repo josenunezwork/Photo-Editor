@@ -132,4 +132,12 @@ describe('General Image launcher recipient configuration', () => {
       expect(() => generalImageLauncherBackendConfiguration(invalid)).toThrow();
     }
   });
+
+  it('parses --model-service-tier default|fast and refuses unsupported values', () => {
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli']).modelServiceTier).toBeUndefined();
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--model-service-tier', 'default']).modelServiceTier).toBe('default');
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--model-service-tier', 'fast']).modelServiceTier).toBe('fast');
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--model-service-tier', 'ultrafast'])).toThrow('--model-service-tier');
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--model-service-tier'])).toThrow('--model-service-tier');
+  });
 });

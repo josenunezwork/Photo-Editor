@@ -65,4 +65,24 @@ describe('negotiated region chains', () => {
       expect(() => validateGeneralImageModelProposal({ proposal }, { ...request, ...unavailable })).toThrow(expect.objectContaining({ reason: 'invalid-proposal', detail: expect.stringContaining('not allowed') }));
     }
   });
+
+  it('allows a single-intent chain as plan.initialAction with null requirementIds and enforces the same bounds', () => {
+    const initialChain = { ...proposal, edit: { stepId: '$2', prompt: 'Replace the background', requirementIds: null } };
+    const planWithChain = {
+      kind: 'plan',
+      requirements: ['Replace the background while protecting the foreground.'],
+      methodRequirements: [],
+      summary: 'Segment, invert, and edit in one chained step.',
+      initialAction: initialChain,
+    };
+    const schema = prepareGeneralImageModelContract(request).schema;
+    expect(new Ajv().validate(schema, { proposal: planWithChain })).toBe(true);
+    expect(new Ajv().validate(prepareGeneralImageModelContract({ ...request, regionChainMaxSteps: undefined }).schema, { proposal: planWithChain })).toBe(false);
+    expect(validateGeneralImageModelProposal({ proposal: planWithChain }, request)).toMatchObject({
+      kind: 'plan',
+      initialAction: { kind: 'chain', steps: [{ id: '$1' }, { operation: { regionIds: ['$1'] } }], edit: { stepId: '$2', prompt: 'Replace the background', requirementIds: [] } },
+    });
+    expect(() => validateGeneralImageModelProposal({ proposal: planWithChain }, { ...request, imageServicesAllowed: false })).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
+    expect(() => validateGeneralImageModelProposal({ proposal: { ...planWithChain, initialAction: proposal } }, request)).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
+  });
 });

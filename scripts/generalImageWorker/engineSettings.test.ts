@@ -81,7 +81,30 @@ describe('engine startup check', () => {
       '--sam31-python', '/s/python', '--sam31-checkpoint', '/s/w.pt', '--sam31-code-root', '/s/code'], ports());
     expect(checks.map(check => [check.name, check.ok])).toEqual([['Container runtime', true], ['Sandbox image', true], ['Named helpers', true], ['Object detection', true], ['Planner', true], ['Image service', true]]);
     expect(checks[4]!.detail).toContain('/opt/codex');
+    expect(checks[4]!.detail).toContain('Service tier: default.');
     expect(checks[4]!.detail).toContain('first request');
+  });
+
+  it('persists model-service-tier and reports the active speed tier in engine doctor', async () => {
+    expect(parseEngineSettings('{"planner-provider":"codex-cli","model-service-tier":"fast"}')).toEqual({
+      'planner-provider': 'codex-cli', 'model-service-tier': 'fast',
+    });
+    expect(engineSettingsFromArgs(['--planner-provider', 'codex-cli', '--model-service-tier', 'fast'])).toEqual({
+      'planner-provider': 'codex-cli', 'model-service-tier': 'fast',
+    });
+    expect(mergeEngineSettings([], { 'planner-provider': 'codex-cli', 'model-service-tier': 'fast' })).toEqual([
+      '--planner-provider', 'codex-cli', '--model-service-tier', 'fast',
+    ]);
+    expect(mergeEngineSettings(['--model-service-tier', 'default'], { 'model-service-tier': 'fast' })).toEqual([
+      '--model-service-tier', 'default',
+    ]);
+    const fast = (await engineDoctor(['--planner-provider', 'codex-cli', '--model-service-tier', 'fast'], ports())).find(c => c.name === 'Planner');
+    expect(fast?.ok).toBe(true);
+    expect(fast?.detail).toContain('Service tier: fast (codex ultrafast).');
+    const invalid = (await engineDoctor(['--planner-provider', 'codex-cli', '--model-service-tier', 'turbo'], ports())).find(c => c.name === 'Planner');
+    expect(invalid?.ok).toBe(false);
+    expect(invalid?.detail).toContain('Invalid --model-service-tier');
+    expect(invalid?.fix).toBeTruthy();
   });
 
   it('names each missing piece with one thing to do about it', async () => {

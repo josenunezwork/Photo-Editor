@@ -11,6 +11,14 @@ export const CODEX_CLI_PROFILE: CodexCliExecutableProfile = Object.freeze({ vers
 export const CODEX_CLI_DEFAULT_EXECUTABLE = '/opt/homebrew/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex';
 export const CODEX_CLI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as const);
 export type CodexCliEffort = typeof CODEX_CLI_EFFORTS[number];
+export const CODEX_CLI_SERVICE_TIERS = Object.freeze(['default', 'fast'] as const);
+export type CodexCliServiceTier = typeof CODEX_CLI_SERVICE_TIERS[number];
+/** Installed codex-cli (0.169.0) exposes `ultrafast` as the fastest `service_tier` on gpt-6.2-sol. */
+export const CODEX_CLI_FAST_SERVICE_TIER = 'ultrafast' as const;
+const CODEX_CLI_SPEED_FEATURES = new Set(['fast_mode', 'ultrafast_mode']);
+export function codexCliServiceTierValue(tier: CodexCliServiceTier): 'default' | typeof CODEX_CLI_FAST_SERVICE_TIER {
+  return tier === 'fast' ? CODEX_CLI_FAST_SERVICE_TIER : 'default';
+}
 export const CODEX_CLI_DISABLED_FEATURES: readonly string[] = Object.freeze(['shell_tool', 'unified_exec', 'view_image', 'apps', 'enable_mcp_apps', 'plugins', 'remote_plugin', 'browser_use', 'browser_use_external', 'computer_use', 'code_mode', 'code_mode_only', 'image_generation', 'artifact', 'memories', 'chronicle', 'multi_agent', 'hooks', 'standalone_web_search', 'fast_mode', 'ultrafast_mode', 'skill_search', 'tool_suggest', 'sleep_tool', 'goals', 'request_permissions_tool', 'default_mode_request_user_input', 'in_app_browser']);
 const MAX_STDOUT = 4 * 1024 * 1024, MAX_STDERR = 256 * 1024;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -50,24 +58,33 @@ export async function verifyCodexExecutable(path: string, signal: AbortSignal, d
   if (output !== profile.versionLine + '\n') throw new PlannerExecutableProfileError('The planner executable version is not approved.', verified.path, profile.bytes, profile.sha256, ` It reports ${JSON.stringify(output.trim().slice(0, 80))}; approved is ${JSON.stringify(profile.versionLine)}.`);
   return verified;
 }
-export function codexCliArguments(input: { model: string; effort: CodexCliEffort; workspace: string; schemaPath: string; lastMessagePath: string; imagePaths: readonly string[] }): string[] {
-  if (!/^gpt-[a-z0-9.-]{1,80}$/.test(input.model) || !CODEX_CLI_EFFORTS.includes(input.effort) || input.imagePaths.length > 16 || !isAbsolute(input.workspace) || resolve(input.workspace) !== input.workspace) throw new Error('Invalid planner process configuration.');
+export function codexCliArguments(input: { model: string; effort: CodexCliEffort; serviceTier?: CodexCliServiceTier; workspace: string; schemaPath: string; lastMessagePath: string; imagePaths: readonly string[] }): string[] {
+  const serviceTier = input.serviceTier ?? 'default';
+  if (!/^gpt-[a-z0-9.-]{1,80}$/.test(input.model) || !CODEX_CLI_EFFORTS.includes(input.effort) || !CODEX_CLI_SERVICE_TIERS.includes(serviceTier) || input.imagePaths.length > 16 || !isAbsolute(input.workspace) || resolve(input.workspace) !== input.workspace) throw new Error('Invalid planner process configuration.');
   for (const path of [input.schemaPath, input.lastMessagePath, ...input.imagePaths]) {
     const rel = relative(input.workspace, path);
     if (!isAbsolute(path) || resolve(path) !== path || !rel || rel === '..' || rel.startsWith('../') || isAbsolute(rel)) throw new Error('Invalid planner workspace path.');
   }
-  const fixed = ['exec', '--ignore-user-config', '--ignore-rules', '--strict-config', '--ephemeral', '--skip-git-repo-check', '--json', '--color', 'never', '--sandbox', 'read-only', '--cd', input.workspace, '-m', input.model, '-c', `model_reasoning_effort="${input.effort}"`, '-c', 'service_tier="default"', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"'];
-  for (const feature of CODEX_CLI_DISABLED_FEATURES) fixed.push('--disable', feature);
+  const codexTier = codexCliServiceTierValue(serviceTier);
+  const serviceTierArg = `service_tier="${codexTier}"`;
+  const fixed = ['exec', '--ignore-user-config', '--ignore-rules', '--strict-config', '--ephemeral', '--skip-git-repo-check', '--json', '--color', 'never', '--sandbox', 'read-only', '--cd', input.workspace, '-m', input.model, '-c', `model_reasoning_effort="${input.effort}"`, '-c', serviceTierArg, '-c', 'approval_policy="never"', '-c', 'web_search="disabled"'];
+  // Disabling ultrafast_mode/fast_mode causes codex-cli to strip service_tier="ultrafast" to None, so keep them enabled only when fast tier is requested.
+  for (const feature of CODEX_CLI_DISABLED_FEATURES) {
+    if (serviceTier === 'fast' && CODEX_CLI_SPEED_FEATURES.has(feature)) continue;
+    fixed.push('--disable', feature);
+  }
   const exempt = new Set([12]);
   for (let index = 0; index < fixed.length; index += 1) {
     if (exempt.has(index)) continue;
-    if (/fast|flex|priority/i.test(fixed[index]) && !(fixed[index - 1] === '--disable' && (fixed[index] === 'fast_mode' || fixed[index] === 'ultrafast_mode'))) throw new Error('Invalid planner speed.');
+    const isAllowedFastTier = serviceTier === 'fast' && fixed[index - 1] === '-c' && fixed[index] === serviceTierArg;
+    const isDisabledSpeedFlag = fixed[index - 1] === '--disable' && CODEX_CLI_SPEED_FEATURES.has(fixed[index]!);
+    if (/fast|flex|priority/i.test(fixed[index]!) && !isAllowedFastTier && !isDisabledSpeedFlag) throw new Error('Invalid planner speed.');
   }
   return [...fixed, '--output-schema', input.schemaPath, '-o', input.lastMessagePath, ...input.imagePaths.flatMap(path => ['--image', path])];
 }
 export interface CodexProcessReceipt { readonly pid: number | null; readonly exitCode: number | null; readonly seconds: number; readonly stdoutBytes: number; readonly stderrBytes: number; readonly lastMessageBytes: number; readonly signalFailures: number; readonly groupAbsent: boolean; readonly workspaceRemoved: boolean; readonly retainedWorkspace: string | null; readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'last-message-limit' | 'aborted' | 'deadline' | 'cleanup-uncertain' | null }
 export interface CodexProcessResult { readonly stdout: Uint8Array; readonly lastMessage: Uint8Array; readonly receipt: CodexProcessReceipt; /** Set when a failed run's stream said the account's usage limit was reached; the stream itself is not returned. */ readonly usageLimited?: true }
-export interface CodexProcessInput { readonly executable: VerifiedClaudeExecutable; readonly model: string; readonly effort: CodexCliEffort; readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly deadline: number; readonly onStart?: (pid: number) => unknown; readonly beforeDispatch?: () => void }
+export interface CodexProcessInput { readonly executable: VerifiedClaudeExecutable; readonly model: string; readonly effort: CodexCliEffort; readonly serviceTier?: CodexCliServiceTier; readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly deadline: number; readonly onStart?: (pid: number) => unknown; readonly beforeDispatch?: () => void }
 export async function runCodexCliProcess(input: CodexProcessInput, signal: AbortSignal): Promise<CodexProcessResult> {
   active(signal, input.deadline);
   const start = performance.now();
@@ -97,7 +114,7 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
       await writeFile(imagePath, image.bytes, { mode: 0o600, flag: 'wx' });
       imagePaths.push(imagePath);
     }
-    const args = codexCliArguments({ model: input.model, effort: input.effort, workspace, schemaPath, lastMessagePath, imagePaths });
+    const args = codexCliArguments({ model: input.model, effort: input.effort, serviceTier: input.serviceTier, workspace, schemaPath, lastMessagePath, imagePaths });
     await recheckClaudeExecutable(input.executable, signal, workEnd);
     input.beforeDispatch?.();
     active(signal, workEnd);

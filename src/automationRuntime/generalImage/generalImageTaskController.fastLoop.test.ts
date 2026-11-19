@@ -201,6 +201,8 @@ describe('fast-loop retry cap, clean-source retries, routine critic, and target-
       expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
       expect(f.controller.getSnapshot().candidates).toHaveLength(2);
       expect(f.controller.getSnapshot().phase).toBe('partial');
+      // Intermediate candidate runs routine critic; only the final candidate before Keep runs expert-critic.
+      expect(f.criticRequests.map(request => request.routing.route)).toEqual(['critic', 'expert-critic']);
     } finally {
       f.controller.dispose();
     }
@@ -290,5 +292,338 @@ describe('fast-loop retry cap, clean-source retries, routine critic, and target-
     // Crop 1 covers largest target component (top-left); Crop 2 covers lowest-delta missed component (bottom-right).
     expect(rects.some(rect => contains(rect, 70, 60))).toBe(true);
     expect(rects.some(rect => contains(rect, 725, 525))).toBe(true);
+  });
+
+  it('skips the critic on a child candidate when deterministic gates pass and its parent lineage was accepted, but still critiques when a gate fails', async () => {
+    async function runLineage(secondGate: GeneralImageDeliveryGateResult) {
+      const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(sourceAsset)!);
+      const protectionMaskSha256 = await sha256Bytes(decodeGeneralImagePixels(maskAsset)!);
+      const serviceContextDigest = await digestGeneralImageImageServiceContext(imageService);
+      const outputs = new Map<string, GeneralImageWorkingOutputProof>();
+      let seq = 0;
+      let lastPlanner: GeneralImageModelRequest | null = null;
+      const criticRequests: GeneralImageModelRequest[] = [];
+      let gateCalls = 0;
+
+      const makeOutput = async (pixels: GeneralImagePixels, kind: 'python' | 'image-service'): Promise<GeneralImageWorkingOutputProof> => {
+        const planner = lastPlanner!;
+        const proof: GeneralImageWorkingOutputProof = {
+          version: 'general-image-working-input-v1',
+          taskId: planner.taskId,
+          intentEpoch: planner.intentEpoch,
+          outputId: `lineage-out-${++seq}`,
+          kind,
+          sourceSha256,
+          protectionMaskSha256,
+          scopeDigest: await digestGeneralImageWorkingScope({
+            taskId: planner.taskId,
+            intentEpoch: planner.intentEpoch,
+            width: sourceAsset.width,
+            height: sourceAsset.height,
+            sourceSha256,
+            protectionMaskSha256,
+            serviceContextDigest,
+            goal: planner.goal,
+            userDirections: planner.userDirections,
+            requirements: planner.requirements.map(({ id, text, proof: p }) => ({ id, text, ...(p ? { proof: p } : {}) })),
+          }),
+          serviceContextDigest,
+          width: sourceAsset.width,
+          height: sourceAsset.height,
+          candidatePixelDigest: await sha256Bytes(decodeGeneralImagePixels(pixels)!),
+          candidatePngDigest: 'e'.repeat(64),
+          effectiveMaskSha256: protectionMaskSha256,
+        };
+        outputs.set(proof.outputId, proof);
+        return proof;
+      };
+
+      const worker: GeneralImageWorkerPort = {
+        status: vi.fn(async () => ({
+          version: GENERAL_IMAGE_PROTOCOL,
+          workerId: 'worker-lineage',
+          runtime: 'ready' as const,
+          provider: 'openai',
+          model: 'planner',
+          providerReady: true,
+          modelRouting: GENERAL_IMAGE_TEST_POLICY,
+          imageService,
+          workingInput: { version: 'general-image-working-input-v1' as const, ready: true },
+          continuationReview: { version: 'general-image-continuation-review-v1' as const, ready: true },
+          generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+        })),
+        propose: vi.fn(async (request: GeneralImageModelRequest) => {
+          if (request.role === 'planner') {
+            lastPlanner = request;
+            if (request.requirements.length === 1) {
+              return generalImageTestTurn(request, {
+                kind: 'plan',
+                requirements: ['Clean the edge.', 'Polish the tone.'],
+                summary: 'Two-step refinement.',
+              });
+            }
+            if (seq === 0) {
+              return generalImageTestTurn(request, {
+                kind: 'experiment',
+                program: 'pass-1',
+                explanation: 'First clean step.',
+                requirementIds: ['req-1'],
+              });
+            }
+            if (seq === 1) {
+              return generalImageTestTurn(request, {
+                kind: 'image-edit',
+                sourceAssetId: 'CURRENT',
+                maskAssetId: 'mask',
+                prompt: 'Polish the tone on the accepted parent.',
+                explanation: 'Second step on accepted lineage.',
+                requirementIds: ['req-2'],
+              });
+            }
+            return generalImageTestTurn(request, {
+              kind: 'finish',
+              outcome: 'partial',
+              summary: 'Stopped.',
+              unmet: ['req-2'],
+            });
+          }
+          criticRequests.push(request);
+          const proof = request.workingReview ? outputs.get(request.workingReview.outputId) : undefined;
+          const isFirst = criticRequests.length === 1;
+          const met = isFirst ? ['req-1'] : ['req-1', 'req-2'];
+          const unmet = isFirst ? ['req-2'] : [];
+          const turn = generalImageTestTurn(request, {
+            kind: 'critique',
+            verdict: 'accept',
+            summary: isFirst ? 'First step accepted.' : 'Second step accepted.',
+            issues: [],
+            metRequirementIds: met,
+            unmetRequirementIds: unmet,
+          });
+          return proof
+            ? {
+                ...turn,
+                workingAcceptedReview: {
+                  version: 'general-image-working-input-v1' as const,
+                  taskId: request.taskId,
+                  intentEpoch: request.intentEpoch,
+                  outputId: proof.outputId,
+                  acceptedReviewId: `accepted-${String(criticRequests.length)}`,
+                  scopeDigest: proof.scopeDigest,
+                  candidatePixelDigest: proof.candidatePixelDigest,
+                  reviewInputDigest: 'c'.repeat(64),
+                  routingPolicyId: request.routingPolicyId,
+                  model: turn.receipt.model,
+                  metRequirementIds: met,
+                  unmetRequirementIds: unmet,
+                },
+              }
+            : turn;
+        }),
+        experiment: vi.fn(async () => {
+          const pixels = editedPixels(25);
+          return {
+            kind: 'candidate' as const,
+            pixels,
+            workingOutput: await makeOutput(pixels, 'python'),
+            report: { summary: 'Local pass 1', measurements: {} },
+          };
+        }),
+        activateWorkingInput: vi.fn(async (req) => ({
+          ...req,
+          activationId: 'current',
+          candidatePixelDigest: outputs.get(req.outputId)!.candidatePixelDigest,
+          width: sourceAsset.width,
+          height: sourceAsset.height,
+          expiresAt: Date.now() + 60_000,
+        })),
+        imageEdit: vi.fn(async () => {
+          const pixels = editedPixels(45);
+          return {
+            pixels,
+            workingOutput: await makeOutput(pixels, 'image-service'),
+            summary: 'Refined pass 2',
+            measurements: {},
+            chargedMicros: 50_000,
+            costStatus: 'actual' as const,
+            reservedMicros: 1_500_000,
+          };
+        }),
+        cancel: vi.fn(async () => undefined),
+      };
+
+      const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+        createTaskId: () => 'task-lineage',
+        createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+        deliveryPolicy: {
+          gate: () => (++gateCalls === 1 ? { pass: true, failures: [], measured: ['product-hue'] } : secondGate),
+          gateVetoesAccept: true,
+        },
+      });
+      controller.setPace('until-complete');
+      try {
+        await controller.start({
+          goal: 'Clean the edge and polish the tone.',
+          assets: [sourceAsset, maskAsset],
+          areaEdit: true,
+          areaOrigin: 'person',
+          binding: { documentId: 'doc-lineage', revision: 1, generation: 1 },
+          sourceKey: 'src-lineage',
+          sharePreviews: true,
+          maxImageCostMicros: 10_000_000,
+          maxModelCostMicros: 5_000_000,
+        });
+        return { snapshot: controller.getSnapshot(), criticRequests };
+      } finally {
+        controller.dispose();
+      }
+    }
+
+    const skipped = await runLineage({ pass: true, failures: [], measured: ['product-hue'] });
+    expect(skipped.snapshot.phase).toBe('ready');
+    expect(skipped.snapshot.candidates).toHaveLength(2);
+    expect(skipped.snapshot.candidates[1]!.review).toBe('accepted');
+    // Critic ran once for candidate 1 and was skipped for candidate 2 (1 instead of 2).
+    expect(skipped.criticRequests).toHaveLength(1);
+    expect(skipped.criticRequests[0]!.routing.route).toBe('critic');
+
+    const gateFailed = await runLineage({ pass: false, failures: ['product-hue'], measured: ['product-hue'] });
+    // When a deterministic gate fails on the child candidate, critic is NOT skipped.
+    expect(gateFailed.criticRequests).toHaveLength(2);
+    expect(gateFailed.criticRequests.map(request => request.routing.route)).toEqual(['critic', 'expert-critic']);
+  });
+
+  it('executes plan.initialAction segment -> image-edit -> deliveryGate in one planner turn on a single-intent request', async () => {
+    const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(sourceAsset)!);
+    const regionAlpha = new Uint8Array(sourceAsset.width * sourceAsset.height);
+    regionAlpha.fill(255, 0, 4);
+    const regionAlphaBase64 = btoa(String.fromCharCode(...regionAlpha));
+    const regionMaskSha256 = await sha256Bytes(regionAlpha);
+    const regionCapabilities = [{
+      modelId: 'sam3.1-multiplex',
+      checkpointSha256: 'a'.repeat(64),
+      scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }],
+    }] as const;
+    const plannerRequests: GeneralImageModelRequest[] = [];
+    const criticRequests: GeneralImageModelRequest[] = [];
+    let gateCalls = 0;
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-chain',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'planner',
+        providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY,
+        imageService,
+        regionCapabilities,
+        generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+      })),
+      propose: vi.fn(async (request: GeneralImageModelRequest) => {
+        if (request.role === 'planner') {
+          plannerRequests.push(request);
+          return generalImageTestTurn(request, {
+            kind: 'plan',
+            requirements: ['Remove the red promotional text.'],
+            summary: 'Segment text and erase it in one chained step.',
+            initialAction: {
+              kind: 'chain',
+              steps: [{
+                id: '$1',
+                operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'red promotional text', exemplarBox: null } },
+                minCoverage: 0.05,
+                maxCoverage: 0.9,
+                minScore: 0.5,
+                scoreKind: 'detector-confidence',
+              }],
+              edit: { stepId: '$1', prompt: 'LOCAL EDIT: remove the red promotional text cleanly.' },
+              explanation: 'Segment and remove the red text in one turn.',
+            },
+          });
+        }
+        criticRequests.push(request);
+        return generalImageTestTurn(request, {
+          kind: 'critique',
+          verdict: 'accept',
+          summary: 'Removed the red text cleanly.',
+          issues: [],
+          metRequirementIds: ['req-1'],
+          unmetRequirementIds: [],
+        });
+      }),
+      region: vi.fn(),
+      regionChain: vi.fn(async (req) => ({
+        attemptedSteps: 1,
+        regions: [{
+          id: 'region_1_1',
+          taskId: req.taskId,
+          intentEpoch: req.intentEpoch,
+          sourceAssetId: 'source',
+          sourceSha256,
+          maskSha256: regionMaskSha256,
+          width: sourceAsset.width,
+          height: sourceAsset.height,
+          provenance: 'model' as const,
+          modelId: 'sam3.1-multiplex',
+          checkpointSha256: 'a'.repeat(64),
+          version: 1,
+          bounds: { x: 0, y: 0, width: 4, height: 1 },
+          coverage: 0.5,
+          parentIds: [],
+          overlayPreviewId: null,
+          score: 0.92,
+          scoreKind: 'detector-confidence' as const,
+          alpha8Base64: regionAlphaBase64,
+        }],
+        evictedRegionIds: [],
+        targetRegionId: 'region_1_1',
+        feedback: 'Region chain completed.',
+      })),
+      experiment: vi.fn(),
+      imageEdit: vi.fn(async () => ({
+        pixels: editedPixels(30),
+        summary: 'Removed the red text.',
+        measurements: {},
+        chargedMicros: 50_000,
+        costStatus: 'actual' as const,
+        reservedMicros: 1_500_000,
+      })),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+      createTaskId: () => 'task-chain',
+      createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+      deliveryPolicy: {
+        gate: () => {
+          gateCalls += 1;
+          return { pass: true, failures: [], measured: ['product-hue'] };
+        },
+        gateVetoesAccept: true,
+      },
+    });
+    try {
+      await controller.start({
+        goal: 'Remove the red promotional text. Keep the mailbox exactly as it is.',
+        assets: [sourceAsset],
+        binding: { documentId: 'doc-chain', revision: 1, generation: 1 },
+        sourceKey: 'src-chain',
+        sharePreviews: true,
+        maxImageCostMicros: 10_000_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      expect(controller.getSnapshot().phase).toBe('ready');
+      expect(plannerRequests).toHaveLength(1);
+      expect(worker.regionChain).toHaveBeenCalledTimes(1);
+      expect(worker.imageEdit).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(worker.imageEdit).mock.calls[0]![0].targetRegionId).toBe('region_1_1');
+      expect(gateCalls).toBe(1);
+      expect(criticRequests).toHaveLength(1);
+      expect(criticRequests[0]!.routing.route).toBe('critic');
+    } finally {
+      controller.dispose();
+    }
   });
 });

@@ -67,6 +67,7 @@ interface CliOptions {
   readonly budgetMicros: number;
   readonly imageCostMicros: number;
   readonly taskTimeoutSec: number;
+  readonly modelServiceTier: 'default' | 'fast' | null;
 }
 
 function parseCliArgs(args: readonly string[]): CliOptions {
@@ -77,7 +78,7 @@ function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--image-cost-micros 1500000]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--image-cost-micros 1500000] [--model-service-tier default|fast]',
     );
   }
   const tasksPath = resolve(val('--tasks') ?? join(process.cwd(), 'scripts/engine-eval/tasks.json'));
@@ -94,6 +95,10 @@ function parseCliArgs(args: readonly string[]): CliOptions {
   const budgetMicros = Number(val('--budget-micros') ?? String(DEFAULT_EVAL_BUDGET_MICROS));
   const imageCostMicros = Number(val('--image-cost-micros') ?? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS));
   const taskTimeoutSec = Number(val('--task-timeout-sec') ?? String(DEFAULT_TASK_TIMEOUT_SEC));
+  const rawServiceTier = val('--model-service-tier');
+  if (rawServiceTier !== null && rawServiceTier !== 'default' && rawServiceTier !== 'fast') {
+    throw new Error('Invalid --model-service-tier value; select default or fast.');
+  }
   if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid --port value.');
   if (!Number.isSafeInteger(budgetMicros) || budgetMicros < 0) throw new Error('Invalid --budget-micros value.');
   if (!Number.isSafeInteger(imageCostMicros) || imageCostMicros < 1) throw new Error('Invalid --image-cost-micros value.');
@@ -112,6 +117,7 @@ function parseCliArgs(args: readonly string[]): CliOptions {
     budgetMicros,
     imageCostMicros,
     taskTimeoutSec,
+    modelServiceTier: rawServiceTier,
   });
 }
 
@@ -133,6 +139,7 @@ async function startManagedEngine(options: {
   readonly port: number;
   readonly dryRun: boolean;
   readonly imageCostMicros: number;
+  readonly modelServiceTier: 'default' | 'fast' | null;
 }): Promise<ManagedEngine> {
   const args = [
     'vite-node',
@@ -142,6 +149,7 @@ async function startManagedEngine(options: {
     String(options.port),
     '--origin',
     DEFAULT_ORIGIN,
+    ...(options.modelServiceTier ? ['--model-service-tier', options.modelServiceTier] : []),
     ...(options.dryRun ? [] : ['--image-provider', 'gemini', '--image-cost-micros', String(options.imageCostMicros)]),
   ];
 
@@ -1086,6 +1094,7 @@ async function main(): Promise<void> {
           port: options.port,
           dryRun: options.dryRun,
           imageCostMicros: options.imageCostMicros,
+          modelServiceTier: options.modelServiceTier,
         });
         rawPairUri = managed.pairUri;
       }

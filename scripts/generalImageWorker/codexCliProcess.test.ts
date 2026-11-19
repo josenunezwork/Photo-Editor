@@ -37,6 +37,18 @@ describe('Codex process owner', () => {
     for (const effort of ['fast', 'ultra', 'minimal']) expect(() => codexCliArguments({ ...args, effort: effort as never })).toThrow();
     expect(() => codexCliArguments({ ...args, schemaPath: '/tmp/elsewhere' })).toThrow();
   });
+  it('maps serviceTier fast to codex ultrafast without disabling speed modes, and refuses unknown tiers', () => {
+    const fast = codexCliArguments({ ...args, serviceTier: 'fast' });
+    expect(fast).toContain('service_tier="ultrafast"');
+    expect(fast).not.toContain('service_tier="default"');
+    expect(fast).not.toContain('fast_mode');
+    expect(fast).not.toContain('ultrafast_mode');
+    for (const feature of CODEX_CLI_DISABLED_FEATURES.filter(f => f !== 'fast_mode' && f !== 'ultrafast_mode')) {
+      expect(fast.slice(fast.indexOf(feature) - 1, fast.indexOf(feature) + 1)).toEqual(['--disable', feature]);
+    }
+    expect(() => codexCliArguments({ ...args, serviceTier: 'fast', model: 'gpt-fast' })).toThrow();
+    expect(() => codexCliArguments({ ...args, serviceTier: 'turbo' as never })).toThrow();
+  });
   it('uses a private workspace, exact argv and input, and an allow-listed environment', async () => {
     for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL', 'GEMINI_API_KEY', 'ANTHROPIC_API_KEY', 'NODE_OPTIONS']) vi.stubEnv(key, 'fixture-secret');
     vi.stubEnv('CODEX_HOME', '/fixture/codex');

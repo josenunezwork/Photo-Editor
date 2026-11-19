@@ -468,7 +468,8 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       catch (error) { if (error instanceof SyntaxError) throw new GeneralImageModelTurnError('invalid-model-receipt'); throw error; }
       const result = parseGeneralImageModelTurnResult(wire, sent.methodPreparedReference, sent.methodSupportSet);
       if (!result || result.workingAcceptedReview && (!sent.workingReview || result.workingAcceptedReview.outputId !== sent.workingReview.outputId || result.workingAcceptedReview.scopeDigest !== sent.workingReview.scopeDigest || result.workingAcceptedReview.taskId !== sent.taskId || result.workingAcceptedReview.intentEpoch !== sent.intentEpoch)) throw new GeneralImageModelTurnError('invalid-model-receipt');
-      if (result.proposal.kind === 'chain' && !generalImageRegionChainProposalAllowed({ ...sent, regionChainMaxSteps }, result.proposal)) throw new GeneralImageModelTurnError('invalid-model-receipt');
+      const proposedChain = result.proposal.kind === 'chain' ? result.proposal : result.proposal.kind === 'plan' && result.proposal.initialAction?.kind === 'chain' ? result.proposal.initialAction : null;
+      if (proposedChain && !generalImageRegionChainProposalAllowed({ ...sent, regionChainMaxSteps }, proposedChain)) throw new GeneralImageModelTurnError('invalid-model-receipt');
       if (result.proposal.kind === 'image-edit-variants' && (sent.role !== 'planner' || !sent.imageVariants || result.proposal.variants.length > sent.imageVariants.maxVariantsNow || result.proposal.maskAssetId !== (sent.assets.find(asset => asset.role === 'mask')?.id ?? null))) throw new GeneralImageModelTurnError('invalid-model-receipt');
       if (result.proposal.kind === 'critique') {
         const evidence = result.proposal.qualityEvidence;

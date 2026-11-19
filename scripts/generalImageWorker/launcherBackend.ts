@@ -5,6 +5,7 @@ import { createGeminiGeneralImageProviderBackend } from './geminiProvider';
 import { createGeminiRoutingPolicy } from './geminiProviderRouting';
 import { createClaudeCliGeneralImageProviderBackend, type ClaudeCliRouteConfiguration } from './claudeCliProvider';
 import { createCodexCliGeneralImageProviderBackend, type CodexCliRouteConfiguration } from './codexCliProvider';
+import { CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
 import { createGeminiFullFrameImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
 import { createGeminiVariantRanker } from './geminiVariantRanker';
 import { createImageEditBestOfService, IMAGE_EDIT_BEST_OF_MAX_ARMS } from './imageEditBestOf';
@@ -15,6 +16,9 @@ import type { GeneralImageWorkerBackend } from './service';
 export const GENERAL_IMAGE_PLANNER_PROVIDERS = ['openai', 'gemini', 'claude-cli', 'codex-cli'] as const;
 export type GeneralImagePlannerProvider = typeof GENERAL_IMAGE_PLANNER_PROVIDERS[number];
 export function generalImagePlannerUsesCli(provider: GeneralImagePlannerProvider): provider is 'claude-cli' | 'codex-cli' { return provider === 'claude-cli' || provider === 'codex-cli'; }
+/** Planner/critic speed tier; defaults to standard (`default`) until explicitly opted into `fast`. */
+export const GENERAL_IMAGE_MODEL_SERVICE_TIERS = CODEX_CLI_SERVICE_TIERS;
+export type GeneralImageModelServiceTier = CodexCliServiceTier;
 
 export interface GeneralImageLauncherBackendConfiguration {
   readonly plannerProvider: GeneralImagePlannerProvider;
@@ -22,6 +26,8 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly plannerExecutable?: string;
   /** CLI planners only: the size and sha256 (and, for codex-cli, the exact --version line) of a build approved for this run in place of the built-in pin. */
   readonly plannerExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string }>;
+  /** Planner/critic service tier (default: 'default'). */
+  readonly modelServiceTier?: GeneralImageModelServiceTier;
   readonly imageProvider: 'openai' | 'gemini';
   readonly imageCost: number | null;
   /** Opt-in parallel best-of-N arms (default off / undefined; requires admitted Gemini image service). */
@@ -70,9 +76,12 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
     if (plannerProvider !== 'openai' || !['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value)) throw new Error('Invalid OpenAI reasoning effort.');
     reasoningEffort[route] = value;
   }
+  const rawServiceTier = stringArgument('--model-service-tier');
+  if (rawServiceTier !== null && !(GENERAL_IMAGE_MODEL_SERVICE_TIERS as readonly string[]).includes(rawServiceTier)) throw new Error('Invalid --model-service-tier value; select ' + GENERAL_IMAGE_MODEL_SERVICE_TIERS.join(', ') + '.');
+  const modelServiceTier = rawServiceTier === null ? null : rawServiceTier as GeneralImageModelServiceTier;
   const configuration: GeneralImageLauncherBackendConfiguration = {
     ...(Object.keys(reasoningEffort).length ? { reasoningEffort: reasoningEffort as GeneralImageRoutingConfiguration['reasoningEffort'] } : {}),
-    plannerProvider, ...(plannerExecutable === null ? {} : { plannerExecutable }), ...(plannerExecutableProfile === null ? {} : { plannerExecutableProfile }), imageProvider, imageCost, ...(imageBestOf !== null && imageBestOf >= 2 ? { imageBestOf } : {}), ...(originalReference === 'enabled' ? { originalReference: true } : {}), model: stringArgument('--routine-model') ?? undefined,
+    plannerProvider, ...(plannerExecutable === null ? {} : { plannerExecutable }), ...(plannerExecutableProfile === null ? {} : { plannerExecutableProfile }), ...(modelServiceTier === null ? {} : { modelServiceTier }), imageProvider, imageCost, ...(imageBestOf !== null && imageBestOf >= 2 ? { imageBestOf } : {}), ...(originalReference === 'enabled' ? { originalReference: true } : {}), model: stringArgument('--routine-model') ?? undefined,
     maxRepairCallsPerTask: boundedNumber('--model-repair-calls', 24, 24),
     maxConcurrentModelCalls: boundedNumber('--model-concurrency', 4, 8),
   };
@@ -93,7 +102,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   const planner = configuration.plannerProvider === 'claude-cli'
     ? createClaudeCliGeneralImageProviderBackend({ ...cli, executablePath: configuration.plannerExecutable ?? '', ...(approved ? { executableProfile: { version: 'approved at launch', bytes: approved.bytes, sha256: approved.sha256 } } : {}) })
     : configuration.plannerProvider === 'codex-cli'
-    ? createCodexCliGeneralImageProviderBackend({ ...cli, ...(configuration.plannerExecutable ? { executablePath: configuration.plannerExecutable } : {}), ...(approved ? { executableProfile: { version: 'approved at launch', versionLine: approved.versionLine ?? '', bytes: approved.bytes, sha256: approved.sha256 } } : {}) })
+    ? createCodexCliGeneralImageProviderBackend({ ...cli, ...(configuration.modelServiceTier ? { serviceTier: configuration.modelServiceTier } : {}), ...(configuration.plannerExecutable ? { executablePath: configuration.plannerExecutable } : {}), ...(approved ? { executableProfile: { version: 'approved at launch', versionLine: approved.versionLine ?? '', bytes: approved.bytes, sha256: approved.sha256 } } : {}) })
     : configuration.plannerProvider === 'gemini'
     ? createGeminiGeneralImageProviderBackend({ ...common, environment: { GEMINI_API_KEY: environment.GEMINI_API_KEY?.trim() || environment.GOOGLE_API_KEY?.trim() } })
     : createGeneralImageProviderBackend({ ...common, environment: { OPENAI_API_KEY: environment.OPENAI_API_KEY }, imageService: configuration.imageProvider === 'openai' && configuration.imageCost !== null ? { maxCostMicrosPerCall: configuration.imageCost } : null });
