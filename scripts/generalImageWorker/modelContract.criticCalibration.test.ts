@@ -336,7 +336,7 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     expect(plannerContract.turnGuidance).not.toContain('ghost outlines at 100%');
   });
 
-  it('steers erase-reconstruct planner turns with qualified toolkit to unmix_overlay_text on device before any paid call', () => {
+  it('steers erase-reconstruct planner turns to image-edit first on grown text masks, then free on-device plateRects composite and white cleanup, gating unmix-first on no drop shadow', () => {
     const toolkit = qualifiedGeneralImagePythonTools({
       imageId: 'sha256:b644249f0df0e800436fd6bfa6bba8af0ec9b5b9eafb6fce15fada4664da4e81',
       revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
@@ -349,7 +349,13 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     bindGeneralImagePythonToolContext(plannerReq, toolkit, () => true);
     const plannerContract = prepareGeneralImageModelContract(plannerReq);
     expect(plannerContract.turnGuidance).toContain('unmix_overlay_text');
-    expect(plannerContract.turnGuidance).toContain('before any paid image-edit');
+    expect(plannerContract.turnGuidance).toContain('Run the bounded image-edit FIRST on the grown text mask');
     expect(plannerContract.turnGuidance).toContain('mode="plates"');
+    expect(plannerContract.turnGuidance).toContain('plateRects');
+    expect(plannerContract.turnGuidance).toContain('clean_white_backdrop=True');
+    expect(plannerContract.turnGuidance).toContain('hasDropShadow == 0');
+    expect(plannerContract.turnGuidance).toContain('16 px');
+    expect(plannerContract.turnGuidance).toContain('do not double-dilate');
+    expect(plannerContract.turnGuidance).not.toContain('with pythonTools unmix_overlay_text before any paid image-edit');
   });
 });
