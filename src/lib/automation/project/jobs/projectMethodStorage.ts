@@ -205,9 +205,13 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       fence: AutomationJobFence,
       outcome: Extract<ProjectMethodMarkLearningOutcome, { readonly status: 'ok' }>,
       discardStaged: boolean,
+      markSetJson?: string | null,
     ): Promise<AutomationJobMutationResult> {
       const parsed = decodeProjectMethodMarkLearningOutcome(outcome);
       if (!parsed || parsed.status !== 'ok') return { status: 'invalid-transition' };
+      if (typeof markSetJson === 'string' && await sha256Text(markSetJson) !== parsed.markSetDigest) {
+        return { status: 'invalid-transition' };
+      }
       return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
@@ -285,10 +289,44 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
             activeTimeMs: null,
           };
         }
+        const markSetKey = `markset:${jobId}`;
+        if (typeof markSetJson === 'string') {
+          await requestResult(candidates.put({
+            id: markSetKey,
+            jobId,
+            photoSetDigest: parsed.photoSetDigest,
+            markSetDigest: parsed.markSetDigest,
+            markSetJson,
+          }));
+        } else if (markSetJson === null) {
+          await requestResult(candidates.delete(markSetKey));
+        }
         const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now), methodMarkLearning: parsed, batchSummary: nextSummary });
         await requestResult(jobs.put(next));
         return { status: 'updated', job: next };
       });
+    },
+
+    /** Reads the detached serialized BrandMarkSet for a job only when its SHA-256 matches the durable outcome. */
+    async readProjectMethodMarkSetJson(jobId: string): Promise<string | null> {
+      const snapshot = await ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readonly', async ({ store }) => ({
+        job: decodeAutomationJobRecord(await requestResult(store(AUTOMATION_JOBS_STORE).get(jobId))),
+        stored: await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(`markset:${jobId}`)) as {
+          readonly id?: string;
+          readonly jobId?: string;
+          readonly photoSetDigest?: string;
+          readonly markSetDigest?: string;
+          readonly markSetJson?: string;
+        } | undefined,
+      }));
+      const { job, stored } = snapshot;
+      const outcome = job?.methodMarkLearning;
+      if (!outcome || outcome.status !== 'ok' || !stored || typeof stored.markSetJson !== 'string'
+        || stored.id !== `markset:${jobId}` || stored.jobId !== jobId
+        || stored.photoSetDigest !== outcome.photoSetDigest || stored.markSetDigest !== outcome.markSetDigest) {
+        return null;
+      }
+      return await sha256Text(stored.markSetJson) === outcome.markSetDigest ? stored.markSetJson : null;
     },
 
     /**
@@ -317,6 +355,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         if (record.plan.kind !== PROJECT_METHOD_JOB_KIND || !summary || summary.resumeSafety !== 'safe') {
           return { status: 'invalid-transition' };
         }
+        await requestResult(candidates.delete(`markset:${jobId}`));
         let processed = 0, skipped = 0, needsCheck = 0;
         let nextOrdinal = summary.activeOrdinal !== null ? summary.activeOrdinal + 1 : summary.nextOrdinal;
         for (let i = 0; i < summary.total; i += 1) {

@@ -1,5 +1,10 @@
 import { sha256Text } from '@/lib/automation/core/digest';
-import { buildLocalMethodMarkEvidence, serializeBrandMarkSet, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import {
+  buildLocalMethodMarkEvidence,
+  deserializeBrandMarkSet,
+  serializeBrandMarkSet,
+  type BrandMarkSet,
+} from '@/lib/automation/generalImage/methodBrandMarks';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { MAX_PROJECT_METHOD_TARGETS, projectMethodSource } from './projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
@@ -126,11 +131,26 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       const recordedOk = recordedOutcome?.status === 'ok' ? recordedOutcome : null;
       const samePhotoSet = recordedOk !== null && recordedOk.photoSetDigest === photoSetDigest;
       const cacheKey = recordedOk ? `${job.id}:${photoSetDigest}:${recordedOk.markSetDigest}` : '';
+      let restored = false;
       if (samePhotoSet && recordedOk.markSetDigest === NONE_MARK_SET_DIGEST) {
         learnedMarkSet = null;
+        restored = true;
       } else if (samePhotoSet && learnedMarkSetCache.has(cacheKey)) {
         learnedMarkSet = learnedMarkSetCache.get(cacheKey);
-      } else {
+        restored = true;
+      } else if (samePhotoSet) {
+        const persistedJson = await database.readProjectMethodMarkSetJson(job.id);
+        guard.assertActive();
+        if (persistedJson !== null) {
+          const parsed = deserializeBrandMarkSet(persistedJson);
+          if (parsed) {
+            learnedMarkSet = parsed;
+            rememberLearnedMarkSet(cacheKey, parsed);
+            restored = true;
+          }
+        }
+      }
+      if (!restored) {
         let learnedOk = false;
         try {
           learnedMarkSet = await ports.learnBrandMarks(project, version.definition, photoSetDigest, guard.signal);
@@ -144,12 +164,22 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
           ));
         }
         if (learnedOk) {
-          const markSetDigest = learnedMarkSet ? await sha256Text(serializeBrandMarkSet(learnedMarkSet)) : NONE_MARK_SET_DIGEST;
-          const discardStaged = recordedOk !== null && recordedOk.markSetDigest !== markSetDigest;
-          fresh = requireWrite(await database.recordProjectMethodMarkLearning(
-            job.id, fence, { status: 'ok', photoSetDigest, markSetDigest }, discardStaged,
-          ));
-          rememberLearnedMarkSet(`${job.id}:${photoSetDigest}:${markSetDigest}`, learnedMarkSet ?? null);
+          const markSetJson = learnedMarkSet ? serializeBrandMarkSet(learnedMarkSet) : null;
+          const markSetDigest = markSetJson !== null ? await sha256Text(markSetJson) : NONE_MARK_SET_DIGEST;
+          if (samePhotoSet && markSetDigest !== recordedOk.markSetDigest) {
+            // An unchanged photo set must reproduce the exact recorded learned-set digest; mismatch fails the run.
+            markCheckError = 'Learned marks did not match the recorded set digest on resume';
+            learnedMarkSet = undefined;
+            fresh = requireWrite(await database.failProjectMethodMarkLearning(
+              job.id, fence, photoSetDigest, markCheckError, COPY.markCheckFailed, MARK_CHECK_FAILED_JSON,
+            ));
+          } else {
+            const discardStaged = recordedOk !== null && recordedOk.markSetDigest !== markSetDigest;
+            fresh = requireWrite(await database.recordProjectMethodMarkLearning(
+              job.id, fence, { status: 'ok', photoSetDigest, markSetDigest }, discardStaged, markSetJson,
+            ));
+            rememberLearnedMarkSet(`${job.id}:${photoSetDigest}:${markSetDigest}`, learnedMarkSet ?? null);
+          }
         }
       }
     }
@@ -187,6 +217,12 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
               guard.assertActive();
               evidenceError = formatMarkCheckError(error);
             }
+            if (evidenceError === null && (!markEvidence
+              || markEvidence.pixelDigest !== witness.pixelDigest
+              || markEvidence.width !== source.width
+              || markEvidence.height !== source.height)) {
+              evidenceError = 'stale-mark-evidence';
+            }
           }
           if (evidenceError === null) {
             guard.assertActive();
@@ -195,6 +231,10 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
             guard.assertActive();
             result = await runLocalMethod(version.definition, evidence ? { ...sourceWithMark, evidence } : sourceWithMark, proof.parameters);
             reason = COPY.failedChecks;
+            if (result.status === 'needs-check') {
+              const markFailure = result.receipt.failures.find(f => f === 'stale-mark-evidence' || f === 'invalid-mark-evidence');
+              if (markFailure) evidenceError = markFailure;
+            }
           }
         }
       }

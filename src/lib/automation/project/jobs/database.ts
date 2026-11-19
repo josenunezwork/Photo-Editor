@@ -1417,8 +1417,13 @@ export class AutomationJobsDatabase {
     fence: AutomationJobFence,
     outcome: Extract<ProjectMethodMarkLearningOutcome, { readonly status: 'ok' }>,
     discardStaged = false,
+    markSetJson?: string | null,
   ): Promise<AutomationJobMutationResult> {
-    return (await this.loadMethodStorage()).recordProjectMethodMarkLearning(jobId, fence, outcome, discardStaged);
+    return (await this.loadMethodStorage()).recordProjectMethodMarkLearning(jobId, fence, outcome, discardStaged, markSetJson);
+  }
+
+  async readProjectMethodMarkSetJson(jobId: string): Promise<string | null> {
+    return (await this.loadMethodStorage()).readProjectMethodMarkSetJson(jobId);
   }
 
   async failProjectMethodMarkLearning(

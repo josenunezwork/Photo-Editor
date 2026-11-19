@@ -269,6 +269,124 @@ export function serializeBrandMarkSet(markSet: BrandMarkSet): string {
   }, { maxDepth: 12, maxNodes: 8000, maxStringCodeUnits: 200000, maxUtf8Bytes: 400000 });
 }
 
+function decodeBase64Bytes(value: unknown, expectedLength: number): Uint8Array | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const bin = atob(value);
+    if (bin.length !== expectedLength) return null;
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** Inverse of `serializeBrandMarkSet`; returns null on any schema, type, or byte-length mismatch. */
+export function deserializeBrandMarkSet(json: string): BrandMarkSet | null {
+  if (typeof json !== 'string' || json.length === 0 || json.length > 400_000) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const r = parsed as Record<string, unknown>;
+  if (r.schema !== 'brand-mark-set-v1'
+    || typeof r.photos !== 'number' || !Number.isSafeInteger(r.photos) || r.photos < 0
+    || !Array.isArray(r.templates)) return null;
+  if (r.distinctPhotos !== undefined && (typeof r.distinctPhotos !== 'number' || !Number.isSafeInteger(r.distinctPhotos) || r.distinctPhotos < 0)) return null;
+  if (r.unreadablePhotos !== undefined && (typeof r.unreadablePhotos !== 'number' || !Number.isSafeInteger(r.unreadablePhotos) || r.unreadablePhotos < 0)) return null;
+  const patchBytes = BRAND_MARK_PATCH.width * BRAND_MARK_PATCH.height;
+  const templates: BrandMarkTemplate[] = [];
+  for (const item of r.templates) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+    const t = item as Record<string, unknown>;
+    if (typeof t.id !== 'string' || !CORNERS.includes(t.corner as BrandMarkCorner)
+      || typeof t.witnesses !== 'number' || !Number.isSafeInteger(t.witnesses) || t.witnesses < 1
+      || typeof t.members !== 'number' || !Number.isSafeInteger(t.members) || t.members < 1
+      || !t.sample || typeof t.sample !== 'object' || Array.isArray(t.sample)
+      || !Array.isArray(t.scaleAnchors)) return null;
+    const sampleRec = t.sample as Record<string, unknown>;
+    if (typeof sampleRec.width !== 'number' || !Number.isSafeInteger(sampleRec.width) || sampleRec.width < 1
+      || typeof sampleRec.height !== 'number' || !Number.isSafeInteger(sampleRec.height) || sampleRec.height < 1) return null;
+    const patchRgba = decodeBase64Bytes(t.patchRgbaBase64, patchBytes * 4);
+    const patchInk = decodeBase64Bytes(t.patchInkBase64, patchBytes);
+    const sampleRgba = decodeBase64Bytes(sampleRec.rgbaBase64, sampleRec.width * sampleRec.height * 4);
+    if (!patchRgba || !patchInk || !sampleRgba) return null;
+    const scaleAnchors: BrandMarkScaleAnchor[] = [];
+    for (const anchorItem of t.scaleAnchors) {
+      if (!anchorItem || typeof anchorItem !== 'object' || Array.isArray(anchorItem)) return null;
+      const a = anchorItem as Record<string, unknown>;
+      if (typeof a.widthFraction !== 'number' || !Number.isFinite(a.widthFraction)
+        || typeof a.heightFraction !== 'number' || !Number.isFinite(a.heightFraction)
+        || typeof a.insetXFraction !== 'number' || !Number.isFinite(a.insetXFraction)
+        || typeof a.insetYFraction !== 'number' || !Number.isFinite(a.insetYFraction)
+        || typeof a.count !== 'number' || !Number.isSafeInteger(a.count) || a.count < 1) return null;
+      scaleAnchors.push({
+        widthFraction: a.widthFraction,
+        heightFraction: a.heightFraction,
+        insetXFraction: a.insetXFraction,
+        insetYFraction: a.insetYFraction,
+        count: a.count,
+      });
+    }
+    templates.push({
+      id: t.id,
+      corner: t.corner as BrandMarkCorner,
+      witnesses: t.witnesses,
+      members: t.members,
+      patchRgba,
+      patchInk,
+      sample: { width: sampleRec.width, height: sampleRec.height, rgba: sampleRgba },
+      scaleAnchors,
+    });
+  }
+  let overlayTemplates: RepeatedOverlayTemplate[] | undefined;
+  if (r.overlayTemplates !== undefined) {
+    if (!Array.isArray(r.overlayTemplates)) return null;
+    overlayTemplates = [];
+    for (const item of r.overlayTemplates) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+      const o = item as Record<string, unknown>;
+      if (typeof o.id !== 'string' || o.space !== 'frame'
+        || typeof o.witnesses !== 'number' || !Number.isSafeInteger(o.witnesses) || o.witnesses < 1
+        || typeof o.members !== 'number' || !Number.isSafeInteger(o.members) || o.members < 1
+        || typeof o.patchWidth !== 'number' || !Number.isSafeInteger(o.patchWidth) || o.patchWidth < 1
+        || typeof o.patchHeight !== 'number' || !Number.isSafeInteger(o.patchHeight) || o.patchHeight < 1
+        || !o.boxFraction || typeof o.boxFraction !== 'object' || Array.isArray(o.boxFraction)) return null;
+      const bf = o.boxFraction as Record<string, unknown>;
+      if (typeof bf.x !== 'number' || !Number.isFinite(bf.x)
+        || typeof bf.y !== 'number' || !Number.isFinite(bf.y)
+        || typeof bf.width !== 'number' || !Number.isFinite(bf.width)
+        || typeof bf.height !== 'number' || !Number.isFinite(bf.height)) return null;
+      const cells = o.patchWidth * o.patchHeight;
+      const patchRgba = decodeBase64Bytes(o.patchRgbaBase64, cells * 4);
+      const patchMask = decodeBase64Bytes(o.patchMaskBase64, cells);
+      if (!patchRgba || !patchMask) return null;
+      overlayTemplates.push({
+        id: o.id,
+        space: 'frame',
+        witnesses: o.witnesses,
+        members: o.members,
+        boxFraction: { x: bf.x, y: bf.y, width: bf.width, height: bf.height },
+        patchWidth: o.patchWidth,
+        patchHeight: o.patchHeight,
+        patchRgba,
+        patchMask,
+      });
+    }
+  }
+  return {
+    photos: r.photos,
+    ...(typeof r.distinctPhotos === 'number' ? { distinctPhotos: r.distinctPhotos } : {}),
+    ...(typeof r.unreadablePhotos === 'number' && r.unreadablePhotos > 0 ? { unreadablePhotos: r.unreadablePhotos } : {}),
+    templates,
+    ...(overlayTemplates?.length ? { overlayTemplates } : {}),
+  };
+}
+
 /** Formats an enlargement factor above 1.0x for card badges (for example, `1.2x` or `1.03x`). */
 export function formatEnlargementFactor(enlargement: number): string {
   if (!Number.isFinite(enlargement) || enlargement <= 1.000001) return '1.0x';

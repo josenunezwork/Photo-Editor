@@ -578,3 +578,172 @@ it('learns brand marks once before photo 0 on a passing run and records not-chec
     expect(parsed.derived?.markNotCheckedReason).toBe('too-few-photos');
   }
 });
+
+it('withdraws photo 1 and marks all 3 photos Need a check when photo 2 returns stale mark evidence on resume', async () => {
+  const s = await methodJobTestSetup();
+  expect(s.sources.length).toBeGreaterThanOrEqual(3);
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  const learnedSet = { templates: [], photos: 3, distinctPhotos: 3 };
+  const learnBrandMarks = vi.fn(async () => learnedSet);
+
+  // Pause after photo 1 succeeds and stages a Ready candidate.
+  let pauseRequested = false;
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks,
+  }, async () => s.project, {
+    assertActive() {},
+    async checkpoint() {
+      if (!pauseRequested) {
+        const { items } = await s.database.listItems('method-job');
+        if (items[0]?.status === 'succeeded') {
+          pauseRequested = true;
+          await s.database.requestControl('method-job', 'pause', 'operator');
+        }
+      }
+    },
+  });
+  expect((await s.database.listItems('method-job')).items[0]?.status).toBe('succeeded');
+  expect(await s.database.readMethodCandidate('method-job', 0)).not.toBeNull();
+
+  // On resume, photo 2 RETURNS stale mark evidence (wrong pixelDigest, not thrown); photo 3 would otherwise pass.
+  let resumedCalls = 0;
+  const origBuild = methodBrandMarks.buildLocalMethodMarkEvidence;
+  const evidenceSpy = vi.spyOn(methodBrandMarks, 'buildLocalMethodMarkEvidence').mockImplementation(async (...args) => {
+    resumedCalls += 1;
+    const ev = await origBuild(...args);
+    if (resumedCalls === 1 && ev) return { ...ev, pixelDigest: '0'.repeat(64) };
+    return ev;
+  });
+  try {
+    await s.database.requestControl('method-job', 'resume', 'operator');
+    const resumed = await s.database.claim('method-job', 'tab-2', 100_000);
+    if (resumed.status !== 'claimed') throw new Error('Could not reclaim paused job');
+    await runProjectMethodJob(resumed.job, resumed.fence, s.database, {
+      readSource: s.publication.readSource,
+      learnBrandMarks,
+    }, async () => s.project, { assertActive() {} });
+  } finally {
+    evidenceSpy.mockRestore();
+  }
+
+  const { items } = await s.database.listItems('method-job');
+  expect(items.length).toBeGreaterThanOrEqual(3);
+  expect(items.every(item => item.status === 'skipped' && item.needsCheck === true)).toBe(true);
+  expect(items.every(item => item.skipReason === COPY.markCheckFailed)).toBe(true);
+  expect(items.every(item => item.methodResult === undefined)).toBe(true);
+  expect(items.every(item => item.methodFailureJson?.includes('mark-check-failed'))).toBe(true);
+  expect(await s.database.readMethodCandidate('method-job', 0)).toBeNull();
+  const loaded = (await s.database.load('method-job')).job;
+  expect(loaded?.methodMarkLearning?.status).toBe('failed');
+  expect(loaded?.batchSummary).toMatchObject({ processed: 0, skipped: items.length, needsCheck: items.length });
+});
+
+it('reuses the persisted learned mark set on a cold resume of an unchanged set without re-learning and keeps staged candidates valid', async () => {
+  const s = await methodJobTestSetup();
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  const learnedSet = { templates: [], photos: 3, distinctPhotos: 3 };
+  const learnBrandMarks = vi.fn(async () => learnedSet);
+
+  let pauseRequested = false;
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks,
+  }, async () => s.project, {
+    assertActive() {},
+    async checkpoint() {
+      if (!pauseRequested) {
+        const { items } = await s.database.listItems('method-job');
+        if (items[0]?.status === 'succeeded') {
+          pauseRequested = true;
+          await s.database.requestControl('method-job', 'pause', 'operator');
+        }
+      }
+    },
+  });
+  expect(learnBrandMarks).toHaveBeenCalledOnce();
+  const beforeCandidate = await s.database.readMethodCandidate('method-job', 0);
+  expect(beforeCandidate).not.toBeNull();
+
+  // Simulate a cold resume (fresh module instance with an empty in-memory cache).
+  vi.resetModules();
+  const { runProjectMethodJob: coldRunProjectMethodJob } = await import('./projectMethodExecutor');
+  await s.database.requestControl('method-job', 'resume', 'operator');
+  const resumed = await s.database.claim('method-job', 'tab-2', 100_000);
+  if (resumed.status !== 'claimed') throw new Error('Could not reclaim paused job');
+  await coldRunProjectMethodJob(resumed.job, resumed.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks,
+  }, async () => s.project, { assertActive() {} });
+
+  expect(learnBrandMarks).toHaveBeenCalledOnce();
+  expect((await s.database.load('method-job')).job?.status).toBe('succeeded');
+  const afterCandidate = await s.database.readMethodCandidate('method-job', 0);
+  expect(afterCandidate?.payloadDigest).toBe(beforeCandidate!.payloadDigest);
+  const { items } = await s.database.listItems('method-job');
+  expect(items.every(item => item.status === 'succeeded')).toBe(true);
+});
+
+it('fails mark learning and withdraws staged candidates if a cold recompute on an unchanged photo set disagrees with the recorded digest', async () => {
+  const s = await methodJobTestSetup();
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  let learnCalls = 0;
+  const learnBrandMarks = vi.fn(async () => {
+    learnCalls += 1;
+    return learnCalls === 1
+      ? { templates: [], photos: 3, distinctPhotos: 3 }
+      : { templates: [], photos: 4, distinctPhotos: 4 };
+  });
+
+  let pauseRequested = false;
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks,
+  }, async () => s.project, {
+    assertActive() {},
+    async checkpoint() {
+      if (!pauseRequested) {
+        const { items } = await s.database.listItems('method-job');
+        if (items[0]?.status === 'succeeded') {
+          pauseRequested = true;
+          await s.database.requestControl('method-job', 'pause', 'operator');
+        }
+      }
+    },
+  });
+  expect(await s.database.readMethodCandidate('method-job', 0)).not.toBeNull();
+
+  // Evict any persisted markset record from IDB so cold resume must recompute and verify its digest.
+  await new Promise<void>((resolve, reject) => {
+    const open = s.indexedDb.open(s.databaseName);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('methodCandidates', 'readwrite');
+      tx.objectStore('methodCandidates').delete('markset:method-job');
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+
+  vi.resetModules();
+  const { runProjectMethodJob: coldRunProjectMethodJob } = await import('./projectMethodExecutor');
+  await s.database.requestControl('method-job', 'resume', 'operator');
+  const resumed = await s.database.claim('method-job', 'tab-2', 100_000);
+  if (resumed.status !== 'claimed') throw new Error('Could not reclaim paused job');
+  await coldRunProjectMethodJob(resumed.job, resumed.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks,
+  }, async () => s.project, { assertActive() {} });
+
+  expect(learnBrandMarks).toHaveBeenCalledTimes(2);
+  const { items } = await s.database.listItems('method-job');
+  expect(items.every(item => item.status === 'skipped' && item.needsCheck === true)).toBe(true);
+  expect(items.every(item => item.skipReason === COPY.markCheckFailed)).toBe(true);
+  expect(items.every(item => item.methodResult === undefined)).toBe(true);
+  expect(await s.database.readMethodCandidate('method-job', 0)).toBeNull();
+  expect((await s.database.load('method-job')).job?.methodMarkLearning?.status).toBe('failed');
+});
