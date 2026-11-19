@@ -62,7 +62,7 @@ import { GeneralImageProgress, GeneralImageProgressUsage, GeneralImageSpendLine,
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
 import { GeneralImagePhotoWarmup } from './GeneralImagePhotoWarmup';
-import { GeneralImageSendCard } from './GeneralImageSendCard';
+import { GeneralImageSendCard, buildGeneralImageSendCardRegionData } from './GeneralImageSendCard';
 import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
 import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped } from './generalImageFailureHelp';
@@ -1004,7 +1004,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     );
     return () => { current = false; };
   }, [cardActive, sendMaskAsset, sourceCapture, assets]);
-  const sendRegionSummary = (sendMaskAsset || sourceCapture?.areaEdit || activeSelection) ? COPY.regionDetails(1) : null;
+  const sendRegionData = useMemo(
+    () => buildGeneralImageSendCardRegionData({
+      region: view?.regions?.[0] ?? null,
+      mask: sendMaskAsset,
+      hasSelection: Boolean(sourceCapture?.areaEdit || activeSelection),
+    }),
+    [view?.regions, sendMaskAsset, sourceCapture?.areaEdit, activeSelection],
+  );
   const selectedScopeSentence = generalImageResultScopeSentence(selected);
   const keptScopeStep = view?.phase === 'published'
     ? (view.steps.find(step => step.taskId === view.taskId && step.candidateId === selected?.id) ?? keptStep ?? null)
@@ -1087,9 +1094,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {(launching || expressActive) && !view?.taskId ? <p role="status" data-general-image-preparing="true" className="text-[13px] leading-5 text-primary">{GENERAL_IMAGE_STATUS_COPY.planning}</p> : null}
           {settingUp && cardActive ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
             imageServiceDisclosure={allowImageServices && state.worker?.imageService ? `${SETUP_COPY.imageServiceConsentMeaning(generalImageServiceName(state.worker)!)} ${costDisclosure}` : null}
-            regionSummary={sendRegionSummary}
+            regionData={sendRegionData}
             regionOverlayUrl={sendRegionOverlayUrl}
-            onAdjustArea={sendRegionSummary ? (mode => {
+            onAdjustArea={sendRegionData ? (mode => {
               beginAskAreaPendingRequest({ key: 'engine-send-area', text: goal, prompt: PIXEL_LOCK_COPY.showAreaHeadline, mode });
               setAskAreaToolMode(mode);
             }) : undefined}

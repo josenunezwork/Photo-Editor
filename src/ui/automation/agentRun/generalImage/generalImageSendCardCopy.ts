@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 /**
  * MAGIC1 E1 and E3: the words of the one card that sends a request from Ask to the engine, and of the offer that
  * follows a question the model asked without seeing the photo. Every fact the setup form's Start discloses is said
@@ -5,6 +7,11 @@
  */
 export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   region: 'Send to the Engine',
+  areasFound: (count: number) => `${countNoun(count, 'area')} found`,
+  areasFoundWithInferred: (detectedCount: number, inferredCount: number) =>
+    inferredCount > 0
+      ? `${countNoun(detectedCount, 'area')} found · ${countNoun(inferredCount, 'inferred area')}`
+      : `${countNoun(detectedCount, 'area')} found`,
   photoAlt: 'Your photo, as the engine on this computer will receive it',
   photoMeaning: 'This photo goes to the engine on this computer.',
   /** Recipient, what goes to it, and the spending limit: one sentence. */
