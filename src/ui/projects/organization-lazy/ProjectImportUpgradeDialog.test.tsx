@@ -12,6 +12,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { rememberProjectDocumentLink, forgetProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 import { useProjectImportResults, type ProjectImportResults } from '@/ui/projects/useProjectImportResults';
 
@@ -764,5 +765,159 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
       useEditorStore.setState({ document: null });
       forgetProjectDocumentLink(openDocId);
     }
+  });
+
+  it('retains a settled retry result and its Undo Replace across Hub leave/return until undone or dismissed', async () => {
+    const existing = [makeDoc('ex-retry-settle', '01-61362GY-A_f1', 320, 320, THUMB_A, { revisionAtAdd: 2 })];
+    await saveProject({ id: 'p-settle', name: 'Lockers', createdAt: 10, updatedAt: 10, documents: existing });
+    const initial = (await loadProjectStrict('p-settle'))!;
+    useLibraryStore.setState({ hubProjectId: 'p-settle', projects: [initial] });
+
+    const openDocId = 'editor-doc-retry-settle';
+    useEditorStore.setState({ document: { id: openDocId } as never });
+    rememberProjectDocumentLink(openDocId, {
+      projectId: 'p-settle',
+      projectCreatedAt: 10,
+      projectName: 'Lockers',
+      refId: 'ex-retry-settle',
+      head: { tileDocumentId: 'tile-ex-retry-settle', revisionAtAdd: 2 },
+    });
+    useDocumentTabsStore.setState({
+      tabs: [{ id: 'tab-settle', title: '01-61362GY-A_f1', dirty: false, createdAt: 1, order: 0, kind: 'document', session: { document: { id: openDocId } } } as never],
+      activeTabId: 'tab-settle',
+    });
+
+    try {
+      let latestWorkflow!: ProjectImportResults;
+      const view1 = render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+      const ticket = latestWorkflow.capture('p-settle', 'detail-drop');
+
+      const incoming = [makeDoc('in-retry-settle', '01-61362GY-A_f1', 1000, 1000, THUMB_B)];
+      await saveProject({ ...initial, updatedAt: 20, documents: [...initial.documents, ...incoming] });
+      useLibraryStore.setState({ projects: [(await loadProjectStrict('p-settle'))!] });
+
+      latestWorkflow.publish(ticket, {
+        kind: 'returned',
+        summary: { added: 1, skipped: [], total: 1, stopped: false },
+        sources: [{ file: new File([new Uint8Array([1])], '01-61362GY-A_f1.jpg', { type: 'image/jpeg' }) }],
+        scanLimitReached: false,
+        written: [{ id: 'in-retry-settle', fileName: '01-61362GY-A_f1.jpg' }],
+      });
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Replace 1 with the New File…' }));
+      const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+      fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(1) }));
+      await screen.findByRole('button', { name: UPGRADE_COPY.tryAgainAction });
+
+      // Close the open photo tab so Try Again becomes enabled.
+      useEditorStore.setState({ document: null });
+      useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+      forgetProjectDocumentLink(openDocId);
+
+      // Pause the retry's first snapshot read, leave the Hub while mid-read, then release the read.
+      let releaseRead!: () => void;
+      const readGate = new Promise<void>(resolve => { releaseRead = resolve; });
+      let notifyReadStarted!: () => void;
+      const readStarted = new Promise<void>(resolve => { notifyReadStarted = resolve; });
+      vi.mocked(loadProjectDocumentSnapshotHeader).mockImplementation(async (tileId: string) => {
+        if (tileId === 'tile-ex-retry-settle') {
+          notifyReadStarted();
+          await readGate;
+        }
+        return { document: { id: tileId, width: 1000, height: 1000 } } as unknown as Awaited<ReturnType<typeof loadProjectDocumentSnapshotHeader>>;
+      });
+
+      const tryAgainBtn = await screen.findByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.tryAgainAction });
+      await waitFor(() => expect(tryAgainBtn.disabled).toBe(false));
+      fireEvent.click(tryAgainBtn);
+      await readStarted;
+
+      // Leave the Hub while the snapshot read is in flight, then let it finish after unmount.
+      view1.unmount();
+      useEditorStore.setState({ hubOpen: false });
+      releaseRead();
+
+      await waitFor(async () => {
+        const committed = (await loadProjectStrict('p-settle'))!;
+        expect(committed.documents).toHaveLength(1);
+        expect(committed.documents[0]!.width).toBe(1000);
+      });
+      await new Promise(resolve => setTimeout(resolve, 20));
+
+      // Return to the Hub: settled result AND Undo Replace must be shown.
+      useEditorStore.setState({ hubOpen: true });
+      const view2 = render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+      expect(await screen.findByText(/Replaced 1 photo with a larger original\./u)).toBeTruthy();
+      const returnedUndoBtn = await screen.findByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.undoAction });
+      expect(returnedUndoBtn.disabled).toBe(false);
+
+      // Leave and return again before undoing: still retained.
+      view2.unmount();
+      useEditorStore.setState({ hubOpen: false });
+      useEditorStore.setState({ hubOpen: true });
+      const view3 = render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+      const stillUndoBtn = await screen.findByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.undoAction });
+      fireEvent.click(stillUndoBtn);
+
+      await waitFor(async () => {
+        const restored = (await loadProjectStrict('p-settle'))!;
+        expect(restored.documents).toHaveLength(2);
+        expect(restored.documents.find(doc => doc.id === 'ex-retry-settle')?.width).toBe(320);
+      });
+      expect(screen.queryByRole('button', { name: UPGRADE_COPY.undoAction })).toBeNull();
+
+      // After full undo, leaving and returning does not resurrect the banner.
+      view3.unmount();
+      useEditorStore.setState({ hubOpen: false });
+      useEditorStore.setState({ hubOpen: true });
+      render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(latestWorkflow.reports).toHaveLength(0);
+      expect(screen.queryByRole('button', { name: UPGRADE_COPY.undoAction })).toBeNull();
+    } finally {
+      useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+      useEditorStore.setState({ document: null });
+      forgetProjectDocumentLink(openDocId);
+    }
+  });
+
+  it('clears a retained undo-bearing result once the person dismisses the banner', async () => {
+    const existing = [makeDoc('ex-dismiss', 'SKU-DISMISS-1', 320, 320, THUMB_A)];
+    await saveProject({ id: 'p-dismiss', name: 'Lockers', createdAt: 11, updatedAt: 11, documents: existing });
+    const initial = (await loadProjectStrict('p-dismiss'))!;
+    useLibraryStore.setState({ hubProjectId: 'p-dismiss', projects: [initial] });
+
+    let latestWorkflow!: ProjectImportResults;
+    const view1 = render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+    const ticket = latestWorkflow.capture('p-dismiss', 'detail-drop');
+
+    const incoming = [makeDoc('in-dismiss', 'SKU-DISMISS-1', 1000, 1000, THUMB_B)];
+    await saveProject({ ...initial, updatedAt: 22, documents: [...initial.documents, ...incoming] });
+    useLibraryStore.setState({ projects: [(await loadProjectStrict('p-dismiss'))!] });
+
+    latestWorkflow.publish(ticket, {
+      kind: 'returned',
+      summary: { added: 1, skipped: [], total: 1, stopped: false },
+      sources: [{ file: new File([new Uint8Array([1])], 'SKU-DISMISS-1.jpg', { type: 'image/jpeg' }) }],
+      scanLimitReached: false,
+      written: [{ id: 'in-dismiss', fileName: 'SKU-DISMISS-1.jpg' }],
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace 1 with the New File…' }));
+    const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+    fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(1) }));
+    await screen.findByRole('button', { name: UPGRADE_COPY.undoAction });
+
+    // Dismiss the banner, then leave and return: must stay dismissed.
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_IMPORT_RESULT_COPY.dismiss }));
+    expect(latestWorkflow.reports).toHaveLength(0);
+
+    view1.unmount();
+    useEditorStore.setState({ hubOpen: false });
+    useEditorStore.setState({ hubOpen: true });
+    render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(latestWorkflow.reports).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: UPGRADE_COPY.undoAction })).toBeNull();
   });
 });

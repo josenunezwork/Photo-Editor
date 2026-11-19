@@ -75,49 +75,88 @@ function reportVisibleInCurrentView(projectId: string, projectCreatedAt: number)
 }
 
 /**
- * In-memory retention for open-tab upgrade refusals so leaving the Hub to close
- * a photo's editor tab and returning immediately offers "Try Again" on the banner.
+ * In-memory retention for settled upgrade results that still carry an undo
+ * receipt or open-tab retry pairs, so leaving the Hub (or an operation settling
+ * after unmount) preserves the banner and its actions until dismissed or undone.
  */
-const pendingOpenTabRetryReports = new Map<string, ProjectImportResult>();
+const retainedUpgradeReports = new Map<string, ProjectImportResult>();
+const retainedUpgradeListeners = new Set<
+  (slotKey: string, stored: ProjectImportResult | null, sourceOwner: ImportResultsVisit | null) => void
+>();
 
-function retrySlotKey(projectId: string, projectCreatedAt: number): string {
+function retainedSlotKey(projectId: string, projectCreatedAt: number): string {
   return `${projectId}:${projectCreatedAt}`;
 }
 
-function syncPendingRetryReport(report: ProjectImportResult): void {
-  const key = retrySlotKey(report.projectId, report.projectCreatedAt);
-  if (report.upgrade?.phase === 'replaced' && (report.upgrade.retryPairs?.length ?? 0) > 0) {
+function hasRetainableUpgrade(upgrade: ProjectImportUpgradeState | undefined): boolean {
+  if (upgrade?.phase !== 'replaced') return false;
+  return (upgrade.retryPairs?.length ?? 0) > 0
+    || (upgrade.undoReceipt !== null && upgrade.undoReceipt.entries.length > 0);
+}
+
+function syncRetainedUpgradeReport(
+  report: ProjectImportResult,
+  sourceOwner: ImportResultsVisit | null = null,
+): void {
+  const key = retainedSlotKey(report.projectId, report.projectCreatedAt);
+  let stored: ProjectImportResult | null = null;
+  if (report.upgrade?.phase === 'replaced' && hasRetainableUpgrade(report.upgrade)) {
     // Never cache live in-flight operation flags across Hub unmount/remount.
-    pendingOpenTabRetryReports.set(key, {
+    stored = {
       ...report,
       upgrade: {
         ...report.upgrade,
         undoing: false,
         undoError: null,
       },
-    });
+    };
+    retainedUpgradeReports.set(key, stored);
   } else {
-    pendingOpenTabRetryReports.delete(key);
+    retainedUpgradeReports.delete(key);
+  }
+  for (const listener of retainedUpgradeListeners) {
+    listener(key, stored, sourceOwner);
   }
 }
 
-function livePendingRetryReports(): ProjectImportResult[] {
-  if (pendingOpenTabRetryReports.size === 0) return [];
+function liveRetainedUpgradeReports(): ProjectImportResult[] {
+  if (retainedUpgradeReports.size === 0) return [];
   const projects = useLibraryStore.getState().projects;
   const restored: ProjectImportResult[] = [];
-  for (const [key, report] of pendingOpenTabRetryReports) {
-    const project = projects.find(entry => entry.id === report.projectId && entry.createdAt === report.projectCreatedAt);
-    if (!project || report.upgrade?.phase !== 'replaced' || !report.upgrade.retryPairs?.length) {
-      pendingOpenTabRetryReports.delete(key);
+  for (const [key, report] of retainedUpgradeReports) {
+    const project = projects.find(entry => (
+      entry.id === report.projectId
+      && entry.createdAt === report.projectCreatedAt
+      && entry.deletedAt === undefined
+    ));
+    if (!project || report.upgrade?.phase !== 'replaced') {
+      retainedUpgradeReports.delete(key);
       continue;
     }
     const docIds = new Set(project.documents.map(doc => doc.id));
-    const stillPresent = report.upgrade.retryPairs.some(pair => docIds.has(pair.existingId) && docIds.has(pair.incomingId));
-    if (!stillPresent) {
-      pendingOpenTabRetryReports.delete(key);
+    const liveRetryPairs = (report.upgrade.retryPairs ?? []).filter(
+      pair => docIds.has(pair.existingId) && docIds.has(pair.incomingId),
+    );
+    const hasLiveRetry = liveRetryPairs.length > 0;
+    const hasLiveUndo = Boolean(
+      report.upgrade.undoReceipt
+      && report.upgrade.undoReceipt.entries.some(entry => docIds.has(entry.existingId)),
+    );
+    if (!hasLiveRetry && !hasLiveUndo) {
+      retainedUpgradeReports.delete(key);
       continue;
     }
-    restored.push(report);
+    if (report.upgrade.retryPairs && liveRetryPairs.length !== report.upgrade.retryPairs.length) {
+      const { retryPairs: _stale, ...upgradeBase } = report.upgrade;
+      const pruned: ProjectImportResult = {
+        ...report,
+        upgrade: liveRetryPairs.length > 0 ? { ...upgradeBase, retryPairs: liveRetryPairs } : upgradeBase,
+      };
+      retainedUpgradeReports.set(key, pruned);
+      restored.push(pruned);
+    } else {
+      restored.push(report);
+    }
   }
   return restored;
 }
@@ -145,22 +184,42 @@ export function useProjectImportResults(): ProjectImportResults {
       return next;
     });
   };
-  const syncSettledRetry = (report: ProjectImportResult, upgrade: ProjectImportUpgradeState) => {
-    syncPendingRetryReport({ ...report, upgrade });
+  const syncSettledUpgrade = (
+    owner: ImportResultsVisit,
+    report: ProjectImportResult,
+    upgrade: ProjectImportUpgradeState,
+  ) => {
+    syncRetainedUpgradeReport({ ...report, upgrade }, owner);
   };
   const updateReport = (owner: ImportResultsVisit, id: number, map: (entry: ProjectImportResult) => ProjectImportResult) => {
     if (current() !== owner || !owner.reports.some(entry => entry.id === id)) return;
     owner.reports = owner.reports.map(entry => {
       if (entry.id !== id) return entry;
       const next = map(entry);
-      syncPendingRetryReport(next);
+      syncRetainedUpgradeReport(next, owner);
       return next;
     });
     setReports(owner.reports);
   };
+  const ensureUpgradeFlowLoaded = (owner: ImportResultsVisit) => {
+    if (upgradeStripRef.current && upgradeControllerRef.current) return;
+    void import('@/ui/projects/organization-lazy/projectImportUpgradeFlow').then(flowMod => {
+      if (visit.current !== owner || !owner.active) return;
+      upgradeStripRef.current = flowMod.ProjectImportUpgradeStrip;
+      upgradeControllerRef.current ??= flowMod.createImportUpgradeController({
+        current,
+        updateReport,
+        setReview,
+        setRetrying,
+        syncSettledUpgrade,
+        hubProjectId: () => useLibraryStore.getState().hubProjectId,
+      });
+      setUpgradeReadyTick(tick => tick + 1);
+    }).catch(() => {});
+  };
   useLayoutEffect(() => {
     const visible = projectsVisible();
-    const restored = visible ? livePendingRetryReports() : [];
+    const restored = visible ? liveRetainedUpgradeReports() : [];
     const maxRestoredId = restored.reduce((max, item) => Math.max(max, item.id), 0);
     const owner: ImportResultsVisit = {
       token: {},
@@ -174,21 +233,37 @@ export function useProjectImportResults(): ProjectImportResults {
     };
     visit.current = owner;
     setReports(restored); setReview(null); setRetryingIds(new Set());
-    if (restored.length > 0 && (!upgradeStripRef.current || !upgradeControllerRef.current)) {
-      void import('@/ui/projects/organization-lazy/projectImportUpgradeFlow').then(flowMod => {
-        if (visit.current !== owner || !owner.active) return;
-        upgradeStripRef.current = flowMod.ProjectImportUpgradeStrip;
-        upgradeControllerRef.current ??= flowMod.createImportUpgradeController({
-          current,
-          updateReport,
-          setReview,
-          setRetrying,
-          syncSettledRetry,
-          hubProjectId: () => useLibraryStore.getState().hubProjectId,
-        });
-        setUpgradeReadyTick(tick => tick + 1);
-      }).catch(() => {});
+    if (restored.length > 0) {
+      ensureUpgradeFlowLoaded(owner);
     }
+    const onRetainedChange = (
+      slotKey: string,
+      stored: ProjectImportResult | null,
+      sourceOwner: ImportResultsVisit | null,
+    ) => {
+      if (sourceOwner === owner || current() !== owner) return;
+      const existingIndex = owner.reports.findIndex(
+        entry => retainedSlotKey(entry.projectId, entry.projectCreatedAt) === slotKey,
+      );
+      if (!stored) {
+        if (existingIndex === -1) return;
+        owner.reports = owner.reports.filter((_, index) => index !== existingIndex);
+        setReports(owner.reports);
+        return;
+      }
+      if (existingIndex >= 0) {
+        const existing = owner.reports[existingIndex]!;
+        owner.reports = owner.reports.map((entry, index) => (
+          index === existingIndex ? { ...stored, id: existing.id } : entry
+        ));
+      } else {
+        const nextEntry = { ...stored, id: ++owner.serial };
+        owner.reports = [...owner.reports, nextEntry].slice(-PROJECT_IMPORT_RESULT_LIMITS.reports);
+      }
+      ensureUpgradeFlowLoaded(owner);
+      setReports(owner.reports);
+    };
+    retainedUpgradeListeners.add(onRetainedChange);
     const abortBackground = () => {
       for (const controller of owner.matchControllers.values()) controller.abort();
       owner.matchControllers.clear();
@@ -197,6 +272,7 @@ export function useProjectImportResults(): ProjectImportResults {
     };
     const retire = () => {
       if (!owner.active) return;
+      retainedUpgradeListeners.delete(onRetainedChange);
       abortBackground();
       owner.active = false; owner.reports = []; owner.review = null; owner.focus = null;
       if (visit.current === owner) { setReports([]); setReview(null); setRetryingIds(new Set()); }
@@ -214,6 +290,7 @@ export function useProjectImportResults(): ProjectImportResults {
       }
     });
     return () => {
+      retainedUpgradeListeners.delete(onRetainedChange);
       offEditor(); offLibrary(); abortBackground(); owner.active = false; owner.reports = []; owner.review = null; owner.focus = null;
       if (visit.current === owner) visit.current = null;
     };
@@ -233,7 +310,7 @@ export function useProjectImportResults(): ProjectImportResults {
     if (useLibraryStore.getState().projects.find(entry => entry.id === ticket.projectId)?.createdAt !== ticket.projectCreatedAt) return false;
     try {
       const result = projectImportResult(++owner.serial, ticket, settlement);
-      pendingOpenTabRetryReports.delete(retrySlotKey(ticket.projectId, ticket.projectCreatedAt));
+      retainedUpgradeReports.delete(retainedSlotKey(ticket.projectId, ticket.projectCreatedAt));
       const retainedIds = new Set([...owner.reports, result].slice(-PROJECT_IMPORT_RESULT_LIMITS.reports).map(entry => entry.id));
       for (const [id, controller] of owner.matchControllers) {
         if (!retainedIds.has(id)) { controller.abort(); owner.matchControllers.delete(id); }
@@ -264,7 +341,7 @@ export function useProjectImportResults(): ProjectImportResults {
             updateReport,
             setReview,
             setRetrying,
-            syncSettledRetry,
+            syncSettledUpgrade,
             hubProjectId: () => useLibraryStore.getState().hubProjectId,
           });
           if (current() !== owner || controller.signal.aborted || !owner.reports.some(entry => entry.id === result.id)) return;
@@ -326,7 +403,7 @@ export function useProjectImportResults(): ProjectImportResults {
     owner.upgradeRunControllers.get(id)?.abort();
     owner.upgradeRunControllers.delete(id);
     const removed = owner.reports.find(entry => entry.id === id);
-    if (removed) pendingOpenTabRetryReports.delete(retrySlotKey(removed.projectId, removed.projectCreatedAt));
+    if (removed) retainedUpgradeReports.delete(retainedSlotKey(removed.projectId, removed.projectCreatedAt));
     owner.reports = owner.reports.filter(entry => entry.id !== id);
     if (owner.review?.id === id) {
       owner.focus = owner.review.phase === 'ready' ? owner.review : null;

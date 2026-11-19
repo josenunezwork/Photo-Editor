@@ -152,7 +152,11 @@ export function createImportUpgradeController(host: {
   ) => void;
   readonly setReview: (shown: ProjectImportResultReview | null) => void;
   readonly setRetrying: (owner: ImportResultsVisit, id: number, active: boolean) => void;
-  readonly syncSettledRetry: (report: ProjectImportResult, upgrade: ProjectImportUpgradeState) => void;
+  readonly syncSettledUpgrade: (
+    owner: ImportResultsVisit,
+    report: ProjectImportResult,
+    upgrade: ProjectImportUpgradeState,
+  ) => void;
   readonly hubProjectId: () => string | null;
 }): ImportUpgradeController {
   const openUpgrade = (id: number, opener: HTMLButtonElement) => {
@@ -254,6 +258,7 @@ export function createImportUpgradeController(host: {
             : entry);
       },
     }).then(replacedState => {
+      host.syncSettledUpgrade(owner, report, replacedState);
       if (host.current() !== owner) return;
       host.updateReport(owner, id, entry => ({ ...entry, upgrade: replacedState }));
       if (owner.review === shown) {
@@ -341,9 +346,9 @@ export function createImportUpgradeController(host: {
             undoing: false,
             undoError: null,
           };
-      // Always sync the settled outcome so a returning Hub visit sees either the
-      // settled state or Try Again enabled for remaining pairs, never stale state.
-      host.syncSettledRetry(report, nextUpgrade);
+      // Always sync the settled outcome to the retained store so a returning Hub
+      // visit sees the settled result (including Undo Replace) or remaining Try Again.
+      host.syncSettledUpgrade(owner, report, nextUpgrade);
       if (host.current() !== owner) return;
       host.updateReport(owner, id, entry => ({
         ...entry,
@@ -360,30 +365,28 @@ export function createImportUpgradeController(host: {
     const owner = host.current();
     const report = owner?.reports.find(entry => entry.id === id);
     if (!owner || report?.upgrade?.phase !== 'replaced' || !report.upgrade.undoReceipt || report.upgrade.undoing || owner.upgradeRunControllers.has(id)) return;
-    const receipt = report.upgrade.undoReceipt;
-    const allLarger = report.upgrade.allLarger ?? false;
+    const priorReplaced = report.upgrade;
+    const receipt = priorReplaced.undoReceipt;
+    if (!receipt) return;
+    const allLarger = priorReplaced.allLarger ?? false;
     host.updateReport(owner, id, entry => entry.upgrade?.phase === 'replaced'
       ? { ...entry, upgrade: { ...entry.upgrade, undoing: true, undoError: null } }
       : entry);
     void executeImportUpgradeUndo(receipt, allLarger).then(outcome => {
-      if (host.current() !== owner) return;
-      host.updateReport(owner, id, entry => {
-        if (entry.upgrade?.phase !== 'replaced') return entry;
-        if (outcome.status !== 'undone') {
-          return { ...entry, upgrade: { ...entry.upgrade, undoing: false, undoError: outcome.reason } };
-        }
-        if (outcome.state.phase === 'replaced') {
-          return {
-            ...entry,
-            upgrade: {
+      const nextUpgrade: ProjectImportUpgradeState = outcome.status !== 'undone'
+        ? { ...priorReplaced, undoing: false, undoError: outcome.reason }
+        : outcome.state.phase === 'replaced'
+          ? {
               ...outcome.state,
-              skipped: entry.upgrade.skipped,
-              ...(entry.upgrade.retryPairs ? { retryPairs: entry.upgrade.retryPairs } : {}),
-            },
-          };
-        }
-        return { ...entry, upgrade: outcome.state };
-      });
+              skipped: priorReplaced.skipped,
+              ...(priorReplaced.retryPairs ? { retryPairs: priorReplaced.retryPairs } : {}),
+            }
+          : outcome.state;
+      host.syncSettledUpgrade(owner, report, nextUpgrade);
+      if (host.current() !== owner) return;
+      host.updateReport(owner, id, entry => (
+        entry.upgrade?.phase === 'replaced' ? { ...entry, upgrade: nextUpgrade } : entry
+      ));
     }).catch(() => {
       if (host.current() !== owner) return;
       host.updateReport(owner, id, entry => entry.upgrade?.phase === 'replaced'
