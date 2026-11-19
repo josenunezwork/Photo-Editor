@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { buildCollateralRegions } from './collateralGate';
-import { evaluateIdentityGate, identityErodeRadius, IDENTITY_GATE_HARD_RULES, IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE, IDENTITY_GATE_REASONS, IDENTITY_GATE_THRESHOLDS, type IdentityInstance } from './identityGate';
+import { evaluateIdentityGate, identityErodeRadius, IDENTITY_GATE_HARD_RULES, IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE, IDENTITY_GATE_REASONS, IDENTITY_GATE_SMALL_PERSON_MAX_LONG_EDGE, IDENTITY_GATE_SMALL_PERSON_MIN_SHORT_EDGE, IDENTITY_GATE_THRESHOLDS, type IdentityInstance } from './identityGate';
 
 // 128 px synthetic scene written by __fixtures__/identityGate/make-golden.py: a textured blue product with a lettering plate
 // (rows 8..72, cols 8..80), a skin-tone person (cols 88..122) and a background; golden.json is identity_score.py's output.
@@ -924,5 +924,99 @@ describe('identity gate', () => {
     const dmgSmallRes = evaluateIdentityGate({ source: src, candidate: dmgSmall, width: lw, height: lh, instances: inst });
     expect(dmgSmallRes.pass, 'downscaled small distant person damage must fail').toBe(false);
     expect(dmgSmallRes.failures).toContain('person-identity');
+  });
+
+  it('evaluates small people (24 px, 40 px / 248 px, and 64 px tall) uneroded at native resolution on large photos without downscaling them', () => {
+    expect(IDENTITY_GATE_SMALL_PERSON_MAX_LONG_EDGE).toBe(72);
+    expect(IDENTITY_GATE_SMALL_PERSON_MIN_SHORT_EDGE).toBe(24);
+    const lw = 2800, lh = 1600, ln = lw * lh;
+    const clamp8 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+    // Shared large-photo background (>1400 px so the bounded working size path runs).
+    const base = new Uint8Array(ln * 4);
+    for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
+      const p = (y * lw + x) * 4;
+      let r = 158, g = 164, b = 172;
+      if (x < 900 && y < 700) { r = 190; g = 96; b = 70; }
+      else if (x >= 1900 && y >= 800) { r = 74; g = 118; b = 182; }
+      else if (x >= 900 && x < 1900 && y < 400) { r = 196; g = 174; b = 96; }
+      base[p] = r; base[p + 1] = g; base[p + 2] = b; base[p + 3] = 255;
+    }
+
+    const buildWorkerCase = (heightPx: number, widthPx: number, targetArea?: number) => {
+      const src = new Uint8Array(base);
+      const mask = new Uint8Array(ln);
+      const x0 = 1350, y0 = 760;
+      let count = 0;
+      const headEnd = Math.max(4, Math.round(heightPx * 0.25));
+      const torsoEnd = Math.max(headEnd + 4, Math.round(heightPx * 0.65));
+      for (let dy = 0; dy < heightPx; dy++) {
+        // Taper legs slightly to match a realistic silhouette and hit exact 248 px for the 40-px worker.
+        const rowW = dy >= torsoEnd ? Math.max(4, Math.round(widthPx * 0.5)) : widthPx;
+        const padL = Math.floor((widthPx - rowW) / 2);
+        for (let dx = padL; dx < padL + rowW; dx++) {
+          if (targetArea !== undefined && count >= targetArea) break;
+          const x = x0 + dx, y = y0 + dy;
+          const i = y * lw + x;
+          mask[i] = 1;
+          count++;
+          const p = i * 4;
+          if (dy < headEnd) { src[p] = 214; src[p + 1] = 170; src[p + 2] = 142; }
+          else if (dy < torsoEnd) { src[p] = 186; src[p + 1] = 168; src[p + 2] = 132; }
+          else { src[p] = 58; src[p + 1] = 72; src[p + 2] = 94; }
+        }
+      }
+      // Subtle Attempt-B-derived cooling + desaturation (~4.0 Lab ab / ~18% chroma loss on skin/shirt).
+      const applyBDamage = (inputRgba: Uint8Array) => {
+        const out = new Uint8Array(inputRgba);
+        for (let y = y0; y < y0 + heightPx; y++) for (let x = x0; x < x0 + widthPx; x++) {
+          const i = y * lw + x;
+          if (!mask[i]) continue;
+          const p = i * 4;
+          const r = out[p]!, g = out[p + 1]!, b = out[p + 2]!;
+          const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          out[p] = clamp8(r * 0.78 + lum * 0.22 - 7);
+          out[p + 1] = clamp8(g * 0.78 + lum * 0.22 - 2);
+          out[p + 2] = clamp8(b * 0.78 + lum * 0.22 + 7);
+        }
+        return out;
+      };
+      const uniformWarm = new Uint8Array(src.length);
+      for (let i = 0; i < ln; i++) {
+        const p = i * 4;
+        uniformWarm[p] = clamp8(src[p]! + 12);
+        uniformWarm[p + 1] = clamp8(src[p + 1]! + 3);
+        uniformWarm[p + 2] = clamp8(src[p + 2]! - 10);
+        uniformWarm[p + 3] = 255;
+      }
+      return { src, mask, count, damaged: applyBDamage(src), uniformWarm, uniformDamaged: applyBDamage(uniformWarm) };
+    };
+
+    const cases: readonly (readonly [string, number, number, number | undefined])[] = [
+      ['24-px worker', 24, 6, undefined],
+      ['40-px worker (248 px)', 40, 8, 248],
+      ['64-px worker', 64, 14, undefined],
+    ];
+
+    for (const [label, hPx, wPx, exactArea] of cases) {
+      const c = buildWorkerCase(hPx, wPx, exactArea);
+      if (exactArea !== undefined) expect(c.count, label).toBe(exactArea);
+      const inst: IdentityInstance[] = [{ kind: 'person', id: label, mask: c.mask }];
+
+      const unchangedRes = evaluateIdentityGate({ source: c.src, candidate: c.src, width: lw, height: lh, instances: inst });
+      expect(unchangedRes.pass, `${label}: unchanged must pass`).toBe(true);
+      expect(unchangedRes.measured, `${label}: unchanged must measure person-identity`).toContain('person-identity');
+
+      const gradeRes = evaluateIdentityGate({ source: c.src, candidate: c.uniformWarm, width: lw, height: lh, instances: inst });
+      expect(gradeRes.pass, `${label}: uniform grade must pass`).toBe(true);
+      expect(gradeRes.measured, `${label}: uniform grade must measure person-identity`).toContain('person-identity');
+
+      const dmgRes = evaluateIdentityGate({ source: c.src, candidate: c.damaged, width: lw, height: lh, instances: inst });
+      expect(dmgRes.pass, `${label}: B-derived damage must fail`).toBe(false);
+      expect(dmgRes.failures, `${label}: B-derived damage must fail person-identity`).toContain('person-identity');
+
+      const gradeDmgRes = evaluateIdentityGate({ source: c.src, candidate: c.uniformDamaged, width: lw, height: lh, instances: inst });
+      expect(gradeDmgRes.pass, `${label}: uniform grade + B-derived damage must fail`).toBe(false);
+      expect(gradeDmgRes.failures, `${label}: uniform grade + B-derived damage must fail person-identity`).toContain('person-identity');
+    }
   });
 });

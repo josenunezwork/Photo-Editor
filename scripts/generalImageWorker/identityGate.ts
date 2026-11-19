@@ -16,7 +16,11 @@
  * toward clean subject interior; brightening an outline, exceeding the defringe bound, or moving away from both source
  * and background fails as "edges damaged". On large photographs (long edge > IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE),
  * the person check runs on a downscaled working copy with scaled pixel thresholds and per-person padded crops while
- * reusing the working Lab conversion across checks.
+ * reusing the working Lab conversion across checks. Any person below the tile-meaningful size cutoff
+ * (long edge < IDENTITY_GATE_SMALL_PERSON_MAX_LONG_EDGE = 72 px or short edge < IDENTITY_GATE_SMALL_PERSON_MIN_SHORT_EDGE = 24 px,
+ * or whose downscaled size would fall below that cutoff) is never downscaled: they are judged over their entire
+ * uneroded region at native resolution inside a local padded crop against their local surroundings with the strict
+ * threshold.
  *
  * Limits (plain words):
  * - This gate protects detected people from being changed differently from their surroundings and from local damage
@@ -39,6 +43,14 @@ export const IDENTITY_GATE_VERSION = 2;
  * on recorded and synthetic tests while keeping 12 MP evaluation fast.
  */
 export const IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE = 1400;
+/**
+ * Small-person size cutoff (native bounding-box pixels). Below this size (long edge < 72 px or short edge < 24 px),
+ * eroded overlapping tiles are too few or too coarse to be meaningful, so the person is always judged over their
+ * entire uneroded mask against their local surroundings using the strict threshold at native resolution (never
+ * downscaled).
+ */
+export const IDENTITY_GATE_SMALL_PERSON_MAX_LONG_EDGE = 72;
+export const IDENTITY_GATE_SMALL_PERSON_MIN_SHORT_EDGE = 24;
 /**
  * Thresholds for product identity and person safety.
  * Person safety applies one strict threshold across every interior pixel of every detected person (no head/body split,
@@ -472,6 +484,27 @@ function maskBBox(mask: Uint8Array, w: number, h: number): PersonBBox {
   return { minX, maxX, minY, maxY, count };
 }
 
+function isSmallPersonBBox(bbox: PersonBBox): boolean {
+  const bboxW = bbox.maxX - bbox.minX + 1;
+  const bboxH = bbox.maxY - bbox.minY + 1;
+  return Math.max(bboxW, bboxH) < IDENTITY_GATE_SMALL_PERSON_MAX_LONG_EDGE
+    || Math.min(bboxW, bboxH) < IDENTITY_GATE_SMALL_PERSON_MIN_SHORT_EDGE;
+}
+
+interface GlobalSurroundingsContext {
+  readonly source: Uint8Array;
+  readonly candidate: Uint8Array;
+  readonly w: number;
+  readonly h: number;
+  readonly allPeopleRaw: Uint8Array;
+  readonly allPeopleDilated: Uint8Array;
+  readonly targetExcluded: Uint8Array | null;
+  readonly nativeW: number;
+  readonly nativeH: number;
+  readonly cropOffsetX: number;
+  readonly cropOffsetY: number;
+}
+
 type SurroundingsFitOutcome =
   | { readonly kind: 'model'; readonly expectedCrop: Uint8Array; readonly cropX0: number; readonly cropY0: number; readonly cropW: number; readonly cropH: number; readonly isRegional: boolean }
   | { readonly kind: 'identity' }
@@ -640,6 +673,9 @@ function fitGrayField(
   candidate: Uint8Array,
   w: number,
   sampleIndices: readonly number[],
+  personSource: Uint8Array,
+  personCandidate: Uint8Array,
+  personW: number,
   personMask: Uint8Array,
   bbox: PersonBBox,
   spatial: boolean,
@@ -719,13 +755,13 @@ function fitGrayField(
     let errSum = 0, errN = 0;
     const step = Math.max(1, Math.floor(Math.sqrt(bbox.count / 500)));
     for (let y = bbox.minY; y <= bbox.maxY; y += step) {
-      const row = y * w;
+      const row = y * personW;
       for (let x = bbox.minX; x <= bbox.maxX; x += step) {
         const i = row + x;
         if (!personMask[i]) continue;
         const p = i * 4;
-        evalLocalFieldPixel(model, source[p]!, source[p + 1]!, source[p + 2]!, x, y, tmp);
-        errSum += Math.abs(candidate[p]! - tmp[0]! * 255);
+        evalLocalFieldPixel(model, personSource[p]!, personSource[p + 1]!, personSource[p + 2]!, x, y, tmp);
+        errSum += Math.abs(personCandidate[p]! - tmp[0]! * 255);
         errN++;
       }
     }
@@ -752,6 +788,7 @@ function estimateLocalSurroundingsExpected(
   allPeopleDilated: Uint8Array,
   allPeopleRaw: Uint8Array,
   targetExcluded: Uint8Array | null,
+  globalOutside?: GlobalSurroundingsContext,
 ): SurroundingsFitOutcome {
   const bboxW = bbox.maxX - bbox.minX + 1;
   const bboxH = bbox.maxY - bbox.minY + 1;
@@ -801,13 +838,18 @@ function estimateLocalSurroundingsExpected(
   const invSx = 1 / Math.max(1, bboxW * 0.5);
   const invSy = 1 / Math.max(1, bboxH * 0.5);
 
-  const pickSamples = (pool: readonly number[], maxSamples: number): { all: number[]; unclipped: number[]; p95Diff: number; p95Chroma: number } => {
+  const pickSamples = (
+    srcBuf: Uint8Array,
+    candBuf: Uint8Array,
+    pool: readonly number[],
+    maxSamples: number,
+  ): { all: number[]; unclipped: number[]; p95Diff: number; p95Chroma: number } => {
     const step = Math.max(1, Math.floor(pool.length / maxSamples));
     const all: number[] = [], unclipped: number[] = [], diffs: number[] = [], chromas: number[] = [];
     for (let k = 0; k < pool.length; k += step) {
       const i = pool[k]!, p = i * 4;
-      const sr = source[p]!, sg = source[p + 1]!, sb = source[p + 2]!;
-      const cr = candidate[p]!, cg = candidate[p + 1]!, cb = candidate[p + 2]!;
+      const sr = srcBuf[p]!, sg = srcBuf[p + 1]!, sb = srcBuf[p + 2]!;
+      const cr = candBuf[p]!, cg = candBuf[p + 1]!, cb = candBuf[p + 2]!;
       all.push(i);
       if (cr > 2 && cg > 2 && cb > 2 && cr < 253 && cg < 253 && cb < 253) unclipped.push(i);
       diffs.push(Math.max(Math.abs(cr - sr), Math.abs(cg - sg), Math.abs(cb - sb)));
@@ -821,17 +863,17 @@ function estimateLocalSurroundingsExpected(
   let model: LocalFieldModel | null = null;
   let usedLocalRing = false;
 
-  const tryFit = (pool: readonly number[], spatial: boolean): LocalFieldModel | null => {
-    const { all, unclipped, p95Diff, p95Chroma } = pickSamples(pool, 2500);
+  const tryFit = (srcBuf: Uint8Array, candBuf: Uint8Array, fitW: number, pool: readonly number[], spatial: boolean): LocalFieldModel | null => {
+    const { all, unclipped, p95Diff, p95Chroma } = pickSamples(srcBuf, candBuf, pool, 2500);
     const fitPool = unclipped.length >= (spatial ? 128 : 64) ? unclipped : all;
     let fitted: LocalFieldModel | null = null;
     if (p95Diff >= 0.5) {
-      fitted = fitRgbField(source, candidate, w, fitPool, spatial, cx, cy, invSx, invSy);
+      fitted = fitRgbField(srcBuf, candBuf, fitW, fitPool, spatial, cx, cy, invSx, invSy);
     }
     // When both this person's candidate pixels and their sampled surroundings are pure monochrome (covers both
     // whole-photo grayscale on a neutral wall and regional grayscale around a person against a low-chroma wall),
     // rank-deficient chroma + identity ridge can leave small residual tint in fitRgbField; test grayscale luma fit.
-    const locallyAchromatic = areSamplesAchromatic(candidate, all) && isPersonAchromatic(candidate, w, personMask, bbox);
+    const locallyAchromatic = areSamplesAchromatic(candBuf, all) && isPersonAchromatic(candidate, w, personMask, bbox);
     if (locallyAchromatic) {
       const rgbIsChromatic = fitted === null || (() => {
         const tmp = new Float64Array(3);
@@ -849,7 +891,7 @@ function estimateLocalSurroundingsExpected(
         return false;
       })();
       if (rgbIsChromatic && (p95Diff >= 0.5 || p95Chroma < 3)) {
-        const grayModel = fitGrayField(source, candidate, w, fitPool, personMask, bbox, spatial, cx, cy, invSx, invSy);
+        const grayModel = fitGrayField(srcBuf, candBuf, fitW, fitPool, source, candidate, w, personMask, bbox, spatial, cx, cy, invSx, invSy);
         if (grayModel) return grayModel;
       }
     }
@@ -858,18 +900,24 @@ function estimateLocalSurroundingsExpected(
 
   if (ringCandidates.length >= 128) {
     usedLocalRing = true;
-    model = tryFit(ringCandidates, true);
+    model = tryFit(source, candidate, w, ringCandidates, true);
   } else {
     // No usable ring exists (person touches most of the frame edge, or the ring is all target):
     // fall back to a uniform transform derived from whatever non-person, non-target pixels exist.
+    const fbSrc = globalOutside ? globalOutside.source : source;
+    const fbCand = globalOutside ? globalOutside.candidate : candidate;
+    const fbW = globalOutside ? globalOutside.w : w;
+    const fbH = globalOutside ? globalOutside.h : h;
+    const fbPeople = globalOutside ? globalOutside.allPeopleRaw : allPeopleRaw;
+    const fbTarget = globalOutside ? globalOutside.targetExcluded : targetExcluded;
     const fallbackPool: number[] = [];
-    const N = w * h;
+    const N = fbW * fbH;
     for (let i = 0; i < N; i++) {
-      if (allPeopleRaw[i] || (targetExcluded && targetExcluded[i])) continue;
+      if (fbPeople[i] || (fbTarget && fbTarget[i])) continue;
       fallbackPool.push(i);
     }
     if (fallbackPool.length === 0) return { kind: 'no-reference' };
-    model = tryFit(fallbackPool, false);
+    model = tryFit(fbSrc, fbCand, fbW, fallbackPool, false);
   }
 
   if (!model) return { kind: 'identity' };
@@ -895,18 +943,27 @@ function estimateLocalSurroundingsExpected(
   // outside this person's local ring disagree with the fitted field, the person was edited together with their region.
   let isRegional = false;
   if (usedLocalRing) {
-    const stride = Math.max(1, Math.floor(Math.sqrt((w * h) / 4096)));
+    const outSrc = globalOutside ? globalOutside.source : source;
+    const outCand = globalOutside ? globalOutside.candidate : candidate;
+    const outW = globalOutside ? globalOutside.w : w;
+    const outH = globalOutside ? globalOutside.h : h;
+    const outPeople = globalOutside ? globalOutside.allPeopleDilated : allPeopleDilated;
+    const outTarget = globalOutside ? globalOutside.targetExcluded : targetExcluded;
+    const stride = Math.max(1, Math.floor(Math.sqrt((outW * outH) / 4096)));
     let outsideN = 0, outsideMismatch = 0;
-    for (let y = 0; y < h; y += stride) {
-      const row = y * w;
-      for (let x = 0; x < w; x += stride) {
+    for (let y = 0; y < outH; y += stride) {
+      const row = y * outW;
+      for (let x = 0; x < outW; x += stride) {
         const i = row + x;
-        if (allPeopleDilated[i] || (targetExcluded && targetExcluded[i])) continue;
-        if (x >= rx0 && x < rx1 && y >= ry0 && y < ry1 && distFromPersonSq[(y - ry0) * rw + (x - rx0)]! <= ringOuterSq) continue;
+        if (outPeople[i] || (outTarget && outTarget[i])) continue;
+        const localX = globalOutside ? (x * globalOutside.nativeW / outW) - globalOutside.cropOffsetX : x;
+        const localY = globalOutside ? (y * globalOutside.nativeH / outH) - globalOutside.cropOffsetY : y;
+        const ix = Math.round(localX), iy = Math.round(localY);
+        if (ix >= rx0 && ix < rx1 && iy >= ry0 && iy < ry1 && distFromPersonSq[(iy - ry0) * rw + (ix - rx0)]! <= ringOuterSq) continue;
         outsideN++;
         const p = i * 4;
-        evalLocalFieldPixel(model, source[p]!, source[p + 1]!, source[p + 2]!, x, y, tmp);
-        const err = Math.hypot(candidate[p]! - tmp[0]! * 255, candidate[p + 1]! - tmp[1]! * 255, candidate[p + 2]! - tmp[2]! * 255);
+        evalLocalFieldPixel(model, outSrc[p]!, outSrc[p + 1]!, outSrc[p + 2]!, localX, localY, tmp);
+        const err = Math.hypot(outCand[p]! - tmp[0]! * 255, outCand[p + 1]! - tmp[1]! * 255, outCand[p + 2]! - tmp[2]! * 255);
         if (err > 12) outsideMismatch++;
       }
     }
@@ -1156,7 +1213,7 @@ function evaluatePersonSafety(
   let worstAb = 0, worstHue = 0, worstChromaLoss = 0;
   let worstTileAbP95 = 0, worstTileAbMax = 0, worstCombined = 0;
   let worstSeamP98 = 0, seamTriggered = false;
-  let toneTriggered = false, greyTriggered = false;
+  let toneTriggered = false, greyTriggered = false, smallDeTriggered = false;
   let worstEdgeDeP95 = 0, worstEdgeExcessP95 = 0, worstEdgeSevereFrac = 0;
   let worstOuterDamagedFrac = 0, outerEdgeDamaged = false;
   let worstStructureSsim: number | null = null, worstStructureEdgeF1: number | null = null;
@@ -1192,22 +1249,30 @@ function evaluatePersonSafety(
         if (mask[row + x] && distAt(x, y) > interiorSq) deepInteriorCount++;
       }
     }
-    const isSmallPerson = Math.max(bboxW, bboxH) < 48 || Math.min(bboxW, bboxH) < 16 || deepInteriorCount < 32;
+    const isSmallPerson = isSmallPersonBBox(bbox) || deepInteriorCount < 32;
     if (isSmallPerson) {
       const smallNote = 'Small person region checked without erosion using overall relative colour shift.';
       if (!notes.includes(smallNote)) notes.push(smallNote);
-      let sN = 0, sAbSum = 0, sCsSum = 0, sCcSum = 0, sAsSum = 0, sBsSum = 0, sAcSum = 0, sBcSum = 0;
+      // Measure unblurred native pixels inside the uneroded mask so sigma-1 Gaussian blur across the silhouette
+      // boundary cannot bleed unchanged background into a narrow small person and dilute real colour shifts.
+      const pixLab = new Float64Array(6);
+      const deVals = new Float32Array(bbox.count);
+      let sN = 0, sAbSum = 0, sCsSum = 0, sCcSum = 0, sChromN = 0, sAsSum = 0, sBsSum = 0, sAcSum = 0, sBcSum = 0;
       for (let y = minY; y <= maxY; y++) {
         const row = y * w;
         for (let x = minX; x <= maxX; x++) {
           const i = row + x;
           if (!mask[i]) continue;
-          const as = labS[i * 3 + 1]!, bs = labS[i * 3 + 2]!;
-          const ac = labC[i * 3 + 1]!, bc = labC[i * 3 + 2]!;
+          const p = i * 4;
+          rgbToLabPixel(rgbaS[p]!, rgbaS[p + 1]!, rgbaS[p + 2]!, pixLab, 0);
+          rgbToLabPixel(rgbaC[p]!, rgbaC[p + 1]!, rgbaC[p + 2]!, pixLab, 3);
+          const ls = pixLab[0]!, as = pixLab[1]!, bs = pixLab[2]!;
+          const lc = pixLab[3]!, ac = pixLab[4]!, bc = pixLab[5]!;
           const dab = Math.hypot(ac - as, bc - bs);
           const cs = Math.hypot(as, bs), cc = Math.hypot(ac, bc);
+          deVals[sN] = ciede2000(ls, as, bs, lc, ac, bc);
           sN++; sAbSum += dab; sAsSum += as; sBsSum += bs; sAcSum += ac; sBcSum += bc;
-          if (cs >= 8) { sCsSum += cs; sCcSum += cc; }
+          if (cs >= 8) { sCsSum += cs; sCcSum += cc; sChromN++; }
         }
       }
       totalPersonPx += sN;
@@ -1217,14 +1282,17 @@ function evaluatePersonSafety(
         const hue = Math.hypot(mAs, mBs) >= 8 && Math.hypot(mAc, mBc) >= 4
           ? wrapAngle180((Math.atan2(mBc, mAc) - Math.atan2(mBs, mAs)) * (180 / Math.PI))
           : 0;
-        const closs = sCsSum > 1e-6 ? Math.max(0, (sCsSum - sCcSum) / sCsSum) : 0;
+        const minChromPx = Math.max(4, Math.ceil(0.05 * sN));
+        const closs = sChromN >= minChromPx && sCsSum > 1e-6 ? Math.max(0, (sCsSum - sCcSum) / sCsSum) : 0;
         const combined = Math.hypot(ab / thresholds.personAbMean, hue / thresholds.personHueDeg, closs / thresholds.personChromaLoss);
+        const deP95 = sortedPercentile(deVals.subarray(0, sN).sort(), 95);
         if (ab > worstAb) worstAb = ab;
         if (hue > worstHue) worstHue = hue;
         if (closs > worstChromaLoss) worstChromaLoss = closs;
         if (combined > worstCombined) worstCombined = combined;
         if (ab >= thresholds.personAbMean || hue >= thresholds.personHueDeg || (combined >= 1.0 && Math.max(ab / thresholds.personAbMean, hue / thresholds.personHueDeg) >= 0.5)) toneTriggered = true;
         if (closs >= thresholds.personChromaLoss || (combined >= 1.0 && closs / thresholds.personChromaLoss >= 0.5)) greyTriggered = true;
+        if (deP95 >= thresholds.personDeP95) smallDeTriggered = true;
       }
       continue;
     }
@@ -1509,6 +1577,9 @@ function evaluatePersonSafety(
   ) {
     reasons.push(IDENTITY_GATE_REASONS.facialFeaturesShifted);
   }
+  if (smallDeTriggered && reasons.length === 0) {
+    reasons.push(IDENTITY_GATE_REASONS.personChanged);
+  }
 
   return {
     metrics: {
@@ -1609,6 +1680,7 @@ function evaluatePeopleWithSurroundings(
   targetMasks: readonly Uint8Array[],
   erodePx: number,
   thresholds: IdentityGateThresholds,
+  globalOutside?: GlobalSurroundingsContext,
 ): PeopleEvaluationResult {
   const { w, h } = frame, N = w * h;
   const allPeopleRaw = unionMask(allPersonMasks, N) ?? new Uint8Array(N);
@@ -1660,8 +1732,9 @@ function evaluatePeopleWithSurroundings(
     const mask = toBinary(instance.mask, N);
     const bbox = maskBBox(mask, w, h);
     if (bbox.count === 0) continue;
-    const eroded = erode(mask, w, h, erodePx);
-    const evalMask = eroded.some(Boolean) ? eroded : mask;
+    const smallBBox = isSmallPersonBBox(bbox);
+    const eroded = smallBBox ? mask : erode(mask, w, h, erodePx);
+    const evalMask = !smallBBox && eroded.some(Boolean) ? eroded : mask;
     const rawEval = evaluatePersonSafety(frame, [instance], thresholds, false);
     const rawSafety = rawEval.metrics;
     const rawBody = regionDeSsim(frame, subtractMask(evalMask, rawEval.matteRimCleared));
@@ -1672,7 +1745,7 @@ function evaluatePeopleWithSurroundings(
     }
 
     const fit = estimateLocalSurroundingsExpected(
-      source, candidate, w, h, mask, bbox, allPeopleDilated, allPeopleRaw, targetExcluded,
+      source, candidate, w, h, mask, bbox, allPeopleDilated, allPeopleRaw, targetExcluded, globalOutside,
     );
     if (fit.kind === 'no-reference') {
       anyUnchecked = true;
@@ -1732,6 +1805,61 @@ function evaluatePeopleWithSurroundings(
     }
   }
 
+  return {
+    safety: {
+      person_px: personPx,
+      ab_mean: round(abMean, 3),
+      hue_deg: round(hueDeg, 3),
+      chroma_loss: round(chromaLoss, 4),
+      tile_ab_p95: round(tileAbP95, 3),
+      tile_ab_max: round(tileAbMax, 3),
+      combined_max: round(combinedMax, 3),
+      seam_lab_p98: round(seamP98, 3),
+      edge_band_de_p95: round(edgeDeP95, 3),
+      edge_band_excess_de_p95: round(edgeExcessP95, 3),
+      edge_band_severe_frac: round(edgeSevereFrac, 4),
+      outer_edge_damaged_frac: round(outerEdgeDamagedFrac, 4),
+      structure_ssim: structureSsim === null ? null : round(structureSsim, 4),
+      structure_edge_f1: structureEdgeF1 === null ? null : round(structureEdgeF1, 4),
+      surroundings_transform_applied: anyTransformApplied,
+      notes,
+      reasons,
+    },
+    anyFailed,
+    anyUnchecked,
+  };
+}
+
+function mergePeopleEvaluationResults(parts: readonly PeopleEvaluationResult[]): PeopleEvaluationResult {
+  if (parts.length === 1) return parts[0]!;
+  let personPx = 0;
+  let abMean = 0, hueDeg = 0, chromaLoss = 0, tileAbP95 = 0, tileAbMax = 0, combinedMax = 0;
+  let seamP98 = 0, edgeDeP95 = 0, edgeExcessP95 = 0, edgeSevereFrac = 0, outerEdgeDamagedFrac = 0;
+  let structureSsim: number | null = null, structureEdgeF1: number | null = null;
+  let anyTransformApplied = false, anyFailed = false, anyUnchecked = false;
+  const notes: string[] = [], reasons: string[] = [];
+  for (const part of parts) {
+    const s = part.safety;
+    personPx += s.person_px;
+    if (s.ab_mean > abMean) abMean = s.ab_mean;
+    if (s.hue_deg > hueDeg) hueDeg = s.hue_deg;
+    if (s.chroma_loss > chromaLoss) chromaLoss = s.chroma_loss;
+    if (s.tile_ab_p95 > tileAbP95) tileAbP95 = s.tile_ab_p95;
+    if (s.tile_ab_max > tileAbMax) tileAbMax = s.tile_ab_max;
+    if (s.combined_max > combinedMax) combinedMax = s.combined_max;
+    if (s.seam_lab_p98 > seamP98) seamP98 = s.seam_lab_p98;
+    if (s.edge_band_de_p95 > edgeDeP95) edgeDeP95 = s.edge_band_de_p95;
+    if (s.edge_band_excess_de_p95 > edgeExcessP95) edgeExcessP95 = s.edge_band_excess_de_p95;
+    if (s.edge_band_severe_frac > edgeSevereFrac) edgeSevereFrac = s.edge_band_severe_frac;
+    if (s.outer_edge_damaged_frac > outerEdgeDamagedFrac) outerEdgeDamagedFrac = s.outer_edge_damaged_frac;
+    if (s.structure_ssim !== null && (structureSsim === null || s.structure_ssim < structureSsim)) structureSsim = s.structure_ssim;
+    if (s.structure_edge_f1 !== null && (structureEdgeF1 === null || s.structure_edge_f1 < structureEdgeF1)) structureEdgeF1 = s.structure_edge_f1;
+    if (s.surroundings_transform_applied) anyTransformApplied = true;
+    if (part.anyFailed) anyFailed = true;
+    if (part.anyUnchecked) anyUnchecked = true;
+    for (const n of s.notes) if (!notes.includes(n)) notes.push(n);
+    for (const r of s.reasons) if (!reasons.includes(r)) reasons.push(r);
+  }
   return {
     safety: {
       person_px: personPx,
@@ -1929,42 +2057,152 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
     const workE = identityErodeRadius(workW, workH);
     const workSrc = downscaleRgbaBox(source, W, H, workW, workH);
     const workCand = downscaleRgbaBox(candidate, W, H, workW, workH);
-    const { frame: workFrame, Lc: workLc } = buildFrame(workSrc, workCand, workW, workH);
-    const sortedWork = Float32Array.from(workFrame.de).sort();
-    frameP95 = round(sortedPercentile(sortedWork, 95), 3);
-    frameMedian = round(sortedPercentile(sortedWork, 50), 3);
 
-    if (hasAnyPersonPixels) {
-      const workPeopleInstances: IdentityInstance[] = protectedPeopleInstances.map(instance => {
-        const fb = instance.faceBox;
-        return {
-          ...instance,
-          mask: downscaleMask(instance.mask, W, H, workW, workH),
-          ...(fb ? { faceBox: { x0: fb.x0 * workW / W, y0: fb.y0 * workH / H, x1: fb.x1 * workW / W, y1: fb.y1 * workH / H } } : {}),
-        };
-      });
-      const workPeopleMasks = workPeopleInstances.map(instance => instance.mask);
-      const rawWorkUnion = unionMask(workPeopleMasks, workN);
-      const erodedWorkPeople = rawWorkUnion && rawWorkUnion.some(Boolean) ? erode(rawWorkUnion, workW, workH, workE) : null;
-      const workPeopleRegion = nonEmpty(erodedWorkPeople) ? erodedWorkPeople : (nonEmpty(rawWorkUnion) ? rawWorkUnion : null);
-      if (workPeopleRegion) {
-        people = regionMetrics(workFrame, workPeopleRegion);
-        if (people) {
-          const workTargetMasks: Uint8Array[] = productsAll.filter(isTarget).map(instance => downscaleMask(instance.mask, W, H, workW, workH));
-          if (input.targetMask) workTargetMasks.push(downscaleMask(input.targetMask, W, H, workW, workH));
-          const scaledThresholds: IdentityGateThresholds = {
-            ...thresholds,
-            personEdgeBandNominalPx: Math.max(1, Math.round(thresholds.personEdgeBandNominalPx * scale)),
-            personEdgeBandMaxPx: Math.max(3, Math.round(thresholds.personEdgeBandMaxPx * scale)),
-            personSeamMinPixels: Math.max(6, Math.round(thresholds.personSeamMinPixels * scale * scale)),
+    // Partition detected people: any person below the tile-meaningful size cutoff (at native size OR after
+    // downscaling) stays on a native-resolution padded crop so small people are never downscaled further.
+    const nativePeopleEntries = hasAnyPersonPixels
+      ? protectedPeopleInstances
+        .map(instance => {
+          const binMask = toBinary(instance.mask, N);
+          const bbox = maskBBox(binMask, W, H);
+          return { instance, binMask, bbox };
+        })
+        .filter(entry => entry.bbox.count > 0)
+      : [];
+    const nativeCropPeople: typeof nativePeopleEntries = [];
+    const workPeopleEntries: typeof nativePeopleEntries = [];
+    for (const entry of nativePeopleEntries) {
+      const bboxW = entry.bbox.maxX - entry.bbox.minX + 1;
+      const bboxH = entry.bbox.maxY - entry.bbox.minY + 1;
+      const scaledLong = Math.max(bboxW, bboxH) * scale;
+      const scaledShort = Math.min(bboxW, bboxH) * scale;
+      if (
+        isSmallPersonBBox(entry.bbox)
+        || scaledLong < IDENTITY_GATE_SMALL_PERSON_MAX_LONG_EDGE
+        || scaledShort < IDENTITY_GATE_SMALL_PERSON_MIN_SHORT_EDGE
+      ) {
+        nativeCropPeople.push(entry);
+      } else {
+        workPeopleEntries.push(entry);
+      }
+    }
+
+    let workFrame: Frame | null = null;
+    let workLc: Float32Array | null = null;
+    if (workPeopleEntries.length > 0) {
+      const built = buildFrame(workSrc, workCand, workW, workH);
+      workFrame = built.frame;
+      workLc = built.Lc;
+      const sortedWork = Float32Array.from(workFrame.de).sort();
+      frameP95 = round(sortedPercentile(sortedWork, 95), 3);
+      frameMedian = round(sortedPercentile(sortedWork, 50), 3);
+    } else {
+      const labS = blurredLab(workSrc, workW, workH), labC = blurredLab(workCand, workW, workH);
+      const workDe = new Float32Array(workN);
+      for (let i = 0; i < workN; i++) workDe[i] = ciede2000(labS[i * 3]!, labS[i * 3 + 1]!, labS[i * 3 + 2]!, labC[i * 3]!, labC[i * 3 + 1]!, labC[i * 3 + 2]!);
+      workDe.sort();
+      frameP95 = round(sortedPercentile(workDe, 95), 3);
+      frameMedian = round(sortedPercentile(workDe, 50), 3);
+    }
+
+    if (nativePeopleEntries.length > 0) {
+      const allWorkPersonMasks = nativePeopleEntries.map(entry => downscaleMask(entry.binMask, W, H, workW, workH));
+      const workTargetMasks: Uint8Array[] = productsAll.filter(isTarget).map(instance => downscaleMask(instance.mask, W, H, workW, workH));
+      if (input.targetMask) workTargetMasks.push(downscaleMask(input.targetMask, W, H, workW, workH));
+      const evalParts: PeopleEvaluationResult[] = [];
+
+      if (workPeopleEntries.length > 0 && workFrame && workLc) {
+        const workPeopleInstances: IdentityInstance[] = workPeopleEntries.map(entry => {
+          const fb = entry.instance.faceBox;
+          return {
+            ...entry.instance,
+            mask: downscaleMask(entry.binMask, W, H, workW, workH),
+            ...(fb ? { faceBox: { x0: fb.x0 * workW / W, y0: fb.y0 * workH / H, x1: fb.x1 * workW / W, y1: fb.y1 * workH / H } } : {}),
           };
-          const evalRes = evaluatePeopleWithSurroundings(
-            workSrc, workCand, workFrame, workLc, workPeopleInstances, workPeopleMasks, workTargetMasks, workE, scaledThresholds,
-          );
-          personSafety = evalRes.safety;
-          peopleFailed = evalRes.anyFailed;
-          peopleUnchecked = evalRes.anyUnchecked;
+        });
+        const rawWorkUnion = unionMask(workPeopleInstances.map(i => i.mask), workN);
+        const erodedWorkPeople = rawWorkUnion && rawWorkUnion.some(Boolean) ? erode(rawWorkUnion, workW, workH, workE) : null;
+        const workPeopleRegion = nonEmpty(erodedWorkPeople) ? erodedWorkPeople : (nonEmpty(rawWorkUnion) ? rawWorkUnion : null);
+        if (workPeopleRegion) {
+          people = regionMetrics(workFrame, workPeopleRegion);
+          if (people) {
+            const scaledThresholds: IdentityGateThresholds = {
+              ...thresholds,
+              personEdgeBandNominalPx: Math.max(1, Math.round(thresholds.personEdgeBandNominalPx * scale)),
+              personEdgeBandMaxPx: Math.max(3, Math.round(thresholds.personEdgeBandMaxPx * scale)),
+              personSeamMinPixels: Math.max(6, Math.round(thresholds.personSeamMinPixels * scale * scale)),
+            };
+            evalParts.push(evaluatePeopleWithSurroundings(
+              workSrc, workCand, workFrame, workLc, workPeopleInstances, allWorkPersonMasks, workTargetMasks, workE, scaledThresholds,
+            ));
+          }
         }
+      }
+
+      if (nativeCropPeople.length > 0) {
+        const workAllPeopleRaw = unionMask(allWorkPersonMasks, workN) ?? new Uint8Array(workN);
+        const workGuardPx = Math.max(3, Math.min(6, Math.round(0.004 * Math.max(workW, workH))));
+        const workAllPeopleDilated = workAllPeopleRaw.some(Boolean) ? dilate(workAllPeopleRaw, workW, workH, workGuardPx) : new Uint8Array(workN);
+        const workTargetExcluded = unionMask(workTargetMasks, workN);
+        const nativeTargetBins: Uint8Array[] = productsAll.filter(isTarget).map(instance => toBinary(instance.mask, N));
+        if (input.targetMask) nativeTargetBins.push(toBinary(input.targetMask, N));
+        const nativeGuardPx = Math.max(3, Math.min(6, Math.round(0.004 * Math.max(W, H))));
+
+        for (const entry of nativeCropPeople) {
+          const { instance, binMask, bbox } = entry;
+          const bboxW = bbox.maxX - bbox.minX + 1;
+          const bboxH = bbox.maxY - bbox.minY + 1;
+          const ringOuter = Math.max(24, Math.min(96, Math.round(0.30 * Math.max(bboxW, bboxH))));
+          const cropPad = ringOuter + nativeGuardPx + 4;
+          const nx0 = Math.max(0, bbox.minX - cropPad);
+          const ny0 = Math.max(0, bbox.minY - cropPad);
+          const nx1 = Math.min(W, bbox.maxX + 1 + cropPad);
+          const ny1 = Math.min(H, bbox.maxY + 1 + cropPad);
+          const nw = nx1 - nx0, nh = ny1 - ny0;
+          const cropSrc = sliceRgba(source, W, nx0, ny0, nw, nh);
+          const cropCand = sliceRgba(candidate, W, nx0, ny0, nw, nh);
+          const cropMask = sliceU8(binMask, W, nx0, ny0, nw, nh);
+          const cropAllPersonMasks: Uint8Array[] = [];
+          for (const other of nativePeopleEntries) {
+            if (other.bbox.maxX < nx0 || other.bbox.minX >= nx1 || other.bbox.maxY < ny0 || other.bbox.minY >= ny1) continue;
+            cropAllPersonMasks.push(other === entry ? cropMask : sliceU8(other.binMask, W, nx0, ny0, nw, nh));
+          }
+          const cropTargetMasks = nativeTargetBins.map(mask => sliceU8(mask, W, nx0, ny0, nw, nh));
+          const { frame: nativeFrame, Lc: nativeLc } = buildFrame(cropSrc, cropCand, nw, nh);
+          const nativeRegion = regionMetrics(nativeFrame, cropMask);
+          if (nativeRegion && (people === null || nativeRegion.de_p95 > people.de_p95 || nativeRegion.ssim < people.ssim)) {
+            if (people === null) people = nativeRegion;
+          }
+          const fb = instance.faceBox;
+          const croppedInstance: IdentityInstance = {
+            ...instance,
+            mask: cropMask,
+            ...(fb ? { faceBox: { x0: fb.x0 - nx0, y0: fb.y0 - ny0, x1: fb.x1 - nx0, y1: fb.y1 - ny0 } } : {}),
+          };
+          const globalOutside: GlobalSurroundingsContext = {
+            source: workSrc,
+            candidate: workCand,
+            w: workW,
+            h: workH,
+            allPeopleRaw: workAllPeopleRaw,
+            allPeopleDilated: workAllPeopleDilated,
+            targetExcluded: workTargetExcluded,
+            nativeW: W,
+            nativeH: H,
+            cropOffsetX: nx0,
+            cropOffsetY: ny0,
+          };
+          evalParts.push(evaluatePeopleWithSurroundings(
+            cropSrc, cropCand, nativeFrame, nativeLc, [croppedInstance], cropAllPersonMasks, cropTargetMasks, e, thresholds, globalOutside,
+          ));
+        }
+      }
+
+      if (evalParts.length > 0) {
+        const merged = mergePeopleEvaluationResults(evalParts);
+        personSafety = merged.safety;
+        peopleFailed = merged.anyFailed;
+        peopleUnchecked = merged.anyUnchecked;
       }
     }
   }
