@@ -455,6 +455,8 @@ describe('hand-built methods and copy', () => {
     expect(projectMethodReasonText(['mask covers 0.9000 of the frame (> 0.85)'])).toMatch(/too small or too large/);
     expect(projectMethodReasonText(['mark-overlap'])).toBe(PROJECT_METHOD_MARK_REASONS.overlap);
     expect(projectMethodReasonText(['overlay-text'])).toBe(PROJECT_METHOD_MARK_REASONS.overlayText);
+    expect(projectMethodReasonText(['margin-text'])).toBe(PROJECT_METHOD_MARK_REASONS.marginText);
+    expect(projectMethodReasonText(['margin-text'])).not.toBe(PROJECT_METHOD_MARK_REASONS.overlayText);
     expect(projectMethodReasonText(['possible-overlay-text'])).toBe(PROJECT_METHOD_MARK_REASONS.possibleOverlayText);
     expect(projectMethodReasonText(['mark-not-found'])).toBe(PROJECT_METHOD_MARK_REASONS.markNotFound);
     expect(projectMethodReasonText(['mark-not-on-plain-background'])).toBe(PROJECT_METHOD_MARK_REASONS.notPlainBackground);

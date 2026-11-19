@@ -35,7 +35,12 @@ export function assessProjectSampleSubject(source: Parameters<typeof deriveClass
     if (overlay) {
       return {
         subjectConfidence: 0,
-        subjectRefusal: { reason: overlay.confidence === 'high' ? 'overlay-text' : 'possible-overlay-text', route: 'mark-evidence' },
+        subjectRefusal: {
+          reason: overlay.confidence === 'high'
+            ? (overlay.kinds.length > 0 && overlay.kinds.every(k => k === 'margin-text') ? 'margin-text' : 'overlay-text')
+            : 'possible-overlay-text',
+          route: 'mark-evidence',
+        },
       };
     }
   }

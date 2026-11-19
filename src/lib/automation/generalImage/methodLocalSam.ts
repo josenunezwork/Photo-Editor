@@ -111,7 +111,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   }
   if (validatedMark.overlayText === 'high') {
     return {
-      evidence: { ...bound, refusalReason: 'overlay-text', route: 'mark-evidence' },
+      evidence: { ...bound, refusalReason: validatedMark.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text', route: 'mark-evidence' },
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }

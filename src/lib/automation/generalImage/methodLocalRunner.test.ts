@@ -1068,6 +1068,40 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     }
   }, 30_000);
 
+  it('holds marketing copy in a plain margin as margin-text distinct from text across the product', async () => {
+    const w = 400, h = 400;
+    const rgba = new Uint8Array(w * h * 4).fill(255);
+    // Product on the right half; row of grey glyph-sized blocks on the left white margin.
+    for (let y = 30; y < 370; y++) for (let x = 190; x < 360; x++) rgba.set([92, 96, 102, 255], (y * w + x) * 4);
+    for (let k = 0; k < 8; k++) {
+      for (let y = 160; y < 170; y++) for (let x = 24 + k * 14; x < 31 + k * 14; x++) {
+        rgba.set([135, 135, 135, 255], (y * w + x) * 4);
+      }
+    }
+    const base = await whiteMethod();
+    const method400 = { ...base, artifact: { ...base.artifact, targetProfile: { ...base.artifact.targetProfile, width: 400, height: 400 } } };
+    const marginRes = await runLocalMethod(method400, {
+      width: w, height: h, rgba, identity: 'margin-copy', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    });
+    expect(marginRes.status).toBe('needs-check');
+    expect(marginRes.receipt.failures).toEqual(['margin-text']);
+
+    // Real designer locker photo (80-designer-*) when present on disk: held as margin-text, not overlay-text.
+    const lockersDir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers',
+    ].find(dir => existsSync(join(dir, '80-designer-single-tier-3wide-31365gry_f.jpg')));
+    if (lockersDir) {
+      const dec = jpeg.decode(await readFile(join(lockersDir, '80-designer-single-tier-3wide-31365gry_f.jpg')), { useTArray: true, maxResolutionInMP: 100 });
+      const img = { width: dec.width, height: dec.height, rgba: new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength) };
+      const res80 = await runLocalMethod(method400, {
+        ...img, identity: 'designer-80', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      });
+      expect(res80.status).toBe('needs-check');
+      expect(res80.receipt.failures).toEqual(['margin-text']);
+    }
+  });
+
   // Pre-existing single-silhouette limit (also passes on main, not a regression): overlapping items that form one
   // connected foreground silhouette cannot be counted by classical connected-component checks alone.
   it.todo(

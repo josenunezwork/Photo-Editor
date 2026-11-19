@@ -150,7 +150,9 @@ export function assessProjectSampleWithBrandMarks(
       subjectAspectRatio: null,
       subjectCenterOffset: null,
       subjectRefusal: {
-        reason: analysis.overlayText.confidence === 'high' ? 'overlay-text' : 'possible-overlay-text',
+        reason: analysis.overlayText.confidence === 'high'
+          ? (analysis.overlayText.kinds.length > 0 && analysis.overlayText.kinds.every(k => k === 'margin-text') ? 'margin-text' : 'overlay-text')
+          : 'possible-overlay-text',
         route: 'mark-evidence',
       },
     };

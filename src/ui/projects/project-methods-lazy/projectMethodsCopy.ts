@@ -392,6 +392,7 @@ export function formatMethodResultCardNotes(notes: {
 export const PROJECT_METHOD_MARK_REASONS = Object.freeze({
   overlap: 'The product would overlap the logo.',
   overlayText: 'Text over the product.',
+  marginText: 'Text beside the product.',
   possibleOverlayText: 'Possible text over the product.',
   edgeTextOrMarks: 'Text or marks at the edge of the photo.',
   adjacentTextOrMarks: 'Text or marks beside the product.',
@@ -428,6 +429,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'model-unsure': 'The product outline is uncertain.',
   'mark-overlap': PROJECT_METHOD_MARK_REASONS.overlap,
   'overlay-text': PROJECT_METHOD_MARK_REASONS.overlayText,
+  'margin-text': PROJECT_METHOD_MARK_REASONS.marginText,
   'possible-overlay-text': PROJECT_METHOD_MARK_REASONS.possibleOverlayText,
   'edge-text-or-marks': PROJECT_METHOD_MARK_REASONS.edgeTextOrMarks,
   'adjacent-text-or-marks': PROJECT_METHOD_MARK_REASONS.adjacentTextOrMarks,
@@ -508,6 +510,10 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   'overlay-text': {
     title: 'Text over the product',
     fix: 'Open in the editor or Ask to clean up text over the product, or select in the project to set aside.',
+  },
+  'margin-text': {
+    title: 'Text beside the product',
+    fix: 'Open in the editor to clean up text beside the product, or select in the project to set aside.',
   },
   'possible-overlay-text': {
     title: 'Possible text over the product',

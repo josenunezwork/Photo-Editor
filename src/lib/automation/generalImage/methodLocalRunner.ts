@@ -456,7 +456,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       : null;
     const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, markEvidenceSnapshot, decodedReplacementMark);
     if (!validatedMark.ok) return refuse(validatedMark.reason);
-    if (validatedMark.overlayText === 'high') return refuse('overlay-text');
+    if (validatedMark.overlayText === 'high') {
+      return refuse(validatedMark.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text');
+    }
     if (validatedMark.overlayText === 'low') return refuse('possible-overlay-text');
     if (validatedMark.mark && !validatedMark.mark.onPlainBackground && !validatedMark.mark.hasUnexplainedInk) {
       return refuse('mark-not-on-plain-background');
