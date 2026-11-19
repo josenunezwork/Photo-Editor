@@ -24,14 +24,29 @@ export function generalImageExpectsPeople(texts: readonly (string | null | undef
 }
 export const generalImageDeliveryGateVetoCopy = (result: GeneralImageDeliveryGateResult): string => result.failures.length > 0 && result.failures.every(failure => failure.startsWith('gate-error:') || failure === 'gate-pending') ? GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY : GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY;
 
+export interface GeneralImageDeliveryGateNumericMetrics {
+  readonly productsDeP95: number | null;
+  readonly productsSsim: number | null;
+  readonly peopleDeP95: number | null;
+  readonly peopleSsim: number | null;
+}
+const gateNumericMetrics = new WeakMap<GeneralImageDeliveryGateResult, GeneralImageDeliveryGateNumericMetrics>();
+export const readGeneralImageDeliveryGateNumericMetrics = (result: GeneralImageDeliveryGateResult | null | undefined): GeneralImageDeliveryGateNumericMetrics | null =>
+  result ? gateNumericMetrics.get(result) ?? null : null;
+
 /** The opt-in veto admits only the existing persisted three-key result shape. */
 export function checkedGeneralImageDeliveryGateResult(value: unknown): GeneralImageDeliveryGateResult {
   const v = readExactDataRecord(value, { required: ['pass', 'failures', 'measured'] });
   const failures = v ? readDenseDataArray(v.failures, 16) : null;
   const measured = v ? readDenseDataArray(v.measured, 16) : null;
   const strings = (items: readonly unknown[] | null): items is readonly string[] => items !== null && items.every(item => typeof item === 'string' && item.length > 0 && item.length <= 2000) && new Set(items).size === items.length;
-  return v && typeof v.pass === 'boolean' && strings(failures) && strings(measured) && v.pass === (failures.length === 0)
-    ? Object.freeze({ pass: v.pass, failures: Object.freeze([...failures]), measured: Object.freeze([...measured]) }) : generalImageDeliveryGateError('invalid gate result');
+  if (!(v && typeof v.pass === 'boolean' && strings(failures) && strings(measured) && v.pass === (failures.length === 0))) {
+    return generalImageDeliveryGateError('invalid gate result');
+  }
+  const out = Object.freeze({ pass: v.pass, failures: Object.freeze([...failures]), measured: Object.freeze([...measured]) });
+  const metrics = gateNumericMetrics.get(value as GeneralImageDeliveryGateResult);
+  if (metrics) gateNumericMetrics.set(out, metrics);
+  return out;
 }
 
 export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWorkerPort, 'prepareDeliveryGate' | 'evaluateDeliveryGate'>, options: { productPrompts?: readonly string[]; timeoutMs?: number } = {}): (candidate: GeneralImageCandidate, context?: GeneralImageDeliveryGateContext) => Promise<GeneralImageDeliveryGateResult> {
@@ -73,7 +88,14 @@ export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWo
           const result = parseGeneralImageDeliveryGateEvaluateResult(value);
           if (!result) throw new Error('Invalid identity check result.');
           const failures = [...new Set([...result.failures, ...(result.failureReasons ?? [])])];
-          return Object.freeze({ pass: result.pass, failures: Object.freeze(failures), measured: Object.freeze([...result.measured]) });
+          const out = Object.freeze({ pass: result.pass, failures: Object.freeze(failures), measured: Object.freeze([...result.measured]) });
+          gateNumericMetrics.set(out, Object.freeze({
+            productsDeP95: result.products?.dePixelP95 ?? null,
+            productsSsim: result.products?.ssim ?? null,
+            peopleDeP95: result.people?.dePixelP95 ?? null,
+            peopleSsim: result.people?.ssim ?? null,
+          }));
+          return out;
         } catch (error) {
           if (attempt !== 0 || signal.aborted || !(error instanceof Error) || !error.message.includes('(409 delivery-gate-unprepared)')) throw error;
           prepared.delete(context.source);

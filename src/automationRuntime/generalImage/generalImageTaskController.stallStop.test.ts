@@ -25,21 +25,24 @@ const source: GeneralImageAsset = { id: 'source', name: 'warehouse-lockers-compo
 
 function stripCandidatePixels(step: number) {
   const bytes = new Uint8Array(sourceBytes);
-  // Modify only 8 pixels (2.0% of frame) along a thin bottom strip, slightly shifting darkness each round.
+  // Genuinely stalled oscillation on an 8-pixel floor strip: unique bytes each round, tiny oscillating jitter around 151.
+  const levels = [150, 153, 151, 154, 152, 149, 153];
+  const v = levels[(step - 1) % levels.length]!;
   for (let x = 0; x < 8; x++) {
     const p = ((H - 1) * W + x) * 4;
-    const v = Math.max(0, 150 - step * 3);
-    bytes.set([v, v, v, 255], p);
+    const px = x === 0 ? Math.max(0, v - (step % 3)) : v;
+    bytes.set([px, px, px, 255], p);
   }
   return encodeGeneralImagePixels(W, H, bytes)!;
 }
 
-function broadCandidatePixels(delta: number) {
+function shadowProgressPixels(step: number) {
   const bytes = new Uint8Array(sourceBytes);
-  // Modify 30% of pixels visibly (120 pixels) to represent real multi-element progress.
-  for (let i = 0; i < 120; i++) {
-    const p = i * 4;
-    bytes.set([Math.max(0, 160 - delta), Math.max(0, 165 - delta), Math.min(255, 170 + Math.round(delta / 2)), 255], p);
+  // Reviewer's improving 20x20 construction: 8 shadow pixels darken by 18 RGB levels per pass monotonically.
+  const v = Math.max(0, 160 - step * 18);
+  for (let x = 0; x < 8; x++) {
+    const p = ((H - 1) * W + x) * 4;
+    bytes.set([v, v, v, 255], p);
   }
   return encodeGeneralImagePixels(W, H, bytes)!;
 }
@@ -143,16 +146,16 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     const view = controller.getSnapshot();
     controller.dispose();
 
-    // Stopped after baseline + 3 stalled revise rounds (4 experiments, 8 model calls — not 17 calls!).
+    // Stopped after baseline + 4 genuinely stalled revise rounds (5 experiments, 10 model calls — not 17+ calls).
     expect(view.terminalReason).toBe('stalled-no-progress');
     expect(view.phase).toBe('partial');
-    expect(view.experiments).toBe(4);
-    expect(view.modelCalls).toBe(8);
+    expect(view.experiments).toBe(5);
+    expect(view.modelCalls).toBe(10);
     expect(view.summary).toContain('no measurable progress');
-    expect(view.summary).toContain('locker base');
+    expect(view.summary).toContain('floor contact');
   });
 
-  it('continues past 4 rounds when candidates make measurable progress and reaches acceptance', async () => {
+  it('continues past 4 rounds when localized shadow pixels measurably improve each pass (8 px darkened by 18 RGB/pass) even with identical critic finding wording', async () => {
     let criticIndex = 0;
     let expIndex = 0;
     const worker: GeneralImageWorkerPort = {
@@ -172,20 +175,21 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
           return generalImageTestTurn(request, {
             kind: 'experiment',
             program: `def edit(images, context):\n    return images  # progress ${expIndex + 1}`,
-            explanation: `Multi-element harmonization step ${expIndex + 1}.`,
+            explanation: `Darken contact shadow pass ${expIndex + 1}.`,
             requirementIds: ['req-1'],
           });
         }
         criticIndex += 1;
         if (criticIndex === 5) {
-          return generalImageTestTurn(request, reviewProposal(request, { summary: 'Matched both men and the lockers to the warehouse.', issues: [] }, 'accept', false));
+          return generalImageTestTurn(request, reviewProposal(request, { summary: 'Contact shadow now grounds the lockers cleanly.', issues: [] }, 'accept', false));
         }
-        return generalImageTestTurn(request, reviewProposal(request, { summary: `Progress pass ${criticIndex}.`, issues: ['Shadow still slightly light.'] }, 'revise', criticIndex < 3));
+        // Same finding wording every pass while the pixels measurably improve by 18 RGB/pass.
+        return generalImageTestTurn(request, reviewProposal(request, { summary: 'Shadow improving, still slightly light.', issues: ['The locker base still needs darker contact shading.'] }, 'revise', true));
       }),
       experiment: vi.fn(async () => ({
         kind: 'candidate' as const,
-        pixels: broadCandidatePixels(++expIndex * 18),
-        report: { summary: `Harmonized pass ${expIndex}.`, measurements: {} },
+        pixels: shadowProgressPixels(++expIndex),
+        report: { summary: `Shadow pass ${expIndex}.`, measurements: {} },
       })),
       imageEdit: vi.fn(async () => { throw new Error('Image service is off.'); }),
       cancel: vi.fn(async () => undefined),
@@ -194,6 +198,78 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     const controller = createGeneralImageTaskController(worker, canvas, {
       now: () => 0,
       createTaskId: () => 'progress-replay',
+    });
+
+    await controller.start({
+      goal: 'This was badly photoshopped — make it look like one real photo.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 1_500_000,
+    });
+
+    const view = controller.getSnapshot();
+    controller.dispose();
+    expect(view.terminalReason).toBe('accepted');
+    expect(view.phase).toBe('ready');
+    expect(view.experiments).toBe(5);
+  });
+
+  it('treats improving delivery-gate numbers as measurable progress even when critic wording repeats', async () => {
+    let criticIndex = 0;
+    let expIndex = 0;
+    let gateCalls = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'replay-gate-progress',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'replay-planner',
+        providerReady: true,
+        modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 10 },
+        imageService: null,
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          return generalImageTestTurn(request, {
+            kind: 'experiment',
+            program: `def edit(images, context):\n    return images  # gate-progress ${expIndex + 1}`,
+            explanation: `Fix identity drift pass ${expIndex + 1}.`,
+            requirementIds: ['req-1'],
+          });
+        }
+        criticIndex += 1;
+        if (criticIndex === 5) {
+          return generalImageTestTurn(request, reviewProposal(request, { summary: 'All checks passed.', issues: [] }, 'accept', false));
+        }
+        return generalImageTestTurn(request, reviewProposal(request, { summary: 'Still needs refinement.', issues: ['The locker base still meets the floor in a sharp line.'] }, 'revise', true));
+      }),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        // Small pixel oscillation on the floor strip, while the delivery gate itself drops failures each round until pass.
+        pixels: stripCandidatePixels(++expIndex),
+        report: { summary: `Gate repair pass ${expIndex}.`, measurements: {} },
+      })),
+      imageEdit: vi.fn(async () => { throw new Error('Image service is off.'); }),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const gate = vi.fn(() => {
+      gateCalls += 1;
+      if (gateCalls === 1) return { pass: false, failures: ['person-identity', 'person colour tone shifted', 'person lost colour and turned grey', 'edges smeared into the subject'], measured: ['person-identity'] };
+      if (gateCalls === 2) return { pass: false, failures: ['person-identity', 'person colour tone shifted', 'edges smeared into the subject'], measured: ['person-identity'] };
+      if (gateCalls === 3) return { pass: false, failures: ['person-identity', 'edges smeared into the subject'], measured: ['person-identity'] };
+      if (gateCalls === 4) return { pass: false, failures: ['person-identity'], measured: ['person-identity'] };
+      return { pass: true, failures: [], measured: ['person-identity'] };
+    });
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 'gate-progress-replay',
+      deliveryPolicy: { gate, gateVetoesAccept: true },
     });
 
     await controller.start({

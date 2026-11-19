@@ -5,7 +5,7 @@ import { canPreparePixelsInWorker, preparePixelsInWorker } from '@/lib/automatio
 import { GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
-import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, generalImageExpectsPeople, GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
+import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, generalImageExpectsPeople, GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, readGeneralImageDeliveryGateNumericMetrics, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 import { GeneralImageImageVariantsReviewHolds, createGeneralImageVariantsBatch, createGeneralImageVariantsRevocation, generalImageVariantsCapacity, generalImageVariantsRevokeRelease, runGeneralImageVariants, type GeneralImageVariantsBatchState, type GeneralImageVariantsRevocation } from './generalImageVariants';
 import { GENERAL_IMAGE_VARIANTS_COPY as VARIANTS_COPY } from './generalImageVariantsCopy';
 import { parseGeneralImageImageVariantsCapability } from '@/lib/automation/generalImage/imageVariantProtocol';
@@ -153,7 +153,7 @@ export interface GeneralImageTaskControllerOptions {
   readonly createPreview?: typeof createGeneralImagePreview;
   /** Per-task model-call cap for experiments (safe integer 8..48); absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */
   readonly maxModelCalls?: number;
-  /** Consecutive revise rounds with no measurable progress before stopping early (default 3; null disables). */
+  /** Consecutive revise rounds with no measurable progress before stopping early (default 4; null disables). */
   readonly maxStalledReviseRounds?: number | null;
   /**
    * 'atlas+rim' gives expert reviews of generative candidates a change atlas and a subject-rim sweep, forwards host collateral
@@ -389,8 +389,26 @@ export function createGeneralImageTaskController(
   const makePreview = options.createPreview ?? createGeneralImagePreview;
   if (options.maxModelCalls !== undefined && !isGeneralImageModelCallCap(options.maxModelCalls)) throw new RangeError('General Image maxModelCalls must be a safe integer from 8 to 48.');
   const modelCallCap = generalImageModelCallCap(options.maxModelCalls);
-  const maxStalledReviseRounds = options.maxStalledReviseRounds === undefined ? 3 : options.maxStalledReviseRounds;
-  let reviseStall: { taskId: string | null; revision: number; bestMet: number; bestSevere: number; bestOpen: number; lastPixels: GeneralImagePixels; stalled: number } | null = null;
+  const maxStalledReviseRounds = options.maxStalledReviseRounds === undefined ? 4 : options.maxStalledReviseRounds;
+  let reviseStall: {
+    taskId: string | null;
+    revision: number;
+    bestMet: number;
+    bestCritical: number;
+    bestMajor: number;
+    bestOpen: number;
+    bestArea: number;
+    bestGatePass: boolean;
+    bestGateFailures: number;
+    bestPeopleDeP95: number | null;
+    bestProductsDeP95: number | null;
+    bestPeopleSsim: number | null;
+    bestProductsSsim: number | null;
+    anchorPixels: GeneralImagePixels;
+    lastPixels: GeneralImagePixels;
+    cumStepMeanDe: number;
+    stalled: number;
+  } | null = null;
   const criticCoverageOn = options.criticCoverage === 'atlas+rim';
   // Coverage feedback per reviewed candidate's pixels, and the task whose one coverage downgrade is spent.
   const criticCoverageNotes = new WeakMap<GeneralImagePixels, string>();
@@ -1948,29 +1966,104 @@ export function createGeneralImageTaskController(
       if (verdict.verdict === 'revise' && maxStalledReviseRounds !== null && maxStalledReviseRounds > 0) {
         const openFindings = (revisioned.qualityEvidence?.findings ?? []).filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none');
         const hasQuality = revisioned.qualityEvidence !== undefined;
-        const severeCount = hasQuality ? openFindings.filter(finding => finding.severity === 'critical' || finding.severity === 'major').length : Number.POSITIVE_INFINITY;
+        const criticalCount = hasQuality ? openFindings.filter(finding => finding.severity === 'critical').length : Number.POSITIVE_INFINITY;
+        const majorCount = hasQuality ? openFindings.filter(finding => finding.severity === 'major').length : Number.POSITIVE_INFINITY;
         const openCount = hasQuality ? openFindings.length : Number.POSITIVE_INFINITY;
+        const findingArea = hasQuality
+          ? openFindings.reduce((sum, { bbox }) => sum + (Number.isFinite(bbox.width * bbox.height) ? bbox.width * bbox.height : 1), 0)
+          : Number.POSITIVE_INFINITY;
+        const settled = deliveryGate ? settledGate(revisioned) : null;
+        const gateSettled = settled !== null && !settled.failures.includes('gate-pending');
+        const gatePass = gateSettled ? settled.pass : false;
+        const gateFailureCount = gateSettled ? settled.failures.length : Number.POSITIVE_INFINITY;
+        const gateNums = gateSettled ? readGeneralImageDeliveryGateNumericMetrics(settled) : null;
+        const peopleDeP95 = gateNums?.peopleDeP95 ?? null;
+        const productsDeP95 = gateNums?.productsDeP95 ?? null;
+        const peopleSsim = gateNums?.peopleSsim ?? null;
+        const productsSsim = gateNums?.productsSsim ?? null;
+
         if (reviseStall === null || reviseStall.taskId !== view.taskId || reviseStall.revision !== revision) {
-          reviseStall = { taskId: view.taskId, revision, bestMet: met.length, bestSevere: severeCount, bestOpen: openCount, lastPixels: revisioned.pixels, stalled: 0 };
+          reviseStall = {
+            taskId: view.taskId,
+            revision,
+            bestMet: met.length,
+            bestCritical: criticalCount,
+            bestMajor: majorCount,
+            bestOpen: openCount,
+            bestArea: findingArea,
+            bestGatePass: gatePass,
+            bestGateFailures: gateFailureCount,
+            bestPeopleDeP95: peopleDeP95,
+            bestProductsDeP95: productsDeP95,
+            bestPeopleSsim: peopleSsim,
+            bestProductsSsim: productsSsim,
+            anchorPixels: revisioned.pixels,
+            lastPixels: revisioned.pixels,
+            cumStepMeanDe: 0,
+            stalled: 0,
+          };
         } else {
-          const improvedCriteria = met.length > reviseStall.bestMet
-            || (hasQuality && (severeCount < reviseStall.bestSevere || (severeCount === reviseStall.bestSevere && openCount < reviseStall.bestOpen)));
-          const totalPixels = Math.max(1, revisioned.pixels.width * revisioned.pixels.height);
-          const frameChangedFraction = revisioned.measurement.changedPixels / totalPixels;
-          const stepChange = generalImageCitedAreaChange(reviseStall.lastPixels, revisioned.pixels, []);
-          const substantialVisualMove = frameChangedFraction >= 0.05 && stepChange !== null && stepChange.changedShare >= 0.05 && stepChange.meanDeltaE >= 2.0;
-          if (improvedCriteria || substantialVisualMove) {
+          // 1. Critic score progress: more requirements met, fewer critical/major/open findings, or smaller finding area.
+          const criticImproved = met.length > reviseStall.bestMet
+            || (hasQuality && (
+              criticalCount < reviseStall.bestCritical
+              || (criticalCount === reviseStall.bestCritical && majorCount < reviseStall.bestMajor)
+              || (criticalCount === reviseStall.bestCritical && majorCount === reviseStall.bestMajor && openCount < reviseStall.bestOpen)
+              || (criticalCount === reviseStall.bestCritical && majorCount === reviseStall.bestMajor && openCount === reviseStall.bestOpen && findingArea < reviseStall.bestArea - 1e-4)
+            ));
+          // 2. Delivery-gate numeric progress: gate flipped to pass, fewer failures, or dE/SSIM moved in the right direction.
+          const gateImproved = gateSettled && (
+            (gatePass && !reviseStall.bestGatePass)
+            || gateFailureCount < reviseStall.bestGateFailures
+            || (peopleDeP95 !== null && reviseStall.bestPeopleDeP95 !== null && peopleDeP95 <= reviseStall.bestPeopleDeP95 - 0.5)
+            || (productsDeP95 !== null && reviseStall.bestProductsDeP95 !== null && productsDeP95 <= reviseStall.bestProductsDeP95 - 0.5)
+            || (peopleSsim !== null && reviseStall.bestPeopleSsim !== null && peopleSsim >= reviseStall.bestPeopleSsim + 0.01)
+            || (productsSsim !== null && reviseStall.bestProductsSsim !== null && productsSsim >= reviseStall.bestProductsSsim + 0.01)
+          );
+          // 3. Monotonic cited-area visual progress (even when critic wording repeats while pixels measurably improve).
+          const citedBoxes = openFindings.map(({ bbox }) => ({
+            x: bbox.x * revisioned.pixels.width,
+            y: bbox.y * revisioned.pixels.height,
+            width: bbox.width * revisioned.pixels.width,
+            height: bbox.height * revisioned.pixels.height,
+          }));
+          const stepChange = generalImageCitedAreaChange(reviseStall.lastPixels, revisioned.pixels, citedBoxes);
+          const nextCumStep = reviseStall.cumStepMeanDe + (stepChange?.meanDeltaE ?? 0);
+          const netChange = generalImageCitedAreaChange(reviseStall.anchorPixels, revisioned.pixels, citedBoxes);
+          const monotonicity = netChange && nextCumStep > 1e-6 ? netChange.meanDeltaE / nextCumStep : 0;
+          const visualImproved = netChange !== null
+            && monotonicity >= 0.7
+            && (netChange.meanDeltaE >= 1.5 || (netChange.activePixels > 0 && netChange.activeMeanDeltaE >= 5.0));
+
+          const minOpt = (a: number | null, b: number | null) => a === null ? b : b === null ? a : Math.min(a, b);
+          const maxOpt = (a: number | null, b: number | null) => a === null ? b : b === null ? a : Math.max(a, b);
+          if (criticImproved || gateImproved || visualImproved) {
             reviseStall = {
               taskId: view.taskId,
               revision,
               bestMet: Math.max(reviseStall.bestMet, met.length),
-              bestSevere: Math.min(reviseStall.bestSevere, severeCount),
-              bestOpen: severeCount < reviseStall.bestSevere ? openCount : Math.min(reviseStall.bestOpen, openCount),
+              bestCritical: Math.min(reviseStall.bestCritical, criticalCount),
+              bestMajor: criticalCount < reviseStall.bestCritical ? majorCount : Math.min(reviseStall.bestMajor, majorCount),
+              bestOpen: (criticalCount < reviseStall.bestCritical || majorCount < reviseStall.bestMajor) ? openCount : Math.min(reviseStall.bestOpen, openCount),
+              bestArea: (criticalCount < reviseStall.bestCritical || majorCount < reviseStall.bestMajor || openCount < reviseStall.bestOpen) ? findingArea : Math.min(reviseStall.bestArea, findingArea),
+              bestGatePass: reviseStall.bestGatePass || gatePass,
+              bestGateFailures: Math.min(reviseStall.bestGateFailures, gateFailureCount),
+              bestPeopleDeP95: minOpt(reviseStall.bestPeopleDeP95, peopleDeP95),
+              bestProductsDeP95: minOpt(reviseStall.bestProductsDeP95, productsDeP95),
+              bestPeopleSsim: maxOpt(reviseStall.bestPeopleSsim, peopleSsim),
+              bestProductsSsim: maxOpt(reviseStall.bestProductsSsim, productsSsim),
+              anchorPixels: revisioned.pixels,
               lastPixels: revisioned.pixels,
+              cumStepMeanDe: 0,
               stalled: 0,
             };
           } else {
-            reviseStall = { ...reviseStall, lastPixels: revisioned.pixels, stalled: reviseStall.stalled + 1 };
+            reviseStall = {
+              ...reviseStall,
+              lastPixels: revisioned.pixels,
+              cumStepMeanDe: nextCumStep,
+              stalled: reviseStall.stalled + 1,
+            };
           }
           if (reviseStall.stalled >= maxStalledReviseRounds) {
             const unresolved = verdict.issues.filter(Boolean).slice(0, 2).join(' ') || verdict.summary;

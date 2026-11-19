@@ -174,7 +174,7 @@ export function generalImageMaskBounds(mask: GeneralImagePixels): GeneralImageIn
   return x1 < 0 ? null : Object.freeze({ x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 });
 }
 
-export type GeneralImageCitedAreaChange = Readonly<{ pixels: number; meanDeltaE: number; changedShare: number; changed: boolean }>;
+export type GeneralImageCitedAreaChange = Readonly<{ pixels: number; meanDeltaE: number; changedShare: number; activePixels: number; activeMeanDeltaE: number; changed: boolean }>;
 /**
  * ΔE76 between parent and candidate inside the union of `boxes` (clamped to the frame); an empty or off-frame union measures the
  * whole frame. Changed means mean ΔE76 >= 2 or at least 5% of the area moved by more than ΔE76 5. Null when the rasters differ in size
@@ -193,9 +193,9 @@ export function generalImageCitedAreaChange(parent: GeneralImagePixels, candidat
     for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1) { const at = y * width + x; if (inside[at] === 0) { inside[at] = 1; marked += 1; } }
   }
   if (marked === 0) { inside.fill(1); marked = width * height; }
-  if (marked === 0) return Object.freeze({ pixels: 0, meanDeltaE: 0, changedShare: 0, changed: false });
+  if (marked === 0) return Object.freeze({ pixels: 0, meanDeltaE: 0, changedShare: 0, activePixels: 0, activeMeanDeltaE: 0, changed: false });
   const scratch = new Float64Array(6);
-  let total = 0, moved = 0;
+  let total = 0, moved = 0, activePixels = 0, activeTotal = 0;
   for (let at = 0; at < inside.length; at += 1) {
     if (inside[at] === 0) continue;
     const index = at * 4;
@@ -203,10 +203,12 @@ export function generalImageCitedAreaChange(parent: GeneralImagePixels, candidat
     lab(before, index, scratch, 0); lab(after, index, scratch, 3);
     const delta = Math.hypot(scratch[0]! - scratch[3]!, scratch[1]! - scratch[4]!, scratch[2]! - scratch[5]!);
     total += delta;
+    if (delta >= GENERAL_IMAGE_RELAXED_MEAN_DELTA_E) { activePixels += 1; activeTotal += delta; }
     if (delta > GENERAL_IMAGE_RELAXED_PIXEL_DELTA_E) moved += 1;
   }
   const meanDeltaE = total / marked, changedShare = moved / marked;
-  return Object.freeze({ pixels: marked, meanDeltaE, changedShare, changed: meanDeltaE >= GENERAL_IMAGE_RELAXED_MEAN_DELTA_E || changedShare >= GENERAL_IMAGE_RELAXED_CHANGED_SHARE });
+  const activeMeanDeltaE = activePixels > 0 ? activeTotal / activePixels : 0;
+  return Object.freeze({ pixels: marked, meanDeltaE, changedShare, activePixels, activeMeanDeltaE, changed: meanDeltaE >= GENERAL_IMAGE_RELAXED_MEAN_DELTA_E || changedShare >= GENERAL_IMAGE_RELAXED_CHANGED_SHARE });
 }
 
 /**
