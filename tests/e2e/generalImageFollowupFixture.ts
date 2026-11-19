@@ -13,11 +13,13 @@ export async function prepare(page: Page, photograph?: string) {
   let requests = 0;
   const attempts: GeneralImageExperimentRequest[] = [];
   await page.route(`${origin}/v1/**`, async route => {
-    requests += 1;
     const path = new URL(route.request().url()).pathname;
+    // Exclude background connection/ledger polls so the local-strength assertion counts task work only.
+    if (path !== '/v1/status' && path !== '/v1/discover' && path !== '/v1/spend/ledger') requests += 1;
     let response: unknown = { ok: true };
     if (path === '/v1/status') response = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'followup-fixture', runtime: 'ready', provider: 'openai', model: routing.routine.model, modelRouting: routing, providerReady: true, imageService: null, modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true } };
     if (path === '/v1/delivery-gate/status') response = { version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, ready: false, segmentation: null, gateVersion: 1 };
+    if (path === '/v1/spend/ledger') response = { version: GENERAL_IMAGE_PROTOCOL, ledgerState: 'ready', assignment: null, unconfirmed: [] };
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       response = { proposal: request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] } : { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Refine the photo.' }, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: routing.policyId, route: request.routing.route, model: routing[request.routing.route].model, reservedMicros: routing[request.routing.route].maxCostMicrosPerCall, usage: null } };
