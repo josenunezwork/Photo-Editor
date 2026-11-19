@@ -5,7 +5,10 @@ import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalImage/imageVariantTypes';
+import { GENERAL_IMAGE_WORKER_ORIGIN, createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
+import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { parseGeneralImageWorkerSpendLedgerResponse, SPEND_LEDGER_UNREADABLE_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 import { ImageServiceFailure } from './imageServiceFailure';
 
@@ -743,6 +746,154 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     const clearedRes = await f.call('spend/clear-unconfirmed', { version: GENERAL_IMAGE_PROTOCOL, assignmentId: 'asg-auth', reservationId: holdId });
     expect(clearedRes.status).toBe(200);
     expect(await clearedRes.json()).toMatchObject({ cleared: true, reservationId: holdId, assignmentId: 'asg-auth', unconfirmed: [] });
+  });
+
+  it('Ruling 4 & 9 end-to-end over real HTTP client + worker + controller: actual usage, 3-options Stop, overage after Stop, post-timeout late receipt, and restart re-pair all update the controller snapshot', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-e2e-wire-'));
+    const ledgerPath = join(tempDir, 'image-reservations.json');
+    const f = await startFixture({ ledgerPath, allowanceMicros: 6_000_000, providerTimeoutMs: 60, skipInitialTask: true });
+    const usage = { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
+
+    let activeWorkerOrigin = new URL(f.service.pairUri).origin;
+    const realFetch = globalThis.fetch;
+    const prevAgentic = (globalThis as Record<string, unknown>).__AGENTIC_PROVIDERS__;
+    (globalThis as Record<string, unknown>).__AGENTIC_PROVIDERS__ = true;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const routedUrl = rawUrl.startsWith(GENERAL_IMAGE_WORKER_ORIGIN)
+        ? `${activeWorkerOrigin}${rawUrl.slice(GENERAL_IMAGE_WORKER_ORIGIN.length)}`
+        : rawUrl;
+      const headers = new Headers(init?.headers);
+      if (!headers.has('Origin')) headers.set('Origin', origin);
+      return realFetch(routedUrl, { ...init, headers });
+    });
+
+    const canvas = {
+      capture: vi.fn(async () => ({ binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: 'src-1', asset: source })),
+      publish: vi.fn(async () => ({ status: 'cancelled' as const })),
+    };
+
+    try {
+      const client = createGeneralImageWorkerClient(`${GENERAL_IMAGE_WORKER_ORIGIN}/#${token}`);
+
+      // 1. Worker settles 3 stopped options ($0.141 with actual usage tokens) and overage ($2.100001) on disk;
+      //    real client.spendLedger() parses every entry (including usage tokens!) without rejecting.
+      await f.admitTask('task-3opt', 'asg-3opt', 6_000_000, 6_000_000);
+      vi.mocked(f.backend.imageEdit).mockResolvedValue({
+        pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
+        summary: 'Opt',
+        measurements: {},
+        chargedMicros: 47_000,
+        costStatus: 'actual',
+        reservedMicros: 1_500_000,
+        usage,
+      });
+      const varRes = await f.call('image-variants', {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-3opt',
+        intentEpoch: 0,
+        requestId: 'req-e2e-3opt',
+        humanSelection: true,
+        source,
+        mask: null,
+        variants: [
+          { prompt: 'Opt 1', explanation: 'Opt 1' },
+          { prompt: 'Opt 2', explanation: 'Opt 2' },
+          { prompt: 'Opt 3', explanation: 'Opt 3' },
+        ],
+        imageService: descriptor,
+        maxCostMicrosPerCall: 1_500_000,
+        reviewCeilingMicros: 20,
+        selectorCeilingMicros: 20,
+      });
+      expect(varRes.status).toBe(200);
+      await varRes.text();
+
+      const threeOptResp = await client.spendLedger!('asg-3opt', new AbortController().signal);
+      expect(threeOptResp.assignment).toMatchObject({ settledMicros: 141_000, heldMicros: 0, unconfirmedMicros: 0 });
+      expect(threeOptResp.assignment?.calls).toHaveLength(3);
+      expect(threeOptResp.assignment?.calls[0]?.usage).toEqual(usage);
+
+      // 2. Overage ($2.100001 with usage tokens) parses through real client and formats as $2.101.
+      await f.admitTask('task-over', 'asg-over', 2_000_000, 2_000_000);
+      vi.mocked(f.backend.imageEdit).mockResolvedValueOnce({
+        pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
+        summary: 'Over',
+        measurements: {},
+        chargedMicros: 2_100_001,
+        costStatus: 'actual',
+        reservedMicros: 1_500_000,
+        usage,
+      });
+      expect((await f.call('image-edit', makeEdit('task-over'))).status).toBe(200);
+      const overResp = await client.spendLedger!('asg-over', new AbortController().signal);
+      expect(overResp.assignment).toMatchObject({ settledMicros: 2_100_001, heldMicros: 0 });
+      expect(generalImageStopSettlementCopy({
+        status: 'settled',
+        totalSpentMicros: overResp.assignment!.settledMicros,
+        stoppedCallMicros: overResp.assignment!.settledMicros,
+        heldMicros: 0,
+        unconfirmedMicros: 0,
+        overage: { reportedMicros: 2_100_001, heldMicros: 1_500_000 },
+      })).toContain('The service reported $2.101 for a $1.50 hold.');
+
+      // 3. Timeout -> unconfirmed -> late $1.30 receipt after timeout -> real client + controller updates!
+      await f.admitTask('task-late', 'asg-late', 2_000_000, 2_000_000);
+      let resolveLate!: (result: GeneralImageServiceResult) => void;
+      vi.mocked(f.backend.imageEdit).mockImplementationOnce(() => new Promise(resolve => { resolveLate = resolve; }));
+      expect((await f.call('image-edit', makeEdit('task-late'))).status).toBe(422);
+
+      const ctrl = createGeneralImageTaskController(client, canvas, {
+        createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+        spendLedgerPollMs: 25,
+      });
+      try {
+        await ctrl.refreshSpendLedger!('asg-late');
+        expect(ctrl.getSnapshot().imageUnconfirmedMicros).toBe(1_500_000);
+        expect(ctrl.getSnapshot().unconfirmedHolds).toHaveLength(1);
+
+        // Late $1.30 receipt arrives AFTER provider timeout -> controller polling updates automatically!
+        resolveLate({
+          pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
+          summary: 'Late after timeout',
+          measurements: {},
+          chargedMicros: 1_300_000,
+          costStatus: 'actual',
+          reservedMicros: 1_500_000,
+          usage,
+        });
+        await vi.waitFor(() => expect(ctrl.getSnapshot().imageUnconfirmedMicros).toBe(0));
+        expect(ctrl.getSnapshot().imageCostMicros).toBe(1_300_000);
+        expect(ctrl.getSnapshot().spendSnapshot?.settledMicros).toBe(1_300_000);
+      } finally {
+        ctrl.dispose();
+      }
+
+      // 4. Restart & re-pair: unconfirmed hold persists across worker restart and fresh controller exposes it for Details!
+      await f.admitTask('task-crash', 'asg-crash', 2_000_000, 2_000_000);
+      vi.mocked(f.backend.imageEdit).mockImplementationOnce(() => new Promise(() => undefined));
+      expect((await f.call('image-edit', makeEdit('task-crash'))).status).toBe(422);
+      await f.service.close();
+      services.pop();
+
+      const f2 = await startFixture({ ledgerPath, skipInitialTask: true });
+      activeWorkerOrigin = new URL(f2.service.pairUri).origin;
+      const client2 = createGeneralImageWorkerClient(`${GENERAL_IMAGE_WORKER_ORIGIN}/#${token}`);
+      const freshCtrl = createGeneralImageTaskController(client2, canvas, {
+        createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+      });
+      try {
+        await freshCtrl.refreshSpendLedger!();
+        expect(freshCtrl.getSnapshot().unconfirmedHolds).toEqual([
+          expect.objectContaining({ assignmentId: 'asg-crash', reservedMicros: 1_500_000, status: 'unconfirmed' }),
+        ]);
+      } finally {
+        freshCtrl.dispose();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      (globalThis as Record<string, unknown>).__AGENTIC_PROVIDERS__ = prevAgentic;
+    }
   });
 });
 

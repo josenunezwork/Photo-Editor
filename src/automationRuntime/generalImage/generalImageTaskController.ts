@@ -664,7 +664,9 @@ export function createGeneralImageTaskController(
   };
   const syncFromWorkerLedger = async (explicitAssignmentId?: string | null): Promise<GeneralImageSpendLedgerSnapshot | null> => {
     if (disposed || !worker.spendLedger) return null;
-    const queryAssignmentId = explicitAssignmentId !== undefined ? explicitAssignmentId : view.assignmentId;
+    const queryAssignmentId = explicitAssignmentId !== undefined
+      ? explicitAssignmentId
+      : (view.assignmentId ?? spendSnapshot?.assignmentId ?? null);
     const seq = ++ledgerSyncSeq;
     try {
       const response = await worker.spendLedger(queryAssignmentId, new AbortController().signal);
