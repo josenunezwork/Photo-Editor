@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "37c10bf74cd8f8e02413e8ced56bf2d846aca0d3",
-  "editorRevision": "37c10bf74cd8f8e02413e8ced56bf2d846aca0d3",
+  "qualifiedBase": "58790b4090833818c952243b9ea1fdd5e92c5da5",
+  "editorRevision": "58790b4090833818c952243b9ea1fdd5e92c5da5",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "eb3d0ee81fd8a0384e5774024045a5d52f15861d3d4c001858eb4dbd47af9f7b",
-      "bytes": 174737
+      "sha256": "209fe87fd3f9509015396b9ff39509e8e7b2888642b770a9ce1a03b4b0150291",
+      "bytes": 182607
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
