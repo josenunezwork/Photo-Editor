@@ -69,6 +69,8 @@ interface RawMaskExpectedSpec {
   readonly referenceMaskPng?: string;
   readonly mustCoverBoxes?: readonly CapabilityMaskBox[];
   readonly mustStayClearBoxes?: readonly CapabilityMaskBox[];
+  readonly protectedMaskPng?: string;
+  readonly protectedBoxes?: readonly CapabilityMaskBox[];
   readonly expectEmpty?: boolean;
 }
 
@@ -92,6 +94,7 @@ export interface CapabilityAuthorCliTaskFile {
   readonly maskKind?: 'exclusion-mask' | 'subject-mask';
   readonly regionBound?: CapabilityRegionBound;
   readonly maskMustStayNearCover?: boolean;
+  readonly negativesMustBeEmpty?: boolean;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly useSetSummary?: boolean;
   readonly maskThresholds?: Partial<CapabilityMaskThresholds>;
@@ -400,11 +403,27 @@ async function resolveExpectedForPhoto(
       }
       referenceMask = mask;
     }
+    let protectedMask: Uint8Array | undefined;
+    if (spec.protectedMaskPng !== undefined) {
+      const protPath = await resolveAuthorizedReferenceMaskPath(spec.protectedMaskPng, photosRoot);
+      const pngBytes = await readFile(protPath);
+      const png = PNG.sync.read(pngBytes);
+      if (png.width !== photo.width || png.height !== photo.height) {
+        throw new Error(`Protected mask '${spec.protectedMaskPng}' dimensions do not match '${photo.id}'.`);
+      }
+      const mask = new Uint8Array(photo.width * photo.height);
+      for (let i = 0; i < mask.length; i += 1) {
+        mask[i] = png.data[i * 4]! > 127 ? 255 : 0;
+      }
+      protectedMask = mask;
+    }
     return Object.freeze({
       kind: 'mask',
       ...(referenceMask !== undefined ? { referenceMask } : {}),
       ...(spec.mustCoverBoxes !== undefined ? { mustCoverBoxes: spec.mustCoverBoxes } : {}),
       ...(spec.mustStayClearBoxes !== undefined ? { mustStayClearBoxes: spec.mustStayClearBoxes } : {}),
+      ...(protectedMask !== undefined ? { protectedMask } : {}),
+      ...(spec.protectedBoxes !== undefined ? { protectedBoxes: spec.protectedBoxes } : {}),
       ...(spec.expectEmpty !== undefined ? { expectEmpty: spec.expectEmpty } : {}),
     });
   }
@@ -438,9 +457,13 @@ async function collectAuthorizedReferenceMaskPaths(
     }
   }
   for (const spec of specs) {
-    const rawMask = (spec as RawMaskExpectedSpec).referenceMaskPng;
-    if (rawMask !== undefined) {
-      const authorized = await resolveAuthorizedReferenceMaskPath(rawMask, photosRoot);
+    const maskSpec = spec as RawMaskExpectedSpec;
+    if (maskSpec.referenceMaskPng !== undefined) {
+      const authorized = await resolveAuthorizedReferenceMaskPath(maskSpec.referenceMaskPng, photosRoot);
+      realPaths.add(authorized);
+    }
+    if (maskSpec.protectedMaskPng !== undefined) {
+      const authorized = await resolveAuthorizedReferenceMaskPath(maskSpec.protectedMaskPng, photosRoot);
       realPaths.add(authorized);
     }
   }
@@ -559,6 +582,7 @@ export async function runCapabilityAuthorCli(
       ...(taskFile.maskKind !== undefined ? { maskKind: taskFile.maskKind } : {}),
       ...(taskFile.regionBound !== undefined ? { regionBound: taskFile.regionBound } : {}),
       ...(taskFile.maskMustStayNearCover !== undefined ? { maskMustStayNearCover: taskFile.maskMustStayNearCover } : {}),
+      ...(taskFile.negativesMustBeEmpty !== undefined ? { negativesMustBeEmpty: taskFile.negativesMustBeEmpty } : {}),
       ...(taskFile.measurementSpec !== undefined ? { measurementSpec: taskFile.measurementSpec } : {}),
       ...(taskFile.useSetSummary !== undefined ? { useSetSummary: taskFile.useSetSummary } : {}),
       ...(taskFile.maskThresholds !== undefined ? { maskThresholds: taskFile.maskThresholds } : {}),

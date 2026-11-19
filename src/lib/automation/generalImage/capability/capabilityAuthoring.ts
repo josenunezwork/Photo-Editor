@@ -114,8 +114,10 @@ export interface CapabilityAuthoringTask {
   readonly maskKind?: 'exclusion-mask' | 'subject-mask';
   /** For mask tasks: region bound enforced by the sandbox. Defaults to `{ scope: 'full-frame', maxChangedFraction: 0.25 }`. */
   readonly regionBound?: CapabilityRegionBound;
-  /** For mask tasks: when true, any masked pixel outside `mustCoverBoxes` grown by the named margin fails the photo. */
+  /** For mask tasks: when true, any masked pixel outside the grown allowed positive region fails the photo. */
   readonly maskMustStayNearCover?: boolean;
+  /** For mask tasks: when true, negative-control photos have a false-positive pixel budget of zero. */
+  readonly negativesMustBeEmpty?: boolean;
   /** For measure tasks: required output slot count and [min, max] value range. */
   readonly measurementSpec?: CapabilityMeasurementSpec;
   /** True to require two-phase `reduceSet`, false to forbid it, undefined to accept either. */
@@ -272,6 +274,7 @@ function buildResult(input: {
   readonly stage: CapabilityStage;
   readonly regionBound?: CapabilityRegionBound;
   readonly maskMustStayNearCover?: boolean;
+  readonly negativesMustBeEmpty?: boolean;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly thresholdPolicyName: string | null;
   readonly maskThresholds?: CapabilityMaskThresholds;
@@ -305,7 +308,12 @@ function buildResult(input: {
     inputKind: input.inputKind,
     stage: input.stage,
     ...(input.regionBound !== undefined ? { regionBound: input.regionBound } : {}),
-    ...(input.taskKind === 'mask' ? { maskMustStayNearCover: Boolean(input.maskMustStayNearCover) } : {}),
+    ...(input.taskKind === 'mask'
+      ? {
+          maskMustStayNearCover: Boolean(input.maskMustStayNearCover),
+          negativesMustBeEmpty: Boolean(input.negativesMustBeEmpty),
+        }
+      : {}),
     ...(input.measurementSpec !== undefined ? { measurementSpec: input.measurementSpec } : {}),
     thresholdPolicyName: input.thresholdPolicyName,
     ...(input.maskThresholds !== undefined ? { maskThresholds: input.maskThresholds } : {}),
@@ -413,7 +421,7 @@ export async function authorCapability(
       outputKind: fallbackKind === 'measure' ? 'measurement' : fallbackKind === 'verdict' ? 'verdict' : 'exclusion-mask',
       inputKind: input?.task?.useSetSummary === true ? 'photo-and-set-summary' : 'photo-rgba8',
       stage: fallbackKind === 'mask' ? 'pre-subject' : 'pre-check',
-      ...(fallbackKind === 'mask' ? { maskMustStayNearCover: false } : {}),
+      ...(fallbackKind === 'mask' ? { maskMustStayNearCover: false, negativesMustBeEmpty: false } : {}),
       thresholdPolicyName: null,
       limits: DEFAULT_CAPABILITY_EXECUTION_LIMITS,
       source: '',
@@ -454,6 +462,7 @@ export async function authorCapability(
     stage: frozenTask.stage,
     regionBound: frozenTask.regionBound,
     maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
+    negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
     measurementSpec: frozenTask.measurementSpec,
     thresholdPolicyName,
     maskThresholds,
@@ -673,6 +682,7 @@ export async function authorCapability(
         stage: frozenTask.stage,
         regionBound: frozenTask.regionBound,
         maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
+        negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
         measurementSpec: frozenTask.measurementSpec,
         thresholdPolicyName,
         maskThresholds,
@@ -755,6 +765,7 @@ export async function authorCapability(
         stage: frozenTask.stage,
         regionBound: frozenTask.regionBound,
         maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
+        negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
         measurementSpec: frozenTask.measurementSpec,
         thresholdPolicyName,
         maskThresholds,
@@ -821,6 +832,7 @@ export async function authorCapability(
         stage: frozenTask.stage,
         regionBound: frozenTask.regionBound,
         maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
+        negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
         measurementSpec: frozenTask.measurementSpec,
         thresholdPolicyName,
         maskThresholds,
@@ -859,6 +871,7 @@ export async function authorCapability(
       stage: frozenTask.stage,
       regionBound: frozenTask.regionBound,
       maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
+      negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
       measurementSpec: frozenTask.measurementSpec,
       thresholdPolicyName,
       maskThresholds,
@@ -886,6 +899,7 @@ export async function authorCapability(
     stage: frozenTask.stage,
     regionBound: frozenTask.regionBound,
     maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
+    negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
     measurementSpec: frozenTask.measurementSpec,
     thresholdPolicyName,
     maskThresholds,

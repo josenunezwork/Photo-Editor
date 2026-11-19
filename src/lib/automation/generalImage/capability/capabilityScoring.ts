@@ -106,6 +106,16 @@ export interface CapabilityMaskExpectedAnswer {
   readonly mustCoverBoxes?: readonly CapabilityMaskBox[];
   /** Optional rectangular boxes whose pixels must remain unmasked (`0`). */
   readonly mustStayClearBoxes?: readonly CapabilityMaskBox[];
+  /**
+   * Optional pixel-level protected mask (`width * height`, non-zero = strictly protected pixel).
+   * Independent of cover/clear boxes: any masked pixel overlapping `protectedMask` fails the photo.
+   */
+  readonly protectedMask?: Uint8Array;
+  /**
+   * Optional rectangular boxes of strictly protected pixels.
+   * Independent of cover/clear boxes: any masked pixel overlapping `protectedBoxes` fails the photo.
+   */
+  readonly protectedBoxes?: readonly CapabilityMaskBox[];
   /** Explicit negative-control shorthand requiring the entire frame to remain unmasked. */
   readonly expectEmpty?: boolean;
 }
@@ -197,6 +207,8 @@ export type CapabilityExpectedSummary =
       readonly referencePositivePixels: number;
       readonly mustCoverBoxes: readonly CapabilityMaskBox[];
       readonly mustStayClearBoxes: readonly CapabilityMaskBox[];
+      readonly protectedPixels?: number;
+      readonly protectedBoxes?: readonly CapabilityMaskBox[];
       readonly expectEmpty: boolean;
     }
   | {
@@ -723,6 +735,76 @@ export function scoreMaskClearRequired(
 }
 
 /**
+ * Dilates a binary pixel mask by `marginPx` pixels on all four sides (Chebyshev / square kernel)
+ * in O(width * height) using separable 1D sliding-window passes.
+ */
+export function dilateBinaryMaskSquare(
+  src: Uint8Array,
+  width: number,
+  height: number,
+  marginPx: number,
+): Uint8Array | null {
+  if (validateMaskArray(src, width, height, false) !== null) return null;
+  if (!Number.isSafeInteger(marginPx) || marginPx < 0) return null;
+  const total = width * height;
+  if (marginPx === 0) {
+    const out = new Uint8Array(total);
+    for (let i = 0; i < total; i += 1) {
+      if (src[i]! > 0) out[i] = 1;
+    }
+    return out;
+  }
+
+  const horiz = new Uint8Array(total);
+  const initXEnd = Math.min(width - 1, marginPx);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    let count = 0;
+    for (let x = 0; x <= initXEnd; x += 1) {
+      if (src[row + x]! > 0) count += 1;
+    }
+    for (let x = 0; x < width; x += 1) {
+      if (count > 0) horiz[row + x] = 1;
+      const outX = x - marginPx;
+      if (outX >= 0 && src[row + outX]! > 0) count -= 1;
+      const inX = x + marginPx + 1;
+      if (inX < width && src[row + inX]! > 0) count += 1;
+    }
+  }
+
+  const grown = new Uint8Array(total);
+  const colCount = new Int32Array(width);
+  const initYEnd = Math.min(height - 1, marginPx);
+  for (let y = 0; y <= initYEnd; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (horiz[row + x]! > 0) colCount[x] = colCount[x]! + 1;
+    }
+  }
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (colCount[x]! > 0) grown[row + x] = 1;
+    }
+    const outY = y - marginPx;
+    if (outY >= 0) {
+      const outRow = outY * width;
+      for (let x = 0; x < width; x += 1) {
+        if (horiz[outRow + x]! > 0) colCount[x] = colCount[x]! - 1;
+      }
+    }
+    const inY = y + marginPx + 1;
+    if (inY < height) {
+      const inRow = inY * width;
+      for (let x = 0; x < width; x += 1) {
+        if (horiz[inRow + x]! > 0) colCount[x] = colCount[x]! + 1;
+      }
+    }
+  }
+  return grown;
+}
+
+/**
  * Counts masked pixels lying outside the union of `boxes` grown by `marginPx` pixels on all four
  * sides. Returns `null` fail-closed on invalid dimensions, margin, or box coordinates.
  */
@@ -748,6 +830,54 @@ export function countMaskPixelsOutsideGrownBoxes(
       grown.fill(1, y * width + x0, y * width + x1);
     }
   }
+  let outside = 0;
+  for (let i = 0; i < total; i += 1) {
+    if (mask[i]! > 0 && grown[i] === 0) outside += 1;
+  }
+  return outside;
+}
+
+/**
+ * Counts masked pixels lying outside the allowed near-cover region derived from any combination of
+ * `mustCoverBoxes` and/or a non-empty `referenceMask` grown by `marginPx` pixels on all four sides.
+ */
+export function countMaskPixelsOutsideGrownPositiveRegion(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  target: {
+    readonly mustCoverBoxes?: readonly CapabilityMaskBox[];
+    readonly referenceMask?: Uint8Array;
+  },
+  marginPx = CAPABILITY_MASK_NEAR_COVER_MARGIN_PX,
+): number | null {
+  if (validateMaskArray(mask, width, height, false) !== null) return null;
+  if (!Number.isSafeInteger(marginPx) || marginPx < 0) return null;
+  const total = width * height;
+  let grown: Uint8Array | null = null;
+
+  if (target.referenceMask !== undefined) {
+    if (validateMaskArray(target.referenceMask, width, height, false) !== null) return null;
+    grown = dilateBinaryMaskSquare(target.referenceMask, width, height, marginPx);
+    if (!grown) return null;
+  }
+
+  if (target.mustCoverBoxes && target.mustCoverBoxes.length > 0) {
+    if (!grown) grown = new Uint8Array(total);
+    for (let i = 0; i < target.mustCoverBoxes.length; i += 1) {
+      const box = projectMaskBox(target.mustCoverBoxes[i]);
+      if (!box || !isValidMaskBox(box, width, height)) return null;
+      const x0 = Math.max(0, box.x - marginPx);
+      const y0 = Math.max(0, box.y - marginPx);
+      const x1 = Math.min(width, box.x + box.width + marginPx);
+      const y1 = Math.min(height, box.y + box.height + marginPx);
+      for (let y = y0; y < y1; y += 1) {
+        grown.fill(1, y * width + x0, y * width + x1);
+      }
+    }
+  }
+
+  if (!grown) return null;
   let outside = 0;
   for (let i = 0; i < total; i += 1) {
     if (mask[i]! > 0 && grown[i] === 0) outside += 1;
@@ -808,6 +938,31 @@ export function cloneExpectedAnswerFrozen(
       mustStayClearBoxes = Object.freeze(list);
     }
 
+    const protMaskProp = readOwnData(rawExpected, 'protectedMask');
+    let protectedMask: Uint8Array | undefined;
+    if (protMaskProp.present && protMaskProp.value !== undefined) {
+      const copied = copyByteInput(protMaskProp.value);
+      if (!copied || copied.length !== width * height) {
+        return { ok: false, reason: 'wrong-protected-mask-size' };
+      }
+      protectedMask = copied;
+    }
+
+    const protBoxesProp = readOwnData(rawExpected, 'protectedBoxes');
+    let protectedBoxes: readonly CapabilityMaskBox[] | undefined;
+    if (protBoxesProp.present && protBoxesProp.value !== undefined) {
+      if (!Array.isArray(protBoxesProp.value)) return { ok: false, reason: 'invalid-protected-box' };
+      const list: CapabilityMaskBox[] = [];
+      for (let i = 0; i < protBoxesProp.value.length; i += 1) {
+        const desc = Object.getOwnPropertyDescriptor(protBoxesProp.value, String(i));
+        if (!desc || !OWN.call(desc, 'value')) return { ok: false, reason: 'invalid-protected-box' };
+        const box = projectMaskBox(desc.value);
+        if (!box || !isValidMaskBox(box, width, height)) return { ok: false, reason: 'invalid-protected-box' };
+        list.push(box);
+      }
+      protectedBoxes = Object.freeze(list);
+    }
+
     const emptyProp = readOwnData(rawExpected, 'expectEmpty');
     let expectEmpty: boolean | undefined;
     if (emptyProp.present && emptyProp.value !== undefined) {
@@ -820,6 +975,8 @@ export function cloneExpectedAnswerFrozen(
       ...(referenceMask !== undefined ? { referenceMask } : {}),
       ...(mustCoverBoxes !== undefined ? { mustCoverBoxes } : {}),
       ...(mustStayClearBoxes !== undefined ? { mustStayClearBoxes } : {}),
+      ...(protectedMask !== undefined ? { protectedMask } : {}),
+      ...(protectedBoxes !== undefined ? { protectedBoxes } : {}),
       ...(expectEmpty !== undefined ? { expectEmpty } : {}),
     });
     const err = validateExpectedAnswer(frozen, width, height);
@@ -949,6 +1106,20 @@ export function validateExpectedAnswer(
       }
     }
 
+    if (expected.protectedMask !== undefined) {
+      if (!(expected.protectedMask instanceof Uint8Array) || expected.protectedMask.length !== width * height) {
+        return 'wrong-protected-mask-size';
+      }
+    }
+
+    if (expected.protectedBoxes !== undefined) {
+      if (!Array.isArray(expected.protectedBoxes)) return 'invalid-protected-box';
+      for (let i = 0; i < expected.protectedBoxes.length; i += 1) {
+        const box = projectMaskBox(expected.protectedBoxes[i]);
+        if (!box || !isValidMaskBox(box, width, height)) return 'invalid-protected-box';
+      }
+    }
+
     if (hasEmpty) {
       if (hasCover || refPositives > 0) {
         return 'conflicting-empty-and-positive-mask-expectation';
@@ -1029,6 +1200,7 @@ export function scoreMaskAgainstExpected(
   thresholdsInput?: Partial<CapabilityMaskThresholds> | ResolvedMaskThresholdPolicy,
   binaryOnly = true,
   maskMustStayNearCover = false,
+  negativesMustBeEmpty = false,
 ): CapabilityMaskScore {
   const totalPixels = validDimensions(width, height) ? width * height : 0;
   const fail = (reason: string, maskedPixels = 0): CapabilityMaskScore =>
@@ -1067,12 +1239,17 @@ export function scoreMaskAgainstExpected(
   let coverRequired = 1;
   let clearRequired = 1;
   let iou: number | null = null;
+  let isPositiveRow = false;
 
   if (expected.expectEmpty === true) {
     const fpFraction = totalPixels > 0 ? maskedPixels / totalPixels : 0;
     clearRequired = roundScore(1 - fpFraction);
     iou = maskedPixels === 0 ? 1 : 0;
-    if (fpFraction > thresholds.maxEmptyFalsePositiveFraction) {
+    if (negativesMustBeEmpty) {
+      if (maskedPixels > 0) {
+        reasons.push(`expected-empty-mask: maskedPixels=${maskedPixels} > 0 (negativesMustBeEmpty)`);
+      }
+    } else if (fpFraction > thresholds.maxEmptyFalsePositiveFraction) {
       reasons.push(
         `expected-empty-mask: maskedFraction=${roundScore(fpFraction)} > ${thresholds.maxEmptyFalsePositiveFraction}`,
       );
@@ -1088,12 +1265,17 @@ export function scoreMaskAgainstExpected(
     if (iouRes.referencePixels === 0) {
       const fpFraction = totalPixels > 0 ? maskedPixels / totalPixels : 0;
       clearRequired = Math.min(clearRequired, roundScore(1 - fpFraction));
-      if (fpFraction > thresholds.maxEmptyFalsePositiveFraction) {
+      if (negativesMustBeEmpty) {
+        if (maskedPixels > 0) {
+          reasons.push(`empty-reference-false-positives: maskedPixels=${maskedPixels} > 0 (negativesMustBeEmpty)`);
+        }
+      } else if (fpFraction > thresholds.maxEmptyFalsePositiveFraction) {
         reasons.push(
           `empty-reference-false-positives: maskedFraction=${roundScore(fpFraction)} > ${thresholds.maxEmptyFalsePositiveFraction}`,
         );
       }
     } else {
+      isPositiveRow = true;
       const coverRes = scoreMaskCoverRequired(mask, width, height, ref);
       const refNeg = new Uint8Array(totalPixels);
       for (let i = 0; i < totalPixels; i += 1) {
@@ -1116,6 +1298,7 @@ export function scoreMaskAgainstExpected(
   }
 
   if (expected.mustCoverBoxes && expected.mustCoverBoxes.length > 0) {
+    isPositiveRow = true;
     const coverRes = scoreMaskCoverRequired(mask, width, height, expected.mustCoverBoxes);
     if (!coverRes) return fail('invalid-cover-box', maskedPixels);
 
@@ -1157,22 +1340,55 @@ export function scoreMaskAgainstExpected(
         );
       }
     }
+  }
 
-    // When declared on the task, reject any masked pixel outside the union of cover boxes grown by the named margin.
-    if (maskMustStayNearCover) {
-      const outsideNearCover = countMaskPixelsOutsideGrownBoxes(
-        mask,
-        width,
-        height,
-        expected.mustCoverBoxes,
-        CAPABILITY_MASK_NEAR_COVER_MARGIN_PX,
+  // When declared on the task, reject any masked pixel outside the grown allowed positive region
+  // on EVERY positive row (whether specified by cover boxes, a non-empty reference mask, or both).
+  if (maskMustStayNearCover && isPositiveRow) {
+    const outsideNearCover = countMaskPixelsOutsideGrownPositiveRegion(
+      mask,
+      width,
+      height,
+      {
+        mustCoverBoxes: expected.mustCoverBoxes,
+        referenceMask: expected.referenceMask,
+      },
+      CAPABILITY_MASK_NEAR_COVER_MARGIN_PX,
+    );
+    if (outsideNearCover === null) return fail('invalid-near-cover-region', maskedPixels);
+    if (outsideNearCover > 0) {
+      reasons.push(
+        `mask-outside-near-cover: ${outsideNearCover} px outside allowed region grown by ${CAPABILITY_MASK_NEAR_COVER_MARGIN_PX}px`,
       );
-      if (outsideNearCover === null) return fail('invalid-cover-box', maskedPixels);
-      if (outsideNearCover > 0) {
-        reasons.push(
-          `mask-outside-near-cover: ${outsideNearCover} px outside cover boxes grown by ${CAPABILITY_MASK_NEAR_COVER_MARGIN_PX}px`,
-        );
+    }
+  }
+
+  // Independent zero-tolerance protected regions: ANY masked pixel inside protectedMask or protectedBoxes fails.
+  if (expected.protectedMask !== undefined) {
+    let protectedHits = 0;
+    for (let i = 0; i < totalPixels; i += 1) {
+      if (mask[i]! > 0 && expected.protectedMask[i]! > 0) {
+        protectedHits += 1;
       }
+    }
+    if (protectedHits > 0) {
+      clearRequired = 0;
+      reasons.push(`protected-mask-overlap: ${protectedHits} px masked inside protectedMask`);
+    }
+  }
+
+  if (expected.protectedBoxes && expected.protectedBoxes.length > 0) {
+    const protectedRegion = rasterizeBoxes(expected.protectedBoxes, width, height);
+    if (!protectedRegion) return fail('invalid-protected-box', maskedPixels);
+    let protectedBoxHits = 0;
+    for (let i = 0; i < totalPixels; i += 1) {
+      if (mask[i]! > 0 && protectedRegion[i]! > 0) {
+        protectedBoxHits += 1;
+      }
+    }
+    if (protectedBoxHits > 0) {
+      clearRequired = 0;
+      reasons.push(`protected-box-overlap: ${protectedBoxHits} px masked inside protectedBoxes`);
     }
   }
 
@@ -1337,6 +1553,7 @@ export function scoreValidatedResult(
   expected: CapabilityExpectedAnswer,
   maskThresholds?: Partial<CapabilityMaskThresholds> | ResolvedMaskThresholdPolicy,
   maskMustStayNearCover = false,
+  negativesMustBeEmpty = false,
 ): CapabilityPhotoScore {
   if (expected.kind === 'mask') {
     if (result.kind !== 'exclusion-mask' && result.kind !== 'subject-mask') {
@@ -1359,6 +1576,7 @@ export function scoreValidatedResult(
       maskThresholds,
       result.kind === 'exclusion-mask',
       maskMustStayNearCover,
+      negativesMustBeEmpty,
     );
   }
 
@@ -1420,6 +1638,20 @@ export function summarizeExpectedAnswer(
         if (projected) mustStayClearBoxes.push(projected);
       }
     }
+    let protectedPixels = 0;
+    if (expected.protectedMask instanceof Uint8Array) {
+      const limit = Math.min(expected.protectedMask.length, width * height);
+      for (let i = 0; i < limit; i += 1) {
+        if (expected.protectedMask[i]! > 0) protectedPixels += 1;
+      }
+    }
+    const protectedBoxes: CapabilityMaskBox[] = [];
+    if (Array.isArray(expected.protectedBoxes)) {
+      for (let i = 0; i < expected.protectedBoxes.length; i += 1) {
+        const projected = projectMaskBox(expected.protectedBoxes[i]);
+        if (projected) protectedBoxes.push(projected);
+      }
+    }
     const mode = expected.referenceMask !== undefined
       ? 'reference-mask'
       : expected.expectEmpty === true && mustCoverBoxes.length === 0
@@ -1431,6 +1663,8 @@ export function summarizeExpectedAnswer(
       referencePositivePixels,
       mustCoverBoxes: Object.freeze(mustCoverBoxes),
       mustStayClearBoxes: Object.freeze(mustStayClearBoxes),
+      ...(expected.protectedMask !== undefined ? { protectedPixels } : {}),
+      ...(protectedBoxes.length > 0 ? { protectedBoxes: Object.freeze(protectedBoxes) } : {}),
       expectEmpty: expected.expectEmpty === true,
     });
   }

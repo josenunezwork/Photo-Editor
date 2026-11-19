@@ -483,4 +483,125 @@ describe('capabilityScoring', () => {
     expect(thumb.rgba).toEqual(rgba);
     expect(thumb.rgba).not.toBe(rgba);
   });
+
+  it('enforces zero-tolerance protectedMask/protectedBoxes, zero-FP negativesMustBeEmpty, and near-cover on reference-mask-only positives', () => {
+    const width = 100;
+    const height = 100;
+    const coverBox = { x: 70, y: 70, width: 20, height: 20 };
+    const clearBox = { x: 0, y: 0, width: 20, height: 20 };
+
+    // 1. protectedMask: even 1 masked pixel inside protectedMask fails (independent of cover/clear boxes).
+    const protectedMask = makeBoxMask(width, height, 30, 30, 50, 50);
+    const cleanMask = makeBoxMask(width, height, 70, 70, 90, 90);
+    const cleanProtectedScore = scoreMaskAgainstExpected(cleanMask, width, height, {
+      kind: 'mask',
+      mustCoverBoxes: [coverBox],
+      mustStayClearBoxes: [clearBox],
+      protectedMask,
+    });
+    expect(cleanProtectedScore.passed).toBe(true);
+
+    const onePixelProtectedHit = cleanMask.slice();
+    onePixelProtectedHit[35 * width + 35] = 255; // 1 pixel inside protectedMask, outside clearBox, well under extra-area cap
+    const protMaskFail = scoreMaskAgainstExpected(onePixelProtectedHit, width, height, {
+      kind: 'mask',
+      mustCoverBoxes: [coverBox],
+      mustStayClearBoxes: [clearBox],
+      protectedMask,
+    });
+    expect(protMaskFail.passed).toBe(false);
+    expect(protMaskFail.failureReason).toContain('protected-mask-overlap');
+
+    // 2. protectedBoxes: even 1 masked pixel inside a protectedBox fails.
+    const protBoxFail = scoreMaskAgainstExpected(onePixelProtectedHit, width, height, {
+      kind: 'mask',
+      mustCoverBoxes: [coverBox],
+      mustStayClearBoxes: [clearBox],
+      protectedBoxes: [{ x: 30, y: 30, width: 20, height: 20 }],
+    });
+    expect(protBoxFail.passed).toBe(false);
+    expect(protBoxFail.failureReason).toContain('protected-box-overlap');
+
+    // 3. negativesMustBeEmpty: true enforces a zero false-positive pixel budget on both expectEmpty and all-zero referenceMask.
+    const tenPixelNoise = new Uint8Array(width * height);
+    for (let x = 0; x < 10; x += 1) tenPixelNoise[x] = 255; // 10 / 10,000 = 0.001 <= default allowance
+    const defaultNegAllowed = scoreMaskAgainstExpected(
+      tenPixelNoise,
+      width,
+      height,
+      { kind: 'mask', expectEmpty: true },
+      undefined,
+      true,
+      false,
+      false,
+    );
+    expect(defaultNegAllowed.passed).toBe(true);
+
+    const strictNegFail = scoreMaskAgainstExpected(
+      tenPixelNoise,
+      width,
+      height,
+      { kind: 'mask', expectEmpty: true },
+      undefined,
+      true,
+      false,
+      true,
+    );
+    expect(strictNegFail.passed).toBe(false);
+    expect(strictNegFail.failureReason).toContain('expected-empty-mask');
+
+    const onePixelNoise = new Uint8Array(width * height);
+    onePixelNoise[42] = 255;
+    const strictNegZeroRefFail = scoreMaskAgainstExpected(
+      onePixelNoise,
+      width,
+      height,
+      { kind: 'mask', referenceMask: new Uint8Array(width * height) },
+      undefined,
+      true,
+      false,
+      true,
+    );
+    expect(strictNegZeroRefFail.passed).toBe(false);
+    expect(strictNegZeroRefFail.failureReason).toContain('empty-reference-false-positives');
+
+    // 4. maskMustStayNearCover applies to positives with ONLY a referenceMask (deriving allowed region by growing reference by margin).
+    const refOnly = makeBoxMask(width, height, 60, 60, 80, 80); // 400 px
+    const withinMargin = refOnly.slice();
+    withinMargin[(60 - CAPABILITY_MASK_NEAR_COVER_MARGIN_PX) * width + 60] = 255;
+    const refNearPass = scoreMaskAgainstExpected(
+      withinMargin,
+      width,
+      height,
+      { kind: 'mask', referenceMask: refOnly },
+      undefined,
+      true,
+      true,
+    );
+    expect(refNearPass.passed).toBe(true);
+
+    const beyondMargin = refOnly.slice();
+    beyondMargin[(60 - CAPABILITY_MASK_NEAR_COVER_MARGIN_PX - 1) * width + 60] = 255; // 1 px outside grown reference; IoU = 400/401 > 0.99!
+    const refNearWithoutFlag = scoreMaskAgainstExpected(
+      beyondMargin,
+      width,
+      height,
+      { kind: 'mask', referenceMask: refOnly },
+      undefined,
+      true,
+      false,
+    );
+    expect(refNearWithoutFlag.passed).toBe(true);
+    const refNearFail = scoreMaskAgainstExpected(
+      beyondMargin,
+      width,
+      height,
+      { kind: 'mask', referenceMask: refOnly },
+      undefined,
+      true,
+      true,
+    );
+    expect(refNearFail.passed).toBe(false);
+    expect(refNearFail.failureReason).toContain('mask-outside-near-cover');
+  });
 });

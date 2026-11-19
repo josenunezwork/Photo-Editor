@@ -21,6 +21,7 @@ import {
   CAPABILITY_MIN_HELD_OUT_PHOTOS,
   classifyExpectedPolarity,
   clusterPhotosIntoFamilies,
+  dilateBinaryMaskSquare,
   resampleRgba8Deterministic,
   scoreMaskAgainstExpected,
   splitItemsByFamily,
@@ -593,10 +594,32 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
   }
 
   /**
+   * Builds a per-pixel protected mask directly from the photograph: every pixel that is not
+   * near-white studio background (`r < 235 || g < 235 || b < 235`) and not inside `allowedHalo`
+   * (when supplied) is strictly protected with zero false-positive tolerance.
+   */
+  function buildPhotoProtectedMask(
+    rgba: Uint8Array,
+    width: number,
+    height: number,
+    allowedHalo: Uint8Array | null,
+  ): Uint8Array {
+    const total = width * height;
+    const prot = new Uint8Array(total);
+    for (let i = 0; i < total; i += 1) {
+      if (allowedHalo && allowedHalo[i]! > 0) continue;
+      const p = i * 4;
+      if (rgba[p]! < 235 || rgba[p + 1]! < 235 || rgba[p + 2]! < 235) {
+        prot[i] = 255;
+      }
+    }
+    return prot;
+  }
+
+  /**
    * Strict ground-truth helper for the `MAILBOXES` bottom-right corner mark:
-   * builds an independent pixel-level reference mask over the isolated bottom-right dark corner
-   * ink (so `minIoU >= 0.70`, `minCoverRequired >= 0.85`, `minClearRequired >= 0.98` all apply)
-   * AND explicit clear boxes covering the mailbox doors above and to the left of the corner mark.
+   * builds `mustCoverBoxes`, per-tile `mustStayClearBoxes`, AND a photo-derived `protectedMask`
+   * covering every non-white product pixel outside the corner-mark box grown by its 12 px halo.
    */
   function buildStrictCornerMarkExpectation(photo: CapabilityNamedPhoto): CapabilityAuthoringSample {
     const { width, height, rgba, id } = photo;
@@ -605,7 +628,14 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       || id.startsWith('39-')
       || id.startsWith('40-');
     if (noRepeatedCornerMark) {
-      return { photo, expected: { kind: 'mask', expectEmpty: true } };
+      return {
+        photo,
+        expected: {
+          kind: 'mask',
+          expectEmpty: true,
+          protectedMask: buildPhotoProtectedMask(rgba, width, height, null),
+        },
+      };
     }
 
     // Extract tight bounding box of dark corner ink inside bottom-right trademark band (x >= 72%, y >= 93.5%)
@@ -630,7 +660,14 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       }
     }
     if (inkPx < 100 || maxX < minX || maxY < minY) {
-      return { photo, expected: { kind: 'mask', expectEmpty: true } };
+      return {
+        photo,
+        expected: {
+          kind: 'mask',
+          expectEmpty: true,
+          protectedMask: buildPhotoProtectedMask(rgba, width, height, null),
+        },
+      };
     }
 
     const coverBox: CapabilityMaskBox = {
@@ -639,6 +676,18 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       width: maxX - minX + 1,
       height: maxY - minY + 1,
     };
+
+    // Allowed logo halo (12 px around coverBox) leaves the entire mailbox body and photo 43's pedestal protected.
+    const logoHalo = 12;
+    const allowedLogo = new Uint8Array(width * height);
+    const lx0 = Math.max(0, coverBox.x - logoHalo);
+    const ly0 = Math.max(0, coverBox.y - logoHalo);
+    const lx1 = Math.min(width, coverBox.x + coverBox.width + logoHalo);
+    const ly1 = Math.min(height, coverBox.y + coverBox.height + logoHalo);
+    for (let y = ly0; y < ly1; y += 1) {
+      allowedLogo.fill(1, y * width + lx0, y * width + lx1);
+    }
+    const protectedMask = buildPhotoProtectedMask(rgba, width, height, allowedLogo);
 
     // Per-tile 36x36 clear boxes over every non-white product surface outside the corner mark's
     // near-cover safety zone (covering the pedestal base of mailbox 43 and every mailbox body),
@@ -677,15 +726,16 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
         kind: 'mask',
         mustCoverBoxes: [coverBox],
         mustStayClearBoxes: clearBoxes,
+        protectedMask,
       },
     };
   }
 
   /**
    * Strict ground-truth helper for the red promotional overlay text (`02`, `03`, `04`, `38`, `39`):
-   * extracts horizontally merged 4x4 coral-red stroke runs (`mustCoverBoxes`, including shaded red
-   * strokes over dark bronze mailboxes) PLUS tight 24x24 clear boxes directly over clean non-white
-   * mailbox-door surfaces outside the text drop-shadow halo and studio corners.
+   * extracts horizontally merged 4x4 coral-red stroke runs (`mustCoverBoxes`), per-tile clear boxes,
+   * AND a photo-derived `protectedMask` covering every non-white product pixel outside the labelled
+   * coral-red text region grown by its 16 px drop-shadow halo.
    */
   function buildStrictRedOverlayExpectation(photo: CapabilityNamedPhoto): CapabilityAuthoringSample {
     const { width, height, rgba, id } = photo;
@@ -695,11 +745,29 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       || id.startsWith('38-')
       || id.startsWith('39-');
     if (!isRedOverlay) {
-      return { photo, expected: { kind: 'mask', expectEmpty: true } };
+      return {
+        photo,
+        expected: {
+          kind: 'mask',
+          expectEmpty: true,
+          protectedMask: buildPhotoProtectedMask(rgba, width, height, null),
+        },
+      };
     }
 
     const isCoralRed = (r: number, g: number, b: number): boolean =>
       r >= 132 && r - g >= 40 && r - b >= 45 && g - b <= 20 && b - g <= 14;
+
+    // 0. Build the photo-derived protected mask: every non-white pixel outside coral-red text grown by its 16 px halo.
+    const rawRedText = new Uint8Array(width * height);
+    for (let i = 0; i < width * height; i += 1) {
+      const p = i * 4;
+      if (isCoralRed(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!)) {
+        rawRedText[i] = 1;
+      }
+    }
+    const allowedTextHalo = dilateBinaryMaskSquare(rawRedText, width, height, 16);
+    const protectedMask = buildPhotoProtectedMask(rgba, width, height, allowedTextHalo);
 
     // 1. Mark 4x4 grid cells solidly inside coral-red text strokes and merge adjacent cells per row.
     const cell = 4;
@@ -811,6 +879,7 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
         kind: 'mask',
         mustCoverBoxes: coverBoxes,
         mustStayClearBoxes: clearBoxes,
+        protectedMask,
       },
     };
   }
@@ -912,9 +981,58 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       undefined,
       true,
       true,
+      true,
     );
     expect(patchedScoreNearCover.passed).toBe(false);
     expect(patchedScoreNearCover.failureReason).toContain('mask-outside-near-cover');
+    expect(patchedScoreNearCover.failureReason).toContain('protected-mask-overlap');
+
+    // Negative-control construction: 100x10 (1,000 px) door patch at (640, 45) on negative mailbox 39
+    // passes the corners regionBound and exhausted the old 0.001 empty-mask allowance; under
+    // negativesMustBeEmpty: true AND protectedMask it MUST fail.
+    const neg39 = all.find((x) => x.photo.id.startsWith('39-'))!;
+    const expNeg39 = neg39.expected as Extract<CapabilityAuthoringSample['expected'], { kind: 'mask' }>;
+    const doorPatch39 = new Uint8Array(neg39.photo.width * neg39.photo.height);
+    for (let y = 45; y < 55; y += 1) {
+      for (let x = 640; x < 740; x += 1) {
+        doorPatch39[y * neg39.photo.width + x] = 255;
+      }
+    }
+    const oldAllowancePass39 = scoreMaskAgainstExpected(
+      doorPatch39,
+      neg39.photo.width,
+      neg39.photo.height,
+      { kind: 'mask', expectEmpty: true },
+      undefined,
+      true,
+      true,
+      false,
+    );
+    expect(oldAllowancePass39.passed).toBe(true);
+    const failNegEmpty39 = scoreMaskAgainstExpected(
+      doorPatch39,
+      neg39.photo.width,
+      neg39.photo.height,
+      { kind: 'mask', expectEmpty: true },
+      undefined,
+      true,
+      true,
+      true,
+    );
+    expect(failNegEmpty39.passed).toBe(false);
+    expect(failNegEmpty39.failureReason).toContain('expected-empty-mask');
+    const failProtNeg39 = scoreMaskAgainstExpected(
+      doorPatch39,
+      neg39.photo.width,
+      neg39.photo.height,
+      expNeg39,
+      undefined,
+      true,
+      true,
+      true,
+    );
+    expect(failProtNeg39.passed).toBe(false);
+    expect(failProtNeg39.failureReason).toContain('protected-mask-overlap');
 
     const cornerTask = {
       kind: 'mask' as const,
@@ -924,7 +1042,45 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       useSetSummary: true,
       regionBound: CORNER_LOGO_CAPABILITY.regionBound,
       maskMustStayNearCover: true,
+      negativesMustBeEmpty: true,
     };
+
+    // Confirm a corner-logo candidate that paints the 100x10 door patch on negative 39 cannot prove.
+    const poisonedCornerSource = CORNER_LOGO_CAPABILITY.source.replace(
+      /return mask;\s*\}$/,
+      `
+  let nonZeroNow = 0;
+  for (let i = 0; i < width * height; i++) { if (mask[i] > 0) { nonZeroNow++; } }
+  if (nonZeroNow === 0 && rgba[(50 * width + 690) * 4] < 235) {
+    for (let py = 45; py < 55; py++) {
+      for (let px = 640; px < 740; px++) {
+        mask[py * width + px] = 255;
+      }
+    }
+  }
+  return mask;
+}
+      `.trim(),
+    );
+    const poisonedCornerAuth = await authorCapability({
+      task: cornerTask,
+      samples,
+      heldOut,
+      limits: {
+        maxAttempts: 1,
+        maxCodeBytes: CORNER_LOGO_CAPABILITY.limits.maxCodeBytes,
+        maxMemoryBytes: CORNER_LOGO_CAPABILITY.limits.maxMemoryBytes,
+        maxFuel: CORNER_LOGO_CAPABILITY.limits.maxFuel,
+        maxMilliseconds: CORNER_LOGO_CAPABILITY.limits.maxMilliseconds,
+      },
+      openSandbox: (def) => openNodeCapabilitySandbox(def),
+      author: async () => ({
+        source: poisonedCornerSource,
+        setReducerSource: CORNER_LOGO_CAPABILITY.setReducerSource,
+      }),
+    });
+    expect(poisonedCornerAuth.status).toBe('not-proven');
+    expect(poisonedCornerAuth.saved).toBeNull();
 
     const authored = await authorCapability({
       task: cornerTask,
@@ -1049,6 +1205,126 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       expect(fail38PerBox.passed).toBe(false);
       expect(fail38PerBox.clearRequired).toBe(0);
       expect(fail38PerBox.failureReason).toContain('clear-box-below-bar');
+
+      // Construction #4: 33,994-pixel connected addition on non-white product door/frame pixels between
+      // the old 24x24 clear tiles on held-out 04 (inside the near-cover region) passed clear-tile-only
+      // scoring without protectedMask, and MUST fail under protectedMask.
+      const entry04 = all.find((x) => x.photo.id.startsWith('04-'))!;
+      const exp04 = entry04.expected as Extract<CapabilityAuthoringSample['expected'], { kind: 'mask' }>;
+      const exec04 = await redSess.executePhoto(entry04.photo);
+      if (exec04.result.kind !== 'exclusion-mask') throw new Error('Expected exclusion-mask');
+      const w04 = entry04.photo.width;
+      const h04 = entry04.photo.height;
+      const inClear04 = new Uint8Array(w04 * h04);
+      for (const b of exp04.mustStayClearBoxes!) {
+        for (let y = b.y; y < b.y + b.height; y += 1) {
+          inClear04.fill(1, y * w04 + b.x, y * w04 + b.x + b.width);
+        }
+      }
+      const inNear04 = new Uint8Array(w04 * h04);
+      for (const b of exp04.mustCoverBoxes!) {
+        const x0 = Math.max(0, b.x - CAPABILITY_MASK_NEAR_COVER_MARGIN_PX);
+        const y0 = Math.max(0, b.y - CAPABILITY_MASK_NEAR_COVER_MARGIN_PX);
+        const x1 = Math.min(w04, b.x + b.width + CAPABILITY_MASK_NEAR_COVER_MARGIN_PX);
+        const y1 = Math.min(h04, b.y + b.height + CAPABILITY_MASK_NEAR_COVER_MARGIN_PX);
+        for (let y = y0; y < y1; y += 1) {
+          inNear04.fill(1, y * w04 + x0, y * w04 + x1);
+        }
+      }
+      const gapAvail04 = new Uint8Array(w04 * h04);
+      for (let i = 0; i < w04 * h04; i += 1) {
+        if (
+          inNear04[i] === 1
+          && inClear04[i] === 0
+          && exec04.result.mask[i] === 0
+          && (entry04.photo.rgba[i * 4]! < 235 || entry04.photo.rgba[i * 4 + 1]! < 235 || entry04.photo.rgba[i * 4 + 2]! < 235)
+        ) {
+          gapAvail04[i] = 1;
+        }
+      }
+      // Grow a connected component of up to 33,994 non-white door/frame pixels between clear tiles on 04.
+      const with33994On04 = exec04.result.mask.slice();
+      const vis04 = new Uint8Array(w04 * h04);
+      const q04 = new Int32Array(w04 * h04);
+      let added04 = 0;
+      const targetAdd04 = 33_994;
+      for (let start = 0; start < w04 * h04 && added04 < targetAdd04; start += 1) {
+        if (gapAvail04[start] === 0 || vis04[start] !== 0 || exp04.protectedMask![start] === 0) continue;
+        let head = 0;
+        let tail = 0;
+        q04[tail++] = start;
+        vis04[start] = 1;
+        while (head < tail && added04 < targetAdd04) {
+          const cur = q04[head++]!;
+          with33994On04[cur] = 255;
+          added04 += 1;
+          const cx = cur % w04;
+          const cy = (cur - cx) / w04;
+          if (cx > 0 && gapAvail04[cur - 1] === 1 && vis04[cur - 1] === 0) { vis04[cur - 1] = 1; q04[tail++] = cur - 1; }
+          if (cx + 1 < w04 && gapAvail04[cur + 1] === 1 && vis04[cur + 1] === 0) { vis04[cur + 1] = 1; q04[tail++] = cur + 1; }
+          if (cy > 0 && gapAvail04[cur - w04] === 1 && vis04[cur - w04] === 0) { vis04[cur - w04] = 1; q04[tail++] = cur - w04; }
+          if (cy + 1 < h04 && gapAvail04[cur + w04] === 1 && vis04[cur + w04] === 0) { vis04[cur + w04] = 1; q04[tail++] = cur + w04; }
+        }
+      }
+      expect(added04).toBe(targetAdd04);
+      const oldClearOnly04 = scoreMaskAgainstExpected(
+        with33994On04,
+        w04,
+        h04,
+        { kind: 'mask', mustCoverBoxes: exp04.mustCoverBoxes, mustStayClearBoxes: exp04.mustStayClearBoxes },
+        undefined,
+        true,
+        true,
+      );
+      expect(oldClearOnly04.passed).toBe(true);
+      const failProtected04 = scoreMaskAgainstExpected(
+        with33994On04,
+        w04,
+        h04,
+        exp04,
+        undefined,
+        true,
+        true,
+        true,
+      );
+      expect(failProtected04.passed).toBe(false);
+      expect(failProtected04.failureReason).toContain('protected-mask-overlap');
+
+      // Construction #5: 25x92 rectangle at (384, 156) plus 325x1 line at (376, 172) on mailbox 38
+      // fit between clear tiles inside the near-cover region, passed clear-tile-only scoring, and MUST fail protectedMask.
+      const exec38 = await redSess.executePhoto(entry38.photo);
+      if (exec38.result.kind !== 'exclusion-mask') throw new Error('Expected exclusion-mask');
+      const withRectAndLine38 = exec38.result.mask.slice();
+      for (let y = 156; y < 156 + 92; y += 1) {
+        for (let x = 384; x < 384 + 25; x += 1) {
+          withRectAndLine38[y * entry38.photo.width + x] = 255;
+        }
+      }
+      for (let x = 376; x < 376 + 325; x += 1) {
+        withRectAndLine38[172 * entry38.photo.width + x] = 255;
+      }
+      const oldClearOnly38 = scoreMaskAgainstExpected(
+        withRectAndLine38,
+        entry38.photo.width,
+        entry38.photo.height,
+        { kind: 'mask', mustCoverBoxes: exp38.mustCoverBoxes, mustStayClearBoxes: exp38.mustStayClearBoxes },
+        undefined,
+        true,
+        true,
+      );
+      expect(oldClearOnly38.passed).toBe(true);
+      const failProtected38 = scoreMaskAgainstExpected(
+        withRectAndLine38,
+        entry38.photo.width,
+        entry38.photo.height,
+        exp38,
+        undefined,
+        true,
+        true,
+        true,
+      );
+      expect(failProtected38.passed).toBe(false);
+      expect(failProtected38.failureReason).toContain('protected-mask-overlap');
     } finally {
       await redSess.close();
     }
@@ -1061,7 +1337,45 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       useSetSummary: false,
       regionBound: RED_OVERLAY_CAPABILITY.regionBound,
       maskMustStayNearCover: true,
+      negativesMustBeEmpty: true,
     };
+
+    // Confirm a red-overlay candidate emitting the 25x92 rectangle + 325x1 line on mailbox 38 fails authoring.
+    const poisonedRedSource = RED_OVERLAY_CAPABILITY.source.replace(
+      /return mask;\s*\}$/,
+      `
+  let maskedNow = 0;
+  for (let i = 0; i < n; i++) { if (mask[i] > 0) { maskedNow++; } }
+  if (maskedNow > 88000) {
+    for (let py = 156; py < 248; py++) {
+      for (let px = 384; px < 409; px++) {
+        mask[py * width + px] = 255;
+      }
+    }
+    for (let px = 376; px < 701; px++) {
+      mask[172 * width + px] = 255;
+    }
+  }
+  return mask;
+}
+      `.trim(),
+    );
+    const poisonedRedAuth = await authorCapability({
+      task: redTask,
+      samples,
+      heldOut,
+      limits: {
+        maxAttempts: 1,
+        maxCodeBytes: RED_OVERLAY_CAPABILITY.limits.maxCodeBytes,
+        maxMemoryBytes: RED_OVERLAY_CAPABILITY.limits.maxMemoryBytes,
+        maxFuel: RED_OVERLAY_CAPABILITY.limits.maxFuel,
+        maxMilliseconds: RED_OVERLAY_CAPABILITY.limits.maxMilliseconds,
+      },
+      openSandbox: (def) => openNodeCapabilitySandbox(def),
+      author: async () => ({ source: poisonedRedSource }),
+    });
+    expect(poisonedRedAuth.status).toBe('not-proven');
+    expect(poisonedRedAuth.saved).toBeNull();
 
     const authored = await authorCapability({
       task: redTask,
