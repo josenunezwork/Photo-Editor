@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "caa021d512c812ea10e38a6901699e9978507899",
-  "editorRevision": "caa021d512c812ea10e38a6901699e9978507899",
+  "qualifiedBase": "7504245d5b56cdec31a8740a9f31c9f19f8317c0",
+  "editorRevision": "7504245d5b56cdec31a8740a9f31c9f19f8317c0",
   "files": [
     {
       "path": "index.html",
@@ -4781,8 +4781,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/capability/README.md",
-      "sha256": "9d352e4c27b26f165ab0ad46bf639dd0a857042b5c34d364618e4d061a8fc05c",
-      "bytes": 8597
+      "sha256": "b70a3c32927b7c24566241940bc568c44eeab921967cdcef3ffefd3e1544be19",
+      "bytes": 10378
+    },
+    {
+      "path": "src/lib/automation/generalImage/capability/capabilityAuthoring.ts",
+      "sha256": "769de11a3089335b3b43bb25aed5f13774353838a1c3ae81fd5b22f8806fb77d",
+      "bytes": 36483
     },
     {
       "path": "src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts",
@@ -4795,14 +4800,29 @@
       "bytes": 81818
     },
     {
+      "path": "src/lib/automation/generalImage/capability/capabilityProof.ts",
+      "sha256": "cfef63f83faa5911c27de395a537fe4662b59fa613407b78930a17805eff4a8a",
+      "bytes": 116050
+    },
+    {
       "path": "src/lib/automation/generalImage/capability/capabilityProtocol.ts",
       "sha256": "b5fc6b0705db80369c0750bbfb140201aa17aedf2476e99f608ae2f7d98866ec",
       "bytes": 49821
     },
     {
+      "path": "src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts",
+      "sha256": "3bc2fb1e32323f3b837ec5443caaa3fc2223bcfed1d8bc19823d086452646b02",
+      "bytes": 2467
+    },
+    {
       "path": "src/lib/automation/generalImage/capability/capabilitySandboxTestOnly.ts",
       "sha256": "039a6949dcf52537f23abacae16516200cc557e19e98153cffae524c4737e83c",
       "bytes": 9091
+    },
+    {
+      "path": "src/lib/automation/generalImage/capability/capabilityScoring.ts",
+      "sha256": "2e4d77dff1fd3d30540a6a31b864d04cd38b7f00dc32de94efd8e3a618d46d48",
+      "bytes": 79426
     },
     {
       "path": "src/lib/automation/generalImage/capability/capabilityStd.ts",
