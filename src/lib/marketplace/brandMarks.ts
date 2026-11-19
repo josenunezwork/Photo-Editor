@@ -179,6 +179,12 @@ export const BRAND_MARK_RULES = Object.freeze({
    * A template learned at 768 px cannot locate itself more precisely than ±1 px at full size; shifts of 2 px or more stay held.
    */
   alignmentSearchRadiusPx: 1,
+  /** Minimum fraction of the learned template's ink cells whose own ink must be present at a verified offset. */
+  minExpectedInkCoverage: 0.95,
+  /** Minimum fraction of the learned template's high-contrast stroke cells whose stroke must be present at a verified offset. */
+  minExpectedStrongInkCoverage: 0.97,
+  /** Maximum contiguous missing high-contrast stroke cells (in 96 × 32 template space) allowed before refusing a re-lettered badge. */
+  maxMissingStrongInkComponentCells: 12,
 });
 
 // ── 2. Corner Windows and Patch Comparison ───────────────────────────────────
@@ -1898,7 +1904,7 @@ export function verifyBrandMarkTemplateOnSource(
   const verifyAtBox = (
     box: BrandMarkBox,
     boxAgreement: { readonly correlation: number; readonly difference: number },
-  ): VerifiedBrandMarkTemplate | { readonly matched: false } => {
+  ): (VerifiedBrandMarkTemplate & { readonly hasMissingExpectedInk: boolean }) | { readonly matched: false } => {
   const insetX = right(corner) ? width - (box.x + box.width) : box.x;
   const insetY = bottom(corner) ? height - (box.y + box.height) : box.y;
   if (insetX > width * 0.12 || insetY > height * 0.12) return { matched: false };
@@ -2147,6 +2153,70 @@ export function verifyBrandMarkTemplateOnSource(
   }
   const hasUnexplainedInk = cornerPlain && (unexplainedInk >= 4 || unexplainedStrong >= 1);
 
+  // Positive-evidence check at this candidate offset: require the learned logo's own ink (and high-contrast
+  // lettering strokes) to be present in the photo so painting over a letter with neighboring fill cannot pass.
+  const bgLum = 0.299 * backgroundRgb[0] + 0.587 * backgroundRgb[1] + 0.114 * backgroundRgb[2];
+  let expectedInkTotal = 0;
+  let expectedInkCovered = 0;
+  let expectedStrongTotal = 0;
+  let expectedStrongCovered = 0;
+  const missingStrong = new Uint8Array(PW * PH);
+  for (let ty = 0; ty < PH; ty++) {
+    const py0 = Math.max(0, Math.floor(box.y + (ty * box.height) / PH) - 1);
+    const py1 = Math.min(height - 1, Math.ceil(box.y + ((ty + 1) * box.height) / PH));
+    for (let tx = 0; tx < PW; tx++) {
+      const idx = ty * PW + tx;
+      if (!derivedInk[idx]) continue;
+      const tp = idx * 4;
+      const tr = templatePatchRgba[tp]!;
+      const tg = templatePatchRgba[tp + 1]!;
+      const tb = templatePatchRgba[tp + 2]!;
+      // Compare against the photo's backdrop so a badge whose dominant fill is coloured (not white)
+      // never counts white margin cells as expected foreground ink.
+      const tDist = Math.max(Math.abs(tr - backgroundRgb[0]), Math.abs(tg - backgroundRgb[1]), Math.abs(tb - backgroundRgb[2]));
+      if (tDist <= R.inkDistance) continue;
+      expectedInkTotal++;
+      const tLum = 0.299 * tr + 0.587 * tg + 0.114 * tb;
+      const lumDiff = bgLum - tLum;
+      const isStrongStroke = Math.abs(lumDiff) >= 110;
+      const px0 = Math.max(0, Math.floor(box.x + (tx * box.width) / PW) - 1);
+      const px1 = Math.min(width - 1, Math.ceil(box.x + ((tx + 1) * box.width) / PW));
+      const minInkDelta = Math.min(R.inkDistance, tDist * 0.45);
+      let hasInk = false;
+      let hasStrong = false;
+      for (let py = py0; py <= py1 && !(hasInk && (!isStrongStroke || hasStrong)); py++) {
+        for (let px = px0; px <= px1; px++) {
+          const p = (py * width + px) * 4;
+          if (!hasInk && channelDistance(rgba, p, backgroundRgb) > minInkDelta) hasInk = true;
+          if (isStrongStroke && !hasStrong) {
+            const pLum = 0.299 * rgba[p]! + 0.587 * rgba[p + 1]! + 0.114 * rgba[p + 2]!;
+            if (lumDiff > 0 ? (bgLum - pLum) >= lumDiff * 0.45 : (pLum - bgLum) >= (-lumDiff) * 0.45) {
+              hasStrong = true;
+            }
+          }
+        }
+      }
+      if (hasInk) expectedInkCovered++;
+      if (isStrongStroke) {
+        expectedStrongTotal++;
+        if (hasStrong) expectedStrongCovered++;
+        else missingStrong[idx] = 1;
+      }
+    }
+  }
+  const expectedInkCoverage = expectedInkTotal > 0 ? expectedInkCovered / expectedInkTotal : 0;
+  const expectedStrongCoverage = expectedStrongTotal > 0 ? expectedStrongCovered / expectedStrongTotal : 1;
+  let maxMissingStrongComp = 0;
+  if (expectedStrongTotal - expectedStrongCovered > R.maxMissingStrongInkComponentCells) {
+    const missingComps = labelComponents(missingStrong, PW, PH, 8).components;
+    for (const c of missingComps) {
+      if (c.pixels > maxMissingStrongComp) maxMissingStrongComp = c.pixels;
+    }
+  }
+  const hasMissingExpectedInk = expectedInkCoverage < R.minExpectedInkCoverage
+    || expectedStrongCoverage < R.minExpectedStrongInkCoverage
+    || maxMissingStrongComp > R.maxMissingStrongInkComponentCells;
+
   const ink = new Uint8Array(finalBox.width * finalBox.height);
   for (let y = 0; y < finalBox.height; y++) {
     for (let x = 0; x < finalBox.width; x++) {
@@ -2173,7 +2243,7 @@ export function verifyBrandMarkTemplateOnSource(
 
   const gapToProduct = Number.isFinite(gapSquared) ? Math.round(Math.sqrt(gapSquared) * 10) / 10 : 999;
   const touchesProduct = overlapsProductComp || gapToProduct <= R.touchingGap;
-  const onPlainBackground = !hasUnexplainedInk && !touchesProduct && !transparentBorder && cornerPlain
+  const onPlainBackground = !hasUnexplainedInk && !hasMissingExpectedInk && !touchesProduct && !transparentBorder && cornerPlain
     && frameClean / Math.max(1, frameTotal) >= R.plainFrame
     && total > 0 && clean / total >= R.plainRing
     && boundaryTotal > 0 && boundaryClean / boundaryTotal >= 0.70
@@ -2188,6 +2258,7 @@ export function verifyBrandMarkTemplateOnSource(
     onPlainBackground,
     touchesProduct,
     hasUnexplainedInk,
+    hasMissingExpectedInk,
     gapToProduct,
     backgroundRgb,
   };
@@ -2195,12 +2266,14 @@ export function verifyBrandMarkTemplateOnSource(
 
   const primaryBox: BrandMarkBox = { x: rawBox.x + bestDx, y: rawBox.y + bestDy, width: rawBox.width, height: rawBox.height };
   const primary = verifyAtBox(primaryBox, agreement);
-  if (!primary.matched || !primary.hasUnexplainedInk || primary.touchesProduct) {
-    return primary;
+  if (!primary.matched) return primary;
+  if (!primary.hasUnexplainedInk && !primary.hasMissingExpectedInk || primary.touchesProduct) {
+    return primary.hasMissingExpectedInk ? { matched: false } : primary;
   }
 
   // Universal ±1 px clean-alignment search: a template learned at 768 px can land 1 px off at full size.
-  // Every offset candidate stays strictly within ±searchRadius of rawBox and faces the same strict unexplained-ink check.
+  // Every offset candidate stays strictly within ±searchRadius of rawBox and requires BOTH zero unexplained ink
+  // and full positive expected-ink coverage.
   const neighbors: { box: BrandMarkBox; agreement: { readonly correlation: number; readonly difference: number } }[] = [];
   for (let ndy = -searchRadius; ndy <= searchRadius; ndy++) {
     for (let ndx = -searchRadius; ndx <= searchRadius; ndx++) {
@@ -2218,11 +2291,11 @@ export function verifyBrandMarkTemplateOnSource(
   neighbors.sort((a, b) => b.agreement.correlation - a.agreement.correlation || a.agreement.difference - b.agreement.difference);
   for (const neighbor of neighbors) {
     const candidate = verifyAtBox(neighbor.box, neighbor.agreement);
-    if (candidate.matched && candidate.onPlainBackground && !candidate.hasUnexplainedInk && !candidate.touchesProduct) {
+    if (candidate.matched && candidate.onPlainBackground && !candidate.hasUnexplainedInk && !candidate.hasMissingExpectedInk && !candidate.touchesProduct) {
       return candidate;
     }
   }
-  return primary;
+  return primary.hasMissingExpectedInk ? { matched: false } : primary;
 }
 
 function describeFinding(image: BrandMarkRaster, template: BrandMarkTemplate, box: BrandMarkBox, correlation: number): BrandMarkFinding | null {

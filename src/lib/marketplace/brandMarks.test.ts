@@ -1763,6 +1763,60 @@ describe('universal bounded logo alignment search', () => {
     paintCornerLogo(relettered, 296, 356, [28, 64, 124], [68, 76, 88], true);
     const reletterHit = findBrandMark(relettered, set);
     if (reletterHit) expect(reletterHit.onPlainBackground).toBe(false);
+
+    // 7) Positive expected-ink coverage at every candidate offset: painting over the first letter of a two-tone
+    //    badge with its neighboring blue pill background (reviewer locker-81 attack) must stay held even at ±1 px offset.
+    expect(BRAND_MARK_RULES.minExpectedInkCoverage).toBeGreaterThanOrEqual(0.9);
+    const paintBluePillBadge = (img: BrandMarkRaster, x: number, y: number, w: number, h: number, paintOutFirstLetter = false) => {
+      const pillH = Math.round(h * 0.62);
+      const border = Math.max(2, Math.round(h * 0.07));
+      paintRect(img, x + border, y, w - border * 2, pillH, [24, 24, 24]);
+      paintRect(img, x, y + border, w, pillH - border * 2, [24, 24, 24]);
+      paintRect(img, x + border, y + border, w - border * 2, pillH - border * 2, [190, 198, 222]);
+      const letterY = y + Math.round(pillH * 0.22);
+      const letterH = Math.max(4, Math.round(pillH * 0.56));
+      const letterW = Math.max(4, Math.round(w * 0.085));
+      for (let k = 0; k < 7; k++) {
+        if (paintOutFirstLetter && k === 0) continue;
+        paintRect(img, x + Math.round(w * (0.09 + k * 0.12)), letterY, letterW, letterH, [22, 22, 24]);
+      }
+      const tagY = y + Math.round(h * 0.88);
+      for (let k = 0; k < 12; k++) {
+        paintRect(img, x + Math.round(w * (0.08 + k * 0.072)), tagY, Math.max(2, Math.round(w * 0.03)), Math.max(2, Math.round(h * 0.08)), [44, 44, 44]);
+      }
+    };
+    const pillSamples = [0, 1, 2, 3].map(i => {
+      const img = canvas(600, 600);
+      paintRect(img, 140 + i * 35, 30 + i * 25, 220 + (i % 2) * 80, 360 - i * 20, [60 + i * 50, 90 + ((i + 1) % 3) * 45, 170 - i * 35]);
+      paintBluePillBadge(img, 24, 520, 160, 56, false);
+      return img;
+    });
+    const pillSet = learnBrandMarks(pillSamples);
+    expect(pillSet.templates).toHaveLength(1);
+    const pillTmpl = pillSet.templates[0]!;
+
+    const intactPill = canvas(600, 600);
+    paintRect(intactPill, 220, 50, 260, 420, [112, 118, 128]);
+    paintBluePillBadge(intactPill, 24, 520, 160, 56, false);
+    const intactHit = findBrandMark(intactPill, pillSet);
+    expect(intactHit).not.toBeNull();
+    expect(intactHit!.onPlainBackground).toBe(true);
+
+    // Paint over the first letter with the neighboring blue pill colour: must stay held in BOTH finder and offset search.
+    const erasedFirstLetter = canvas(600, 600);
+    paintRect(erasedFirstLetter, 220, 50, 260, 420, [112, 118, 128]);
+    paintBluePillBadge(erasedFirstLetter, 24, 520, 160, 56, true);
+    const erasedFinderHit = findBrandMark(erasedFirstLetter, pillSet);
+    expect(erasedFinderHit === null || !erasedFinderHit.onPlainBackground).toBe(true);
+    for (const dx of [-1, 0, 1]) {
+      const erasedVerify = verifyBrandMarkTemplateOnSource(erasedFirstLetter, {
+        corner: pillTmpl.corner,
+        templateBox: { ...intactHit!.templateBox, x: intactHit!.templateBox.x + dx },
+        templatePatchRgba: pillTmpl.patchRgba,
+        templatePatchInk: pillTmpl.patchInk,
+      });
+      expect(!erasedVerify.matched || !erasedVerify.onPlainBackground).toBe(true);
+    }
   });
 });
 
