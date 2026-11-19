@@ -64,6 +64,9 @@ export const CAPABILITY_NEAR_DUPLICATE_THUMB_EDGE = 96;
 /** Grayscale Pearson correlation cutoff (`>= 0.90` on 96 x 96 thumbnails) marking a held-out photo as a look-alike. */
 export const CAPABILITY_NEAR_DUPLICATE_CORRELATION = 0.90;
 
+/** Bounded translation search radius (thumbnail px) applied before the near-duplicate cutoff (`±3` on 96 x 96). */
+export const CAPABILITY_NEAR_DUPLICATE_SHIFT_PX = 3;
+
 export interface CapabilityMaskThresholds {
   readonly minCoverRequired: number;
   readonly minClearRequired: number;
@@ -1821,12 +1824,79 @@ export function computeGrayscaleCorrelation96(a: Float64Array, b: Float64Array):
   return Math.max(-1, Math.min(1, corr));
 }
 
+/** Computes Pearson correlation on the overlapping region of two 96 x 96 thumbnails shifted by `(dx, dy)`. */
+export function computeShiftedGrayscaleCorrelation96(
+  a: Float64Array,
+  b: Float64Array,
+  dx: number,
+  dy: number,
+): number {
+  const edge = CAPABILITY_NEAR_DUPLICATE_THUMB_EDGE;
+  const expectedLen = edge * edge;
+  if (a.length !== expectedLen || b.length !== expectedLen) return 0;
+  if (dx === 0 && dy === 0) return computeGrayscaleCorrelation96(a, b);
+  if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy)) return 0;
+  if (Math.abs(dx) >= edge || Math.abs(dy) >= edge) return 0;
+
+  const x0 = dx < 0 ? -dx : 0;
+  const x1 = dx > 0 ? edge - dx : edge;
+  const y0 = dy < 0 ? -dy : 0;
+  const y1 = dy > 0 ? edge - dy : edge;
+  const n = (x1 - x0) * (y1 - y0);
+  if (n <= 0) return 0;
+
+  let sumA = 0;
+  let sumB = 0;
+  let sumAA = 0;
+  let sumBB = 0;
+  let sumAB = 0;
+  for (let y = y0; y < y1; y += 1) {
+    const rowA = y * edge;
+    const rowB = (y + dy) * edge + dx;
+    for (let x = x0; x < x1; x += 1) {
+      const va = a[rowA + x]!;
+      const vb = b[rowB + x]!;
+      sumA += va;
+      sumB += vb;
+      sumAA += va * va;
+      sumBB += vb * vb;
+      sumAB += va * vb;
+    }
+  }
+
+  const varA = sumAA - (sumA * sumA) / n;
+  const varB = sumBB - (sumB * sumB) / n;
+  if (varA <= 1e-12 && varB <= 1e-12) {
+    return Math.abs(sumA / n - sumB / n) <= 1e-6 ? 1 : 0;
+  }
+  if (varA <= 1e-12 || varB <= 1e-12) return 0;
+  const cov = sumAB - (sumA * sumB) / n;
+  const corr = cov / Math.sqrt(varA * varB);
+  return Math.max(-1, Math.min(1, corr));
+}
+
+/**
+ * Shared near-duplicate predicate used identically by CLI family splitting, authoring, and proof
+ * verification. Searches a bounded translation (`±maxShift` thumbnail pixels, default `±3` on
+ * 96 x 96) before applying the Pearson correlation cutoff (`>= 0.90`).
+ */
 export function isNearDuplicatePhoto96(
   thumbA: Float64Array,
   thumbB: Float64Array,
   threshold = CAPABILITY_NEAR_DUPLICATE_CORRELATION,
+  maxShift = CAPABILITY_NEAR_DUPLICATE_SHIFT_PX,
 ): boolean {
-  return computeGrayscaleCorrelation96(thumbA, thumbB) >= threshold;
+  if (computeGrayscaleCorrelation96(thumbA, thumbB) >= threshold) return true;
+  const radius = Math.max(0, Math.floor(maxShift));
+  for (let dy = -radius; dy <= radius; dy += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      if (dx === 0 && dy === 0) continue;
+      if (computeShiftedGrayscaleCorrelation96(thumbA, thumbB, dx, dy) >= threshold) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export interface FamilySplitPhotoItem {

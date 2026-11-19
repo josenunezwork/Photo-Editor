@@ -973,5 +973,51 @@ function run(photo, std, summary) {
     expect(threeFamiliesRes.status).toBe('proven');
     expect(threeFamiliesRes.proof.heldOut).toHaveLength(4);
     expect(threeFamiliesRes.proof.distinctHeldOut).toBe(3);
+
+    // 5. Shifted look-alike copies (±20 px on a 1000x1000 canvas, scaled to ±1 px on 32x32 -> ±3 thumb px)
+    // collapse into ONE family in authoring and verification, refusing before any author call.
+    const shiftPhotoX = (p: CapabilityNamedPhoto, id: string, dx: number): CapabilityNamedPhoto => {
+      const out = new Uint8Array(p.width * p.height * 4).fill(255);
+      for (let y = 0; y < p.height; y += 1) {
+        for (let x = 0; x < p.width; x += 1) {
+          const sx = x - dx;
+          if (sx >= 0 && sx < p.width) {
+            const d = (y * p.width + x) * 4;
+            const s = (y * p.width + sx) * 4;
+            out[d] = p.rgba[s]!;
+            out[d + 1] = p.rgba[s + 1]!;
+            out[d + 2] = p.rgba[s + 2]!;
+            out[d + 3] = p.rgba[s + 3]!;
+          }
+        }
+      }
+      return { id, width: p.width, height: p.height, rgba: out };
+    };
+    const shiftedLeft = shiftPhotoX(heldOut[0]!.photo, 'h0-shift-left', -1);
+    const shiftedRight = shiftPhotoX(heldOut[0]!.photo, 'h0-shift-right', 1);
+    let shiftedAuthorCalls = 0;
+    const shiftedRes = await authorCapability({
+      task: {
+        kind: 'mask',
+        sentence: 'Mask blue badge.',
+        regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
+      },
+      samples,
+      heldOut: [
+        heldOut[0]!,
+        { photo: shiftedLeft, expected: POSITIVE_BOX_EXPECTED },
+        { photo: shiftedRight, expected: POSITIVE_BOX_EXPECTED },
+        heldOut[1]!,
+      ],
+      openSandbox,
+      author: async () => {
+        shiftedAuthorCalls += 1;
+        return { source: GOOD_BLUE_CORNER };
+      },
+    });
+    expect(shiftedRes.status).toBe('refused');
+    expect(shiftedRes.refusalReason).toBe('too-few-distinct-held-out-photos');
+    expect(shiftedRes.proof.distinctHeldOut).toBe(2);
+    expect(shiftedAuthorCalls).toBe(0);
   });
 });

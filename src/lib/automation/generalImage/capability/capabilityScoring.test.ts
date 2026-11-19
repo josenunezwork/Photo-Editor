@@ -15,6 +15,7 @@ import {
   clusterPhotosIntoFamilies,
   computeGrayscaleCorrelation96,
   computePhotoGrayscaleThumbnail96,
+  isNearDuplicatePhoto96,
   resampleRgba8Deterministic,
   resolveMaskThresholdPolicy,
   scoreMaskAgainstExpected,
@@ -450,6 +451,64 @@ describe('capabilityScoring', () => {
     expect(sampleIds.has('01-a1')).toBe(sampleIds.has('05-a2'));
     expect(heldIds.has('01-a1')).toBe(heldIds.has('05-a2'));
     expect(split.heldOut.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('matches ±20 px shifted copies on a 1000x1000 canvas via bounded ±3 thumbnail-pixel translation search', () => {
+    const width = 1000;
+    const height = 1000;
+    const orig = new Uint8Array(width * height * 4).fill(255);
+    // Draw sharp high-contrast vertical stripes (narrow enough that a 20 px shift drops unshifted correlation < 0.90).
+    for (let y = 120; y < 880; y += 1) {
+      const row = y * width;
+      for (let x = 200; x < 800; x += 1) {
+        const stripe = ((x - 200) % 40) < 20;
+        const v = stripe ? 45 : 220;
+        const p = (row + x) * 4;
+        orig[p] = v;
+        orig[p + 1] = v;
+        orig[p + 2] = v;
+      }
+    }
+    const shiftHoriz = (src: Uint8Array, dx: number): Uint8Array => {
+      const out = new Uint8Array(width * height * 4).fill(255);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const sx = x - dx;
+          if (sx >= 0 && sx < width) {
+            const d = (y * width + x) * 4;
+            const s = (y * width + sx) * 4;
+            out[d] = src[s]!;
+            out[d + 1] = src[s + 1]!;
+            out[d + 2] = src[s + 2]!;
+            out[d + 3] = src[s + 3]!;
+          }
+        }
+      }
+      return out;
+    };
+
+    const left20 = shiftHoriz(orig, -20);
+    const right20 = shiftHoriz(orig, 20);
+    const tOrig = computePhotoGrayscaleThumbnail96({ width, height, rgba: orig });
+    const tLeft = computePhotoGrayscaleThumbnail96({ width, height, rgba: left20 });
+    const tRight = computePhotoGrayscaleThumbnail96({ width, height, rgba: right20 });
+
+    // Unshifted correlation drops well below 0.90, proving translation search is required.
+    expect(computeGrayscaleCorrelation96(tOrig, tLeft)).toBeLessThan(CAPABILITY_NEAR_DUPLICATE_CORRELATION);
+    expect(computeGrayscaleCorrelation96(tOrig, tRight)).toBeLessThan(CAPABILITY_NEAR_DUPLICATE_CORRELATION);
+
+    // Bounded ±3 thumbnail-pixel search matches both ±20 px shifted copies.
+    expect(isNearDuplicatePhoto96(tOrig, tLeft)).toBe(true);
+    expect(isNearDuplicatePhoto96(tOrig, tRight)).toBe(true);
+
+    // Whole-family clustering collapses {orig, left20, right20} into 1 family.
+    const families = clusterPhotosIntoFamilies([
+      { photo: { id: 'p-orig', width, height, rgba: orig } },
+      { photo: { id: 'p-left20', width, height, rgba: left20 } },
+      { photo: { id: 'p-right20', width, height, rgba: right20 } },
+    ]);
+    expect(families).toHaveLength(1);
+    expect(families[0]!.map((f) => f.photo.id)).toEqual(['p-left20', 'p-orig', 'p-right20']);
   });
 
   it('summarizes expected answers without including pixel arrays and resamples deterministically', () => {

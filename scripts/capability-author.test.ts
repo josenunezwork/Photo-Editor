@@ -1413,5 +1413,61 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     );
     expect(verified.status).toBe('valid');
     expect(verified.valid).toBe(true);
+
+    // Real-photo shifted look-alike check: mailbox 02 plus copies shifted ±20 px on its 1000x1000 canvas
+    // MUST collapse into ONE similarity family in CLI splitting, authoring, and verification.
+    const mb02 = photos.find((p) => p.id.startsWith('02-'))!;
+    const shiftRealX = (p: CapabilityNamedPhoto, id: string, dx: number): CapabilityNamedPhoto => {
+      const out = new Uint8Array(p.width * p.height * 4).fill(255);
+      for (let y = 0; y < p.height; y += 1) {
+        for (let x = 0; x < p.width; x += 1) {
+          const sx = x - dx;
+          if (sx >= 0 && sx < p.width) {
+            const d = (y * p.width + x) * 4;
+            const s = (y * p.width + sx) * 4;
+            out[d] = p.rgba[s]!;
+            out[d + 1] = p.rgba[s + 1]!;
+            out[d + 2] = p.rgba[s + 2]!;
+            out[d + 3] = p.rgba[s + 3]!;
+          }
+        }
+      }
+      return { id, width: p.width, height: p.height, rgba: out };
+    };
+    const mb02Left20 = shiftRealX(mb02, '02-shift-left-20.jpg', -20);
+    const mb02Right20 = shiftRealX(mb02, '02-shift-right-20.jpg', 20);
+    const shiftedRealFamilies = clusterPhotosIntoFamilies([
+      { photo: mb02, photoDigest: computeCapabilityPhotoDigest(mb02) },
+      { photo: mb02Left20, photoDigest: computeCapabilityPhotoDigest(mb02Left20) },
+      { photo: mb02Right20, photoDigest: computeCapabilityPhotoDigest(mb02Right20) },
+    ]);
+    expect(shiftedRealFamilies).toHaveLength(1);
+
+    const negSample = all.find((x) => x.photo.id.startsWith('01-'))!;
+    const negHeld = all.find((x) => x.photo.id.startsWith('05-'))!;
+    const samplePos = all.find((x) => x.photo.id.startsWith('03-'))!;
+    let shiftedRealAuthorCalls = 0;
+    const shiftedRealRefused = await authorCapability({
+      task: redTask,
+      samples: [
+        { photo: samplePos.photo, expected: samplePos.expected },
+        { photo: negSample.photo, expected: negSample.expected },
+      ],
+      heldOut: [
+        buildStrictRedOverlayExpectation(mb02),
+        buildStrictRedOverlayExpectation({ ...mb02Left20, id: '02-left20.jpg' }),
+        buildStrictRedOverlayExpectation({ ...mb02Right20, id: '02-right20.jpg' }),
+        { photo: negHeld.photo, expected: negHeld.expected },
+      ],
+      openSandbox: (def) => openNodeCapabilitySandbox(def),
+      author: async () => {
+        shiftedRealAuthorCalls += 1;
+        return { source: RED_OVERLAY_CAPABILITY.source };
+      },
+    });
+    expect(shiftedRealRefused.status).toBe('refused');
+    expect(shiftedRealRefused.refusalReason).toBe('too-few-distinct-held-out-photos');
+    expect(shiftedRealRefused.proof.distinctHeldOut).toBe(2);
+    expect(shiftedRealAuthorCalls).toBe(0);
   }, 60_000);
 });
