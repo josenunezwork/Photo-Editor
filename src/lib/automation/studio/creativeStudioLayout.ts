@@ -3,7 +3,7 @@ import { create } from 'zustand';
 let terminalPublicationRecoveryRequired = false;
 
 /** Tiny eager seam: the sizeable Studio UI stays behind its own lazy boundary. */
-interface CreativeStudioLayoutState {
+export interface CreativeStudioLayoutState {
   open: boolean;
   focusRequest: number;
   returnFocus: HTMLElement | null;

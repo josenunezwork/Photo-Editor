@@ -948,7 +948,7 @@ function assertSynchronousDocumentResourceReplayCallbackResult(result: unknown):
 
 // ── 5. Editor state contract ─────────────────────────────────────────────────
 
-interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep

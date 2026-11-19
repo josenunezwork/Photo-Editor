@@ -26,7 +26,7 @@ export type GeneralImageMethodArtifact =
   | Readonly<{ kind: 'composition'; plan: GeneralImageCompositionPlan; bindings: readonly Readonly<{ field: GeneralImageMethodCompositionField; parameter: string }>[] }>
   | Readonly<{ kind: 'image-service'; target: 'task-allowed-area' | 'region-required'; promptParts: readonly GeneralImageMethodPromptPart[] }>;
 export type GeneralImageMethodPromptPart = Readonly<{ kind: 'literal'; text: string }> | Readonly<{ kind: 'parameter'; name: string }>;
-interface GeneralImageMethodDefinitionBase {
+export interface GeneralImageMethodDefinitionBase {
   readonly name: string;
   readonly purpose: string;
   readonly appliesWhen: string;

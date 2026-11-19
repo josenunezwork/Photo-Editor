@@ -8,7 +8,7 @@ import { capturedPaletteBatch, paletteColorsEqual, palettePlanIsCurrent, planPal
 type PaletteReview =
   | { id: number; phase: 'reading' | 'read-failed' | 'read-retired'; error: string | null }
   | { id: number; phase: 'ready' | 'applying' | 'unconfirmed'; plan: PaletteReviewPlan; stale: boolean };
-interface PaletteReviewSnapshot {
+export interface PaletteReviewSnapshot {
   review: PaletteReview | null;
   outcome: PaletteMutationOutcome | null;
   notificationFailed: boolean;

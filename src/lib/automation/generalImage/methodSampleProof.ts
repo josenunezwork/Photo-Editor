@@ -32,7 +32,7 @@ export interface MethodMeasurementView {
   readonly value: number | null;
   readonly reason: string | null;
 }
-interface AcceptedSample {
+export interface AcceptedSample {
   readonly sample: MethodSampleWitness;
   readonly candidateDigest: string;
   readonly planDigest: string;

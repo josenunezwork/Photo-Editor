@@ -180,7 +180,7 @@ export interface CreativeAssignmentEvidenceBindingV1 {
   readonly quality: 'exact' | 'progressive';
   readonly contextManifestDigest: string | null;
 }
-interface CreativeAssignmentEvidenceBaseV1 {
+export interface CreativeAssignmentEvidenceBaseV1 {
   readonly evidenceId: string;
   readonly binding: CreativeAssignmentEvidenceBindingV1;
   readonly clauseIds: readonly string[];
