@@ -195,20 +195,21 @@ async function authorProvenSampleFixture() {
   ];
 
   const openSandbox = createVmSandboxFactory();
+  const task = {
+    kind: 'mask' as const,
+    sentence: 'Mask the blue corner badge while keeping the grey product clear.',
+    capabilityId: 'cap-blue-corner-test',
+    name: 'Mask Blue Corner Badge',
+    regionBound: { scope: 'corners' as const, maxChangedFraction: 0.06 },
+  };
   const authored = await authorCapability({
-    task: {
-      kind: 'mask',
-      sentence: 'Mask the blue corner badge while keeping the grey product clear.',
-      capabilityId: 'cap-blue-corner-test',
-      name: 'Mask Blue Corner Badge',
-      regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
-    },
+    task,
     samples,
     heldOut,
     author: async () => ({ source: VALID_BLUE_CORNER_SOURCE }),
     openSandbox,
   });
-  return { authored, samples, heldOut, openSandbox };
+  return { authored, task, samples, heldOut, openSandbox };
 }
 
 describe('capabilityProof', () => {
@@ -247,7 +248,7 @@ describe('capabilityProof', () => {
   });
 
   it('round-trips a proven saved capability and verifies it as valid with expected answers', async () => {
-    const { authored, samples, heldOut, openSandbox } = await authorProvenSampleFixture();
+    const { authored, task, samples, heldOut, openSandbox } = await authorProvenSampleFixture();
     expect(authored.status).toBe('proven');
     expect(authored.saved).not.toBeNull();
     expect(authored.proof.distinctHeldOut).toBe(3);
@@ -261,20 +262,27 @@ describe('capabilityProof', () => {
     expect(reparsed!.proof.taskDigest).toBe(authored.proof.taskDigest);
     expect(encodeCapabilityProofBytes(reparsed!.proof)).toEqual(authored.proofBytes);
 
-    const verified = await verifyCapabilityProof(reparsed!, { samples, heldOut }, { openSandbox });
+    const verified = await verifyCapabilityProof(reparsed!, { samples, heldOut }, task, { openSandbox });
     expect(verified.status).toBe('valid');
     expect(verified.valid).toBe(true);
     expect(verified.reasons).toEqual([]);
   });
 
   it('requires expected answers, binds task & threshold policy into taskDigest, rejects forged proven status on failed rows, and catches sandbox open errors', async () => {
-    const { authored, samples, heldOut, openSandbox } = await authorProvenSampleFixture();
+    const { authored, task, samples, heldOut, openSandbox } = await authorProvenSampleFixture();
     const saved = authored.saved!;
+
+    // 0. Omitting caller task MUST return stale (never falls back to saved proof task fields).
+    const noTask = await verifyCapabilityProof(saved, { samples, heldOut }, { openSandbox });
+    expect(noTask.status).toBe('stale');
+    expect(noTask.valid).toBe(false);
+    expect(noTask.reasons).toContain('invalid-task');
 
     // 1. Flat photo array (no expected answers) MUST return stale ("no expected answers"), never valid.
     const noExpectedFlat = await verifyCapabilityProof(
       saved,
       [samples[0]!.photo, samples[1]!.photo, heldOut[0]!.photo, heldOut[1]!.photo, heldOut[2]!.photo],
+      task,
       { openSandbox },
     );
     expect(noExpectedFlat.status).toBe('stale');
@@ -289,6 +297,7 @@ describe('capabilityProof', () => {
         samples,
         heldOut: [{ photo: heldOut[0]!.photo }, heldOut[1]!, heldOut[2]!],
       },
+      task,
       { openSandbox },
     );
     expect(missingOneExpected.status).toBe('stale');
@@ -310,13 +319,14 @@ describe('capabilityProof', () => {
     expect(parseSavedCapability({ ...saved, proof: missingRowProof })).toBeNull();
 
     // 5. Named loose threshold policy is bound into taskDigest; verifying under default thresholds returns stale.
+    const looseTask = {
+      kind: 'mask' as const,
+      sentence: 'Mask the blue corner badge (smoke loose policy).',
+      regionBound: { scope: 'corners' as const, maxChangedFraction: 0.06 },
+      thresholdPolicy: { name: 'smoke-loose-v1', overrides: { minCoverRequired: 0 } },
+    };
     const looseAuthoring = await authorCapability({
-      task: {
-        kind: 'mask',
-        sentence: 'Mask the blue corner badge (smoke loose policy).',
-        regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
-        thresholdPolicy: { name: 'smoke-loose-v1', overrides: { minCoverRequired: 0 } },
-      },
+      task: looseTask,
       samples,
       heldOut,
       openSandbox,
@@ -326,20 +336,23 @@ describe('capabilityProof', () => {
     expect(looseAuthoring.proof.thresholdPolicyName).toBe('smoke-loose-v1');
     expect(looseAuthoring.proof.taskDigest).not.toBe(saved.proof.taskDigest);
 
-    // Default verification refuses the loose proof (taskDigest mismatch because default policy != smoke-loose-v1).
+    // Default verification refuses the loose proof (unsupplied policy + taskDigest mismatch).
     const verifyLooseWithDefault = await verifyCapabilityProof(
       looseAuthoring.saved!,
       { samples, heldOut },
+      task,
       { openSandbox },
     );
     expect(verifyLooseWithDefault.status).toBe('stale');
+    expect(verifyLooseWithDefault.reasons).toContain('invalid-threshold-policy');
     expect(verifyLooseWithDefault.reasons).toContain('task-digest-mismatch');
 
     // Verification passing loose overrides WITHOUT a named policy is refused.
     const verifyLooseUnnamed = await verifyCapabilityProof(
       looseAuthoring.saved!,
       { samples, heldOut },
-      { openSandbox, maskThresholds: { minCoverRequired: 0 } },
+      { ...task, maskThresholds: { minCoverRequired: 0 } },
+      { openSandbox },
     );
     expect(verifyLooseUnnamed.status).toBe('stale');
     expect(verifyLooseUnnamed.reasons).toContain('invalid-threshold-policy');
@@ -348,7 +361,8 @@ describe('capabilityProof', () => {
     const verifyLooseNamed = await verifyCapabilityProof(
       looseAuthoring.saved!,
       { samples, heldOut },
-      { openSandbox, thresholdPolicy: { name: 'smoke-loose-v1', overrides: { minCoverRequired: 0 } } },
+      looseTask,
+      { openSandbox },
     );
     expect(verifyLooseNamed.status).toBe('valid');
 
@@ -359,6 +373,7 @@ describe('capabilityProof', () => {
     const resSandboxFail = await verifyCapabilityProof(
       saved,
       { samples, heldOut },
+      task,
       { openSandbox: rejectingSandbox },
     );
     expect(resSandboxFail.status).toBe('stale');
@@ -367,7 +382,7 @@ describe('capabilityProof', () => {
   });
 
   it('returns stale on a one-byte source change (both un-forged and with forged digests)', async () => {
-    const { authored, samples, heldOut, openSandbox } = await authorProvenSampleFixture();
+    const { authored, task, samples, heldOut, openSandbox } = await authorProvenSampleFixture();
     const saved = authored.saved!;
 
     // 1. One-byte edit to source without updating digests.
@@ -376,6 +391,7 @@ describe('capabilityProof', () => {
     const resEdited = await verifyCapabilityProof(
       { ...saved, source: editedSource },
       { samples, heldOut },
+      task,
       { openSandbox },
     );
     expect(resEdited.status).toBe('stale');
@@ -397,6 +413,7 @@ describe('capabilityProof', () => {
     const resOutputMismatch = await verifyCapabilityProof(
       { ...saved, source: outputChangingSource, sourceDigest: changedSourceDigest, proof: changedProof },
       { samples, heldOut },
+      task,
       { openSandbox },
     );
     expect(resOutputMismatch.status).toBe('stale');
@@ -405,11 +422,11 @@ describe('capabilityProof', () => {
   });
 
   it('returns stale on a runtime digest change, expected-answer change, and on a swapped photo', async () => {
-    const { authored, samples, heldOut, openSandbox } = await authorProvenSampleFixture();
+    const { authored, task, samples, heldOut, openSandbox } = await authorProvenSampleFixture();
     const saved = authored.saved!;
 
     // Runtime digest changed.
-    const resRuntime = await verifyCapabilityProof(saved, { samples, heldOut }, {
+    const resRuntime = await verifyCapabilityProof(saved, { samples, heldOut }, task, {
       openSandbox,
       expectedRuntimeDigest: '0'.repeat(64),
     });
@@ -428,6 +445,7 @@ describe('capabilityProof', () => {
     const resSwapped = await verifyCapabilityProof(
       saved,
       { samples, heldOut: swappedHeldOut },
+      task,
       { openSandbox },
     );
     expect(resSwapped.status).toBe('stale');
@@ -450,6 +468,7 @@ describe('capabilityProof', () => {
     const resTaskChanged = await verifyCapabilityProof(
       saved,
       { samples, heldOut: alteredHeldOut },
+      task,
       { openSandbox },
     );
     expect(resTaskChanged.status).toBe('stale');
@@ -525,5 +544,306 @@ describe('capabilityProof', () => {
       expect(parseSavedCapability(poisonedProof)).toBeNull();
       expect(parseSavedCapabilityJson(JSON.stringify(poisonedProof))).toBeNull();
     }
+  });
+
+  it('uses ONLY the caller frozen task for digesting, sandbox config, and scoring — defeating forged taskDigest, unsupplied policy, and post-entry mask mutation', async () => {
+    const openSandbox = createVmSandboxFactory();
+    const makeFlat = (id: string, layout: number): CapabilityNamedPhoto => {
+      const p = makeDistinctCornerPhoto(id, layout, null);
+      return p;
+    };
+
+    // 1. Measurement spec spoofing: program returns 12. Strict task caps at 10; permissive caps at 20.
+    const measure12Source = 'function run(photo, std, summary) { const o = std.f64(1); o[0] = 12; return o; }';
+    const mSamples = [
+      { photo: makeFlat('ms1', 0), expected: { kind: 'measure' as const, min: [0], max: [20] } },
+    ];
+    const mHeldOut = [
+      { photo: makeFlat('mh1', 2), expected: { kind: 'measure' as const, min: [0], max: [20] } },
+      { photo: makeFlat('mh2', 3), expected: { kind: 'measure' as const, min: [0], max: [20] } },
+      { photo: makeFlat('mh3', 4), expected: { kind: 'measure' as const, min: [0], max: [20] } },
+    ];
+    const strictTask = {
+      kind: 'measure' as const,
+      sentence: 'Measure constant value <= 10.',
+      measurementSpec: { count: 1, min: 0, max: 10 },
+    };
+    const permissiveTask = {
+      kind: 'measure' as const,
+      sentence: 'Measure constant value <= 20.',
+      measurementSpec: { count: 1, min: 0, max: 20 },
+    };
+
+    const strictAuth = await authorCapability({
+      task: strictTask,
+      samples: mSamples,
+      heldOut: mHeldOut,
+      openSandbox,
+      author: async () => ({ source: measure12Source }),
+    });
+    expect(strictAuth.status).toBe('refused');
+
+    const permissiveAuth = await authorCapability({
+      task: permissiveTask,
+      samples: mSamples,
+      heldOut: mHeldOut,
+      openSandbox,
+      author: async () => ({ source: measure12Source }),
+    });
+    expect(permissiveAuth.status).toBe('proven');
+
+    // Forge strict taskDigest into permissive record and recompute proofDigest.
+    const forgedProofBase = {
+      ...permissiveAuth.saved!.proof,
+      taskDigest: strictAuth.proof.taskDigest,
+    };
+    const forgedRecord = {
+      ...permissiveAuth.saved!,
+      proof: {
+        ...forgedProofBase,
+        proofDigest: computeCapabilityProofDigest(forgedProofBase),
+      },
+    };
+    const replayStrict = await verifyCapabilityProof(
+      forgedRecord,
+      { samples: mSamples, heldOut: mHeldOut, task: strictTask },
+      { openSandbox, task: strictTask },
+    );
+    expect(replayStrict.status).toBe('stale');
+    expect(replayStrict.valid).toBe(false);
+
+    // 2. Saved record naming a policy the caller did NOT supply (even with forged default taskDigest) MUST be stale.
+    const { authored: defaultMaskAuth, samples, heldOut } = await authorProvenSampleFixture();
+    const looseMaskAuth = await authorCapability({
+      task: {
+        kind: 'mask',
+        sentence: 'Mask blue badge.',
+        regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
+        thresholdPolicy: { name: 'unsupplied-loose-v1', overrides: { minCoverRequired: 0 } },
+      },
+      samples,
+      heldOut,
+      openSandbox,
+      author: async () => ({ source: VALID_BLUE_CORNER_SOURCE }),
+    });
+    expect(looseMaskAuth.status).toBe('proven');
+    const forgedPolicyProofBase = {
+      ...looseMaskAuth.saved!.proof,
+      taskDigest: defaultMaskAuth.saved!.proof.taskDigest,
+    };
+    const forgedPolicyRecord = {
+      ...looseMaskAuth.saved!,
+      proof: {
+        ...forgedPolicyProofBase,
+        proofDigest: computeCapabilityProofDigest(forgedPolicyProofBase),
+      },
+    };
+    const replayUnsuppliedPolicy = await verifyCapabilityProof(
+      forgedPolicyRecord,
+      { samples, heldOut },
+      {
+        openSandbox,
+        task: {
+          kind: 'mask',
+          regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
+        },
+      },
+    );
+    expect(replayUnsuppliedPolicy.status).toBe('stale');
+    expect(replayUnsuppliedPolicy.valid).toBe(false);
+
+    // 3. Mutating a reference mask in-place after entry (inside openSandbox, after hashing and before scoring)
+    // MUST NOT change verification from stale to valid.
+    const refMask = new Uint8Array(32 * 32);
+    for (let y = 28; y < 32; y += 1) {
+      for (let x = 26; x < 32; x += 1) {
+        refMask[y * 32 + x] = 255;
+      }
+    }
+    const refSamples = [
+      { photo: samples[0]!.photo, expected: { kind: 'mask' as const, referenceMask: refMask.slice() } },
+      samples[1]!,
+    ];
+    const refHeldOut = [
+      { photo: heldOut[0]!.photo, expected: { kind: 'mask' as const, referenceMask: refMask.slice() } },
+      heldOut[1]!,
+      { photo: heldOut[2]!.photo, expected: { kind: 'mask' as const, referenceMask: refMask.slice() } },
+    ];
+    const refAuth = await authorCapability({
+      task: {
+        kind: 'mask',
+        sentence: 'Mask blue corner against reference.',
+        regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
+      },
+      samples: refSamples,
+      heldOut: refHeldOut,
+      openSandbox,
+      author: async () => ({ source: VALID_BLUE_CORNER_SOURCE }),
+    });
+    expect(refAuth.status).toBe('proven');
+
+    // Pass a mutable referenceMask initially matching the authored mask, then mutate it to all-zeros
+    // inside openSandbox (after taskDigest hashing, before scoring): with entry snapshotting, scoring
+    // STILL uses the entry snapshot and returns valid; conversely, passing a wrong referenceMask and
+    // mutating it to the right one inside openSandbox MUST stay stale!
+    const mutableRef = refMask.slice();
+    const mutatingSandbox: CapabilitySandboxFactory = async (def) => {
+      // Flip every pixel of mutableRef to corrupt it after hashing and before scoring.
+      mutableRef.fill(0);
+      return openSandbox(def);
+    };
+    const verifyProtectedFromMutation = await verifyCapabilityProof(
+      refAuth.saved!,
+      {
+        samples: [
+          { photo: refSamples[0]!.photo, expected: { kind: 'mask' as const, referenceMask: mutableRef } },
+          refSamples[1]!,
+        ],
+        heldOut: refHeldOut,
+      },
+      {
+        kind: 'mask',
+        regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
+      },
+      { openSandbox: mutatingSandbox },
+    );
+    expect(verifyProtectedFromMutation.status).toBe('valid');
+    expect(verifyProtectedFromMutation.valid).toBe(true);
+
+    // Conversely, forge a record whose taskDigest matches a WRONG referenceMask (wrong pixels at top-left),
+    // then mutate that referenceMask in-place inside openSandbox to match the actual output:
+    // without entry snapshotting this turned score-mismatch into valid; with entry snapshotting it stays stale!
+    const wrongRef = new Uint8Array(32 * 32);
+    for (let y = 0; y < 4; y += 1) {
+      for (let x = 0; x < 6; x += 1) {
+        wrongRef[y * 32 + x] = 255;
+      }
+    }
+    const wrongRefAuth = await authorCapability({
+      task: {
+        kind: 'mask',
+        sentence: 'Wrong reference mask task.',
+        regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
+      },
+      samples: [
+        { photo: refSamples[0]!.photo, expected: { kind: 'mask', referenceMask: wrongRef.slice() } },
+        refSamples[1]!,
+      ],
+      heldOut: refHeldOut,
+      limits: { maxAttempts: 1 },
+      openSandbox,
+      author: async () => ({ source: VALID_BLUE_CORNER_SOURCE }),
+    });
+    const forgedWrongRefBase = {
+      ...refAuth.saved!.proof,
+      taskDigest: wrongRefAuth.proof.taskDigest,
+    };
+    const forgedWrongRefRecord = {
+      ...refAuth.saved!,
+      proof: {
+        ...forgedWrongRefBase,
+        proofDigest: computeCapabilityProofDigest(forgedWrongRefBase),
+      },
+    };
+    const toctouRef = wrongRef.slice();
+    const toctouSandbox: CapabilitySandboxFactory = async (def) => {
+      // Attempt TOCTOU: replace wrongRef with matching refMask after hashing and before scoring.
+      toctouRef.set(refMask);
+      return openSandbox(def);
+    };
+    const toctouReplay = await verifyCapabilityProof(
+      forgedWrongRefRecord,
+      {
+        samples: [
+          { photo: refSamples[0]!.photo, expected: { kind: 'mask', referenceMask: toctouRef } },
+          refSamples[1]!,
+        ],
+        heldOut: refHeldOut,
+      },
+      {
+        kind: 'mask',
+        regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
+      },
+      { openSandbox: toctouSandbox },
+    );
+    expect(toctouReplay.status).toBe('stale');
+    expect(toctouReplay.valid).toBe(false);
+    expect(toctouReplay.reasons).toContain('score-mismatch');
+
+    // 4. authorCapability snapshots task and referenceMask at entry: mutating them inside the author callback has zero effect.
+    const authorMutableRef = refMask.slice();
+    const authorMutableTask = {
+      kind: 'mask' as const,
+      sentence: 'Mask blue corner against reference.',
+      regionBound: { scope: 'corners' as const, maxChangedFraction: 0.06 },
+    };
+    const snapshottedAuth = await authorCapability({
+      task: authorMutableTask,
+      samples: [
+        { photo: refSamples[0]!.photo, expected: { kind: 'mask', referenceMask: authorMutableRef } },
+        refSamples[1]!,
+      ],
+      heldOut: refHeldOut,
+      openSandbox,
+      author: async () => {
+        authorMutableRef.fill(0);
+        (authorMutableTask.regionBound as { maxChangedFraction: number }).maxChangedFraction = 0.25;
+        return { source: VALID_BLUE_CORNER_SOURCE };
+      },
+    });
+    expect(snapshottedAuth.status).toBe('proven');
+    expect(snapshottedAuth.proof.taskDigest).toBe(refAuth.proof.taskDigest);
+    expect(snapshottedAuth.proof.regionBound?.maxChangedFraction).toBe(0.06);
+
+    // 5. Parser and verifier reject duplicate digests inside heldOut/samples and inflated distinctHeldOut.
+    const dupHeldDigestBase = {
+      ...defaultMaskAuth.saved!.proof,
+      heldOutPhotoDigests: [
+        defaultMaskAuth.saved!.proof.heldOutPhotoDigests[0]!,
+        defaultMaskAuth.saved!.proof.heldOutPhotoDigests[0]!,
+        defaultMaskAuth.saved!.proof.heldOutPhotoDigests[2]!,
+      ],
+    };
+    const dupHeldDigestProof = {
+      ...dupHeldDigestBase,
+      proofDigest: computeCapabilityProofDigest(dupHeldDigestBase),
+    };
+    expect(parseSavedCapability({ ...defaultMaskAuth.saved!, proof: dupHeldDigestProof })).toBeNull();
+
+    // Two held-out near-duplicates of each other count as 1 family; inflating distinctHeldOut in proof returns stale.
+    const nearH0 = heldOut[0]!.photo.rgba.slice();
+    nearH0[0] = 240;
+    const heldOut4 = [
+      heldOut[0]!,
+      { photo: { ...heldOut[0]!.photo, id: 'near-h0', rgba: nearH0 }, expected: heldOut[0]!.expected },
+      heldOut[1]!,
+      heldOut[2]!,
+    ];
+    const famTask = {
+      kind: 'mask' as const,
+      sentence: 'Mask blue corner badge.',
+      regionBound: { scope: 'corners' as const, maxChangedFraction: 0.06 },
+    };
+    const famAuth = await authorCapability({
+      task: famTask,
+      samples,
+      heldOut: heldOut4,
+      openSandbox,
+      author: async () => ({ source: VALID_BLUE_CORNER_SOURCE }),
+    });
+    expect(famAuth.status).toBe('proven');
+    expect(famAuth.proof.distinctHeldOut).toBe(3);
+    const famVerifyOk = await verifyCapabilityProof(famAuth.saved!, { samples, heldOut: heldOut4 }, famTask, { openSandbox });
+    expect(famVerifyOk.valid).toBe(true);
+    const inflatedBase = { ...famAuth.saved!.proof, distinctHeldOut: 4 };
+    const inflatedProof = { ...inflatedBase, proofDigest: computeCapabilityProofDigest(inflatedBase) };
+    const famVerifyInflated = await verifyCapabilityProof(
+      { ...famAuth.saved!, proof: inflatedProof },
+      { samples, heldOut: heldOut4 },
+      famTask,
+      { openSandbox },
+    );
+    expect(famVerifyInflated.status).toBe('stale');
+    expect(famVerifyInflated.reasons).toContain('insufficient-held-out');
   });
 });

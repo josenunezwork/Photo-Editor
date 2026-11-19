@@ -538,12 +538,13 @@ function run(photo, std, summary) {
       { photo: brightH3, expected: { kind: 'measure' as const, min: [225], max: [240] } },
     ];
 
+    const measureTask = {
+      kind: 'measure' as const,
+      sentence: 'Measure the mean red channel value.',
+      measurementSpec: { count: 1, min: 0, max: 255 },
+    };
     const mRes = await authorCapability({
-      task: {
-        kind: 'measure',
-        sentence: 'Measure the mean red channel value.',
-        measurementSpec: { count: 1, min: 0, max: 255 },
-      },
+      task: measureTask,
       samples: mSamples,
       heldOut: mHeldOut,
       openSandbox,
@@ -553,6 +554,7 @@ function run(photo, std, summary) {
     const mVer = await verifyCapabilityProof(
       mRes.saved!,
       { samples: mSamples, heldOut: mHeldOut },
+      measureTask,
       { openSandbox },
     );
     expect(mVer.valid).toBe(true);
@@ -581,11 +583,12 @@ function run(photo, std, summary) {
       { photo: brightH3, expected: { kind: 'verdict' as const, pass: true } },
     ];
 
+    const verdictTask = {
+      kind: 'verdict' as const,
+      sentence: 'Reject very dark frames as blank placeholders.',
+    };
     const vRes = await authorCapability({
-      task: {
-        kind: 'verdict',
-        sentence: 'Reject very dark frames as blank placeholders.',
-      },
+      task: verdictTask,
       samples: vSamples,
       heldOut: vHeldOut,
       openSandbox,
@@ -595,6 +598,7 @@ function run(photo, std, summary) {
     const vVer = await verifyCapabilityProof(
       vRes.saved!,
       { samples: vSamples, heldOut: vHeldOut },
+      verdictTask,
       { openSandbox },
     );
     expect(vVer.valid).toBe(true);
@@ -871,5 +875,103 @@ function run(photo, std, summary) {
     });
     expect(openFailRes.status).toBe('refused');
     expect(openFailRes.refusalReason).toBe('sandbox-open-failed');
+  });
+
+  it('refuses exact duplicates within held-out or samples before any author call and counts distinctHeldOut by held-out similarity families', async () => {
+    const openSandbox = createVmSandboxFactory();
+    const { samples, heldOut } = makeStandardMaskSplit();
+
+    // 1. Three exact copies of one photo under three held-out IDs MUST be refused before any author call.
+    let authorCalls = 0;
+    const dupHeldOutRes = await authorCapability({
+      task: {
+        kind: 'mask',
+        sentence: 'Mask blue badge.',
+        regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
+      },
+      samples,
+      heldOut: [
+        { photo: { ...heldOut[0]!.photo, id: 'dup-h1', rgba: heldOut[0]!.photo.rgba.slice() }, expected: POSITIVE_BOX_EXPECTED },
+        { photo: { ...heldOut[0]!.photo, id: 'dup-h2', rgba: heldOut[0]!.photo.rgba.slice() }, expected: POSITIVE_BOX_EXPECTED },
+        { photo: { ...heldOut[1]!.photo, id: 'dup-h3', rgba: heldOut[1]!.photo.rgba.slice() }, expected: EMPTY_EXPECTED },
+      ],
+      openSandbox,
+      author: async () => {
+        authorCalls += 1;
+        return { source: GOOD_BLUE_CORNER };
+      },
+    });
+    expect(dupHeldOutRes.status).toBe('refused');
+    expect(authorCalls).toBe(0);
+
+    // 2. Exact duplicate inside samples MUST be refused before any author call.
+    const dupSampleRes = await authorCapability({
+      task: {
+        kind: 'mask',
+        sentence: 'Mask blue badge.',
+        regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
+      },
+      samples: [
+        samples[0]!,
+        { photo: { ...samples[0]!.photo, id: 'dup-s2', rgba: samples[0]!.photo.rgba.slice() }, expected: POSITIVE_BOX_EXPECTED },
+      ],
+      heldOut,
+      openSandbox,
+      author: async () => {
+        authorCalls += 1;
+        return { source: GOOD_BLUE_CORNER };
+      },
+    });
+    expect(dupSampleRes.status).toBe('refused');
+    expect(authorCalls).toBe(0);
+
+    // 3. Two near-duplicate held-out photos of EACH OTHER (not exact copies, not look-alikes of samples)
+    // count as ONE similarity family toward distinctHeldOut. With only 1 other distinct held-out photo,
+    // total distinct held-out families is 2 < 3 -> refused before any author call.
+    const nearCopyOfH0 = heldOut[0]!.photo.rgba.slice();
+    nearCopyOfH0[0] = 240; // tiny 1-pixel tweak: different digest, correlation ~0.999 with heldOut[0]
+    const twoFamiliesRes = await authorCapability({
+      task: {
+        kind: 'mask',
+        sentence: 'Mask blue badge.',
+        regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
+      },
+      samples,
+      heldOut: [
+        heldOut[0]!,
+        { photo: { ...heldOut[0]!.photo, id: 'near-copy-h0', rgba: nearCopyOfH0 }, expected: POSITIVE_BOX_EXPECTED },
+        heldOut[1]!,
+      ],
+      openSandbox,
+      author: async () => {
+        authorCalls += 1;
+        return { source: GOOD_BLUE_CORNER };
+      },
+    });
+    expect(twoFamiliesRes.status).toBe('refused');
+    expect(twoFamiliesRes.proof.distinctHeldOut).toBe(2);
+    expect(authorCalls).toBe(0);
+
+    // 4. With 3 distinct held-out similarity families across 4 rows ({h0, near-copy-h0}, {h1}, {h2}),
+    // authoring succeeds and reports distinctHeldOut === 3 (families, NOT 4 rows).
+    const threeFamiliesRes = await authorCapability({
+      task: {
+        kind: 'mask',
+        sentence: 'Mask blue badge.',
+        regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
+      },
+      samples,
+      heldOut: [
+        heldOut[0]!,
+        { photo: { ...heldOut[0]!.photo, id: 'near-copy-h0', rgba: nearCopyOfH0 }, expected: POSITIVE_BOX_EXPECTED },
+        heldOut[1]!,
+        heldOut[2]!,
+      ],
+      openSandbox,
+      author: async () => ({ source: GOOD_BLUE_CORNER }),
+    });
+    expect(threeFamiliesRes.status).toBe('proven');
+    expect(threeFamiliesRes.proof.heldOut).toHaveLength(4);
+    expect(threeFamiliesRes.proof.distinctHeldOut).toBe(3);
   });
 });
