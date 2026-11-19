@@ -1462,6 +1462,45 @@ describe('preallocated fresh project snapshots', () => {
     expect(unscaled.height).toBe(80);
   });
 
+  it('downsamples non-integer scales with area weighting so fine strokes stay centered and transparent pixels never darken edges', () => {
+    // A 1-px dark vertical stripe on white at x=5 in a 10×4 image scaled to 7×3 splits across destination bins smoothly.
+    const w = 10;
+    const h = 4;
+    const src = new Uint8Array(w * h * 4);
+    src.fill(255);
+    for (let y = 0; y < h; y += 1) {
+      const p = (y * w + 5) * 4;
+      src[p] = 0;
+      src[p + 1] = 0;
+      src[p + 2] = 0;
+      src[p + 3] = 255;
+    }
+    const down = downsamplePixelBuffer({ width: w, height: h, data: src }, 7);
+    expect(down.width).toBe(7);
+    expect(down.height).toBe(3);
+    // Source x=5 covers destination interval [3.5, 4.2): 0.5 overlap with bin 3 and 0.2 overlap with bin 4.
+    expect(down.data[3 * 4]).toBe(128);
+    expect(down.data[4 * 4]).toBe(204);
+    expect(down.data[2 * 4]).toBe(255);
+
+    // Transparent black beside opaque white must keep RGB white rather than darkening edges.
+    const alphaSrc = new Uint8Array(4 * 2 * 4);
+    for (let y = 0; y < 2; y += 1) {
+      for (let x = 0; x < 4; x += 1) {
+        const p = (y * 4 + x) * 4;
+        if (x < 2) {
+          alphaSrc[p] = 255;
+          alphaSrc[p + 1] = 255;
+          alphaSrc[p + 2] = 255;
+          alphaSrc[p + 3] = 255;
+        }
+      }
+    }
+    const alphaDown = downsamplePixelBuffer({ width: 4, height: 2, data: alphaSrc }, 2);
+    expect(alphaDown.data[0]).toBe(255);
+    expect(alphaDown.data[3]).toBe(255);
+  });
+
   it('stores the base raster source once across unadjusted and adjusted editable snapshots while persisting adjustments as data', async () => {
     const width = 64;
     const height = 48;
