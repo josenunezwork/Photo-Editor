@@ -35,6 +35,7 @@ import {
 import { openNodeCapabilitySandbox } from './catalogue/capabilityNodeSandbox';
 import {
   CAPABILITY_AUTHOR_HELP,
+  loadSortedPhotosFromDirectory,
   openValidatedOutputDir,
   runCapabilityAuthorCli,
   writeExclusiveAnchoredProof,
@@ -43,7 +44,9 @@ import { decodeSource } from './marketplaceBatch/decode';
 
 const SMB_ROOT = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb';
 const SMB_MAILBOXES_DIR = join(SMB_ROOT, 'mailboxes');
+const SMB_CMYK_LOCKER = join(SMB_ROOT, 'lockers', '59-High_School_3_Tier.jpg');
 const HAS_SMB_FIXTURES = existsSync(SMB_MAILBOXES_DIR);
+const HAS_SMB_CMYK_LOCKER = existsSync(SMB_CMYK_LOCKER);
 
 function makePngBuffer(width: number, height: number, draw: (rgba: Uint8Array) => void): Buffer {
   const png = new PNG({ width, height });
@@ -676,6 +679,37 @@ function run(photo, std, summary) {
       await rm(work, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(!HAS_SMB_CMYK_LOCKER)('decodes CMYK JPEG (59-High_School_3_Tier.jpg) via lazy sRGB colour decoder and closes it cleanly in finally', async () => {
+    const work = await mkdtemp(join(tmpdir(), 'gimpshop-capauthor-cmyk-'));
+    const privateTmp = join(work, 'private-tmp');
+    const previousTmpdir = process.env.TMPDIR;
+    try {
+      const photosDir = join(work, 'photos');
+      await mkdir(photosDir, { recursive: true });
+      await mkdir(privateTmp, { recursive: true });
+      const cmykBytes = await readFile(SMB_CMYK_LOCKER);
+      // Confirm raw decodeSource rejects this CMYK JPEG before decodeSourceSrgb handles it.
+      expect(decodeSource(new Uint8Array(cmykBytes.buffer, cmykBytes.byteOffset, cmykBytes.byteLength)).ok).toBe(false);
+      await writeFile(join(photosDir, '01-cmyk.jpg'), cmykBytes);
+      await writeFile(join(photosDir, '02-srgb.png'), makePngBuffer(16, 16, () => {}));
+
+      process.env.TMPDIR = privateTmp;
+      const loaded = await loadSortedPhotosFromDirectory(photosDir);
+      expect(loaded).toHaveLength(2);
+      const cmykPhoto = loaded.find((p) => p.id === '01-cmyk.jpg');
+      expect(cmykPhoto).toBeDefined();
+      expect(cmykPhoto!.width).toBeGreaterThan(100);
+      expect(cmykPhoto!.height).toBeGreaterThan(100);
+      expect(cmykPhoto!.rgba.byteLength).toBe(cmykPhoto!.width * cmykPhoto!.height * 4);
+      // Browser decoder cleaned up its temp profile directory on close().
+      expect(await readdir(privateTmp)).toEqual([]);
+    } finally {
+      if (previousTmpdir === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previousTmpdir;
+      await rm(work, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
 
 /**

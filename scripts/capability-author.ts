@@ -61,7 +61,12 @@ import {
 } from '@/lib/automation/generalImage/capability/capabilityScoring';
 
 import { openNodeCapabilitySandbox } from './catalogue/capabilityNodeSandbox';
-import { decodeSource } from './marketplaceBatch/decode';
+import {
+  BrowserColorDecoderUnavailableError,
+  decodeSourceSrgb,
+  startBrowserColorDecoder,
+  type BrowserColorDecoder,
+} from './marketplaceBatch/decode';
 
 export interface ScriptedCandidateProgram {
   readonly source: string;
@@ -490,22 +495,45 @@ export async function loadSortedPhotosFromDirectory(
   }
 
   const photos: CapabilityNamedPhoto[] = [];
-  for (const rel of relPaths) {
-    const target = await realpath(join(root, rel));
-    if (!isStrictlyInsideDir(root, target)) {
-      throw new Error(`Refusing photo resolving outside photos directory: ${rel}`);
+  let browserDecoderPromise: Promise<BrowserColorDecoder> | undefined;
+  try {
+    for (const rel of relPaths) {
+      const target = await realpath(join(root, rel));
+      if (!isStrictlyInsideDir(root, target)) {
+        throw new Error(`Refusing photo resolving outside photos directory: ${rel}`);
+      }
+      const raw = await readFile(target);
+      const bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+      let decoded;
+      try {
+        decoded = await decodeSourceSrgb(bytes, () => (browserDecoderPromise ??= startBrowserColorDecoder()));
+      } catch (err) {
+        if (err instanceof BrowserColorDecoderUnavailableError) {
+          throw new Error(
+            `Failed to decode photo '${rel}': colour-managed sRGB browser decoder is unavailable (${err.message}).`,
+          );
+        }
+        throw err;
+      }
+      if (!decoded.ok) {
+        throw new Error(`Failed to decode photo '${rel}': ${decoded.reason}`);
+      }
+      photos.push(Object.freeze({
+        id: rel,
+        width: decoded.source.width,
+        height: decoded.source.height,
+        rgba: decoded.source.rgba,
+      }));
     }
-    const raw = await readFile(target);
-    const decoded = decodeSource(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength));
-    if (!decoded.ok) {
-      throw new Error(`Failed to decode photo '${rel}': ${decoded.reason}`);
+  } finally {
+    if (browserDecoderPromise) {
+      try {
+        const decoder = await browserDecoderPromise;
+        await decoder.close();
+      } catch {
+        // Best-effort close if browser decoder startup failed or already closed.
+      }
     }
-    photos.push(Object.freeze({
-      id: rel,
-      width: decoded.source.width,
-      height: decoded.source.height,
-      rgba: decoded.source.rgba,
-    }));
   }
   return Object.freeze(photos);
 }
