@@ -903,4 +903,47 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     expect(touchHit!.touchesProduct).toBe(true);
     expect(touchHit!.onPlainBackground).toBe(false);
   });
+
+  it('keeps distinct size tiers aligned when a larger resolution tier dominates a learned corner mark', () => {
+    const paintBadgeVariant = (img: BrandMarkRaster, x: number, y: number, w: number, h: number, pillShare: number) => {
+      const pillH = Math.max(8, Math.round(h * pillShare));
+      const border = Math.max(1, Math.round(pillH * 0.09));
+      paintRect(img, x, y, w, pillH, [24, 24, 24]);
+      paintRect(img, x + border, y + border, w - border * 2, pillH - border * 2, [146, 174, 206]);
+      const letterY = y + Math.round(pillH * 0.28);
+      const letterH = Math.max(2, Math.round(pillH * 0.36));
+      for (let k = 0; k < 7; k++) {
+        paintRect(img, x + Math.round(w * (0.12 + k * 0.11)), letterY, Math.max(2, Math.round(w * 0.06)), letterH, [26, 28, 34]);
+      }
+      // Tagline near the bottom edge so different vertical pill proportions shift rows in 96x32 space.
+      const tagY = y + h - Math.max(2, Math.round(h * 0.14));
+      const tagH = Math.max(1, Math.round(h * 0.10));
+      for (let k = 0; k < 14; k++) {
+        paintRect(img, x + Math.round(w * (0.10 + k * 0.056)), tagY, Math.max(1, Math.round(w * 0.025)), tagH, [48, 48, 48]);
+      }
+    };
+
+    // 4 small-tier 320x320 photos (19.1% width, 6.9% height, compact pill proportion).
+    const smallTier = [0, 1, 2, 3].map(i => {
+      const img = canvas(320, 320);
+      paintRect(img, 36 + i * 16, 20 + i * 12, 110 + i * 8, 195 - i * 8, [65 + i * 38, 95 + i * 12, 155 - i * 24]);
+      paintBadgeVariant(img, 256, 294, 61, 22, 0.72);
+      return img;
+    });
+    // 8 large-tier 1000x1000 photos (24.7% width, 8.2% height, taller pill proportion shifted down ~1 patch row).
+    const largeTier = [0, 1, 2, 3, 4, 5, 6, 7].map(i => {
+      const img = canvas(1000, 1000);
+      paintRect(img, 140 + i * 30, 80 + i * 22, 360 + (i % 3) * 40, 620 - i * 18, [80 + i * 20, 130 - i * 10, 70 + (i % 4) * 35]);
+      paintBadgeVariant(img, 744, 912, 247, 82, 0.78);
+      return img;
+    });
+
+    const set = learnBrandMarks([...smallTier, ...largeTier]);
+    for (const img of [...smallTier, ...largeTier]) {
+      const hit = findBrandMark(img, set);
+      expect(hit).not.toBeNull();
+      expect(hit!.hasUnexplainedInk).toBe(false);
+      expect(hit!.onPlainBackground).toBe(true);
+    }
+  });
 });
