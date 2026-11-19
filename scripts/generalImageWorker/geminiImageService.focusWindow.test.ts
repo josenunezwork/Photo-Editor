@@ -4,7 +4,7 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
-import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameImageService, createGeminiImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, selectGeminiFullFramePlan } from './geminiImageService';
+import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameImageService, createGeminiImageService, createGeminiOriginalReferenceImageService, focusWindowHasEnoughExteriorAnchors, GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, selectGeminiFullFramePlan } from './geminiImageService';
 import { createGeminiFrameMapping, cropGeminiFocusWindow, geminiPasteWeights, planGeminiFocusWindow, prepareGeminiFullFrame, prepareGeminiFullFrameMask } from './geminiFrameMapping';
 
 const model = 'gemini-nano-banana-2.1';
@@ -140,6 +140,50 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     // Unmasked 1500x1000 (> 1024) -> 2K full frame; unmasked 1000x1000 (<= 1024) -> 1K full frame.
     expect(selectGeminiFullFramePlan(1500, 1000, null, 'Harmonize lighting.', 'auto', 'auto')).toMatchObject({ imageSize: '2K', focus: null });
     expect(selectGeminiFullFramePlan(1000, 1000, null, 'Harmonize lighting.', 'auto', 'auto')).toMatchObject({ imageSize: '1K', focus: null });
+  });
+
+  it('falls back to full frame when a wide text mask on a studio-white photo leaves too few unmasked exterior anchors inside the focus crop (T3 IE1)', () => {
+    const w = 1000, h = 1000;
+    const studio = new Uint8Array(w * h * 4).fill(255);
+    // Textured mailbox body inside [300..720) x [190..660) + bottom-right branding anchor [680..960) x [860..960).
+    for (let y = 190; y < 660; y++) {
+      for (let x = 300; x < 720; x++) {
+        const seam = (y % 18 === 0 || x % 24 === 0) ? 75 : 185;
+        const off = (y * w + x) * 4;
+        studio[off] = studio[off + 1] = studio[off + 2] = seam;
+      }
+    }
+    for (let y = 860; y < 960; y++) {
+      for (let x = 680; x < 960; x++) {
+        const mark = ((x + y) % 6 < 3) ? 60 : 210;
+        const off = (y * w + x) * 4;
+        studio[off] = studio[off + 1] = studio[off + 2] = mark;
+      }
+    }
+    // Wide text mask covering most of the upper/middle mailbox (same footprint as T3 region_3).
+    const wideTextMask = new Uint8Array(w * h * 4);
+    for (let y = 214; y < 604; y++) {
+      for (let x = 278; x < 726; x++) {
+        wideTextMask[(y * w + x) * 4 + 3] = 255;
+      }
+    }
+    const withoutSource = selectGeminiFullFramePlan(w, h, wideTextMask, 'LOCAL EDIT: Remove red promotional text.', 'auto', 'auto');
+    expect(withoutSource?.focus).not.toBeNull();
+    expect(focusWindowHasEnoughExteriorAnchors(studio, wideTextMask, w, h, withoutSource!.focus!)).toBe(false);
+
+    const withSource = selectGeminiFullFramePlan(w, h, wideTextMask, 'LOCAL EDIT: Remove red promotional text.', 'auto', 'auto', false, studio);
+    expect(withSource).toMatchObject({ imageSize: '1K', canvas: { width: 1024, height: 1024 }, focus: null });
+
+    // A tighter single-word mask that leaves ample exterior anchors inside the focus crop still keeps the focus window.
+    const smallMask = new Uint8Array(w * h * 4);
+    for (let y = 240; y < 310; y++) {
+      for (let x = 340; x < 640; x++) {
+        smallMask[(y * w + x) * 4 + 3] = 255;
+      }
+    }
+    const tightPlan = selectGeminiFullFramePlan(w, h, smallMask, 'LOCAL EDIT: Remove red promotional text.', 'auto', 'auto', false, studio);
+    expect(tightPlan?.focus).not.toBeNull();
+    expect(focusWindowHasEnoughExteriorAnchors(studio, smallMask, w, h, tightPlan!.focus!)).toBe(true);
   });
 
   it('sends zero reference bytes when approvedReference is absent, attaches only when disclosed, and fails closed if undisclosed', async () => {
