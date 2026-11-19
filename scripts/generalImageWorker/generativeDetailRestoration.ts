@@ -1,7 +1,13 @@
+import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
 import { inwardFeatherWeights, PIXEL_LOCK_INWARD_FEATHER_PX } from '@/lib/automation/generalImage/pixelLock';
 
 /** Generative re-rendering softens detail it was never asked to edit; source detail returns wherever no structural change is measured. */
-export const GENERATIVE_DETAIL_RESTORATION_VERSION = 2;
+export const GENERATIVE_DETAIL_RESTORATION_VERSION = 3;
+export type DetailRestorationIntent = 'removal' | 'uniform-fill' | 'recolor' | 'tone' | 'structural';
+export interface GenerativeDetailRestorationOptions {
+  readonly prompt?: string;
+  readonly intent?: DetailRestorationIntent;
+}
 export interface GenerativeDetailRestoration {
   readonly pixels: Uint8Array;
   readonly measurements: Readonly<{ detailRestorationVersion: number; detailSourceFraction: number; detailCandidateFraction: number }>;
@@ -116,9 +122,28 @@ function sharedShift(delta: Float64Array, valid: Int32Array, weights: Float64Arr
  * which the transport already restored to source. Low bands are compared in encoded sRGB, where codec and
  * model softening preserve local means. Structurally unchanged areas take source detail plus the candidate's
  * low-band tone, changed areas keep the candidate exactly, and the seam is feathered in linear light.
+ * For removal, uniform-fill and recolour intents, source structure is never reintroduced inside the target mask.
  */
-export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Array, mask: Uint8Array | null, width: number, height: number, mode: 'local' | 'tone' | 'structural' = 'structural'): GenerativeDetailRestoration {
+export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Array, mask: Uint8Array | null, width: number, height: number, mode: 'local' | 'tone' | 'structural' = 'structural', options?: GenerativeDetailRestorationOptions): GenerativeDetailRestoration {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || source.length !== width * height * 4 || candidate.length !== source.length || mask !== null && mask.length !== source.length) throw new Error('Generative detail restoration dimensions are invalid.');
+  const intent = options?.intent ?? (options?.prompt ? classifyDetailRestorationIntent(options.prompt) : null);
+  if (intent !== null && isNoSourceRestoreIntent(intent) && mask !== null) {
+    // Removal, uniform fill, and recolour keep the candidate verbatim inside the target mask and restore source verbatim outside it.
+    const output = new Uint8Array(candidate);
+    let active = 0;
+    for (let offset = 0; offset < output.length; offset += 4) {
+      if (mask[offset + 3] === 0) {
+        output[offset] = source[offset]!;
+        output[offset + 1] = source[offset + 1]!;
+        output[offset + 2] = source[offset + 2]!;
+        output[offset + 3] = source[offset + 3]!;
+      } else {
+        output[offset + 3] = source[offset + 3]!;
+        if (source[offset + 3] !== 0) active++;
+      }
+    }
+    return { pixels: output, measurements: summary(0, active ? 1 : 0) };
+  }
   if (mode === 'local' && mask !== null) mode = 'structural';
   if (mode === 'tone') return transferTone(source, candidate, mask, width, height);
   // Outside-mask pixels always come verbatim from source so detail restoration can never write or retain outside changes.
@@ -187,12 +212,13 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
     }
   }
 
-  const delta = new Float64Array(cells * 3), magnitude = new Float64Array(cells), lab = new Float64Array(6);
+  const delta = new Float64Array(cells * 3), magnitude = new Float64Array(cells), chromaDrop = new Float64Array(cells), lab = new Float64Array(6);
   const valid = Int32Array.from({ length: cells }, (_, index) => index).filter(index => weights[index]! > 0);
   for (const index of valid) {
     oklab(detection, index * 6, lab, 0); oklab(detection, index * 6 + 3, lab, 3);
     for (let channel = 0; channel < 3; channel++) delta[index * 3 + channel] = lab[3 + channel]! - lab[channel]!;
     magnitude[index] = Math.hypot(delta[index * 3]!, delta[index * 3 + 1]!, delta[index * 3 + 2]!);
+    chromaDrop[index] = Math.max(0, Math.hypot(lab[1]!, lab[2]!) - Math.hypot(lab[4]!, lab[5]!));
   }
   const shift = sharedShift(delta, valid, weights);
   const noise = Float64Array.from(valid, index => magnitude[index]!).sort();
@@ -201,7 +227,10 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
   const score = new Float64Array(cells), toneWeight = new Float64Array(cells), detail = new Float64Array(cells);
   for (const index of valid) {
     toneWeight[index] = smoothstep(TONE_LOW, TONE_HIGH, magnitude[index]!);
-    score[index] = smoothstep(mode === 'local' ? localLow : CHANGE_LOW, mode === 'local' ? localHigh : CHANGE_HIGH, Math.hypot(delta[index * 3]! - shift[0]!, delta[index * 3 + 1]! - shift[1]!, delta[index * 3 + 2]! - shift[2]!));
+    const lowScore = smoothstep(mode === 'local' ? localLow : CHANGE_LOW, mode === 'local' ? localHigh : CHANGE_HIGH, Math.hypot(delta[index * 3]! - shift[0]!, delta[index * 3 + 1]! - shift[1]!, delta[index * 3 + 2]! - shift[2]!));
+    // Translucent coloured overlays over dark surfaces have modest luma shifts but a clear OKLab chroma drop when erased.
+    const removalChromaScore = mode === 'local' ? 0 : smoothstep(0.015, 0.035, chromaDrop[index]!);
+    score[index] = Math.max(lowScore, removalChromaScore);
     detail[index] = bandChange(band, index);
   }
   // High-band evidence needs neighborhood consensus so isolated misregistration does not spread the candidate.
@@ -233,6 +262,17 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
       generatedWeight[pixel] = m;
       if (m > 0.75) grainCandidatePixels++;
       if (m >= 0.999) { generated++; continue; }
+      // Never re-inject a source pixel whose strong saturation disappeared in the candidate (removed coloured overlay/text).
+      const sr = source[offset]!, sg = source[offset + 1]!, sb = source[offset + 2]!;
+      const cr = candidate[offset]!, cg = candidate[offset + 1]!, cb = candidate[offset + 2]!;
+      const srcSat = Math.max(sr, sg, sb) - Math.min(sr, sg, sb);
+      const candSat = Math.max(cr, cg, cb) - Math.min(cr, cg, cb);
+      const maxDiff = Math.max(Math.abs(sr - cr), Math.abs(sg - cg), Math.abs(sb - cb));
+      if (srcSat - candSat >= 24 && maxDiff >= 24) {
+        generatedWeight[pixel] = 1;
+        generated++;
+        continue;
+      }
       prepare(x, own, true);
       const k = mode === 'local' ? 0 : sample(toneWeight, 1, 0), exact = m <= 0.001;
       if (exact) restored++;
@@ -432,15 +472,60 @@ function cleanLocalChanges(score: Float64Array, magnitude: Float64Array, width: 
   }
 }
 
+const PRESERVATION_SENTENCE_RE = /^\s*(?:keep|preserve|retain|leave|maintain|do not|don't|never|without|no\s+objects?\b)/i;
+const NEGATED_EDIT_RE = /\b(?:do not|don't|never|without|no\s+\w+(?:\s+\w+){0,3}\s+needs?)\s+(?:remove|removing|removal|erase|erasing|delete|recolou?r\w*|repaint\w*|fill\w*|change)/gi;
+const REMOVAL_INTENT_RE = /\b(?:remove|removing|removed|erase|erasing|erased|delete|deleting|deleted|strip|stripping|eliminate|eliminating|wipe\s+out|clear\s+(?:the\s+)?(?:text|watermark|overlay|badge|logo|label|sticker|mark|caption|stamp))\b/i;
+const UNIFORM_FILL_INTENT_RE = /\b(?:fill(?:ed|ing)?\s+(?:[\w\s'-]{0,30})?\bwith\s+(?:a\s+)?(?:solid|flat|uniform|clean|sampled|surrounding|white|black|grey|gray)|replace(?:d|ing)?\s+(?:[\w\s'-]{0,40})?\bwith\s+(?:the\s+)?(?:surrounding|sampled|clean|solid|flat|uniform)\s+(?:backdrop|background|white|colou?r)|solid\s+(?:white|black|grey|gray|colou?r)\s+(?:fill|background|backdrop))\b/i;
+const RECOLOR_INTENT_RE = /\b(?:recolou?r\w*|re-?paint\w*|colou?r[- ]variant|change\s+(?:the\s+|its\s+|their\s+)?colou?r|dye(?:d|ing)?)\b/i;
+const MAKE_COLOUR_INTENT_RE = /\b(?:make|turn|paint|tint)\s+(?:the\s+|this\s+|these\s+|that\s+|it\s+)?(?!(?:a\s+)?(?:tightly|localized|subtle|smooth|lighting|tone|shadow|contact)\b)(?:[\w'-]+\s+){0,3}(?:dark|light|deep|bright|pale|matte|gloss|satin|royal|navy|forest|crimson|burnt)?\s*(?:red|blue|green|yellow|orange|purple|violet|pink|black|white|grey|gray|brown|tan|beige|navy|teal|cyan|magenta|gold|silver|bronze|burgundy|maroon|olive|cream|ivory|charcoal|crimson)\b/i;
+const LOCALIZED_SHADOW_OR_GROUNDING_RE = /\b(?:contact\s+shadow|cast\s+shadow|floor\s+shadow|drop\s+shadow|ground\s+(?:the|this|these|it)\b|sit\s+in\s+the\s+room|shadow\s+where\b|add\s+(?:a\s+)?(?:[\w,\s-]{0,30})?shadow)\b/i;
+
+function actionableClauses(text: string): string {
+  const stripped = text.replace(/^\s*(?:LOCAL|TONE|STRUCTURAL)\s+EDIT:\s*/i, '');
+  const kept = stripped
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map(sentence => sentence.trim())
+    .filter(sentence => sentence.length > 0 && !PRESERVATION_SENTENCE_RE.test(sentence))
+    .map(sentence => sentence.replace(NEGATED_EDIT_RE, ''));
+  return kept.join(' ');
+}
+
+/** True for edit intents where detail restoration must never reintroduce source structure inside the target mask. */
+export function isNoSourceRestoreIntent(intent: DetailRestorationIntent): boolean {
+  return intent === 'removal' || intent === 'uniform-fill' || intent === 'recolor';
+}
+
+/** Classifies request/prompt/summary text into the edit intent class governing detail restoration and guards. */
+export function classifyDetailRestorationIntent(...texts: readonly (string | null | undefined)[]): DetailRestorationIntent {
+  const nonEmpty = texts.filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
+  if (nonEmpty.length === 0) return 'structural';
+  for (const text of nonEmpty) {
+    const clauses = actionableClauses(text);
+    if (!clauses) continue;
+    if (REMOVAL_INTENT_RE.test(clauses)) return 'removal';
+    if (UNIFORM_FILL_INTENT_RE.test(clauses) || generalImageFlatFillIntentOf(text) === 'intended') return 'uniform-fill';
+    if (RECOLOR_INTENT_RE.test(clauses) || MAKE_COLOUR_INTENT_RE.test(clauses)) return 'recolor';
+  }
+  const primary = nonEmpty[0]!;
+  return generativePreservationMode(primary) === 'tone' ? 'tone' : 'structural';
+}
+
 /** Transport prompts describe the intended edit; preservation prefixes make that intent explicit without changing the wire format. */
 export function generativePreservationMode(prompt: string): 'local' | 'tone' | 'structural' {
   if (/^\s*LOCAL EDIT:/i.test(prompt)) return 'local';
-  if (/^\s*TONE EDIT:/i.test(prompt)) return 'tone';
+  if (/^\s*TONE EDIT:/i.test(prompt)) {
+    const clauses = actionableClauses(prompt);
+    if (REMOVAL_INTENT_RE.test(clauses)) return 'local';
+    // Contact shadows, grounding, recolours and uniform fills create localized spatial structure that coarse transferTone destroys.
+    if (LOCALIZED_SHADOW_OR_GROUNDING_RE.test(clauses) || RECOLOR_INTENT_RE.test(clauses) || MAKE_COLOUR_INTENT_RE.test(clauses) || UNIFORM_FILL_INTENT_RE.test(clauses)) return 'structural';
+    return 'tone';
+  }
   if (/^\s*STRUCTURAL EDIT:/i.test(prompt)) return 'structural';
   const instruction = prompt.split(/[.;\n]/)[0] ?? prompt;
   if (/\b(remove|erase|retouch|repair|cleanup|clean up)\b/i.test(instruction) && !/\b(background|backdrop|entire|whole)\b/i.test(instruction)) return 'local';
   if (/\b(relight|relighting|lighting|light|sunlight|tone|exposure|white balance|warmth|color grade|colour grade)\b/i.test(instruction)
-    && !/\b(replace|remove|extend|rearrange|reshape|add (?:a |an )?(?:object|tree|building))\b/i.test(instruction)) return 'tone';
+    && !/\b(replace|remove|extend|rearrange|reshape|add (?:a |an )?(?:object|tree|building))\b/i.test(instruction)
+    && !LOCALIZED_SHADOW_OR_GROUNDING_RE.test(actionableClauses(prompt))) return 'tone';
   return 'structural';
 }
 

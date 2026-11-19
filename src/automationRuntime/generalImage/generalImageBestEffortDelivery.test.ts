@@ -138,6 +138,12 @@ describe('relaxed accept', () => {
     expect(generalImageRelaxedAccept(candidate(2, { pixels: changedInBox, review: 'unreviewed', findings: [], uncertainContext: 1 }), BASE, [box], 1)).toBe(false);
     expect(generalImageRelaxedAccept(candidate(2, { pixels: changedInBox, findings: [] }), BASE, [box], 1, FAIL)).toBe(false);
   });
+  it('requires at least one repair attempt on revise unless time or repair budget is exhausted', () => {
+    expect(generalImageRelaxedAccept(candidate(1, { pixels: changedInBox, findings: [] }), BASE, [box], 1, pass, { repairAttempts: 0 })).toBe(false);
+    expect(generalImageRelaxedAccept(candidate(1, { pixels: changedInBox, findings: [finding('minor')] }), BASE, [box], 1, pass, { repairAttempts: 0, repairBudgetExhausted: false })).toBe(false);
+    expect(generalImageRelaxedAccept(candidate(1, { pixels: changedInBox, findings: [] }), BASE, [box], 1, pass, { repairAttempts: 0, repairBudgetExhausted: true })).toBe(true);
+    expect(generalImageRelaxedAccept(candidate(2, { pixels: changedInBox, findings: [] }), BASE, [box], 1, pass, { repairAttempts: 1, repairBudgetExhausted: false })).toBe(true);
+  });
   it('uses ΔE76: a small shift stays below both thresholds', () => {
     const nudged = raster((x, y) => x < 4 && y < 4 ? [101, 120, 140, 255] : [100, 120, 140, 255]);
     expect(generalImageCitedAreaChange(BASE, nudged, [box])!.changed).toBe(false);

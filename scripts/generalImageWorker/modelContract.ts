@@ -223,6 +223,214 @@ export function classifyGeneralImageTaskIntent(goal: string, userDirections: rea
   return classifyIntentText(activeIntentText(goal, userDirections));
 }
 
+export interface GeneralImageMinimumChangeThreshold {
+  readonly intent: GeneralImageTaskIntent;
+  readonly label: string;
+  /** Minimum mean absolute channel delta (0-255) inside the target (or across changed pixels when no target region count is present). */
+  readonly minTargetMeanAbsoluteDelta: number;
+  /** Minimum fraction (0-1) of target pixels changed when browserRegionMeasurement gives insidePixels. */
+  readonly minTargetChangedFraction: number;
+  /** Minimum whole-image meanAbsoluteDelta (0-255) for room-scale intents when no region narrows the denominator; 0 for localized intents. */
+  readonly minWholeMeanAbsoluteDelta: number;
+}
+
+/**
+ * Named minimum visible change floors per intent: prevents the critic from accepting near-no-op edits
+ * ("barely changed") while keeping small-area edits (such as corner badges) judged by change inside the target.
+ */
+export const GENERAL_IMAGE_MINIMUM_VISIBLE_CHANGE: Readonly<Record<GeneralImageTaskIntent, GeneralImageMinimumChangeThreshold>> = Object.freeze({
+  'composite-grounding': Object.freeze({
+    intent: 'composite-grounding',
+    label: 'composite room grounding',
+    minTargetMeanAbsoluteDelta: 3.0,
+    minTargetChangedFraction: 0.05,
+    minWholeMeanAbsoluteDelta: 1.5,
+  }),
+  'composite-realism': Object.freeze({
+    intent: 'composite-realism',
+    label: 'composite and glass realism',
+    minTargetMeanAbsoluteDelta: 3.5,
+    minTargetChangedFraction: 0.10,
+    minWholeMeanAbsoluteDelta: 0,
+  }),
+  'erase-reconstruct': Object.freeze({
+    intent: 'erase-reconstruct',
+    label: 'removal and surface reconstruction',
+    minTargetMeanAbsoluteDelta: 4.0,
+    minTargetChangedFraction: 0.05,
+    minWholeMeanAbsoluteDelta: 0,
+  }),
+  recolor: Object.freeze({
+    intent: 'recolor',
+    label: 'object recolour',
+    minTargetMeanAbsoluteDelta: 6.0,
+    minTargetChangedFraction: 0.15,
+    minWholeMeanAbsoluteDelta: 0,
+  }),
+  'upscale-detail': Object.freeze({
+    intent: 'upscale-detail',
+    label: 'detail sharpening',
+    minTargetMeanAbsoluteDelta: 2.0,
+    minTargetChangedFraction: 0.05,
+    minWholeMeanAbsoluteDelta: 0,
+  }),
+  general: Object.freeze({
+    intent: 'general',
+    label: 'general image edit',
+    minTargetMeanAbsoluteDelta: 2.0,
+    minTargetChangedFraction: 0.02,
+    minWholeMeanAbsoluteDelta: 0,
+  }),
+});
+
+export interface GeneralImageMinimumVisibleChangeEvaluation {
+  readonly intent: GeneralImageTaskIntent;
+  readonly intentLabel: string;
+  readonly wholeMeanAbsoluteDelta: number;
+  readonly changedPixels: number;
+  readonly totalPixels: number;
+  readonly changedFraction: number;
+  readonly targetMeanAbsoluteDelta: number;
+  readonly targetChangedFraction: number;
+  readonly meanInsideLumaDelta: number | null;
+  readonly minimumTargetMeanAbsoluteDelta: number;
+  readonly minimumTargetChangedFraction: number;
+  readonly minimumWholeMeanAbsoluteDelta: number;
+  readonly pairedNativeCropCount: number;
+  readonly belowMinimum: boolean;
+  readonly reason: string | null;
+}
+
+function countPairedNativeCrops(previews: GeneralImageModelRequest['previews']): number {
+  const sourceKeys = new Set<string>();
+  const candidateKeys = new Set<string>();
+  for (const preview of previews) {
+    if (!preview.crop) continue;
+    const key = `${preview.crop.x}:${preview.crop.y}:${preview.crop.width}:${preview.crop.height}:${preview.crop.sourceWidth}:${preview.crop.sourceHeight}`;
+    if (preview.role === 'source') sourceKeys.add(key);
+    else if (preview.role === 'candidate') candidateKeys.add(key);
+  }
+  let pairs = 0;
+  for (const key of sourceKeys) if (candidateKeys.has(key)) pairs += 1;
+  return pairs;
+}
+
+/**
+ * Evaluates whether a critic request's measured visible change inside the target meets the named minimum
+ * for its intent. Returns null when measurements are absent or evidence sharing is disabled.
+ */
+export function evaluateGeneralImageMinimumVisibleChange(request: GeneralImageModelRequest): GeneralImageMinimumVisibleChangeEvaluation | null {
+  if (request.role !== 'critic' || !request.shareEvidence || !request.browserMeasurement || request.browserMeasurement.totalPixels <= 0) return null;
+  const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
+  const threshold = GENERAL_IMAGE_MINIMUM_VISIBLE_CHANGE[intent];
+  const m = request.browserMeasurement;
+  const rm = request.browserRegionMeasurement ?? null;
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+  const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
+  const wholeMeanAbs = m.meanAbsoluteDelta;
+  const changedFraction = m.changedPixels / m.totalPixels;
+  const meanOnChanged = m.changedPixels > 0 ? (m.meanAbsoluteDelta * m.totalPixels) / m.changedPixels : 0;
+  const pairedCrops = countPairedNativeCrops(request.previews);
+  // A repair step over an already-changed parent reports incremental delta in browserMeasurement while verifiedFacts tracks cumulative changed pixels vs ORIGINAL.
+  const isIncrementalRepair = request.verifiedFacts !== undefined && request.verifiedFacts !== null
+    && request.verifiedFacts.changedPixels > m.changedPixels * 1.5;
+
+  let targetMeanAbs: number;
+  let targetChangedFrac: number;
+  let belowMinimum = false;
+  let reason: string | null = null;
+
+  if (rm !== null && rm.insidePixels > 0) {
+    targetChangedFrac = rm.changedInsidePixels / rm.insidePixels;
+    targetMeanAbs = rm.maxOutsideRegionDelta === 0
+      ? (m.meanAbsoluteDelta * m.totalPixels) / rm.insidePixels
+      : meanOnChanged;
+    if (m.changedPixels === 0) {
+      belowMinimum = true;
+      reason = 'zero changed pixels';
+    } else if (targetChangedFrac < threshold.minTargetChangedFraction) {
+      belowMinimum = true;
+      reason = `only ${(targetChangedFrac * 100).toFixed(1)}% of target pixels changed (minimum ${(threshold.minTargetChangedFraction * 100).toFixed(0)}% for ${threshold.label})`;
+    } else if (targetMeanAbs < threshold.minTargetMeanAbsoluteDelta) {
+      belowMinimum = true;
+      reason = `mean target change is ${targetMeanAbs.toFixed(2)}/255 (minimum ${threshold.minTargetMeanAbsoluteDelta.toFixed(1)}/255 for ${threshold.label})`;
+    }
+  } else if (isIncrementalRepair) {
+    targetChangedFrac = request.verifiedFacts!.changedPixels / m.totalPixels;
+    targetMeanAbs = meanOnChanged;
+    if (m.changedPixels === 0) {
+      belowMinimum = true;
+      reason = 'zero changed pixels in repair pass';
+    } else if (meanOnChanged < 1.0) {
+      belowMinimum = true;
+      reason = `mean repair change is ${meanOnChanged.toFixed(2)}/255`;
+    }
+  } else {
+    targetChangedFrac = changedFraction;
+    targetMeanAbs = meanOnChanged;
+    if (m.changedPixels === 0) {
+      belowMinimum = true;
+      reason = 'zero changed pixels';
+    } else if (meanOnChanged < threshold.minTargetMeanAbsoluteDelta) {
+      belowMinimum = true;
+      reason = `mean change across edited pixels is ${meanOnChanged.toFixed(2)}/255 (minimum ${threshold.minTargetMeanAbsoluteDelta.toFixed(1)}/255 for ${threshold.label})`;
+    } else if (threshold.minWholeMeanAbsoluteDelta > 0 && wholeMeanAbs < threshold.minWholeMeanAbsoluteDelta) {
+      belowMinimum = true;
+      reason = `whole-image mean change is ${wholeMeanAbs.toFixed(2)}/255 (minimum ${threshold.minWholeMeanAbsoluteDelta.toFixed(1)}/255 for ${threshold.label})`;
+    }
+  }
+
+  return Object.freeze({
+    intent,
+    intentLabel: threshold.label,
+    wholeMeanAbsoluteDelta: round2(wholeMeanAbs),
+    changedPixels: m.changedPixels,
+    totalPixels: m.totalPixels,
+    changedFraction: round4(changedFraction),
+    targetMeanAbsoluteDelta: round2(targetMeanAbs),
+    targetChangedFraction: round4(targetChangedFrac),
+    meanInsideLumaDelta: rm?.meanInsideLumaDelta != null ? round2(rm.meanInsideLumaDelta) : null,
+    minimumTargetMeanAbsoluteDelta: threshold.minTargetMeanAbsoluteDelta,
+    minimumTargetChangedFraction: threshold.minTargetChangedFraction,
+    minimumWholeMeanAbsoluteDelta: threshold.minWholeMeanAbsoluteDelta,
+    pairedNativeCropCount: pairedCrops,
+    belowMinimum,
+    reason,
+  });
+}
+
+function criticIntentGuidance(request: GeneralImageModelRequest): string {
+  if (request.role !== 'critic') return '';
+  const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
+  const threshold = GENERAL_IMAGE_MINIMUM_VISIBLE_CHANGE[intent];
+  const change = evaluateGeneralImageMinimumVisibleChange(request);
+  const source = request.assets.find(asset => asset.role === 'source');
+  const fullIsNative = source !== undefined && request.previews.some(preview => preview.role === 'source' && !preview.crop && preview.width === source.width && preview.height === source.height);
+  const pairedCrops = countPairedNativeCrops(request.previews);
+  const missingCropNote = !fullIsNative && pairedCrops === 0 && request.shareEvidence && request.remainingInspections > 0
+    ? ' No 100% native source/candidate target crop pair is attached yet on this downsampled image: inspect a 100% target crop before accepting.'
+    : '';
+  const barelyChangedNote = change?.belowMinimum
+    ? ` Measured target change is below the minimum for ${threshold.label} (barely changed: ${change.reason ?? `mean target change ${change.targetMeanAbsoluteDelta.toFixed(2)}/255`}). You MUST NOT return accept; return revise naming the measured change.`
+    : '';
+  const floorNote = ` Minimum visible change floor for ${threshold.label}: mean target delta >= ${threshold.minTargetMeanAbsoluteDelta.toFixed(1)}/255 and >= ${(threshold.minTargetChangedFraction * 100).toFixed(0)}% of target pixels changed${threshold.minWholeMeanAbsoluteDelta > 0 ? ` (and whole-image mean delta >= ${threshold.minWholeMeanAbsoluteDelta.toFixed(1)}/255)` : ''}; below this is barely changed and cannot be accepted.`;
+
+  switch (intent) {
+    case 'composite-realism':
+      return ` Intent: composite and glass realism.${floorNote}${missingCropNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary and answer these concrete questions per crop in sourceComparison.requirements[].candidateObservation rather than giving a general impression: (1) Does the content behind glass have depth and darkening toward the back (recessed interior shadow falloff and shelf contact), or do objects still read as flat, overly bright pasted cutouts washed out by a grey veil? (2) Are reflections varied, crisp, and angle-dependent across panes rather than a repeated streak, repetitive milky grey haze, or cloudy diagonal smear? (3) Was every intended pane/target edited (including corners, edge panes, and lower recesses), or were any panes left untouched as pasted cutouts? (4) Are frames, hardware, labels, people, and the room untouched? If ANY 100% crop fails (1), (2), or (3) — including repetitive milky grey streaks or bright un-recessed cutouts — you MUST return verdict revise and cite the exact failing question and location in issues.`;
+    case 'composite-grounding':
+      return ` Intent: composite room grounding.${floorNote}${missingCropNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary and answer these concrete questions per crop in sourceComparison.requirements[].candidateObservation rather than giving a general impression: (1) Does the object cast a contact shadow onto the floor matching the light direction — darkest right where the base meets the floor and fading smoothly across the floor texture — or is the shadow missing, barely visible, detached, or a hard black band/outline covering the object's own lower metal? (2) Does the subject's exterior lighting, contrast, and colour temperature visibly match the room compared side by side against the 100% source crop, or is it virtually unchanged / still flat and mismatched? (3) Do the outer edges sit naturally in the scene without harsh pasted-on cutout edges or obscured surface/interior detail? If the contact shadow is missing, barely changed, detached, or a hard black band, or the subject lighting shows no clear shift from source, you MUST return verdict revise and cite the exact failing question in issues.`;
+    case 'erase-reconstruct':
+      return ` Intent: erase and reconstruct.${floorNote}${missingCropNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary at the exact coordinates where the removed mark sat: (1) Check for ghost outlines at 100% — faint desaturated grey/pink letter traces, embossed edges, leftover red flecks, drop-shadow remnants, or broken border specks on the surface or background. (2) Verify the erased area shows continuous underlying surface texture (uninterrupted painted metal, brushed doors, seams, or spotless uniform background) with no grey patch border. (3) Confirm legitimate original signage, plates, numbers, and locks remain sharp and legible with no garbled AI lettering. If ANY 100% crop shows ghost outlines, residual flecks, broken border specks, or garbled original signage, return verdict revise naming the exact location in issues; if the 100% crops show clean complete removal with zero ghost outlines or surrounding damage, return verdict accept with empty issues.`;
+    case 'recolor':
+      return ` Intent: product recolour.${floorNote}${missingCropNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary: (1) Check outer uprights, corners, feet, legs, and panel seams at 100% for missed original-colour strips, patchy edges, or bright halo seams. (2) Check unpainted metallic handles, pulls, locks, and number plates at 100% to verify they kept their original metallic finish without colour bleed. (3) Check vents/louvers and surrounding background for stray tinting. Any missed edge strip, tinted metallic hardware, or background colour bleed requires verdict revise.`;
+    case 'upscale-detail':
+      return ` Intent: upscale and sharpen detail.${floorNote}${missingCropNote}${barelyChangedNote} Compare every attached 100% source and candidate crop side by side alongside targetChangeSummary: reject imperceptible edits (barely changed), invented hardware, warped proportions, or garbled original markings.`;
+    case 'general':
+      return ` Intent: general image edit.${floorNote}${missingCropNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary before accepting.`;
+  }
+}
+
 export interface UpscaleSizeMismatch {
   readonly sourceWidth: number;
   readonly sourceHeight: number;
@@ -402,7 +610,7 @@ function inspectionAssetIds(request: GeneralImageModelRequest): readonly string[
  */
 const CRITIC_LOSS_PATTERN_GUIDANCE = ' A changed albedo, hue, lettering or metal color of a protected product is a defect, never lighting integration. A dark outline, ring or dashed line under a base is a painted defect; a real contact shadow is a soft gradient with no outline. Subject texture that was smoothed or softened is damage, not cleanup. A candidate with no visible change at a cited box is not progress there, and restraint is not grounds to accept. When the feedback lists change-atlas pairs or host collateral boxes, give one localized finding per listed box.';
 /** Role-static critic text: byte-identical for every critic call, so the cached prompt prefix reaches past it. */
-const CRITIC_INSTRUCTIONS = 'Judge photographic requests for photographic appearance: a procedural oval with sprayed texture is not a convincing real lemon. A local fallback must be named in the summary; successful execution, measurements and smooth geometry do not establish photographic success. Write the existing critique summary as one short person-facing sentence about what changed, in the past tense and second person where natural. Say Added a red balloon beside her, for example; never start with The candidate, The result, The edit or Candidate N. Retain visible defects, partial outcomes and uncertainty honestly. Do not claim preservation without evidence, invent changes, or imply that the person has kept the edit. Put detailed evidence, requirement IDs and attempt bookkeeping in the existing review fields, not the summary. First inventory concrete source-visible elements relevant to the goal in sourceLandmarks, then compare their presence, identity and detail in candidateDifferences. Include applicable equipment, fixtures, products, people, existing text and material details; do not substitute a generic structure-preserved assertion. The goal overrides this inventory: intentional removal, replacement or relocation is not itself a preservation failure, and unrelated elements retain their stated obligations. Interpret the visual requirements against the full user goal and direct user directions; requirement wording and this inventory do not establish that the user demanded exact preservation of every source detail. For a requested material or appearance change, distinguish justified changes in texture, reflectance and local shading from damage; changes in folds or drape are justified only when the requested transformation calls for them, not merely because a material changed. A changed highlight or shadow alone does not prove changed geometry. Check actual contours, parts, identity and lettering independently, and retain every explicit preservation requirement. Explain any apparent conflict between a requirement and the user goal in the existing observations; do not silently drop a requirement or claim completion while that conflict remains unresolved. Intended appearance changes do not waive unrelated geometry or identity damage, text errors, residual old material, edge artifacts, or browser-enforced mask, alpha and source protections. Check prohibited invented text, signs, logos and product copies against the source. Declare reviewScope individual-item, sheet-triage or unclear. Group/contact-sheet review is triage only and cannot establish preservation for each underlying image; do not report it as individual-item. Judge edgeEvidence sufficient, insufficient or not-applicable from visible boundary detail, not dimensions or exact protection checks. For composited or regional edits, check matte fringes, halos, old-background remnants, contact and cast shadows in scene context. Check abrupt truncation of added geometry or physical effects, especially at known permission borders; editable support is not framing. Distinguish such cuts from intended framing, genuine image edges and source-visible occlusion; not-applicable cannot excuse actual compositing edges merely because protected bytes or alpha match. For each current visual requirement, return exactly one source-comparison-v2 row with its exact requirementId, concrete sourceObservation and candidateObservation, and result met, unmet or unclear. Separately list sourceLandmarks and candidateDifferences and judge preservation preserved, regressed, unclear or not-applicable. Compare shape, texture, small material details and boundary correspondence; exact pixels alone do not establish these. Use not-applicable only when the goal legitimately replaces the relevant geometry or content and explain that scope in observations; requested geometry change does not waive unrelated preservation. Do not accept unclear or regressed preservation. Exact outside-support preservation, unchanged alpha and selected-byte reference equality do not establish semantic alignment or edge quality. Inspect boundary seams and preserved material details against the admitted source/reference; equal image dimensions do not establish spatial correspondence after generation. When verifiedFacts is provided in request metadata (or qualityEvidence.verifiedFacts), it contains deterministic byte-level measurements computed by the host directly on the native ORIGINAL source, the candidate, and the ORIGINAL task permission mask (permissionMaskPresent false means the whole image was permitted; a targeted region narrows support but is not that mask): dimensionsMatchSource, sourceAlphaPreserved (alphaMismatchPixels, maxAlphaDelta), and outsidePermissionPreserved (outsidePermissionMismatchPixels, maxOutsidePermissionDelta). Any requirement or clause fully decided by a verified fact (such as preserving every source alpha byte, preserving pixels outside the permission mask, or keeping original image dimensions) must be marked met when that verified fact is true and unmet when false, never unclear, unmet, uncertain, or revise because visual previews cannot confirm exact byte equality, and never overriding a failed verified fact. A changed sourceAlphaPreserved does not by itself fail a requested transparency change; it decides only explicit alpha-preservation clauses. You are the independent critic for a bounded image-editing task. Return the required JSON envelope only. Evaluate only the visible image requirements against the full user goal and direct user directions, explicitly shared previews, requested inspection crops, and independent browser or image evidence. A request to recolour a named object means the surface that carries the object\'s main colour: its parts in a clearly different colour that the request does not name (handles, straps, trim, piping, soles, legs, zips, buttons, labels, lettering) keep their own colour unless the request names them or asks for the whole object in one colour. Such a part keeping its colour meets the request; such a part changed to the new colour is a preservation regression. Check omitted visual intent and regressions. Judge requested style from visible appearance; literal materials or construction provenance are required only when the user requests them, and unseen composition cannot be proven from pixels. For appearance changes, independently compare identity, topology, geometry, lettering, and parts inside the edited region against the source unless the user explicitly requested their change. Exact protection outside a mask does not establish preservation inside it. Exact outside-mask preservation also does not establish mask completeness or completion of the requested edit. Independently check every requested defect and every constituent part against the source, including dark recesses, disconnected parts, residual marks, unchanged islands, and defects touching the image edge. A semantic-class mask can omit the unwanted mark itself: a sky mask may exclude a contrail, and a chair mask may omit legs or dark openings. Check hair and wall boundaries for remnants, halos, and damage to protected structure. Use permitted matched source and candidate detail crops where needed; a region overlay explains support, not whether the visible defect was removed. Attribute visible omissions to the relevant unmet requirement rather than accepting aggregate change as completeness. Never require code, execution history, trial records, or method proof from pixels, and never assert that a method was tested or reused. Do not infer omitted pixels. Do not receive, repeat, or rely on planner programs, planner reports, task history, requirement statuses, or prior critic verdicts. An acceptance says this candidate makes useful checked progress that a human may Keep; it may be partial progress. Explicitly list every met and unmet requirement ID, including any regression, when evidence permits. Never call the whole assignment complete until every requirement is met. Choose revise or reject for a preservation violation, an imperceptible or occluded requested result, or significant edge artifacts. Request permitted inspection when evidence is missing; if it remains insufficient or the result is ambiguous, use uncertain with the appropriate closed uncertainty reason. Browser region measurements quantify changes on effective mask support. Their brightness aggregate is alpha-weighted encoded-sRGB on a black reference; it does not establish visible change on every background or prove the mask identifies the intended object. Browser composition evidence, when provided, is an independent host witness that the current native composition is editable; it does not establish text visibility, legibility, occlusion, or visual quality, which you must judge from pixels. You may request up to two read-only inspect views only from admitted asset IDs. Each crop uses source-pixel coordinates, must lie wholly inside its asset, and must be 1 to 512 pixels on each edge. When a preview already provides the whole image, inspect a specific detail instead of requesting the whole large image. A preview whose metadata says fullResolution true already shows every pixel of that image at its own size: an inspection of it, whole or in part, returns exactly the pixels you already have, so judge it from the preview and do not inspect it. Focus your judgement on the 100% native crops of the target area: check (1) whether the person\'s requested edit was completed across every target instance, and (2) whether there is a visible seam, halo, warped geometry, garbled text, or damage to surrounding detail. When the 100% target crops show the stated request done cleanly with no visible seam, halo, warp, or damage, return verdict accept with empty issues rather than revising over minor stylistic preferences. You cannot publish, invoke tools, browse, change files, or grant authority.';
+const CRITIC_INSTRUCTIONS = 'Judge photographic requests for photographic appearance: a procedural oval with sprayed texture is not a convincing real lemon. A local fallback must be named in the summary; successful execution, measurements and smooth geometry do not establish photographic success. Write the existing critique summary as one short person-facing sentence about what changed, in the past tense and second person where natural. Say Added a red balloon beside her, for example; never start with The candidate, The result, The edit or Candidate N. Retain visible defects, partial outcomes and uncertainty honestly. Do not claim preservation without evidence, invent changes, or imply that the person has kept the edit. Put detailed evidence, requirement IDs and attempt bookkeeping in the existing review fields, not the summary. First inventory concrete source-visible elements relevant to the goal in sourceLandmarks, then compare their presence, identity and detail in candidateDifferences. Include applicable equipment, fixtures, products, people, existing text and material details; do not substitute a generic structure-preserved assertion. The goal overrides this inventory: intentional removal, replacement or relocation is not itself a preservation failure, and unrelated elements retain their stated obligations. Interpret the visual requirements against the full user goal and direct user directions; requirement wording and this inventory do not establish that the user demanded exact preservation of every source detail. For a requested material or appearance change, distinguish justified changes in texture, reflectance and local shading from damage; changes in folds or drape are justified only when the requested transformation calls for them, not merely because a material changed. A changed highlight or shadow alone does not prove changed geometry. Check actual contours, parts, identity and lettering independently, and retain every explicit preservation requirement. Explain any apparent conflict between a requirement and the user goal in the existing observations; do not silently drop a requirement or claim completion while that conflict remains unresolved. Intended appearance changes do not waive unrelated geometry or identity damage, text errors, residual old material, edge artifacts, or browser-enforced mask, alpha and source protections. Check prohibited invented text, signs, logos and product copies against the source. Declare reviewScope individual-item, sheet-triage or unclear. Group/contact-sheet review is triage only and cannot establish preservation for each underlying image; do not report it as individual-item. Judge edgeEvidence sufficient, insufficient or not-applicable from visible boundary detail, not dimensions or exact protection checks. For composited or regional edits, check matte fringes, halos, old-background remnants, contact and cast shadows in scene context. Check abrupt truncation of added geometry or physical effects, especially at known permission borders; editable support is not framing. Distinguish such cuts from intended framing, genuine image edges and source-visible occlusion; not-applicable cannot excuse actual compositing edges merely because protected bytes or alpha match. For each current visual requirement, return exactly one source-comparison-v2 row with its exact requirementId, concrete sourceObservation and candidateObservation, and result met, unmet or unclear. Separately list sourceLandmarks and candidateDifferences and judge preservation preserved, regressed, unclear or not-applicable. Compare shape, texture, small material details and boundary correspondence; exact pixels alone do not establish these. Use not-applicable only when the goal legitimately replaces the relevant geometry or content and explain that scope in observations; requested geometry change does not waive unrelated preservation. Do not accept unclear or regressed preservation. Exact outside-support preservation, unchanged alpha and selected-byte reference equality do not establish semantic alignment or edge quality. Inspect boundary seams and preserved material details against the admitted source/reference; equal image dimensions do not establish spatial correspondence after generation. When verifiedFacts is provided in request metadata (or qualityEvidence.verifiedFacts), it contains deterministic byte-level measurements computed by the host directly on the native ORIGINAL source, the candidate, and the ORIGINAL task permission mask (permissionMaskPresent false means the whole image was permitted; a targeted region narrows support but is not that mask): dimensionsMatchSource, sourceAlphaPreserved (alphaMismatchPixels, maxAlphaDelta), and outsidePermissionPreserved (outsidePermissionMismatchPixels, maxOutsidePermissionDelta). Any requirement or clause fully decided by a verified fact (such as preserving every source alpha byte, preserving pixels outside the permission mask, or keeping original image dimensions) must be marked met when that verified fact is true and unmet when false, never unclear, unmet, uncertain, or revise because visual previews cannot confirm exact byte equality, and never overriding a failed verified fact. A changed sourceAlphaPreserved does not by itself fail a requested transparency change; it decides only explicit alpha-preservation clauses. You are the independent critic for a bounded image-editing task. Return the required JSON envelope only. Evaluate only the visible image requirements against the full user goal and direct user directions, explicitly shared previews, requested inspection crops, and independent browser or image evidence. A request to recolour a named object means the surface that carries the object\'s main colour: its parts in a clearly different colour that the request does not name (handles, straps, trim, piping, soles, legs, zips, buttons, labels, lettering) keep their own colour unless the request names them or asks for the whole object in one colour. Such a part keeping its colour meets the request; such a part changed to the new colour is a preservation regression. Check omitted visual intent and regressions. Judge requested style from visible appearance; literal materials or construction provenance are required only when the user requests them, and unseen composition cannot be proven from pixels. For appearance changes, independently compare identity, topology, geometry, lettering, and parts inside the edited region against the source unless the user explicitly requested their change. Exact protection outside a mask does not establish preservation inside it. Exact outside-mask preservation also does not establish mask completeness or completion of the requested edit. Independently check every requested defect and every constituent part against the source, including dark recesses, disconnected parts, residual marks, unchanged islands, and defects touching the image edge. A semantic-class mask can omit the unwanted mark itself: a sky mask may exclude a contrail, and a chair mask may omit legs or dark openings. Check hair and wall boundaries for remnants, halos, and damage to protected structure. Use permitted matched source and candidate detail crops where needed; a region overlay explains support, not whether the visible defect was removed. Attribute visible omissions to the relevant unmet requirement rather than accepting aggregate change as completeness. Never require code, execution history, trial records, or method proof from pixels, and never assert that a method was tested or reused. Do not infer omitted pixels. Do not receive, repeat, or rely on planner programs, planner reports, task history, requirement statuses, or prior critic verdicts. An acceptance says this candidate makes useful checked progress that a human may Keep; it may be partial progress. Explicitly list every met and unmet requirement ID, including any regression, when evidence permits. Never call the whole assignment complete until every requirement is met. Choose revise or reject for a preservation violation, an imperceptible or occluded requested result, or significant edge artifacts. Request permitted inspection when evidence is missing; if it remains insufficient or the result is ambiguous, use uncertain with the appropriate closed uncertainty reason. Browser region measurements quantify changes on effective mask support. Their brightness aggregate is alpha-weighted encoded-sRGB on a black reference; it does not establish visible change on every background or prove the mask identifies the intended object. Browser composition evidence, when provided, is an independent host witness that the current native composition is editable; it does not establish text visibility, legibility, occlusion, or visual quality, which you must judge from pixels. You may request up to two read-only inspect views only from admitted asset IDs. Each crop uses source-pixel coordinates, must lie wholly inside its asset, and must be 1 to 512 pixels on each edge. When a preview already provides the whole image, inspect a specific detail instead of requesting the whole large image. A preview whose metadata says fullResolution true already shows every pixel of that image at its own size: an inspection of it, whole or in part, returns exactly the pixels you already have, so judge it from the preview and do not inspect it. Focus your judgement on the 100% native crops of the target area side by side (source vs candidate) together with targetChangeSummary, browserMeasurement and browserRegionMeasurement: check (1) whether the person\'s requested edit was completed across every target instance with visible change above the named minimum for the intent (never accept a candidate that is barely changed), and (2) whether there is a visible seam, halo, warped geometry, garbled text, or damage to surrounding detail, or any ghost outline or repetitive synthetic overlay. When the 100% target crops show the stated request done cleanly with no visible seam, halo, warp, or damage, return verdict accept with empty issues rather than revising over minor stylistic preferences. You cannot publish, invoke tools, browse, change files, or grant authority.';
 /**
  * Role-static planner text: byte-identical for every planner call. Its former conditional inserts (defect routing, method
  * authoring, the adjustment fallback and the Python package rule) are per-turn guidance, kept word for word in plannerTurnGuidance.
@@ -582,7 +790,8 @@ function requestMetadata(request: GeneralImageModelRequest, pythonTools: General
   const nativeAdjustment = nativeAdjustmentMetadata(nativeAdjustmentPlanning(request));
   const composition = critic && request.shareEvidence ? request.browserCompositionEvidence : undefined;
   const browserCompositionEvidence = composition ? { kind: composition.kind, sourceSha256: composition.sourceSha256, candidateSha256: composition.candidateSha256, editable: composition.editable } : null;
-  const review = critic ? { ...common, ...(boundaryReview ? { maskBoundaryReview: boundaryReview } : {}), ...(partialReview ? { partialApplicationReview: partialReview } : {}), ...(request.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } : request.feedback === GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_FINAL_INSPECTION_NOTICE } : {}), ...(continuation?{continuationReview:{assetId:continuation.assetId,width:continuation.width,height:continuation.height,parentPixelDigest:continuation.parentPixelDigest,contextDigest:continuation.contextDigest,meaning:'actual working-input reference',sourceComparisonBasis:'original-to-result'}}:{}), ...(quality ? { qualityEvidence: { version: quality.version, viewSetDigest: quality.viewSetDigest, sourceWidth: quality.sourceWidth, sourceHeight: quality.sourceHeight, detailAvailability: quality.detailAvailability, views: quality.views, coverage: generalImageQualityCoverage(quality), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}) } } : {}), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), browserMeasurement: request.browserMeasurement ?? null, browserRegionMeasurement: request.shareEvidence ? request.browserRegionMeasurement ?? null : null, browserCompositionEvidence, journal: [], observations: [], previousProgram: null } : {
+  const targetChange = critic ? evaluateGeneralImageMinimumVisibleChange(request) : null;
+  const review = critic ? { ...common, ...(boundaryReview ? { maskBoundaryReview: boundaryReview } : {}), ...(partialReview ? { partialApplicationReview: partialReview } : {}), ...(request.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } : request.feedback === GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_FINAL_INSPECTION_NOTICE } : {}), ...(continuation?{continuationReview:{assetId:continuation.assetId,width:continuation.width,height:continuation.height,parentPixelDigest:continuation.parentPixelDigest,contextDigest:continuation.contextDigest,meaning:'actual working-input reference',sourceComparisonBasis:'original-to-result'}}:{}), ...(quality ? { qualityEvidence: { version: quality.version, viewSetDigest: quality.viewSetDigest, sourceWidth: quality.sourceWidth, sourceHeight: quality.sourceHeight, detailAvailability: quality.detailAvailability, views: quality.views, coverage: generalImageQualityCoverage(quality), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}) } } : {}), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), browserMeasurement: request.browserMeasurement ?? null, browserRegionMeasurement: request.shareEvidence ? request.browserRegionMeasurement ?? null : null, ...(targetChange ? { targetChangeSummary: targetChange } : {}), browserCompositionEvidence, journal: [], observations: [], previousProgram: null } : {
     ...common, ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), ...(pythonTools ? { pythonTools: request.role === 'planner' && request.planRequired === true && request.criteriaRevision === undefined ? describeGeneralImagePythonToolOverview(pythonTools) : describeGeneralImagePythonTools(pythonTools) } : {}), ...(nativeAdjustment ? { nativeAdjustmentStep: nativeAdjustment, milestonePlanning: { goal: 'visible outcome', inputs: 'admitted existing inputs', result: 'checked candidate then explicit Keep', recipes: 'optional guidance', toolCalls: 'ordered and individually admitted' } } : {}), experimentContract: { context: { sourceAssetId: 'source' }, targetRegionMaskAssetId: 'mask', targetRegionMaskChannel: 3 }, journal: request.journal, feedback: request.feedback, remainingExperiments: request.remainingExperiments,
     ...(currentRegions !== null ? { currentRegionInput: { ...parseGeneralImageCurrentRegionInputCapability(request.currentRegionInput)!, sourceAssetId: GENERAL_IMAGE_CURRENT_ASSET_ID, pythonSource: 'accepted CURRENT with a CURRENT-bound target region', originalProtectionPreserved: true } } : {}),
     ...(localRepair ? { localRepairInput: { ...localRepair, accepted: false, incumbent: false } } : {}),
@@ -733,6 +942,33 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
   if (surfacedUnaddressed && parsed.verdict === 'accept') return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Localized evidence does not address every surfaced partial-application finding.', issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
   // An accept that silently drops a still-open finding from the prior review is not established (s01, s07: findings vanished between reviews).
   if (priorUndisposed && parsed.verdict === 'accept') return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Localized evidence does not dispose every open finding from the prior review.', issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
+  // An edit whose visible change inside the target is below the named minimum for its intent cannot be accepted as done ("barely changed").
+  const minimumChange = evaluateGeneralImageMinimumVisibleChange(request);
+  if (minimumChange?.belowMinimum && parsed.verdict === 'accept') {
+    const keptDeterministicMet = facts
+      ? visualRequirements.filter(req => {
+        const decided = deterministicRequirementFacts(req.text, facts);
+        return decided !== null && decided.every(Boolean);
+      }).map(req => req.id)
+      : [];
+    const forcedUnmet = visualRequirements.map(req => req.id).filter(id => !keptDeterministicMet.includes(id));
+    const finalUnmet = forcedUnmet.length > 0 ? forcedUnmet : visualRequirements.map(req => req.id);
+    const detail = minimumChange.reason ?? `mean target change is ${minimumChange.targetMeanAbsoluteDelta.toFixed(2)}/255`;
+    const barelyChangedIssue = `Barely changed inside the target: ${detail}; the requested edit is not visibly complete.`;
+    const mergedIssues = [...parsed.issues, barelyChangedIssue].filter((item, idx, arr) => arr.indexOf(item) === idx).slice(0, 12);
+    return {
+      ...value,
+      proposal: {
+        ...canonical,
+        verdict: 'revise',
+        uncertainReason: null,
+        summary: `Barely changed inside the target (${detail}); the requested edit is not visibly complete.`,
+        issues: mergedIssues,
+        metRequirementIds: keptDeterministicMet.filter(id => !finalUnmet.includes(id)),
+        unmetRequirementIds: finalUnmet,
+      },
+    };
+  }
   // The critic's met IDs survive a regression so a regressed revise can still become a working repair input (s03).
   // A revise or reject keeps the critic's own summary, which names the defect; an accept over a regression gets the generic one.
   if (preservation.result === 'regressed') return { ...value, proposal: { ...canonical, verdict: 'revise', uncertainReason: null, summary: parsed.verdict === 'revise' || parsed.verdict === 'reject' ? parsed.summary : 'Source comparison identifies a preservation regression.', issues: parsed.issues.length ? parsed.issues : ['Source comparison reports a preservation regression.'], metRequirementIds: met.filter(id => !unmet.includes(id)), unmetRequirementIds: unmet } };
@@ -867,6 +1103,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   const guidance = [
     ...(request.role === 'planner' ? plannerTurnGuidance(request, pythonTools) : []),
     plannerIntentGuidance(request, pythonTools),
+    criticIntentGuidance(request),
     (imageEditPreference(request) ? IMAGE_EDIT_PREFERENCE_GUIDANCE : ''),
     (imageEditPreference(request) === 'best-of' ? IMAGE_EDIT_BEST_OF_GUIDANCE : ''),
     (imageVariantsPlanning(request) ? IMAGE_VARIANTS_GUIDANCE : ''),

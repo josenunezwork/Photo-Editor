@@ -1,3 +1,4 @@
+import { createGeneralImagePreviewCrop, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageProposal, type GeneralImageModelRequest, type GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_CONTINUATION_PARENT_ID } from '@/lib/automation/generalImage/continuationReviewTypes';
 import { generalImageTaskInspectionLimit, type GeneralImageOrdinaryInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
@@ -203,4 +204,250 @@ export function generalImageCriticInspectionCapacity(input: Readonly<{
   const calls = Math.min((input.maxModelCalls ?? GENERAL_IMAGE_LIMITS.maxModelCalls) - input.modelCalls, paid);
   const correction = input.correctionAvailable && calls >= 2 ? 1 : 0;
   return Math.max(0, Math.min(GENERAL_IMAGE_LIMITS.maxInspections, generalImageTaskInspectionLimit(input) - input.inspections, calls - 1 - correction, input.evidenceCapacity ?? GENERAL_IMAGE_LIMITS.maxInspections));
+}
+
+export interface GeneralImageTargetChangeStats {
+  readonly targetPixels: number;
+  readonly changedPixels: number;
+  readonly changedPixelsGt5: number;
+  readonly changedFraction: number;
+  readonly meanAbsoluteDelta: number;
+  readonly meanLumaDelta: number;
+}
+
+export interface GeneralImageTargetCropMeasurement extends GeneralImageTargetChangeStats {
+  readonly rect: GeneralImageInspectionRect;
+}
+
+export interface GeneralImageTargetCropEvidence {
+  readonly rects: readonly GeneralImageInspectionRect[];
+  readonly crops: readonly GeneralImageTargetCropMeasurement[];
+  readonly aggregate: GeneralImageTargetChangeStats;
+}
+
+function measureRectTargetChange(
+  width: number,
+  srcBytes: Uint8Array,
+  candBytes: Uint8Array,
+  maskBytes: Uint8Array | null,
+  rect: GeneralImageInspectionRect,
+): GeneralImageTargetChangeStats {
+  let targetPixels = 0;
+  let changedPixels = 0;
+  let changedPixelsGt5 = 0;
+  let absDeltaSum = 0;
+  let lumaDeltaSum = 0;
+  const endY = rect.y + rect.height;
+  const endX = rect.x + rect.width;
+  for (let y = rect.y; y < endY; y += 1) {
+    const row = y * width;
+    for (let x = rect.x; x < endX; x += 1) {
+      const off = (row + x) * 4;
+      if (maskBytes !== null && maskBytes[off + 3]! === 0) continue;
+      targetPixels += 1;
+      const dr = candBytes[off]! - srcBytes[off]!;
+      const dg = candBytes[off + 1]! - srcBytes[off + 1]!;
+      const db = candBytes[off + 2]! - srcBytes[off + 2]!;
+      const da = candBytes[off + 3]! - srcBytes[off + 3]!;
+      const ar = dr < 0 ? -dr : dr;
+      const ag = dg < 0 ? -dg : dg;
+      const ab = db < 0 ? -db : db;
+      const aa = da < 0 ? -da : da;
+      const maxChannel = Math.max(ar, ag, ab, aa);
+      if (maxChannel > 0) changedPixels += 1;
+      if (Math.max(ar, ag, ab) > 5) changedPixelsGt5 += 1;
+      absDeltaSum += ar + ag + ab + aa;
+      lumaDeltaSum += 0.2126 * dr + 0.7152 * dg + 0.0722 * db;
+    }
+  }
+  return Object.freeze({
+    targetPixels,
+    changedPixels,
+    changedPixelsGt5,
+    changedFraction: targetPixels > 0 ? changedPixels / targetPixels : 0,
+    meanAbsoluteDelta: targetPixels > 0 ? absDeltaSum / (targetPixels * 4) : 0,
+    meanLumaDelta: targetPixels > 0 ? lumaDeltaSum / targetPixels : 0,
+  });
+}
+
+function selectTargetCropRects(
+  width: number,
+  height: number,
+  srcBytes: Uint8Array,
+  candBytes: Uint8Array,
+  maskBytes: Uint8Array | null,
+  maxRects: number,
+): readonly GeneralImageInspectionRect[] {
+  if (maskBytes === null) {
+    // When no single region mask is attached (e.g. multi-region or repair pass), crop around the changed extent or frame centre so the critic still inspects 100% pixels.
+    let minX = width, minY = height, maxX = -1, maxY = -1;
+    for (let y = 0; y < height; y += 1) {
+      const row = y * width;
+      for (let x = 0; x < width; x += 1) {
+        const off = (row + x) * 4;
+        if (srcBytes[off] !== candBytes[off] || srcBytes[off + 1] !== candBytes[off + 1] || srcBytes[off + 2] !== candBytes[off + 2] || srcBytes[off + 3] !== candBytes[off + 3]) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX >= minX && maxY >= minY) {
+      const spanW = maxX - minX + 1;
+      const spanH = maxY - minY + 1;
+      const boxes: GeneralImageInspectionRect[] = [
+        { x: minX, y: minY, width: spanW, height: spanH },
+      ];
+      if (maxRects >= 2 && (spanW > MAX_FINDING_CROP || spanH > MAX_FINDING_CROP)) {
+        // Cover both the upper/left and lower/right ends of a large target (for example locker fronts and floor contact).
+        const cropW = Math.min(width, MAX_FINDING_CROP);
+        const cropH = Math.min(height, MAX_FINDING_CROP);
+        boxes.length = 0;
+        boxes.push({ x: Math.max(0, Math.min(width - cropW, minX)), y: Math.max(0, Math.min(height - cropH, minY)), width: cropW, height: cropH });
+        boxes.push({ x: Math.max(0, Math.min(width - cropW, maxX - cropW + 1)), y: Math.max(0, Math.min(height - cropH, maxY - cropH + 1)), width: cropW, height: cropH });
+      }
+      return generalImageCoveringRects(boxes, width, height, maxRects);
+    }
+    const cropW = Math.min(width, MAX_FINDING_CROP);
+    const cropH = Math.min(height, MAX_FINDING_CROP);
+    return Object.freeze([{ x: Math.floor((width - cropW) / 2), y: Math.floor((height - cropH) / 2), width: cropW, height: cropH }]);
+  }
+
+  const stride = width * height > 262_144 ? Math.max(2, Math.ceil(Math.sqrt((width * height) / 262_144))) : 1;
+  const sw = Math.max(1, Math.ceil(width / stride));
+  const sh = Math.max(1, Math.ceil(height / stride));
+  const grid = new Uint8Array(sw * sh);
+  for (let sy = 0; sy < sh; sy += 1) {
+    const y = Math.min(height - 1, sy * stride);
+    const srcRow = y * width;
+    const gRow = sy * sw;
+    for (let sx = 0; sx < sw; sx += 1) {
+      const x = Math.min(width - 1, sx * stride);
+      if (maskBytes[(srcRow + x) * 4 + 3]! > 0) grid[gRow + sx] = 1;
+    }
+  }
+
+  const visited = new Uint8Array(sw * sh);
+  const queue = new Int32Array(sw * sh);
+  const components: { area: number; meanDelta: number; box: GeneralImageInspectionRect }[] = [];
+  for (let i = 0; i < sw * sh; i += 1) {
+    if (!grid[i] || visited[i]) continue;
+    let head = 0, tail = 0;
+    visited[i] = 1;
+    queue[tail++] = i;
+    let minX = sw, maxX = -1, minY = sh, maxY = -1;
+    let count = 0;
+    let deltaSum = 0;
+    while (head < tail) {
+      const cur = queue[head++]!;
+      const cx = cur % sw;
+      const cy = (cur - cx) / sw;
+      count += 1;
+      if (cx < minX) minX = cx;
+      if (cx > maxX) maxX = cx;
+      if (cy < minY) minY = cy;
+      if (cy > maxY) maxY = cy;
+      const px = Math.min(width - 1, cx * stride);
+      const py = Math.min(height - 1, cy * stride);
+      const off = (py * width + px) * 4;
+      deltaSum += (Math.abs(candBytes[off]! - srcBytes[off]!) + Math.abs(candBytes[off + 1]! - srcBytes[off + 1]!) + Math.abs(candBytes[off + 2]! - srcBytes[off + 2]!)) / 3;
+      if (cx > 0 && grid[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = 1; queue[tail++] = cur - 1; }
+      if (cx + 1 < sw && grid[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = 1; queue[tail++] = cur + 1; }
+      if (cy > 0 && grid[cur - sw] && !visited[cur - sw]) { visited[cur - sw] = 1; queue[tail++] = cur - sw; }
+      if (cy + 1 < sh && grid[cur + sw] && !visited[cur + sw]) { visited[cur + sw] = 1; queue[tail++] = cur + sw; }
+    }
+    const x0 = minX * stride;
+    const y0 = minY * stride;
+    const x1 = Math.min(width, (maxX + 1) * stride);
+    const y1 = Math.min(height, (maxY + 1) * stride);
+    components.push({
+      area: count * stride * stride,
+      meanDelta: count > 0 ? deltaSum / count : 0,
+      box: { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) },
+    });
+  }
+  if (components.length === 0) return [];
+
+  const byArea = [...components].sort((a, b) => b.area - a.area);
+  const picked = new Set<typeof components[number]>([byArea[0]!]);
+  const selected: GeneralImageInspectionRect[] = [byArea[0]!.box];
+  const pickNext = (comparator: (a: typeof components[number], b: typeof components[number]) => number) => {
+    const remaining = components.filter(entry => !picked.has(entry));
+    const significant = remaining.filter(entry => entry.area >= 16);
+    const pool = significant.length > 0 ? significant : remaining;
+    if (pool.length === 0) return;
+    pool.sort(comparator);
+    picked.add(pool[0]!);
+    selected.push(pool[0]!.box);
+  };
+  // Pair the largest target with the lowest-delta target (catches untouched instances) and the highest-delta target (catches heavy overlay artifacts).
+  if (maxRects >= 2 && components.length >= 2) pickNext((a, b) => a.meanDelta - b.meanDelta || b.area - a.area);
+  if (maxRects >= 3 && components.length >= 3) pickNext((a, b) => b.meanDelta - a.meanDelta || b.area - a.area);
+  while (selected.length < maxRects && picked.size < components.length) pickNext((a, b) => b.area - a.area);
+  return generalImageCoveringRects(selected, width, height, maxRects);
+}
+
+/**
+ * Selects up to `maxRects` 100% native target crop rects (primary, lowest-delta, and highest-delta components when
+ * masked, or changed-extent crops when unmasked) and computes exact per-crop and aggregate target change measurements.
+ */
+export function generalImageTargetCropEvidence(
+  source: GeneralImagePixels,
+  candidate: GeneralImagePixels,
+  mask: GeneralImagePixels | null,
+  maxRects = 3,
+): GeneralImageTargetCropEvidence | null {
+  if (maxRects <= 0 || source.width < 1 || source.height < 1 || source.width !== candidate.width || source.height !== candidate.height || (mask !== null && (mask.width !== source.width || mask.height !== source.height))) return null;
+  const srcBytes = decodeGeneralImagePixels(source);
+  const candBytes = decodeGeneralImagePixels(candidate);
+  const maskBytes = mask ? decodeGeneralImagePixels(mask) : null;
+  if (!srcBytes || !candBytes || (mask !== null && !maskBytes)) return null;
+  const { width, height } = source;
+  const rects = selectTargetCropRects(width, height, srcBytes, candBytes, maskBytes, maxRects);
+  const crops = Object.freeze(rects.map(rect => Object.freeze({
+    rect: Object.freeze({ ...rect }),
+    ...measureRectTargetChange(width, srcBytes, candBytes, maskBytes, rect),
+  })));
+  const aggregate = measureRectTargetChange(width, srcBytes, candBytes, maskBytes, { x: 0, y: 0, width, height });
+  return Object.freeze({ rects: Object.freeze(rects), crops, aggregate });
+}
+
+type CropPreviewFactory = (
+  pixels: GeneralImagePixels,
+  assetId: string,
+  role: 'source' | 'candidate',
+  rect: GeneralImageInspectionRect,
+) => Promise<GeneralImagePreview>;
+
+/** Builds adjacent 100% source and candidate crop previews side by side for every selected target rect. */
+export async function createGeneralImageTargetCropPairs(
+  source: Readonly<{ id: string; pixels: GeneralImagePixels }>,
+  candidate: Readonly<{ id: string; pixels: GeneralImagePixels }>,
+  rects: readonly GeneralImageInspectionRect[],
+  createCrop: CropPreviewFactory = createGeneralImagePreviewCrop,
+): Promise<readonly GeneralImagePreview[]> {
+  if (rects.length === 0) return Object.freeze([]);
+  const previews = await Promise.all(rects.flatMap(rect => [
+    createCrop(source.pixels, source.id, 'source', rect),
+    createCrop(candidate.pixels, candidate.id, 'candidate', rect),
+  ]));
+  return Object.freeze(previews);
+}
+
+/** Formats aggregate and per-target-crop change measurements as factual critic evidence lines. */
+export function formatGeneralImageTargetCropEvidence(evidence: GeneralImageTargetCropEvidence): string {
+  const pct = (count: number, total: number) => total > 0 ? `${((count / total) * 100).toFixed(1)}%` : '0.0%';
+  const fmtLuma = (value: number) => `${value >= 0 ? '+' : ''}${value.toFixed(1)}`;
+  const agg = evidence.aggregate;
+  const lines = [
+    `Target change measurement: targetPixels=${agg.targetPixels}, meanAbsDelta=${agg.meanAbsoluteDelta.toFixed(2)}/255, changed=${pct(agg.changedPixels, agg.targetPixels)}, changedGt5=${pct(agg.changedPixelsGt5, agg.targetPixels)}, meanLumaDelta=${fmtLuma(agg.meanLumaDelta)}.`,
+  ];
+  for (const crop of evidence.crops) {
+    const r = crop.rect;
+    lines.push(
+      `Target crop [x=${r.x},y=${r.y},w=${r.width},h=${r.height}]: targetPixels=${crop.targetPixels}, meanAbsDelta=${crop.meanAbsoluteDelta.toFixed(2)}/255, changed=${pct(crop.changedPixels, crop.targetPixels)}, changedGt5=${pct(crop.changedPixelsGt5, crop.targetPixels)}, meanLumaDelta=${fmtLuma(crop.meanLumaDelta)}.`,
+    );
+  }
+  return lines.join('\n');
 }

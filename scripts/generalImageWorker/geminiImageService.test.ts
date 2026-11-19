@@ -70,7 +70,7 @@ describe('Gemini image service', () => {
       chargedMicros: 41_942, costStatus: 'actual', reservedMicros: cap,
       usage: { textInputTokens: 41, imageInputTokens: 1120, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 },
     });
-    expect(result.measurements).toEqual({ sourceWidth: 2, sourceHeight: 2, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 511, carrierSourceY: 511, carrierSourceAreaFraction: 4 / (1024 * 1024), providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 2, detailSourceFraction: 0, detailCandidateFraction: 1 });
+    expect(result.measurements).toEqual({ sourceWidth: 2, sourceHeight: 2, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 511, carrierSourceY: 511, carrierSourceAreaFraction: 4 / (1024 * 1024), providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 3, detailSourceFraction: 0, detailCandidateFraction: 1 });
     expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
     expect(headers).toEqual({ 'x-goog-api-key': 'local-test-key', 'Content-Type': 'application/json', 'Api-Revision': '2026-05-20' });
     expect(body).toMatchObject({ model, store: false, tools: [], generation_config: { max_output_tokens: 4096, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: '1:1', image_size: '1K' } });
@@ -100,7 +100,7 @@ describe('Gemini image service', () => {
     });
     const result = await service(fetcher).imageEdit({ ...request, source: { ...source, ...sourcePixels }, mask: null }, signal());
     expect(ratio).toBe('3:2');
-    expect(result.measurements).toEqual({ sourceWidth: 3, sourceHeight: 2, carrierWidth: 1264, carrierHeight: 848, carrierSourceX: 630, carrierSourceY: 423, carrierSourceAreaFraction: 6 / (1264 * 848), providerOutputWidth: 1264, providerOutputHeight: 848, transportResampled: 0, ...driftSkipped(1), detailRestorationVersion: 2, detailSourceFraction: 0, detailCandidateFraction: 1 });
+    expect(result.measurements).toEqual({ sourceWidth: 3, sourceHeight: 2, carrierWidth: 1264, carrierHeight: 848, carrierSourceX: 630, carrierSourceY: 423, carrierSourceAreaFraction: 6 / (1264 * 848), providerOutputWidth: 1264, providerOutputHeight: 848, transportResampled: 0, ...driftSkipped(1), detailRestorationVersion: 3, detailSourceFraction: 0, detailCandidateFraction: 1 });
     expect(Array.from(decodeGeneralImagePixels(result.pixels)!)).toEqual(Array.from({ length: 24 }, (_, index) => index % 4 === 3 ? 99 : 180));
   });
   it('fails closed on unknown newer models or inadequate cost reservation', async () => {
@@ -204,7 +204,7 @@ it('uses the isolated 2K identity, centered carrier and exact protected source c
   expect(result).toMatchObject({ chargedMicros: 812_256, costStatus: 'upper-bound' });
   expect(result).not.toHaveProperty('usage');
   expect(result).not.toHaveProperty('reservedMicros');
-  expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth: 2528, carrierHeight: 1696, carrierSourceX: 64, carrierSourceY: 48, carrierSourceAreaFraction: width * height / (2528 * 1696), providerOutputWidth: 2528, providerOutputHeight: 1696, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 2, detailSourceFraction: 0, detailCandidateFraction: 1 });
+  expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth: 2528, carrierHeight: 1696, carrierSourceX: 64, carrierSourceY: 48, carrierSourceAreaFraction: width * height / (2528 * 1696), providerOutputWidth: 2528, providerOutputHeight: 1696, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 3, detailSourceFraction: 0, detailCandidateFraction: 1 });
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
 }, 20000);
 
@@ -213,7 +213,7 @@ it('reports exact-fit geometry with unit source-rectangle fraction', async () =>
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(image) : catalog());
   const exactSource = { ...source, ...encodeGeneralImagePixels(canvasWidth, canvasHeight, changed)! };
   const result = await service(fetcher).imageEdit({ ...request, source: exactSource, mask: null }, signal());
-  expect(result.measurements).toEqual({ sourceWidth: 1024, sourceHeight: 1024, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 0, carrierSourceY: 0, carrierSourceAreaFraction: 1, providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0, ...driftSkipped(1), detailRestorationVersion: 2, detailSourceFraction: 1, detailCandidateFraction: 0 });
+  expect(result.measurements).toEqual({ sourceWidth: 1024, sourceHeight: 1024, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 0, carrierSourceY: 0, carrierSourceAreaFraction: 1, providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0, ...driftSkipped(1), detailRestorationVersion: 3, detailSourceFraction: 1, detailCandidateFraction: 0 });
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
 });
 
@@ -233,10 +233,10 @@ it('re-injects source texture the model softened under its edit after detail res
   const reply = jpeg.encode({ width: size, height: size, data: softened }, 100).data.toString('base64');
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(reply) : catalog());
   const result = await service(fetcher).imageEdit({ ...request, source: { ...source, ...encodeGeneralImagePixels(size, size, textured)! }, mask: null }, signal());
-  expect(result.measurements.detailGuardVersion).toBe(1);
+  expect(result.measurements.detailGuardVersion).toBe(2);
   expect(result.measurements.detailTilesRestored).toBeGreaterThan(0);
   expect(result.measurements.detailRetainedPercentAfter).toBeGreaterThan(result.measurements.detailRetainedPercentBefore! + 10);
-  expect(result.summary).toMatch(/^External image-edit candidate received\. Worker detail guard v1: .*re-injected under the edit/);
+  expect(result.summary).toMatch(/^External image-edit candidate received\. Worker detail guard v2: .*re-injected under the edit/);
   expect(Object.keys(result.measurements).length + 4).toBeLessThanOrEqual(32);
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
 }, 20000);
@@ -286,7 +286,7 @@ it.each([
   // Single-pixel mask sits at distance 1 from mask-zero: round(33 + (180 - 33) / 3) = 82.
   const expected = Uint8Array.from(rgba); expected.set([82, 82, 82, 99], 4);
   expect(Buffer.from(decodeGeneralImagePixels(result.pixels)!).equals(Buffer.from(expected))).toBe(true);
-  expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth, carrierHeight, carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (carrierWidth * carrierHeight), providerOutputWidth: carrierWidth, providerOutputHeight: carrierHeight, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 2, detailSourceFraction: 0, detailCandidateFraction: 1 });
+  expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth, carrierHeight, carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (carrierWidth * carrierHeight), providerOutputWidth: carrierWidth, providerOutputHeight: carrierHeight, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 3, detailSourceFraction: 0, detailCandidateFraction: 1 });
   expect(result).toMatchObject({ chargedMicros: 795_456, costStatus: 'upper-bound' });
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
   const wrong = jpeg.encode({ width: otherWidth, height: otherHeight, data: new Uint8Array(otherWidth * otherHeight * 4) }, 80).data;

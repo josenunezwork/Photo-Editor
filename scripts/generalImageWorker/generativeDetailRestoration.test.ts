@@ -251,3 +251,84 @@ it('matches source-ring camera grain only where generated pixels replaced source
   const restoredBand = region((x, y) => x >= 36 && x < 56 && y >= 64 && y < 192);
   expect(exactShare(first.pixels, noisySource, restoredBand)).toBeGreaterThan(0.95);
 });
+
+describe('intent-class and removed-target protection', () => {
+  it('never reintroduces source structure inside the target mask for removal, uniform-fill, and recolor intents while preserving outside texture', () => {
+    const clean = texture();
+    const source = new Uint8Array(clean);
+    // Paint a subtle translucent red promotional letter bar across the textured surface inside x=64..192, y=96..144.
+    const mask = new Uint8Array(source.length);
+    for (let y = 72; y < 184; y++) for (let x = 48; x < 208; x++) mask[at(x, y) + 3] = 255;
+    for (let y = 104; y < 140; y++) for (let x = 72; x < 184; x++) {
+      const o = at(x, y);
+      source[o] = Math.min(255, source[o]! + 26);
+      source[o + 1] = Math.max(0, source[o + 1]! - 8);
+      source[o + 2] = Math.max(0, source[o + 2]! - 8);
+    }
+    // Candidate removes the red tint cleanly (with slight model softening) inside the mask + drifts outside the mask.
+    const candidate = soften(clean);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const o = at(x, y);
+      if (mask[o + 3] === 0) candidate.set([Math.min(255, source[o]! + 12), source[o + 1]!, source[o + 2]!, 255], o);
+    }
+
+    for (const prompt of [
+      'LOCAL EDIT: Remove the entire diagonal red CUSTOM overlay, including its translucent tint and antialiased edges.',
+      'Fill the corner badge region with a solid white backdrop.',
+      'Make this locker dark blue. Keep everything else the same.',
+    ]) {
+      const result = restoreGenerativeDetail(source, candidate, mask, size, size, generativePreservationMode(prompt), { prompt });
+      expect(result.measurements.detailSourceFraction).toBe(0);
+      expect(result.measurements.detailCandidateFraction).toBe(1);
+      // Every pixel inside the target mask keeps the clean candidate with zero red source ghosting.
+      for (const offset of region((x, y) => x >= 72 && x < 184 && y >= 104 && y < 140)) {
+        expect(sameRgb(result.pixels, candidate, offset)).toBe(true);
+      }
+      // Every pixel outside the target mask keeps exact source texture.
+      expect(exactShare(result.pixels, source, far)).toBe(1);
+    }
+  });
+
+  it('does not route contact-shadow and warehouse grounding prompts through coarse transferTone (T2 regression)', () => {
+    const t2Prompt = 'TONE EDIT: Ground the locker bank in the warehouse using the original photograph. Follow the full visible diagonal where the locker plinth meets the concrete. Add a continuous, soft contact shadow that is darkest immediately against the base and fades smoothly onto the floor, with a subtle spread consistent with the warehouse lighting.';
+    expect(generativePreservationMode(t2Prompt)).toBe('structural');
+
+    const source = texture();
+    const mask = new Uint8Array(source.length);
+    for (let y = 40; y < 216; y++) for (let x = 40; x < 216; x++) mask[at(x, y) + 3] = 255;
+    const candidate = new Uint8Array(source);
+    // Crisp dark contact shadow band along y=140..158 inside the mask.
+    for (let y = 140; y < 158; y++) for (let x = 56; x < 200; x++) {
+      const o = at(x, y);
+      candidate.set([Math.round(source[o]! * 0.35), Math.round(source[o + 1]! * 0.35), Math.round(source[o + 2]! * 0.35), 255], o);
+    }
+    const result = restoreGenerativeDetail(source, candidate, mask, size, size, generativePreservationMode(t2Prompt), { prompt: t2Prompt });
+    // Model pixels in the contact shadow must be kept, not discarded 100% by transferTone.
+    expect(result.measurements.detailCandidateFraction).toBeGreaterThan(0);
+    expect(result.measurements.detailSourceFraction).toBeLessThan(1);
+    expect(sameRgb(result.pixels, candidate, at(128, 149))).toBe(true);
+  });
+
+  it('never restores source pixels belonging to a removed translucent red overlay over dark bronze even without intent options', () => {
+    const source = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const seam = y % 32 === 0 ? -12 : 0;
+      source.set([68 + seam, 52 + seam, 42 + seam, 255], at(x, y));
+    }
+    const cleanBronze = new Uint8Array(source);
+    // Overlay subtle translucent red letter stroke on dark bronze (small OKLab L delta, clear chroma shift).
+    for (let y = 96; y < 160; y++) for (let x = 88; x < 168; x++) {
+      const o = at(x, y);
+      source[o] = Math.min(255, source[o]! + 44);
+      source[o + 1] = Math.max(0, source[o + 1]! - 8);
+      source[o + 2] = Math.max(0, source[o + 2]! - 10);
+    }
+    const mask = new Uint8Array(source.length);
+    for (let y = 80; y < 176; y++) for (let x = 72; x < 184; x++) mask[at(x, y) + 3] = 255;
+
+    const result = restoreGenerativeDetail(source, cleanBronze, mask, size, size, 'structural');
+    for (const offset of region((x, y) => x >= 92 && x < 164 && y >= 100 && y < 156)) {
+      expect(sameRgb(result.pixels, cleanBronze, offset)).toBe(true);
+    }
+  });
+});

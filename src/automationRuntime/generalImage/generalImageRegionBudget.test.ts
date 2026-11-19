@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GeneralImageRegionRefusedError } from '@/lib/automation/generalImage/errors';
-import { createGeneralImageTaskController } from './generalImageTaskController';
+import { createGeneralImageTaskController, regionOutcomeSummary } from './generalImageTaskController';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(10, 20, 30, 255)) };
 const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89', width: 1, height: 1, provenance: 'model' as const, modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: '/w==' };
@@ -77,5 +77,45 @@ describe('task-owned region dispatch budget', () => {
     expect(feedback[4]).toContain('retired the least recently used regions region-1');
     expect(feedback[5]).toContain('no longer held');
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', regions: [] });
+  });
+
+  it('summarizes an all-instances union as combining all N matches into one area instead of saying additional matches were not retained', async () => {
+    const unionRegion = {
+      ...region,
+      id: 'region-union',
+      scoreKind: 'detector-confidence' as const,
+      detectionUnion: { basis: 'all-instances' as const, instances: 6, detectedCount: 6, inferredCount: 0 },
+    };
+    expect(regionOutcomeSummary(
+      { kind: 'instances', matchedCount: 6, returnedCount: 1, hasMore: true },
+      [unionRegion],
+    )).toContain('combined all 6 matches into one area');
+    expect(regionOutcomeSummary(
+      { kind: 'instances', matchedCount: 6, returnedCount: 1, hasMore: true },
+      [unionRegion],
+    )).not.toContain('additional matches were not retained');
+    expect(regionOutcomeSummary(
+      { kind: 'instances', matchedCount: 48, returnedCount: 4, hasMore: true },
+      [{ ...unionRegion, detectionUnion: { basis: 'all-instances' as const, instances: 48, detectedCount: 44, inferredCount: 4 } }, region],
+    )).toContain('combined all 48 matches into one area');
+    expect(regionOutcomeSummary(
+      { kind: 'instances', matchedCount: 6, returnedCount: 2, hasMore: true },
+      [region],
+    )).toContain('additional matches were not retained');
+
+    let count = 0;
+    const { controller, worker } = fixture(() => count++ === 0 ? segment : finish);
+    vi.mocked(worker.region!).mockResolvedValueOnce({
+      regions: [unionRegion],
+      outcome: { kind: 'instances', matchedCount: 6, returnedCount: 1, hasMore: true },
+    });
+    await controller.start(input);
+    const secondPlannerFeedback = vi.mocked(worker.propose).mock.calls[1]?.[0].feedback ?? '';
+    expect(secondPlannerFeedback).toContain('combined all 6 matches into one area');
+    expect(secondPlannerFeedback).not.toContain('additional matches were not retained');
+    const journalText = controller.getSnapshot().journal.map(entry => entry.summary).join('\n');
+    expect(journalText).toContain('combined all 6 matches into one area');
+    expect(journalText).not.toContain('additional matches were not retained');
+    controller.dispose();
   });
 });

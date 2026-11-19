@@ -235,6 +235,36 @@ const COLOUR_ADJECTIVE_PATTERNS: readonly (readonly [TextBadgeColour, RegExp])[]
   ['orange', /\b(orange)\b/i],
   ['purple', /\b(purple|violet|magenta|pink)\b/i],
 ];
+const COLOUR_ADJECTIVE_SOURCE: readonly (readonly [TextBadgeColour, string])[] = [
+  ['red', '(?:red|crimson|scarlet|salmon|coral)'],
+  ['green', '(?:green|emerald|lime)'],
+  ['blue', '(?:blue|navy|cyan|azure)'],
+  ['yellow', '(?:yellow|gold|golden|amber)'],
+  ['orange', '(?:orange)'],
+  ['purple', '(?:purple|violet|magenta|pink)'],
+];
+const TEXT_NOUN_SOURCE = '(?:text|lettering|promo\\w*|words?|letters?|watermark|overlay|label|stamp|caption)';
+const BADGE_NOUN_SOURCE = '(?:badge|sticker|seal|logo|emblem)';
+
+/** Infers a named text/badge colour from the person's request when the planner omits the colour adjective in a SAM prompt. */
+export function inferRequestedTextBadgeColour(
+  texts: readonly (string | null | undefined)[],
+  intent: Pick<ParsedTextBadgePrompt, 'isText' | 'isBadge'>,
+): TextBadgeColour | null {
+  const nounParts: string[] = [];
+  if (intent.isText) nounParts.push(TEXT_NOUN_SOURCE);
+  if (intent.isBadge) nounParts.push(BADGE_NOUN_SOURCE);
+  if (nounParts.length === 0) return null;
+  const nounPattern = `(?:${nounParts.join('|')})`;
+  for (const raw of texts) {
+    if (typeof raw !== 'string' || raw.trim().length === 0) continue;
+    for (const [colour, adj] of COLOUR_ADJECTIVE_SOURCE) {
+      const pattern = new RegExp(`\\b${adj}\\b(?:\\s+(?!on\\b|of\\b|from\\b|in\\b|over\\b)[\\w'-]+){0,3}\\s+\\b${nounPattern}\\b`, 'i');
+      if (pattern.test(raw)) return colour;
+    }
+  }
+  return null;
+}
 
 const SRGB_TO_LINEAR_LUT = (() => {
   const lut = new Float32Array(256);
@@ -572,6 +602,131 @@ export function extendBadgeTaglineMask(alpha: Uint8Array, rgba: Uint8Array, widt
     }
   }
   return output;
+}
+
+/**
+ * Grows a badge/logo mask using the measured halo rule (tagline extension + growTextOverlayMask).
+ * When the badge sits on a predominantly light backdrop, any dark component in the dilated margin
+ * connected to pixels outside the dilated mask (such as an adjacent locker plinth) is excluded with
+ * a 1 px safety margin so nearby product edges are never bitten into.
+ */
+export function growBadgeOverlayMask(
+  alpha: Uint8Array,
+  rgba: Uint8Array | null,
+  width: number,
+  height: number,
+): Readonly<{ alpha: Uint8Array; radiusPx: number }> {
+  const count = width * height;
+  if (width < 1 || height < 1 || alpha.length !== count) return { alpha, radiusPx: 0 };
+  const hasRgba = rgba !== null && rgba.length === count * 4;
+  const extended = hasRgba ? extendBadgeTaglineMask(alpha, rgba, width, height) : alpha;
+  const { alpha: dilated, radiusPx } = growTextOverlayMask(extended, hasRgba ? rgba : null, width, height, { isBadge: true });
+  if (!hasRgba) return { alpha: dilated, radiusPx };
+
+  // Check whether the badge sits on a predominantly light backdrop using the exterior ring around `dilated`
+  // (immune to thick dark badge borders missed by a tight SAM mask).
+  let ringTotal = 0;
+  let ringLight = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = y * width + x;
+      if (dilated[idx]! >= 128) continue;
+      let nearDilated = false;
+      for (let dy = -2; dy <= 2 && !nearDilated; dy += 2) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+        for (let dx = -2; dx <= 2; dx += 2) {
+          const nx = x + dx;
+          if (nx >= 0 && nx < width && dilated[ny * width + nx]! >= 128) {
+            nearDilated = true;
+            break;
+          }
+        }
+      }
+      if (!nearDilated) continue;
+      ringTotal += 1;
+      const off = idx * 4;
+      const luma = (0.2126 * rgba[off]! + 0.7152 * rgba[off + 1]! + 0.0722 * rgba[off + 2]!) / 255;
+      if (luma >= 0.85) ringLight += 1;
+    }
+  }
+  if (ringTotal === 0 || ringLight / ringTotal < 0.65) {
+    return { alpha: dilated, radiusPx };
+  }
+
+  const isNonBg = new Uint8Array(count);
+  for (let i = 0; i < count; i += 1) {
+    const off = i * 4;
+    const luma = (0.2126 * rgba[off]! + 0.7152 * rgba[off + 1]! + 0.0722 * rgba[off + 2]!) / 255;
+    if (luma < 0.92) isNonBg[i] = 1;
+  }
+  const externalProduct = new Uint8Array(count);
+  const stack = new Int32Array(count);
+  let top = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = y * width + x;
+      if (dilated[idx]! >= 128 || !isNonBg[idx]) continue;
+      let touchesDilated = false;
+      for (let dy = -1; dy <= 1 && !touchesDilated; dy += 1) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx;
+          if (nx >= 0 && nx < width && dilated[ny * width + nx]! >= 128) {
+            touchesDilated = true;
+            break;
+          }
+        }
+      }
+      if (touchesDilated) {
+        externalProduct[idx] = 1;
+        stack[top++] = idx;
+      }
+    }
+  }
+  while (top > 0) {
+    const cur = stack[--top]!;
+    const cx = cur % width;
+    const cy = (cur - cx) / width;
+    for (let dy = -1; dy <= 1; dy += 1) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= height) continue;
+      for (let dx = -1; dx <= 1; dx += 1) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = cx + dx;
+        if (nx < 0 || nx >= width) continue;
+        const next = ny * width + nx;
+        if (externalProduct[next] || !isNonBg[next]) continue;
+        if (dilated[next]! >= 128 && extended[next]! < 128) {
+          externalProduct[next] = 1;
+          stack[top++] = next;
+        }
+      }
+    }
+  }
+
+  const guarded = new Uint8Array(dilated);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = y * width + x;
+      if (guarded[idx]! < 128 || extended[idx]! >= 128) continue;
+      let nearProduct = false;
+      for (let dy = -1; dy <= 1 && !nearProduct; dy += 1) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx;
+          if (nx >= 0 && nx < width && externalProduct[ny * width + nx]) {
+            nearProduct = true;
+            break;
+          }
+        }
+      }
+      if (nearProduct) guarded[idx] = 0;
+    }
+  }
+  return { alpha: guarded, radiusPx };
 }
 
 function maskBoundingBox(alpha: Uint8Array, width: number, height: number): Readonly<{ x: number; y: number; width: number; height: number }> | null {
@@ -1063,7 +1218,16 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const input = { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64, sha256: sourceSha256 };
       let resources: GeneralImageRegionResource[]; let outcome: GeneralImageRegionOutcome;
       if (modelId === SAM31_MODEL_ID && options.sam31 && !(prompt.kind === 'text' && prompt.exemplarBox !== null)) {
-        const textBadgeIntent = prompt.kind === 'text' && !strictCensus ? parseTextOrBadgePrompt(prompt.text) : null;
+        let textBadgeIntent = prompt.kind === 'text' && !strictCensus ? parseTextOrBadgePrompt(prompt.text) : null;
+        if (textBadgeIntent && textBadgeIntent.colour === null && grant.workingContext) {
+          const inferredColour = inferRequestedTextBadgeColour(
+            [grant.workingContext.goal, ...grant.workingContext.userDirections],
+            textBadgeIntent,
+          );
+          if (inferredColour !== null) {
+            textBadgeIntent = { ...textBadgeIntent, colour: inferredColour };
+          }
+        }
         const primarySamText = prompt.kind === 'text' ? (textBadgeIntent ? textBadgeIntent.plainNoun : prompt.text) : '';
         // Cleanup precedes every digest, bound and coverage the region carries (samMaskCleanup).
         let response = cleanSam31ResponseMasks(await options.sam31.segment(prompt.kind === 'geometric'
@@ -1079,9 +1243,27 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const isPaneQuery = prompt.kind === 'text'
           && /\b(window|pane|glass|locker|cubby|compartment|cabinet|door)\b/i.test(prompt.text)
           && !/\b(keypad|lock|handle|latch|knob|nameplate)\b/i.test(prompt.text);
-        if (prompt.kind === 'geometric' && prompt.label !== undefined && prompt.box && request.operation.kind === 'segment' && decoded.length > 0) {
-          const replacement = await nameCrossCheck(decoded, prompt.label, prompt.box, input, `region_${grant.regionCalls}_name`, signal);
-          if (replacement) { answers = replacement; matchedCount = replacement.length; }
+        if (prompt.kind === 'geometric' && request.operation.kind === 'segment' && decoded.length > 0) {
+          if (prompt.label !== undefined && prompt.box) {
+            const replacement = await nameCrossCheck(decoded, prompt.label, prompt.box, input, `region_${grant.regionCalls}_name`, signal);
+            if (replacement) { answers = replacement; matchedCount = replacement.length; }
+          }
+          const labelBadgeIntent = prompt.label !== undefined ? parseTextOrBadgePrompt(prompt.label) : null;
+          const goalBadgeIntent = prompt.label === undefined && grant.workingContext ? parseTextOrBadgePrompt(grant.workingContext.goal) : null;
+          const isExplicitGeometricBadge = labelBadgeIntent?.isBadge === true;
+          const isGoalGeometricBadge = goalBadgeIntent?.isBadge === true && !goalBadgeIntent.isText;
+          if (isExplicitGeometricBadge || isGoalGeometricBadge) {
+            const sourceRgba = decodeGeneralImagePixels(source);
+            const pixelCount = source.width * source.height;
+            answers = answers.map(answer => {
+              if (!isExplicitGeometricBadge) {
+                let area = 0;
+                for (let i = 0; i < pixelCount; i += 1) if (answer.alpha[i]! >= 128) area += 1;
+                if (area === 0 || area / pixelCount > 0.08) return answer;
+              }
+              return { ...answer, alpha: growBadgeOverlayMask(answer.alpha, sourceRgba, source.width, source.height).alpha };
+            });
+          }
         } else if (prompt.kind === 'text' && textBadgeIntent) {
           const queryAuxiliary = async (noun: string, suffix: string): Promise<Sam31Response | null> => {
             try {
@@ -1106,7 +1288,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const samDecoded: Answer[] = response.masks.map(mask => ({ alpha: new Uint8Array(Buffer.from(mask.alpha8Base64, 'base64')), score: mask.score, scoreKind: mask.scoreKind }));
           const sourceRgba = decodeGeneralImagePixels(source);
           const pixelCount = source.width * source.height;
-          let combined: Uint8Array = new Uint8Array(pixelCount);
+          const combined: Uint8Array = new Uint8Array(pixelCount);
           let hasMask = false;
           let combinedInstances = 0;
           let combinedScore = 0;
@@ -1132,27 +1314,13 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
                 ? extractChromaStrokeMask(sourceRgba, source.width, source.height, textBadgeIntent.colour, hostBounds)
                 : initialChroma;
             }
+            // Named-colour requests keep strictly the chroma match (grown below by the measured shadow) so other grey/black captions and logos are never merged.
             if (chromaMask) {
               for (let i = 0; i < pixelCount; i += 1) {
                 if (chromaMask.alpha[i]! >= 128) { combined[i] = 255; hasMask = true; }
               }
               combinedInstances += chromaMask.componentCount;
               combinedScore = Math.max(combinedScore, 0.85);
-            }
-            // When a specific colour was requested, keep SAM detections only if they overlap the colour mask so uncoloured door numbers are never merged.
-            for (const cand of samDecoded) {
-              if (chromaMask) {
-                let overlap = 0;
-                for (let i = 0; i < pixelCount; i += 1) {
-                  if (cand.alpha[i]! >= 128 && chromaMask.alpha[i]! >= 128) { overlap += 1; break; }
-                }
-                if (overlap === 0) continue;
-              }
-              for (let i = 0; i < pixelCount; i += 1) {
-                if (cand.alpha[i]! >= 128) { combined[i] = 255; hasMask = true; }
-              }
-              combinedInstances += 1;
-              combinedScore = Math.max(combinedScore, cand.score);
             }
           } else if (samDecoded.length > 0) {
             if (response.acceptedUnion) {
@@ -1171,13 +1339,12 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
                 combinedScore = Math.max(combinedScore, cand.score);
               }
             }
-            if (hasMask && textBadgeIntent.isBadge && sourceRgba) {
-              combined = extendBadgeTaglineMask(combined, sourceRgba, source.width, source.height);
-            }
           }
 
           if (hasMask) {
-            const { alpha: dilated } = growTextOverlayMask(combined, sourceRgba, source.width, source.height, { isBadge: textBadgeIntent.isBadge });
+            const { alpha: dilated } = textBadgeIntent.isBadge
+              ? growBadgeOverlayMask(combined, sourceRgba, source.width, source.height)
+              : growTextOverlayMask(combined, sourceRgba, source.width, source.height, { isBadge: false });
             const instances = Math.max(1, Math.min(128, combinedInstances));
             answers = [{
               alpha: dilated,
@@ -2645,8 +2812,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if(localRepair){const settledPolicy=await routingPolicy(controller.signal);if(!settledPolicy||!authorizationCurrent()||grant.modelPolicy!==JSON.stringify(settledPolicy.policy)||settledPolicy.imageService!==null&&JSON.stringify(grant.imageService)!==JSON.stringify(settledPolicy.imageService)){send(response,409,{code:'working-input-unavailable'},origin);return;}}
         const result = parseGeneralImageExperimentOutcome(rawExperiment);
         const preserved = currentRegion ? result?.kind!=='candidate'?result:verifyWorkingImagePreservation(registry.sourceAsset(),currentRegion.pixels,result.pixels,parsed.assets.find(asset=>asset.role==='mask')??null,currentRegion.effectiveMask)?result:null : localRepair ? result?.kind!=='candidate'?result:verifyWorkingImagePreservation(registry.sourceAsset(),localRepair.pixels,result.pixels,parsed.assets.find(asset=>asset.role==='mask')??null,localRepair.effectiveMask)?result:null : result && targetMask ? enforceEffectiveMask(result, registry.sourceAsset(), targetMask) : result;
-        // Local programs restore lost input texture under their edit; methods and children keep their reviewed program output.
-        const enforced = !child && !parsed.method && preserved?.kind==='candidate' ? applyLocalDetailGuard(preserved, currentRegion?.pixels ?? localRepair?.pixels ?? registry.sourceAsset()) : preserved;
+        // Local programs restore lost input texture under their edit, except inside the target mask on removal, uniform fill, or recolour intents.
+        const localGuardMaskAsset = currentRegion?.effectiveMask ?? localRepair?.effectiveMask ?? targetMask ?? parsed.assets.find(asset => asset.role === 'mask') ?? null;
+        const localGuardMask = localGuardMaskAsset ? decodeGeneralImagePixels(localGuardMaskAsset) : null;
+        const localGuardPrompt = grant.workingContext ? [grant.workingContext.goal, ...grant.workingContext.userDirections] : undefined;
+        const enforced = !child && !parsed.method && preserved?.kind==='candidate' ? applyLocalDetailGuard(preserved, currentRegion?.pixels ?? localRepair?.pixels ?? registry.sourceAsset(), { ...(localGuardPrompt ? { prompt: localGuardPrompt } : {}), ...(localGuardMask ? { mask: localGuardMask } : {}) }) : preserved;
         if (enforced?.kind==='candidate'&&enforced.workingOutput) { if(child) child.finish(); send(response,502,{code:'invalid-worker-result'},origin); return; }
         if (child) {
           if (enforced?.kind === 'candidate') {

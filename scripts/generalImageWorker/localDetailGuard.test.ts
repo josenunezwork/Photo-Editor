@@ -52,7 +52,7 @@ describe('local detail guard', () => {
       const unchanged = source[i * 4] === candidate[i * 4] && source[i * 4 + 1] === candidate[i * 4 + 1] && source[i * 4 + 2] === candidate[i * 4 + 2];
       if (unchanged) expect(Array.from(result.pixels.subarray(i * 4, i * 4 + 3))).toEqual(Array.from(candidate.subarray(i * 4, i * 4 + 3)));
     }
-    expect(result.fact).toMatch(/Worker detail guard v1: .* re-injected under the edit in \d+ tiles/);
+    expect(result.fact).toMatch(/Worker detail guard v2: .* re-injected under the edit in \d+ tiles/);
     expect(result.fact).toContain(LOCAL_DETAIL_GUARD_OPT_OUT);
   });
 
@@ -107,8 +107,8 @@ describe('local detail guard', () => {
     const guarded = applyLocalDetailGuard(outcome, input);
     if (guarded.kind !== 'candidate') throw new Error('candidate expected');
     expect(guarded.pixels).not.toEqual(pixels);
-    expect(guarded.report.summary.startsWith('Cleaned the area. Worker detail guard v1:')).toBe(true);
-    expect(guarded.report.measurements).toMatchObject({ residual: 0.1, detailGuardVersion: 1 });
+    expect(guarded.report.summary.startsWith('Cleaned the area. Worker detail guard v2:')).toBe(true);
+    expect(guarded.report.measurements).toMatchObject({ residual: 0.1, detailGuardVersion: 2 });
     expect(guarded.report.measurements.detailTilesRestored).toBeGreaterThan(0);
     expect(decodeGeneralImagePixels(guarded.pixels)).not.toBeNull();
 
@@ -121,7 +121,7 @@ describe('local detail guard', () => {
     const long = applyLocalDetailGuard({ ...outcome, report: { summary: 'y'.repeat(4000), measurements: full } }, input);
     if (long.kind !== 'candidate') throw new Error('candidate expected');
     expect(long.report.summary.length).toBeLessThanOrEqual(4000);
-    expect(long.report.summary).toContain('Worker detail guard v1:');
+    expect(long.report.summary).toContain('Worker detail guard v2:');
     expect(long.report.measurements).toEqual(full);
   });
 
@@ -138,5 +138,92 @@ describe('local detail guard', () => {
     expect(result.fact).not.toContain(LOCAL_DETAIL_GUARD_OPT_OUT);
     for (let i = 3; i < source.length; i += 4) expect(result.pixels[i]).toBe(restored[i]);
     expect(guardGenerativeDetail(source, new Uint8Array(source), W, H)).toEqual({ pixels: source, fact: '', measurements: {} });
+  });
+
+  it('never re-injects removed red letter edges inside the target mask on removal, uniform-fill, or recolor intents', () => {
+    // Textured grey metal surface with horizontal door seams (which stay correlated after text removal)
+    // and sharp translucent red letter bars (which the candidate cleanly removed).
+    const clean = new Uint8Array(W * H * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const base = 148 + (y % 16 === 0 ? -24 : 0) + (((x + y) & 1) ? 4 : -4);
+      clean.set([base, base, base, 255], (y * W + x) * 4);
+    }
+    const source = new Uint8Array(clean);
+    const mask = new Uint8Array(W * H * 4);
+    for (let y = 16; y < 80; y++) for (let x = 16; x < 80; x++) mask[(y * W + x) * 4 + 3] = 255;
+    // Sharp translucent red strokes inside the mask (nearly identical luma to grey metal, strong red chroma).
+    for (let y = 24; y < 72; y++) for (let x = 24; x < 72; x++) {
+      if ((x >= 28 && x < 36) || (y >= 44 && y < 52) || (x >= 56 && x < 64)) {
+        const o = (y * W + x) * 4;
+        source[o] = Math.min(255, clean[o]! + 65);
+        source[o + 1] = Math.max(0, clean[o + 1]! - 38);
+        source[o + 2] = Math.max(0, clean[o + 2]! - 40);
+      }
+    }
+
+    // 1) With removal intent + target mask: zero tiles restored and candidate pixels stay exact inside mask.
+    const byIntent = guardGenerativeDetail(source, clean, W, H, {
+      prompt: 'LOCAL EDIT: Remove all three red words, “Custom Colors Available,” including their dark drop shadows.',
+      mask,
+    });
+    expect(byIntent.measurements.detailTilesRestored ?? 0).toBe(0);
+    expect(Buffer.from(byIntent.pixels).equals(Buffer.from(clean))).toBe(true);
+
+    // 2) Measurement-based fallback even WITHOUT intent/prompt: removed red strokes are never resurrected!
+    const byMeasurement = guardGenerativeDetail(source, clean, W, H);
+    let maxGhostDelta = 0;
+    for (let y = 24; y < 72; y++) for (let x = 24; x < 72; x++) {
+      const o = (y * W + x) * 4;
+      maxGhostDelta = Math.max(
+        maxGhostDelta,
+        Math.abs(byMeasurement.pixels[o]! - clean[o]!),
+        Math.abs(byMeasurement.pixels[o + 1]! - clean[o + 1]!),
+        Math.abs(byMeasurement.pixels[o + 2]! - clean[o + 2]!),
+      );
+    }
+    expect(maxGhostDelta).toBeLessThanOrEqual(2);
+  });
+
+  it('allows texture restoration outside the target mask while suppressing source re-injection inside it', () => {
+    const source = textured(9);
+    const candidate = smoothed(source, 8, 8, 88, 88);
+    // Target mask covers only the right half (x=48..88); left half (x=8..48) is outside the target mask.
+    const mask = new Uint8Array(W * H * 4);
+    for (let y = 8; y < 88; y++) for (let x = 48; x < 88; x++) mask[(y * W + x) * 4 + 3] = 255;
+
+    const result = guardLocalDetail(source, candidate, W, H, {
+      prompt: 'Remove the promotional overlay.',
+      mask,
+    });
+    // Inside target mask (x=48..88): exact candidate, zero source re-injection.
+    expect(region(result.pixels, 48, 8, 88, 88)).toEqual(region(candidate, 48, 8, 88, 88));
+    // Outside target mask (x=8..48): softened texture is still restored.
+    expect(result.restored).toBe(true);
+    expect(region(result.pixels, 16, 16, 40, 80)).not.toEqual(region(candidate, 16, 16, 40, 80));
+  });
+
+  it('does not re-inject source detail on local dark-blue recolor or corner-badge uniform fill experiments', () => {
+    // Light tan textured locker recolored to dark blue (triggers low raw luma ratio with high correlation).
+    const source = textured(5);
+    const darkBlue = new Uint8Array(source.length);
+    for (let i = 0; i < source.length; i += 4) {
+      darkBlue[i] = Math.round(source[i]! * 0.14);
+      darkBlue[i + 1] = Math.round(source[i + 1]! * 0.24);
+      darkBlue[i + 2] = Math.round(source[i + 2]! * 0.48);
+      darkBlue[i + 3] = 255;
+    }
+    const input = encodeGeneralImagePixels(W, H, source)!;
+    const outcome: GeneralImageExperimentOutcome = {
+      kind: 'candidate',
+      pixels: encodeGeneralImagePixels(W, H, darkBlue)!,
+      report: {
+        summary: 'Recolored the locker’s painted surfaces dark blue.',
+        measurements: { recoloredPixels: 4000 },
+      },
+    };
+    const guarded = applyLocalDetailGuard(outcome, input, { prompt: 'Make this locker dark blue. Keep everything else the same.' });
+    if (guarded.kind !== 'candidate') throw new Error('candidate expected');
+    expect(guarded.pixels).toEqual(outcome.pixels);
+    expect(guarded.report.measurements.detailTilesRestored ?? 0).toBe(0);
   });
 });

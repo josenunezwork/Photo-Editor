@@ -148,15 +148,148 @@ describe('best-effort delivery at failure stops', () => {
 });
 
 describe('opt-in relaxed accept', () => {
-  // Each edit differs, so no later result is an exact repeat of a reviewed one.
-  const bright = (index: number) => [190 + index, 20, 30] as const;
-  it('ends the task ready with relaxed-accepted and leaves the review as revise', async () => {
+  // Each edit differs enough in ΔE76 so a repair candidate visibly changes the cited area against candidate-1.
+  const bright = (index: number) => index === 1 ? [190, 20, 30] as const : [20, 200, 30 + index * 10] as const;
+  it('attempts at least one free on-device repair turn on revise before relaxed-accepted, and leaves the review as revise', async () => {
     const f = await run({ pixel: bright, critic: request => review(request, 'revise', ['minor']), options: { deliveryPolicy: { relaxedAccept: true } } });
+    const view = f.controller.getSnapshot();
+    expect(f.planners.map(request => request.routing.route)).toEqual(['routine', 'repair']);
+    expect(f.critics).toHaveLength(2);
+    expect(view).toMatchObject({ phase: 'ready', terminalReason: 'relaxed-accepted', selectedCandidateId: 'candidate-2', delivery: { candidateId: 'candidate-2', basis: 'relaxed-accept', stopReason: null } });
+    expect(reviewOf(view.candidates, 'candidate-2')).toBe('revise');
+    f.controller.dispose();
+  });
+  it('does not end on candidate-1 after a revise verdict with no structured findings, allowing the repair turn to achieve accept', async () => {
+    const f = await run({
+      pixel: bright,
+      critic: (request, index) => review(request, index === 1 ? 'revise' : 'accept', []),
+      options: { deliveryPolicy: { relaxedAccept: true } },
+    });
+    const view = f.controller.getSnapshot();
+    expect(f.planners.map(request => request.routing.route)).toEqual(['routine', 'repair']);
+    expect(f.critics).toHaveLength(2);
+    expect(view).toMatchObject({ phase: 'ready', terminalReason: 'accepted', selectedCandidateId: 'candidate-2', delivery: { candidateId: 'candidate-2', basis: 'accepted', stopReason: null } });
+    f.controller.dispose();
+  });
+  it('still relaxed-accepts candidate-1 immediately when task time is exhausted', async () => {
+    const clock = { at: 0 };
+    const f = await run({
+      pixel: bright,
+      onEdit: () => { clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS + 1; },
+      critic: request => review(request, 'revise', []),
+      options: { deliveryPolicy: { relaxedAccept: true } },
+    }, clock);
     const view = f.controller.getSnapshot();
     expect(f.critics).toHaveLength(1);
     expect(view).toMatchObject({ phase: 'ready', terminalReason: 'relaxed-accepted', selectedCandidateId: 'candidate-1', delivery: { candidateId: 'candidate-1', basis: 'relaxed-accept', stopReason: null } });
-    expect(reviewOf(view.candidates, 'candidate-1')).toBe('revise');
     f.controller.dispose();
+  });
+  it('still relaxed-accepts candidate-1 immediately when the repair budget or model-call cap is exhausted', async () => {
+    // 1. Model-call cap exhausted: 6 planner turns (4 inspect + 1 failed/no-op + 1 edit) + 1 critic = 7/8 calls used, so no repair+review fits.
+    const capExhausted = await run({
+      pixel: bright,
+      critic: request => review(request, 'revise', ['minor']),
+      options: { maxModelCalls: 8, deliveryPolicy: { relaxedAccept: true } },
+      planner: (_request, index) => index <= 4
+        ? { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] }
+        : edit,
+    });
+    expect(capExhausted.critics).toHaveLength(1);
+    expect(capExhausted.controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'relaxed-accepted', selectedCandidateId: 'candidate-1', delivery: { candidateId: 'candidate-1', basis: 'relaxed-accept', stopReason: null } });
+    capExhausted.controller.dispose();
+
+    // 2. Repair-route call limit exhausted: turn 1 produces a zero-change experiment (routing turn 2 onto route 'repair'),
+    // exhausting maxRepairCallsPerTask=1 before candidate-2 is reviewed.
+    const repairLimitExhausted = await run({
+      repairCalls: 1,
+      pixel: index => index === 1 ? [10, 20, 30] : [190, 20, 30],
+      critic: request => review(request, 'revise', []),
+      options: { deliveryPolicy: { relaxedAccept: true } },
+    });
+    expect(repairLimitExhausted.planners.map(request => request.routing.route)).toEqual(['routine', 'repair']);
+    expect(repairLimitExhausted.critics).toHaveLength(1);
+    expect(repairLimitExhausted.controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'relaxed-accepted', selectedCandidateId: 'candidate-2', delivery: { candidateId: 'candidate-2', basis: 'relaxed-accept', stopReason: null } });
+    repairLimitExhausted.controller.dispose();
+  });
+  it('attempts a free on-device repair turn after a paid image-edit revise without allowing an extra paid call', async () => {
+    const repairPixel = encodeGeneralImagePixels(2, 1, new Uint8Array([20, 200, 40, 255, 40, 50, 60, 255]))!;
+    const paidPixel = encodeGeneralImagePixels(2, 1, new Uint8Array([190, 20, 30, 255, 40, 50, 60, 255]))!;
+    const { sha256Bytes } = await import('@/lib/automation/core/digest');
+    const { decodeGeneralImagePixels } = await import('@/lib/automation/generalImage/pixels');
+    const { digestGeneralImageImageServiceContext } = await import('@/lib/automation/generalImage/imageServiceContext');
+    const { digestGeneralImageWorkingScope } = await import('@/lib/automation/generalImage/workingInputProtocol');
+    const { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } = await import('@/lib/automation/generalImage/repairInputTypes');
+    const { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } = await import('@/lib/automation/generalImage/localRepairInputTypes');
+    const { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } = await import('@/lib/automation/generalImage/continuationReviewTypes');
+    const service = { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' };
+    const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(source)!);
+    const serviceContextDigest = await digestGeneralImageImageServiceContext(service);
+    const planners: GeneralImageModelRequest[] = [];
+    const critics: GeneralImageModelRequest[] = [];
+    let outputProof: import('@/lib/automation/generalImage/workingInputTypes').GeneralImageWorkingOutputProof | null = null;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'planner', providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: service,
+        generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+        repairInput: { version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, ready: true },
+        localRepairInput: { version: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, ready: true },
+        continuationReview: { version: GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA, ready: true },
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          planners.push(request);
+          if (planners.length === 1) {
+            return generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Remove overlay text', sourceAssetId: 'source', maskAssetId: null, explanation: 'First paid edit' });
+          }
+          return generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images', explanation: 'Free on-device cleanup' });
+        }
+        critics.push(request);
+        const turn = generalImageTestTurn(request, review(request, critics.length === 1 ? 'revise' : 'accept', []));
+        if (critics.length === 1 && outputProof) {
+          return {
+            ...turn,
+            workingRepairReview: {
+              version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, purpose: 'reviewed-repair' as const, verdict: 'revise' as const,
+              taskId: request.taskId, intentEpoch: request.intentEpoch, outputId: outputProof.outputId, reviseReviewId: 'rev-1', reviewSequence: 1,
+              scopeDigest: outputProof.scopeDigest, candidatePixelDigest: outputProof.candidatePixelDigest, candidatePngDigest: outputProof.candidatePngDigest,
+              effectiveMaskSha256: outputProof.effectiveMaskSha256, reviewInputDigest: 'd'.repeat(64), routingPolicyId: request.routingPolicyId,
+              route: turn.receipt.route === 'expert-critic' ? 'expert-critic' as const : 'critic' as const, model: turn.receipt.model,
+              summary: 'Edge remains', issues: ['Edge remains'], metRequirementIds: [], unmetRequirementIds: [],
+            },
+          };
+        }
+        return turn;
+      }),
+      imageEdit: vi.fn(async () => {
+        const planner = planners[0]!;
+        const scopeDigest = await digestGeneralImageWorkingScope({
+          taskId: planner.taskId, intentEpoch: planner.intentEpoch, width: 2, height: 1, sourceSha256, protectionMaskSha256: null,
+          serviceContextDigest, goal: planner.goal, userDirections: planner.userDirections,
+          requirements: planner.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) })),
+        });
+        outputProof = {
+          version: 'general-image-working-input-v1', taskId: planner.taskId, intentEpoch: planner.intentEpoch, outputId: 'out-1', kind: 'image-service',
+          sourceSha256, protectionMaskSha256: null, scopeDigest, serviceContextDigest, width: 2, height: 1,
+          candidatePixelDigest: await sha256Bytes(decodeGeneralImagePixels(paidPixel)!), candidatePngDigest: 'b'.repeat(64), effectiveMaskSha256: null,
+        };
+        return { pixels: paidPixel, workingOutput: outputProof, summary: 'Paid edit', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const };
+      }),
+      experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: repairPixel, report: { summary: 'Cleaned up on-device', measurements: {} } })),
+      activateLocalRepairInput: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+      now: () => 0, createTaskId: () => 'task-paid-repair', deliveryPolicy: { relaxedAccept: true },
+    });
+    await controller.start({ goal: 'Remove red text', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });
+    expect(planners.map(request => request.routing.route)).toEqual(['routine', 'repair']);
+    expect(planners[1]!.imageServicesAllowed).toBe(false);
+    expect(worker.imageEdit).toHaveBeenCalledTimes(1);
+    expect(worker.experiment).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'accepted', selectedCandidateId: 'candidate-2', imageCostMicros: 10 });
+    controller.dispose();
   });
   it('on a repair, tests the change inside the previous finding\'s box in source pixels', async () => {
     // Edit 2 repaints only the left pixel. A finding on the right half was therefore not addressed; one on the left half was.

@@ -159,6 +159,15 @@ describe('mask composition goldens', () => {
     const m = c.mask === undefined ? mask : c.mask;
     const frame = m ? alignedEdited : edited;
     const r = composeGeminiCarrierResult({ frame: new Uint8Array(frame), source, mask: m, width: W, height: H, target: { source: new Uint8Array(source), mask: m ? new Uint8Array(m) : null, width: W, height: H }, focus: null, fullFrame: true, gateMode: 'off', targetRects: null, ...c });
+    if (m) {
+      for (let i = 0; i < N; i++) {
+        if (m[i * 4 + 3] !== 0) continue;
+        const o = i * 4;
+        if (r.pixels[o] !== source[o] || r.pixels[o + 1] !== source[o + 1] || r.pixels[o + 2] !== source[o + 2] || r.pixels[o + 3] !== source[o + 3]) {
+          throw new Error(`Exterior pixel changed at index ${i}`);
+        }
+      }
+    }
     return `${createHash('sha256').update(r.pixels).digest('hex').slice(0, 16)} ${createHash('sha256').update(JSON.stringify(r.measurements) + r.facts).digest('hex').slice(0, 16)}`;
   };
   const cases: Record<string, Partial<Composition>> = {
@@ -183,15 +192,16 @@ describe('mask composition goldens', () => {
       targetRects: null,
     })).toThrow('The result did not line up with your photo.');
   });
-  it('keeps structural pixel goldens and records restoration revision 2', () => {
-    // Structural pixel hashes stay fixed; receipt hashes reflect aligned exterior registration + restoration revision 2.
+  it('keeps structural pixel goldens and records restoration revision 3 and detail guard revision 2', () => {
+    // Per-channel RGB structural protection in guardLocalDetail prevents re-injecting source noise over the masked R-channel edit;
+    // exterior pixels stay bit-for-bit identical to source and unmasked pixels keep b1fa0790bca091c9.
     const golden: Record<string, string> = {
-      maskPlain: '0a859e87e852e0dc 645acbc9c3b76cb3',
-      maskNoMask: 'b1fa0790bca091c9 4c69fce73d6f0bfa',
-      maskRegions: '0a859e87e852e0dc 621cbdd23d820a62',
-      maskGate: '0a859e87e852e0dc 2c6f58fc9af05c3e',
-      maskGateRegions: '0a859e87e852e0dc 524f583998c6021e',
-      maskGatePrompt: '0a859e87e852e0dc 701774c3446a4d5e',
+      maskPlain: 'e533eac7f35d6573 879c19666491a3bf',
+      maskNoMask: 'b1fa0790bca091c9 9a15b7a2c202799e',
+      maskRegions: 'e533eac7f35d6573 40bbb99ab80b2722',
+      maskGate: 'e533eac7f35d6573 6e94c956f4009605',
+      maskGateRegions: 'e533eac7f35d6573 6853e5847d3653ec',
+      maskGatePrompt: 'e533eac7f35d6573 d1cb89913c01aa1f',
     };
     for (const [name, c] of Object.entries(cases)) expect([name, compose(c)]).toEqual([name, golden[name]]);
   });
