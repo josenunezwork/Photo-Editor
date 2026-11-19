@@ -449,8 +449,9 @@ export async function executeGeneralImageRegionChain(
       const bounds = `coverage [${step.minCoverage}, ${step.maxCoverage}]${step.minScore === null ? '' : `, ${step.scoreKind} >= ${step.minScore}`}`;
       const matches = result ? `${result.outcome.matchedCount} matches${result.outcome.hasMore ? ' (additional masks omitted)' : ''}` : 'region unavailable';
       facts.push(`${step.id} returned ${matches}. ${measured.length ? `${measured.join('. ')}. ` : ''}Required ${bounds}.`);
-      // A text result with multiple instances is ambiguous even if one instance clears the numeric bounds.
-      if (!result || result.outcome.kind === 'instances' && (result.outcome.matchedCount !== 1 || result.outcome.hasMore)) break;
+      // A text result with multiple individual instances is ambiguous unless the worker already returned one combined all-instances union mask.
+      const singleCombinedUnion = entries.length === 1 && entries[0]?.provenance === 'model' && entries[0].detectionUnion?.basis === 'all-instances';
+      if (!result || result.outcome.kind === 'instances' && !singleCombinedUnion && (result.outcome.matchedCount !== 1 || result.outcome.hasMore)) break;
       const selected = entries.filter(region => registry.reference(region.id) !== null
         && region.coverage >= step.minCoverage && region.coverage <= step.maxCoverage
         && (region.provenance === 'derived' || !region.unreliable)

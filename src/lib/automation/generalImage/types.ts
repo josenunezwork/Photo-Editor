@@ -309,7 +309,10 @@ export interface GeneralImageRegionChainResult {
   readonly targetRegionId: string | null;
   readonly feedback: string;
 }
-export type GeneralImageInitialAction = Readonly<{ kind: 'region'; operation: GeneralImageRegionOperation; explanation: string; zeroMatchFallback?: GeneralImageRegionFallback }> | Readonly<{ kind: 'method-load'; methodId: string; contentDigest: string }>;
+export type GeneralImageInitialAction =
+  | Readonly<{ kind: 'region'; operation: GeneralImageRegionOperation; explanation: string; zeroMatchFallback?: GeneralImageRegionFallback }>
+  | Readonly<{ kind: 'method-load'; methodId: string; contentDigest: string }>
+  | GeneralImageRegionChainProposal;
 export type GeneralImageProposal =
   | GeneralImageRegionChainProposal
   | GeneralImageImageVariantsProposal

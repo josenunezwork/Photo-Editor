@@ -471,7 +471,14 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
   const methods = generalImageMethodSchemas(composition, nullableRequirementIds, imageServicesAllowed, methodRegionPreparationAllowed, methodPreparedReferenceAllowed, methodSupportSetAllowed);
   const compose = closedObject({ kind: { type: 'string', enum: ['compose'] }, plan: composition, explanation: { type: 'string' }, requirementIds: nullableRequirementIds }, ['kind', 'plan', 'explanation', 'requirementIds']);
   const methodRequirement = closedObject({ kind: { type: 'string', enum: ['method-tested', 'method-reused'] }, visualRequirementIndexes: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'integer', minimum: 0, maximum: 5 } } }, ['kind', 'visualRequirementIndexes']);
-  const initialAction = { anyOf: [{ type: 'null' }, ...(regionsAllowed ? initialRegions : []), methods[2]] };
+  const initialChainEdit = closedObject({ stepId, prompt: { type: 'string' }, requirementIds: { type: 'null' } }, ['stepId', 'prompt', 'requirementIds']);
+  const initialChain = closedObject({
+    kind: { type: 'string', enum: ['chain'] },
+    steps: chain.properties.steps,
+    edit: imageServicesAllowed ? { anyOf: [initialChainEdit, { type: 'null' }] } : { type: 'null' },
+    explanation: { type: 'string' },
+  }, ['kind', 'steps', 'edit', 'explanation']);
+  const initialAction = { anyOf: [{ type: 'null' }, ...(regionsAllowed ? initialRegions : []), ...(regionChainCapacity > 0 ? [initialChain] : []), methods[2]] };
   const plan = closedObject({ kind: { type: 'string', enum: ['plan'] }, requirements: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string' } }, methodRequirements: { type: 'array', maxItems: 2, items: methodRequirement }, summary: { type: 'string' }, initialAction }, ['kind', 'requirements', 'methodRequirements', 'summary', 'initialAction']);
   const experiment = closedObject({ kind: { type: 'string', enum: ['experiment'] }, program: { type: 'string' }, explanation: { type: 'string' }, targetRegionId: { type: ['string', 'null'], pattern: '^[A-Za-z0-9_-]{1,80}$' }, requirementIds: nullableRequirementIds }, ['kind', 'program', 'explanation', 'targetRegionId', 'requirementIds']);
   const localRepairExperiment = closedObject({ ...experiment.properties, input: { type: 'string', enum: ['repair-integration'] }, targetRegionId: { type: 'null' } }, [...experiment.required, 'input']);
@@ -732,7 +739,7 @@ function withoutNullRadius(proposal: Record<string, unknown>): Record<string, un
     const operation = cleanOperation(region.operation);
     return { ...region, operation, ...(isRecord(region.zeroMatchFallback) ? { zeroMatchFallback: unlabelled(region.zeroMatchFallback) } : {}) };
   };
-  return proposal.kind === 'plan' && isRecord(proposal.initialAction) ? { ...proposal, initialAction: strip(proposal.initialAction) } : strip(proposal) as Record<string, unknown>;
+  return proposal.kind === 'plan' && isRecord(proposal.initialAction) ? { ...proposal, initialAction: withoutNullRadius(proposal.initialAction) } : strip(proposal) as Record<string, unknown>;
 }
 
 function modelProposal(value: unknown, role: GeneralImageModelRequest['role'], preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageProposal {
@@ -837,7 +844,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     (subjectHelperPlanning(request, pythonTools, SUBJECT_SHADOW_FEEDBACK_RE) ? contactShadowPlannerGuidance() : ''),
     (compositeRealismPlanning(request, pythonTools) ? COMPOSITE_REALISM_PLANNER_GUIDANCE : ''),
     (currentRegions !== null ? CURRENT_REGION_PLANNER_GUIDANCE : ''),
-    (generalImageRegionChainCapacity(request) > 0 ? ' On clear single-intent requests where the intended edit area follows directly from local segmentation, prefer one chain (segment -> optional derive -> image-edit, or a region-only chain before Python) over separate planner turns to avoid an extra round-trip. Number steps $1 through $4 in order and refer only to earlier step IDs in region operations. For an object to keep unchanged during a background replacement, segment it first, then invert its mask and point edit.stepId at the inverted region, which is the area to EDIT. Give each step justified minCoverage and maxCoverage as fractions of the whole source. Require minScore and the matching scoreKind on segmentation and refinement. Set both null on derived steps. Text segmentation in a chain needs exactly one complete match. If you need to inspect the mask before choosing what to edit, use standalone region steps. Use edit null for a region-only chain. The worker runs the chain locally and can dispatch the image edit only after every step passes.' : ''),
+    (generalImageRegionChainCapacity(request) > 0 ? ' On clear single-intent requests where the intended edit area follows directly from local segmentation, prefer one chain (segment -> optional derive -> image-edit, directly or as plan.initialAction with edit.requirementIds null, or a region-only chain before Python) over separate planner turns so segmentation, editing and gate checks complete in one round-trip. Number steps $1 through $4 in order and refer only to earlier step IDs in region operations. For an object to keep unchanged during a background replacement, segment it first, then invert its mask and point edit.stepId at the inverted region, which is the area to EDIT. Give each step justified minCoverage and maxCoverage as fractions of the whole source. Require minScore and the matching scoreKind on segmentation and refinement. Set both null on derived steps. Text segmentation in a chain needs one complete match (or one combined all-instances union mask). If you need to inspect the mask before choosing what to edit, use standalone region steps. Use edit null for a region-only chain. The worker runs the chain locally and can dispatch the image edit only after every step passes.' : ''),
     (regionMaskCapacity(request) > 0 && regionMaskIds(request).length > 0 ? REGION_MASK_EXPERIMENT_GUIDANCE : ''),
     (nativeAdjustment ? ` ${NATIVE_ADJUSTMENT_PLANNER_GUIDANCE}` : ''),
     (methodSupportSetAllowed ? ' A reusable general-image-method-v5 uses the advertised methodSupportSet capability to prepare one source-only support set from one to three ordered named target groups. Each group requires exactly one complete instance or all complete instances, at most four per group and six overall. The host combines the groups, optionally inverts once, and intersects original task permission. Keep the existing eight-operation and eleven-region bounds. Use only a Python artifact or a region-required image-service artifact when image services are allowed. No references, cohorts, collections, arbitrary masks or cross-task handles are admitted. Submit original parameters, no reference bindings and no targetRegionId; the host prepares fresh support or verifies an exact same-task support memo. Definition creation needs enough fresh operation capacity. An existing method-use can request a private memo at zero remaining region operations; a real miss is refused before fresh work. Each new result still needs independent review; definitions are not qualified merely by being created.' : ''),
@@ -873,7 +880,8 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   const reviewed = request.role === 'critic' ? projectSourceComparison(value, request) : value;
   const proposal = modelProposal(reviewed, request.role, request.role === 'planner' ? request.methodPreparedReference : undefined, request.role === 'planner' ? request.methodSupportSet : undefined);
   if (!originalReferenceProposalAllowed(request, proposal, workingInputAllowed(request), repairInputContext(request) !== null)) throw notAllowed(proposal);
-  if (proposal.kind === 'chain' && !generalImageRegionChainProposalAllowed(request, proposal)) throw notAllowed(proposal);
+  const chainProposal = proposal.kind === 'chain' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'chain' ? proposal.initialAction : null;
+  if (chainProposal && !generalImageRegionChainProposalAllowed(request, chainProposal)) throw notAllowed(proposal);
   if (!criteriaRevisionProposalAllowed(request, proposal)) throw notAllowed(proposal);
   if (!diagnosticCandidateProposalAllowed(request, proposal) || !diagnosticRasterProposalAllowed(request, proposal)) throw notAllowed(proposal);
   if (proposal.kind === 'experiment' && proposal.input === 'repair-integration' && (!localRepairInputContext(request) || proposal.targetRegionId !== undefined)) throw notAllowed(proposal);

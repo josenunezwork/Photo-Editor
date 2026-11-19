@@ -3104,7 +3104,7 @@ export function createGeneralImageTaskController(
   const run = async (runEpoch: number, replay: ReplayProposal | null = null) => {
     let feedback = '';
     let transientPlannerCrops: readonly GeneralImagePreview[] = [];
-    let queuedAction: Readonly<{ proposal: Extract<GeneralImageProposal, { kind: 'region' | 'method-load' }>; revision: number }> | null = null;
+    let queuedAction: Readonly<{ proposal: Extract<GeneralImageProposal, { kind: 'region' | 'method-load' | 'chain' }>; revision: number }> | null = null;
     let routineTriageStreak = 0;
     let localizationFailures = 0;
     /** Revision-scoped keys of region requests the worker already refused; an identical retry is answered without dispatch. */
