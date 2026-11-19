@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createGeminiFrameMapping, GEMINI_FOCUS_WINDOW_LIMITS, geminiFrameMappingMeasurements, geminiPasteWeights, mapGeminiFullFrame, pasteGeminiFullFrame, planGeminiFocusWindow, restoreGeminiFullFrame } from './geminiFrameMapping';
+import { createGeminiFrameMapping, GEMINI_FOCUS_WINDOW_LIMITS, GEMINI_REGISTRATION_LIMITS, geminiFrameMappingMeasurements, geminiPasteWeights, mapGeminiFullFrame, pasteGeminiFullFrame, planGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame, restoreGeminiFullFrame } from './geminiFrameMapping';
+import { alignCandidateToSourceOutsideMask } from '@/lib/automation/generalImage/pixelLock';
 
 const width = 37, height = 29, mapping = createGeminiFrameMapping(width, height, 64, 48)!;
 let seed = 7;
@@ -111,6 +112,145 @@ describe('Gemini full-frame mapping', () => {
       expect(badgeWin).not.toBeNull();
       expect(badgeWin!.width).toBeLessThan(300);
       expect(Math.min(badgeWin!.mapping.scaleX, badgeWin!.mapping.scaleY) / (1024 / 1000)).toBeGreaterThan(3.5);
+    });
+  });
+
+  describe('global translation and scale registration', () => {
+    const rw = 200, rh = 160, cw = 256, ch = 192;
+    const regMapping = createGeminiFrameMapping(rw, rh, cw, ch)!;
+    // Rich non-periodic exterior pattern + masked interior rectangle [60..140, 48..112].
+    const regSource = new Uint8Array(rw * rh * 4);
+    const regMask = new Uint8Array(rw * rh * 4);
+    for (let y = 0; y < rh; y++) {
+      for (let x = 0; x < rw; x++) {
+        const off = (y * rw + x) * 4;
+        const inMask = x >= 60 && x < 140 && y >= 48 && y < 112;
+        if (inMask) {
+          regSource.set([50, 55, 65, 255], off);
+          regMask.set([255, 255, 255, 255], off);
+        } else {
+          const grid = ((x % 17 < 4) ? 190 : 55) + ((y % 13 < 3) ? 45 : 0);
+          const diag = ((x * 3 + y * 5) % 29 < 6) ? 180 : 70;
+          const b = Math.min(255, Math.round(0.5 * grid + 0.5 * diag));
+          regSource.set([Math.min(255, grid), Math.min(255, diag), b, 255], off);
+        }
+      }
+    }
+    const regEdited = new Uint8Array(regSource);
+    for (let y = 48; y < 112; y++) {
+      for (let x = 60; x < 140; x++) {
+        regEdited.set([20, 90, 195, 255], (y * rw + x) * 4);
+      }
+    }
+    const roundTrippedRef = mapGeminiFullFrame(prepareGeminiFullFrame(regSource, regMapping), regMapping);
+
+    /** Simulates a model returning `edited` shifted by (dx, dy) and scaled by `scale` about frame center in carrier space. */
+    function transformToCarrier(img: Uint8Array, dx: number, dy: number, scale: number, exposureOffset = 0, angleDeg = 0): Uint8Array {
+      const carrierBase = prepareGeminiFullFrame(img, regMapping);
+      const out = new Uint8Array(cw * ch * 4);
+      const cx = (rw - 1) / 2, cy = (rh - 1) / 2;
+      const rad = (angleDeg * Math.PI) / 180;
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+      for (let ky = 0; ky < ch; ky++) {
+        const my = (ky + 0.5) / regMapping.scaleY - 0.5;
+        for (let kx = 0; kx < cw; kx++) {
+          const mx = (kx + 0.5) / regMapping.scaleX - 0.5;
+          // Inverse of mx = cx + ((tx - cx)*cos - (ty - cy)*sin)*scale + dx
+          const ux = (mx - cx - dx) / scale;
+          const uy = (my - cy - dy) / scale;
+          const tx = cx + ux * cos + uy * sin;
+          const ty = cy - ux * sin + uy * cos;
+          const skx = Math.max(0, Math.min(cw - 1, (tx + 0.5) * regMapping.scaleX - 0.5));
+          const sky = Math.max(0, Math.min(ch - 1, (ty + 0.5) * regMapping.scaleY - 0.5));
+          const x0 = Math.floor(skx), x1 = Math.min(cw - 1, x0 + 1), fx = skx - x0;
+          const y0 = Math.floor(sky), y1 = Math.min(ch - 1, y0 + 1), fy = sky - y0;
+          const a = (y0 * cw + x0) * 4, b = (y0 * cw + x1) * 4, c = (y1 * cw + x0) * 4, d = (y1 * cw + x1) * 4;
+          const dst = (ky * cw + kx) * 4;
+          for (let chIdx = 0; chIdx < 3; chIdx++) {
+            const v = (1 - fx) * (1 - fy) * carrierBase[a + chIdx]! + fx * (1 - fy) * carrierBase[b + chIdx]!
+              + (1 - fx) * fy * carrierBase[c + chIdx]! + fx * fy * carrierBase[d + chIdx]!;
+            out[dst + chIdx] = Math.max(0, Math.min(255, Math.round(v + exposureOffset)));
+          }
+          out[dst + 3] = 255;
+        }
+      }
+      return out;
+    }
+
+    it('recovers multi-pixel translation and sub-pixel shifts so the registered frame passes alignment', () => {
+      const shiftedCarrier = transformToCarrier(regEdited, 4.5, -3.25, 1.0);
+      // Without global registration, the direct map fails the alignment check.
+      const unaligned = alignCandidateToSourceOutsideMask(roundTrippedRef, mapGeminiFullFrame(shiftedCarrier, regMapping), regMask, rw, rh);
+      expect(unaligned.ok).toBe(false);
+
+      const reg = registerGeminiCarrierFrame({
+        candidate: shiftedCarrier, candidateWidth: cw, candidateHeight: ch,
+        reference: roundTrippedRef, mask: regMask, targetWidth: rw, targetHeight: rh, mapping: regMapping,
+      });
+      expect(reg.reRegistered).toBe(true);
+      expect(Math.abs(reg.shiftX - 4.5)).toBeLessThanOrEqual(0.35);
+      expect(Math.abs(reg.shiftY - (-3.25))).toBeLessThanOrEqual(0.35);
+      expect(Math.abs(reg.scale - 1.0)).toBeLessThanOrEqual(0.005);
+      expect(reg.lossAfter).toBeLessThan(reg.lossBefore * 0.5);
+
+      const postCheck = alignCandidateToSourceOutsideMask(roundTrippedRef, reg.pixels, regMask, rw, rh);
+      expect(postCheck.ok).toBe(true);
+    });
+
+    it('recovers combined global scale drift (+2.5%) and translation with mild exposure drift', () => {
+      const transformed = transformToCarrier(regEdited, -3, 2, 1.025, 8);
+      const reg = registerGeminiCarrierFrame({
+        candidate: transformed, candidateWidth: cw, candidateHeight: ch,
+        reference: roundTrippedRef, mask: regMask, targetWidth: rw, targetHeight: rh, mapping: regMapping,
+      });
+      expect(reg.reRegistered).toBe(true);
+      expect(Math.abs(reg.shiftX - (-3))).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(reg.shiftY - 2)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(reg.scale - 1.025)).toBeLessThanOrEqual(0.006);
+
+      const postCheck = alignCandidateToSourceOutsideMask(roundTrippedRef, reg.pixels, regMask, rw, rh);
+      expect(postCheck.ok).toBe(true);
+    });
+
+    it('leaves already-aligned frames and flat exteriors untouched (no gratuitous resampling or guessing)', () => {
+      const alignedCarrier = prepareGeminiFullFrame(regEdited, regMapping);
+      const regAligned = registerGeminiCarrierFrame({
+        candidate: alignedCarrier, candidateWidth: cw, candidateHeight: ch,
+        reference: roundTrippedRef, mask: regMask, targetWidth: rw, targetHeight: rh, mapping: regMapping,
+      });
+      expect(regAligned.reRegistered).toBe(false);
+      expect(regAligned.shiftX).toBe(0);
+      expect(regAligned.shiftY).toBe(0);
+      expect(regAligned.scale).toBe(1);
+      expect(Buffer.from(regAligned.pixels).equals(Buffer.from(mapGeminiFullFrame(alignedCarrier, regMapping)))).toBe(true);
+
+      const flatSource = new Uint8Array(rw * rh * 4);
+      for (let i = 0; i < rw * rh; i++) flatSource.set([240, 240, 240, 255], i * 4);
+      const flatCarrier = prepareGeminiFullFrame(flatSource, regMapping);
+      const regFlat = registerGeminiCarrierFrame({
+        candidate: flatCarrier, candidateWidth: cw, candidateHeight: ch,
+        reference: flatSource, mask: regMask, targetWidth: rw, targetHeight: rh, mapping: regMapping,
+      });
+      expect(regFlat.reRegistered).toBe(false);
+      expect(regFlat.anchorCount).toBe(0);
+    });
+
+    it('refuses to warp large scale drift (+8%) or rotation (5 deg) so the alignment check still rejects them', () => {
+      expect(GEMINI_REGISTRATION_LIMITS.maxScale).toBe(1.04);
+      const zoomedCarrier = transformToCarrier(regEdited, 0, 0, 1.08);
+      const regZoom = registerGeminiCarrierFrame({
+        candidate: zoomedCarrier, candidateWidth: cw, candidateHeight: ch,
+        reference: roundTrippedRef, mask: regMask, targetWidth: rw, targetHeight: rh, mapping: regMapping,
+      });
+      expect(regZoom.scale).toBeLessThanOrEqual(GEMINI_REGISTRATION_LIMITS.maxScale);
+      expect(alignCandidateToSourceOutsideMask(roundTrippedRef, regZoom.pixels, regMask, rw, rh).ok).toBe(false);
+
+      const rotatedCarrier = transformToCarrier(regEdited, 0, 0, 1.0, 0, 5);
+      const regRot = registerGeminiCarrierFrame({
+        candidate: rotatedCarrier, candidateWidth: cw, candidateHeight: ch,
+        reference: roundTrippedRef, mask: regMask, targetWidth: rw, targetHeight: rh, mapping: regMapping,
+      });
+      expect(alignCandidateToSourceOutsideMask(roundTrippedRef, regRot.pixels, regMask, rw, rh).ok).toBe(false);
     });
   });
 });

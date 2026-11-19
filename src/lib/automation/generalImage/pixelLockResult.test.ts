@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
-import { buildGeneralImagePixelLockSummary, compositeWithInwardMaskLock, generalImageResultScopeSentence, parseGeneralImagePixelLockSummary } from './pixelLock';
+import { alignCandidateToSourceOutsideMask, buildGeneralImagePixelLockSummary, compositeWithInwardMaskLock, generalImageResultScopeSentence, parseGeneralImagePixelLockSummary } from './pixelLock';
 import { PIXEL_LOCK_COPY } from './pixelLockCopy';
 import { encodeGeneralImagePixels } from './pixels';
 import { parseGeneralImageServiceResult } from './protocol';
@@ -208,5 +208,90 @@ describe('pixel-lock result summary and changed-area mask payload', () => {
     // Identical source and candidate produce zero inside changes (no LUT rounding drift).
     const same = compositeWithInwardMaskLock(source, source, mask, width, height, 3);
     expect(same.insideAreaChangedPixels).toBe(0);
+  });
+
+  it('ignores 1-2 px mask-boundary recolor bleed when unchanged exterior structure exists further out, and still rejects shifted or rotated outputs', () => {
+    const width = 160;
+    const height = 160;
+    const inside = (x: number, y: number) => x >= 24 && x < 96 && y >= 24 && y < 136;
+    // White studio backdrop, tan locker inside mask with a 2-px anti-aliased edge at d=1..2,
+    // and an unchanged high-contrast corner logo at d >= 24 (x=120..150, y=120..150).
+    const source = makeRgba(width, height, (x, y) => {
+      if (inside(x, y)) return [195, 175, 145, 255];
+      const dEdge = Math.max(24 - x, x - 95, 24 - y, y - 135);
+      if (dEdge === 1) return [210, 195, 170, 255];
+      if (dEdge === 2) return [232, 222, 205, 255];
+      if (x >= 120 && x < 150 && y >= 120 && y < 150) {
+        const letter = ((x - 120) % 7 < 2) || ((y - 120) % 9 < 2 && (x - 120) < 22);
+        return letter ? [25, 25, 25, 255] : [245, 245, 245, 255];
+      }
+      return [255, 255, 255, 255];
+    });
+    const mask = makeRgba(width, height, (x, y) => (inside(x, y) ? [255, 255, 255, 255] : [0, 0, 0, 0]));
+    // 0-shift dark-blue recolor that also recolors the 1-2 px anti-aliased locker silhouette edge.
+    const recolored = makeRgba(width, height, (x, y) => {
+      if (inside(x, y)) return [22, 42, 95, 255];
+      const dEdge = Math.max(24 - x, x - 95, 24 - y, y - 135);
+      if (dEdge === 1) return [80, 100, 145, 255];
+      if (dEdge === 2) return [160, 175, 205, 255];
+      const at = (y * width + x) * 4;
+      return [source[at]!, source[at + 1]!, source[at + 2]!, 255];
+    });
+
+    const aligned = alignCandidateToSourceOutsideMask(source, recolored, mask, width, height);
+    expect(aligned.ok).toBe(true);
+    expect(aligned.flatBand).toBe(false);
+    expect(aligned.shiftX).toBe(0);
+    expect(aligned.shiftY).toBe(0);
+
+    // Shifting the same candidate by 3 px must still be rejected using the exterior logo structure.
+    const shifted3 = makeRgba(width, height, (x, y) => {
+      const sx = Math.max(0, Math.min(width - 1, x - 3));
+      const at = (y * width + sx) * 4;
+      return [recolored[at]!, recolored[at + 1]!, recolored[at + 2]!, 255];
+    });
+    const rejected = alignCandidateToSourceOutsideMask(source, shifted3, mask, width, height);
+    expect(rejected.ok).toBe(false);
+    expect(rejected.reason).toBe('misaligned');
+  });
+
+  it('uses the broader local exterior shell so an adjacent erased tagline does not override an aligned product body', () => {
+    const width = 160;
+    const height = 100;
+    // Badge mask at bottom-right (x=100..150, y=68..84); small tagline at d=2..5 (y=86..89);
+    // textured product body occupies x=10..88, y=10..76 (d in [12..64]).
+    const inside = (x: number, y: number) => x >= 100 && x < 150 && y >= 68 && y < 84;
+    const isTagline = (x: number, y: number) => x >= 105 && x < 145 && y >= 86 && y < 90;
+    const isProduct = (x: number, y: number) => x >= 10 && x < 88 && y >= 10 && y < 76;
+    const source = makeRgba(width, height, (x, y) => {
+      if (inside(x, y)) return [20, 40, 90, 255];
+      if (isTagline(x, y)) return (x % 2 === 0) ? [30, 30, 30, 255] : [245, 245, 245, 255];
+      if (isProduct(x, y)) {
+        const v = ((x >> 2) + (y >> 2)) % 2 === 0 ? 175 : 85;
+        return [v, v - 15, v - 30, 255];
+      }
+      return [255, 255, 255, 255];
+    });
+    const mask = makeRgba(width, height, (x, y) => (inside(x, y) ? [255, 255, 255, 255] : [0, 0, 0, 0]));
+    // Aligned erase removes badge and its adjacent tagline while keeping the entire product aligned.
+    const erased = makeRgba(width, height, (x, y) => {
+      if (inside(x, y) || isTagline(x, y)) return [255, 255, 255, 255];
+      const at = (y * width + x) * 4;
+      return [source[at]!, source[at + 1]!, source[at + 2]!, 255];
+    });
+
+    const aligned = alignCandidateToSourceOutsideMask(source, erased, mask, width, height);
+    expect(aligned.ok).toBe(true);
+    expect(aligned.flatBand).toBe(false);
+
+    // Shifting the product by 3 px must still be rejected.
+    const shifted3 = makeRgba(width, height, (x, y) => {
+      const sx = Math.max(0, Math.min(width - 1, x - 3));
+      const at = (y * width + sx) * 4;
+      return [erased[at]!, erased[at + 1]!, erased[at + 2]!, 255];
+    });
+    const rejected = alignCandidateToSourceOutsideMask(source, shifted3, mask, width, height);
+    expect(rejected.ok).toBe(false);
+    expect(rejected.reason).toBe('misaligned');
   });
 });
