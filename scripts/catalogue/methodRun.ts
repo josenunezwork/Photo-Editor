@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
-import { BRAND_MARK_RULES, createBrandMarkLearner, parseBrandMarkSet, serializeBrandMarkSet, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
@@ -22,8 +22,8 @@ export interface MethodRunOptions {
   readonly mattes?: string;
   /** JSON file mapping an original SHA-256 or an input path to a product noun. */
   readonly subjectMap?: string;
-  /** Set-level brand-mark source: `'auto'` (default across `--in`), `'off'`, a JSON file path, or an in-memory `BrandMarkSet`. */
-  readonly brandMarks?: 'auto' | 'off' | string | BrandMarkSet;
+  /** Set-level brand-mark learning mode: `'auto'` (default, learned across `--in`) or `'off'`. */
+  readonly brandMarks?: 'auto' | 'off';
   readonly onProgress?: (progress: { readonly completed: number; readonly count: number; readonly skipped: boolean; readonly row: MethodRunRow }) => void | Promise<void>;
   /** In-process execution is available for small hosts and deterministic tests. */
   readonly execute?: (work: MethodWork) => Promise<MethodWorkResult>;
@@ -171,12 +171,10 @@ async function resolveRunBrandMarkSet(
   input: string,
   entries: readonly string[],
 ): Promise<BrandMarkSet | undefined> {
-  if (option && typeof option === 'object') return option;
   const mode = option ?? 'auto';
   if (mode === 'off') return undefined;
   if (mode !== 'auto') {
-    const bytes = await readOriginal(mode, 2 * 1024 * 1024);
-    return parseBrandMarkSet(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
   }
   const supportedFiles: string[] = [];
   for (const name of entries) {
@@ -358,11 +356,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
   const brandMarksReceipt = options.brandMarks === 'off'
     ? 'off' as const
     : {
-        mode: typeof options.brandMarks === 'object'
-          ? 'supplied' as const
-          : options.brandMarks && options.brandMarks !== 'auto'
-            ? 'file' as const
-            : 'auto' as const,
+        mode: 'auto' as const,
         photos: markSet!.photos,
         ...(markUnreadablePhotos > 0 || marksNotChecked ? { distinctPhotos: markDistinctPhotos } : {}),
         ...(markUnreadablePhotos > 0 ? { unreadablePhotos: markUnreadablePhotos } : {}),

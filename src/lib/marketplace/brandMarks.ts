@@ -1305,7 +1305,7 @@ export function deriveBrandMarkTemplateInk(patchRgba: Uint8Array): {
 /**
  * Validates that a `96 × 32` brand-mark template patch has bounded ink coverage (never an all-covered block),
  * real graphic contrast against its background cells, `patchInk` byte-identical to the ink derived from `patchRgba`,
- * and alpha consistent with that derived ink. Shared by file parsing (`parseBrandMarkSet`) and runtime verification.
+ * and alpha consistent with that derived ink. Used by runtime verification before clearing pixels.
  */
 export function validateBrandMarkTemplatePatch(
   patchRgba: Uint8Array,

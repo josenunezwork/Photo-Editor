@@ -1,6 +1,5 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import {
   BRAND_MARK_LEARN_MAX_EDGE,
@@ -14,7 +13,6 @@ import {
   findRenderedDetachedIslands,
   findRepeatedOverlay,
   learnBrandMarks,
-  validateBrandMarkTemplatePatch,
   type BrandMarkBox,
   type BrandMarkCorner,
   type BrandMarkFinding,
@@ -42,7 +40,7 @@ import {
   type GeneralImageMethodWhenTooSmall,
 } from './methodRecipeTypes';
 import type { GeneralImageMethodVersion } from './methodTypes';
-import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
+import { bytesToBase64 } from './pixels';
 
 export {
   BRAND_MARK_LEARN_MAX_EDGE,
@@ -264,133 +262,6 @@ export function serializeBrandMarkSet(markSet: BrandMarkSet): string {
       })),
     })),
   }, { maxDepth: 12, maxNodes: 8000, maxStringCodeUnits: 200000, maxUtf8Bytes: 400000 });
-}
-
-export function parseBrandMarkSet(jsonText: string): BrandMarkSet {
-  const parsed: unknown = JSON.parse(jsonText);
-  const root = readExactDataRecord(parsed, {
-    required: ['schema', 'photos', 'templates'],
-    optional: ['distinctPhotos', 'unreadablePhotos', 'overlayTemplates'],
-  });
-  const rawTemplates = root && readDenseDataArray(root.templates, 16);
-  const distinctPhotos = root && 'distinctPhotos' in root ? root.distinctPhotos : undefined;
-  const unreadablePhotos = root && 'unreadablePhotos' in root ? root.unreadablePhotos : undefined;
-  const rawOverlays = root && 'overlayTemplates' in root ? readDenseDataArray(root.overlayTemplates, 8) : undefined;
-  if (!root || root.schema !== 'brand-mark-set-v1'
-    || typeof root.photos !== 'number' || !Number.isSafeInteger(root.photos) || root.photos < 0 || root.photos > 100_000
-    || (distinctPhotos !== undefined && (typeof distinctPhotos !== 'number' || !Number.isSafeInteger(distinctPhotos) || distinctPhotos < 0 || distinctPhotos > root.photos))
-    || (unreadablePhotos !== undefined && (typeof unreadablePhotos !== 'number' || !Number.isSafeInteger(unreadablePhotos) || unreadablePhotos < 0 || unreadablePhotos > 100_000))
-    || ('overlayTemplates' in root && !rawOverlays)
-    || !rawTemplates) {
-    throw new Error('Invalid brand-mark set file.');
-  }
-  const patchPixels = BRAND_MARK_PATCH.width * BRAND_MARK_PATCH.height;
-  const templates: BrandMarkTemplate[] = [];
-  for (const item of rawTemplates) {
-    const t = readExactDataRecord(item, {
-      required: ['id', 'corner', 'witnesses', 'members', 'patchRgbaBase64', 'patchInkBase64', 'sample', 'scaleAnchors'],
-    });
-    const sampleRec = t && readExactDataRecord(t.sample, { required: ['width', 'height', 'rgbaBase64'] });
-    const anchors = t && readDenseDataArray(t.scaleAnchors, 32);
-    if (!t || !sampleRec || typeof t.id !== 'string' || t.id.length < 1 || t.id.length > 80
-      || !CORNERS.includes(t.corner as BrandMarkCorner)
-      || typeof t.witnesses !== 'number' || !Number.isSafeInteger(t.witnesses) || t.witnesses < 0 || t.witnesses > 100_000
-      || typeof t.members !== 'number' || !Number.isSafeInteger(t.members) || t.members < t.witnesses || t.members > 100_000
-      || typeof t.patchRgbaBase64 !== 'string' || typeof t.patchInkBase64 !== 'string'
-      || typeof sampleRec.width !== 'number' || !Number.isSafeInteger(sampleRec.width) || sampleRec.width < 16 || sampleRec.width > 1024
-      || typeof sampleRec.height !== 'number' || !Number.isSafeInteger(sampleRec.height) || sampleRec.height < 8 || sampleRec.height > 512
-      || sampleRec.width * sampleRec.height > 262_144
-      || typeof sampleRec.rgbaBase64 !== 'string'
-      || !anchors?.length) {
-      throw new Error('Invalid brand-mark template entry.');
-    }
-    const patchRgba = decodeGeneralImageBytes(t.patchRgbaBase64, patchPixels * 4);
-    const patchInk = decodeGeneralImageBytes(t.patchInkBase64, patchPixels);
-    const sampleRgba = decodeGeneralImageBytes(sampleRec.rgbaBase64, sampleRec.width * sampleRec.height * 4);
-    if (!patchRgba || !patchInk || !sampleRgba) throw new Error('Invalid brand-mark template raster.');
-    if (!validateBrandMarkTemplatePatch(patchRgba, patchInk).ok) {
-      throw new Error('Invalid brand-mark template patch.');
-    }
-    const scaleAnchors: BrandMarkScaleAnchor[] = [];
-    for (const rawAnchor of anchors) {
-      const a = readExactDataRecord(rawAnchor, {
-        required: ['widthFraction', 'heightFraction', 'insetXFraction', 'insetYFraction', 'count'],
-      });
-      if (!a || typeof a.widthFraction !== 'number' || typeof a.heightFraction !== 'number'
-        || typeof a.insetXFraction !== 'number' || typeof a.insetYFraction !== 'number'
-        || typeof a.count !== 'number' || !Number.isSafeInteger(a.count) || a.count < 1 || a.count > 100_000
-        || !Number.isFinite(a.widthFraction) || !Number.isFinite(a.heightFraction)
-        || !Number.isFinite(a.insetXFraction) || !Number.isFinite(a.insetYFraction)
-        || a.widthFraction < BRAND_MARK_RULES.minimumWidth * 0.5 || a.widthFraction > 0.40
-        || a.heightFraction < BRAND_MARK_RULES.minimumHeight * 0.5 || a.heightFraction > 0.20
-        || a.widthFraction * a.heightFraction > 0.10
-        || a.insetXFraction < 0 || a.insetXFraction > 0.12
-        || a.insetYFraction < 0 || a.insetYFraction > 0.12
-        || a.insetXFraction + a.widthFraction > 1.01 || a.insetYFraction + a.heightFraction > 1.01) {
-        throw new Error('Invalid brand-mark scale anchor.');
-      }
-      scaleAnchors.push({
-        widthFraction: a.widthFraction,
-        heightFraction: a.heightFraction,
-        insetXFraction: a.insetXFraction,
-        insetYFraction: a.insetYFraction,
-        count: a.count,
-      });
-    }
-    templates.push({
-      id: t.id,
-      corner: t.corner as BrandMarkCorner,
-      // Never trust witness counts from an external file: supplied templates are verified per photo at run time.
-      witnesses: 0,
-      members: 0,
-      patchRgba,
-      patchInk,
-      scaleAnchors,
-      sample: { width: sampleRec.width, height: sampleRec.height, rgba: sampleRgba },
-    });
-  }
-  const overlayTemplates: RepeatedOverlayTemplate[] = [];
-  if (rawOverlays) {
-    for (const rawOverlay of rawOverlays) {
-      const o = readExactDataRecord(rawOverlay, {
-        required: ['id', 'space', 'witnesses', 'members', 'boxFraction', 'patchWidth', 'patchHeight', 'patchRgbaBase64', 'patchMaskBase64'],
-      });
-      const bf = o && readExactDataRecord(o.boxFraction, { required: ['x', 'y', 'width', 'height'] });
-      if (!o || !bf || typeof o.id !== 'string' || o.id.length < 1 || o.id.length > 80
-        || (o.space !== 'frame' && o.space !== 'product-bbox')
-        || typeof o.witnesses !== 'number' || !Number.isSafeInteger(o.witnesses) || o.witnesses < 0 || o.witnesses > 100_000
-        || typeof o.members !== 'number' || !Number.isSafeInteger(o.members) || o.members < o.witnesses || o.members > 100_000
-        || typeof o.patchWidth !== 'number' || !Number.isSafeInteger(o.patchWidth) || o.patchWidth < 4 || o.patchWidth > 96
-        || typeof o.patchHeight !== 'number' || !Number.isSafeInteger(o.patchHeight) || o.patchHeight < 3 || o.patchHeight > 96
-        || typeof bf.x !== 'number' || typeof bf.y !== 'number' || typeof bf.width !== 'number' || typeof bf.height !== 'number'
-        || !Number.isFinite(bf.x) || !Number.isFinite(bf.y) || !Number.isFinite(bf.width) || !Number.isFinite(bf.height)
-        || bf.x < 0 || bf.y < 0 || bf.width <= 0 || bf.height <= 0 || bf.x + bf.width > 1.01 || bf.y + bf.height > 1.01
-        || typeof o.patchRgbaBase64 !== 'string' || typeof o.patchMaskBase64 !== 'string') {
-        throw new Error('Invalid repeated-overlay template entry.');
-      }
-      const patchRgba = decodeGeneralImageBytes(o.patchRgbaBase64, o.patchWidth * o.patchHeight * 4);
-      const patchMask = decodeGeneralImageBytes(o.patchMaskBase64, o.patchWidth * o.patchHeight);
-      if (!patchRgba || !patchMask) throw new Error('Invalid repeated-overlay template raster.');
-      overlayTemplates.push({
-        id: o.id,
-        space: o.space as RepeatedOverlaySpace,
-        witnesses: 0,
-        members: 0,
-        boxFraction: { x: bf.x, y: bf.y, width: bf.width, height: bf.height },
-        patchWidth: o.patchWidth,
-        patchHeight: o.patchHeight,
-        patchRgba,
-        patchMask,
-      });
-    }
-  }
-  return {
-    photos: root.photos,
-    ...(distinctPhotos !== undefined ? { distinctPhotos } : {}),
-    ...(unreadablePhotos !== undefined && unreadablePhotos > 0 ? { unreadablePhotos } : {}),
-    ...(overlayTemplates.length ? { overlayTemplates } : {}),
-    templates,
-  };
 }
 
 /** Formats an enlargement factor above 1.0x for card badges (for example, `1.2x` or `1.03x`). */

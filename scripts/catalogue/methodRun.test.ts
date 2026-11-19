@@ -12,7 +12,8 @@ import { parseAutomationCommand } from '@/lib/automation/recipe/commands';
 import { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAutomation';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
-import { learnBrandMarks, parseBrandMarkSet, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { learnBrandMarks, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import * as methodBrandMarksModule from '@/lib/automation/generalImage/methodBrandMarks';
 import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
@@ -374,10 +375,10 @@ it('lists every unmatched subject-map key before dispatching work or writing out
   await expect(readdir(fixture.out)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
-it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports auto and file-backed --brand-marks', async () => {
+it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports auto and off --brand-marks while rejecting supplied files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'local-method-marks-'));
   roots.push(root);
-  const input = join(root, 'in'), outAuto = join(root, 'out-auto'), outFile = join(root, 'out-file');
+  const input = join(root, 'in'), outAuto = join(root, 'out-auto');
   await mkdir(input);
   const rasters: Array<{ width: number; height: number; rgba: Uint8Array }> = [];
   const specs = [
@@ -416,7 +417,7 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
   await writeFile(methodPath, JSON.stringify(methodWithNewFields, null, 2));
   const roundTripped = JSON.parse(await readFile(methodPath, 'utf8'));
 
-  // Auto-learns across --in because artifact.logos is defined.
+  // Auto-learns across --in because marks are always learned from the input set unless opted out.
   const autoReceipt = await runMethodFiles({ method: roundTripped, input, out: outAuto, jobs: 1, execute: executeMethodWork });
   expect(autoReceipt).toMatchObject({ count: 3, written: 3, needsCheck: 0 });
   const runBinding = JSON.parse(await readFile(join(outAuto, 'run.json'), 'utf8')) as { brandMarksDigest?: string };
@@ -426,13 +427,35 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
   const checkOffset = ((240 - 12) * 240 + (240 - 24)) * 4;
   expect(Array.from(outPng.data.slice(checkOffset, checkOffset + 4))).toEqual([255, 255, 255, 255]);
 
-  // Also runs with a pre-learned BrandMarkSet JSON file (--brand-marks FILE).
+  // Resume with a different --brand-marks setting fails the binding check.
+  await expect(runMethodFiles({ method: roundTripped, input, out: outAuto, jobs: 1, execute: executeMethodWork, brandMarks: 'off', resume: true }))
+    .rejects.toThrow('existing-output-hash-mismatch');
+
+  // Supplied template files are rejected: marks are only learned from the run's own photos, never read from an external file.
+  expect('parseBrandMarkSet' in methodBrandMarksModule).toBe(false);
   const marksFile = join(root, 'marks.json');
   await writeFile(marksFile, serializeBrandMarkSet(learnBrandMarks(rasters)));
-  const fileReceipt = await runMethodFiles({ method: roundTripped, input, out: outFile, jobs: 1, execute: executeMethodWork, brandMarks: marksFile });
-  expect(fileReceipt).toMatchObject({ count: 3, written: 3, needsCheck: 0, brandMarks: { mode: 'file', photos: 3, templates: 1 } });
-  await expect(runMethodFiles({ method: roundTripped, input, out: outFile, jobs: 1, execute: executeMethodWork, brandMarks: 'off', resume: true }))
-    .rejects.toThrow('existing-output-hash-mismatch');
+  await expect(runMethodFiles({
+    method: roundTripped,
+    input,
+    out: join(root, 'out-file'),
+    jobs: 1,
+    execute: executeMethodWork,
+    brandMarks: marksFile as 'auto' | 'off',
+  })).rejects.toThrow(/--brand-marks.*auto.*off/i);
+
+  // CLI help documents auto|off only and notes that marks are learned from the input set (at least three different photos).
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const execFileAsync = promisify(execFile);
+  const helpResult = await execFileAsync(process.execPath, [
+    './node_modules/vite-node/vite-node.mjs',
+    'scripts/method.ts',
+    '--help',
+  ], { cwd: process.cwd() });
+  expect(helpResult.stdout).toContain('--brand-marks auto|off]');
+  expect(helpResult.stdout).not.toContain('auto|off|FILE');
+  expect(helpResult.stdout).toMatch(/at least three different photos/i);
 
   // A look WITHOUT a `logos` field still learns marks by default on the CLI (`keep` behaviour), while `--brand-marks off` opts out and records `off` in receipt.json.
   const outDefaultNoLogos = join(root, 'out-default-no-logos'), outOptedOut = join(root, 'out-off');
@@ -462,57 +485,6 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
   // Without mark learning, the detached corner badge triggers more-than-one-product rather than sneaking into the matte.
   expect(offReceipt).toMatchObject({ count: 3, written: 0, needsCheck: 3 });
   expect(offReceipt.rows.every(r => r.failures.includes('more-than-one-product'))).toBe(true);
-
-  // Untrusted --brand-marks FILE validation: reject all-alpha templates on parse, discard untrusted witnesses,
-  // and verify unexplained ink per photo so a screw inside the logo box is never erased.
-  const learnedValid = learnBrandMarks(rasters);
-  const parsedValid = parseBrandMarkSet(serializeBrandMarkSet(learnedValid));
-  expect(parsedValid.templates[0]!.witnesses).toBe(0);
-  expect(parsedValid.templates[0]!.members).toBe(0);
-
-  const allAlphaPatch = learnedValid.templates[0]!.patchRgba.slice();
-  for (let i = 3; i < allAlphaPatch.length; i += 4) allAlphaPatch[i] = 255;
-  const tamperedMarksPath = join(root, 'tampered-marks.json');
-  await writeFile(tamperedMarksPath, serializeBrandMarkSet({
-    photos: 99,
-    templates: [{ ...learnedValid.templates[0]!, witnesses: 99, members: 99, patchRgba: allAlphaPatch }],
-  }));
-  expect(() => parseBrandMarkSet(serializeBrandMarkSet({
-    photos: 99,
-    templates: [{ ...learnedValid.templates[0]!, witnesses: 99, members: 99, patchRgba: allAlphaPatch }],
-  }))).toThrow(/Invalid brand-mark template patch/);
-  await expect(runMethodFiles({
-    method: roundTripped,
-    input,
-    out: join(root, 'out-tampered'),
-    jobs: 1,
-    execute: executeMethodWork,
-    brandMarks: tamperedMarksPath,
-  })).rejects.toThrow(/Invalid brand-mark template patch/);
-
-  // Flipping 16 patchInk bits over a white area (RGB left white, alpha 0) is rejected at parse time and never writes.
-  const bitFlippedInk = learnedValid.templates[0]!.patchInk.slice();
-  let flipped = 0;
-  for (let i = 0; i < bitFlippedInk.length && flipped < 16; i++) {
-    if (bitFlippedInk[i] === 0) {
-      bitFlippedInk[i] = 1;
-      flipped++;
-    }
-  }
-  expect(flipped).toBe(16);
-  const bitFlipPath = join(root, 'bitflip-marks.json');
-  await writeFile(bitFlipPath, serializeBrandMarkSet({
-    photos: 3,
-    templates: [{ ...learnedValid.templates[0]!, patchInk: bitFlippedInk }],
-  }));
-  await expect(runMethodFiles({
-    method: roundTripped,
-    input,
-    out: join(root, 'out-bitflip'),
-    jobs: 1,
-    execute: executeMethodWork,
-    brandMarks: bitFlipPath,
-  })).rejects.toThrow(/Invalid brand-mark template patch/);
 });
 
 it('tells the person in plain words when the CLI is given an earlier-version method file and does not run it', async () => {
