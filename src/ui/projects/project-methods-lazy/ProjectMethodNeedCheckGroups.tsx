@@ -152,12 +152,17 @@ export function ProjectMethodNeedCheckGroups({
     [rows, lookDefinition, parameters, photoSizes],
   );
 
-  const marginTextGroupOrdinals = useMemo(() => {
+  const hasLeaveOutMarginText = Boolean(onLeaveOutMarginText);
+  const marginTextGroupOrdinalsRaw = useMemo(() => {
     const group = groups.find(entry => entry.kind === 'margin-text');
-    if (!group || !terminal || !onLeaveOutMarginText) return [];
+    if (!group || !terminal || !hasLeaveOutMarginText) return [];
     return group.rows.filter(row => eligiblePhotoIds.has(row.documentRefId)).map(row => row.ordinal);
-  }, [eligiblePhotoIds, groups, onLeaveOutMarginText, terminal]);
-  const marginScanKey = marginTextGroupOrdinals.length > 0 ? `${jobId}:${marginTextGroupOrdinals.join(',')}` : '';
+  }, [eligiblePhotoIds, groups, hasLeaveOutMarginText, terminal]);
+  const marginScanKey = marginTextGroupOrdinalsRaw.length > 0 ? `${jobId}:${marginTextGroupOrdinalsRaw.join(',')}` : '';
+  const marginTextGroupOrdinals = useMemo(
+    () => (marginScanKey ? marginScanKey.slice(jobId.length + 1).split(',').map(Number) : []),
+    [jobId, marginScanKey],
+  );
 
   useEffect(() => {
     if (!marginScanKey) {

@@ -594,6 +594,22 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(clear.disabled).toBe(false);
     expect(group4.getByRole('button', { name: COPY.leaveOutTickedMarks(2) })).toBeTruthy();
 
+    // Parent re-renders with a fresh callback reference must not rescan or wipe the person's ticked crops.
+    rerender(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-4-marks"
+        onLeaveOutMarginText={vi.fn()}
+        project={project}
+        rows={rows}
+        scanMarginMarks={scan4}
+        terminal
+      />,
+    );
+    expect(scan4).toHaveBeenCalledTimes(1);
+    expect(group4.getAllByRole<HTMLInputElement>('checkbox').every(box => box.checked)).toBe(true);
+
     fireEvent.click(clear);
     expect(boxes.every(box => !box.checked)).toBe(true);
     expect(tickAll.disabled).toBe(false);
