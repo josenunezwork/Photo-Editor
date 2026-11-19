@@ -113,4 +113,27 @@ describe('bench planner policy contracts', () => {
       expect(contract.turnGuidance).toMatch(/dilat(?:e|ed).*8/i);
     }
   });
+
+  it('steers corner badges and logos on near-uniform backgrounds to on-device fill first, using image-edit only if the device result fails (T6, T7, T8)', () => {
+    const t6 = prepareGeneralImageModelContract(makeBenchPlannerRequest('T6-badge-55', { width: 320, height: 320 }, {
+      assets: [
+        { id: 'source', name: 'T6-badge-55.png', role: 'source', width: 320, height: 320 },
+        { id: 'mask', name: 'Approved area', role: 'mask', width: 320, height: 320 },
+      ],
+    }));
+    const t7 = prepareGeneralImageModelContract(makeBenchPlannerRequest('T7-badge-57', { width: 320, height: 320 }));
+    const t8 = prepareGeneralImageModelContract(makeBenchPlannerRequest('T8-badge-65', { width: 320, height: 320 }));
+
+    expect(t6.instructions).toBe(t7.instructions);
+    expect(t7.instructions).toBe(t8.instructions);
+
+    for (const contract of [t6, t7, t8]) {
+      expect(contract.turnGuidance).toContain('Intent: erase and reconstruct.');
+      expect(contract.turnGuidance).toMatch(/corner badge|logo.*near-uniform|uniform.*background/i);
+      expect(contract.turnGuidance).toMatch(/on-device.*fill.*first/i);
+      expect(contract.turnGuidance).toMatch(/only if.*fails.*gate/i);
+      // Region-chain guidance should also steer uniform-background badges to edit: null before Python.
+      expect(contract.turnGuidance).toMatch(/region-only chain.*edit[: ]*null/i);
+    }
+  });
 });
