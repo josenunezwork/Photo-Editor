@@ -6,13 +6,415 @@
  * continuous spill across the region boundary (leaving a newly introduced visible cut when locked),
  * and enforces bit-exact identity (`outsideFeatherMaxDelta === 0`) before any result is offered.
  */
+import { sha256Bytes } from '@/lib/automation/core/digest';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { generalImageBase64Alphabet } from './base64Shape';
-import { measureOutsideFeatherMaxDelta } from './areaEdit';
+import { measureOutsideFeatherMaxDelta, type AreaEditRect } from './areaEdit';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { PIXEL_LOCK_COPY } from './pixelLockCopy';
 import type { GeneralImageEditScope } from './editScope';
 import type { GeneralImagePixels } from './types';
+
+/**
+ * Immutable canonical approved region at the document's source resolution.
+ * Stored once with its SHA-256 digest; working-size masks for provider sends are derived from it
+ * and never replace it.
+ */
+export interface CanonicalApprovedRegion {
+  readonly width: number;
+  readonly height: number;
+  /** Binary permission alpha at full document resolution (`0` = protected, `255` = editable). */
+  readonly alpha8: Uint8Array;
+  /** Hex SHA-256 digest of `alpha8` (domain-separated by dimensions). */
+  readonly sha256: string;
+  readonly editablePixels: number;
+}
+
+export interface CanonicalRegionDocumentVerdict {
+  readonly ok: boolean;
+  readonly canonicalRegionSha256: string;
+  readonly documentWidth: number;
+  readonly documentHeight: number;
+  readonly editableAreaPixels: number;
+  readonly insideChangedPixels: number;
+  readonly outsideChangedPixels: number;
+  readonly outsideMaxDelta: number;
+  /** Present ONLY when `ok === true && outsideChangedPixels === 0 && outsideMaxDelta === 0 && editableAreaPixels > 0`. */
+  readonly summarySentence: string | null;
+  readonly reason?: string;
+}
+
+export interface VerifyDocumentPixelsAgainstCanonicalRegionInput {
+  readonly beforeDocumentRgba: Uint8Array;
+  readonly afterDocumentRgba: Uint8Array;
+  readonly canonicalRegion: CanonicalApprovedRegion;
+  /** Optional sub-rect when the commit only touches `rect` (pixels outside `rect` are identical). */
+  readonly rect?: AreaEditRect;
+  /** Optional overlay layer bytes for `rect`: also asserts zero non-zero overlay alpha outside `canonicalRegion`. */
+  readonly committedOverlayRgba?: Uint8Array | null;
+}
+
+const CANONICAL_REGION_DIGEST_DOMAIN = (width: number, height: number): string =>
+  `gimpshop-canonical-approved-region-v1:${width}x${height}`;
+
+function toCanonicalAlpha8(mask: Uint8Array | Float32Array, width: number, height: number): { alpha8: Uint8Array; editablePixels: number } {
+  const count = width * height;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
+    throw new RangeError('Canonical region dimensions must be positive safe integers.');
+  }
+  const alpha8 = new Uint8Array(count);
+  let editablePixels = 0;
+  if (mask instanceof Float32Array) {
+    if (mask.length !== count) {
+      throw new RangeError('Canonical region Float32 mask length does not match dimensions.');
+    }
+    for (let i = 0; i < count; i += 1) {
+      if (mask[i]! > 0) {
+        alpha8[i] = 255;
+        editablePixels += 1;
+      }
+    }
+    return { alpha8, editablePixels };
+  }
+  const isRgba = mask.length === count * 4;
+  if (!isRgba && mask.length !== count) {
+    throw new RangeError('Canonical region mask length does not match dimensions.');
+  }
+  for (let i = 0; i < count; i += 1) {
+    const a = isRgba ? mask[i * 4 + 3]! : mask[i]!;
+    if (a > 0) {
+      alpha8[i] = 255;
+      editablePixels += 1;
+    }
+  }
+  return { alpha8, editablePixels };
+}
+
+/** Creates an immutable canonical approved region at document source resolution with its SHA-256 digest. */
+export async function createCanonicalApprovedRegion(
+  mask: Uint8Array | Float32Array,
+  width: number,
+  height: number,
+): Promise<CanonicalApprovedRegion> {
+  const { alpha8, editablePixels } = toCanonicalAlpha8(mask, width, height);
+  const sha256 = await sha256Bytes(alpha8, { domain: CANONICAL_REGION_DIGEST_DOMAIN(width, height) });
+  return Object.freeze({ width, height, alpha8, sha256, editablePixels });
+}
+
+/** Verifies that a canonical region matches its declared dimensions, editable pixel count, and SHA-256 digest. */
+export async function verifyCanonicalApprovedRegion(region: CanonicalApprovedRegion | null | undefined): Promise<boolean> {
+  if (!region) return false;
+  const count = region.width * region.height;
+  if (
+    !Number.isSafeInteger(region.width)
+    || !Number.isSafeInteger(region.height)
+    || region.width < 1
+    || region.height < 1
+    || !(region.alpha8 instanceof Uint8Array)
+    || region.alpha8.length !== count
+    || !/^[a-f0-9]{64}$/.test(region.sha256)
+  ) {
+    return false;
+  }
+  let editable = 0;
+  for (let i = 0; i < count; i += 1) {
+    const v = region.alpha8[i]!;
+    if (v !== 0 && v !== 255) return false;
+    if (v === 255) editable += 1;
+  }
+  if (editable !== region.editablePixels) return false;
+  const digest = await sha256Bytes(region.alpha8, { domain: CANONICAL_REGION_DIGEST_DOMAIN(region.width, region.height) });
+  return digest === region.sha256;
+}
+
+/** Strictly intersects a canonical region with a same-dimension document-resolution sub-mask; never widens. */
+export async function intersectCanonicalApprovedRegion(
+  base: CanonicalApprovedRegion,
+  subMask: Uint8Array | Float32Array,
+): Promise<CanonicalApprovedRegion> {
+  const { alpha8: subAlpha8 } = toCanonicalAlpha8(subMask, base.width, base.height);
+  const count = base.width * base.height;
+  const intersected = new Uint8Array(count);
+  let editablePixels = 0;
+  for (let i = 0; i < count; i += 1) {
+    if (base.alpha8[i]! > 0 && subAlpha8[i]! > 0) {
+      intersected[i] = 255;
+      editablePixels += 1;
+    }
+  }
+  const sha256 = await sha256Bytes(intersected, { domain: CANONICAL_REGION_DIGEST_DOMAIN(base.width, base.height) });
+  return Object.freeze({ width: base.width, height: base.height, alpha8: intersected, sha256, editablePixels });
+}
+
+/**
+ * Derives a working-size RGBA mask from the canonical region for provider sends only.
+ * Never replaces the canonical region at source resolution.
+ */
+export function deriveWorkingMaskFromCanonicalRegion(
+  region: CanonicalApprovedRegion,
+  targetWidth: number,
+  targetHeight: number,
+  cropRect?: AreaEditRect,
+): Uint8Array {
+  const srcRect: AreaEditRect = cropRect ?? { x: 0, y: 0, width: region.width, height: region.height };
+  if (
+    !Number.isSafeInteger(targetWidth)
+    || !Number.isSafeInteger(targetHeight)
+    || targetWidth < 1
+    || targetHeight < 1
+    || srcRect.x < 0
+    || srcRect.y < 0
+    || srcRect.width < 1
+    || srcRect.height < 1
+    || srcRect.x + srcRect.width > region.width
+    || srcRect.y + srcRect.height > region.height
+  ) {
+    throw new RangeError('Working mask derivation inputs do not match canonical region bounds.');
+  }
+  const out = new Uint8Array(targetWidth * targetHeight * 4);
+  if (srcRect.width === targetWidth && srcRect.height === targetHeight) {
+    for (let row = 0; row < targetHeight; row += 1) {
+      const srcRow = (srcRect.y + row) * region.width + srcRect.x;
+      const dstRow = row * targetWidth;
+      for (let col = 0; col < targetWidth; col += 1) {
+        if (region.alpha8[srcRow + col]! > 0) {
+          const off = (dstRow + col) * 4;
+          out[off] = 255;
+          out[off + 1] = 255;
+          out[off + 2] = 255;
+          out[off + 3] = 255;
+        }
+      }
+    }
+    return out;
+  }
+  const scaleX = srcRect.width / targetWidth;
+  const scaleY = srcRect.height / targetHeight;
+  for (let ty = 0; ty < targetHeight; ty += 1) {
+    const sy0 = Math.max(0, Math.floor(ty * scaleY));
+    const sy1 = Math.min(srcRect.height - 1, Math.ceil((ty + 1) * scaleY) - 1);
+    for (let tx = 0; tx < targetWidth; tx += 1) {
+      const sx0 = Math.max(0, Math.floor(tx * scaleX));
+      const sx1 = Math.min(srcRect.width - 1, Math.ceil((tx + 1) * scaleX) - 1);
+      let anyEditable = false;
+      for (let sy = sy0; sy <= sy1 && !anyEditable; sy += 1) {
+        const docRow = (srcRect.y + sy) * region.width + srcRect.x;
+        for (let sx = sx0; sx <= sx1; sx += 1) {
+          if (region.alpha8[docRow + sx]! > 0) {
+            anyEditable = true;
+            break;
+          }
+        }
+      }
+      if (anyEditable) {
+        const off = (ty * targetWidth + tx) * 4;
+        out[off] = 255;
+        out[off + 1] = 255;
+        out[off + 2] = 255;
+        out[off + 3] = 255;
+      }
+    }
+  }
+  return out;
+}
+
+/** Computes the exact post-commit document pixels for an overlay layer composited over `beforeRgba`. */
+export function compositeOverlayOntoBeforeRgba(beforeRgba: Uint8Array, overlayRgba: Uint8Array): Uint8Array {
+  if (beforeRgba.byteLength !== overlayRgba.byteLength || (beforeRgba.byteLength & 3) !== 0) {
+    throw new RangeError('Overlay composite inputs do not match in length.');
+  }
+  const after = beforeRgba.slice();
+  for (let off = 0; off < after.length; off += 4) {
+    const ovA = overlayRgba[off + 3]!;
+    if (ovA === 0) continue;
+    if (ovA === 255) {
+      after[off] = overlayRgba[off]!;
+      after[off + 1] = overlayRgba[off + 1]!;
+      after[off + 2] = overlayRgba[off + 2]!;
+      after[off + 3] = 255;
+    } else {
+      const a = ovA / 255;
+      const invA = 1 - a;
+      after[off] = Math.round(overlayRgba[off]! * a + after[off]! * invA);
+      after[off + 1] = Math.round(overlayRgba[off + 1]! * a + after[off + 1]! * invA);
+      after[off + 2] = Math.round(overlayRgba[off + 2]! * a + after[off + 2]! * invA);
+      after[off + 3] = Math.min(255, Math.round(ovA + after[off + 3]! * invA));
+    }
+  }
+  return after;
+}
+
+/**
+ * ONE shared pixel-lock verifier for every commit path.
+ * Compares the document's exact pixels BEFORE and AFTER against the immutable canonical region at
+ * document resolution. The locked result sentence comes only from this function's verdict.
+ */
+export function verifyDocumentPixelsAgainstCanonicalRegion(
+  input: VerifyDocumentPixelsAgainstCanonicalRegionInput,
+): CanonicalRegionDocumentVerdict {
+  const { beforeDocumentRgba, afterDocumentRgba, canonicalRegion, committedOverlayRgba } = input;
+  const docWidth = canonicalRegion.width;
+  const docHeight = canonicalRegion.height;
+  const rect: AreaEditRect = input.rect ?? { x: 0, y: 0, width: docWidth, height: docHeight };
+  const expectedBytes = rect.width * rect.height * 4;
+  if (
+    canonicalRegion.alpha8.length !== docWidth * docHeight
+    || rect.x < 0
+    || rect.y < 0
+    || rect.width < 1
+    || rect.height < 1
+    || rect.x + rect.width > docWidth
+    || rect.y + rect.height > docHeight
+    || beforeDocumentRgba.byteLength !== expectedBytes
+    || afterDocumentRgba.byteLength !== expectedBytes
+    || (committedOverlayRgba !== undefined && committedOverlayRgba !== null && committedOverlayRgba.byteLength !== expectedBytes)
+  ) {
+    return Object.freeze({
+      ok: false,
+      canonicalRegionSha256: canonicalRegion.sha256,
+      documentWidth: docWidth,
+      documentHeight: docHeight,
+      editableAreaPixels: canonicalRegion.editablePixels,
+      insideChangedPixels: 0,
+      outsideChangedPixels: 1,
+      outsideMaxDelta: 255,
+      summarySentence: null,
+      reason: PIXEL_LOCK_COPY.keepOutsideViolation,
+    });
+  }
+
+  let insideChangedPixels = 0;
+  let outsideChangedPixels = 0;
+  let outsideMaxDelta = 0;
+
+  for (let row = 0; row < rect.height; row += 1) {
+    const docRow = (rect.y + row) * docWidth + rect.x;
+    const localRowBase = row * rect.width * 4;
+    for (let col = 0; col < rect.width; col += 1) {
+      const editable = canonicalRegion.alpha8[docRow + col]! > 0;
+      const off = localRowBase + col * 4;
+      const dr = Math.abs(afterDocumentRgba[off]! - beforeDocumentRgba[off]!);
+      const dg = Math.abs(afterDocumentRgba[off + 1]! - beforeDocumentRgba[off + 1]!);
+      const db = Math.abs(afterDocumentRgba[off + 2]! - beforeDocumentRgba[off + 2]!);
+      const da = Math.abs(afterDocumentRgba[off + 3]! - beforeDocumentRgba[off + 3]!);
+      let d = dr >= dg ? (dr >= db ? dr : db) : (dg >= db ? dg : db);
+      if (da > d) d = da;
+      if (!editable) {
+        // An overlay layer must also leave alpha === 0 outside the canonical region so opaque pixels never leak.
+        if (committedOverlayRgba) {
+          const ovA = committedOverlayRgba[off + 3]!;
+          if (ovA > d) d = ovA;
+        }
+        if (d > 0) {
+          outsideChangedPixels += 1;
+          if (d > outsideMaxDelta) outsideMaxDelta = d;
+        }
+      } else if (d > 0) {
+        insideChangedPixels += 1;
+      }
+    }
+  }
+
+  const ok = canonicalRegion.editablePixels > 0 && outsideChangedPixels === 0 && outsideMaxDelta === 0;
+  return Object.freeze({
+    ok,
+    canonicalRegionSha256: canonicalRegion.sha256,
+    documentWidth: docWidth,
+    documentHeight: docHeight,
+    editableAreaPixels: canonicalRegion.editablePixels,
+    insideChangedPixels,
+    outsideChangedPixels,
+    outsideMaxDelta,
+    summarySentence: ok ? PIXEL_LOCK_COPY.zeroOutsideSentence : null,
+    ...(ok ? {} : { reason: PIXEL_LOCK_COPY.keepOutsideViolation }),
+  });
+}
+
+/**
+ * Streaming strip wrapper over `verifyDocumentPixelsAgainstCanonicalRegion` so 12 MP+ and 48 MP
+ * documents are verified against the exact before/after document pixels without full-frame copies.
+ */
+export async function verifyDocumentStripsAgainstCanonicalRegion(input: Readonly<{
+  canonicalRegion: CanonicalApprovedRegion;
+  rect: AreaEditRect;
+  committedLayerRgba: Uint8Array;
+  form: 'overlay' | 'replacement';
+  readBeforeStrip: (stripRect: AreaEditRect) => Promise<Uint8Array>;
+  verifyStrip?: typeof verifyDocumentPixelsAgainstCanonicalRegion;
+  stripRows?: number;
+  signal?: AbortSignal;
+}>): Promise<CanonicalRegionDocumentVerdict | null> {
+  const { canonicalRegion, rect, committedLayerRgba, form, readBeforeStrip, signal } = input;
+  const verifyStrip = input.verifyStrip ?? verifyDocumentPixelsAgainstCanonicalRegion;
+  const stripRows = Math.max(16, Math.min(512, input.stripRows ?? 256));
+  if (committedLayerRgba.byteLength !== rect.width * rect.height * 4) {
+    return Object.freeze({
+      ok: false,
+      canonicalRegionSha256: canonicalRegion.sha256,
+      documentWidth: canonicalRegion.width,
+      documentHeight: canonicalRegion.height,
+      editableAreaPixels: canonicalRegion.editablePixels,
+      insideChangedPixels: 0,
+      outsideChangedPixels: 1,
+      outsideMaxDelta: 255,
+      summarySentence: null,
+      reason: PIXEL_LOCK_COPY.keepOutsideViolation,
+    });
+  }
+  let insideChangedPixels = 0;
+  let outsideChangedPixels = 0;
+  let outsideMaxDelta = 0;
+  for (let localY = 0; localY < rect.height; localY += stripRows) {
+    if (signal?.aborted) return null;
+    const stripHeight = Math.min(stripRows, rect.height - localY);
+    const stripRect: AreaEditRect = { x: rect.x, y: rect.y + localY, width: rect.width, height: stripHeight };
+    const beforeStrip = await readBeforeStrip(stripRect);
+    if (signal?.aborted) return null;
+    const byteStart = localY * rect.width * 4;
+    const byteEnd = byteStart + rect.width * stripHeight * 4;
+    const committedStrip = committedLayerRgba.subarray(byteStart, byteEnd);
+    const afterStrip = form === 'overlay'
+      ? compositeOverlayOntoBeforeRgba(beforeStrip, committedStrip)
+      : committedStrip;
+    const stripVerdict = verifyStrip({
+      beforeDocumentRgba: beforeStrip,
+      afterDocumentRgba: afterStrip,
+      canonicalRegion,
+      rect: stripRect,
+      committedOverlayRgba: form === 'overlay' ? committedStrip : null,
+    });
+    insideChangedPixels += stripVerdict.insideChangedPixels;
+    outsideChangedPixels += stripVerdict.outsideChangedPixels;
+    if (stripVerdict.outsideMaxDelta > outsideMaxDelta) outsideMaxDelta = stripVerdict.outsideMaxDelta;
+    if (!stripVerdict.ok) {
+      return Object.freeze({
+        ok: false,
+        canonicalRegionSha256: canonicalRegion.sha256,
+        documentWidth: canonicalRegion.width,
+        documentHeight: canonicalRegion.height,
+        editableAreaPixels: canonicalRegion.editablePixels,
+        insideChangedPixels,
+        outsideChangedPixels,
+        outsideMaxDelta,
+        summarySentence: null,
+        reason: stripVerdict.reason ?? PIXEL_LOCK_COPY.keepOutsideViolation,
+      });
+    }
+  }
+  const ok = canonicalRegion.editablePixels > 0 && outsideChangedPixels === 0 && outsideMaxDelta === 0;
+  return Object.freeze({
+    ok,
+    canonicalRegionSha256: canonicalRegion.sha256,
+    documentWidth: canonicalRegion.width,
+    documentHeight: canonicalRegion.height,
+    editableAreaPixels: canonicalRegion.editablePixels,
+    insideChangedPixels,
+    outsideChangedPixels,
+    outsideMaxDelta,
+    summarySentence: ok ? PIXEL_LOCK_COPY.zeroOutsideSentence : null,
+    ...(ok ? {} : { reason: PIXEL_LOCK_COPY.keepOutsideViolation }),
+  });
+}
 
 export interface GeneralImagePixelLockSummary {
   readonly changedAreaMaskAlpha8Base64: string;
@@ -648,30 +1050,19 @@ export function buildGeneralImagePixelLockSummary(
     return null;
   }
 
-  const alpha8 = new Uint8Array(count);
-  let editableAreaPixels = 0;
-  let insideAreaChangedPixels = 0;
-  let outsideAreaChangedPixels = 0;
-  let outsideAreaMaxDelta = 0;
-
-  for (let i = 0, off = 0; i < count; i += 1, off += 4) {
-    const editable = maskAlphaAt(mask, i, isRgba) > 0;
-    const dr = Math.abs(candidateRgba[off]! - sourceRgba[off]!);
-    const dg = Math.abs(candidateRgba[off + 1]! - sourceRgba[off + 1]!);
-    const db = Math.abs(candidateRgba[off + 2]! - sourceRgba[off + 2]!);
-    const da = Math.abs(candidateRgba[off + 3]! - sourceRgba[off + 3]!);
-    const d = Math.max(dr, dg, db, da);
-    if (editable) {
-      alpha8[i] = 255;
-      editableAreaPixels += 1;
-      if (d > 0) insideAreaChangedPixels += 1;
-    } else if (d > 0) {
-      outsideAreaChangedPixels += 1;
-      if (d > outsideAreaMaxDelta) outsideAreaMaxDelta = d;
-    }
-  }
-
-  if (editableAreaPixels === 0 || outsideAreaMaxDelta > 0 || outsideAreaChangedPixels > 0) {
+  const { alpha8, editablePixels } = toCanonicalAlpha8(mask, width, height);
+  const verdict = verifyDocumentPixelsAgainstCanonicalRegion({
+    beforeDocumentRgba: sourceRgba,
+    afterDocumentRgba: candidateRgba,
+    canonicalRegion: {
+      width,
+      height,
+      alpha8,
+      sha256: '0'.repeat(64),
+      editablePixels,
+    },
+  });
+  if (!verdict.ok || verdict.summarySentence === null) {
     return null;
   }
 
@@ -682,9 +1073,9 @@ export function buildGeneralImagePixelLockSummary(
     inwardFeatherPx,
     outsideAreaMaxDelta: 0,
     outsideAreaChangedPixels: 0,
-    insideAreaChangedPixels,
-    editableAreaPixels,
-    summarySentence: PIXEL_LOCK_COPY.zeroOutsideSentence,
+    insideAreaChangedPixels: verdict.insideChangedPixels,
+    editableAreaPixels: verdict.editableAreaPixels,
+    summarySentence: verdict.summarySentence,
   });
 }
 
@@ -738,24 +1129,42 @@ export type GeneralImageResultScopeSentence = Readonly<{
 
 /**
  * Returns the plain-language scope sentence for a delivered/kept candidate only when true:
- * - Verified pixel lock (`outsideAreaChangedPixels === 0 && outsideAreaMaxDelta === 0 && editableAreaPixels > 0`)
- *   -> "Only the marked area was changed. 0 pixels changed outside it."
+ * - After Keep (`options.kept === true`): locked sentence comes ONLY from the shared Keep verifier's verdict
+ *   (`keepVerdict.ok && keepVerdict.outsideChangedPixels === 0 && keepVerdict.outsideMaxDelta === 0 && keepVerdict.summarySentence !== null`).
+ * - Before Keep: locked sentence comes from the verified pixel-lock verdict/summary.
  * - User-clicked whole-photo authorization (`editScope.kind === 'whole-photo' && grantedBy === 'user-click'`)
  *   -> "The whole photo was open to change — your choice"
  * - Otherwise null (never emits either sentence when unverified).
  */
 export function generalImageResultScopeSentence(
   candidate: Readonly<{ pixelLock?: GeneralImagePixelLockSummary; editScope?: GeneralImageEditScope }> | null | undefined,
+  options?: Readonly<{ kept?: boolean; keepVerdict?: CanonicalRegionDocumentVerdict | null }>,
 ): GeneralImageResultScopeSentence | null {
   if (!candidate) return null;
-  const lock = candidate.pixelLock;
-  if (
-    lock
-    && lock.outsideAreaChangedPixels === 0
-    && lock.outsideAreaMaxDelta === 0
-    && lock.editableAreaPixels > 0
-  ) {
-    return Object.freeze({ kind: 'locked', text: PIXEL_LOCK_COPY.zeroOutsideSentence });
+  const verdict = options?.keepVerdict ?? null;
+  if (verdict) {
+    if (
+      verdict.ok
+      && verdict.outsideChangedPixels === 0
+      && verdict.outsideMaxDelta === 0
+      && verdict.editableAreaPixels > 0
+      && verdict.summarySentence !== null
+    ) {
+      return Object.freeze({ kind: 'locked', text: verdict.summarySentence });
+    }
+    // A failed Keep verdict never falls back to a pre-Keep summary.
+    return null;
+  }
+  if (!options?.kept) {
+    const lock = candidate.pixelLock;
+    if (
+      lock
+      && lock.outsideAreaChangedPixels === 0
+      && lock.outsideAreaMaxDelta === 0
+      && lock.editableAreaPixels > 0
+    ) {
+      return Object.freeze({ kind: 'locked', text: lock.summarySentence });
+    }
   }
   if (candidate.editScope?.kind === 'whole-photo' && candidate.editScope.grantedBy === 'user-click') {
     return Object.freeze({ kind: 'whole-photo', text: PIXEL_LOCK_COPY.wholePhotoChoiceSentence });

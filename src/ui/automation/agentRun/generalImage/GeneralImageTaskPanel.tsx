@@ -1006,6 +1006,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   }, [cardActive, sendMaskAsset, sourceCapture, assets]);
   const sendRegionSummary = (sendMaskAsset || sourceCapture?.areaEdit || activeSelection) ? COPY.regionDetails(1) : null;
   const selectedScopeSentence = generalImageResultScopeSentence(selected);
+  const keptScopeStep = view?.phase === 'published'
+    ? (view.steps.find(step => step.taskId === view.taskId && step.candidateId === selected?.id) ?? keptStep ?? null)
+    : null;
+  const keptScopeSentence = view?.phase === 'published'
+    ? generalImageResultScopeSentence(selected, { kept: true, keepVerdict: keptScopeStep?.pixelLockVerdict ?? null })
+    : null;
   const scaledRasterResult = Boolean(
     sourceCapture?.scaledPhoto?.downscaled
       && selected
@@ -1163,7 +1169,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                 <p className="text-[13px] font-medium leading-5 text-primary">{keptUndone ? COPY.keptUndone : COPY.kept}</p>
-                {selectedScopeSentence && !(keptUndone) ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
+                {keptScopeSentence && !(keptUndone) ? <p data-general-image-area-preserved={keptScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={keptScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{keptScopeSentence.text}</p> : null}
                 {scaledRasterResult && !(keptUndone) ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
                 <div className="flex flex-wrap gap-2">
                   {keptUndo.available ? <button type="button" data-general-image-kept-undo="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending} onClick={undoKeep}>{COPY.undoKeep}</button> : null}
