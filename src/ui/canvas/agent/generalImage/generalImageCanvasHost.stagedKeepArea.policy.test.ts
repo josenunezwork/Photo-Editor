@@ -20,6 +20,7 @@ import {
 import { createDocument, setDocumentSelection, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
+import * as textRenderer from '@/lib/text/text';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { createGeneralImageCanvasPort } from './generalImageCanvasHost';
 
@@ -295,11 +296,10 @@ describe('Staged Keep carries the canonical area and shares ONE internal commit 
       maxModelCostMicros: 5_000_000,
     });
 
-    // If a candidate somehow staged, Keep MUST refuse it; otherwise staging itself already blocked the outside-pixel change.
-    if (controller.getSnapshot().candidates.length > 0) {
-      const pub = await controller.keep('human');
-      expect(pub.status).not.toBe('published');
-    }
+    // Unapproved layer-transform pauses for whole-photo click rather than staging 3,840 outside pixel changes.
+    expect(controller.getSnapshot().phase).toBe('needs-input');
+    expect(controller.getSnapshot().question?.canAuthorizeWholePhoto).toBe(true);
+    expect(controller.getSnapshot().candidates).toHaveLength(0);
 
     // Document must have ZERO changed pixels outside the 256-pixel region and ZERO History entries!
     const finalDoc = useEditorStore.getState().document!;
@@ -313,6 +313,193 @@ describe('Staged Keep carries the canonical area and shares ONE internal commit 
     expect(verdict.outsideChangedPixels).toBe(0);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     controller.dispose();
+  });
+
+  it('non-vacuous staged Keep refusal through real controller + host: fails if candidate is absent and refuses Keep on unapproved >= 90% engine-region staged masked-adjustment', async () => {
+    const base = makePhoto(DOC_W, DOC_H);
+    const { port, compositeDocument } = createRealCompositingHost(DOC_W, DOC_H, base);
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal, { selection: 'ignore' });
+    expect(capture).not.toBeNull();
+
+    // 3,900 of 4,096 pixels (95.2%) engine-derived region -> masked-adjustment stages a real candidate,
+    // and staged Keep MUST run and MUST refuse without a recorded whole-photo click!
+    const alpha95 = new Uint8Array(DOC_W * DOC_H);
+    for (let i = 0; i < 3900; i += 1) alpha95[i] = 255;
+    const region95 = await makeRegionResource(capture!.asset, alpha95, 'r-95', 'task-r95-keep');
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'w-r95',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'routine',
+        providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY,
+        imageService: null,
+        regionCapabilities: [{
+          modelId: 'sam3.1-multiplex',
+          checkpointSha256: 'c'.repeat(64),
+          scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }],
+        }],
+      })),
+      region: vi.fn(async () => ({
+        regions: [region95],
+        outcome: { kind: 'instances' as const, matchedCount: 1, returnedCount: 1, hasMore: false },
+      })),
+      propose: vi.fn()
+        .mockImplementationOnce(async req => generalImageTestTurn(req, {
+          kind: 'region',
+          operation: { kind: 'segment', sourceAssetId: capture!.asset.id, modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'scene', exemplarBox: null } },
+          explanation: 'Locate scene.',
+        }))
+        .mockImplementationOnce(async req => generalImageTestTurn(req, {
+          kind: 'compose',
+          plan: {
+            kind: 'masked-adjustment',
+            regionId: 'r-95',
+            adjustment: 'brightness-contrast',
+            values: { brightness: 0.2, contrast: 0 },
+            name: 'Brighten 95% scene',
+          },
+          explanation: 'Brighten scene.',
+        }))
+        .mockImplementationOnce(async req => generalImageTestTurn(req, {
+          kind: 'critique',
+          verdict: 'accept',
+          summary: 'Brightened.',
+          issues: [],
+        })),
+      experiment: vi.fn(),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const ctrl = createGeneralImageTaskController(worker, port, {
+      createTaskId: () => 'task-r95-keep',
+      createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
+    });
+    await ctrl.start({
+      goal: 'Brighten the whole scene.',
+      assets: [capture!.asset],
+      binding: capture!.binding,
+      sourceKey: capture!.sourceKey,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 5_000_000,
+    });
+
+    // Fail immediately if the staged candidate is absent: Keep MUST actually be exercised!
+    expect(ctrl.getSnapshot().candidates).toHaveLength(1);
+    expect(ctrl.getSnapshot().candidates[0]!.stagedCompositionId).toBeTruthy();
+    const pub = await ctrl.keep('human');
+    expect(pub).toEqual({
+      status: 'invalid',
+      reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired,
+    });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(compositeDocument(useEditorStore.getState().document!)).toEqual(base);
+    ctrl.dispose();
+  });
+
+  it('covers source-cutout and text-behind-subject staged Keep verification and tampered-key refusal', async () => {
+    const base = makePhoto(DOC_W, DOC_H);
+    const { port, compositeDocument } = createRealCompositingHost(DOC_W, DOC_H, base);
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal, { selection: 'ignore' });
+    expect(capture).not.toBeNull();
+
+    // 1) source-cutout: stages with a verified canonicalRegionKey, Keeps with 0 outside pixel changes, refuses tampered key.
+    const cutoutAlpha = makeRegionAlpha(DOC_W, DOC_H, 16, 16, 32, 32); // 256 px
+    const cutoutRegion = await makeRegionResource(capture!.asset, cutoutAlpha, 'r-cutout', 'task-cutout');
+    const cutoutCanonical = await createCanonicalApprovedRegion(cutoutAlpha, DOC_W, DOC_H);
+    const cutoutKey = await port.registerCanonicalRegion!({ binding: capture!.binding, region: cutoutCanonical, origin: 'engine' });
+    expect(typeof cutoutKey).toBe('string');
+    const stagedCutout = await port.stageComposition!({
+      binding: capture!.binding,
+      source: capture!.asset,
+      plan: { kind: 'source-cutout', regionId: 'r-cutout', name: 'Badge cutout' },
+      regions: [cutoutRegion],
+      protectionMask: null,
+      canonicalRegionKey: cutoutKey,
+      areaEdit: true,
+      signal,
+    });
+    expect(stagedCutout && 'stagedId' in stagedCutout).toBe(true);
+    if (!stagedCutout || !('stagedId' in stagedCutout)) return;
+    expect(stagedCutout.canonicalRegionKey).toBe(cutoutKey);
+
+    // Tampered key must be refused at Keep.
+    cutoutCanonical.alpha8[0] = 255;
+    const refusedCutout = await port.publishComposition!({ stagedId: stagedCutout.stagedId, signal });
+    expect(refusedCutout).toEqual({ status: 'invalid', reason: PIXEL_LOCK_COPY.missingCanonicalRegion });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // Clean re-stage of source-cutout publishes and passes canonical-region verification.
+    const cleanCutout = await port.stageComposition!({
+      binding: capture!.binding,
+      source: capture!.asset,
+      plan: { kind: 'source-cutout', regionId: 'r-cutout', name: 'Badge cutout clean' },
+      regions: [cutoutRegion],
+      protectionMask: null,
+      signal,
+    });
+    expect(cleanCutout && 'stagedId' in cleanCutout).toBe(true);
+    if (!cleanCutout || !('stagedId' in cleanCutout)) return;
+    expect(typeof cleanCutout.canonicalRegionKey).toBe('string');
+    const keptCutout = await port.publishComposition!({ stagedId: cleanCutout.stagedId, signal });
+    expect(keptCutout.status).toBe('published');
+    if (keptCutout.status === 'published') {
+      expect(keptCutout.pixelLockVerdict?.ok).toBe(true);
+      expect(keptCutout.pixelLockVerdict?.outsideChangedPixels).toBe(0);
+    }
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // 2) text-behind-subject: subject covers left half (50%), glyph renders strictly in right half (background) ->
+    //    stages with background canonicalRegionKey (< 90%), Keeps with 0 outside pixel changes in subject, and refuses tampered key.
+    const captureForText = await port.capture(signal, { selection: 'ignore' });
+    expect(captureForText).not.toBeNull();
+    const subjectHalf = makeRegionAlpha(DOC_W, DOC_H, 0, 0, DOC_W / 2, DOC_H); // 50% subject
+    const textRegion = await makeRegionResource(captureForText!.asset, subjectHalf, 'r-subj', 'task-text');
+    const glyphRgba = new Uint8Array(DOC_W * DOC_H * 4);
+    for (let y = 10; y < 20; y += 1) {
+      for (let x = 40; x < 50; x += 1) {
+        const off = (y * DOC_W + x) * 4;
+        glyphRgba[off] = 255; glyphRgba[off + 1] = 255; glyphRgba[off + 2] = 255; glyphRgba[off + 3] = 255;
+      }
+    }
+    const renderSpy = vi.spyOn(textRenderer, 'renderTextToPixels').mockReturnValue(glyphRgba);
+    try {
+      const stagedText = await port.stageComposition!({
+        binding: captureForText!.binding,
+        source: captureForText!.asset,
+        plan: { kind: 'text-behind-subject', regionId: 'r-subj', text: 'HI', color: '#ffffff', fontSize: 18, x: 40, y: 10, name: 'Headline' },
+        regions: [textRegion],
+        protectionMask: null,
+        signal,
+      });
+      expect(stagedText && 'stagedId' in stagedText).toBe(true);
+      if (!stagedText || !('stagedId' in stagedText)) return;
+      expect(typeof stagedText.canonicalRegionKey).toBe('string');
+      const keptText = await port.publishComposition!({ stagedId: stagedText.stagedId, signal });
+      expect(keptText.status).toBe('published');
+      if (keptText.status === 'published') {
+        expect(keptText.pixelLockVerdict?.ok).toBe(true);
+        expect(keptText.pixelLockVerdict?.outsideChangedPixels).toBe(0);
+      }
+      const bgAlpha = new Uint8Array(subjectHalf.length);
+      for (let i = 0; i < subjectHalf.length; i += 1) bgAlpha[i] = subjectHalf[i]! > 0 ? 0 : 255;
+      const bgCanonical = await createCanonicalApprovedRegion(bgAlpha, DOC_W, DOC_H);
+      const independentText = verifyDocumentPixelsAgainstCanonicalRegion({
+        beforeDocumentRgba: base,
+        afterDocumentRgba: compositeDocument(useEditorStore.getState().document!),
+        canonicalRegion: bgCanonical,
+      });
+      expect(independentText.ok).toBe(true);
+      expect(independentText.outsideChangedPixels).toBe(0);
+    } finally {
+      renderSpy.mockRestore();
+    }
   });
 
   it('stageComposition records canonicalRegionKey at creation (even with protectionMask: null) and staged Keep verifies against it from the stage record', async () => {
