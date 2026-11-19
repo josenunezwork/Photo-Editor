@@ -2,24 +2,26 @@
  * Offline command-line entrypoint for authoring and proving `project-capability-v1` programs over
  * a folder of photos using a scripted author read from a JSON file of candidate programs.
  *
- * Performs zero network calls and reads zero provider keys. Every read (photos and reference masks)
- * must resolve, after following links, strictly inside the input photos folder, or be the
- * candidates/task file named on the command line. Photos are clustered deterministically by exact
- * content digest and 96 x 96 grayscale similarity (`>= 0.90`) so whole families stay together on
- * one side of the `samples`/`heldOut` split, then compiled with `capabilityCompiler` and executed
- * inside the Node `--permission` child-process sandbox (`openNodeCapabilitySandbox`). The proof is
- * written with atomic exclusive create (`O_CREAT | O_EXCL | O_NOFOLLOW`) inside an output folder
- * outside the input folder.
+ * Performs zero network calls and reads zero provider keys. Files named explicitly on the command
+ * line (`--candidates`, `--task`) are the caller's own choice and may live anywhere. Every file
+ * referenced from inside those files (photos and `referenceMaskPng`) must resolve, after following
+ * links, strictly inside `--photos`. Photos are clustered deterministically by exact content digest
+ * and 96 x 96 grayscale similarity (`>= 0.90`) so whole families stay together on one side of the
+ * `samples`/`heldOut` split, then compiled with `capabilityCompiler` and executed inside the Node
+ * `--permission` child-process sandbox (`openNodeCapabilitySandbox`). This script creates no
+ * directories at all: the parent folder of `--out` must already exist as a real directory (not a
+ * symbolic link) outside `--photos`, and the proof is written with atomic exclusive create
+ * (`O_CREAT | O_EXCL | O_NOFOLLOW`).
  *
- * Fail direction: missing/malformed CLI flags, symlinked inputs, reference masks outside the input
- * folder, existing files or symlinks at the output path, output folders inside the input folder,
- * undecodable photos, or unproven/refused authoring runs return exit code 1.
+ * Fail direction: missing/malformed CLI flags, symlinked inputs, reference masks outside `--photos`,
+ * missing or symlinked output folders, output folders inside `--photos`, existing files or symlinks
+ * at `--out`, undecodable photos, or unproven/refused authoring runs return exit code 1.
  *
  * Pointer: `src/lib/automation/generalImage/capability/capabilityAuthoring.ts` implements the
  * authoring loop; `scripts/catalogue/capabilityNodeSandbox.ts` supplies the OS-isolated sandbox.
  */
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { lstat, open, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
@@ -89,6 +91,7 @@ export interface CapabilityAuthorCliTaskFile {
   readonly name?: string;
   readonly maskKind?: 'exclusion-mask' | 'subject-mask';
   readonly regionBound?: CapabilityRegionBound;
+  readonly maskMustStayNearCover?: boolean;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly useSetSummary?: boolean;
   readonly maskThresholds?: Partial<CapabilityMaskThresholds>;
@@ -102,6 +105,16 @@ export interface CapabilityAuthorCliTaskFile {
   readonly expectedByFile?: Readonly<Record<string, RawExpectedSpec>>;
   readonly defaultExpected?: RawExpectedSpec;
 }
+
+export const CAPABILITY_AUTHOR_HELP = [
+  'Usage: capability-author --photos <dir> --candidates <file.json> --task <task.json> --out <proof.json> [--sample-count <n>] [--max-attempts <n>]',
+  '',
+  'File boundary:',
+  '  - Files named explicitly on the command line (--candidates, --task) are the caller\'s own choice and may live anywhere.',
+  '  - Everything referenced from inside those files (such as referenceMaskPng) must resolve strictly inside --photos.',
+  '  - This script creates no directories: the parent folder of --out must already exist as a real directory (not a symbolic link) outside --photos.',
+  '  - The proof file at --out is created exclusively (O_CREAT | O_EXCL | O_NOFOLLOW) and never overwrites an existing file or link.',
+].join('\n');
 
 export interface CapabilityAuthorCliIo {
   readonly stdout: (line: string) => void;
@@ -137,23 +150,28 @@ function isStrictlyInsideDir(root: string, target: string): boolean {
   return rel !== '' && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
 }
 
-async function resolveDirectoryPath(dirPath: string): Promise<string> {
-  const absolute = resolve(dirPath);
-  let ancestor = absolute;
-  const tail: string[] = [];
-  for (;;) {
-    try {
-      ancestor = await realpath(ancestor);
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      const parent = dirname(ancestor);
-      if (parent === ancestor) break;
-      tail.unshift(relative(parent, ancestor));
-      ancestor = parent;
+/**
+ * Verifies that `outDirPath` already exists as a real directory (not a symbolic link) and that
+ * its canonical path resolves outside `photosRoot`. Never creates any directory.
+ */
+async function verifyExistingRealOutputDir(outDirPath: string, photosRoot: string): Promise<string> {
+  let dirLstat;
+  try {
+    dirLstat = await lstat(outDirPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error(`Output directory does not exist (this script creates no directories): ${outDirPath}`);
     }
+    throw error;
   }
-  return join(ancestor, ...tail);
+  if (dirLstat.isSymbolicLink() || !dirLstat.isDirectory()) {
+    throw new Error(`Output directory must be an existing real directory (not a symbolic link): ${outDirPath}`);
+  }
+  const realOutDir = await realpath(outDirPath);
+  if (isInsideDir(photosRoot, realOutDir)) {
+    throw new Error('Output proof path must be outside the input photos directory.');
+  }
+  return realOutDir;
 }
 
 async function assertPathDoesNotExist(targetPath: string): Promise<void> {
@@ -184,31 +202,26 @@ async function writeExclusiveFile(targetPath: string, content: string): Promise<
 async function resolveAuthorizedReferenceMaskPath(
   rawSpecPath: string,
   photosRoot: string,
-  taskDir: string,
 ): Promise<string> {
   if (typeof rawSpecPath !== 'string' || rawSpecPath.trim().length === 0 || isAbsolute(rawSpecPath)) {
     throw new Error(`Refusing reference mask path outside input folder: '${rawSpecPath}'.`);
   }
 
-  const candidates = [resolve(photosRoot, rawSpecPath)];
-  const fromTaskDir = resolve(taskDir, rawSpecPath);
-  if (fromTaskDir !== candidates[0]) {
-    candidates.push(fromTaskDir);
+  const lexical = resolve(photosRoot, rawSpecPath);
+  if (!isStrictlyInsideDir(photosRoot, lexical)) {
+    throw new Error(`Refusing reference mask path escaping input folder: '${rawSpecPath}'.`);
   }
 
-  let resolvedReal: string | null = null;
-  for (const candidate of candidates) {
-    try {
-      resolvedReal = await realpath(candidate);
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  let resolvedReal: string;
+  try {
+    resolvedReal = await realpath(lexical);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error(`Reference mask file not found inside input folder: '${rawSpecPath}'.`);
     }
+    throw error;
   }
 
-  if (resolvedReal === null) {
-    throw new Error(`Reference mask file not found inside input folder: '${rawSpecPath}'.`);
-  }
   if (!isStrictlyInsideDir(photosRoot, resolvedReal)) {
     throw new Error(`Refusing reference mask path resolving outside input folder: '${rawSpecPath}'.`);
   }
@@ -229,6 +242,9 @@ export function parseCapabilityAuthorArgs(argv: readonly string[]): ParsedCliArg
 
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i]!;
+    if (flag === '--help' || flag === '-h') {
+      throw new Error(CAPABILITY_AUTHOR_HELP);
+    }
     const next = argv[i + 1];
     const requireValue = (): string => {
       if (next === undefined || next.startsWith('--')) {
@@ -263,9 +279,7 @@ export function parseCapabilityAuthorArgs(argv: readonly string[]): ParsedCliArg
   }
 
   if (!photosDir || !candidatesPath || !taskPath || !outPath) {
-    throw new Error(
-      'Usage: capability-author --photos <dir> --candidates <file.json> --task <task.json> --out <proof.json> [--sample-count <n>] [--max-attempts <n>]',
-    );
+    throw new Error(CAPABILITY_AUTHOR_HELP);
   }
   return { photosDir, candidatesPath, taskPath, outPath, maxAttempts, sampleCount };
 }
@@ -369,13 +383,12 @@ async function resolveExpectedForPhoto(
   raw: RawExpectedSpec,
   photo: CapabilityNamedPhoto,
   photosRoot: string,
-  taskDir: string,
 ): Promise<CapabilityExpectedAnswer> {
   if (kind === 'mask') {
     const spec = raw as RawMaskExpectedSpec;
     let referenceMask: Uint8Array | undefined;
     if (spec.referenceMaskPng !== undefined) {
-      const maskPath = await resolveAuthorizedReferenceMaskPath(spec.referenceMaskPng, photosRoot, taskDir);
+      const maskPath = await resolveAuthorizedReferenceMaskPath(spec.referenceMaskPng, photosRoot);
       const pngBytes = await readFile(maskPath);
       const png = PNG.sync.read(pngBytes);
       if (png.width !== photo.width || png.height !== photo.height) {
@@ -414,7 +427,6 @@ async function resolveExpectedForPhoto(
 async function collectAuthorizedReferenceMaskPaths(
   taskFile: CapabilityAuthorCliTaskFile,
   photosRoot: string,
-  taskDir: string,
 ): Promise<ReadonlySet<string>> {
   const realPaths = new Set<string>();
   if (taskFile.kind !== 'mask') return realPaths;
@@ -428,7 +440,7 @@ async function collectAuthorizedReferenceMaskPaths(
   for (const spec of specs) {
     const rawMask = (spec as RawMaskExpectedSpec).referenceMaskPng;
     if (rawMask !== undefined) {
-      const authorized = await resolveAuthorizedReferenceMaskPath(rawMask, photosRoot, taskDir);
+      const authorized = await resolveAuthorizedReferenceMaskPath(rawMask, photosRoot);
       realPaths.add(authorized);
     }
   }
@@ -460,21 +472,27 @@ export async function runCapabilityAuthorCli(
   try {
     const photosRoot = await realpath(args.photosDir);
     const absoluteOut = resolve(args.outPath);
-    const resolvedOutDir = await resolveDirectoryPath(dirname(absoluteOut));
-    if (isInsideDir(photosRoot, resolvedOutDir)) {
-      throw new Error('Output proof path must be outside the input photos directory.');
+    const outFileName = basename(absoluteOut);
+    if (!outFileName || outFileName === '.' || outFileName === '..') {
+      throw new Error(`Invalid output proof filename: ${args.outPath}`);
     }
-    // Fail early if the output path already exists in any form (regular file, symlink, or dangling link).
-    await assertPathDoesNotExist(absoluteOut);
+    const outDirPath = dirname(absoluteOut);
+    // Output folder must already exist as a real directory (not a symlink) outside --photos; never mkdir.
+    const verifiedOutDir = await verifyExistingRealOutputDir(outDirPath, photosRoot);
+    await assertPathDoesNotExist(join(verifiedOutDir, outFileName));
 
+    // --task and --candidates are named explicitly on the command line and may live anywhere.
     const taskPath = await realpath(args.taskPath);
-    const taskDir = dirname(taskPath);
+    const taskStat = await stat(taskPath);
+    if (!taskStat.isFile()) {
+      throw new Error('Task path must be a regular file.');
+    }
     const taskFile = JSON.parse(await readFile(taskPath, 'utf8')) as CapabilityAuthorCliTaskFile;
     if (!isPlainRecord(taskFile) || typeof taskFile.kind !== 'string' || typeof taskFile.sentence !== 'string') {
       throw new Error('Task file must specify kind and sentence.');
     }
 
-    const authorizedMaskPaths = await collectAuthorizedReferenceMaskPaths(taskFile, photosRoot, taskDir);
+    const authorizedMaskPaths = await collectAuthorizedReferenceMaskPaths(taskFile, photosRoot);
 
     const [photos, candidates] = await Promise.all([
       loadSortedPhotosFromDirectory(photosRoot, authorizedMaskPaths),
@@ -499,7 +517,7 @@ export async function runCapabilityAuthorCli(
       if (!rawExpected) {
         throw new Error(`Missing expected answer for photo '${photo.id}' in task file.`);
       }
-      const expected = await resolveExpectedForPhoto(taskFile.kind, rawExpected, photo, photosRoot, taskDir);
+      const expected = await resolveExpectedForPhoto(taskFile.kind, rawExpected, photo, photosRoot);
       allEntries.push(Object.freeze({
         photo,
         expected,
@@ -533,6 +551,7 @@ export async function runCapabilityAuthorCli(
       ...(taskFile.name !== undefined ? { name: taskFile.name } : {}),
       ...(taskFile.maskKind !== undefined ? { maskKind: taskFile.maskKind } : {}),
       ...(taskFile.regionBound !== undefined ? { regionBound: taskFile.regionBound } : {}),
+      ...(taskFile.maskMustStayNearCover !== undefined ? { maskMustStayNearCover: taskFile.maskMustStayNearCover } : {}),
       ...(taskFile.measurementSpec !== undefined ? { measurementSpec: taskFile.measurementSpec } : {}),
       ...(taskFile.useSetSummary !== undefined ? { useSetSummary: taskFile.useSetSummary } : {}),
       ...(taskFile.maskThresholds !== undefined ? { maskThresholds: taskFile.maskThresholds } : {}),
@@ -569,12 +588,9 @@ export async function runCapabilityAuthorCli(
       },
     });
 
-    await mkdir(dirname(absoluteOut), { recursive: true });
-    const realOutDir = await realpath(dirname(absoluteOut));
-    if (isInsideDir(photosRoot, realOutDir)) {
-      throw new Error('Output proof directory resolves inside the input photos directory.');
-    }
-    const finalOutPath = join(realOutDir, basename(absoluteOut));
+    // Re-verify the output directory right before exclusive creation (never creates directories).
+    const realOutDir = await verifyExistingRealOutputDir(outDirPath, photosRoot);
+    const finalOutPath = join(realOutDir, outFileName);
 
     const serialized = authoring.saved !== null
       ? `${serializeSavedCapability(authoring.saved)}\n`
