@@ -113,10 +113,35 @@ describe('image service line', () => {
     expect(await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini'])).toEqual({ name: 'Image service', ok: true, detail: 'Off: tasks never send the photo to an image service.' });
   });
 
-  it('names the provider and its per-request ceiling when it is on', async () => {
-    expect(await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '2000000'], { environment: { GEMINI_API_KEY: 'AIzaSyFakeEnvKey123456' } }))
-      .toMatchObject({ name: 'Image service', ok: true });
-    expect((await imageService(['--image-cost-micros', '250000'], { environment: { OPENAI_API_KEY: 'sk-fake-openai-env-key' } }))?.detail).toContain('On: openai, up to $0.25 per image request.');
+  it('names the provider, minimum reservation, and lower typical charge wording without inventing a price', async () => {
+    const gemini = await imageService(
+      ['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '2000000'],
+      { environment: { GEMINI_API_KEY: 'AIzaSyFakeEnvKey123456' } },
+    );
+    expect(gemini).toEqual({
+      name: 'Image service',
+      ok: true,
+      detail: 'On: gemini, up to $2.00 per image request. Gemini reserves at least $1.50 per image request; actual charges are typically lower and are taken from the provider’s own report. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.',
+    });
+    expect(gemini?.detail).not.toMatch(/cents|\$0\./i);
+
+    const geminiWithReceipts = await imageService(
+      ['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000'],
+      {
+        environment: { GEMINI_API_KEY: 'AIzaSyFakeEnvKey123456' },
+        recordedImageChargesMicros: { gemini: [44_471, 50_403, 47_684] },
+      },
+    );
+    expect(geminiWithReceipts).toEqual({
+      name: 'Image service',
+      ok: true,
+      detail: 'On: gemini, up to $1.50 per image request. Gemini reserves at least $1.50 per image request; typical recorded charge is $0.047684 and is taken from the provider’s own report. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.',
+    });
+
+    const openai = await imageService(['--image-cost-micros', '250000'], { environment: { OPENAI_API_KEY: 'sk-fake-openai-env-key' } });
+    expect(openai?.detail).toContain('On: openai, up to $0.25 per image request.');
+    expect(openai?.detail).toContain('Actual charges are typically lower than the reservation and are taken from the provider’s own report.');
+
     expect((await imageService(
       ['--planner-provider', 'gemini', '--credential-source', 'photo-editor-session', '--image-provider', 'gemini', '--image-cost-micros', '1500000'],
       { loadSessionClient: readySessionClient({ gemini: 'AIzaSyFakeSessionKey987654' }) },

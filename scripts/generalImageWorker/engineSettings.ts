@@ -122,6 +122,8 @@ export interface EngineDoctorPorts {
   readonly defaultCodexExecutable: string;
   /** Optional session client loader forwarded to `generalImageLauncherCredentials`; omitted in production runs. */
   readonly loadSessionClient?: () => Promise<unknown>;
+  /** Optional recorded actual charges (in micro-dollars) from the engine's own receipts, per provider; omitted when none exist. */
+  readonly recordedImageChargesMicros?: Readonly<Partial<Record<'openai' | 'gemini', readonly number[]>>>;
 }
 
 export const engineDoctorPorts = (environment: NodeJS.ProcessEnv, defaultCodexExecutable: string): EngineDoctorPorts => ({
@@ -261,7 +263,7 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
     checks.push(hasKey ? { name: 'Planner', ok: true, detail: `${planner} with a key in the environment.` }
       : { name: 'Planner', ok: false, detail: `${planner} has no key in the environment.`, fix: 'Start the engine through your key session, set credential-source to photo-editor-session, or choose a CLI planner (planner-provider codex-cli).' });
   }
-  const imageCheck = imageServiceCheck(imageConfig, credentials);
+  const imageCheck = imageServiceCheck(imageConfig, credentials, ports.recordedImageChargesMicros);
   if (imageConfig.kind === 'on' && credentials.failure !== null) credentialFailureReported = true;
   checks.push(imageCheck);
   if (credentials.failure !== null && !credentialFailureReported) {
@@ -270,11 +272,36 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
   return checks;
 }
 
+function typicalRecordedChargeMicros(charges: readonly number[] | undefined): number | null {
+  if (!charges || charges.length === 0) return null;
+  const valid = charges.filter(value => Number.isSafeInteger(value) && value > 0).sort((a, b) => a - b);
+  if (valid.length === 0) return null;
+  const middle = Math.floor(valid.length / 2);
+  return valid.length % 2 === 1 ? valid[middle]! : Math.round((valid[middle - 1]! + valid[middle]!) / 2);
+}
+
+function imageServiceChargeNote(provider: 'openai' | 'gemini', recorded: readonly number[] | undefined): string {
+  const typical = typicalRecordedChargeMicros(recorded);
+  if (provider === 'gemini') {
+    const minimum = dollars(GEMINI_IMAGE_MIN_RESERVATION_MICROS);
+    return typical !== null
+      ? `Gemini reserves at least ${minimum} per image request; typical recorded charge is ${dollars(typical)} and is taken from the provider’s own report.`
+      : `Gemini reserves at least ${minimum} per image request; actual charges are typically lower and are taken from the provider’s own report.`;
+  }
+  return typical !== null
+    ? `Typical recorded charge is ${dollars(typical)} and is taken from the provider’s own report.`
+    : 'Actual charges are typically lower than the reservation and are taken from the provider’s own report.';
+}
+
 /**
  * Whether a run offers an image service, which provider, its per-request ceiling, and whether its credentials resolve
  * through the same path the launcher runs (`generalImageLauncherCredentials`).
  */
-function imageServiceCheck(config: ImageServiceConfig, credentials: ResolvedDoctorCredentials): EngineCheck {
+function imageServiceCheck(
+  config: ImageServiceConfig,
+  credentials: ResolvedDoctorCredentials,
+  recordedCharges?: Readonly<Partial<Record<'openai' | 'gemini', readonly number[]>>>,
+): EngineCheck {
   const name = 'Image service';
   if (config.kind === 'off') return { name, ok: true, detail: 'Off: tasks never send the photo to an image service.' };
   if (config.kind === 'invalid') return config.check;
@@ -294,7 +321,8 @@ function imageServiceCheck(config: ImageServiceConfig, credentials: ResolvedDoct
       fix: `Start the engine through your key session with ${envVarNames}, set credential-source to photo-editor-session, or remove image-cost-micros.`,
     };
   }
-  return { name, ok: true, detail: `On: ${provider}, ${perRequest}. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };
+  const chargeNote = imageServiceChargeNote(provider, recordedCharges?.[provider]);
+  return { name, ok: true, detail: `On: ${provider}, ${perRequest}. ${chargeNote} Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };
 }
 
 const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(micros / 1_000_000);
