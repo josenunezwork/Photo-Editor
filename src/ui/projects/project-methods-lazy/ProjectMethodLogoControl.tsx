@@ -43,36 +43,30 @@ export function ProjectMethodDetectedMarks({
   readonly willRemove?: boolean;
 }) {
   if (!markSet.templates.length) return null;
-  const affectedCount = markSet.templates.length === 1
-    ? markSet.templates[0]!.members
-    : Math.min(markSet.photos, markSet.templates.reduce((sum, item) => sum + item.members, 0));
-  const summary = willRemove
-    ? (markSet.templates.length === 1
-        ? COPY.detectedLogoWillRemove(affectedCount)
-        : COPY.detectedLogosWillRemove(affectedCount))
-    : (markSet.templates.length === 1
-        ? COPY.detectedLogoCount(affectedCount, scopeLabel)
-        : COPY.detectedLogosCount(affectedCount, scopeLabel));
   return (
-    <div className="flex flex-wrap items-center gap-2 text-[12px] text-secondary" data-project-method-brand-marks="found">
-      {markSet.templates.map(template => (
-        <span
-          className="inline-flex items-center gap-1.5 rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] tabular-nums text-secondary"
-          data-project-method-brand-mark-template={template.id}
-          key={template.id}
-        >
-          <span className="inline-flex h-5 items-center overflow-hidden rounded-sm bg-white px-1">
-            <RgbaView
-              className="max-h-4 max-w-[80px] object-contain"
-              label={COPY.detectedLogoAlt(COPY.logoCornersLower[template.corner])}
-              pixels={template.sample}
-            />
-          </span>
-          <span>{COPY.detectedLogoTemplateCount(template.members)}</span>
-        </span>
-      ))}
-      <span>{summary}</span>
-    </div>
+    <ul className="grid gap-1.5 text-[12px] text-secondary" data-project-method-brand-marks="found">
+      {markSet.templates.map(template => {
+        const sentence = willRemove
+          ? COPY.detectedLogoWillRemove(template.members)
+          : COPY.detectedLogoCount(template.members, scopeLabel);
+        return (
+          <li
+            className="flex flex-wrap items-center gap-2"
+            data-project-method-brand-mark-template={template.id}
+            key={template.id}
+          >
+            <span className="inline-flex h-5 shrink-0 items-center overflow-hidden rounded-sm border border-border bg-white px-1">
+              <RgbaView
+                className="max-h-4 max-w-[80px] object-contain"
+                label={COPY.detectedLogoAlt(COPY.logoCornersLower[template.corner])}
+                pixels={template.sample}
+              />
+            </span>
+            <span className="tabular-nums">{sentence}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

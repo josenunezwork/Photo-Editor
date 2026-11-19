@@ -526,15 +526,28 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [brandMarksState, setBrandMarksState] = useState<{ readonly key: string; readonly markSet: BrandMarkSet | null } | null>(null);
   const brandMarksReady = markScopePhotos.length === 0 || brandMarksState?.key === markScopeKey;
   const markSet = brandMarksState?.key === markScopeKey ? brandMarksState.markSet : null;
+  const hasUserSelection = !fixedScope && !reproof && selectedRunIds.length >= 3;
+  const markScopeIsUserSelection = hasUserSelection && (sizeChoice === null || scopeIds.length === baseScopeIds.length);
   const markScopeLabel = useMemo(() => {
     const total = markSet?.photos && markSet.photos > 0 ? markSet.photos : markScopePhotos.length;
     if (sizeChoice?.kind === 'group') {
       return COPY.detectedLogoScopeSizeGroup(total, sizeChoice.group.displaySize.width, sizeChoice.group.displaySize.height);
     }
-    return markScopeIsSubset
-      ? COPY.detectedLogoScopeSelection(total)
-      : COPY.detectedLogoScopeProject(total);
-  }, [markScopeIsSubset, markScopePhotos.length, markSet?.photos, sizeChoice]);
+    if (markScopeIsUserSelection) {
+      return COPY.detectedLogoScopeSelection(total);
+    }
+    if (markScopeIsSubset) {
+      return COPY.detectedLogoScopeThese(total);
+    }
+    return COPY.detectedLogoScopeProject(total);
+  }, [markScopeIsSubset, markScopeIsUserSelection, markScopePhotos.length, markSet?.photos, sizeChoice]);
+  const samplesScopeText = sizeChoice?.kind === 'group'
+    ? COPY.mixedSizesGroupSummary(scopeIds.length, sizeChoice.group.displaySize.width, sizeChoice.group.displaySize.height)
+    : markScopeIsUserSelection
+      ? COPY.scope(scopeIds.length, true)
+      : scopeIds.length < project.documents.length
+        ? COPY.scopeSubset(scopeIds.length, project.documents.length)
+        : COPY.scope(scopeIds.length, false);
   const choosingSizeGroup = view === 'samples' && hasMixedSizes && sizeChoice === null;
   useEffect(() => {
     const needsMarks = (view === 'samples' && !choosingSizeGroup) || view === 'request';
@@ -1328,7 +1341,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             {!keptTrials.length && scopeIds.length >= 3 ? <button className={PRIMARY} disabled={!selection?.canTry}
               onClick={continueFromSamples} type="button">{reproof.next ? COPY.tryOnSamples : COPY.retrySetUp}</button> : null}
           </div> : null}
-          <p className="text-[12px] text-secondary">{COPY.samplesHelp} {COPY.scope(scopeIds.length, scopeIds.length < project.documents.length)}</p>
+          <p className="text-[12px] text-secondary">{COPY.samplesHelp} {samplesScopeText}</p>
           {markSet?.templates.length ? (
             <ProjectMethodDetectedMarks
               markSet={markSet}
