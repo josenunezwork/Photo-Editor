@@ -1,6 +1,7 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET } from './methodJsonBudgets';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from './methodProtocol';
 import { localMethodCatalog, LOCAL_METHOD_CHECK_DESCRIPTIONS } from './methodLocalCatalog';
 import { localMethodPlanPayload, type LocalMethodResult, type LocalMethodSource } from './methodLocalRunner';
@@ -52,7 +53,7 @@ export interface MethodSampleTrial {
   readonly sample: MethodSampleWitness;
   readonly result: LocalMethodResult;
 }
-const budget = { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 };
+const budget = GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET;
 const json = (value: unknown) => canonicalStableJson(value, budget);
 const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 256;

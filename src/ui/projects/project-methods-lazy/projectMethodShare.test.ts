@@ -1,15 +1,32 @@
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import jpeg from 'jpeg-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { buildLocalMethodMarkEvidence, createBrandMarkLearner, withLookPresentation } from '@/lib/automation/generalImage/methodBrandMarks';
+import {
+  buildApprovedMarginTextSetting,
+  buildLocalMethodMarkEvidence,
+  createBrandMarkLearner,
+  encodeApprovedMarginMarkPng,
+  encodeReplacementMarkPng,
+  withLookPresentation,
+} from '@/lib/automation/generalImage/methodBrandMarks';
 import { prepareProjectLookReproof } from './projectMethodReproof';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import * as localRunner from '@/lib/automation/generalImage/methodLocalRunner';
+import { listProjectMethods, saveProjectRecipeMethod } from '@/lib/automation/generalImage/methodLibrary';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
+import {
+  acceptMethodSampleTrial,
+  createMethodSampleProof,
+  methodSampleWitness,
+  runMethodSampleTrial,
+  type MethodProofContext,
+} from '@/lib/automation/generalImage/methodSampleProof';
 import { sampleTestProof, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { saveProject } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
@@ -591,3 +608,167 @@ it('defaults every real look path (new, retried stale, imported from file/projec
   const mb17KeepSize = await localRunner.runLocalMethod(keepSizeLook.definition, mb17Src);
   expect(mb17KeepSize.status).toBe('checks-passed');
 }, 90_000);
+
+it('shares one size budget across definition, proof issuance, save, and existing-version comparison with 3 max-size approved marks plus a max replacement logo', async () => {
+  await saveProject({ id: 'max-budget-proj', name: 'Max Budget', createdAt: 1, updatedAt: 2, documents: [] });
+
+  // Build deterministic pseudo-random rasters whose plain PNG encodings sit right under the 32,768-byte cap
+  // (3 marks + 1 replacement logo > 160,000 definition bytes, exceeding the old 150,000 proof/save limit).
+  const makeNearMaxRaster = (seed: number, width = 94, height = 94) => {
+    const rgba = new Uint8Array(width * height * 4);
+    let s = (seed * 2654435761) >>> 0;
+    for (let i = 0; i < width * height; i++) {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      const p = i * 4;
+      rgba[p] = (s >>> 24) & 0xff;
+      rgba[p + 1] = (s >>> 16) & 0xff;
+      rgba[p + 2] = (s >>> 8) & 0xff;
+      rgba[p + 3] = 255;
+    }
+    return { width, height, rgba };
+  };
+
+  const approvedMarks = await Promise.all([
+    encodeApprovedMarginMarkPng(makeNearMaxRaster(1)),
+    encodeApprovedMarginMarkPng(makeNearMaxRaster(2)),
+    encodeApprovedMarginMarkPng(makeNearMaxRaster(3)),
+  ]);
+  const replacementLogo = await encodeReplacementMarkPng({
+    ...makeNearMaxRaster(4),
+    corner: 'bottom-right',
+    size: 0.22,
+    inset: 0.02,
+  });
+  const marginText = await buildApprovedMarginTextSetting(approvedMarks);
+  expect(marginText).not.toBe('check');
+
+  const built = await handBuiltMethodVersion({
+    name: 'Max Marks + Logo',
+    request: 'White background, product centred, same margin on every photo',
+    margin: 0.1,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 120, height: 120 },
+    logos: { policy: 'replace', mark: replacementLogo },
+    marginText,
+  });
+
+  const defJson = JSON.stringify(built.definition);
+  expect(defJson.length).toBeGreaterThan(155_000);
+  expect(parseStoredGeneralImageMethodDefinition(built.definition)).not.toBeNull();
+
+  // Build 3 distinct clean studio sources with a shared corner badge so all 3 sample trials pass.
+  const productRects = [
+    { x0: 40, y0: 40, x1: 150, y1: 210, rgb: [42, 92, 152] as const },
+    { x0: 55, y0: 65, x1: 185, y1: 185, rgb: [148, 72, 64] as const },
+    { x0: 70, y0: 30, x1: 165, y1: 230, rgb: [54, 132, 82] as const },
+  ];
+  const rawSamples = productRects.map((rect, idx) => {
+    const w = 320;
+    const h = 320;
+    const rgba = new Uint8Array(w * h * 4).fill(255);
+    for (let y = rect.y0; y < rect.y1; y++) {
+      for (let x = rect.x0; x < rect.x1; x++) {
+        rgba.set([rect.rgb[0], rect.rgb[1], rect.rgb[2], 255], (y * w + x) * 4);
+      }
+    }
+    // Shared corner badge in bottom-right corner with white spacing between glyphs (< 90% ink coverage).
+    for (let k = 0; k < 5; k++) {
+      for (let y = 286; y < 304; y++) {
+        for (let x = 244 + k * 12; x < 252 + k * 12; x++) {
+          rgba.set([24, 52, 98, 255], (y * w + x) * 4);
+        }
+      }
+    }
+    for (let y = 307; y < 310; y++) {
+      for (let x = 244; x < 300; x++) {
+        rgba.set([64, 72, 82, 255], (y * w + x) * 4);
+      }
+    }
+    return { width: w, height: h, rgba, idx };
+  });
+  const learner = createBrandMarkLearner();
+  for (const s of rawSamples) learner.add(s);
+  const markSet = learner.finish();
+  expect(markSet.templates).toHaveLength(1);
+  const sampleSources = await Promise.all(rawSamples.map(async s => {
+    const base = { width: s.width, height: s.height, rgba: s.rgba, identity: `max-budget-${s.idx}`, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' as const };
+    const markEvidence = await buildLocalMethodMarkEvidence(base, markSet);
+    const originalByteDigest = `${String(s.idx + 1).repeat(64)}`;
+    return { ...base, originalByteDigest, markEvidence };
+  }));
+  const witnesses = await Promise.all(sampleSources.map(async (src, i) => {
+    const w = await methodSampleWitness(`sample-${i}`, src);
+    if (!w) throw new Error('Expected sample witness');
+    return w;
+  }));
+  const trials = await Promise.all(sampleSources.map(async (src, i) => {
+    const trial = await runMethodSampleTrial(built, witnesses[i]!, src, {});
+    if (!trial || !await acceptMethodSampleTrial(trial)) {
+      throw new Error(`Expected trial ${i} to pass: ${JSON.stringify(trial?.result.receipt)}`);
+    }
+    return trial;
+  }));
+
+  // Proof issuance, save, and existing-version comparison must all succeed on the validated max-size look.
+  const context: MethodProofContext = { version: built, parameters: {}, samples: witnesses };
+  const proof = await createMethodSampleProof(context, trials);
+  expect(proof).not.toBeNull();
+  expect(proof!.trials).toHaveLength(3);
+  expect(await saveProvenProjectMethod('max-budget-proj', context, proof!)).toBe('saved');
+  // Re-saving directly via saveProjectRecipeMethod exercises existing-version canonical comparison in methodLibrary.ts.
+  const listed = await listProjectMethods('max-budget-proj');
+  expect(listed.status).toBe('ready');
+  if (listed.status !== 'ready') throw new Error('Expected ready project method list');
+  const existingSave = await saveProjectRecipeMethod('max-budget-proj', listed.fence, context, proof!, () => true);
+  expect(existingSave.status).toBe('existing');
+}, 30_000);
+
+it('refuses portable look files with duplicate JSON keys at both browser import and CLI intake before parsing loses them', async () => {
+  const version = await handBuiltMethodVersion({
+    name: 'Duplicate Key Check',
+    request: 'Duplicate key test',
+    margin: 0.12,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 64, height: 64 },
+  });
+  const baseJson = JSON.stringify(version.definition);
+  const dupMarginTextJson = baseJson.replace(
+    '"kind":"recipe",',
+    '"kind":"recipe","marginText":"check","marginText":"check",',
+  );
+  const unicodeDupJson = baseJson.replace(
+    '"kind":"recipe",',
+    '"kind":"recipe","marginText":"check","\\u006darginText":"check",',
+  );
+
+  // 1) Browser intake refuses both literal and Unicode-escaped duplicate keys.
+  expect((await parseProjectLookFileText(dupMarginTextJson)).status).toBe('invalid');
+  expect((await parseProjectLookFileText(unicodeDupJson)).status).toBe('invalid');
+
+  // 2) CLI intake (`scripts/method.ts`) refuses duplicate keys before writing any output.
+  const root = await mkdtemp(join(tmpdir(), 'gimpshop-dup-key-cli-'));
+  tempRoots.push(root);
+  const methodPath = join(root, 'dup.look.json');
+  const inDir = join(root, 'in');
+  const outDir = join(root, 'out');
+  await mkdir(inDir, { recursive: true });
+  await writeFile(methodPath, dupMarginTextJson, 'utf8');
+  const execFileAsync = promisify(execFile);
+  let cliStderr = '';
+  let failed = false;
+  try {
+    await execFileAsync(
+      resolve(process.cwd(), 'node_modules/.bin/vite-node'),
+      [resolve(process.cwd(), 'scripts/method.ts'), 'run', '--method', methodPath, '--in', inDir, '--out', outDir],
+      { cwd: process.cwd() },
+    );
+  } catch (err) {
+    failed = true;
+    cliStderr = String((err as { stderr?: string }).stderr ?? '');
+  }
+  expect(failed).toBe(true);
+  expect(cliStderr).toMatch(/duplicate keys/i);
+  expect(existsSync(outDir)).toBe(false);
+}, 30_000);

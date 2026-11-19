@@ -1,4 +1,5 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET } from './methodJsonBudgets';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { hasPortableCredentialOrToken } from '@/lib/automation/core/planningGoalSafety';
 import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
@@ -126,11 +127,9 @@ function recipe(value: unknown, maximum: number): AutomationRecipe | null {
   return parseAutomationRecipeJson(JSON.stringify(value)).recipe;
 }
 
-const RECIPE_ARTIFACT_JSON_BUDGET = { maxDepth: 16, maxNodes: 4000, maxStringCodeUnits: 185000, maxUtf8Bytes: 200000 } as const;
-
 export function parseGeneralImageMethodRecipeArtifact(value: unknown, parameters: readonly GeneralImageMethodParameter[]): GeneralImageMethodRecipeArtifact | null {
   try {
-    canonicalStableJson(value, RECIPE_ARTIFACT_JSON_BUDGET);
+    canonicalStableJson(value, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET);
     return parseArtifact(value, parameters);
   } catch { return null; }
 }
@@ -192,7 +191,7 @@ function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodPa
     if (!readExactDataRecord(check, { required: ['metric', 'revision', 'digest', 'scope', 'unit', 'required', ...(field ? [field] : [])] })) return null;
   }
   // Detach the validated JSON so later caller mutations cannot rewrite a stored contract.
-  const detached = JSON.parse(canonicalStableJson(value, RECIPE_ARTIFACT_JSON_BUDGET)) as GeneralImageMethodRecipeArtifact & { subjectPrompt?: string | null };
+  const detached = JSON.parse(canonicalStableJson(value, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET)) as GeneralImageMethodRecipeArtifact & { subjectPrompt?: string | null };
   // A structured-output author answers null for "no prompt"; the stored method simply has none, so its digest is unchanged.
   const { subjectPrompt, ...rest } = detached;
   return { ...rest, recipe: fixedRecipe, ...(subjectPrompt ? { subjectPrompt } : {}) };

@@ -1,8 +1,24 @@
 import { readFile } from 'node:fs/promises';
+import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
+import {
+  GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET,
+  GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
+} from '@/lib/automation/generalImage/methodJsonBudgets';
 import { runMethodFiles } from './catalogue/methodRun';
 import { escalateMethodRun } from './catalogue/methodEscalate';
 import { writeMethodProofSheet } from './catalogue/proofSheet';
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
+
+function parsePortableMethodJsonBytes(methodBytes: Uint8Array): unknown {
+  if (methodBytes.length > GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES) {
+    throw new Error('Method file exceeds the size limit.');
+  }
+  const text = Buffer.from(methodBytes.buffer, methodBytes.byteOffset, methodBytes.byteLength).toString('utf8');
+  if (!hasNoDuplicateJsonKeys(text, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET.maxDepth)) {
+    throw new Error('Method file contains invalid JSON or duplicate keys.');
+  }
+  return JSON.parse(text);
+}
 
 const usage = 'npm run method -- run --method FILE --in DIR --out DIR [--parameters JSON] [--resume] [--jobs N] [--mattes DIR] [--subject-map FILE] [--brand-marks auto|off] [--proof-sheet FILE] [--escalate --image-cost-micros N [--yes]]\nnpm run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]\nLocal PNG/JPEG/WebP inputs, including nested product folders. No providers. --mattes holds mattes named <sha256 of the source file>.png; methods can use the installed local SAM 3.1 runtime in the engine settings. --subject-map maps input paths or original SHA-256 hashes to product nouns, takes SHA-256 matches first, and rejects unmatched keys. --brand-marks learns shared corner marks from the input set (needs at least three different photos) by default (auto), or disables mark learning with off (recorded in receipt.json). Inputs and existing outputs are never overwritten.\nWrites PNG, native .gimpshop, durable rows.ndjson, needs-check drafts and verified receipt.json; --proof-sheet (or proof-sheet --file) writes a before/after .pdf, .png, or .jpg proof sheet. Jobs default to 2 and are capped by memory. Also writes exceptions.json: each needs-check photo with its failed check and measured value. --escalate prints one planned engine request per exception under the per-photo cap --image-cost-micros (micro-dollars) and the total, and sends nothing; --yes also writes engine-queue.json for the engine command line, which still sends nothing by itself. Exit 0: all written; 2: needs-check entries; 1: invalid invocation or fatal delivery failure.';
 async function main() {
@@ -19,13 +35,13 @@ async function main() {
     }
     if (!flags.has('--method') || !flags.has('--in') || !flags.has('--out') || !flags.has('--file')) throw new Error(usage);
     const methodBytes = await readFile(flags.get('--method')!);
-    if (methodBytes.length > 200000) throw new Error('Method file exceeds the size limit.');
+    const parsedProofMethod = parsePortableMethodJsonBytes(methodBytes);
     const pairs = flags.has('--pairs-per-page') ? Number(flags.get('--pairs-per-page')) : 12;
     if (pairs !== 6 && pairs !== 12) throw new Error(usage);
     const photos = flags.get('--photos') ?? 'all';
     if (photos !== 'written' && photos !== 'all') throw new Error(usage);
     const summary = await writeMethodProofSheet({
-      method: JSON.parse(methodBytes.toString('utf8')),
+      method: parsedProofMethod,
       input: flags.get('--in')!,
       out: flags.get('--out')!,
       file: flags.get('--file')!,
@@ -50,9 +66,10 @@ async function main() {
   if ((flags.has('--escalate') && (cap === null || !Number.isSafeInteger(cap) || cap <= 0 || cap > 100_000_000))
     || (!flags.has('--escalate') && (flags.has('--yes') || cap !== null))) throw new Error(usage);
   const methodBytes = await readFile(flags.get('--method')!);
-  if (methodBytes.length > 200000) throw new Error('Method file exceeds the size limit.');
-  const parsedMethod: unknown = JSON.parse(methodBytes.toString('utf8'));
-  const rawParameters: unknown = JSON.parse(flags.get('--parameters') ?? '{}');
+  const parsedMethod: unknown = parsePortableMethodJsonBytes(methodBytes);
+  const rawParamsText = flags.get('--parameters') ?? '{}';
+  if (!hasNoDuplicateJsonKeys(rawParamsText, 4)) throw new Error('Parameters must be a scalar JSON object.');
+  const rawParameters: unknown = JSON.parse(rawParamsText);
   if (!rawParameters || typeof rawParameters !== 'object' || Array.isArray(rawParameters)
     || Object.values(rawParameters).some(v => typeof v !== 'string' && typeof v !== 'boolean' && (typeof v !== 'number' || !Number.isFinite(v)))) throw new Error('Parameters must be a scalar JSON object.');
   const brandMarksFlag = flags.get('--brand-marks');
