@@ -6,18 +6,22 @@ import jpeg from 'jpeg-js';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import {
+  APPROVED_MARGIN_MARK_RULES,
   BRAND_MARK_RULES,
   DETACHED_MARGIN_TEXT_RULES,
   checkSourceCornerZonesEmpty,
+  cleanApprovedDetachedMarginMarks,
   createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
-  findAndCleanDetachedMarginText,
   findBrandMark,
   findRenderedDetachedIslands,
   findRepeatedOverlay,
+  groupProposedMarginMarks,
   learnBrandMarks,
+  matchApprovedMarginMark,
   matchReplacementMarkOnSource,
+  proposeDetachedMarginMarks,
   verifyBrandMarkTemplateOnSource,
   type BrandMarkRaster,
 } from './brandMarks';
@@ -1462,17 +1466,21 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     // Short sibling line (3 glyphs, like "order")
     paintThinGlyphLine(img, 54, 224, 3, 10, 18, 15);
 
-    const res = findAndCleanDetachedMarginText(img);
+    const res = proposeDetachedMarginMarks(img);
     expect(res.found).toBe(true);
     expect(res.lineCount).toBe(3);
     expect(res.glyphCount).toBeGreaterThanOrEqual(17);
     expect(res.openedFraction).toBeLessThanOrEqual(DETACHED_MARGIN_TEXT_RULES.maxOpenedFraction);
     expect(res.surroundPlainShare).toBeGreaterThanOrEqual(DETACHED_MARGIN_TEXT_RULES.minSurroundPlainShare);
-    expect(res.cleanedRgba).toBeInstanceOf(Uint8Array);
-    // After cleaning, detectOverlayText finds nothing and the product pixels are untouched.
-    expect(detectOverlayText({ width: img.width, height: img.height, rgba: res.cleanedRgba! }, null)).toBeNull();
+    expect(res.marks.length).toBeGreaterThanOrEqual(1);
+    // Without approval, nothing is cleaned; with explicit approval of the proposed crop, detectOverlayText finds nothing and product pixels stay untouched.
+    expect(cleanApprovedDetachedMarginMarks(img, []).cleaned).toBe(false);
+    const cleaned = cleanApprovedDetachedMarginMarks(img, res.marks.map(m => m.crop));
+    expect(cleaned.cleaned).toBe(true);
+    expect(cleaned.cleanedRgba).toBeInstanceOf(Uint8Array);
+    expect(detectOverlayText({ width: img.width, height: img.height, rgba: cleaned.cleanedRgba! }, null)).toBeNull();
     const productPixel = (300 * 600 + 420) * 4;
-    expect([res.cleanedRgba![productPixel], res.cleanedRgba![productPixel + 1], res.cleanedRgba![productPixel + 2]]).toEqual([68, 76, 88]);
+    expect([cleaned.cleanedRgba![productPixel], cleaned.cleanedRgba![productPixel + 1], cleaned.cleanedRgba![productPixel + 2]]).toEqual([68, 76, 88]);
   });
 
   it('never removes a real accessory beside the product (bench, lock, key, or a row of solid hardware)', () => {
@@ -1487,7 +1495,7 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     paintRect(withAccessories, 80, 220, 36, 42, [55, 62, 70]);
     paintRect(withAccessories, 140, 232, 20, 20, [145, 140, 128]);
     paintRect(withAccessories, 160, 239, 26, 6, [145, 140, 128]);
-    expect(findAndCleanDetachedMarginText(withAccessories).found).toBe(false);
+    expect(proposeDetachedMarginMarks(withAccessories).found).toBe(false);
 
     // 2. Row of 6 small solid hardware locks/bolts aligned horizontally (tests morphological opening guard)
     const solidRow = canvas(600, 600, [255, 255, 255]);
@@ -1495,7 +1503,7 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     for (let i = 0; i < 6; i++) {
       paintRect(solidRow, 36 + i * 32, 240, 22, 24, [72, 76, 84]);
     }
-    const solidRes = findAndCleanDetachedMarginText(solidRow);
+    const solidRes = proposeDetachedMarginMarks(solidRow);
     expect(solidRes.found).toBe(false);
   });
 
@@ -1508,7 +1516,7 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     paintRect(wireRack, 447, 80, 3, 443, [80, 84, 90]);
     for (let y = 140; y < 520; y += 60) paintRect(wireRack, 150, y, 300, 2, [88, 92, 98]);
     for (let x = 180; x < 450; x += 24) paintRect(wireRack, x, 80, 2, 440, [96, 100, 106]);
-    expect(findAndCleanDetachedMarginText(wireRack).found).toBe(false);
+    expect(proposeDetachedMarginMarks(wireRack).found).toBe(false);
   });
 
   it('leaves the product’s own label on the product completely untouched', () => {
@@ -1516,7 +1524,7 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     paintRect(labeled, 140, 80, 320, 440, [225, 228, 232]);
     // Label painted directly on the front face of the product
     paintThinGlyphLine(labeled, 200, 220, 8, 10, 18, 15, [40, 44, 52]);
-    expect(findAndCleanDetachedMarginText(labeled).found).toBe(false);
+    expect(proposeDetachedMarginMarks(labeled).found).toBe(false);
   });
 
   it('holds a caption that touches the product’s shadow or sits closer than 1.5% of the photo', () => {
@@ -1526,13 +1534,13 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     paintRect(touchesShadow, 120, 505, 420, 28, [238, 238, 238]);
     // Caption touching the soft shadow
     paintThinGlyphLine(touchesShadow, 125, 494, 8, 10, 18, 15);
-    expect(findAndCleanDetachedMarginText(touchesShadow).found).toBe(false);
+    expect(proposeDetachedMarginMarks(touchesShadow).found).toBe(false);
 
     // Caption separated by only 4 px (< 1.5% of 600 = 9 px)
     const tooClose = canvas(600, 600, [255, 255, 255]);
     paintRect(tooClose, 320, 70, 220, 450, [68, 76, 88]);
     paintThinGlyphLine(tooClose, 198, 220, 8, 10, 18, 15); // ends at 198 + 7*15 + 10 = 313 -> 7 px gap (< 9 px)
-    expect(findAndCleanDetachedMarginText(tooClose).found).toBe(false);
+    expect(proposeDetachedMarginMarks(tooClose).found).toBe(false);
   });
 
   it('rejects text over a non-plain background', () => {
@@ -1548,7 +1556,7 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     }
     paintRect(busy, 320, 70, 220, 460, [48, 56, 68]);
     paintThinGlyphLine(busy, 36, 180, 8, 10, 18, 15, [30, 30, 30]);
-    expect(findAndCleanDetachedMarginText(busy).found).toBe(false);
+    expect(proposeDetachedMarginMarks(busy).found).toBe(false);
   });
 
   it('rejects repeated hardware shapes (five wire hooks, row of identical pegs) that lack text shape diversity', () => {
@@ -1561,7 +1569,7 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
       paintRect(hooks, hx, 240, 8, 2, [70, 74, 82]);
       paintRect(hooks, hx, 234, 2, 8, [70, 74, 82]);
     }
-    expect(findAndCleanDetachedMarginText(hooks).found).toBe(false);
+    expect(proposeDetachedMarginMarks(hooks).found).toBe(false);
 
     // 2. Row of 8 identical thin-stroke pegs / vents (>= 6 glyphs, thin stroke, plain surround, only 1 shape).
     const pegs = canvas(600, 600, [255, 255, 255]);
@@ -1572,7 +1580,7 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
       paintRect(pegs, px, 220, 10, 2, [75, 78, 84]);
       paintRect(pegs, px + 8, 220, 2, 20, [75, 78, 84]);
     }
-    expect(findAndCleanDetachedMarginText(pegs).found).toBe(false);
+    expect(proposeDetachedMarginMarks(pegs).found).toBe(false);
   });
 
   it('rejects a handle next to a real caption without erasing the handle or caption', () => {
@@ -1581,14 +1589,14 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     paintThinGlyphLine(withHandle, 36, 220, 8, 10, 18, 15, [85, 85, 85]);
     // 66-pixel solid handle (6x11) immediately beside the genuine caption inside its padded box.
     paintRect(withHandle, 168, 224, 6, 11, [70, 74, 82]);
-    expect(findAndCleanDetachedMarginText(withHandle).found).toBe(false);
+    expect(proposeDetachedMarginMarks(withHandle).found).toBe(false);
 
     // Also test a thicker-stroke solid pull-tab handle (11x6 = 66 px) sitting right below/beside a caption.
     const withWideHandle = canvas(600, 600, [255, 255, 255]);
     paintRect(withWideHandle, 340, 70, 200, 460, [68, 76, 88]);
     paintThinGlyphLine(withWideHandle, 36, 220, 8, 10, 18, 15, [85, 85, 85]);
     paintRect(withWideHandle, 172, 226, 11, 6, [70, 74, 82]);
-    expect(findAndCleanDetachedMarginText(withWideHandle).found).toBe(false);
+    expect(proposeDetachedMarginMarks(withWideHandle).found).toBe(false);
   });
 
   it('never erases lettering sitting on a pale detached lid, shelf, or panel', () => {
@@ -1597,14 +1605,14 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     // Pale detached lid (RGB 240,240,240 — below inkThreshold=22 on white backdrop) with genuine thin lettering on top.
     paintRect(paleLid, 24, 190, 210, 84, [240, 240, 240]);
     paintThinGlyphLine(paleLid, 44, 220, 8, 10, 18, 15, [70, 70, 70]);
-    expect(findAndCleanDetachedMarginText(paleLid).found).toBe(false);
+    expect(proposeDetachedMarginMarks(paleLid).found).toBe(false);
 
     // Even paler detached panel (RGB 245,245,245 — delta 10 from white) with lettering on top.
     const palerPanel = canvas(600, 600, [255, 255, 255]);
     paintRect(palerPanel, 340, 70, 200, 460, [68, 76, 88]);
     paintRect(palerPanel, 24, 190, 210, 84, [245, 245, 245]);
     paintThinGlyphLine(palerPanel, 44, 220, 8, 10, 18, 15, [70, 70, 70]);
-    expect(findAndCleanDetachedMarginText(palerPanel).found).toBe(false);
+    expect(proposeDetachedMarginMarks(palerPanel).found).toBe(false);
   });
 
   it('rejects a dotted leader line and a dimension line with arrowheads and numbers', () => {
@@ -1614,7 +1622,7 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     for (let i = 0; i < 12; i++) {
       paintRect(dots, 36 + i * 16, 228, 4, 4, [90, 90, 90]);
     }
-    expect(findAndCleanDetachedMarginText(dots).found).toBe(false);
+    expect(proposeDetachedMarginMarks(dots).found).toBe(false);
 
     // 2. Dimension line with arrowheads and numbers:  <----- 36" x 18" ----->
     const dimLine = canvas(600, 600, [255, 255, 255]);
@@ -1627,7 +1635,7 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     // Right shaft + right arrowhead
     paintRect(dimLine, 166, 228, 34, 2, [70, 70, 70]);
     for (let k = 0; k < 6; k++) paintRect(dimLine, 200 - k, 229 - k, 2, 1 + 2 * k, [70, 70, 70]);
-    expect(findAndCleanDetachedMarginText(dimLine).found).toBe(false);
+    expect(proposeDetachedMarginMarks(dimLine).found).toBe(false);
   });
 
   it('rejects detached captions exceeding total removed area or component-count caps', () => {
@@ -1637,7 +1645,7 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     for (let row = 0; row < 14; row++) {
       paintThinGlyphLine(hugeCaption, 24, 40 + row * 34, 16, 10, 18, 18, [85, 85, 85]);
     }
-    const res = findAndCleanDetachedMarginText(hugeCaption);
+    const res = proposeDetachedMarginMarks(hugeCaption);
     expect(res.found).toBe(false);
   });
 });
@@ -1755,5 +1763,177 @@ describe('universal bounded logo alignment search', () => {
     paintCornerLogo(relettered, 296, 356, [28, 64, 124], [68, 76, 88], true);
     const reletterHit = findBrandMark(relettered, set);
     if (reletterHit) expect(reletterHit.onPlainBackground).toBe(false);
+  });
+});
+
+describe('D1 human-approved detached margin marks (proposer, template grouping, and exact erasure)', () => {
+  const paintThinVariedGlyphs = (img: BrandMarkRaster, x0: number, y0: number, count: number, rgb: readonly [number, number, number] = [80, 80, 80]) => {
+    for (let i = 0; i < count; i++) {
+      const gx = x0 + i * 16;
+      paintRect(img, gx, y0, 2, 18, rgb);
+      if (i % 3 === 0) {
+        paintRect(img, gx, y0, 10, 2, rgb);
+        paintRect(img, gx, y0 + 8, 8, 2, rgb);
+        paintRect(img, gx, y0 + 16, 10, 2, rgb);
+      } else if (i % 3 === 1) {
+        paintRect(img, gx + 8, y0, 2, 18, rgb);
+        paintRect(img, gx, y0 + 8, 10, 2, rgb);
+      } else {
+        paintRect(img, gx, y0 + 16, 10, 2, rgb);
+      }
+    }
+  };
+
+  const paintMixedThinHardwareRow = (img: BrandMarkRaster, x0: number, y0: number, count = 6) => {
+    // Wire hook, knob, key, hinge, latch, label holder — 6 distinct thin silhouettes on one baseline.
+    const rgb: readonly [number, number, number] = [78, 82, 88];
+    const parts: (() => void)[] = [
+      // 1. Wire hook
+      () => { paintRect(img, x0 + 4, y0, 2, 14, rgb); paintRect(img, x0 + 4, y0 + 14, 7, 2, rgb); paintRect(img, x0 + 9, y0 + 10, 2, 6, rgb); },
+      // 2. Knob outline
+      () => { paintRect(img, x0 + 22, y0 + 4, 10, 2, rgb); paintRect(img, x0 + 22, y0 + 14, 10, 2, rgb); paintRect(img, x0 + 22, y0 + 4, 2, 12, rgb); paintRect(img, x0 + 30, y0 + 4, 2, 12, rgb); },
+      // 3. Key
+      () => { paintRect(img, x0 + 40, y0 + 2, 8, 2, rgb); paintRect(img, x0 + 40, y0 + 2, 2, 14, rgb); paintRect(img, x0 + 40, y0 + 10, 10, 2, rgb); paintRect(img, x0 + 48, y0 + 10, 2, 6, rgb); },
+      // 4. Hinge
+      () => { paintRect(img, x0 + 58, y0, 2, 18, rgb); paintRect(img, x0 + 60, y0 + 4, 6, 2, rgb); paintRect(img, x0 + 60, y0 + 12, 6, 2, rgb); paintRect(img, x0 + 66, y0, 2, 18, rgb); },
+      // 5. Latch
+      () => { paintRect(img, x0 + 76, y0 + 2, 10, 2, rgb); paintRect(img, x0 + 84, y0 + 2, 2, 14, rgb); paintRect(img, x0 + 76, y0 + 14, 6, 2, rgb); },
+      // 6. Label holder
+      () => { paintRect(img, x0 + 94, y0 + 3, 12, 2, rgb); paintRect(img, x0 + 94, y0 + 13, 12, 2, rgb); paintRect(img, x0 + 94, y0 + 3, 2, 12, rgb); paintRect(img, x0 + 104, y0 + 3, 2, 12, rgb); },
+    ];
+    for (let i = 0; i < Math.min(count, parts.length); i++) parts[i]!();
+  };
+
+  it('never erases anything when nothing is approved, exposes separate hardware as its own crop, and holds when hardware remains unapproved', () => {
+    // Construct a photo with a genuine caption AND a separate 3-part thin hardware row below it.
+    const photo = canvas(600, 600, [255, 255, 255]);
+    paintRect(photo, 350, 60, 200, 480, [68, 76, 88]);
+    paintThinVariedGlyphs(photo, 36, 160, 8);
+    paintMixedThinHardwareRow(photo, 36, 210, 3);
+
+    const proposal = proposeDetachedMarginMarks(photo);
+    // 1) With nothing approved: zero pixels changed!
+    const noneCleaned = cleanApprovedDetachedMarginMarks(photo, []);
+    expect(noneCleaned.cleaned).toBe(false);
+    expect(noneCleaned.cleanedRgba).toBeNull();
+
+    // 2) Hardware row is proposed as its own separate crop from the caption.
+    expect(proposal.found).toBe(true);
+    expect(proposal.marks.length).toBe(2);
+
+    // 3) Approving ONLY the caption crop leaves the photo held (zero pixels changed) while the hardware crop remains unticked.
+    const onlyCaption = cleanApprovedDetachedMarginMarks(photo, [proposal.marks[0]!.crop]);
+    expect(onlyCaption.cleaned).toBe(false);
+    expect(onlyCaption.cleanedRgba).toBeNull();
+
+    // 4) Approving a clean caption template does NOT match a caption with an extra short arrow at its end.
+    const withArrow = canvas(600, 600, [255, 255, 255]);
+    paintRect(withArrow, 350, 60, 200, 480, [68, 76, 88]);
+    paintThinVariedGlyphs(withArrow, 36, 160, 8);
+    // Short arrow at the end of the caption line aimed at the product.
+    paintRect(withArrow, 174, 168, 12, 2, [80, 80, 80]);
+    paintRect(withArrow, 182, 165, 2, 8, [80, 80, 80]);
+    const arrowAttempt = cleanApprovedDetachedMarginMarks(withArrow, [proposal.marks[0]!.crop]);
+    expect(arrowAttempt.cleaned).toBe(false);
+    expect(arrowAttempt.cleanedRgba).toBeNull();
+  });
+
+  it('holds every review construction with zero pixels changed when unticked, groups identical captions across photos, and enforces the 24-mark cap', () => {
+    const makeBase = () => {
+      const img = canvas(600, 600, [255, 255, 255]);
+      paintRect(img, 360, 60, 200, 480, [68, 76, 88]);
+      return img;
+    };
+
+    // 1. Mixed 6-part thin hardware row
+    const mixedHardware = makeBase();
+    paintMixedThinHardwareRow(mixedHardware, 36, 240, 6);
+
+    // 2. Five wire hooks
+    const hooks = makeBase();
+    for (let i = 0; i < 5; i++) {
+      paintRect(hooks, 36 + i * 24, 240, 2, 14, [75, 75, 75]);
+      paintRect(hooks, 36 + i * 24, 254, 8, 2, [75, 75, 75]);
+      paintRect(hooks, 42 + i * 24, 248, 2, 8, [75, 75, 75]);
+    }
+
+    // 3. Thin handle beside caption
+    const handleBeside = makeBase();
+    paintThinVariedGlyphs(handleBeside, 36, 220, 7);
+    paintRect(handleBeside, 162, 220, 2, 18, [80, 80, 80]);
+    paintRect(handleBeside, 162, 220, 8, 2, [80, 80, 80]);
+    paintRect(handleBeside, 162, 236, 8, 2, [80, 80, 80]);
+
+    // 4. Digits 1-6 on near-white tags (RGB 250, 250, 250)
+    const nearWhiteTags = makeBase();
+    paintRect(nearWhiteTags, 28, 210, 150, 36, [250, 250, 250]);
+    paintThinVariedGlyphs(nearWhiteTags, 36, 220, 6);
+
+    // 5. Open-stencil digits 1-6
+    const stencilDigits = makeBase();
+    paintThinVariedGlyphs(stencilDigits, 36, 220, 6);
+
+    // 6. Two side-by-side distinct caption columns
+    const twoCols = makeBase();
+    paintThinVariedGlyphs(twoCols, 24, 160, 6);
+    paintThinVariedGlyphs(twoCols, 170, 160, 7);
+
+    // 7. Short arrow at end of caption
+    const shortArrow = makeBase();
+    paintThinVariedGlyphs(shortArrow, 36, 220, 7);
+    paintRect(shortArrow, 160, 228, 12, 2, [80, 80, 80]);
+    paintRect(shortArrow, 168, 225, 2, 8, [80, 80, 80]);
+
+    for (const [name, img] of [
+      ['mixedHardware', mixedHardware],
+      ['hooks', hooks],
+      ['handleBeside', handleBeside],
+      ['nearWhiteTags', nearWhiteTags],
+      ['stencilDigits', stencilDigits],
+      ['twoCols', twoCols],
+      ['shortArrow', shortArrow],
+    ] as const) {
+      const before = img.rgba.slice();
+      const res = cleanApprovedDetachedMarginMarks(img, []);
+      expect(res.cleaned, `${name} must stay held with nothing approved`).toBe(false);
+      expect(res.cleanedRgba, `${name} must not produce cleaned pixels`).toBeNull();
+      expect(img.rgba, `${name} source bytes must stay untouched`).toEqual(before);
+    }
+
+    // Two side-by-side caption columns produce two separate crops; approving only column 1 keeps the photo held.
+    const twoColProp = proposeDetachedMarginMarks(twoCols);
+    expect(twoColProp.found).toBe(true);
+    expect(twoColProp.marks.length).toBe(2);
+    expect(cleanApprovedDetachedMarginMarks(twoCols, [twoColProp.marks[0]!.crop]).cleaned).toBe(false);
+
+    // Grouping identical captions across 3 photos produces 1 group (on 3 photos), not 3.
+    const sharedPhotos = [0, 1, 2].map(i => {
+      const p = canvas(600, 600, [255, 255, 255]);
+      paintRect(p, 350 + i * 8, 60, 180, 460, [60 + i * 20, 76, 88]);
+      paintThinVariedGlyphs(p, 36 + i * 2, 200, 7);
+      return { photoId: `p-${i}`, image: p };
+    });
+    const grouped = groupProposedMarginMarks(sharedPhotos);
+    expect(grouped.overflow).toBe(false);
+    expect(grouped.groups).toHaveLength(1);
+    expect(grouped.groups[0]!.photoIds).toEqual(['p-0', 'p-1', 'p-2']);
+
+    // Exceeding the distinct-mark cap returns overflow: true.
+    expect(APPROVED_MARGIN_MARK_RULES.maxReviewableMarks).toBe(24);
+    const overflowPhotos = [0, 1, 2].map(i => {
+      const p = makeBase();
+      paintThinVariedGlyphs(p, 36, 180, 6 + i);
+      return { photoId: `o-${i}`, image: p };
+    });
+    const overflowed = groupProposedMarginMarks(overflowPhotos, 2);
+    expect(overflowed.overflow).toBe(true);
+    expect(overflowed.groups).toHaveLength(0);
+
+    // Direct matchApprovedMarginMark rejects a colour-shifted mark.
+    const tinted = makeBase();
+    paintThinVariedGlyphs(tinted, 36, 200, 7, [180, 30, 30]);
+    const tintedProp = proposeDetachedMarginMarks(tinted);
+    expect(tintedProp.found).toBe(true);
+    expect(matchApprovedMarginMark(tinted, tintedProp.marks[0]!, grouped.groups[0]!.crop)).toBeNull();
   });
 });

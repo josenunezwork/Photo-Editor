@@ -1,18 +1,22 @@
-import { sha256Bytes } from '@/lib/automation/core/digest';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { inspectPlainPngBase64 } from '@/lib/image/plainPng';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
+import { inspectCredentialSafePlainPngBase64 } from './methodRecipeProtocol';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   resolveReplacementMarkInsets,
   type GeneralImageMethodLogoCorner,
+  type GeneralImageMethodMarginText,
   type GeneralImageMethodRecipeArtifact,
   type GeneralImageMethodReplacementMark,
 } from './methodRecipeTypes';
 import {
+  cleanApprovedDetachedMarginMarks,
   detectOverlayText,
-  findAndCleanDetachedMarginText,
   matchReplacementMarkOnSource,
   verifyBrandMarkTemplateOnSource,
+  type BrandMarkRaster,
   type OverlayTextFinding,
   type OverlayTextKind,
   type ReplacementMarkMatchInput,
@@ -863,6 +867,59 @@ export function clearMarkFromAlpha(
   return { ok: true };
 }
 
+export type DecodedApprovedMarginMarks =
+  | { readonly status: 'none' }
+  | { readonly status: 'invalid' }
+  | { readonly status: 'approved'; readonly marks: readonly BrandMarkRaster[] };
+
+/**
+ * Validates, digests, and decodes a look's human-approved detached margin-mark templates using the exact same
+ * plain-PNG, credential-safety, SHA-256, and colour-conversion-free PNG decode checks used for stored logos.
+ */
+export async function decodeApprovedMarginMarkSpecs(
+  marginText: GeneralImageMethodMarginText | undefined,
+): Promise<DecodedApprovedMarginMarks> {
+  if (!marginText || marginText === 'check') return { status: 'none' };
+  const { leaveOut, marks } = marginText;
+  if (!Array.isArray(marks) || marks.length < 1 || marks.length > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxApprovedMarginMarks) {
+    return { status: 'invalid' };
+  }
+  const canonical = [...marks]
+    .sort((a, b) => a.sha256.localeCompare(b.sha256))
+    .map(m => ({ sha256: m.sha256, width: m.width, height: m.height }));
+  const expectedDigest = await sha256Text(canonicalStableJson(canonical, {
+    maxDepth: 6,
+    maxNodes: 256,
+    maxStringCodeUnits: 4096,
+    maxUtf8Bytes: 16384,
+  }), { domain: 'general-image-approved-margin-marks-v1' });
+  if (expectedDigest !== leaveOut) return { status: 'invalid' };
+
+  const decoded: BrandMarkRaster[] = [];
+  let totalBytes = 0;
+  let prevSha = '';
+  for (const spec of marks) {
+    if (prevSha && spec.sha256 <= prevSha) return { status: 'invalid' };
+    prevSha = spec.sha256;
+    const plainPng = inspectCredentialSafePlainPngBase64(spec.pngBase64);
+    if (!plainPng || plainPng.width !== spec.width || plainPng.height !== spec.height) return { status: 'invalid' };
+    totalBytes += plainPng.byteLength;
+    if (totalBytes > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxApprovedMarginMarkTotalBytes) return { status: 'invalid' };
+    if (await sha256Bytes(plainPng.bytes) !== spec.sha256 || !canDecodePngWithoutColorConversion(plainPng.bytes)) {
+      return { status: 'invalid' };
+    }
+    let pixels: Awaited<ReturnType<typeof decodePngPixels>>;
+    try {
+      pixels = await decodePngPixels(plainPng.bytes);
+    } catch {
+      return { status: 'invalid' };
+    }
+    if (pixels.width !== spec.width || pixels.height !== spec.height) return { status: 'invalid' };
+    decoded.push({ width: pixels.width, height: pixels.height, rgba: pixels.data });
+  }
+  return { status: 'approved', marks: decoded };
+}
+
 export interface MarginTextLeaveOutOutcome {
   readonly overlayText: 'high' | 'low' | null;
   readonly overlayTextPlacement?: 'over' | 'beside';
@@ -871,17 +928,18 @@ export interface MarginTextLeaveOutOutcome {
 }
 
 /**
- * When a look enables `marginText: 'leave-out'` and no over-product text was found, attempts to clean detached
- * thin-stroke caption text on the plain margin and re-verifies with `detectOverlayText` on the cleaned pixels so
- * partial removal or text touching the product/shadow stays fail-closed.
+ * Leaves out ONLY detached margin marks that match a human-approved template at their place. When no approved
+ * templates are supplied, or when any proposed mark on the photo is unseen/unapproved, nothing is erased and the
+ * photo stays fail-closed as `'margin-text'` ("Text beside the product"). After template erasure, `detectOverlayText`
+ * re-verifies the cleaned pixels so partial removal or text touching the product/shadow stays fail-closed.
  */
-export function applyMarginTextLeaveOut(
+export function applyApprovedMarginMarks(
   source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
   validatedMark: Extract<ValidatedLocalMethodMarkEvidence, { readonly ok: true }>,
-  leaveOut: boolean,
+  approvedMarks: readonly BrandMarkRaster[],
 ): MarginTextLeaveOutOutcome {
   const baseCleaned = validatedMark.mark?.cleanedRgba ?? null;
-  if (!leaveOut) {
+  if (approvedMarks.length === 0) {
     return {
       overlayText: validatedMark.overlayText,
       overlayTextPlacement: validatedMark.overlayTextPlacement,
@@ -898,8 +956,8 @@ export function applyMarginTextLeaveOut(
     };
   }
   const workingRgba = baseCleaned ?? source.rgba;
-  const mt = findAndCleanDetachedMarginText({ width: source.width, height: source.height, rgba: workingRgba });
-  if (!mt.found || !mt.cleanedRgba) {
+  const mt = cleanApprovedDetachedMarginMarks({ width: source.width, height: source.height, rgba: workingRgba }, approvedMarks);
+  if (!mt.cleaned || !mt.cleanedRgba) {
     return {
       overlayText: validatedMark.overlayText,
       overlayTextPlacement: validatedMark.overlayTextPlacement,

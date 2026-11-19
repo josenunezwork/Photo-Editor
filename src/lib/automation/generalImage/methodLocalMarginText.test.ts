@@ -3,21 +3,33 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { downsamplePixelBuffer } from '@/lib/library/projectDocuments';
 import {
   BRAND_MARK_LEARN_MAX_EDGE,
+  buildApprovedMarginTextSetting,
   buildLocalMethodMarkEvidence,
+  cleanApprovedDetachedMarginMarks,
   createBrandMarkLearner,
+  encodeApprovedMarginMarkPng,
   encodeReplacementMarkPng,
-  findAndCleanDetachedMarginText,
+  groupProposedMarginMarks,
+  proposeDetachedMarginMarks,
   serializeBrandMarkSet,
   type BrandMarkRaster,
 } from './methodBrandMarks';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
+import { parseStoredGeneralImageMethodDefinition } from './methodProtocol';
 import type { GeneralImageMethodDefinition } from './methodTypes';
-import type { GeneralImageMethodLogos, GeneralImageMethodReplacementMark } from './methodRecipeTypes';
+import type {
+  GeneralImageMethodApprovedMarginMark,
+  GeneralImageMethodLogos,
+  GeneralImageMethodMarginText,
+  GeneralImageMethodReplacementMark,
+} from './methodRecipeTypes';
+import { prepareCatalogueMethod } from '../../../../scripts/catalogue/localMethod';
 
 const SMB_ROOT = [
   resolve(process.cwd(), 'tests/fixtures/photos/smb'),
@@ -107,7 +119,7 @@ async function buildLook(options: {
   readonly logos?: GeneralImageMethodLogos;
   readonly maxEnlargement?: number;
   readonly whenTooSmall?: 'needs-check' | 'keep-size';
-  readonly marginText?: 'check' | 'leave-out';
+  readonly marginText?: GeneralImageMethodMarginText;
 }): Promise<GeneralImageMethodDefinition> {
   const catalog = await localMethodCatalog();
   return {
@@ -154,6 +166,18 @@ async function buildLook(options: {
       ...(options.marginText !== undefined ? { marginText: options.marginText } : {}),
     },
   };
+}
+
+async function approveProposedMarksFromImages(images: readonly { readonly photoId: string; readonly image: BrandMarkRaster }[]) {
+  const grouped = groupProposedMarginMarks(images);
+  expect(grouped.overflow).toBe(false);
+  expect(grouped.groups.length).toBeGreaterThan(0);
+  const encoded: GeneralImageMethodApprovedMarginMark[] = [];
+  for (const group of grouped.groups) {
+    encoded.push(await encodeApprovedMarginMarkPng(group.crop));
+  }
+  const marginText = await buildApprovedMarginTextSetting(encoded);
+  return { grouped, encoded, marginText };
 }
 
 async function verifySetParity(
@@ -248,7 +272,7 @@ describe.skipIf(!SMB_ROOT)('R3 real-catalogue parity when marginText is absent o
     await verifySetParity('lockers-99', lockers, await loadReplacementMark());
   }, 180_000);
 
-  it('keeps exact main parity on the 99 lockers with larger files substituted, and resolves fitted-vs-full-size alignment universally across check and leave-out', async () => {
+  it('keeps exact main parity on the 99 lockers with larger files substituted, groups designer-locker captions compactly, and matches caption-free check 13/13', async () => {
     const root = SMB_ROOT!;
     const upgraded = existsSync(join(root, 'lockers-1000'))
       ? await readDirRasters(join(root, 'lockers'), join(root, 'lockers-1000'))
@@ -256,28 +280,38 @@ describe.skipIf(!SMB_ROOT)('R3 real-catalogue parity when marginText is absent o
     const replacementMark = await loadReplacementMark();
     await verifySetParity('lockers-99-upgraded', upgraded, replacementMark);
 
-    // Universal ±1 px alignment solves the 768 px fitted-vs-full-size shift identically on caption-free check and leave-out (13 of 13).
     const fitLearner = createBrandMarkLearner();
     for (const item of upgraded) {
       const fit = downsamplePixelBuffer({ width: item.raster.width, height: item.raster.height, data: item.raster.rgba }, BRAND_MARK_LEARN_MAX_EDGE);
       fitLearner.add({ width: fit.width, height: fit.height, rgba: fit.data });
     }
     const fitSet = fitLearner.finish();
+
+    const designerTargets = upgraded.filter(x => /^(64|8[0-9]|9[01])-/.test(x.name));
+    expect(designerTargets).toHaveLength(13);
+
+    // Group detached captions across the 13 designer lockers: compact set (<= 6 distinct crops, not 26).
+    const { grouped, marginText } = await approveProposedMarksFromImages(
+      designerTargets.map(item => ({ photoId: item.name, image: item.raster })),
+    );
+    expect(grouped.groups.length).toBeLessThanOrEqual(6);
+    const approvedCrops = grouped.groups.map(g => g.crop);
+
     const replaceCheck = await buildLook({
       width: 1000, height: 1000, margin: 0.05, maxEnlargement: 1.25,
       logos: { policy: 'replace', mark: replacementMark },
       marginText: 'check',
     });
-    const replaceLeaveOut = await buildLook({
+    const replaceApproved = await buildLook({
       width: 1000, height: 1000, margin: 0.05, maxEnlargement: 1.25,
       logos: { policy: 'replace', mark: replacementMark },
-      marginText: 'leave-out',
+      marginText,
     });
-    const designerTargets = upgraded.filter(x => /^(64|8[0-9]|9[01])-/.test(x.name));
-    expect(designerTargets).toHaveLength(13);
+
+    // Universal ±1 px alignment solves the 768 px fitted-vs-full-size shift identically on caption-free check and approved leave-out (13 of 13).
     for (const item of designerTargets) {
-      const cleaned = findAndCleanDetachedMarginText(item.raster);
-      expect(cleaned.found && cleaned.cleanedRgba).toBeTruthy();
+      const cleaned = cleanApprovedDetachedMarginMarks(item.raster, approvedCrops);
+      expect(cleaned.cleaned && cleaned.cleanedRgba).toBeTruthy();
       const captionFree: LocalMethodSource = {
         width: item.raster.width, height: item.raster.height, rgba: cleaned.cleanedRgba!,
         identity: `${item.name}-caption-free`, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
@@ -291,12 +325,12 @@ describe.skipIf(!SMB_ROOT)('R3 real-catalogue parity when marginText is absent o
         identity: item.name, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
       };
       const markEvidence = await buildLocalMethodMarkEvidence(base, fitSet);
-      const res = await runLocalMethod(replaceLeaveOut, { ...base, markEvidence });
-      expect(res.status, `${item.name} with fitted learner + leave-out`).toBe('checks-passed');
+      const res = await runLocalMethod(replaceApproved, { ...base, markEvidence });
+      expect(res.status, `${item.name} with fitted learner + approved marks`).toBe('checks-passed');
     }
   }, 240_000);
 
-  it('R1 keeps all 13 real designer lockers Ready and the three diagrams held under leave-out', async () => {
+  it('D1 approves designer-locker captions to yield 45 Ready on upgraded lockers while keeping diagrams held', async () => {
     const root = SMB_ROOT!;
     const upgraded = existsSync(join(root, 'lockers-1000'))
       ? await readDirRasters(join(root, 'lockers'), join(root, 'lockers-1000'))
@@ -308,42 +342,45 @@ describe.skipIf(!SMB_ROOT)('R3 real-catalogue parity when marginText is absent o
       fitLearner.add({ width: fit.width, height: fit.height, rgba: fit.data });
     }
     const fitSet = fitLearner.finish();
-    const replaceLeaveOut = await buildLook({
-      width: 1000, height: 1000, margin: 0.05, maxEnlargement: 1.25,
-      logos: { policy: 'replace', mark: replacementMark },
-      marginText: 'leave-out',
-    });
 
     const designerTargets = upgraded.filter(x => /^(64|8[0-9]|9[01])-/.test(x.name));
     expect(designerTargets).toHaveLength(13);
-    for (const item of designerTargets) {
+    const { marginText } = await approveProposedMarksFromImages(
+      designerTargets.map(item => ({ photoId: item.name, image: item.raster })),
+    );
+
+    const replaceApproved = await buildLook({
+      width: 1000, height: 1000, margin: 0.05, maxEnlargement: 1.25,
+      logos: { policy: 'replace', mark: replacementMark },
+      marginText,
+    });
+
+    let totalReady = 0;
+    let designerReady = 0;
+    for (const item of upgraded) {
       const base: LocalMethodSource = {
         width: item.raster.width, height: item.raster.height, rgba: item.raster.rgba,
         identity: item.name, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
       };
       const markEvidence = await buildLocalMethodMarkEvidence(base, fitSet);
-      const res = await runLocalMethod(replaceLeaveOut, { ...base, markEvidence });
-      expect(res.status, `${item.name} must remain Ready under leave-out (got ${res.receipt.failures.join(',')})`).toBe('checks-passed');
+      const res = await runLocalMethod(replaceApproved, { ...base, markEvidence });
       if (res.status === 'checks-passed') {
-        expect(res.receipt.derived?.marginTextLeftOut).toBe(true);
+        totalReady++;
+        if (/^(64|8[0-9]|9[01])-/.test(item.name)) {
+          designerReady++;
+          expect(res.receipt.derived?.marginTextLeftOut).toBe(true);
+        }
+      }
+      if (/^(48-Surface|49-Recess|50-FreeStanding)\./.test(item.name)) {
+        expect(res.status, `${item.name} diagram must stay held`).toBe('needs-check');
       }
     }
-
-    const diagramTargets = upgraded.filter(x => /^(48-Surface|49-Recess|50-FreeStanding)\./.test(x.name));
-    expect(diagramTargets).toHaveLength(3);
-    for (const item of diagramTargets) {
-      const base: LocalMethodSource = {
-        width: item.raster.width, height: item.raster.height, rgba: item.raster.rgba,
-        identity: item.name, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
-      };
-      const markEvidence = await buildLocalMethodMarkEvidence(base, fitSet);
-      const res = await runLocalMethod(replaceLeaveOut, { ...base, markEvidence });
-      expect(res.status, `${item.name} diagram must stay held`).toBe('needs-check');
-    }
-  }, 120_000);
+    expect(designerReady).toBe(13);
+    expect(totalReady).toBe(45);
+  }, 180_000);
 });
 
-describe('R2 property: leave-out never widens Ready beyond main (check) on the same picture without the caption', () => {
+describe('D1 human-approved margin marks: protocol, security, R2 invariant, and CLI parity', () => {
   const paintRect = (rgba: Uint8Array, w: number, x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) => {
     for (let y = y0; y < y0 + rh; y++) {
       for (let x = x0; x < x0 + rw; x++) {
@@ -369,9 +406,83 @@ describe('R2 property: leave-out never widens Ready beyond main (check) on the s
     }
   };
 
-  it('never passes with leave-out when the caption-free picture is held under check, across the review constructions and negative guards', async () => {
+  it('rejects legacy leave-out string, tampered digest, non-plain PNG, and unseen marks; passes approved marks via browser and CLI entry', async () => {
+    // Build a clean captioned product image (caption A) and a second image with a different unseen caption (caption B).
+    const baseProduct = new Uint8Array(600 * 600 * 4).fill(255);
+    paintRect(baseProduct, 600, 290, 60, 240, 480, [68, 76, 88]);
+
+    const photoA = baseProduct.slice();
+    paintVariedCaption(photoA, 600, 36, 200, 8, [90, 90, 90]);
+
+    const photoB = baseProduct.slice();
+    paintVariedCaption(photoB, 600, 36, 200, 9, [90, 90, 90]); // 9 glyphs != 8 glyphs -> unseen mark
+
+    const proposalA = proposeDetachedMarginMarks({ width: 600, height: 600, rgba: photoA });
+    expect(proposalA.found).toBe(true);
+    expect(proposalA.marks).toHaveLength(1);
+    const encodedA = await encodeApprovedMarginMarkPng(proposalA.marks[0]!.crop);
+    const approvedA = await buildApprovedMarginTextSetting([encodedA]);
+
+    const approvedLook = await buildLook({ width: 600, height: 600, margin: 0.05, maxEnlargement: 1.25, marginText: approvedA });
+    expect(parseStoredGeneralImageMethodDefinition(approvedLook)).not.toBeNull();
+
+    // Legacy 'leave-out' string is rejected.
+    expect(parseStoredGeneralImageMethodDefinition({
+      ...approvedLook,
+      artifact: { ...approvedLook.artifact, marginText: 'leave-out' },
+    })).toBeNull();
+
+    // Tampered leaveOut digest fails runner validation.
+    const badDigestLook = await buildLook({
+      width: 600, height: 600, margin: 0.05, maxEnlargement: 1.25,
+      marginText: { ...approvedA, leaveOut: 'f'.repeat(64) },
+    });
+    const badDigestRes = await runLocalMethod(badDigestLook, {
+      width: 600, height: 600, rgba: photoA, identity: 'bad-digest', revision: '1', decoder: 'test', orientation: 1, profile: 'srgb',
+    });
+    expect(badDigestRes.status).toBe('needs-check');
+    expect(badDigestRes.receipt.failures).toContain('invalid-margin-marks');
+
+    // Non-plain PNG / credential string inside marginText.marks is rejected at parse time.
+    expect(parseStoredGeneralImageMethodDefinition({
+      ...approvedLook,
+      artifact: {
+        ...approvedLook.artifact,
+        marginText: {
+          leaveOut: approvedA.leaveOut,
+          marks: [{ ...encodedA, pngBase64: 'Bearer sk-secret-token-value-1234567890' }],
+        },
+      },
+    })).toBeNull();
+
+    // Photo A passes with approved mark A; Photo B (unseen mark) stays held as 'margin-text'.
+    const resA = await runLocalMethod(approvedLook, {
+      width: 600, height: 600, rgba: photoA, identity: 'photo-a', revision: '1', decoder: 'test', orientation: 1, profile: 'srgb',
+    });
+    expect(resA.status).toBe('checks-passed');
+    if (resA.status === 'checks-passed') expect(resA.receipt.derived?.marginTextLeftOut).toBe(true);
+
+    const resB = await runLocalMethod(approvedLook, {
+      width: 600, height: 600, rgba: photoB, identity: 'photo-b', revision: '1', decoder: 'test', orientation: 1, profile: 'srgb',
+    });
+    expect(resB.status).toBe('needs-check');
+    expect(resB.receipt.failures).toEqual(['margin-text']);
+
+    // Command-line parity: exact same JSON look passed to prepareCatalogueMethod matches browser runner verdicts.
+    const lookJson = JSON.parse(JSON.stringify(approvedLook));
+    const pngBytesA = encodeRgba8Png({ width: 600, height: 600, data: photoA });
+    const pngBytesB = encodeRgba8Png({ width: 600, height: 600, data: photoB });
+    const cliA = await prepareCatalogueMethod({ method: lookJson, bytes: pngBytesA });
+    expect(cliA.status).toBe('checks-passed');
+    if (cliA.status === 'checks-passed') expect(cliA.receipt.derived?.marginTextLeftOut).toBe(true);
+
+    const cliB = await prepareCatalogueMethod({ method: lookJson, bytes: pngBytesB });
+    expect(cliB.status).toBe('needs-check');
+    expect(cliB.receipt.failures).toEqual(['margin-text']);
+  }, 60_000);
+
+  it('never passes with approved marks when the caption-free picture is held under check, across the review constructions and negative guards', async () => {
     const checkLook = await buildLook({ width: 600, height: 600, margin: 0.05, maxEnlargement: 1.25, marginText: 'check' });
-    const leaveOutLook = await buildLook({ width: 600, height: 600, margin: 0.05, maxEnlargement: 1.25, marginText: 'leave-out' });
 
     // Review Construction 1: detached margin caption beside product + gray promotional line over product face.
     const c1CaptionFree = new Uint8Array(600 * 600 * 4).fill(255);
@@ -379,6 +490,11 @@ describe('R2 property: leave-out never widens Ready beyond main (check) on the s
     paintVariedCaption(c1CaptionFree, 600, 320, 260, 10, [95, 95, 95]);
     const c1WithCaption = c1CaptionFree.slice();
     paintVariedCaption(c1WithCaption, 600, 36, 200, 8, [90, 90, 90]);
+
+    const { marginText: capApproved } = await approveProposedMarksFromImages([
+      { photoId: 'c1', image: { width: 600, height: 600, rgba: c1WithCaption } },
+    ]);
+    const leaveOutLook = await buildLook({ width: 600, height: 600, margin: 0.05, maxEnlargement: 1.25, marginText: capApproved });
 
     const c1FreeRes = await runLocalMethod(checkLook, {
       width: 600, height: 600, rgba: c1CaptionFree, identity: 'r2-c1-free', revision: '1', decoder: 'test', orientation: 1, profile: 'srgb',
@@ -403,13 +519,11 @@ describe('R2 property: leave-out never widens Ready beyond main (check) on the s
     });
     const replaceLeaveOut = await buildLook({
       width: 600, height: 600, margin: 0.05, maxEnlargement: 1.25,
-      logos: { policy: 'replace', mark: replacementMark }, marginText: 'leave-out',
+      logos: { policy: 'replace', mark: replacementMark }, marginText: capApproved,
     });
-    // Learn a simple corner mark template from 3 distinct products so logos: replace has a learned mark set.
     const learnSamples = [0, 1, 2].map(i => {
       const rgba = new Uint8Array(300 * 300 * 4).fill(255);
       paintRect(rgba, 300, 70 + i * 18, 28 + i * 10, 120, 190, [55 + i * 30, 82, 118 - i * 18]);
-      // Shared bottom-left badge
       paintRect(rgba, 300, 10, 260, 65, 25, [30, 48, 86]);
       paintRect(rgba, 300, 18, 266, 48, 4, [235, 235, 235]);
       paintRect(rgba, 300, 18, 274, 36, 4, [235, 235, 235]);
@@ -422,7 +536,6 @@ describe('R2 property: leave-out never widens Ready beyond main (check) on the s
 
     const c2CaptionFree = new Uint8Array(600 * 600 * 4).fill(255);
     paintRect(c2CaptionFree, 600, 280, 60, 260, 440, [140, 146, 156]);
-    // 65x25 old badge over the product face
     paintRect(c2CaptionFree, 600, 360, 240, 65, 25, [30, 48, 86]);
     paintRect(c2CaptionFree, 600, 368, 246, 48, 4, [235, 235, 235]);
     paintRect(c2CaptionFree, 600, 368, 254, 36, 4, [235, 235, 235]);
@@ -442,8 +555,7 @@ describe('R2 property: leave-out never widens Ready beyond main (check) on the s
       expect(c2LeaveRes.receipt.failures).toEqual(c2FreeRes.receipt.failures);
     }
 
-    // Positive R2 guards: when caption-free IS held on main (crimson on-product overlay, or detached solid accessory),
-    // leave-out on the captioned version MUST be held for the exact same reason.
+    // Positive R2 guards: crimson on-product overlay, or detached solid accessory.
     const c3CaptionFree = new Uint8Array(600 * 600 * 4).fill(255);
     paintRect(c3CaptionFree, 600, 280, 60, 260, 480, [185, 190, 198]);
     paintVariedCaption(c3CaptionFree, 600, 230, 280, 14, [195, 25, 25]);
@@ -460,7 +572,6 @@ describe('R2 property: leave-out never widens Ready beyond main (check) on the s
     expect(c3LeaveRes.status).toBe('needs-check');
     expect(c3LeaveRes.receipt.failures).toEqual(c3FreeRes.receipt.failures);
 
-    // Detached solid accessory + detached margin caption: caption-free is held, leave-out must stay held for same reason.
     const c4CaptionFree = new Uint8Array(600 * 600 * 4).fill(255);
     paintRect(c4CaptionFree, 600, 320, 60, 220, 480, [68, 76, 88]);
     paintRect(c4CaptionFree, 600, 60, 380, 150, 110, [140, 102, 70]);
@@ -476,8 +587,6 @@ describe('R2 property: leave-out never widens Ready beyond main (check) on the s
     expect(c4LeaveRes.status).toBe('needs-check');
     expect(c4LeaveRes.receipt.failures).toEqual(c4FreeRes.receipt.failures);
 
-    // Both review constructions (gray text on product face, 65x25 badge on product face) already pass on main
-    // without the caption (pre-existing on-product detector limits); leave-out matches main's caption-free verdict.
     expect(c1LeaveRes.status).toBe(c1FreeRes.status);
     expect(c2LeaveRes.status).toBe(c2FreeRes.status);
   }, 60_000);
@@ -492,10 +601,14 @@ describe('R2 property: leave-out never widens Ready beyond main (check) on the s
       width: logoRaster.width, height: logoRaster.height, rgba: logoRaster.rgba,
       corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
     });
-    // Learn directly from full-res rasters so main's caption-free check tests native verification without 1-px fitted shift.
     const rawLearner = createBrandMarkLearner();
     for (const item of upgraded) rawLearner.add(item.raster);
     const rawSet = rawLearner.finish();
+
+    const designerTargets = upgraded.filter(x => /^(64|8[0-9]|9[01])-/.test(x.name));
+    const { marginText } = await approveProposedMarksFromImages(
+      designerTargets.map(item => ({ photoId: item.name, image: item.raster })),
+    );
 
     const replaceCheck = await buildLook({
       width: 1000, height: 1000, margin: 0.05, maxEnlargement: 1.25,
@@ -503,15 +616,13 @@ describe('R2 property: leave-out never widens Ready beyond main (check) on the s
     });
     const replaceLeaveOut = await buildLook({
       width: 1000, height: 1000, margin: 0.05, maxEnlargement: 1.25,
-      logos: { policy: 'replace', mark: replacementMark }, marginText: 'leave-out',
+      logos: { policy: 'replace', mark: replacementMark }, marginText,
     });
 
-    // Test all 13 designer lockers + 3 diagrams + sample held/Ready lockers.
     const targetNames = upgraded.filter(x => /^(01|23|46|48-Surface|49-Recess|50-FreeStanding|64|8[0-9]|9[01])-/.test(x.name));
     for (const item of targetNames) {
       const manualCaptionFree = item.raster.rgba.slice();
       if (/^(64|8[0-9]|9[01])-/.test(item.name)) {
-        // Hand-painted caption zones on the left white margin (leaving logo and product completely untouched).
         paintRect(manualCaptionFree, item.raster.width, 10, 180, 300, 220, [255, 255, 255]);
         paintRect(manualCaptionFree, item.raster.width, 10, 590, 290, 265, [255, 255, 255]);
       } else if (/^(48-Surface|49-Recess|50-FreeStanding)\./.test(item.name)) {

@@ -1,17 +1,32 @@
 import {
+  APPROVED_MARGIN_MARK_RULES,
+  buildApprovedMarginTextSetting,
   buildLocalMethodMarkEvidence,
   deserializeBrandMarkSet,
+  encodeApprovedMarginMarkPng,
+  groupProposedMarginMarks,
+  matchApprovedMarginMark,
+  proposeDetachedMarginMarks,
   withLookPresentation,
+  type BrandMarkRaster,
   type BrandMarkSet,
+  type DetachedMarginMarkProposal,
 } from '@/lib/automation/generalImage/methodBrandMarks';
 import { runLocalMethod } from '@/lib/automation/generalImage/methodLocalRunner';
+import { decodeApprovedMarginMarkSpecs, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
+import type { GeneralImageMethodApprovedMarginMark, GeneralImageMethodMarginText } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createMethodCandidateRecord, deriveReviewedMethodDefinition } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
-import { methodReviewFailureDigest, projectMethodSource, type ProjectMethodReviewOverride } from '@/lib/automation/project/jobs/projectMethodTypes';
+import {
+  isMarginTextReviewOverride,
+  methodReviewFailureDigest,
+  projectMethodSource,
+  type ProjectMethodReviewOverride,
+} from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { learnProjectBrandMarks } from './projectMethodBrandMarks';
 import {
@@ -26,6 +41,166 @@ import {
 
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
 
+export interface ReviewMarginMarkOption {
+  readonly id: string;
+  readonly photoCount: number;
+  readonly mark: GeneralImageMethodApprovedMarginMark;
+}
+
+export interface ScannedMarginTextMarks {
+  readonly overflow: boolean;
+  readonly marks: readonly ReviewMarginMarkOption[];
+  /** Maps each scanned ordinal to the distinct mark IDs that must all be ticked before that photo is eligible, or null if held. */
+  readonly markIdsByOrdinal: ReadonlyMap<number, readonly string[] | null>;
+}
+
+/** A photo becomes eligible only when every detached mark proposed on it is ticked by the person. */
+export function eligibleMarginTextOrdinals(
+  scanned: ScannedMarginTextMarks,
+  tickedIds: ReadonlySet<string>,
+): number[] {
+  if (scanned.overflow) return [];
+  const eligible: number[] = [];
+  for (const [ordinal, requiredIds] of scanned.markIdsByOrdinal) {
+    if (requiredIds && requiredIds.length > 0 && requiredIds.every(id => tickedIds.has(id))) {
+      eligible.push(ordinal);
+    }
+  }
+  return eligible;
+}
+
+/**
+ * Scans held `margin-text` photos on this device, runs the strict detached-mark proposer (never deciding),
+ * and groups distinct marks by appearance across the group using the shared template pixel matcher.
+ */
+export async function scanMarginTextGroupMarks(input: {
+  readonly jobId: string;
+  readonly ordinals: readonly number[];
+  readonly project: LibraryProject;
+  readonly database: Pick<AutomationJobsDatabase, 'load' | 'listItems' | 'readProjectMethodMarkSetJson'>;
+  readonly readSource: ProjectMethodSourceReader;
+  readonly signal?: AbortSignal;
+}): Promise<ScannedMarginTextMarks> {
+  const { jobId, ordinals, project, database, readSource, signal } = input;
+  const loaded = await database.load(jobId);
+  const job = loaded.job;
+  if (!job) return { overflow: false, marks: [], markIdsByOrdinal: new Map() };
+  const { scope, version } = await readProjectMethodPlan(job.plan);
+  if (version.definition.schema !== 'general-image-method-v6') {
+    return { overflow: false, marks: [], markIdsByOrdinal: new Map() };
+  }
+  const existingSetting = version.definition.artifact.marginText;
+  const existingMarks = typeof existingSetting === 'object' ? existingSetting.marks : [];
+  const decodedExisting = await decodeApprovedMarginMarkSpecs(existingSetting);
+  const existingRasters: readonly BrandMarkRaster[] = decodedExisting.status === 'approved' ? decodedExisting.marks : [];
+
+  let learnedMarkSet: BrandMarkSet | null = null;
+  const markLearning = job.methodMarkLearning;
+  if (markLearning?.status === 'ok' && markLearning.markSetDigest !== NONE_MARK_SET_DIGEST) {
+    const persisted = await database.readProjectMethodMarkSetJson?.(jobId).catch(() => null);
+    if (persisted) learnedMarkSet = deserializeBrandMarkSet(persisted);
+    if (!learnedMarkSet && project.documents.length > 0) {
+      learnedMarkSet = await learnProjectBrandMarks(project, readSource, signal).catch(() => null);
+    }
+  } else if (markLearning?.status === 'ok') {
+    learnedMarkSet = { photos: 0, distinctPhotos: 0, templates: [] };
+  }
+
+  const perPhoto: { readonly photoId: string; readonly image: BrandMarkRaster; readonly proposal: DetachedMarginMarkProposal }[] = [];
+  const markIdsByOrdinal = new Map<number, readonly string[] | null>();
+
+  for (const ordinal of ordinals) {
+    signal?.throwIfAborted();
+    markIdsByOrdinal.set(ordinal, null);
+    const target = scope.targets[ordinal];
+    if (!target || !projectMethodTargetCurrent(project, scope, target)) continue;
+    try {
+      const source = await readSource(project, target.documentRefId);
+      signal?.throwIfAborted();
+      const witness = await methodSampleWitness(projectMethodSource(target).id, source);
+      if (!witness || methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) continue;
+
+      let workingRgba = source.rgba;
+      if (learnedMarkSet) {
+        const markEvidence = await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest);
+        const validated = validateLocalMethodMarkEvidence(
+          source,
+          witness.pixelDigest,
+          markEvidence,
+        );
+        if (validated.ok && validated.mark?.cleanedRgba) {
+          workingRgba = validated.mark.cleanedRgba;
+        }
+      }
+      const workingRaster: BrandMarkRaster = { width: source.width, height: source.height, rgba: workingRgba };
+      const proposal = proposeDetachedMarginMarks(workingRaster);
+      if (!proposal.found || proposal.marks.length === 0) continue;
+
+      const unseen = existingRasters.length > 0
+        ? proposal.marks.filter(proposed => !existingRasters.some(template => matchApprovedMarginMark(workingRaster, proposed, template)))
+        : proposal.marks;
+      if (unseen.length === 0) continue;
+      perPhoto.push({
+        photoId: String(ordinal),
+        image: workingRaster,
+        proposal: { ...proposal, marks: unseen },
+      });
+    } catch {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    }
+  }
+
+  const remainingSlots = Math.max(0, APPROVED_MARGIN_MARK_RULES.maxReviewableMarks - existingMarks.length);
+  const grouped = groupProposedMarginMarks(perPhoto, remainingSlots);
+  if (grouped.overflow) {
+    return { overflow: true, marks: [], markIdsByOrdinal: new Map() };
+  }
+
+  const optionById = new Map<string, { readonly mark: GeneralImageMethodApprovedMarginMark; readonly photos: Set<string> }>();
+  const shaByGroupId = new Map<string, string | null>();
+  for (const group of grouped.groups) {
+    signal?.throwIfAborted();
+    try {
+      const encoded = await encodeApprovedMarginMarkPng(group.crop);
+      shaByGroupId.set(group.id, encoded.sha256);
+      const existing = optionById.get(encoded.sha256);
+      if (existing) {
+        for (const key of group.photoIds) existing.photos.add(key);
+      } else {
+        optionById.set(encoded.sha256, { mark: encoded, photos: new Set(group.photoIds) });
+      }
+    } catch {
+      // A crop that cannot be encoded inside the plain-PNG cap stays unselectable and holds its photos.
+      shaByGroupId.set(group.id, null);
+    }
+  }
+
+  for (const [photoKey, groupIds] of grouped.photoMarkIds) {
+    const ordinal = Number(photoKey);
+    if (!groupIds || groupIds.length === 0) {
+      markIdsByOrdinal.set(ordinal, null);
+      continue;
+    }
+    const ids: string[] = [];
+    let valid = true;
+    for (const groupId of groupIds) {
+      const id = shaByGroupId.get(groupId) ?? null;
+      if (!id) {
+        valid = false;
+        break;
+      }
+      if (!ids.includes(id)) ids.push(id);
+    }
+    markIdsByOrdinal.set(ordinal, valid && ids.length > 0 ? ids : null);
+  }
+
+  const marks: ReviewMarginMarkOption[] = [...optionById.entries()]
+    .map(([id, entry]) => ({ id, photoCount: entry.photos.size, mark: entry.mark }))
+    .sort((a, b) => b.photoCount - a.photoCount || a.id.localeCompare(b.id));
+
+  return { overflow: false, marks, markIdsByOrdinal };
+}
+
 export interface ReviewGroupResolveOutcome {
   readonly promoted: number;
   readonly stillNeedsCheck: number;
@@ -33,8 +208,9 @@ export interface ReviewGroupResolveOutcome {
 }
 
 /**
- * Re-runs a held Need a check group in place with a bounded review override (`margin-text-leave-out` or `keep-size`),
- * staging passing candidates into Ready to keep without touching any document or History.
+ * Re-runs a held Need a check group in place with a bounded review override (`margin-text-leave-out` with
+ * human-approved marks or `keep-size`), staging passing candidates into Ready to keep without touching any
+ * document or History.
  */
 export async function resolveNeedCheckGroupInReview(input: {
   readonly jobId: string;
@@ -77,7 +253,8 @@ export async function resolveNeedCheckGroupInReview(input: {
   let stillNeedsCheck = 0;
   const total = ordinals.length;
 
-  const expectedFailureToken = override === 'margin-text-leave-out' ? 'margin-text' : 'source-enlargement-required';
+  const isMarginText = isMarginTextReviewOverride(override);
+  const expectedFailureToken = isMarginText ? 'margin-text' : 'source-enlargement-required';
 
   for (let i = 0; i < total; i++) {
     signal?.throwIfAborted();
@@ -122,7 +299,7 @@ export async function resolveNeedCheckGroupInReview(input: {
         if (stored.status === 'updated') promoted++;
         else stillNeedsCheck++;
       } else {
-        if (override === 'margin-text-leave-out' && !result.receipt.failures.includes('margin-text')) {
+        if (isMarginText && !result.receipt.failures.includes('margin-text')) {
           const nextFailureJson = methodJobJson(result.receipt);
           if (nextFailureJson !== item.methodFailureJson) {
             await database.updateReviewedMethodFailure(
@@ -152,24 +329,20 @@ export type SaveMarginTextLookOutcome =
   | { readonly status: 'already-set' }
   | { readonly status: 'failed' };
 
-/**
- * Saves `marginText: 'leave-out'` as the next proven version of an existing saved look when the person explicitly
- * chooses "Use this for the look from now on" after reviewing the margin-text group action.
- */
-export async function saveMarginTextLeaveOutToLook(input: {
+async function saveUpdatedMarginTextSettingToLook(input: {
   readonly project: LibraryProject;
   readonly savedMethod: SavedProjectMethod;
+  readonly nextMarginText: GeneralImageMethodMarginText;
   readonly readSource: ProjectMethodSourceReader;
   readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
   readonly markSet?: BrandMarkSet | null;
   readonly signal?: AbortSignal;
 }): Promise<SaveMarginTextLookOutcome> {
-  const { project, savedMethod, readSource, subjectEvidence, markSet, signal } = input;
+  const { project, savedMethod, nextMarginText, readSource, subjectEvidence, markSet, signal } = input;
   const latest = savedMethod.versions.at(-1);
   if (!latest || latest.version.definition.schema !== 'general-image-method-v6') return { status: 'failed' };
-  if (latest.version.definition.artifact.marginText === 'leave-out') return { status: 'already-set' };
 
-  const updated = await withLookPresentation(latest.version, { marginText: 'leave-out' });
+  const updated = await withLookPresentation(latest.version, { marginText: nextMarginText });
   const next = await successorProjectMethod(
     latest.version,
     savedMethod.versions.map(v => v.version),
@@ -209,4 +382,72 @@ export async function saveMarginTextLeaveOutToLook(input: {
   });
   if (saveOutcome !== 'saved') return { status: 'failed' };
   return { status: 'saved', name: next.definition.name, version: next.version };
+}
+
+/**
+ * Merges human-approved margin-mark templates into the next proven version of an existing saved look when the
+ * person explicitly chooses "Use this for the look from now on" after reviewing the detached marks.
+ */
+export async function saveApprovedMarginMarksToLook(input: {
+  readonly project: LibraryProject;
+  readonly savedMethod: SavedProjectMethod;
+  readonly approvedMarks: readonly GeneralImageMethodApprovedMarginMark[];
+  readonly readSource: ProjectMethodSourceReader;
+  readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
+  readonly markSet?: BrandMarkSet | null;
+  readonly signal?: AbortSignal;
+}): Promise<SaveMarginTextLookOutcome> {
+  const { savedMethod, approvedMarks } = input;
+  const latest = savedMethod.versions.at(-1);
+  if (!latest || latest.version.definition.schema !== 'general-image-method-v6' || approvedMarks.length === 0) {
+    return { status: 'failed' };
+  }
+  const existingSetting = latest.version.definition.artifact.marginText;
+  const existingMarks = typeof existingSetting === 'object' ? existingSetting.marks : [];
+  const mergedBySha = new Map<string, GeneralImageMethodApprovedMarginMark>();
+  for (const mark of existingMarks) mergedBySha.set(mark.sha256, mark);
+  let added = false;
+  for (const mark of approvedMarks) {
+    if (!mergedBySha.has(mark.sha256)) {
+      mergedBySha.set(mark.sha256, mark);
+      added = true;
+    }
+  }
+  if (!added) return { status: 'already-set' };
+  let nextMarginText: GeneralImageMethodMarginText;
+  try {
+    nextMarginText = await buildApprovedMarginTextSetting([...mergedBySha.values()]);
+  } catch {
+    return { status: 'failed' };
+  }
+  return saveUpdatedMarginTextSettingToLook({ ...input, nextMarginText });
+}
+
+/**
+ * Removes one previously approved margin-mark template from a saved look, saving a new proven version
+ * (reverting `marginText` to `'check'` when the last approved mark is removed).
+ */
+export async function removeApprovedMarginMarkFromLook(input: {
+  readonly project: LibraryProject;
+  readonly savedMethod: SavedProjectMethod;
+  readonly markSha256: string;
+  readonly readSource: ProjectMethodSourceReader;
+  readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
+  readonly markSet?: BrandMarkSet | null;
+  readonly signal?: AbortSignal;
+}): Promise<SaveMarginTextLookOutcome> {
+  const { savedMethod, markSha256 } = input;
+  const latest = savedMethod.versions.at(-1);
+  if (!latest || latest.version.definition.schema !== 'general-image-method-v6') return { status: 'failed' };
+  const existingSetting = latest.version.definition.artifact.marginText;
+  if (typeof existingSetting !== 'object') return { status: 'already-set' };
+  const remaining = existingSetting.marks.filter(mark => mark.sha256 !== markSha256);
+  if (remaining.length === existingSetting.marks.length) return { status: 'already-set' };
+  let nextMarginText: GeneralImageMethodMarginText;
+  try {
+    nextMarginText = remaining.length > 0 ? await buildApprovedMarginTextSetting(remaining) : 'check';
+  } catch {
+    return { status: 'failed' };
+  }
+  return saveUpdatedMarginTextSettingToLook({ ...input, nextMarginText });
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
+import { buildApprovedMarginTextSetting, encodeApprovedMarginMarkPng } from '@/lib/automation/generalImage/methodBrandMarks';
 import { localMethodPlanPayload, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { AUTOMATION_JOB_ITEMS_STORE } from '@/lib/automation/project/jobs/database';
 import { createMethodCandidateRecord } from '@/lib/automation/project/jobs/projectMethodCandidate';
@@ -10,7 +11,7 @@ import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodT
 import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
 import { passingOrdinals, projectMethodResultRows } from './projectMethodFlow';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
-import { resolveNeedCheckGroupInReview } from './projectMethodReviewResolve';
+import { eligibleMarginTextOrdinals, resolveNeedCheckGroupInReview, scanMarginTextGroupMarks } from './projectMethodReviewResolve';
 
 function paintRect(rgba: Uint8Array, w: number, x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) {
   for (let y = y0; y < y0 + rh; y++) {
@@ -79,11 +80,25 @@ describe('resolveNeedCheckGroupInReview', () => {
     expect(initialItems[marginOrdinal]!.status).toBe('skipped');
     expect(JSON.parse(initialItems[marginOrdinal]!.methodFailureJson!).failures).toEqual(['margin-text']);
 
-    // Re-running just the margin-text group stages the candidate as Ready to keep without mutating any photo or History.
+    // Scan proposed detached marks first, approve the grouped mark, then re-run just the margin-text group.
+    const scanned = await scanMarginTextGroupMarks({
+      jobId: 'method-job',
+      ordinals: [marginOrdinal],
+      project: s.project,
+      database: s.database,
+      readSource: s.publication.readSource,
+    });
+    expect(scanned.overflow).toBe(false);
+    expect(scanned.marks).toHaveLength(1);
+    expect(eligibleMarginTextOrdinals(scanned, new Set())).toEqual([]);
+    const ticked = new Set([scanned.marks[0]!.id]);
+    expect(eligibleMarginTextOrdinals(scanned, ticked)).toEqual([marginOrdinal]);
+    const marginText = await buildApprovedMarginTextSetting([scanned.marks[0]!.mark]);
+
     const outcome = await resolveNeedCheckGroupInReview({
       jobId: 'method-job',
       ordinals: [marginOrdinal],
-      override: 'margin-text-leave-out',
+      override: { kind: 'margin-text-leave-out', marginText },
       project: s.project,
       database: s.database,
       readSource: s.publication.readSource,
@@ -293,9 +308,17 @@ describe('resolveNeedCheckGroupInReview', () => {
     const ord = beforeItems.findIndex(item => item.documentRefId === 'small-wrong-action');
     const beforeItem = structuredClone(beforeItems[ord]!);
 
+    const dummyRgba = new Uint8Array(12 * 10 * 4);
+    for (let i = 0; i < 12 * 10; i++) dummyRgba.set([40, 40, 40, 255], i * 4);
+    const dummyMark = await encodeApprovedMarginMarkPng({ width: 12, height: 10, rgba: dummyRgba });
+    const dummyMarginOverride = {
+      kind: 'margin-text-leave-out' as const,
+      marginText: await buildApprovedMarginTextSetting([dummyMark]),
+    };
+
     // Direct storage call to rewrite a too-small row via margin-text-leave-out or keep-size must be refused without writes.
     expect(await s.database.updateReviewedMethodFailure(
-      'method-job', ord, 'margin-text-leave-out', beforeItem.methodFailureJson!, beforeItem.methodFailureJson!, 'Failed',
+      'method-job', ord, dummyMarginOverride, beforeItem.methodFailureJson!, beforeItem.methodFailureJson!, 'Failed',
     )).toEqual({ status: 'invalid-transition' });
     expect(await s.database.updateReviewedMethodFailure(
       'method-job', ord, 'keep-size', beforeItem.methodFailureJson!, beforeItem.methodFailureJson!, 'Failed',
@@ -305,7 +328,7 @@ describe('resolveNeedCheckGroupInReview', () => {
     const outcome = await resolveNeedCheckGroupInReview({
       jobId: 'method-job',
       ordinals: [ord],
-      override: 'margin-text-leave-out',
+      override: dummyMarginOverride,
       project: s.project,
       database: s.database,
       readSource: s.publication.readSource,

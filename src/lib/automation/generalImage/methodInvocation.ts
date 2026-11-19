@@ -2,7 +2,7 @@ import { AutomationCoreValidationError, canonicalStableJson as stableJson } from
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from './methodProtocol';
 import { installedLocalMethodCatalog, LOCAL_CAPABILITY_MISMATCH, localMethodCapabilitiesMatch } from './methodLocalCompatibility';
 
-const canonicalStableJson = (value: unknown) => stableJson(value, { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 });
+const canonicalStableJson = (value: unknown) => stableJson(value, { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 185000, maxUtf8Bytes: 200000 });
 
 export type LocalMethodParameters = Readonly<Record<string, number | boolean | string>>;
 export const INTERNAL_METHOD_ERROR = 'internal-method-error';

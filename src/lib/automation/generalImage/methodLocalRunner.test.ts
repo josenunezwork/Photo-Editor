@@ -2064,10 +2064,11 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     'refuses overlapping multi-item single silhouettes (open/luis-trenker-kosmetikartikel cosmetics group and open/northbridge-street-slip shoe pair) under a single-product look',
   );
 
-  it('supports marginText: leave-out to re-frame detached margin captions while keeping check default and all safety guards', async () => {
+  it('supports approved marginText templates to re-frame detached margin captions while keeping check default and all safety guards', async () => {
+    const { buildApprovedMarginTextSetting, encodeApprovedMarginMarkPng, proposeDetachedMarginMarks } = await import('./methodBrandMarks');
     const base = await whiteMethod();
     const targetProfile = { ...base.artifact.targetProfile, width: 600, height: 600, background: '#ffffff' };
-    const mk = (marginText?: 'check' | 'leave-out') => ({
+    const mk = (marginText?: import('./methodRecipeTypes').GeneralImageMethodMarginText) => ({
       ...base,
       artifact: {
         ...base.artifact,
@@ -2123,8 +2124,14 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(checkRes.status).toBe('needs-check');
     expect(checkRes.receipt.failures).toEqual(['margin-text']);
 
-    // With marginText: 'leave-out', caption is left out, product is centred, and candidate.source retains original pixels for Before/After.
-    const leaveOutRes = await runLocalMethod(mk('leave-out'), detachedSource);
+    // Propose & approve the detached caption mark; legacy 'leave-out' is no longer accepted.
+    const proposal = proposeDetachedMarginMarks({ width: 600, height: 600, rgba: detachedRgba });
+    expect(proposal.found).toBe(true);
+    const approvedMarks = await Promise.all(proposal.marks.map(m => encodeApprovedMarginMarkPng(m.crop)));
+    const approvedSetting = await buildApprovedMarginTextSetting(approvedMarks);
+
+    // With approved marginText templates, caption is left out, product is centred, and candidate.source retains original pixels for Before/After.
+    const leaveOutRes = await runLocalMethod(mk(approvedSetting), detachedSource);
     expect(leaveOutRes.status).toBe('checks-passed');
     if (leaveOutRes.status === 'checks-passed') {
       expect(leaveOutRes.receipt.derived?.marginTextLeftOut).toBe(true);
@@ -2136,12 +2143,12 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(leaveOutRes.candidate.preview.rgba[captionPixel]).toBe(255);
     }
 
-    // 2. Caption touching the product's floor shadow stays held as margin-text even with leave-out.
+    // 2. Caption touching the product's floor shadow stays held as margin-text even with approved templates.
     const shadowRgba = new Uint8Array(600 * 600 * 4).fill(255);
     paintRect(shadowRgba, 600, 320, 60, 220, 460, [68, 76, 88]);
     paintRect(shadowRgba, 600, 120, 505, 420, 24, [238, 238, 238]);
     paintThinLine(shadowRgba, 600, 125, 492, 8);
-    const shadowRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: shadowRgba, identity: 'shadow-touch' });
+    const shadowRes = await runLocalMethod(mk(approvedSetting), { ...detachedSource, rgba: shadowRgba, identity: 'shadow-touch' });
     expect(shadowRes.status).toBe('needs-check');
     expect(shadowRes.receipt.failures).toEqual(['margin-text']);
 
@@ -2149,7 +2156,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const accessoryRgba = new Uint8Array(600 * 600 * 4).fill(255);
     paintRect(accessoryRgba, 600, 320, 60, 220, 480, [68, 76, 88]);
     paintRect(accessoryRgba, 600, 50, 360, 160, 140, [140, 102, 70]);
-    const accessoryRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: accessoryRgba, identity: 'with-bench' });
+    const accessoryRes = await runLocalMethod(mk(approvedSetting), { ...detachedSource, rgba: accessoryRgba, identity: 'with-bench' });
     expect(accessoryRes.status).toBe('needs-check');
     expect(accessoryRes.receipt.failures).not.toEqual([]);
 
@@ -2157,22 +2164,22 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const labelRgba = new Uint8Array(600 * 600 * 4).fill(255);
     paintRect(labelRgba, 600, 140, 60, 320, 480, [215, 218, 222]);
     paintThinLine(labelRgba, 600, 220, 240, 8, [45, 48, 55]);
-    const labelRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: labelRgba, identity: 'product-label' });
+    const labelRes = await runLocalMethod(mk(approvedSetting), { ...detachedSource, rgba: labelRgba, identity: 'product-label' });
     expect(labelRes.status).toBe('checks-passed');
     if (labelRes.status === 'checks-passed') {
       expect(labelRes.receipt.derived?.marginTextLeftOut).toBeUndefined();
     }
 
-    // 5. Text OVER the product (crimson promotional glyphs crossing the product boundary) stays held as overlay-text even with marginText: 'leave-out'.
+    // 5. Text OVER the product (crimson promotional glyphs crossing the product boundary) stays held as overlay-text even with approved templates.
     const overRgba = new Uint8Array(600 * 600 * 4).fill(255);
     paintRect(overRgba, 600, 180, 60, 280, 480, [185, 190, 198]);
     // Crimson letters crossing from the left margin right across the product face
     paintThinLine(overRgba, 600, 120, 260, 14, [195, 25, 25]);
-    const overRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: overRgba, identity: 'over-product' });
+    const overRes = await runLocalMethod(mk(approvedSetting), { ...detachedSource, rgba: overRgba, identity: 'over-product' });
     expect(overRes.status).toBe('needs-check');
     expect(overRes.receipt.failures).toContain('overlay-text');
 
-    // 6. Five wire hooks, row of identical pegs, handle next to caption, pale detached lid with lettering, and dimension line all stay held under leave-out.
+    // 6. Five wire hooks, handle next to caption, pale detached lid with lettering, and dimension line all stay held.
     const hooksRgba = new Uint8Array(600 * 600 * 4).fill(255);
     paintRect(hooksRgba, 600, 360, 70, 200, 460, [68, 76, 88]);
     for (let i = 0; i < 5; i++) {
@@ -2181,7 +2188,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       paintRect(hooksRgba, 600, hx, 240, 8, 2, [70, 74, 82]);
       paintRect(hooksRgba, 600, hx, 234, 2, 8, [70, 74, 82]);
     }
-    const hooksRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: hooksRgba, identity: 'five-hooks' });
+    const hooksRes = await runLocalMethod(mk(approvedSetting), { ...detachedSource, rgba: hooksRgba, identity: 'five-hooks' });
     expect(hooksRes.status).toBe('needs-check');
     expect(hooksRes.receipt.derived?.marginTextLeftOut).toBeUndefined();
 
@@ -2189,7 +2196,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     paintRect(handleRgba, 600, 340, 70, 200, 460, [68, 76, 88]);
     paintThinLine(handleRgba, 600, 36, 220, 8, [85, 85, 85]);
     paintRect(handleRgba, 600, 168, 224, 6, 11, [70, 74, 82]);
-    const handleRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: handleRgba, identity: 'caption-plus-handle' });
+    const handleRes = await runLocalMethod(mk(approvedSetting), { ...detachedSource, rgba: handleRgba, identity: 'caption-plus-handle' });
     expect(handleRes.status).toBe('needs-check');
     expect(handleRes.receipt.derived?.marginTextLeftOut).toBeUndefined();
 
@@ -2197,7 +2204,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     paintRect(lidRgba, 600, 340, 70, 200, 460, [68, 76, 88]);
     paintRect(lidRgba, 600, 24, 190, 210, 84, [240, 240, 240]);
     paintThinLine(lidRgba, 600, 44, 220, 8, [70, 70, 70]);
-    const lidRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: lidRgba, identity: 'pale-lid-lettering' });
+    const lidRes = await runLocalMethod(mk(approvedSetting), { ...detachedSource, rgba: lidRgba, identity: 'pale-lid-lettering' });
     expect(lidRes.status).toBe('needs-check');
     expect(lidRes.receipt.derived?.marginTextLeftOut).toBeUndefined();
 
@@ -2208,7 +2215,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     paintThinLine(dimRgba, 600, 70, 220, 6, [70, 70, 70]);
     paintRect(dimRgba, 600, 166, 228, 34, 2, [70, 70, 70]);
     for (let k = 0; k < 6; k++) paintRect(dimRgba, 600, 200 - k, 229 - k, 2, 1 + 2 * k, [70, 70, 70]);
-    const dimRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: dimRgba, identity: 'dimension-line' });
+    const dimRes = await runLocalMethod(mk(approvedSetting), { ...detachedSource, rgba: dimRgba, identity: 'dimension-line' });
     expect(dimRes.status).toBe('needs-check');
     expect(dimRes.receipt.derived?.marginTextLeftOut).toBeUndefined();
   });

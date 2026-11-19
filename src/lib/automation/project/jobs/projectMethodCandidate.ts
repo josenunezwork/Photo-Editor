@@ -1,6 +1,13 @@
 import { prepareProjectMethodNativePixels, type ProjectMethodNativePixels } from './projectMethodNativePixels';
-import { decodeProjectMethodSourceHead, projectMethodSource, type ProjectMethodReviewOverride, type ProjectMethodSourceHead } from './projectMethodTypes';
+import {
+  decodeProjectMethodSourceHead,
+  isMarginTextReviewOverride,
+  projectMethodSource,
+  type ProjectMethodReviewOverride,
+  type ProjectMethodSourceHead,
+} from './projectMethodTypes';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
+import { approvedMarginMarkSetDigest } from '@/lib/automation/generalImage/methodBrandMarks';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { KEEP_SIZE_MIN_FILL } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -17,14 +24,17 @@ export function deriveReviewedMethodDefinition(
   override: ProjectMethodReviewOverride,
 ): GeneralImageMethodDefinition | null {
   if (definition.schema !== 'general-image-method-v6') return null;
-  const artifact = override === 'margin-text-leave-out'
-    ? { ...definition.artifact, marginText: 'leave-out' as const }
-    : {
-        ...definition.artifact,
-        maxEnlargement: 1,
-        whenTooSmall: 'keep-size' as const,
-        keepSizeMinFill: definition.artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL,
-      };
+  const artifact = isMarginTextReviewOverride(override)
+    ? { ...definition.artifact, marginText: override.marginText }
+    : override === 'keep-size'
+      ? {
+          ...definition.artifact,
+          maxEnlargement: 1,
+          whenTooSmall: 'keep-size' as const,
+          keepSizeMinFill: definition.artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL,
+        }
+      : null;
+  if (!artifact) return null;
   return parseStoredGeneralImageMethodDefinition({ ...definition, artifact });
 }
 
@@ -57,9 +67,13 @@ export async function validateMethodCandidate(plan: AutomationJobPlan, record: P
     if (artifact.kind !== 'recipe') return false;
     let expectedMethodDigest = version.contentDigest;
     if (record.reviewOverride !== undefined) {
-      if (record.reviewOverride !== 'margin-text-leave-out' && record.reviewOverride !== 'keep-size') return false;
+      if (record.reviewOverride !== 'keep-size' && !isMarginTextReviewOverride(record.reviewOverride)) return false;
       const derivedDef = deriveReviewedMethodDefinition(version.definition, record.reviewOverride);
       if (!derivedDef) return false;
+      if (isMarginTextReviewOverride(record.reviewOverride)) {
+        const expectedLeaveOut = await approvedMarginMarkSetDigest(record.reviewOverride.marginText.marks);
+        if (record.reviewOverride.marginText.leaveOut !== expectedLeaveOut) return false;
+      }
       expectedMethodDigest = await digestGeneralImageMethodDefinition(derivedDef);
     }
     const target = scope.targets[record.ordinal]; const c = record.candidate, r = record.receipt;

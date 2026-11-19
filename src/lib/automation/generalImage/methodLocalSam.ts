@@ -7,7 +7,7 @@ import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
-  admittedMatteConfidence, applyMarginTextLeaveOut, assessSubjectMatte, clearMarkFromAlpha, consolidateSubjectMatte, decodeReplacementMarkSpec,
+  admittedMatteConfidence, applyApprovedMarginMarks, assessSubjectMatte, clearMarkFromAlpha, consolidateSubjectMatte, decodeApprovedMarginMarkSpecs, decodeReplacementMarkSpec,
   deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
   SUBJECT_MATTE_ADMISSION, validateLocalMethodMarkEvidence, type SubjectMatteMeasures,
 } from './methodLocalSubject';
@@ -102,7 +102,13 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const decodedReplacementMark = artifact.logos?.policy === 'replace'
     ? await decodeReplacementMarkSpec(artifact.logos.mark)
     : null;
-  const leaveOutMarginText = artifact.marginText === 'leave-out';
+  const approvedMarginMarks = await decodeApprovedMarginMarkSpecs(artifact.marginText);
+  if (approvedMarginMarks.status === 'invalid') {
+    return {
+      evidence: { ...bound, refusalReason: 'invalid-margin-marks', route: 'mark-evidence' },
+      record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
+    };
+  }
   const validatedMark = validateLocalMethodMarkEvidence(
     source,
     bound.pixelDigest,
@@ -115,7 +121,11 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
-  const marginTextOutcome = applyMarginTextLeaveOut(source, validatedMark, leaveOutMarginText);
+  const marginTextOutcome = applyApprovedMarginMarks(
+    source,
+    validatedMark,
+    approvedMarginMarks.status === 'approved' ? approvedMarginMarks.marks : [],
+  );
   if (marginTextOutcome.overlayText === 'high') {
     return {
       evidence: { ...bound, refusalReason: marginTextOutcome.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text', route: 'mark-evidence' },

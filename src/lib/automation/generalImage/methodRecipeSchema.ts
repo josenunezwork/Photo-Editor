@@ -71,6 +71,21 @@ const logosSchema = {
     object({ policy: enumeration('replace'), mark: replacementMarkSchema }),
   ],
 };
+const approvedMarginMarkSchema = object({
+  pngBase64: { type: 'string', minLength: 44, maxLength: MARK.maxPngBase64Length, pattern: '^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$' },
+  sha256: hash,
+  width: integer(MARK.maxDimension),
+  height: integer(MARK.maxDimension),
+});
+const marginTextSchema = {
+  anyOf: [
+    enumeration('check'),
+    object({
+      leaveOut: hash,
+      marks: { type: 'array', minItems: 1, maxItems: MARK.maxApprovedMarginMarks, items: approvedMarginMarkSchema },
+    }),
+  ],
+};
 
 export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = {
   ...METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA,
@@ -86,7 +101,7 @@ export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = {
     maxEnlargement: { type: 'number', minimum: MARK.minEnlargement, maximum: MARK.maxEnlargement },
     whenTooSmall: enumeration('needs-check', 'keep-size'),
     keepSizeMinFill: { type: 'number', minimum: MARK.minKeepSizeMinFill, maximum: MARK.maxKeepSizeMinFill },
-    marginText: enumeration('check', 'leave-out'),
+    marginText: marginTextSchema,
   },
 };
 

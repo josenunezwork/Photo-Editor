@@ -22,8 +22,9 @@ import {
 } from './methodRecipeTypes';
 import { localMethodCatalog } from './methodLocalCatalog';
 import {
-  applyMarginTextLeaveOut,
+  applyApprovedMarginMarks,
   clearMarkFromAlpha,
+  decodeApprovedMarginMarkSpecs,
   decodeReplacementMarkSpec,
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
@@ -466,7 +467,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const replacementLogo = decodedReplacementMark
       ? prepareReplacementLogoLayer(decodedReplacementMark, target)
       : null;
-    const leaveOutMarginText = artifact.marginText === 'leave-out';
+    const approvedMarginMarks = await decodeApprovedMarginMarkSpecs(artifact.marginText);
+    if (approvedMarginMarks.status === 'invalid') return refuse('invalid-margin-marks');
     const validatedMark = validateLocalMethodMarkEvidence(
       source,
       pixelDigest,
@@ -477,7 +479,11 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (validatedMark.markNotCheckedReason) {
       receipt = { ...receipt, markNotCheckedReason: validatedMark.markNotCheckedReason };
     }
-    const marginTextOutcome = applyMarginTextLeaveOut(source, validatedMark, leaveOutMarginText);
+    const marginTextOutcome = applyApprovedMarginMarks(
+      source,
+      validatedMark,
+      approvedMarginMarks.status === 'approved' ? approvedMarginMarks.marks : [],
+    );
     if (marginTextOutcome.overlayText === 'high') {
       return refuse(marginTextOutcome.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text');
     }

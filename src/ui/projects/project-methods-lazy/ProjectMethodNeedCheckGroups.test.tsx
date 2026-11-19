@@ -290,7 +290,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(within(smallGroupEl!).getByText(COPY.needCheckGroupHeading('Too small for this size', 1))).toBeTruthy();
   });
 
-  it('offers Leave Out the Text in These N on margin-text, Find Larger Originals… on would-enlarge, and Keep at Their Own Size only when eligible', () => {
+  it('offers grouped mark approval on margin-text, Find Larger Originals… on would-enlarge, and Keep at Their Own Size only when eligible', async () => {
     const project = makeProject(['m1', 'm2', 'tiny1', 'tiny2', 'mb1', 'mb2']);
     const rows: ProjectMethodResultRow[] = [
       row(0, 'm1', { failure: { failures: ['margin-text'] } }),
@@ -304,6 +304,30 @@ describe('ProjectMethodNeedCheckGroups', () => {
     const onFindLargerOriginals = vi.fn();
     const onKeepOwnSize = vi.fn();
 
+    const markA = {
+      pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAFklEQVR4nGNgGAWjYBSMglEwCkYBCAAAJAAAnjU8YQAAAABJRU5ErkJggg==',
+      sha256: 'a'.repeat(64),
+      width: 4,
+      height: 4,
+    };
+    const markB = {
+      pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAFklEQVR4nGNgGAWjYBSMglEwCkYBCAAAJAAAnjU8YQAAAABJRU5ErkJggg==',
+      sha256: 'b'.repeat(64),
+      width: 4,
+      height: 4,
+    };
+    const scanMarginMarks = vi.fn().mockResolvedValue({
+      overflow: false,
+      marks: [
+        { id: markA.sha256, photoCount: 2, mark: markA },
+        { id: markB.sha256, photoCount: 1, mark: markB },
+      ],
+      markIdsByOrdinal: new Map<number, readonly string[] | null>([
+        [0, [markA.sha256]],
+        [1, [markA.sha256, markB.sha256]],
+      ]),
+    });
+
     const { container, rerender } = render(
       <ProjectMethodNeedCheckGroups
         busy={false}
@@ -314,15 +338,35 @@ describe('ProjectMethodNeedCheckGroups', () => {
         onLeaveOutMarginText={onLeaveOutMarginText}
         project={project}
         rows={rows}
+        scanMarginMarks={scanMarginMarks}
         terminal
       />,
     );
 
     const marginGroup = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="margin-text"]')!);
-    const leaveOutBtn = marginGroup.getByRole('button', { name: COPY.leaveOutMarginText(2) });
-    expect(leaveOutBtn.className).toBe(PRIMARY);
-    fireEvent.click(leaveOutBtn);
-    expect(onLeaveOutMarginText).toHaveBeenCalledExactlyOnceWith([0, 1]);
+    const checkboxA = await marginGroup.findByRole<HTMLInputElement>('checkbox', { name: COPY.marginMarkCheckboxLabel(0, 2) });
+    const checkboxB = marginGroup.getByRole<HTMLInputElement>('checkbox', { name: COPY.marginMarkCheckboxLabel(1, 1) });
+    // Default unticked: zero eligible photos and button disabled.
+    expect(checkboxA.checked).toBe(false);
+    expect(checkboxB.checked).toBe(false);
+    expect(marginGroup.getByText(COPY.marginMarkOnPhotos(2))).toBeTruthy();
+    expect(marginGroup.getByText(COPY.marginMarkOnPhotos(1))).toBeTruthy();
+    const initialBtn = marginGroup.getByRole<HTMLButtonElement>('button', { name: COPY.leaveOutTickedMarks(0) });
+    expect(initialBtn.disabled).toBe(true);
+    expect(initialBtn.className).toBe(PRIMARY);
+
+    // Ticking only mark A makes ordinal 0 eligible, while ordinal 1 (which also has mark B) stays held.
+    fireEvent.click(checkboxA);
+    const oneEligibleBtn = marginGroup.getByRole<HTMLButtonElement>('button', { name: COPY.leaveOutTickedMarks(1) });
+    expect(oneEligibleBtn.disabled).toBe(false);
+    fireEvent.click(oneEligibleBtn);
+    expect(onLeaveOutMarginText).toHaveBeenLastCalledWith([0], [markA]);
+
+    // Ticking mark B makes both ordinals eligible.
+    fireEvent.click(checkboxB);
+    const twoEligibleBtn = marginGroup.getByRole<HTMLButtonElement>('button', { name: COPY.leaveOutTickedMarks(2) });
+    fireEvent.click(twoEligibleBtn);
+    expect(onLeaveOutMarginText).toHaveBeenLastCalledWith([0, 1], [markA, markB]);
 
     const smallGroup = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="would-enlarge"]')!);
     const findLargerBtn = smallGroup.getByRole('button', { name: COPY.findLargerOriginals });
@@ -334,6 +378,26 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(keepOwnBtn.className).toBe(BUTTON);
     fireEvent.click(keepOwnBtn);
     expect(onKeepOwnSize).toHaveBeenCalledExactlyOnceWith([4, 5]);
+
+    // Overflow (> 24 distinct marks) shows honest message and leaves them held with no Leave Out button.
+    const overflowScan = vi.fn().mockResolvedValue({ overflow: true, marks: [], markIdsByOrdinal: new Map() });
+    rerender(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-overflow"
+        onFindLargerOriginals={onFindLargerOriginals}
+        onKeepOwnSize={onKeepOwnSize}
+        onLeaveOutMarginText={onLeaveOutMarginText}
+        project={project}
+        rows={rows.slice(0, 2)}
+        scanMarginMarks={overflowScan}
+        terminal
+      />,
+    );
+    const overflowGroup = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="margin-text"]')!);
+    expect(await overflowGroup.findByText(COPY.tooManyMarginMarks)).toBeTruthy();
+    expect(overflowGroup.queryByRole('button', { name: /Leave Out/i })).toBeNull();
 
     // When NO photo in would-enlarge is eligible for keep-size (e.g. 25 320x320 lockers), Keep at Their Own Size is hidden.
     rerender(

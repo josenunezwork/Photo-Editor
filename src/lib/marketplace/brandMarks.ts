@@ -2356,104 +2356,58 @@ function cropCompositedRgba(rgba: Uint8Array, sw: number, box: BrandMarkBox): Ui
 }
 
 /**
- * Compares the composited replacement logo directly against the photo at its placed size, checking both colour and
- * shape on ink and background pixels with 1-px registration and JPEG Q70 noise tolerance. Generates candidates from
- * the full composited logo resampled at placed dimensions first (matching `prepareReplacementLogoLayer` rounding and
- * border phase), and also checks cropped-ink resamples for logos placed without outer padding.
+ * Composites a straight-alpha template raster onto a solid sRGB backdrop in linear light so both logo matching and
+ * approved detached margin-mark matching compare against the photo using the exact same pixel verification function.
  */
-function verifyReplacementMarkAtPlacedSize(
-  image: BrandMarkRaster,
-  alignedBox: BrandMarkBox,
+function compositeTemplateOnBackground(
+  template: BrandMarkRaster,
   backgroundRgb: readonly [number, number, number],
-  croppedLogoRgba: Uint8Array,
-  cropWidth: number,
-  cropHeight: number,
-  fullLogo: {
-    readonly rgba: Uint8Array;
-    readonly width: number;
-    readonly height: number;
-    readonly placedWidth: number;
-    readonly placedHeight: number;
-    readonly markBg: readonly [number, number, number];
-    readonly placedInkRef: { readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null;
-  },
+): Uint8Array {
+  const n = template.width * template.height;
+  const out = new Uint8Array(n * 4);
+  const bgLinR = SRGB8_TO_LINEAR[backgroundRgb[0]]!;
+  const bgLinG = SRGB8_TO_LINEAR[backgroundRgb[1]]!;
+  const bgLinB = SRGB8_TO_LINEAR[backgroundRgb[2]]!;
+  for (let i = 0; i < n; i++) {
+    const p = i * 4;
+    const aByte = template.rgba[p + 3]!;
+    if (aByte === 0) {
+      out[p] = backgroundRgb[0];
+      out[p + 1] = backgroundRgb[1];
+      out[p + 2] = backgroundRgb[2];
+      out[p + 3] = 255;
+    } else if (aByte === 255) {
+      out[p] = template.rgba[p]!;
+      out[p + 1] = template.rgba[p + 1]!;
+      out[p + 2] = template.rgba[p + 2]!;
+      out[p + 3] = 255;
+    } else {
+      const a = aByte / 255;
+      out[p] = encodeLinear(SRGB8_TO_LINEAR[template.rgba[p]!]! * a + bgLinR * (1 - a));
+      out[p + 1] = encodeLinear(SRGB8_TO_LINEAR[template.rgba[p + 1]!]! * a + bgLinG * (1 - a));
+      out[p + 2] = encodeLinear(SRGB8_TO_LINEAR[template.rgba[p + 2]!]! * a + bgLinB * (1 - a));
+      out[p + 3] = 255;
+    }
+  }
+  return out;
+}
+
+/**
+ * Shared per-pixel template verifier used by both corner replacement-logo matching and human-approved margin-mark
+ * matching/grouping. Checks colour and shape on both ink and background pixels with 1-px registration and JPEG Q70
+ * tolerance, rejecting altered lettering, recoloured marks, and foreign pixels (>10 connected mismatch pixels).
+ */
+function verifyPlacedTemplatePixels(
+  image: BrandMarkRaster,
+  ox: number,
+  oy: number,
+  w: number,
+  h: number,
+  ref: Uint8Array,
+  backgroundRgb: readonly [number, number, number],
 ): { readonly ok: true; readonly box: BrandMarkBox; readonly ink: Uint8Array } | { readonly ok: false } {
   const R = BRAND_MARK_RULES;
   const P = REPLACEMENT_MARK_PIXEL_RULES;
-  let bestFit: { w: number; h: number; ox: number; oy: number; ref: Uint8Array; score: number } | null = null;
-  const evaluateRef = (w: number, h: number, ref: Uint8Array) => {
-    const cx0 = alignedBox.x + Math.round((alignedBox.width - w) / 2);
-    const cy0 = alignedBox.y + Math.round((alignedBox.height - h) / 2);
-    for (let dy = -3; dy <= 3; dy++) {
-      const oy = cy0 + dy;
-      if (oy < 0 || oy + h > image.height) continue;
-      for (let dx = -3; dx <= 3; dx++) {
-        const ox = cx0 + dx;
-        if (ox < 0 || ox + w > image.width) continue;
-        let sum = 0, samples = 0;
-        for (let ly = 0; ly < h; ly += 2) {
-          for (let lx = 0; lx < w; lx += 2) {
-            const rp = (ly * w + lx) * 4;
-            const pp = ((oy + ly) * image.width + (ox + lx)) * 4;
-            sum += Math.abs(image.rgba[pp]! - ref[rp]!)
-              + Math.abs(image.rgba[pp + 1]! - ref[rp + 1]!)
-              + Math.abs(image.rgba[pp + 2]! - ref[rp + 2]!);
-            samples++;
-          }
-        }
-        const score = samples > 0 ? sum / samples : Infinity;
-        if (!bestFit || score < bestFit.score) bestFit = { w, h, ox, oy, ref, score };
-      }
-    }
-  };
-  const seenFull = new Set<string>();
-  const tryFullPlaced = (fw: number, fh: number, precomputed?: { width: number; height: number; rgba: Uint8Array } | null) => {
-    if (fw < 8 || fh < 4 || fw > image.width || fh > image.height) return;
-    const key = `${fw}:${fh}`;
-    if (seenFull.has(key)) return;
-    seenFull.add(key);
-    if (precomputed) {
-      if (precomputed.width >= 8 && precomputed.height >= 4 && precomputed.width <= image.width && precomputed.height <= image.height) {
-        evaluateRef(precomputed.width, precomputed.height, precomputed.rgba);
-      }
-      return;
-    }
-    const resampled = resampleCompositedLogoLinear(fullLogo.rgba, fullLogo.width, fullLogo.height, fw, fh);
-    const inkBox = findCompositedInkBox(resampled, fw, fh, fullLogo.markBg, R.inkDistance);
-    if (!inkBox || inkBox.width < 8 || inkBox.height < 4 || inkBox.width > image.width || inkBox.height > image.height) return;
-    evaluateRef(inkBox.width, inkBox.height, cropCompositedRgba(resampled, fw, inkBox));
-  };
-  // Try the exact placed-size reference first; an exact self-output match (mean sum-of-channels error <= 2) skips
-  // redundant resampling sweeps while still running full per-pixel verification below.
-  tryFullPlaced(fullLogo.placedWidth, fullLogo.placedHeight, fullLogo.placedInkRef);
-  if (!bestFit || (bestFit as { score: number }).score > 2) {
-    const estFullW = Math.max(8, Math.round(alignedBox.width * (fullLogo.width / cropWidth)));
-    for (let dfw = -3; dfw <= 3; dfw++) {
-      const fw = estFullW + dfw;
-      const fh = Math.max(4, Math.round(fw * (fullLogo.height / fullLogo.width)));
-      tryFullPlaced(fw, fh);
-    }
-    const seenCrop = new Set<string>();
-    const tryCropDim = (w: number, h: number) => {
-      if (w < 8 || h < 4 || w > image.width || h > image.height) return;
-      const key = `${w}:${h}`;
-      if (seenCrop.has(key)) return;
-      seenCrop.add(key);
-      evaluateRef(w, h, resampleCompositedLogoLinear(croppedLogoRgba, cropWidth, cropHeight, w, h));
-    };
-    tryCropDim(alignedBox.width, alignedBox.height);
-    for (let dw = -4; dw <= 2; dw++) {
-      const w = alignedBox.width + dw;
-      const h = Math.round(w * (cropHeight / cropWidth));
-      tryCropDim(w, h);
-      tryCropDim(w, h - 1);
-      tryCropDim(w, h + 1);
-      tryCropDim(w, alignedBox.height);
-    }
-  }
-  if (!bestFit) return { ok: false };
-
-  const { w, h, ox, oy, ref } = bestFit;
   const reg = P.registrationPx;
   let inkN = 0, inkErrSum = 0, inkShift = 0, inkFail = 0;
   let biasR = 0, biasG = 0, biasB = 0;
@@ -2533,10 +2487,9 @@ function verifyReplacementMarkAtPlacedSize(
     }
   }
 
-  // Derive the exact ink mask at placed resolution: inside the verified logo box `(ox, oy, w, h)` every pixel
-  // has passed per-pixel colour+shape verification, so any non-backdrop pixel (`dist > 4`, including faint JPEG
-  // DCT ringing inside letter counters) is explained logo/ringing; outside `(ox, oy, w, h)` allow at most a 2-px
-  // antialias/ringing halo adjacent to `refInk`.
+  // Derive the exact ink mask at placed resolution: inside the verified box `(ox, oy, w, h)` every pixel has passed
+  // per-pixel colour+shape verification, so non-backdrop pixels (`dist > 4`, including faint JPEG DCT ringing inside
+  // letter counters) are explained; outside `(ox, oy, w, h)` allow at most a 2-px antialias/ringing halo adjacent to `refInk`.
   const pad = 2;
   const bx0 = Math.max(0, ox - pad);
   const by0 = Math.max(0, oy - pad);
@@ -2569,6 +2522,106 @@ function verifyReplacementMarkAtPlacedSize(
     }
   }
   return { ok: true, box: { x: bx0, y: by0, width: bw, height: bh }, ink };
+}
+
+/**
+ * Compares the composited replacement logo directly against the photo at its placed size, checking both colour and
+ * shape on ink and background pixels with 1-px registration and JPEG Q70 noise tolerance. Generates candidates from
+ * the full composited logo resampled at placed dimensions first (matching `prepareReplacementLogoLayer` rounding and
+ * border phase), and also checks cropped-ink resamples for logos placed without outer padding.
+ */
+function verifyReplacementMarkAtPlacedSize(
+  image: BrandMarkRaster,
+  alignedBox: BrandMarkBox,
+  backgroundRgb: readonly [number, number, number],
+  croppedLogoRgba: Uint8Array,
+  cropWidth: number,
+  cropHeight: number,
+  fullLogo: {
+    readonly rgba: Uint8Array;
+    readonly width: number;
+    readonly height: number;
+    readonly placedWidth: number;
+    readonly placedHeight: number;
+    readonly markBg: readonly [number, number, number];
+    readonly placedInkRef: { readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null;
+  },
+): { readonly ok: true; readonly box: BrandMarkBox; readonly ink: Uint8Array } | { readonly ok: false } {
+  const R = BRAND_MARK_RULES;
+  let bestFit: { w: number; h: number; ox: number; oy: number; ref: Uint8Array; score: number } | null = null;
+  const evaluateRef = (w: number, h: number, ref: Uint8Array) => {
+    const cx0 = alignedBox.x + Math.round((alignedBox.width - w) / 2);
+    const cy0 = alignedBox.y + Math.round((alignedBox.height - h) / 2);
+    for (let dy = -3; dy <= 3; dy++) {
+      const oy = cy0 + dy;
+      if (oy < 0 || oy + h > image.height) continue;
+      for (let dx = -3; dx <= 3; dx++) {
+        const ox = cx0 + dx;
+        if (ox < 0 || ox + w > image.width) continue;
+        let sum = 0, samples = 0;
+        for (let ly = 0; ly < h; ly += 2) {
+          for (let lx = 0; lx < w; lx += 2) {
+            const rp = (ly * w + lx) * 4;
+            const pp = ((oy + ly) * image.width + (ox + lx)) * 4;
+            sum += Math.abs(image.rgba[pp]! - ref[rp]!)
+              + Math.abs(image.rgba[pp + 1]! - ref[rp + 1]!)
+              + Math.abs(image.rgba[pp + 2]! - ref[rp + 2]!);
+            samples++;
+          }
+        }
+        const score = samples > 0 ? sum / samples : Infinity;
+        if (!bestFit || score < bestFit.score) bestFit = { w, h, ox, oy, ref, score };
+      }
+    }
+  };
+  const seenFull = new Set<string>();
+  const tryFullPlaced = (fw: number, fh: number, precomputed?: { width: number; height: number; rgba: Uint8Array } | null) => {
+    if (fw < 8 || fh < 4 || fw > image.width || fh > image.height) return;
+    const key = `${fw}:${fh}`;
+    if (seenFull.has(key)) return;
+    seenFull.add(key);
+    if (precomputed) {
+      if (precomputed.width >= 8 && precomputed.height >= 4 && precomputed.width <= image.width && precomputed.height <= image.height) {
+        evaluateRef(precomputed.width, precomputed.height, precomputed.rgba);
+      }
+      return;
+    }
+    const resampled = resampleCompositedLogoLinear(fullLogo.rgba, fullLogo.width, fullLogo.height, fw, fh);
+    const inkBox = findCompositedInkBox(resampled, fw, fh, fullLogo.markBg, R.inkDistance);
+    if (!inkBox || inkBox.width < 8 || inkBox.height < 4 || inkBox.width > image.width || inkBox.height > image.height) return;
+    evaluateRef(inkBox.width, inkBox.height, cropCompositedRgba(resampled, fw, inkBox));
+  };
+  // Try the exact placed-size reference first; an exact self-output match (mean sum-of-channels error <= 2) skips
+  // redundant resampling sweeps while still running full per-pixel verification below.
+  tryFullPlaced(fullLogo.placedWidth, fullLogo.placedHeight, fullLogo.placedInkRef);
+  if (!bestFit || (bestFit as { score: number }).score > 2) {
+    const estFullW = Math.max(8, Math.round(alignedBox.width * (fullLogo.width / cropWidth)));
+    for (let dfw = -3; dfw <= 3; dfw++) {
+      const fw = estFullW + dfw;
+      const fh = Math.max(4, Math.round(fw * (fullLogo.height / fullLogo.width)));
+      tryFullPlaced(fw, fh);
+    }
+    const seenCrop = new Set<string>();
+    const tryCropDim = (w: number, h: number) => {
+      if (w < 8 || h < 4 || w > image.width || h > image.height) return;
+      const key = `${w}:${h}`;
+      if (seenCrop.has(key)) return;
+      seenCrop.add(key);
+      evaluateRef(w, h, resampleCompositedLogoLinear(croppedLogoRgba, cropWidth, cropHeight, w, h));
+    };
+    tryCropDim(alignedBox.width, alignedBox.height);
+    for (let dw = -4; dw <= 2; dw++) {
+      const w = alignedBox.width + dw;
+      const h = Math.round(w * (cropHeight / cropWidth));
+      tryCropDim(w, h);
+      tryCropDim(w, h - 1);
+      tryCropDim(w, h + 1);
+      tryCropDim(w, alignedBox.height);
+    }
+  }
+  if (!bestFit) return { ok: false };
+  const { w, h, ox, oy, ref } = bestFit;
+  return verifyPlacedTemplatePixels(image, ox, oy, w, h, ref, backgroundRgb);
 }
 
 /**
@@ -3632,7 +3685,7 @@ export const DETACHED_MARGIN_TEXT_RULES = Object.freeze({
   punctuationPadYMin: 3,
   punctuationPadYFactor: 0.50,
   blockMergeXSlackFraction: 0.03,
-  blockMergeMaxVGapFactor: 4.2,
+  blockMergeMaxVGapFactor: 1.5,
   blockPadMinPx: 4,
   blockPadHeightFactor: 0.5,
   lineClearPadXMinPx: 14,
@@ -3659,9 +3712,32 @@ export const DETACHED_MARGIN_TEXT_RULES = Object.freeze({
   maxRemovedLines: 10,
 });
 
-export interface DetachedMarginTextResult {
+export const APPROVED_MARGIN_MARK_RULES = Object.freeze({
+  /** Maximum per-axis size difference (in document pixels) allowed when matching a proposed mark against an approved template. */
+  maxSizeDiffPx: 4,
+  /** Maximum per-axis coarse placement offset searched before per-pixel template verification. */
+  maxShiftPx: 3,
+  /** Cap on distinct proposed marks shown in Review before refusing group review. */
+  maxReviewableMarks: 24,
+});
+
+export interface ProposedDetachedMarginMark {
+  /** Tight native ink bounding box on the source photo. */
+  readonly box: BrandMarkBox;
+  /** Padded native block box verified for plain surround and zero unexplained pixels. */
+  readonly paddedBox: BrandMarkBox;
+  /** Local plain background RGB sampled around this mark. */
+  readonly backgroundRgb: readonly [number, number, number];
+  /** Straight-alpha RGBA8 crop (`box.width × box.height`) for human review and template storage. */
+  readonly crop: BrandMarkRaster;
+  /** Native ink mask inside `box` (`box.width * box.height`, 255 on ink/halo, 0 elsewhere). */
+  readonly ink: Uint8Array;
+}
+
+export interface DetachedMarginMarkProposal {
   readonly found: boolean;
   readonly reasonIfRejected?: string;
+  readonly marks: readonly ProposedDetachedMarginMark[];
   readonly blockBoxes: readonly BrandMarkBox[];
   readonly lineCount: number;
   readonly glyphCount: number;
@@ -3670,7 +3746,30 @@ export interface DetachedMarginTextResult {
   readonly openedFraction: number;
   readonly minGapToProductPx: number;
   readonly surroundPlainShare: number;
-  readonly cleanedRgba?: Uint8Array;
+}
+
+export interface ApprovedMarginMarkMatch {
+  readonly box: BrandMarkBox;
+  readonly ink: Uint8Array;
+}
+
+export interface CleanApprovedMarginMarksResult {
+  readonly cleaned: boolean;
+  readonly cleanedRgba: Uint8Array | null;
+  readonly proposedCount: number;
+  readonly unmatchedCount: number;
+}
+
+export interface GroupedProposedMarginMark {
+  readonly id: string;
+  readonly crop: BrandMarkRaster;
+  readonly photoIds: readonly string[];
+}
+
+export interface GroupedProposedMarginMarksResult {
+  readonly overflow: boolean;
+  readonly groups: readonly GroupedProposedMarginMark[];
+  readonly photoMarkIds: ReadonlyMap<string, readonly string[] | null>;
 }
 
 function normalizedGlyphGrid(
@@ -3761,19 +3860,19 @@ function componentMaxStrokeRadius(
 }
 
 /**
- * Finds and replaces detached thin-stroke caption text sitting on a plain studio margin, well clear of the product
- * and its continuous floor shadow. Rejects any block containing thick-bodied solid shapes, shadow-casting hardware,
- * repeated identical hardware shapes, pale detached objects carrying lettering, unexplained pixels, or text
- * touching/near the product so accessories and product labels are never touched.
+ * Proposes detached thin-stroke marks sitting on a plain studio margin, well clear of the product and its continuous
+ * floor shadow. This function is strictly a PROPOSER: it never decides removal and never mutates or returns cleaned
+ * pixels. Only marks explicitly seen and approved by a person (matched by `matchApprovedMarginMark`) may be left out.
  */
-export function findAndCleanDetachedMarginText(image: BrandMarkRaster): DetachedMarginTextResult {
+export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarginMarkProposal {
   const R = DETACHED_MARGIN_TEXT_RULES;
   const rejected = (
     reasonIfRejected: string,
-    extra: Partial<Omit<DetachedMarginTextResult, 'found' | 'reasonIfRejected' | 'cleanedRgba'>> = {},
-  ): DetachedMarginTextResult => ({
+    extra: Partial<Omit<DetachedMarginMarkProposal, 'found' | 'reasonIfRejected' | 'marks'>> = {},
+  ): DetachedMarginMarkProposal => ({
     found: false,
     reasonIfRejected,
+    marks: [],
     blockBoxes: extra.blockBoxes ?? [],
     lineCount: extra.lineCount ?? 0,
     glyphCount: extra.glyphCount ?? 0,
@@ -4243,7 +4342,7 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
   let surroundClean = 0;
   let surroundTotal = 0;
   let surroundDeltaSum = 0;
-  const cleanedRgba = srcRgba.slice();
+  const proposedMarks: ProposedDetachedMarginMark[] = [];
   const maxMedHNative = Math.max(...linesList.map(l => l.medH / scale));
   const openRadius = Math.max(R.openRadiusMinPx, Math.round(maxMedHNative * R.openRadiusHeightFactor));
   const maxAllowedStrokeRadius = Math.min(
@@ -4257,6 +4356,7 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
     const bh = nb.height;
     const bn = bw * bh;
     const localInk = new Uint8Array(bn);
+    let tx0 = bw, ty0 = bh, tx1 = -1, ty1 = -1;
     for (let ly = 0; ly < bh; ly++) {
       const sy = nb.y + ly;
       const wy = Math.min(h - 1, Math.floor((sy * h) / sh));
@@ -4282,6 +4382,10 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
           }
           localInk[ly * bw + lx] = 1;
           totalInkNative++;
+          if (lx < tx0) tx0 = lx;
+          if (lx > tx1) tx1 = lx;
+          if (ly < ty0) ty0 = ly;
+          if (ly > ty1) ty1 = ly;
         }
       }
     }
@@ -4301,6 +4405,9 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
     const dilOuter = dilate(localInk, bw, bh, R.surroundOuterDilatePx);
     const ringDist = new Uint16Array(bn);
     const inRing = new Uint8Array(bn);
+    const ringR: number[] = [];
+    const ringG: number[] = [];
+    const ringB: number[] = [];
     for (let ly = 0; ly < bh; ly++) {
       const sy = nb.y + ly;
       for (let lx = 0; lx < bw; lx++) {
@@ -4326,7 +4433,12 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
           inRing[idx] = 1;
           ringDist[idx] = dist;
           surroundDeltaSum += dist;
-          if (dist <= R.surroundPlainMaxDelta) surroundClean++;
+          if (dist <= R.surroundPlainMaxDelta) {
+            surroundClean++;
+            ringR.push(srcRgba[p]!);
+            ringG.push(srcRgba[p + 1]!);
+            ringB.push(srcRgba[p + 2]!);
+          }
         }
       }
     }
@@ -4366,19 +4478,62 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
     }
 
     const cleanMask = dilate(localInk, bw, bh, Math.max(2, Math.ceil(1 / scale) + 1));
-    for (let ly = 0; ly < bh; ly++) {
-      const sy = nb.y + ly;
-      for (let lx = 0; lx < bw; lx++) {
-        if (!cleanMask[ly * bw + lx]) continue;
-        totalMaskNative++;
-        const sx = nb.x + lx;
-        const [br, bg, bb] = bgAtNative(sx, sy);
-        const p = (sy * sw + sx) * 4;
-        cleanedRgba[p] = br;
-        cleanedRgba[p + 1] = bg;
-        cleanedRgba[p + 2] = bb;
-        cleanedRgba[p + 3] = 255;
+    for (let i = 0; i < bn; i++) if (cleanMask[i]) totalMaskNative++;
+
+    if (tx1 >= tx0 && ty1 >= ty0) {
+      const tightBox: BrandMarkBox = {
+        x: nb.x + tx0,
+        y: nb.y + ty0,
+        width: tx1 - tx0 + 1,
+        height: ty1 - ty0 + 1,
+      };
+      const fallbackBg = bgAtNative(tightBox.x, tightBox.y);
+      const backgroundRgb: readonly [number, number, number] = ringR.length >= 8
+        ? [median(ringR), median(ringG), median(ringB)]
+        : fallbackBg;
+      const bgLinR = SRGB8_TO_LINEAR[backgroundRgb[0]]!;
+      const bgLinG = SRGB8_TO_LINEAR[backgroundRgb[1]]!;
+      const bgLinB = SRGB8_TO_LINEAR[backgroundRgb[2]]!;
+      const cropRgba = new Uint8Array(tightBox.width * tightBox.height * 4);
+      const cropInk = new Uint8Array(tightBox.width * tightBox.height);
+      const tightHalo = dilate(localInk, bw, bh, 1);
+      for (let cy = 0; cy < tightBox.height; cy++) {
+        const ly = ty0 + cy;
+        const sy = nb.y + ly;
+        for (let cx = 0; cx < tightBox.width; cx++) {
+          const lx = tx0 + cx;
+          const sx = nb.x + lx;
+          if (!tightHalo[ly * bw + lx]) continue;
+          const sp = (sy * sw + sx) * 4;
+          const r = srcRgba[sp]!, g = srcRgba[sp + 1]!, b = srcRgba[sp + 2]!;
+          const dist = channelDistance(srcRgba, sp, backgroundRgb);
+          if (dist <= 8) continue;
+          const cIdx = cy * tightBox.width + cx;
+          cropInk[cIdx] = 255;
+          const dp = cIdx * 4;
+          if (dist >= 48) {
+            cropRgba[dp] = r;
+            cropRgba[dp + 1] = g;
+            cropRgba[dp + 2] = b;
+            cropRgba[dp + 3] = 255;
+          } else {
+            const alpha = Math.max(0.1, Math.min(1, dist / 48));
+            const unmix = (byte: number, bgLin: number) =>
+              encodeLinear(Math.max(0, Math.min(1, (SRGB8_TO_LINEAR[byte]! - (1 - alpha) * bgLin) / alpha)));
+            cropRgba[dp] = unmix(r, bgLinR);
+            cropRgba[dp + 1] = unmix(g, bgLinG);
+            cropRgba[dp + 2] = unmix(b, bgLinB);
+            cropRgba[dp + 3] = Math.round(alpha * 255);
+          }
+        }
       }
+      proposedMarks.push({
+        box: tightBox,
+        paddedBox: nb,
+        backgroundRgb,
+        crop: { width: tightBox.width, height: tightBox.height, rgba: cropRgba },
+        ink: cropInk,
+      });
     }
   }
 
@@ -4422,9 +4577,25 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
       surroundPlainShare,
     });
   }
+  if (proposedMarks.length === 0) {
+    return rejected('no-proposed-marks', {
+      blockBoxes: nativeBlocks,
+      lineCount: linesList.length,
+      glyphCount: admittedGlyphIds.size,
+      inkPixelsNative: totalInkNative,
+      maxStrokeRadiusPx: maxRadiusNative,
+      openedFraction,
+      minGapToProductPx: minGapNative,
+      surroundPlainShare,
+    });
+  }
+
+  // Deterministic reading order (top-to-bottom, then left-to-right).
+  proposedMarks.sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
 
   return {
     found: true,
+    marks: proposedMarks,
     blockBoxes: nativeBlocks,
     lineCount: linesList.length,
     glyphCount: admittedGlyphIds.size,
@@ -4433,6 +4604,188 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
     openedFraction,
     minGapToProductPx: minGapNative,
     surroundPlainShare,
-    cleanedRgba,
   };
+}
+
+/**
+ * Matches one proposed detached mark on `image` against an approved template using the shared per-pixel logo
+ * template verifier (`verifyPlacedTemplatePixels`). Rejects size mismatches beyond ±`APPROVED_MARGIN_MARK_RULES.maxSizeDiffPx`,
+ * colour/lettering differences, and any unexplained ink inside `proposed.paddedBox` outside the matched template.
+ */
+export function matchApprovedMarginMark(
+  image: BrandMarkRaster,
+  proposed: Pick<ProposedDetachedMarginMark, 'box' | 'paddedBox' | 'backgroundRgb'>,
+  template: BrandMarkRaster,
+): ApprovedMarginMarkMatch | null {
+  const M = APPROVED_MARGIN_MARK_RULES;
+  const R = BRAND_MARK_RULES;
+  if (template.width < 4 || template.height < 4 || template.rgba.length !== template.width * template.height * 4) return null;
+  if (Math.abs(proposed.box.width - template.width) > M.maxSizeDiffPx
+    || Math.abs(proposed.box.height - template.height) > M.maxSizeDiffPx) {
+    return null;
+  }
+  const ref = compositeTemplateOnBackground(template, proposed.backgroundRgb);
+  const cx0 = proposed.box.x + Math.round((proposed.box.width - template.width) / 2);
+  const cy0 = proposed.box.y + Math.round((proposed.box.height - template.height) / 2);
+  let best: { ox: number; oy: number; score: number } | null = null;
+  for (let dy = -M.maxShiftPx; dy <= M.maxShiftPx; dy++) {
+    const oy = cy0 + dy;
+    if (oy < 0 || oy + template.height > image.height) continue;
+    for (let dx = -M.maxShiftPx; dx <= M.maxShiftPx; dx++) {
+      const ox = cx0 + dx;
+      if (ox < 0 || ox + template.width > image.width) continue;
+      let sum = 0;
+      let samples = 0;
+      for (let ly = 0; ly < template.height; ly += 2) {
+        for (let lx = 0; lx < template.width; lx += 2) {
+          const rp = (ly * template.width + lx) * 4;
+          const pp = ((oy + ly) * image.width + (ox + lx)) * 4;
+          sum += Math.abs(image.rgba[pp]! - ref[rp]!)
+            + Math.abs(image.rgba[pp + 1]! - ref[rp + 1]!)
+            + Math.abs(image.rgba[pp + 2]! - ref[rp + 2]!);
+          samples++;
+        }
+      }
+      const score = samples > 0 ? sum / samples : Infinity;
+      if (!best || score < best.score) best = { ox, oy, score };
+    }
+  }
+  if (!best) return null;
+  const verified = verifyPlacedTemplatePixels(
+    image,
+    best.ox,
+    best.oy,
+    template.width,
+    template.height,
+    ref,
+    proposed.backgroundRgb,
+  );
+  if (!verified.ok) return null;
+
+  // Every non-backdrop pixel inside `proposed.paddedBox` must be explained by the verified template mask so an
+  // adjacent handle, arrow, or unapproved mark inside the same block cannot be slipped past an approved caption.
+  const vb = verified.box;
+  const pb = proposed.paddedBox;
+  for (let py = pb.y; py < pb.y + pb.height; py++) {
+    for (let px = pb.x; px < pb.x + pb.width; px++) {
+      const dist = channelDistance(image.rgba, (py * image.width + px) * 4, proposed.backgroundRgb);
+      if (dist <= R.inkDistance) continue;
+      const inMatch = px >= vb.x && px < vb.x + vb.width && py >= vb.y && py < vb.y + vb.height
+        && verified.ink[(py - vb.y) * vb.width + (px - vb.x)]! > 0;
+      if (!inMatch) return null;
+    }
+  }
+  return { box: vb, ink: verified.ink };
+}
+
+/**
+ * Groups proposed detached marks across a set of photos by appearance using the shared per-pixel template matcher.
+ * Caps distinct marks at `maxDistinct` (default `APPROVED_MARGIN_MARK_RULES.maxReviewableMarks = 24`); exceeding
+ * the cap returns `overflow: true` so the caller leaves all photos held instead of overwhelming review.
+ */
+export function groupProposedMarginMarks(
+  entries: readonly { readonly photoId: string; readonly image: BrandMarkRaster; readonly proposal?: DetachedMarginMarkProposal }[],
+  maxDistinct: number = APPROVED_MARGIN_MARK_RULES.maxReviewableMarks,
+): GroupedProposedMarginMarksResult {
+  const groups: { id: string; crop: BrandMarkRaster; photoIds: string[]; photoSet: Set<string> }[] = [];
+  const photoMarkIds = new Map<string, readonly string[] | null>();
+  for (const entry of entries) {
+    const proposal = entry.proposal ?? proposeDetachedMarginMarks(entry.image);
+    if (!proposal.found || proposal.marks.length === 0) {
+      photoMarkIds.set(entry.photoId, null);
+      continue;
+    }
+    const idsForPhoto: string[] = [];
+    for (const pm of proposal.marks) {
+      let matchedId: string | null = null;
+      for (const group of groups) {
+        if (matchApprovedMarginMark(entry.image, pm, group.crop)) {
+          matchedId = group.id;
+          if (!group.photoSet.has(entry.photoId)) {
+            group.photoSet.add(entry.photoId);
+            group.photoIds.push(entry.photoId);
+          }
+          break;
+        }
+      }
+      if (matchedId === null) {
+        if (groups.length >= maxDistinct) {
+          return { overflow: true, groups: [], photoMarkIds: new Map() };
+        }
+        matchedId = `margin-mark-${groups.length + 1}`;
+        groups.push({
+          id: matchedId,
+          crop: pm.crop,
+          photoIds: [entry.photoId],
+          photoSet: new Set([entry.photoId]),
+        });
+      }
+      if (!idsForPhoto.includes(matchedId)) idsForPhoto.push(matchedId);
+    }
+    photoMarkIds.set(entry.photoId, idsForPhoto);
+  }
+  return {
+    overflow: false,
+    groups: groups.map(({ id, crop, photoIds }) => ({ id, crop, photoIds })),
+    photoMarkIds,
+  };
+}
+
+/**
+ * Erases ONLY the exact pixels of detached margin marks that match a human-approved template at their place.
+ * If `approvedTemplates` is empty, or if ANY proposed detached mark on `image` fails to match an approved template,
+ * returns `{ cleaned: false, cleanedRgba: null }` with zero pixels changed.
+ */
+export function cleanApprovedDetachedMarginMarks(
+  image: BrandMarkRaster,
+  approvedTemplates: readonly BrandMarkRaster[],
+): CleanApprovedMarginMarksResult {
+  if (approvedTemplates.length === 0) {
+    return { cleaned: false, cleanedRgba: null, proposedCount: 0, unmatchedCount: 0 };
+  }
+  const proposal = proposeDetachedMarginMarks(image);
+  if (!proposal.found || proposal.marks.length === 0) {
+    return { cleaned: false, cleanedRgba: null, proposedCount: 0, unmatchedCount: 0 };
+  }
+  const matches: { readonly match: ApprovedMarginMarkMatch; readonly bg: readonly [number, number, number] }[] = [];
+  let unmatchedCount = 0;
+  for (const pm of proposal.marks) {
+    let found: ApprovedMarginMarkMatch | null = null;
+    for (const template of approvedTemplates) {
+      found = matchApprovedMarginMark(image, pm, template);
+      if (found) break;
+    }
+    if (!found) unmatchedCount++;
+    else matches.push({ match: found, bg: pm.backgroundRgb });
+  }
+  if (unmatchedCount > 0 || matches.length !== proposal.marks.length) {
+    return { cleaned: false, cleanedRgba: null, proposedCount: proposal.marks.length, unmatchedCount };
+  }
+
+  const sweep = estimateStudioSweepField({ width: image.width, height: image.height, data: image.rgba });
+  const bPix = new Float64Array(3);
+  const cleanedRgba = image.rgba.slice();
+  for (const { match, bg } of matches) {
+    const { x: bx, y: by, width: bw, height: bh } = match.box;
+    for (let ly = 0; ly < bh; ly++) {
+      const sy = by + ly;
+      for (let lx = 0; lx < bw; lx++) {
+        if (!match.ink[ly * bw + lx]) continue;
+        const sx = bx + lx;
+        const p = (sy * image.width + sx) * 4;
+        if (sweep) {
+          sampleStudioSweepAt(sweep, sx, sy, bPix);
+          cleanedRgba[p] = Math.round(bPix[0]!);
+          cleanedRgba[p + 1] = Math.round(bPix[1]!);
+          cleanedRgba[p + 2] = Math.round(bPix[2]!);
+        } else {
+          cleanedRgba[p] = bg[0];
+          cleanedRgba[p + 1] = bg[1];
+          cleanedRgba[p + 2] = bg[2];
+        }
+        cleanedRgba[p + 3] = 255;
+      }
+    }
+  }
+  return { cleaned: true, cleanedRgba, proposedCount: proposal.marks.length, unmatchedCount: 0 };
 }

@@ -2,6 +2,7 @@ import type { ProjectMethodNativePixels } from './projectMethodNativePixels';
 import { readExactDataRecord, readDenseDataArray } from '@/lib/automation/core/exactData';
 import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { GeneralImageMethodApprovedMarginText } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { MAX_REPLACEMENT_EPOCHS, type ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
 
 export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
@@ -17,7 +18,15 @@ export function methodProductPointDigest(receipt: string | undefined): string | 
 }
 
 /** Bounded scoped review-resolution modes allowed when promoting a held Need a check row into Ready to keep. */
-export type ProjectMethodReviewOverride = 'margin-text-leave-out' | 'keep-size';
+export type ProjectMethodReviewOverride =
+  | 'keep-size'
+  | Readonly<{ readonly kind: 'margin-text-leave-out'; readonly marginText: GeneralImageMethodApprovedMarginText }>;
+
+export function isMarginTextReviewOverride(
+  override: ProjectMethodReviewOverride | undefined,
+): override is Readonly<{ readonly kind: 'margin-text-leave-out'; readonly marginText: GeneralImageMethodApprovedMarginText }> {
+  return typeof override === 'object' && override !== null && override.kind === 'margin-text-leave-out';
+}
 
 export function methodReviewFailureDigest(
   receipt: string | undefined,
@@ -134,7 +143,7 @@ export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | n
     optional: ['browserOnly', 'offlineOnly', 'markLearningDocumentIds', 'provedWithLearnedMarks'],
   });
   const targets = v && readDenseDataArray(v.targets, MAX_PROJECT_METHOD_TARGETS);
-  if (!v || !jsonText(v.versionJson, 65536) || !jsonText(v.proofJson, 65536) || !integer(v.projectCreatedAt) || !targets?.length
+  if (!v || !jsonText(v.versionJson, 200_000) || !jsonText(v.proofJson, 65536) || !integer(v.projectCreatedAt) || !targets?.length
     || (v.browserOnly !== undefined && v.browserOnly !== true)
     || (v.offlineOnly !== undefined && (v.offlineOnly !== true || v.browserOnly !== true))
     || (v.provedWithLearnedMarks !== undefined && v.provedWithLearnedMarks !== true)) return null;

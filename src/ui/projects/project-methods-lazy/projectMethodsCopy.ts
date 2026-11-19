@@ -140,18 +140,21 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   handName: (background: string, margin: number, width: number, height: number) =>
     `${background}, ${margin}% margin, ${width === height ? `${width} px` : dimensionText(width, height)}`,
   engineNameFallback: 'Catalogue look',
-  handSummary: (background: string, margin: number, shadow: 'keep' | 'remove', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null) =>
-    `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : 'removed'}${logoSummary ? `, ${logoSummary}` : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
+  handSummary: (background: string, margin: number, shadow: 'keep' | 'remove', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null) =>
+    `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : 'removed'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
   logoSummaryRemoved: 'logo removed',
   logoSummaryReplaced: (corner: string) => `new logo, ${corner}`,
+  marginTextSummaryApproved: (count: number) => `leaves out ${countNoun(count, 'approved mark')}`,
   resultSizeLabel: 'Result size',
   whenTooSmallTitle: 'If a photo is too small',
   whenTooSmallAsk: 'Ask me (needs a check)',
   whenTooSmallKeepSize: 'Keep the product at its own size',
-  marginTextTitle: 'Text beside the product',
-  marginTextCheck: 'Keep in a check',
-  marginTextLeaveOut: 'Leave it out',
-  marginTextHelp: 'Captions on the plain margin are left out of the result. Text on the product still needs a check.',
+  approvedMarginMarksSummary: (count: number) => `Leaves out ${countNoun(count, 'approved mark')}`,
+  approvedMarginMarkAlt: (index: number, width: number, height: number) => `Approved mark ${index + 1} (${dimensionText(width, height)})`,
+  removeApprovedMarginMark: 'Remove',
+  removeApprovedMarginMarkLabel: (index: number) => `Remove approved mark ${index + 1}`,
+  removingApprovedMarginMark: 'Updating the look…',
+  removeApprovedMarginMarkFailed: 'Couldn’t update the look right now.',
   enlargementSummary: (cap: string) => `Products may be enlarged up to ${cap}`,
   enlargementAdjust: 'Adjust',
   enlargementSliderLabel: 'Maximum enlargement',
@@ -309,17 +312,23 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   tryGroupAgain: (count: number) => `Try These ${count} Again with Other Settings…`,
   selectGroupInProject: (count: number) => count === 1 ? 'Select This Photo in the Project' : `Select These ${count} in the Project`,
   tryGroupTooFew: 'Trying other settings needs at least 3 photos. Select in the project or open in the editor instead.',
-  leaveOutMarginText: (count: number) => count === 1 ? 'Leave Out the Text in This Photo' : `Leave Out the Text in These ${count}`,
-  leavingOutMarginText: (done: number, total: number) => `Leaving out text beside the product… ${done} of ${total}`,
+  scanningMarginMarks: 'Checking marks beside the product…',
+  tooManyMarginMarks: 'Too many different marks to review here',
+  noReviewableMarginMarks: 'No detachable marks could be grouped here. Open these photos in the editor to clean them up.',
+  marginMarkOnPhotos: (count: number) => `on ${countNoun(count, 'photo')}`,
+  marginMarkCropAlt: (index: number, count: number) => `Detached mark ${index + 1} found on ${countNoun(count, 'photo')}`,
+  marginMarkCheckboxLabel: (index: number, count: number) => `Leave out mark ${index + 1}, on ${countNoun(count, 'photo')}`,
+  leaveOutTickedMarks: (count: number) => `Leave Out the Ticked Marks (${countNoun(count, 'photo')})`,
+  leavingOutMarginText: (done: number, total: number) => `Leaving out the ticked marks… ${done} of ${total}`,
   marginTextResolvedSummary: (promoted: number, total: number) => promoted === total
-    ? `Left out text beside the product in ${countNoun(promoted, 'photo')}. Nothing changes until you keep them.`
+    ? `Left out the ticked marks in ${countNoun(promoted, 'photo')}. Nothing changes until you keep them.`
     : promoted > 0
-      ? `Left out text beside the product in ${promoted} of ${countNoun(total, 'photo')}. Nothing changes until you keep them.`
-      : 'None of these photos could safely leave out the text beside the product.',
+      ? `Left out the ticked marks in ${promoted} of ${countNoun(total, 'photo')}. Nothing changes until you keep them.`
+      : 'None of these photos could safely leave out the ticked marks.',
   useMarginTextForLook: 'Use this for the look from now on',
   savingMarginTextForLook: 'Saving to the look…',
-  savedMarginTextForLook: (name: string, version: number) => `Saved to “${name}”, version ${version}. Future runs will leave out margin text.`,
-  saveMarginTextForLookFailed: 'Couldn’t save this setting to the look right now. You can still keep the results above.',
+  savedMarginTextForLook: (name: string, version: number) => `Saved to “${name}”, version ${version}. Future runs will leave out the approved marks.`,
+  saveMarginTextForLookFailed: 'Couldn’t save these marks to the look right now. You can still keep the results above.',
   findLargerOriginals: 'Find Larger Originals…',
   findLargerOriginalsTitle: 'Find Larger Originals',
   findLargerOriginalsBody: 'Drop larger versions of these files on the project and they replace the small ones; this look then runs on them.',

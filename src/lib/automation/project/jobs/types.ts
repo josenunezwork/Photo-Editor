@@ -650,12 +650,41 @@ function assertParsedJsonStringValuesCredentialSafe(value: unknown, path: string
   }
 }
 
+const MAX_APPROVED_MARGIN_MARKS = 24;
+const MAX_APPROVED_MARGIN_MARK_TOTAL_BYTES = 98_304;
+
+function stripVerifiedPlainPngBase64(
+  entry: unknown,
+  maxBytes: number,
+): { bytes: number; rest: Record<string, unknown> } | null {
+  if (!isObject(entry) || !Object.prototype.hasOwnProperty.call(entry, 'pngBase64') || typeof entry.pngBase64 !== 'string') {
+    return null;
+  }
+  const plainPng = inspectPlainPngBase64(entry.pngBase64, {
+    maxBytes,
+    maxDimension: PLAIN_PNG_DEFAULT_MAX_DIMENSION,
+  });
+  if (!plainPng) return null;
+  if (entry.width !== plainPng.width || entry.height !== plainPng.height) return null;
+  // The exemption excuses only the opaque/long-payload rule; every credential rule still runs on the base64 text
+  // and on its decoded bytes read as Latin-1.
+  const latin1 = bytesToLatin1(plainPng.bytes);
+  if (hasPortableCredentialOrToken(entry.pngBase64)
+    || DURABLE_BEARER_VALUE.test(entry.pngBase64)
+    || hasPortableCredentialOrToken(latin1)
+    || DURABLE_BEARER_VALUE.test(latin1)) {
+    return null;
+  }
+  const { pngBase64: _boundedPng, ...rest } = entry;
+  return { bytes: plainPng.bytes.byteLength, rest };
+}
+
 /**
- * Exempts ONLY the generic opaque/long-payload rule for a structurally plain, bounded PNG `pngBase64`
- * inside a canonical `project-method-v1` look's `replace` mark. Every credential-pattern rule still runs
- * on every parsed string value of `versionJson` (and `proofJson`), on the base64 text, and on its decoded
- * bytes read as Latin-1; non-canonical `versionJson` (duplicate keys, odd whitespace, or anything whose
- * re-serialization differs from the stored bytes) fails closed.
+ * Exempts ONLY the generic opaque/long-payload rule for structurally plain, bounded PNG `pngBase64`
+ * templates inside a canonical `project-method-v1` look's `replace` mark and approved `marginText` marks.
+ * Every credential-pattern rule still runs on every parsed string value of `versionJson` (and `proofJson`),
+ * on the base64 text, and on its decoded bytes read as Latin-1; non-canonical `versionJson` (duplicate keys,
+ * odd whitespace, or anything whose re-serialization differs from the stored bytes) fails closed.
  */
 function projectMethodMetadataForSafetyCheck(plan: AutomationJobPlan): unknown {
   if (plan.kind !== PROJECT_METHOD_JOB_KIND || !plan.projectMethod) return plan;
@@ -679,30 +708,44 @@ function projectMethodMetadataForSafetyCheck(plan: AutomationJobPlan): unknown {
   const def = parsed.definition;
   if (!isObject(def) || def.schema !== 'general-image-method-v6' || !Object.prototype.hasOwnProperty.call(def, 'artifact')) return plan;
   const artifact = def.artifact;
-  if (!isObject(artifact) || !Object.prototype.hasOwnProperty.call(artifact, 'logos')) return plan;
-  const logos = artifact.logos;
-  if (!isObject(logos) || logos.policy !== 'replace' || !Object.prototype.hasOwnProperty.call(logos, 'mark')) return plan;
-  const mark = logos.mark;
-  if (!isObject(mark) || !Object.prototype.hasOwnProperty.call(mark, 'pngBase64') || typeof mark.pngBase64 !== 'string') return plan;
+  if (!isObject(artifact)) return plan;
 
-  const plainPng = inspectPlainPngBase64(mark.pngBase64, {
-    maxBytes: PLAIN_PNG_DEFAULT_MAX_BYTES,
-    maxDimension: PLAIN_PNG_DEFAULT_MAX_DIMENSION,
-  });
-  if (!plainPng) return plan;
-  if (mark.width !== plainPng.width || mark.height !== plainPng.height) return plan;
+  let nextArtifact: Record<string, unknown> = artifact;
+  let strippedAny = false;
 
-  // The exemption excuses only the opaque/long-payload rule; every credential rule still runs on the base64 text
-  // and on its decoded bytes read as Latin-1.
-  const latin1 = bytesToLatin1(plainPng.bytes);
-  if (hasPortableCredentialOrToken(mark.pngBase64)
-    || DURABLE_BEARER_VALUE.test(mark.pngBase64)
-    || hasPortableCredentialOrToken(latin1)
-    || DURABLE_BEARER_VALUE.test(latin1)) {
-    return plan;
+  if (Object.prototype.hasOwnProperty.call(artifact, 'logos')) {
+    const logos = artifact.logos;
+    if (isObject(logos) && logos.policy === 'replace' && Object.prototype.hasOwnProperty.call(logos, 'mark')) {
+      const strippedLogo = stripVerifiedPlainPngBase64(logos.mark, PLAIN_PNG_DEFAULT_MAX_BYTES);
+      if (!strippedLogo) return plan;
+      nextArtifact = { ...nextArtifact, logos: { ...logos, mark: strippedLogo.rest } };
+      strippedAny = true;
+    }
   }
 
-  const { pngBase64: _boundedLogoPng, ...markRest } = mark;
+  if (Object.prototype.hasOwnProperty.call(artifact, 'marginText')) {
+    const marginText = artifact.marginText;
+    if (isObject(marginText) && Object.prototype.hasOwnProperty.call(marginText, 'marks')) {
+      if (!Array.isArray(marginText.marks)
+        || marginText.marks.length < 1
+        || marginText.marks.length > MAX_APPROVED_MARGIN_MARKS) {
+        return plan;
+      }
+      let totalBytes = 0;
+      const strippedMarks: Record<string, unknown>[] = [];
+      for (const entry of marginText.marks) {
+        const stripped = stripVerifiedPlainPngBase64(entry, PLAIN_PNG_DEFAULT_MAX_BYTES);
+        if (!stripped) return plan;
+        totalBytes += stripped.bytes;
+        if (totalBytes > MAX_APPROVED_MARGIN_MARK_TOTAL_BYTES) return plan;
+        strippedMarks.push(stripped.rest);
+      }
+      nextArtifact = { ...nextArtifact, marginText: { ...marginText, marks: strippedMarks } };
+      strippedAny = true;
+    }
+  }
+
+  if (!strippedAny) return plan;
   return {
     ...plan,
     projectMethod: {
@@ -711,10 +754,7 @@ function projectMethodMetadataForSafetyCheck(plan: AutomationJobPlan): unknown {
         ...parsed,
         definition: {
           ...def,
-          artifact: {
-            ...artifact,
-            logos: { ...logos, mark: markRest },
-          },
+          artifact: nextArtifact,
         },
       }),
     },

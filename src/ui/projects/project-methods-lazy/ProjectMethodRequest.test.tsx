@@ -53,7 +53,6 @@ function Request({
   sizeScope,
   initialSettings,
   onSettingsCapture,
-  hasMarginText = false,
 }: {
   brief?: LibraryProject['brief'];
   onTry?: () => void;
@@ -63,13 +62,11 @@ function Request({
   sizeScope?: readonly Size[];
   initialSettings?: Partial<HandBuiltMethodSettings>;
   onSettingsCapture?: (settings: HandBuiltMethodSettings) => void;
-  hasMarginText?: boolean;
 }) {
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ ...HAND_BUILT_DEFAULTS, name: '', request: '', ...initialSettings });
   return <ProjectMethodRequest project={{ ...project, brief }} samples={[]} readSource={vi.fn()}
     lastRun={null} onBusy={vi.fn()} onRunChange={vi.fn()} onAuthored={vi.fn()}
     firstSample={firstSample}
-    hasMarginText={hasMarginText}
     markSet={markSet}
     measuringMargin={measuringMargin}
     sizeScope={sizeScope}
@@ -362,20 +359,32 @@ it('renders a crop and photo count for every learned template including second s
   }
 });
 
-it('shows the Text beside the product control only when the samples or set contain margin text (or the setting is already on)', () => {
-  const withoutText = render(<Request />);
-  expect(withoutText.queryByRole('group', { name: COPY.marginTextTitle })).toBeNull();
-  withoutText.unmount();
+it('has no blanket margin-text radio and shows approved marks with crops and per-mark Remove when saved on the look', async () => {
+  const withoutMarks = render(<Request />);
+  expect(withoutMarks.queryByText(/Leave it out/i)).toBeNull();
+  expect(withoutMarks.container.querySelector('[data-project-method-approved-margin-marks="true"]')).toBeNull();
+  withoutMarks.unmount();
 
-  const onChange = vi.fn();
-  const withText = render(<Request hasMarginText onSettingsCapture={onChange} />);
-  const group = within(withText.getByRole('group', { name: COPY.marginTextTitle }));
-  const keepInCheck = group.getByRole('radio', { name: COPY.marginTextCheck }) as HTMLInputElement;
-  const leaveOut = group.getByRole('radio', { name: COPY.marginTextLeaveOut }) as HTMLInputElement;
-  expect(keepInCheck.checked).toBe(true);
-  expect(leaveOut.checked).toBe(false);
-  expect(withText.getByText(COPY.marginTextHelp)).toBeTruthy();
+  const mark1Rgba = new Uint8Array(12 * 10 * 4);
+  for (let i = 0; i < 12 * 10; i++) mark1Rgba.set([40, 40, 40, 255], i * 4);
+  const mark2Rgba = new Uint8Array(14 * 10 * 4);
+  for (let i = 0; i < 14 * 10; i++) mark2Rgba.set([80, 60, 40, 255], i * 4);
+  const { buildApprovedMarginTextSetting, encodeApprovedMarginMarkPng } = await import('@/lib/automation/generalImage/methodBrandMarks');
+  const m1 = await encodeApprovedMarginMarkPng({ width: 12, height: 10, rgba: mark1Rgba });
+  const m2 = await encodeApprovedMarginMarkPng({ width: 14, height: 10, rgba: mark2Rgba });
+  const approved = await buildApprovedMarginTextSetting([m1, m2]);
 
-  fireEvent.click(leaveOut);
-  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ marginText: 'leave-out' }));
+  let latest: HandBuiltMethodSettings = { ...HAND_BUILT_DEFAULTS, name: 'Approved marks', request: '', marginText: approved };
+  const withMarks = render(<Request initialSettings={latest} onSettingsCapture={next => { latest = next; }} />);
+  expect(withMarks.getByText(COPY.approvedMarginMarksSummary(2))).toBeTruthy();
+  expect(withMarks.getAllByRole('button', { name: /Remove approved mark/i })).toHaveLength(2);
+
+  fireEvent.click(withMarks.getByRole('button', { name: COPY.removeApprovedMarginMarkLabel(0) }));
+  await waitFor(() => expect(withMarks.getByText(COPY.approvedMarginMarksSummary(1))).toBeTruthy());
+  expect(typeof latest.marginText).toBe('object');
+  if (typeof latest.marginText === 'object') expect(latest.marginText.marks).toHaveLength(1);
+
+  fireEvent.click(withMarks.getByRole('button', { name: COPY.removeApprovedMarginMarkLabel(0) }));
+  await waitFor(() => expect(latest.marginText).toBe('check'));
+  expect(withMarks.container.querySelector('[data-project-method-approved-margin-marks="true"]')).toBeNull();
 });

@@ -17,6 +17,7 @@ import { projectMethodTargetCurrent, projectMethodTargetHead, sameProjectMethodS
 import { projectMethodPublicationId } from './projectMethodTypes';
 import {
   decodeProjectMethodMarkLearningOutcome,
+  isMarginTextReviewOverride,
   methodProductPointDigest,
   methodReviewFailureDigest,
   PROJECT_METHOD_JOB_KIND,
@@ -123,7 +124,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           // The user can settle only the same held row they saw. A competing click or rerun cannot replace it.
           if (item.status !== 'skipped' || !item.needsCheck || item.methodFailureJson !== authority.reviewFailure
             || summary.activeOrdinal !== null || summary.skipped < 1 || !summary.needsCheck) return { status: 'invalid-transition' };
-          const allowedReviewPromotion = candidate.reviewOverride === 'margin-text-leave-out'
+          const allowedReviewPromotion = isMarginTextReviewOverride(candidate.reviewOverride)
             ? methodReviewFailureDigest(authority.reviewFailure, 'margin-text') === candidate.receipt.pixelDigest
               && candidate.receipt.derived?.marginTextLeftOut === true
             : candidate.reviewOverride === 'keep-size'
@@ -192,7 +193,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       nextFailureJson: string,
       nextReason: string,
     ): Promise<AutomationJobMutationResult> {
-      if (override !== 'margin-text-leave-out') return { status: 'invalid-transition' };
+      if (!isMarginTextReviewOverride(override)) return { status: 'invalid-transition' };
       const expectedPixelDigest = methodReviewFailureDigest(expectedFailureJson, 'margin-text');
       if (!expectedPixelDigest || !nextMarginTextRevealedFailureValid(nextFailureJson, expectedPixelDigest)) {
         return { status: 'invalid-transition' };

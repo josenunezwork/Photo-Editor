@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { queryOnlyReadPermission } from '@/automationRuntime/AutomationJobCoordinatorProvider';
-import { KEEP_SIZE_MIN_FILL } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { KEEP_SIZE_MIN_FILL, type GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { runLocalMethod, type LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -22,6 +22,11 @@ import { useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailIma
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import {
+  eligibleMarginTextOrdinals,
+  scanMarginTextGroupMarks,
+  type ScannedMarginTextMarks,
+} from './projectMethodReviewResolve';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
@@ -68,7 +73,8 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
   readonly onSelectInProject?: (photoIds: readonly string[]) => void;
-  readonly onLeaveOutMarginText?: (ordinals: readonly number[]) => void;
+  readonly scanMarginMarks?: (ordinals: readonly number[], signal: AbortSignal) => Promise<ScannedMarginTextMarks>;
+  readonly onLeaveOutMarginText?: (ordinals: readonly number[], marks: readonly GeneralImageMethodApprovedMarginMark[]) => void;
   readonly onFindLargerOriginals?: (rows: readonly ProjectMethodResultRow[]) => void;
   readonly onKeepOwnSize?: (ordinals: readonly number[]) => void;
 }
@@ -117,11 +123,18 @@ export function ProjectMethodNeedCheckGroups({
   onOpenInAsk,
   onTryGroupAgain,
   onSelectInProject,
+  scanMarginMarks,
   onLeaveOutMarginText,
   onFindLargerOriginals,
   onKeepOwnSize,
 }: ProjectMethodNeedCheckGroupsProps) {
   const [drafts, setDrafts] = useState<ReadonlyMap<number, RgbaPixels | null>>(() => new Map());
+  const [marginScan, setMarginScan] = useState<{
+    readonly key: string;
+    readonly result: ScannedMarginTextMarks | null;
+    readonly loading: boolean;
+  }>({ key: '', result: null, loading: false });
+  const [tickedMarginMarks, setTickedMarginMarks] = useState<ReadonlySet<string>>(() => new Set());
 
   const refs = useMemo(() => new Map(project.documents.map(ref => [ref.id, ref])), [project.documents]);
   const photoSizes = useMemo(
@@ -134,6 +147,46 @@ export function ProjectMethodNeedCheckGroups({
     () => groupNeedCheckRows(rows, { lookDefinition, parameters, photoSizes }),
     [rows, lookDefinition, parameters, photoSizes],
   );
+
+  const marginTextGroupOrdinals = useMemo(() => {
+    const group = groups.find(entry => entry.kind === 'margin-text');
+    if (!group || !terminal || !onLeaveOutMarginText) return [];
+    return group.rows.filter(row => eligiblePhotoIds.has(row.documentRefId)).map(row => row.ordinal);
+  }, [eligiblePhotoIds, groups, onLeaveOutMarginText, terminal]);
+  const marginScanKey = marginTextGroupOrdinals.length > 0 ? `${jobId}:${marginTextGroupOrdinals.join(',')}` : '';
+
+  useEffect(() => {
+    if (!marginScanKey) {
+      setMarginScan({ key: '', result: null, loading: false });
+      setTickedMarginMarks(new Set());
+      return;
+    }
+    const controller = new AbortController();
+    setMarginScan({ key: marginScanKey, result: null, loading: true });
+    setTickedMarginMarks(new Set());
+    const runScan = scanMarginMarks
+      ? scanMarginMarks(marginTextGroupOrdinals, controller.signal)
+      : scanMarginTextGroupMarks({
+          jobId,
+          ordinals: marginTextGroupOrdinals,
+          project,
+          database: automationJobsDatabase,
+          readSource: readDraftSource,
+          signal: controller.signal,
+        });
+    void runScan
+      .then(result => {
+        if (!controller.signal.aborted) {
+          setMarginScan({ key: marginScanKey, result, loading: false });
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setMarginScan({ key: marginScanKey, result: { overflow: false, marks: [], markIdsByOrdinal: new Map() }, loading: false });
+        }
+      });
+    return () => controller.abort();
+  }, [jobId, marginScanKey, marginTextGroupOrdinals, project, readDraftSource, scanMarginMarks]);
 
   useEffect(() => {
     const next = rows.find(row => !drafts.has(row.ordinal) && (
@@ -250,10 +303,15 @@ export function ProjectMethodNeedCheckGroups({
           group.rows.map(row => row.documentRefId).filter(id => eligiblePhotoIds.has(id)),
         )];
         const v6Artifact = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact : null;
-        const marginTextOrdinals = group.kind === 'margin-text' && v6Artifact?.marginText !== 'leave-out'
-          ? group.rows.filter(row => eligiblePhotoIds.has(row.documentRefId)).map(row => row.ordinal)
+        const isMarginTextGroup = group.kind === 'margin-text' && terminal && Boolean(onLeaveOutMarginText) && marginTextGroupOrdinals.length > 0;
+        const currentMarginScan = isMarginTextGroup && marginScan.key === marginScanKey ? marginScan : null;
+        const scannedMarginMarks = currentMarginScan?.result ?? null;
+        const eligibleMarginOrdinals = scannedMarginMarks
+          ? eligibleMarginTextOrdinals(scannedMarginMarks, tickedMarginMarks)
           : [];
-        const canLeaveOutMarginText = terminal && Boolean(onLeaveOutMarginText) && marginTextOrdinals.length > 0;
+        const selectedMarginMarks = scannedMarginMarks
+          ? scannedMarginMarks.marks.filter(option => tickedMarginMarks.has(option.id)).map(option => option.mark)
+          : [];
         const canFindLargerOriginals = terminal && Boolean(onFindLargerOriginals)
           && group.kind === 'would-enlarge' && group.rows.length > 0;
         const keepSizeEligibleOrdinals = group.kind === 'would-enlarge' && v6Artifact?.whenTooSmall !== 'keep-size'
@@ -285,19 +343,75 @@ export function ProjectMethodNeedCheckGroups({
               <span className="text-[12px] text-secondary">{group.fix}</span>
             </summary>
             <div className="grid gap-2.5 pt-2.5">
-              {canLeaveOutMarginText || canFindLargerOriginals || canKeepOwnSize || canTrySettings || canSelectInProject || showTooFewNote ? (
+              {isMarginTextGroup ? (
+                <div className="grid gap-2 rounded border border-border bg-panel-raised p-2.5" data-project-method-margin-marks-review="true">
+                  {currentMarginScan?.loading || !scannedMarginMarks ? (
+                    <p className="text-[12px] text-secondary" role="status">{COPY.scanningMarginMarks}</p>
+                  ) : scannedMarginMarks.overflow ? (
+                    <p className="text-[12px] text-secondary" data-project-method-margin-marks-overflow="true" role="status">
+                      {COPY.tooManyMarginMarks}
+                    </p>
+                  ) : scannedMarginMarks.marks.length === 0 ? (
+                    <p className="text-[12px] text-secondary" role="status">{COPY.noReviewableMarginMarks}</p>
+                  ) : (
+                    <>
+                      <ul className="flex flex-wrap gap-2" data-project-method-margin-marks-list="true">
+                        {scannedMarginMarks.marks.map((option, index) => {
+                          const checked = tickedMarginMarks.has(option.id);
+                          return (
+                            <li
+                              className="flex items-center gap-2 rounded border border-border bg-panel px-2 py-1.5"
+                              data-project-method-margin-mark={option.id}
+                              key={option.id}
+                            >
+                              <label className="flex cursor-pointer items-center gap-2 text-[12px] text-primary">
+                                <input
+                                  aria-label={COPY.marginMarkCheckboxLabel(index, option.photoCount)}
+                                  checked={checked}
+                                  disabled={busy}
+                                  onChange={event => {
+                                    const isChecked = event.currentTarget.checked;
+                                    setTickedMarginMarks(current => {
+                                      const next = new Set(current);
+                                      if (isChecked) next.add(option.id);
+                                      else next.delete(option.id);
+                                      return next;
+                                    });
+                                  }}
+                                  type="checkbox"
+                                />
+                                <span className="flex h-16 max-w-44 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
+                                  <img
+                                    alt={COPY.marginMarkCropAlt(index, option.photoCount)}
+                                    className="max-h-full max-w-full object-contain"
+                                    src={`data:image/png;base64,${option.mark.pngBase64}`}
+                                  />
+                                </span>
+                                <span className="whitespace-nowrap text-[11px] text-secondary">
+                                  {COPY.marginMarkOnPhotos(option.photoCount)}
+                                </span>
+                              </label>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          className={PRIMARY}
+                          data-project-method-group-action="leave-out-margin-text"
+                          disabled={busy || eligibleMarginOrdinals.length === 0}
+                          onClick={() => onLeaveOutMarginText?.(eligibleMarginOrdinals, selectedMarginMarks)}
+                          type="button"
+                        >
+                          {COPY.leaveOutTickedMarks(eligibleMarginOrdinals.length)}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : null}
+              {canFindLargerOriginals || canKeepOwnSize || canTrySettings || canSelectInProject || showTooFewNote ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  {canLeaveOutMarginText ? (
-                    <button
-                      className={PRIMARY}
-                      data-project-method-group-action="leave-out-margin-text"
-                      disabled={busy}
-                      onClick={() => onLeaveOutMarginText?.(marginTextOrdinals)}
-                      type="button"
-                    >
-                      {COPY.leaveOutMarginText(marginTextOrdinals.length)}
-                    </button>
-                  ) : null}
                   {canFindLargerOriginals ? (
                     <button
                       className={PRIMARY}

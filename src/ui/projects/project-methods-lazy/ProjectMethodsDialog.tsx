@@ -30,7 +30,8 @@ import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUr
   startProjectMethodRun, subscribeProjectMethodRunStarts, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
   type ProjectMethodSourceReader, type ProjectSampleOption, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MARGIN_TEXT_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
-import { brandMarkSetHasMarginText, documentContentVersionKey, learnProjectBrandMarks } from './projectMethodBrandMarks';
+import { documentContentVersionKey, learnProjectBrandMarks } from './projectMethodBrandMarks';
+import { removeApprovedMarginMarkFromLook } from './projectMethodReviewResolve';
 import { ProjectMethodRequest, projectMethodSettingsName, projectMethodSettingsSummary } from './ProjectMethodRequest';
 import { ProjectMethodDetectedMarks } from './ProjectMethodLogoControl';
 import { clearLastProjectMethodRun, ProjectMethodRecoveredReceipt, readLastProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
@@ -154,6 +155,11 @@ function sameLogoSettings(left: HandBuiltMethodSettings['logos'], right: HandBui
     && leftInsets.insetY === rightInsets.insetY;
 }
 
+function marginTextKey(value: HandControls['marginText']): string {
+  const effective = value ?? HAND_BUILT_MARGIN_TEXT_DEFAULT;
+  return typeof effective === 'object' ? effective.leaveOut : effective;
+}
+
 function sameHandSettings(left: HandControls, right: HandControls): boolean {
   const leftSize = left.size ?? HAND_BUILT_DEFAULTS.size;
   const rightSize = right.size ?? HAND_BUILT_DEFAULTS.size;
@@ -166,7 +172,7 @@ function sameHandSettings(left: HandControls, right: HandControls): boolean {
     && (left.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT) === (right.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT)
     && leftSmall === rightSmall
     && (leftSmall !== 'keep-size' || (left.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL) === (right.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL))
-    && (left.marginText ?? HAND_BUILT_MARGIN_TEXT_DEFAULT) === (right.marginText ?? HAND_BUILT_MARGIN_TEXT_DEFAULT);
+    && marginTextKey(left.marginText) === marginTextKey(right.marginText);
 }
 
 function withAuthoredSettings(current: HandBuiltMethodSettings, authored: GeneralImageMethodVersion): HandBuiltMethodSettings {
@@ -452,6 +458,34 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     }
     return result;
   }, [project.id]);
+  const [removingMarginMark, setRemovingMarginMark] = useState<{ readonly methodId: string; readonly sha256: string } | null>(null);
+  const [removeMarginMarkError, setRemoveMarginMarkError] = useState<{ readonly methodId: string; readonly message: string } | null>(null);
+  const removeSavedApprovedMarginMark = async (method: SavedProjectMethod, markSha256: string) => {
+    if (removingMarginMark) return;
+    setRemovingMarginMark({ methodId: method.methodId, sha256: markSha256 });
+    setRemoveMarginMarkError(current => current?.methodId === method.methodId ? null : current);
+    try {
+      const outcome = await removeApprovedMarginMarkFromLook({
+        project,
+        savedMethod: method,
+        markSha256,
+        readSource,
+        subjectEvidence: browserProjectMethodSubjectEvidence,
+      });
+      if (!live.current) return;
+      if (outcome.status === 'saved' || outcome.status === 'already-set') {
+        await rereadSaved(true);
+      } else {
+        setRemoveMarginMarkError({ methodId: method.methodId, message: COPY.removeApprovedMarginMarkFailed });
+      }
+    } catch {
+      if (live.current) {
+        setRemoveMarginMarkError({ methodId: method.methodId, message: COPY.removeApprovedMarginMarkFailed });
+      }
+    } finally {
+      if (live.current) setRemovingMarginMark(null);
+    }
+  };
   const reload = async () => {
     const result = await rereadSaved();
     if (result === undefined) return;
@@ -1321,6 +1355,49 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 </div>
               </div>
               {latest.stale ? <p className="text-[12px] text-secondary">{COPY.staleLook}</p> : null}
+              {latest.version.definition.schema === 'general-image-method-v6'
+                && typeof latest.version.definition.artifact.marginText === 'object'
+                && latest.version.definition.artifact.marginText.marks.length > 0 ? (
+                <div className="grid gap-1.5 border-t border-border pt-2 text-[11px] text-secondary" data-project-method-saved-margin-marks={method.methodId}>
+                  <p className="font-medium text-primary">
+                    {COPY.approvedMarginMarksSummary(latest.version.definition.artifact.marginText.marks.length)}
+                  </p>
+                  <ul className="flex flex-wrap gap-2">
+                    {latest.version.definition.artifact.marginText.marks.map((mark, index) => {
+                      const isRemoving = removingMarginMark?.methodId === method.methodId && removingMarginMark.sha256 === mark.sha256;
+                      return (
+                        <li
+                          className="flex items-center gap-2 rounded border border-border bg-panel px-2 py-1"
+                          data-project-method-approved-margin-mark={mark.sha256}
+                          key={mark.sha256}
+                        >
+                          <span className="flex h-12 max-w-36 min-w-12 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
+                            <img
+                              alt={COPY.approvedMarginMarkAlt(index, mark.width, mark.height)}
+                              className="max-h-full max-w-full object-contain"
+                              src={`data:image/png;base64,${mark.pngBase64}`}
+                            />
+                          </span>
+                          {!latest.stale ? (
+                            <button
+                              aria-label={COPY.removeApprovedMarginMarkLabel(index)}
+                              className={BUTTON}
+                              disabled={Boolean(removingMarginMark)}
+                              onClick={() => void removeSavedApprovedMarginMark(method, mark.sha256)}
+                              type="button"
+                            >
+                              {isRemoving ? COPY.removingApprovedMarginMark : COPY.removeApprovedMarginMark}
+                            </button>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {removeMarginMarkError?.methodId === method.methodId ? (
+                    <p className="text-secondary" role="status">{removeMarginMarkError.message}</p>
+                  ) : null}
+                </div>
+              ) : null}
               {renaming?.method.methodId === method.methodId ? renameForm(true) : null}
               {expanded === method.methodId ? <ul className="grid gap-1">
                 {method.versions.map(entry => <li className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-primary" key={entry.version.contentDigest}>
@@ -1425,10 +1502,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         photoSize={photoDefaults.size} exactPhotoSize={Boolean(photoDefaults.size && sourcePhotos.some(photo => sameProjectMethodSize(photo, photoDefaults.size!)))}
         measuredMargin={automaticSettings && !marginEdited && photoDefaults.measured && Boolean(photoDefaults.size && sameProjectMethodSize(size, photoDefaults.size))}
         measuringMargin={measuringMargin}
-        hasMarginText={brandMarkSetHasMarginText(markSet)
-          || Boolean(assessedOptions?.some(option => option.subjectRefusal?.reason === 'margin-text'))
-          || trials.some(t => Boolean(t.trial?.result?.receipt?.failures?.includes('margin-text'))
-            || t.trial?.result?.receipt?.derived?.marginTextLeftOut === true)}
         markScopeLabel={markScopeLabel}
         markSet={markSet}
         firstSample={documentById.get(samples[0] ?? '')}

@@ -180,7 +180,7 @@ export function instantiateGeneralImageMethodComposition(definition: GeneralImag
   return parseGeneralImageCompositionPlan(plan);
 }
 const budget = { maxDepth: 12, maxNodes: 1000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 };
-const recipeBudget = { ...budget, maxDepth: 16, maxNodes: 4000 };
+const recipeBudget = { ...budget, maxDepth: 16, maxNodes: 4000, maxStringCodeUnits: 185000, maxUtf8Bytes: 200000 };
 export function digestGeneralImageMethodDefinition(definition: GeneralImageMethodDefinition): Promise<string> { return sha256Text(canonicalStableJson(definition, definition.schema === SCHEMA_V6 ? recipeBudget : budget), { domain: definition.schema }); }
 export function digestGeneralImageMethodInvocation(invocation: GeneralImageMethodInvocation): Promise<string> { return sha256Text(canonicalStableJson(invocation, budget), { domain: 'general-image-method-invocation-v1' }); }
 export function parseGeneralImageMethodExecution(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageMethodExecution | null {

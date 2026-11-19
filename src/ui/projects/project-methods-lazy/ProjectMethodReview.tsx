@@ -4,7 +4,8 @@ import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
   type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
-import { deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import type { GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { parseStoredMethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
@@ -18,7 +19,11 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectMethodReviewIsLive, projectMethodReviewStopped } from '@/ui/projects/projectMethodReviewModel';
 import { isProjectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
-import type { ProjectMethodRekeepEditorRefusal, ProjectMethodReviewOverride } from '@/lib/automation/project/jobs/projectMethodTypes';
+import {
+  isMarginTextReviewOverride,
+  type ProjectMethodRekeepEditorRefusal,
+  type ProjectMethodReviewOverride,
+} from '@/lib/automation/project/jobs/projectMethodTypes';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import type { ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -28,7 +33,11 @@ import { FindLargerOriginalsDialog, type LargerOriginalFileItem } from './FindLa
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
-import { resolveNeedCheckGroupInReview, saveMarginTextLeaveOutToLook } from './projectMethodReviewResolve';
+import {
+  resolveNeedCheckGroupInReview,
+  saveApprovedMarginMarksToLook,
+  scanMarginTextGroupMarks,
+} from './projectMethodReviewResolve';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
@@ -428,16 +437,48 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       setActivity(null);
     }
   };
+  const resolveMarginText = async (
+    ordinals: readonly number[],
+    selectedMarks: readonly GeneralImageMethodApprovedMarginMark[],
+  ) => {
+    if (busy || !terminal || !ordinals.length || !selectedMarks.length) return;
+    const existingSetting = lookDefinition?.schema === 'general-image-method-v6'
+      ? lookDefinition.artifact.marginText
+      : undefined;
+    const existingMarks = typeof existingSetting === 'object' ? existingSetting.marks : [];
+    const bySha = new Map<string, GeneralImageMethodApprovedMarginMark>();
+    for (const mark of existingMarks) bySha.set(mark.sha256, mark);
+    for (const mark of selectedMarks) bySha.set(mark.sha256, mark);
+    let marginText;
+    try {
+      marginText = await buildApprovedMarginTextSetting([...bySha.values()]);
+    } catch {
+      return;
+    }
+    await resolveGroup({ kind: 'margin-text-leave-out', marginText }, ordinals);
+  };
+  const scanReviewMarginMarks = useCallback(
+    (ordinals: readonly number[], signal: AbortSignal) => scanMarginTextGroupMarks({
+      jobId,
+      ordinals,
+      project,
+      database: automationJobsDatabase,
+      readSource: (proj, id) => readProjectMethodSource(proj, id, { ensureReadPermission }),
+      signal,
+    }),
+    [jobId, project],
+  );
   const saveMarginTextToLook = async () => {
-    if (busy || !savedMethod) return;
+    if (busy || !savedMethod || !isMarginTextReviewOverride(groupResolveNotice?.override)) return;
     setActivity({ kind: 'save-look' });
     setGroupResolveNotice(current => current ? { ...current, saveState: 'saving' } : current);
     try {
       const persistedMarkSet = await automationJobsDatabase.readProjectMethodMarkSetJson?.(jobId).catch(() => null);
       const markSet = persistedMarkSet ? deserializeBrandMarkSet(persistedMarkSet) : undefined;
-      const outcome = await saveMarginTextLeaveOutToLook({
+      const outcome = await saveApprovedMarginMarksToLook({
         project,
         savedMethod,
+        approvedMarks: groupResolveNotice.override.marginText.marks,
         readSource: (proj, id) => readProjectMethodSource(proj, id, { ensureReadPermission }),
         subjectEvidence: browserProjectMethodSubjectEvidence,
         markSet: markSet ?? undefined,
@@ -463,12 +504,17 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   };
   const latestSavedDef = savedMethod?.versions.at(-1)?.version.definition;
   const latestSavedArtifact = latestSavedDef?.schema === 'general-image-method-v6' ? latestSavedDef.artifact : null;
+  const savedApprovedShas = new Set(
+    typeof latestSavedArtifact?.marginText === 'object'
+      ? latestSavedArtifact.marginText.marks.map(mark => mark.sha256)
+      : [],
+  );
   const canSaveMarginTextToLook = Boolean(
-    groupResolveNotice?.override === 'margin-text-leave-out'
+    isMarginTextReviewOverride(groupResolveNotice?.override)
     && groupResolveNotice.promoted > 0
     && savedMethod
     && latestSavedArtifact
-    && latestSavedArtifact.marginText !== 'leave-out',
+    && groupResolveNotice.override.marginText.marks.some(mark => !savedApprovedShas.has(mark.sha256)),
   );
   const prepared = rows.filter(isPrepared);
   const kept = prepared.filter(row => row.state === 'kept').length;
@@ -568,7 +614,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     {groupResolveNotice ? (
       <div className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2 text-[12px]" data-project-method-group-resolve-banner="true" role="status">
         <span className="text-primary">
-          {groupResolveNotice.override === 'margin-text-leave-out'
+          {isMarginTextReviewOverride(groupResolveNotice.override)
             ? COPY.marginTextResolvedSummary(groupResolveNotice.promoted, groupResolveNotice.total)
             : COPY.keepOwnSizeSummary(groupResolveNotice.promoted, groupResolveNotice.total)}
         </span>
@@ -682,7 +728,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           }));
         }}
         onKeepOwnSize={ordinals => void resolveGroup('keep-size', ordinals)}
-        onLeaveOutMarginText={ordinals => void resolveGroup('margin-text-leave-out', ordinals)}
+        onLeaveOutMarginText={(ordinals, marks) => void resolveMarginText(ordinals, marks)}
         onOpenInAsk={onOpenInAsk ? documentRefId => { if (engineConnected()) onOpenInAsk(documentRefId); } : undefined}
         onOpenInEditor={onOpenInEditor}
         onSelectInProject={onSelectInProject}
@@ -690,6 +736,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         parameters={proofParameters}
         project={project}
         rows={checks}
+        scanMarginMarks={scanReviewMarginMarks}
         terminal={terminal}
       />
     </section> : null}
@@ -705,7 +752,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           ? COPY.undoing
           : activity.kind === 'save-look' ? COPY.savingMarginTextForLook
           : activity.kind === 'group-resolve'
-            ? (activity.override === 'margin-text-leave-out'
+            ? (isMarginTextReviewOverride(activity.override)
               ? COPY.leavingOutMarginText(activity.done, activity.total)
               : COPY.keepingOwnSize(activity.done, activity.total))
           : activity.kind === 'undo-all' ? COPY.undoAllProgress(activity.done, activity.total)
