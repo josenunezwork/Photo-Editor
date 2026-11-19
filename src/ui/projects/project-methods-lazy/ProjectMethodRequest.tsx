@@ -161,27 +161,27 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           ) : null}
         </div>
         {!sizeIssue ? (
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[11px] text-secondary" data-project-method-enlargement="true">
-            <span>{COPY.enlargementSummary(COPY.enlargementValue(maxEnlargement))}</span>
-            <details className="inline-block">
-              <summary className="focus-ring w-fit cursor-pointer rounded text-[11px] text-secondary underline underline-offset-2 hover:text-primary">{COPY.enlargementAdjust}</summary>
-              <div className="mt-1.5 flex items-center gap-2 text-[12px] text-primary">
-                <label className="flex items-center gap-2">
-                  <span>{COPY.enlargementSliderLabel}</span>
-                  <input
-                    aria-valuetext={COPY.enlargementValue(maxEnlargement)}
-                    max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement}
-                    min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minEnlargement}
-                    onChange={event => onSettingsChange({ ...settings, maxEnlargement: Math.round(Number(event.currentTarget.value) * 100) / 100 })}
-                    step={0.05}
-                    type="range"
-                    value={maxEnlargement}
-                  />
-                  <span aria-hidden="true" className="tabular-nums text-secondary">{COPY.enlargementValue(maxEnlargement)}</span>
-                </label>
-              </div>
-            </details>
-          </div>
+          <details className="w-fit text-[11px] text-secondary" data-project-method-enlargement="true">
+            <summary className="focus-ring flex w-fit cursor-pointer list-none items-baseline gap-2 rounded [&::-webkit-details-marker]:hidden">
+              <span>{COPY.enlargementSummary(COPY.enlargementValue(maxEnlargement))}</span>
+              <span className="underline underline-offset-2 hover:text-primary">{COPY.enlargementAdjust}</span>
+            </summary>
+            <div className="mt-1.5 flex items-center gap-2 text-[12px] text-primary">
+              <label className="flex items-center gap-2">
+                <span>{COPY.enlargementSliderLabel}</span>
+                <input
+                  aria-valuetext={COPY.enlargementValue(maxEnlargement)}
+                  max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement}
+                  min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minEnlargement}
+                  onChange={event => onSettingsChange({ ...settings, maxEnlargement: Math.round(Number(event.currentTarget.value) * 100) / 100 })}
+                  step={0.05}
+                  type="range"
+                  value={maxEnlargement}
+                />
+                <span aria-hidden="true" className="tabular-nums text-secondary">{COPY.enlargementValue(maxEnlargement)}</span>
+              </label>
+            </div>
+          </details>
         ) : null}
         {!sizeIssue && smallerCount ? <p className="text-[11px] text-secondary" id={largerSizeId} role="status">{COPY.largerSizeWarning(smallerCount)}</p> : null}
         {!sizeIssue && shrunkPhotos.length && shrunkOrigin ? <p className="text-[11px] text-secondary" id={smallerResultId} role="status">

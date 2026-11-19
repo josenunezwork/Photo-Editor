@@ -303,8 +303,8 @@ export function ProjectMethodLogoControl({
                     />
                   </label>
 
-                  <label className="grid w-44 gap-1 text-[12px] text-primary">
-                    <span>
+                  <label className="grid w-52 gap-1 text-[12px] text-primary">
+                    <span className="whitespace-nowrap">
                       {COPY.logoInsetLabel}{' '}
                       <span aria-hidden="true" className="tabular-nums text-secondary">{COPY.logoInsetValue(insetPercent, insetPixels)}</span>
                     </span>

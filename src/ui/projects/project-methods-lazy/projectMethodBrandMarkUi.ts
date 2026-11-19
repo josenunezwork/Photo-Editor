@@ -1,4 +1,5 @@
 import {
+  BRAND_MARK_LEARN_MAX_EDGE,
   createBrandMarkLearner,
   encodeReplacementMarkPng,
   findBrandMark,
@@ -14,6 +15,7 @@ import { MAX_PROJECT_METHOD_TARGETS } from '@/lib/automation/project/jobs/projec
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
+import { loadProjectDocumentFittedComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
@@ -53,7 +55,7 @@ function blobFromDataUrl(dataUrl: string): Blob | null {
   }
 }
 
-async function decodeBitmapToRgba(blob: Blob): Promise<BrandMarkRaster | null> {
+async function decodeBitmapToRgba(blob: Blob, maxEdge?: number): Promise<BrandMarkRaster | null> {
   if (typeof createImageBitmap !== 'function') return null;
   let bitmap: ImageBitmap;
   try {
@@ -62,13 +64,15 @@ async function decodeBitmapToRgba(blob: Blob): Promise<BrandMarkRaster | null> {
     return null;
   }
   try {
-    const { width, height } = bitmap;
+    const scale = maxEdge ? Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height)) : 1;
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
     if (width < 1 || height < 1) return null;
     if (typeof OffscreenCanvas !== 'undefined') {
       const canvas = new OffscreenCanvas(width, height);
       const ctx = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
       if (!ctx) return null;
-      ctx.drawImage(bitmap, 0, 0);
+      ctx.drawImage(bitmap, 0, 0, width, height);
       const imageData = ctx.getImageData(0, 0, width, height);
       return { width, height, rgba: new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength) };
     }
@@ -78,7 +82,7 @@ async function decodeBitmapToRgba(blob: Blob): Promise<BrandMarkRaster | null> {
       canvas.height = height;
       const ctx = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
       if (!ctx) return null;
-      ctx.drawImage(bitmap, 0, 0);
+      ctx.drawImage(bitmap, 0, 0, width, height);
       const imageData = ctx.getImageData(0, 0, width, height);
       return { width, height, rgba: new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength) };
     }
@@ -98,9 +102,35 @@ async function decodeDataUrlRgba(dataUrl: string | null): Promise<BrandMarkRaste
   return decoded && decoded.width >= 32 && decoded.height >= 32 ? decoded : null;
 }
 
+async function decodeProjectPhotoForBrandMarks(
+  ref: LibraryDocumentRef,
+  fallbackThumbUrl: string | null,
+): Promise<BrandMarkRaster | null> {
+  if (ref.source.kind === 'snapshot') {
+    const fitted = await loadProjectDocumentFittedComposite(ref.source.tileDocumentId, BRAND_MARK_LEARN_MAX_EDGE);
+    if (fitted && fitted.pixels.width >= 32 && fitted.pixels.height >= 32) {
+      const { width, height, data } = fitted.pixels;
+      return { width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
+    }
+  } else if (ref.source.kind === 'handle') {
+    try {
+      const granted = await ref.source.handle.queryPermission?.({ mode: 'read' }) === 'granted';
+      if (granted) {
+        const file = await ref.source.handle.getFile();
+        const probed = await probeImageDimensionsFast(file).catch(() => null);
+        if (!probed || probed.width * probed.height <= 64_000_000) {
+          const decoded = await decodeBitmapToRgba(file, BRAND_MARK_LEARN_MAX_EDGE);
+          if (decoded && decoded.width >= 32 && decoded.height >= 32) return decoded;
+        }
+      }
+    } catch { /* Fall back to the stored thumbnail below. */ }
+  }
+  return decodeDataUrlRgba(fallbackThumbUrl);
+}
+
 /**
- * Learns repeating corner brand marks from stored project thumbnails on this device.
- * Decodes data URLs in-document (avoiding `fetch(data:)` under strict CSP) and never prompts for file access.
+ * Learns repeating corner brand marks across project photos on this device using bounded fitted composites
+ * (`<= BRAND_MARK_LEARN_MAX_EDGE`), falling back to CSP-safe thumbnail decoding without prompting for file access.
  */
 export async function learnProjectThumbnailBrandMarks(
   refs: readonly LibraryDocumentRef[],
@@ -124,9 +154,9 @@ export async function learnProjectThumbnailBrandMarks(
     const slice = bounded.slice(offset, offset + THUMB_READ_BATCH);
     const urls = await localThumbnailDataUrls(slice);
     signal?.throwIfAborted();
-    for (const url of urls) {
+    for (let i = 0; i < slice.length; i++) {
       signal?.throwIfAborted();
-      const raster = await decodeDataUrlRgba(url);
+      const raster = await decodeProjectPhotoForBrandMarks(slice[i]!, urls[i] ?? null);
       if (raster) learner.add(raster);
       else unreadablePhotos++;
       processed++;
@@ -374,7 +404,7 @@ export async function loadSampleCornerPreviewSource(
   if (!ref) return null;
   const dataUrl = await localThumbnailDataUrl(ref);
   signal?.throwIfAborted();
-  const pixels = await decodeDataUrlRgba(dataUrl);
+  const pixels = await decodeProjectPhotoForBrandMarks(ref, dataUrl);
   signal?.throwIfAborted();
   if (!pixels) return null;
   const found = markSet?.templates.length ? findBrandMark(pixels, markSet) : null;
