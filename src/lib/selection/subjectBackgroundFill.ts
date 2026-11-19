@@ -321,7 +321,7 @@ function filterKeptStudioShadowField(input: {
   readonly darkening: Float32Array;
   readonly srgbDrop: Float32Array;
   readonly alpha: Float32Array;
-  readonly distSq: Float32Array;
+  readonly distSq: Float64Array;
   readonly maxReach: number;
   readonly productTop: number;
   readonly width: number;

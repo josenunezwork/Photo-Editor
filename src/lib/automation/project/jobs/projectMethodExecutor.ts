@@ -113,7 +113,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         const source = await ports.readSource(project!, target.documentRefId);
         guard.assertActive();
         const witness = await methodSampleWitness(projectMethodSource(target).id, source);
-        if (methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
+        if (!witness || methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
         else {
           let markEvidence: LocalMethodSource['markEvidence'];
           if (learnedMarkSet) {
