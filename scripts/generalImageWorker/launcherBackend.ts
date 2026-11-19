@@ -5,7 +5,7 @@ import { createGeminiGeneralImageProviderBackend } from './geminiProvider';
 import { createGeminiRoutingPolicy } from './geminiProviderRouting';
 import { createClaudeCliGeneralImageProviderBackend, type ClaudeCliRouteConfiguration } from './claudeCliProvider';
 import { createCodexCliGeneralImageProviderBackend, type CodexCliRouteConfiguration } from './codexCliProvider';
-import { CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
+import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
 import { createGeminiFullFrameImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
 import { createGeminiVariantRanker } from './geminiVariantRanker';
 import { createImageEditBestOfService, IMAGE_EDIT_BEST_OF_MAX_ARMS } from './imageEditBestOf';
@@ -16,9 +16,10 @@ import type { GeneralImageWorkerBackend } from './service';
 export const GENERAL_IMAGE_PLANNER_PROVIDERS = ['openai', 'gemini', 'claude-cli', 'codex-cli'] as const;
 export type GeneralImagePlannerProvider = typeof GENERAL_IMAGE_PLANNER_PROVIDERS[number];
 export function generalImagePlannerUsesCli(provider: GeneralImagePlannerProvider): provider is 'claude-cli' | 'codex-cli' { return provider === 'claude-cli' || provider === 'codex-cli'; }
-/** Planner/critic speed tier; defaults to standard (`default`) until explicitly opted into `fast`. */
+/** Planner/critic speed tier; defaults to `fast` unless explicitly set to `default`. */
 export const GENERAL_IMAGE_MODEL_SERVICE_TIERS = CODEX_CLI_SERVICE_TIERS;
 export type GeneralImageModelServiceTier = CodexCliServiceTier;
+export const GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER: GeneralImageModelServiceTier = CODEX_CLI_DEFAULT_SERVICE_TIER;
 
 export interface GeneralImageLauncherBackendConfiguration {
   readonly plannerProvider: GeneralImagePlannerProvider;
@@ -26,7 +27,7 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly plannerExecutable?: string;
   /** CLI planners only: the size and sha256 (and, for codex-cli, the exact --version line) of a build approved for this run in place of the built-in pin. */
   readonly plannerExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string }>;
-  /** Planner/critic service tier (default: 'default'). */
+  /** Planner/critic service tier (default: 'fast'). */
   readonly modelServiceTier?: GeneralImageModelServiceTier;
   readonly imageProvider: 'openai' | 'gemini';
   readonly imageCost: number | null;

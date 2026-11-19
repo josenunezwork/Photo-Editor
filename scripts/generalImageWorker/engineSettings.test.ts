@@ -81,11 +81,11 @@ describe('engine startup check', () => {
       '--sam31-python', '/s/python', '--sam31-checkpoint', '/s/w.pt', '--sam31-code-root', '/s/code'], ports());
     expect(checks.map(check => [check.name, check.ok])).toEqual([['Container runtime', true], ['Sandbox image', true], ['Named helpers', true], ['Object detection', true], ['Planner', true], ['Image service', true]]);
     expect(checks[4]!.detail).toContain('/opt/codex');
-    expect(checks[4]!.detail).toContain('Service tier: default.');
+    expect(checks[4]!.detail).toContain('Service tier: fast (codex ultrafast).');
     expect(checks[4]!.detail).toContain('first request');
   });
 
-  it('persists model-service-tier and reports the active speed tier in engine doctor', async () => {
+  it('persists model-service-tier, defaults to fast, and reports explicit default in engine doctor', async () => {
     expect(parseEngineSettings('{"planner-provider":"codex-cli","model-service-tier":"fast"}')).toEqual({
       'planner-provider': 'codex-cli', 'model-service-tier': 'fast',
     });
@@ -98,6 +98,12 @@ describe('engine startup check', () => {
     expect(mergeEngineSettings(['--model-service-tier', 'default'], { 'model-service-tier': 'fast' })).toEqual([
       '--model-service-tier', 'default',
     ]);
+    const implicitFast = (await engineDoctor(['--planner-provider', 'codex-cli'], ports())).find(c => c.name === 'Planner');
+    expect(implicitFast?.ok).toBe(true);
+    expect(implicitFast?.detail).toContain('Service tier: fast (codex ultrafast).');
+    const explicitDefault = (await engineDoctor(['--planner-provider', 'codex-cli', '--model-service-tier', 'default'], ports())).find(c => c.name === 'Planner');
+    expect(explicitDefault?.ok).toBe(true);
+    expect(explicitDefault?.detail).toContain('Service tier: default.');
     const fast = (await engineDoctor(['--planner-provider', 'codex-cli', '--model-service-tier', 'fast'], ports())).find(c => c.name === 'Planner');
     expect(fast?.ok).toBe(true);
     expect(fast?.detail).toContain('Service tier: fast (codex ultrafast).');

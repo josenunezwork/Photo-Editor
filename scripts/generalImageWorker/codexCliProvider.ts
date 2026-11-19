@@ -11,7 +11,7 @@ import { createPlannerRoutingPolicy } from './policyIdentity';
 import { admitCodexStream, CODEX_CLI_DEFAULT_MODEL, projectCodexRequest, type CodexCliStreamDiagnostic } from './codexCliProtocol';
 import { PlannerExecutableProfileError } from './claudeCliProcess';
 import {
-  CodexCliCleanupUncertainError, CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_EFFORTS, CODEX_CLI_PROFILE, CODEX_CLI_SERVICE_TIERS, runCodexCliProcess, verifyCodexExecutable,
+  CodexCliCleanupUncertainError, CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_PROFILE, CODEX_CLI_SERVICE_TIERS, runCodexCliProcess, verifyCodexExecutable,
   type CodexCliEffort, type CodexCliExecutableProfile, type CodexCliServiceTier, type CodexProcessReceipt, type VerifiedClaudeExecutable,
 } from './codexCliProcess';
 
@@ -50,7 +50,7 @@ export interface CodexCliGeneralImageProviderOptions {
   readonly executablePath?: string;
   readonly workerId: string;
   readonly routes?: CodexCliRouteConfiguration;
-  /** Planner/critic speed tier: default (standard) or fast (maps to codex service_tier="ultrafast"). */
+  /** Planner/critic speed tier: fast (default; maps to codex service_tier="ultrafast") or default (standard). */
   readonly serviceTier?: CodexCliServiceTier;
   readonly maxRepairCallsPerTask?: number;
   readonly maxConcurrentModelCalls?: number;
@@ -96,7 +96,7 @@ const aborted = () => new DOMException('The operation was aborted.', 'AbortError
 export function createCodexCliGeneralImageProviderBackend(options: CodexCliGeneralImageProviderOptions): GeneralImageProviderBackend {
   if (!isAbsolute(options.executablePath ?? CODEX_CLI_DEFAULT_EXECUTABLE)) throw new Error('The planner executable path must be absolute.');
   const path = options.executablePath ?? CODEX_CLI_DEFAULT_EXECUTABLE, profile = options.executableProfile ?? CODEX_CLI_PROFILE;
-  const serviceTier = options.serviceTier ?? 'default';
+  const serviceTier = options.serviceTier ?? CODEX_CLI_DEFAULT_SERVICE_TIER;
   if (!CODEX_CLI_SERVICE_TIERS.includes(serviceTier)) throw new Error('Invalid Codex CLI routing configuration.');
   const routes = resolveCodexCliRoutes(options.routes), policy = createCodexCliRoutingPolicy(options);
   const turnTimeoutMs = bounded(options.turnTimeoutMs, 300_000, 10_000, 900_000);

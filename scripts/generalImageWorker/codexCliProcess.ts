@@ -13,6 +13,8 @@ export const CODEX_CLI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as cons
 export type CodexCliEffort = typeof CODEX_CLI_EFFORTS[number];
 export const CODEX_CLI_SERVICE_TIERS = Object.freeze(['default', 'fast'] as const);
 export type CodexCliServiceTier = typeof CODEX_CLI_SERVICE_TIERS[number];
+/** Default planner/critic speed tier: fast unless explicitly overridden to default. */
+export const CODEX_CLI_DEFAULT_SERVICE_TIER: CodexCliServiceTier = 'fast';
 /** Installed codex-cli (0.169.0) exposes `ultrafast` as the fastest `service_tier` on gpt-6.2-sol. */
 export const CODEX_CLI_FAST_SERVICE_TIER = 'ultrafast' as const;
 const CODEX_CLI_SPEED_FEATURES = new Set(['fast_mode', 'ultrafast_mode']);
@@ -59,7 +61,7 @@ export async function verifyCodexExecutable(path: string, signal: AbortSignal, d
   return verified;
 }
 export function codexCliArguments(input: { model: string; effort: CodexCliEffort; serviceTier?: CodexCliServiceTier; workspace: string; schemaPath: string; lastMessagePath: string; imagePaths: readonly string[] }): string[] {
-  const serviceTier = input.serviceTier ?? 'default';
+  const serviceTier = input.serviceTier ?? CODEX_CLI_DEFAULT_SERVICE_TIER;
   if (!/^gpt-[a-z0-9.-]{1,80}$/.test(input.model) || !CODEX_CLI_EFFORTS.includes(input.effort) || !CODEX_CLI_SERVICE_TIERS.includes(serviceTier) || input.imagePaths.length > 16 || !isAbsolute(input.workspace) || resolve(input.workspace) !== input.workspace) throw new Error('Invalid planner process configuration.');
   for (const path of [input.schemaPath, input.lastMessagePath, ...input.imagePaths]) {
     const rel = relative(input.workspace, path);

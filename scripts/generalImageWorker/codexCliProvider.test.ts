@@ -62,11 +62,13 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     expect(observer.mock.calls[0]![0]).toMatchObject({ stage: 'validated', delivery: 'pending', route: 'routine', effort: 'low', chargedMicros: 0 });
     expect(Object.isFrozen(observer.mock.calls[0]![0])).toBe(true);
     const call = vi.mocked(runCodexCliProcess).mock.calls[0]![0];
-    expect(call).toMatchObject({ model: MODEL, effort: 'low', serviceTier: 'default', executable: identity });
+    expect(call).toMatchObject({ model: MODEL, effort: 'low', serviceTier: 'fast', executable: identity });
   });
-  it('forwards serviceTier fast to the process runner and refuses invalid tiers', async () => {
+  it('forwards explicit serviceTier default or fast to the process runner and refuses invalid tiers', async () => {
+    await backend({ serviceTier: 'default' }).propose(request, signal());
+    expect(vi.mocked(runCodexCliProcess).mock.calls[0]![0]).toMatchObject({ serviceTier: 'default' });
     await backend({ serviceTier: 'fast' }).propose(request, signal());
-    expect(vi.mocked(runCodexCliProcess).mock.calls[0]![0]).toMatchObject({ serviceTier: 'fast' });
+    expect(vi.mocked(runCodexCliProcess).mock.calls[1]![0]).toMatchObject({ serviceTier: 'fast' });
     expect(() => backend({ serviceTier: 'turbo' as never })).toThrow();
   });
   it('defaults planner and routine critic routes to low effort and expert-critic to medium, and honours per-route overrides', async () => {

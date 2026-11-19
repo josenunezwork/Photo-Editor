@@ -16,7 +16,7 @@ import { promisify } from 'node:util';
 import { CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
 import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
-import { GENERAL_IMAGE_MODEL_SERVICE_TIERS, GENERAL_IMAGE_PLANNER_PROVIDERS, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration, type GeneralImageModelServiceTier, type GeneralImagePlannerProvider } from './launcherBackend';
+import { GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER, GENERAL_IMAGE_MODEL_SERVICE_TIERS, GENERAL_IMAGE_PLANNER_PROVIDERS, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration, type GeneralImageModelServiceTier, type GeneralImagePlannerProvider } from './launcherBackend';
 import { generalImageLauncherCredentials, generalImageLauncherCredentialSource, launcherCredentialErrors, type GeneralImageCredentialSource } from './launcherCredentials';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
 
@@ -257,7 +257,7 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
     : null;
   const rawServiceTier = flag(args, 'model-service-tier');
   const serviceTier: GeneralImageModelServiceTier | null = rawServiceTier === null
-    ? 'default'
+    ? GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER
     : (GENERAL_IMAGE_MODEL_SERVICE_TIERS as readonly string[]).includes(rawServiceTier)
       ? rawServiceTier as GeneralImageModelServiceTier
       : null;

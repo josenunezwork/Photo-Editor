@@ -27,17 +27,24 @@ afterEach(async () => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) 
 const args = { model: 'gpt-6-astra', effort: 'low' as const, workspace: '/tmp/gia-codex-fastAB', schemaPath: '/tmp/gia-codex-fastAB/schema.json', lastMessagePath: '/tmp/gia-codex-fastAB/last-message.json', imagePaths: ['/tmp/gia-codex-fastAB/image-01.png'] };
 const invoke = (executable: VerifiedClaudeExecutable, controller = new AbortController(), duration = 6000, onStart?: (pid: number) => void) => runCodexCliProcess({ executable, model: args.model, effort: args.effort, prompt: 'fixture-only', schemaText: '{}', images: [{ name: 'image-01.png', bytes: Buffer.from('pixels') }], deadline: performance.now() + duration, onStart }, controller.signal);
 describe('Codex process owner', () => {
-  it('pins standard speed and refuses forbidden model or effort values while allowing fast workspace paths', () => {
+  it('defaults to fast tier (codex ultrafast) and refuses forbidden model or effort values while allowing fast workspace paths', () => {
     const actual = codexCliArguments(args);
-    expect(actual).toContain('service_tier="default"'); expect(actual).toContain('--ignore-user-config'); expect(actual).toContain('--ephemeral');
-    expect(actual).toContain('fast_mode'); expect(actual).toContain('ultrafast_mode');
-    for (const feature of CODEX_CLI_DISABLED_FEATURES) expect(actual.slice(actual.indexOf(feature) - 1, actual.indexOf(feature) + 1)).toEqual(['--disable', feature]);
+    expect(actual).toContain('service_tier="ultrafast"'); expect(actual).toContain('--ignore-user-config'); expect(actual).toContain('--ephemeral');
+    expect(actual).not.toContain('fast_mode'); expect(actual).not.toContain('ultrafast_mode');
+    for (const feature of CODEX_CLI_DISABLED_FEATURES.filter(f => f !== 'fast_mode' && f !== 'ultrafast_mode')) expect(actual.slice(actual.indexOf(feature) - 1, actual.indexOf(feature) + 1)).toEqual(['--disable', feature]);
     expect(actual.slice(-2)).toEqual(['--image', args.imagePaths[0]]);
     for (const model of ['gpt-fast', 'gpt-flex', 'gpt-priority']) expect(() => codexCliArguments({ ...args, model })).toThrow();
     for (const effort of ['fast', 'ultra', 'minimal']) expect(() => codexCliArguments({ ...args, effort: effort as never })).toThrow();
     expect(() => codexCliArguments({ ...args, schemaPath: '/tmp/elsewhere' })).toThrow();
   });
-  it('maps serviceTier fast to codex ultrafast without disabling speed modes, and refuses unknown tiers', () => {
+  it('supports explicit serviceTier default (standard speed) and fast, and refuses unknown tiers', () => {
+    const standard = codexCliArguments({ ...args, serviceTier: 'default' });
+    expect(standard).toContain('service_tier="default"');
+    expect(standard).toContain('fast_mode');
+    expect(standard).toContain('ultrafast_mode');
+    for (const feature of CODEX_CLI_DISABLED_FEATURES) {
+      expect(standard.slice(standard.indexOf(feature) - 1, standard.indexOf(feature) + 1)).toEqual(['--disable', feature]);
+    }
     const fast = codexCliArguments({ ...args, serviceTier: 'fast' });
     expect(fast).toContain('service_tier="ultrafast"');
     expect(fast).not.toContain('service_tier="default"');
