@@ -1836,8 +1836,13 @@ export function createGeneralImageTaskController(
   };
 
   const settleCritique = (candidate: GeneralImageCandidate, verdict: Extract<GeneralImageProposal, { kind: 'critique' }>, revision: number, native: boolean, scopeDigest: string | null, expertReceipt: GeneralImageModelReceipt | null, reviewBasis: 'routine' | 'expert' | 'none', quality?: GeneralImageRetainedQualityReview): 'ready' | 'continue' | 'repair' => {
-    if (gateVetoesAccept && verdict.verdict === 'accept' && settledGate(candidate).pass !== true) {
-      verdict = { ...verdict, verdict: 'revise', summary: generalImageDeliveryGateVetoCopy(settledGate(candidate)), issues: [...verdict.issues, `Host identity check: ${settledGate(candidate).failures.join(', ')}.`], metRequirementIds: [] };
+    const gate = gateVetoesAccept ? settledGate(candidate) : null;
+    const gateFailed = gate !== null && gate.pass !== true;
+    if (gateFailed) {
+      const gateIssue = `Host identity check: ${gate.failures.join(', ')}.`;
+      verdict = verdict.verdict === 'accept'
+        ? { ...verdict, verdict: 'revise', summary: generalImageDeliveryGateVetoCopy(gate), issues: [...verdict.issues, gateIssue], metRequirementIds: [] }
+        : { ...verdict, issues: verdict.issues.includes(gateIssue) ? verdict.issues : [...verdict.issues, gateIssue] };
     }
     if (verdict.verdict === 'accept') { retireDiagnostics(); syncDiagnostics(); }
     const { qualityEvidence: _priorEvidence, qualityReviewContext: _priorContext, ...withoutPriorQuality } = candidate;
@@ -1881,7 +1886,7 @@ export function createGeneralImageTaskController(
     methods.review(view.taskId!, candidate.id, revision, 'model', verdict.verdict === 'accept' && candidate.hardChecks === 'passed', met, scopeDigest ?? undefined, expertReceipt, { summary: verdict.summary, reviewBasis });
     pendingMethod = null; syncMethods();
     set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? revisioned : entry)) });
-    if (verdict.verdict === 'revise' && !native) {
+    if (verdict.verdict === 'revise' && !native && !gateFailed) {
       const context = workingContext();
       workingInputs.selectRepair(candidate.id);
       if (context && workingInputs.repairAvailable(revisioned, context)) selectRepairCandidate(candidate.id);

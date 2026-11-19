@@ -41,10 +41,43 @@
  * identity checks; target products still count for lettering, which is measured over every product.
  */
 import { blurredLab, ciede2000, dilate, erode, evaluateCollateralGate, lightnessPlane, toBinary, type CollateralGateReport, type CollateralMetric, type CollateralRegions } from './collateralGate';
+import { squaredDistanceTransform } from './targetBoxes';
 
 export const IDENTITY_GATE_VERSION = 1;
-export const IDENTITY_GATE_THRESHOLDS = Object.freeze({ productHueDeP95: 5, productLetteringEdgeF1: 0.9945, personSsim: 0.6, personDeP95: 15 });
+/**
+ * Thresholds for product identity and person safety.
+ * Person safety thresholds are calibrated on the warehouse composite Attempt B failure (left man face skin_ab_mean ~9.3,
+ * chroma_loss ~44.6%, edge_band_severe_frac ~3.7%; right man edge_band_excess_de_p95 ~6.0, severe_frac ~4.8%) vs gentle
+ * luminance/skin-protected harmonisations with 2 px outer defringe (skin_ab_mean <=2.2, chroma_loss <=9.6%,
+ * edge_band_severe_frac 0.0, face_ssim >=0.994, face_edge_f1 >=0.996).
+ */
+export const IDENTITY_GATE_THRESHOLDS = Object.freeze({
+  productHueDeP95: 5,
+  productLetteringEdgeF1: 0.9945,
+  personSsim: 0.6,
+  personDeP95: 15,
+  personSkinAbMean: 4.5,
+  personSkinHueDeg: 8.0,
+  personSkinChromaLoss: 0.18,
+  personEdgeBandNominalPx: 2,
+  personEdgeBandMaxPx: 8,
+  personEdgeBandSevereFrac: 0.02,
+  personEdgeBandExcessDeP95: 5.0,
+  personEdgeBandMinDeP95: 10.0,
+  personFaceSsim: 0.85,
+  personFaceEdgeF1: 0.85,
+});
 export type IdentityGateThresholds = { readonly [K in keyof typeof IDENTITY_GATE_THRESHOLDS]: number };
+export const IDENTITY_GATE_REASONS = Object.freeze({
+  productHue: 'product colour shifted',
+  productLettering: 'product lettering degraded',
+  skinToneShifted: 'skin tone shifted',
+  skinGreyed: 'skin lost colour and turned grey',
+  edgesSmeared: 'edges smeared into the subject',
+  facialFeaturesShifted: 'facial features shifted',
+  personChanged: 'person appearance changed',
+  collateralStrong: 'unexpected changes outside the edited area',
+});
 /** Rules that can fail an image; product-lettering is measured only (see the header). */
 export const IDENTITY_GATE_HARD_RULES = Object.freeze({ productHue: true, productLettering: false, personIdentity: true });
 /** collateralGate strong findings that fail the image when the caller passes collateral regions. */
@@ -73,6 +106,18 @@ export interface IdentityRegionMetrics extends IdentityTextProxy {
   readonly db: number;
   readonly ssim: number;
 }
+export interface IdentityPersonSafetyMetrics {
+  readonly skin_px: number;
+  readonly skin_ab_mean: number;
+  readonly skin_hue_deg: number;
+  readonly skin_chroma_loss: number;
+  readonly edge_band_de_p95: number;
+  readonly edge_band_excess_de_p95: number;
+  readonly edge_band_severe_frac: number;
+  readonly face_ssim: number | null;
+  readonly face_edge_f1: number | null;
+  readonly reasons: readonly string[];
+}
 export interface IdentityGateMetrics {
   readonly width: number;
   readonly height: number;
@@ -85,6 +130,8 @@ export interface IdentityGateMetrics {
   readonly lettering: IdentityTextProxy | null;
   /** Protected people. */
   readonly people: IdentityRegionMetrics | null;
+  /** Per-person skin, edge-band and facial-geometry metrics when people are measured. */
+  readonly personSafety: IdentityPersonSafetyMetrics | null;
   readonly collateral: { readonly strong: readonly { metric: CollateralMetric; value: number; threshold: number }[] } | null;
   /** Unmeasured checks with the reason (no mask, empty after erosion, no text tile, no collateral regions). */
   readonly unmeasured: Readonly<Partial<Record<IdentityGateCheck, string>>>;
@@ -93,6 +140,8 @@ export interface IdentityGateMetrics {
 export interface IdentityGateResult {
   readonly pass: boolean;
   readonly failures: readonly IdentityGateFailure[];
+  /** Plain, actionable reasons when pass is false; empty when pass is true. */
+  readonly reasons: readonly string[];
   /** Checks that were actually measured (an unmeasured check never fails). */
   readonly measured: readonly IdentityGateCheck[];
   readonly metrics: IdentityGateMetrics;
@@ -282,14 +331,192 @@ function unionMask(masks: readonly Uint8Array[], pixels: number): Uint8Array | n
 }
 const isRGBA = (buffer: unknown, pixels: number) => buffer instanceof Uint8Array && buffer.length === pixels * 4;
 
+function isSkinPixel(source: Uint8Array, labS: Float32Array, index: number): boolean {
+  const rgba = index * 4, r = source[rgba]!, g = source[rgba + 1]!, b = source[rgba + 2]!;
+  const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+  const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+  if (cb < 77 || cb > 127 || cr < 133 || cr > 173) return false;
+  const L = labS[index * 3]!, a = labS[index * 3 + 1]!, bl = labS[index * 3 + 2]!;
+  if (L < 20 || L > 92 || a < 3 || a > 35 || bl < 4 || bl > 45) return false;
+  const chroma = Math.hypot(a, bl);
+  if (chroma < 7 || chroma > 52) return false;
+  const hue = Math.atan2(bl, a) * (180 / Math.PI);
+  return hue >= 18 && hue <= 76;
+}
+
+function wrapAngle180(deg: number): number {
+  let d = ((deg + 180) % 360 + 360) % 360 - 180;
+  if (d < -180) d += 360;
+  return Math.abs(d);
+}
+
+/**
+ * Evaluates per-person safety beyond eroded whole-body averages: skin chromatic/hue shift, chroma loss (greying),
+ * edge-band smear past the nominal defringe width, and facial-feature structural preservation.
+ */
+function evaluatePersonSafety(
+  source: Uint8Array,
+  frame: Frame,
+  personMasks: readonly Uint8Array[],
+  thresholds: IdentityGateThresholds,
+): IdentityPersonSafetyMetrics {
+  const { w, h, labS, labC, ssim, edgesS, edgesC } = frame, N = w * h;
+  const nominalSq = thresholds.personEdgeBandNominalPx * thresholds.personEdgeBandNominalPx;
+  const maxBandSq = thresholds.personEdgeBandMaxPx * thresholds.personEdgeBandMaxPx;
+  const headEdgeErodeSq = (thresholds.personEdgeBandNominalPx + 1) * (thresholds.personEdgeBandNominalPx + 1);
+  let totalSkinPx = 0;
+  let worstSkinAbMean = 0, worstSkinHueDeg = 0, worstSkinChromaLoss = 0;
+  let worstEdgeDeP95 = 0, worstEdgeExcessP95 = 0, worstEdgeSevereFrac = 0;
+  let worstFaceSsim: number | null = null, worstFaceEdgeF1: number | null = null;
+  let edgesSDilated: Uint8Array | null = null, edgesCDilated: Uint8Array | null = null;
+
+  for (const rawMask of personMasks) {
+    const mask = toBinary(rawMask, N);
+    let minY = h, maxY = -1, count = 0;
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        if (!mask[row + x]) continue;
+        count++;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    if (count === 0) continue;
+    const outside = new Uint8Array(N);
+    for (let i = 0; i < N; i++) outside[i] = mask[i] ? 0 : 1;
+    const distSq = squaredDistanceTransform(outside, w, h);
+    const bboxH = maxY - minY + 1;
+    const headCutoffY = minY + Math.floor(0.28 * bboxH);
+    const minSkinCount = bboxH < 128 ? 32 : 64;
+
+    let faceSkinN = 0, faceAbSum = 0, faceHueSum = 0, faceHueN = 0, faceCsSum = 0, faceCcSum = 0;
+    let allSkinN = 0, allAbSum = 0, allHueSum = 0, allHueN = 0, allCsSum = 0, allCcSum = 0;
+    const ringVals: number[] = [], coreVals: number[] = [];
+    let headInnerN = 0, headSsimSum = 0;
+    let headNS = 0, headNC = 0, headTpC = 0, headTpS = 0;
+
+    for (let y = minY; y <= maxY; y++) {
+      const row = y * w, inHead = y <= headCutoffY;
+      for (let x = 0; x < w; x++) {
+        const i = row + x;
+        if (!mask[i]) continue;
+        const d2 = distSq[i]!;
+        const ls = labS[i * 3]!, as = labS[i * 3 + 1]!, bs = labS[i * 3 + 2]!;
+        const lc = labC[i * 3]!, ac = labC[i * 3 + 1]!, bc = labC[i * 3 + 2]!;
+        const de76 = Math.hypot(lc - ls, ac - as, bc - bs);
+        if (d2 > nominalSq && d2 <= maxBandSq) ringVals.push(de76);
+        else if (d2 > maxBandSq) coreVals.push(de76);
+
+        if (d2 > nominalSq && isSkinPixel(source, labS, i)) {
+          const dab = Math.hypot(ac - as, bc - bs);
+          const cs = Math.hypot(as, bs), cc = Math.hypot(ac, bc);
+          const dh = cs >= 8 ? wrapAngle180((Math.atan2(bc, ac) - Math.atan2(bs, as)) * (180 / Math.PI)) : -1;
+          allSkinN++; allAbSum += dab; allCsSum += cs; allCcSum += cc;
+          if (dh >= 0) { allHueSum += dh; allHueN++; }
+          if (inHead) {
+            faceSkinN++; faceAbSum += dab; faceCsSum += cs; faceCcSum += cc;
+            if (dh >= 0) { faceHueSum += dh; faceHueN++; }
+          }
+        }
+        if (inHead && d2 > headEdgeErodeSq) {
+          headInnerN++;
+          headSsimSum += ssim[i]!;
+          if (edgesS[i] || edgesC[i]) {
+            if (!edgesSDilated) { edgesSDilated = dilate(edgesS, w, h, 1); edgesCDilated = dilate(edgesC, w, h, 1); }
+            if (edgesS[i]) { headNS++; if (edgesCDilated![i]) headTpS++; }
+            if (edgesC[i]) { headNC++; if (edgesSDilated[i]) headTpC++; }
+          }
+        }
+      }
+    }
+
+    totalSkinPx += allSkinN;
+    for (const [n, abSum, hueSum, hueN, csSum, ccSum] of [
+      [faceSkinN, faceAbSum, faceHueSum, faceHueN, faceCsSum, faceCcSum],
+      [allSkinN, allAbSum, allHueSum, allHueN, allCsSum, allCcSum],
+    ] as const) {
+      if (n < minSkinCount) continue;
+      const abMean = abSum / n;
+      const hueMean = hueN > 0 ? hueSum / hueN : 0;
+      const chromaLoss = csSum > 1e-6 ? Math.max(0, (csSum - ccSum) / csSum) : 0;
+      if (abMean > worstSkinAbMean) worstSkinAbMean = abMean;
+      if (hueMean > worstSkinHueDeg) worstSkinHueDeg = hueMean;
+      if (chromaLoss > worstSkinChromaLoss) worstSkinChromaLoss = chromaLoss;
+    }
+
+    if (ringVals.length >= 32) {
+      const ringSorted = Float64Array.from(ringVals).sort();
+      const ringP95 = sortedPercentile(ringSorted, 95);
+      let coreP95 = 0, coreMed = 0;
+      if (coreVals.length >= 32) {
+        const coreSorted = Float64Array.from(coreVals).sort();
+        coreP95 = sortedPercentile(coreSorted, 95);
+        coreMed = sortedPercentile(coreSorted, 50);
+      }
+      const excessP95 = Math.max(0, ringP95 - coreP95);
+      const severeCutoff = Math.max(12, coreMed + 10);
+      let severeCount = 0;
+      for (let k = 0; k < ringVals.length; k++) if (ringVals[k]! > severeCutoff) severeCount++;
+      const severeFrac = severeCount / ringVals.length;
+      if (ringP95 > worstEdgeDeP95) worstEdgeDeP95 = ringP95;
+      if (excessP95 > worstEdgeExcessP95) worstEdgeExcessP95 = excessP95;
+      if (severeFrac > worstEdgeSevereFrac) worstEdgeSevereFrac = severeFrac;
+    }
+
+    if (headInnerN >= 64) {
+      const fSsim = headSsimSum / headInnerN;
+      if (worstFaceSsim === null || fSsim < worstFaceSsim) worstFaceSsim = fSsim;
+      if (headNS >= 16) {
+        const prec = headTpC / Math.max(1, headNC), rec = headTpS / Math.max(1, headNS);
+        const f1 = (2 * prec * rec) / Math.max(1e-9, prec + rec);
+        if (worstFaceEdgeF1 === null || f1 < worstFaceEdgeF1) worstFaceEdgeF1 = f1;
+      }
+    }
+  }
+
+  const reasons: string[] = [];
+  if (worstSkinAbMean >= thresholds.personSkinAbMean || worstSkinHueDeg >= thresholds.personSkinHueDeg) {
+    reasons.push(IDENTITY_GATE_REASONS.skinToneShifted);
+  }
+  if (worstSkinChromaLoss >= thresholds.personSkinChromaLoss) {
+    reasons.push(IDENTITY_GATE_REASONS.skinGreyed);
+  }
+  if (
+    worstEdgeSevereFrac >= thresholds.personEdgeBandSevereFrac ||
+    (worstEdgeExcessP95 >= thresholds.personEdgeBandExcessDeP95 && worstEdgeDeP95 >= thresholds.personEdgeBandMinDeP95)
+  ) {
+    reasons.push(IDENTITY_GATE_REASONS.edgesSmeared);
+  }
+  if (
+    (worstFaceSsim !== null && worstFaceSsim < thresholds.personFaceSsim) ||
+    (worstFaceEdgeF1 !== null && worstFaceEdgeF1 < thresholds.personFaceEdgeF1)
+  ) {
+    reasons.push(IDENTITY_GATE_REASONS.facialFeaturesShifted);
+  }
+
+  return {
+    skin_px: totalSkinPx,
+    skin_ab_mean: round(worstSkinAbMean, 3),
+    skin_hue_deg: round(worstSkinHueDeg, 3),
+    skin_chroma_loss: round(worstSkinChromaLoss, 4),
+    edge_band_de_p95: round(worstEdgeDeP95, 3),
+    edge_band_excess_de_p95: round(worstEdgeExcessP95, 3),
+    edge_band_severe_frac: round(worstEdgeSevereFrac, 4),
+    face_ssim: worstFaceSsim === null ? null : round(worstFaceSsim, 4),
+    face_edge_f1: worstFaceEdgeF1 === null ? null : round(worstFaceEdgeF1, 4),
+    reasons,
+  };
+}
+
 function emptyMetrics(width: number, height: number, reason?: string): IdentityGateMetrics {
-  return { width, height, erode_px: 0, frame_de_p95: null, frame_de_median: null, products: null, lettering: null, people: null, collateral: null, unmeasured: {}, ...(reason ? { reason } : {}) };
+  return { width, height, erode_px: 0, frame_de_p95: null, frame_de_median: null, products: null, lettering: null, people: null, personSafety: null, collateral: null, unmeasured: {}, ...(reason ? { reason } : {}) };
 }
 
 /** Evaluates the identity gate. Never throws on valid buffers; size mismatches fail as 'dimensions'. */
 export function evaluateIdentityGate(input: IdentityGateInput, options: IdentityGateOptions = {}): IdentityGateResult {
   const { source, candidate, width: W, height: H } = input, thresholds = options.thresholds ?? IDENTITY_GATE_THRESHOLDS, hard = options.hardRules ?? IDENTITY_GATE_HARD_RULES;
-  const dimensions = (reason: string): IdentityGateResult => ({ pass: false, failures: ['dimensions'], measured: [], metrics: emptyMetrics(W, H, reason) });
+  const dimensions = (reason: string): IdentityGateResult => ({ pass: false, failures: ['dimensions'], reasons: [reason], measured: [], metrics: emptyMetrics(W, H, reason) });
   if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0) return dimensions('width and height must be positive integers');
   const N = W * H;
   if (!isRGBA(source, N) || !isRGBA(candidate, N)) return dimensions(`source and candidate must both be ${W}x${H} RGBA`);
@@ -300,13 +527,15 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
   const e = identityErodeRadius(W, H), unmeasured: Partial<Record<IdentityGateCheck, string>> = {};
   const isTarget = (instance: IdentityInstance) => instance.role === 'target';
   const productsAll = instances.filter(instance => instance.kind === 'product');
+  const protectedPeopleMasks = instances.filter(instance => instance.kind === 'person' && !isTarget(instance)).map(instance => instance.mask);
   const regionOf = (masks: readonly Uint8Array[]) => { const union = unionMask(masks, N); return union && union.some(Boolean) ? erode(union, W, H, e) : null; };
   const hueRegion = regionOf(productsAll.filter(instance => !isTarget(instance)).map(instance => instance.mask));
   const letteringRegion = productsAll.some(isTarget) ? regionOf(productsAll.map(instance => instance.mask)) : hueRegion;
-  const peopleRegion = regionOf(instances.filter(instance => instance.kind === 'person' && !isTarget(instance)).map(instance => instance.mask));
+  const peopleRegion = regionOf(protectedPeopleMasks);
   const nonEmpty = (region: Uint8Array | null) => !!region && region.some(Boolean);
 
   let products: IdentityRegionMetrics | null = null, lettering: IdentityTextProxy | null = null, people: IdentityRegionMetrics | null = null;
+  let personSafety: IdentityPersonSafetyMetrics | null = null;
   let frameP95: number | null = null, frameMedian: number | null = null;
   if (nonEmpty(hueRegion) || nonEmpty(letteringRegion) || nonEmpty(peopleRegion)) {
     const labS = blurredLab(source, W, H), labC = blurredLab(candidate, W, H), de = new Float32Array(N);
@@ -317,16 +546,31 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
     frameP95 = round(sortedPercentile(sorted, 95), 3); frameMedian = round(sortedPercentile(sorted, 50), 3);
     if (hueRegion) products = regionMetrics(frame, hueRegion);
     if (letteringRegion) lettering = letteringRegion === hueRegion ? (products ? { text_tiles: products.text_tiles, edge_change: products.edge_change, edge_f1: products.edge_f1 } : null) : (nonEmpty(letteringRegion) ? textProxy(frame, letteringRegion) : null);
-    if (peopleRegion) people = regionMetrics(frame, peopleRegion);
+    if (peopleRegion) {
+      people = regionMetrics(frame, peopleRegion);
+      if (people) personSafety = evaluatePersonSafety(source, frame, protectedPeopleMasks, thresholds);
+    }
   }
 
-  const measured: IdentityGateCheck[] = [], failures: IdentityGateFailure[] = [];
-  if (products) { measured.push('product-hue'); if (hard.productHue && products.de_p95 >= thresholds.productHueDeP95) failures.push('product-hue'); }
-  else unmeasured['product-hue'] = hueRegion ? 'protected product region is empty after erosion' : 'no protected product mask';
-  if (lettering && lettering.edge_f1 !== null) { measured.push('product-lettering'); if (hard.productLettering && lettering.edge_f1 < thresholds.productLetteringEdgeF1) failures.push('product-lettering'); }
-  else unmeasured['product-lettering'] = !letteringRegion ? 'no product mask' : !nonEmpty(letteringRegion) ? 'product region is empty after erosion' : 'no text tile';
-  if (people) { measured.push('person-identity'); if (hard.personIdentity && (people.ssim < thresholds.personSsim || people.de_p95 >= thresholds.personDeP95)) failures.push('person-identity'); }
-  else unmeasured['person-identity'] = peopleRegion ? 'protected person region is empty after erosion' : 'no protected person mask';
+  const measured: IdentityGateCheck[] = [], failures: IdentityGateFailure[] = [], reasons: string[] = [];
+  if (products) {
+    measured.push('product-hue');
+    if (hard.productHue && products.de_p95 >= thresholds.productHueDeP95) { failures.push('product-hue'); reasons.push(IDENTITY_GATE_REASONS.productHue); }
+  } else unmeasured['product-hue'] = hueRegion ? 'protected product region is empty after erosion' : 'no protected product mask';
+  if (lettering && lettering.edge_f1 !== null) {
+    measured.push('product-lettering');
+    if (hard.productLettering && lettering.edge_f1 < thresholds.productLetteringEdgeF1) { failures.push('product-lettering'); reasons.push(IDENTITY_GATE_REASONS.productLettering); }
+  } else unmeasured['product-lettering'] = !letteringRegion ? 'no product mask' : !nonEmpty(letteringRegion) ? 'product region is empty after erosion' : 'no text tile';
+  if (people) {
+    measured.push('person-identity');
+    const wholeBodyFailed = people.ssim < thresholds.personSsim || people.de_p95 >= thresholds.personDeP95;
+    const safetyReasons = personSafety?.reasons ?? [];
+    if (hard.personIdentity && (wholeBodyFailed || safetyReasons.length > 0)) {
+      failures.push('person-identity');
+      if (safetyReasons.length > 0) reasons.push(...safetyReasons);
+      else reasons.push(IDENTITY_GATE_REASONS.personChanged);
+    }
+  } else unmeasured['person-identity'] = peopleRegion ? 'protected person region is empty after erosion' : 'no protected person mask';
 
   let collateral: IdentityGateMetrics['collateral'] = null;
   if (input.collateralRegions) {
@@ -336,9 +580,9 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
       const strong = report.findings.filter(f => f.severity === 'strong' && IDENTITY_GATE_COLLATERAL_STRONG.includes(f.metric)).map(f => ({ metric: f.metric, value: f.value, threshold: f.threshold }));
       collateral = { strong };
       measured.push('collateral-strong');
-      if (strong.length) failures.push('collateral-strong');
+      if (strong.length) { failures.push('collateral-strong'); reasons.push(IDENTITY_GATE_REASONS.collateralStrong); }
     } else unmeasured['collateral-strong'] = 'collateral gate could not evaluate the regions';
   } else unmeasured['collateral-strong'] = 'no collateral regions';
 
-  return { pass: failures.length === 0, failures, measured, metrics: { width: W, height: H, erode_px: e, frame_de_p95: frameP95, frame_de_median: frameMedian, products, lettering, people, collateral, unmeasured } };
+  return { pass: failures.length === 0, failures, reasons, measured, metrics: { width: W, height: H, erode_px: e, frame_de_p95: frameP95, frame_de_median: frameMedian, products, lettering, people, personSafety, collateral, unmeasured } };
 }

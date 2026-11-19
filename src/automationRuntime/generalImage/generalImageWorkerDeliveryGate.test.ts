@@ -70,4 +70,11 @@ describe('browser worker delivery gate', () => {
   it.each([{ pass: true }, { pass: true, failures: ['drift'], measured: [] }, { pass: true, failures: [], measured: [], extra: true }, { pass: true, failures: [], measured: new Array(1) }])('rejects malformed injected gate result %j', value => {
     expect(checkedGeneralImageDeliveryGateResult(value).pass).toBe(false);
   });
+  it('propagates plain failureReasons into failures while preserving the three frozen keys', async () => {
+    const f = fixture();
+    f.worker.evaluateDeliveryGate.mockResolvedValueOnce({ ...result, pass: false, failures: ['person-identity'], measured: ['person-identity'], failureReasons: ['skin tone shifted', 'edges smeared into the subject'] });
+    const out = await f.gate(candidate, context());
+    expect(Object.keys(out).sort()).toEqual(['failures', 'measured', 'pass']);
+    expect(out).toMatchObject({ pass: false, failures: ['person-identity', 'skin tone shifted', 'edges smeared into the subject'] });
+  });
 });

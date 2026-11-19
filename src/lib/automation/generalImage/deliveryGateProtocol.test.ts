@@ -53,6 +53,9 @@ describe('delivery gate exact wire protocol', () => {
     expect(evaluated({ ...result, unmeasured: { 'person-identity': 'x'.repeat(201) } })).toBeNull();
     expect(evaluated({ ...result, targetInstanceIds: ['product-0', 'product-0'] })).toBeNull();
     expect(evaluated({ ...result, pass: false, failures: ['dimensions'] })).not.toBeNull();
+    expect(evaluated({ ...result, pass: false, failures: ['person-identity'], failureReasons: ['skin tone shifted', 'edges smeared into the subject'] })).toMatchObject({ pass: false, failureReasons: ['skin tone shifted', 'edges smeared into the subject'] });
+    expect(evaluated({ ...result, pass: true, failureReasons: ['skin tone shifted'] })).toBeNull();
+    expect(evaluated({ ...result, pass: false, failures: ['person-identity'], failureReasons: [''] })).toBeNull();
   });
   it.each([NaN, Infinity, -Infinity])('rejects non-finite metrics %s', value => {
     for (const key of ['dePixelP95', 'ssim', 'edgeF1']) expect(evaluated({ ...result, products: { ...result.products, [key]: value } })).toBeNull();

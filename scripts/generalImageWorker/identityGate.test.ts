@@ -102,4 +102,112 @@ describe('identity gate', () => {
       }
     }
   });
+  it('catches skin-tone shift, chroma loss (greying), edge-band smear, and facial geometry change while passing gentle harmonisations', () => {
+    const pw = 160, ph = 200, pn = pw * ph;
+    const base = new Uint8Array(pn * 4);
+    const personMask = new Uint8Array(pn);
+    // Cool grey warehouse background [175, 182, 188], person bbox x=[50..110), y=[20..180)
+    // Head y=[20..65) with warm skin [222, 178, 148], dark hair cap y=[20..30), eyes/brows/mouth contrast features
+    // Shirt y=[65..130) khaki [192, 185, 142], trousers y=[130..180) navy [35, 52, 76]
+    for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+      const i = y * pw + x;
+      let r = 175, g = 182, b = 188;
+      if (x >= 50 && x < 110 && y >= 20 && y < 180) {
+        personMask[i] = 1;
+        if (y < 30) { r = 52; g = 40; b = 32; }
+        else if (y < 65) {
+          r = 222; g = 178; b = 148;
+          // Facial features: left/right eyes, nose bridge, mouth
+          const leftEye = x >= 63 && x <= 73 && y >= 40 && y <= 45;
+          const rightEye = x >= 87 && x <= 97 && y >= 40 && y <= 45;
+          const mouth = x >= 70 && x <= 90 && y >= 55 && y <= 58;
+          if (leftEye || rightEye) { r = 48; g = 38; b = 34; }
+          else if (mouth) { r = 155; g = 92; b = 88; }
+        } else if (y < 130) { r = 192; g = 185; b = 142; }
+        else { r = 35; g = 52; b = 76; }
+      }
+      base.set([r, g, b, 255], i * 4);
+    }
+    const inst: IdentityInstance[] = [{ kind: 'person', mask: personMask, id: 'person-0' }];
+    const clone = () => new Uint8Array(base);
+
+    // 1. Acceptable gentle luminance match (-8% brightness) + clothing-only cooling + 2px outer edge blend -> MUST PASS
+    const gentle = clone();
+    for (let y = 20; y < 180; y++) for (let x = 50; x < 110; x++) {
+      const i = (y * pw + x) * 4;
+      const distEdge = Math.min(x - 50, 109 - x, y - 20, 179 - y);
+      if (distEdge < 2) {
+        gentle[i] = Math.round(gentle[i]! * 0.75 + 175 * 0.25);
+        gentle[i + 1] = Math.round(gentle[i + 1]! * 0.75 + 182 * 0.25);
+        gentle[i + 2] = Math.round(gentle[i + 2]! * 0.75 + 188 * 0.25);
+      } else if (y >= 65) {
+        gentle[i] = Math.round(gentle[i]! * 0.92);
+        gentle[i + 1] = Math.round(gentle[i + 1]! * 0.94);
+        gentle[i + 2] = Math.round(Math.min(255, gentle[i + 2]! * 1.02));
+      } else {
+        gentle[i] = Math.round(gentle[i]! * 0.93);
+        gentle[i + 1] = Math.round(gentle[i + 1]! * 0.93);
+        gentle[i + 2] = Math.round(gentle[i + 2]! * 0.93);
+      }
+    }
+    const gentleResult = evaluateIdentityGate({ source: base, candidate: gentle, width: pw, height: ph, instances: inst });
+    expect(gentleResult.pass).toBe(true);
+    expect(gentleResult.failures).toEqual([]);
+
+    // 2. Ashen grey skin (Attempt B failure mode: whole-person cooling + desaturation) -> MUST FAIL with plain skin reasons
+    const greySkin = clone();
+    for (let y = 20; y < 180; y++) for (let x = 50; x < 110; x++) {
+      const i = (y * pw + x) * 4;
+      const r = greySkin[i]!, g = greySkin[i + 1]!, b = greySkin[i + 2]!;
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      greySkin[i] = Math.max(0, Math.round((r * 0.55 + lum * 0.45) - 10));
+      greySkin[i + 1] = Math.max(0, Math.round((g * 0.55 + lum * 0.45) - 4));
+      greySkin[i + 2] = Math.min(255, Math.round((b * 0.55 + lum * 0.45) + 8));
+    }
+    const greyResult = evaluateIdentityGate({ source: base, candidate: greySkin, width: pw, height: ph, instances: inst });
+    expect(greyResult.pass).toBe(false);
+    expect(greyResult.failures).toContain('person-identity');
+    expect(greyResult.reasons).toEqual(expect.arrayContaining(['skin tone shifted', 'skin lost colour and turned grey']));
+
+    // 3. Pure hue shift on skin (greenish cast, same luminance) -> MUST FAIL with 'skin tone shifted'
+    const hueShift = clone();
+    for (let y = 30; y < 65; y++) for (let x = 50; x < 110; x++) {
+      const i = (y * pw + x) * 4;
+      if (hueShift[i]! > 200) { hueShift[i] = 196; hueShift[i + 1] = 192; hueShift[i + 2] = 148; }
+    }
+    const hueResult = evaluateIdentityGate({ source: base, candidate: hueShift, width: pw, height: ph, instances: inst });
+    expect(hueResult.pass).toBe(false);
+    expect(hueResult.failures).toContain('person-identity');
+    expect(hueResult.reasons).toContain('skin tone shifted');
+
+    // 4. Edge-band smear (defringe reaching 6px into hair/clothes/skin) -> MUST FAIL with 'edges smeared into the subject'
+    const smeared = clone();
+    for (let y = 20; y < 180; y++) for (let x = 50; x < 110; x++) {
+      const distEdge = Math.min(x - 50, 109 - x, y - 20, 179 - y);
+      if (distEdge < 6) {
+        const i = (y * pw + x) * 4;
+        smeared[i] = Math.round(smeared[i]! * 0.35 + 175 * 0.65);
+        smeared[i + 1] = Math.round(smeared[i + 1]! * 0.35 + 182 * 0.65);
+        smeared[i + 2] = Math.round(smeared[i + 2]! * 0.35 + 188 * 0.65);
+      }
+    }
+    const smearResult = evaluateIdentityGate({ source: base, candidate: smeared, width: pw, height: ph, instances: inst });
+    expect(smearResult.pass).toBe(false);
+    expect(smearResult.failures).toContain('person-identity');
+    expect(smearResult.reasons).toContain('edges smeared into the subject');
+
+    // 5. Facial feature geometry change (shifted/wiped eyes & mouth) -> MUST FAIL with 'facial features shifted'
+    const shiftedFace = clone();
+    for (let y = 32; y < 62; y++) for (let x = 55; x < 105; x++) {
+      const i = (y * pw + x) * 4;
+      shiftedFace.set([222, 178, 148, 255], i);
+      const movedLeftEye = x >= 58 && x <= 68 && y >= 47 && y <= 52;
+      const movedRightEye = x >= 92 && x <= 102 && y >= 47 && y <= 52;
+      if (movedLeftEye || movedRightEye) shiftedFace.set([48, 38, 34, 255], i);
+    }
+    const geomResult = evaluateIdentityGate({ source: base, candidate: shiftedFace, width: pw, height: ph, instances: inst });
+    expect(geomResult.pass).toBe(false);
+    expect(geomResult.failures).toContain('person-identity');
+    expect(geomResult.reasons).toContain('facial features shifted');
+  });
 });

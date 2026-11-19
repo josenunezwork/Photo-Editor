@@ -117,8 +117,9 @@ export class GeneralImageDeliveryGateCache {
     if (request.targetAlpha8Base64 !== null && !target) throw new DeliveryGateUnavailableError();
     const instances: IdentityInstance[] = entry.instances.map(instance => {
       let overlap = 0;
-      if (dimensionsMatch && target) for (let i = 0; i < instance.mask.length; i++) if (instance.mask[i] && target[i]! > 0) overlap++;
-      return { id: instance.id, kind: instance.kind, mask: instance.mask, role: overlap >= instance.area * 0.5 ? 'target' : 'protected' };
+      // Only products can be exempted as recolour targets; people remain protected even when a harmonisation mask covers them.
+      if (instance.kind === 'product' && dimensionsMatch && target) for (let i = 0; i < instance.mask.length; i++) if (instance.mask[i] && target[i]! > 0) overlap++;
+      return { id: instance.id, kind: instance.kind, mask: instance.mask, role: instance.kind === 'product' && overlap >= instance.area * 0.5 ? 'target' : 'protected' };
     });
     // Equal byte counts do not prove equal grids; the core accepts only buffers and needs a size refusal here.
     const result = evaluateIdentityGate({ source: entry.source, candidate: dimensionsMatch ? candidate : new Uint8Array(), width: entry.width, height: entry.height, instances });
@@ -127,7 +128,10 @@ export class GeneralImageDeliveryGateCache {
       const reason = result.metrics.unmeasured[check];
       if (reason !== undefined) unmeasured[check] = reason.slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxUnmeasuredCharacters);
     }
-    const parsed = parseGeneralImageDeliveryGateEvaluateResult({ version: SCHEMA, gateVersion: IDENTITY_GATE_VERSION, pass: result.pass, failures: result.failures, measured: result.measured, unmeasured,
+    const failureReasons = !result.pass && result.reasons.length > 0
+      ? [...new Set(result.reasons.map(reason => reason.slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxFailureReasonCharacters)).filter(Boolean))].slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxFailureReasons)
+      : undefined;
+    const parsed = parseGeneralImageDeliveryGateEvaluateResult({ version: SCHEMA, gateVersion: IDENTITY_GATE_VERSION, pass: result.pass, failures: result.failures, ...(failureReasons && failureReasons.length > 0 ? { failureReasons } : {}), measured: result.measured, unmeasured,
       targetInstanceIds: instances.filter(i => i.role === 'target').map(i => i.id!),
       products: result.metrics.products ? { dePixelP95: result.metrics.products.de_p95, ssim: result.metrics.products.ssim, edgeF1: result.metrics.lettering?.edge_f1 ?? null } : null,
       people: result.metrics.people ? { dePixelP95: result.metrics.people.de_p95, ssim: result.metrics.people.ssim } : null });

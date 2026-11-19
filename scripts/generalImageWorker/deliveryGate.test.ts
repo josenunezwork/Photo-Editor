@@ -64,9 +64,13 @@ describe('worker delivery identity gate', () => {
     target[16 * width + 16] = 0;
     expect(measured(f.evaluate(p, undefined, Buffer.from(target).toString('base64')))).toMatchObject({ pass: false, targetInstanceIds: [] });
   });
-  it('fails an obvious changed person', async () => {
+  it('fails an obvious changed person and never exempts a person even when covered by target alpha', async () => {
     const f = fixture(text => text === 'person' ? [mask()] : []), p = await f.cache.prepare(request(), signal);
     expect(measured(f.evaluate(p))).toMatchObject({ pass: false, failures: ['person-identity'] });
+    const fullTarget = Buffer.from(square()).toString('base64');
+    const targeted = measured(f.evaluate(p, undefined, fullTarget));
+    expect(targeted).toMatchObject({ pass: false, failures: ['person-identity'], targetInstanceIds: [] });
+    expect(targeted.failureReasons?.length).toBeGreaterThan(0);
   });
   it('passes unmeasured when no masks are admitted and never returns a collateral key', async () => {
     const f = fixture(() => []), p = await f.cache.prepare(request(), signal), r = measured(f.evaluate(p));

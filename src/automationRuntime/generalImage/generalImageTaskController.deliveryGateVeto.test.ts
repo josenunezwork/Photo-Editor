@@ -169,4 +169,18 @@ describe('opt-in host identity veto across delivery paths', () => {
     expect(f.controller.getSnapshot().candidates[0]).toMatchObject({ review: 'revise', metRequirementIds: [], reviewSummary: GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY });
     expect(f.controller.getSnapshot().delivery).toMatchObject({ candidateId: 'candidate-2', basis: 'accepted', gate: PASS }); f.invariant();
   });
+  it('passes plain identity-gate reasons to the planner even when the critic already returned revise', async () => {
+    const SKIN_FAIL: GeneralImageDeliveryGateResult = { pass: false, failures: ['person-identity', 'skin tone shifted', 'edges smeared into the subject'], measured: ['person-identity'] };
+    const f = fixture({
+      relaxed: true,
+      gate: c => c.id === 'candidate-1' ? SKIN_FAIL : PASS,
+      critic: (request, index) => review(request, index === 1 ? 'revise' : 'accept', index === 1 ? 'minor' : undefined),
+    });
+    await f.start;
+    expect(f.planners).toHaveLength(2);
+    expect(f.planners[1]!.feedback).toContain('skin tone shifted');
+    expect(f.planners[1]!.feedback).toContain('edges smeared into the subject');
+    expect(f.controller.getSnapshot().delivery).toMatchObject({ candidateId: 'candidate-2', basis: 'accepted', gate: PASS });
+    f.invariant();
+  });
 });

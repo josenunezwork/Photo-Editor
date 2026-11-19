@@ -66,7 +66,8 @@ export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWo
           signal.throwIfAborted();
           const result = parseGeneralImageDeliveryGateEvaluateResult(value);
           if (!result) throw new Error('Invalid identity check result.');
-          return Object.freeze({ pass: result.pass, failures: Object.freeze([...result.failures]), measured: Object.freeze([...result.measured]) });
+          const failures = [...new Set([...result.failures, ...(result.failureReasons ?? [])])];
+          return Object.freeze({ pass: result.pass, failures: Object.freeze(failures), measured: Object.freeze([...result.measured]) });
         } catch (error) {
           if (attempt !== 0 || signal.aborted || !(error instanceof Error) || !error.message.includes('(409 delivery-gate-unprepared)')) throw error;
           prepared.delete(context.source);
