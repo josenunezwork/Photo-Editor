@@ -102,14 +102,21 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const decodedReplacementMark = artifact.logos?.policy === 'replace'
     ? await decodeReplacementMarkSpec(artifact.logos.mark)
     : null;
-  const validatedMark = validateLocalMethodMarkEvidence(source, bound.pixelDigest, source.markEvidence, decodedReplacementMark);
+  const leaveOutMarginText = artifact.marginText === 'leave-out';
+  const validatedMark = validateLocalMethodMarkEvidence(
+    source,
+    bound.pixelDigest,
+    source.markEvidence,
+    decodedReplacementMark,
+    leaveOutMarginText ? { allowLeaveOutNeighborAlignment: true } : undefined,
+  );
   if (!validatedMark.ok) {
     return {
       evidence: { ...bound, refusalReason: validatedMark.reason, route: 'mark-evidence' },
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
-  const marginTextOutcome = applyMarginTextLeaveOut(source, validatedMark, artifact.marginText === 'leave-out');
+  const marginTextOutcome = applyMarginTextLeaveOut(source, validatedMark, leaveOutMarginText);
   if (marginTextOutcome.overlayText === 'high') {
     return {
       evidence: { ...bound, refusalReason: marginTextOutcome.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text', route: 'mark-evidence' },

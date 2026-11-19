@@ -1462,45 +1462,6 @@ describe('preallocated fresh project snapshots', () => {
     expect(unscaled.height).toBe(80);
   });
 
-  it('downsamples non-integer scales with box-filter coverage matching brand-mark learning while preserving transparent edges', () => {
-    // A 1-px dark vertical stripe on white at x=5 in a 10×4 image scaled to 7×3 covers bin 3 ({4,5}) and bin 4 ({5,6,7}).
-    const w = 10;
-    const h = 4;
-    const src = new Uint8Array(w * h * 4);
-    src.fill(255);
-    for (let y = 0; y < h; y += 1) {
-      const p = (y * w + 5) * 4;
-      src[p] = 0;
-      src[p + 1] = 0;
-      src[p + 2] = 0;
-      src[p + 3] = 255;
-    }
-    const down = downsamplePixelBuffer({ width: w, height: h, data: src }, 7);
-    expect(down.width).toBe(7);
-    expect(down.height).toBe(3);
-    // Bin 3 averages {4, 5} => 128; bin 4 averages {5, 6, 7} => 170; bin 2 averages {2, 3, 4} => 255.
-    expect(down.data[3 * 4]).toBe(128);
-    expect(down.data[4 * 4]).toBe(170);
-    expect(down.data[2 * 4]).toBe(255);
-
-    // Transparent black beside opaque white must keep RGB white rather than darkening edges.
-    const alphaSrc = new Uint8Array(4 * 2 * 4);
-    for (let y = 0; y < 2; y += 1) {
-      for (let x = 0; x < 4; x += 1) {
-        const p = (y * 4 + x) * 4;
-        if (x < 2) {
-          alphaSrc[p] = 255;
-          alphaSrc[p + 1] = 255;
-          alphaSrc[p + 2] = 255;
-          alphaSrc[p + 3] = 255;
-        }
-      }
-    }
-    const alphaDown = downsamplePixelBuffer({ width: 4, height: 2, data: alphaSrc }, 2);
-    expect(alphaDown.data[0]).toBe(255);
-    expect(alphaDown.data[3]).toBe(255);
-  });
-
   it('stores the base raster source once across unadjusted and adjusted editable snapshots while persisting adjustments as data', async () => {
     const width = 64;
     const height = 48;

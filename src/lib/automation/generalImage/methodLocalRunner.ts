@@ -466,12 +466,19 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const replacementLogo = decodedReplacementMark
       ? prepareReplacementLogoLayer(decodedReplacementMark, target)
       : null;
-    const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, markEvidenceSnapshot, decodedReplacementMark);
+    const leaveOutMarginText = artifact.marginText === 'leave-out';
+    const validatedMark = validateLocalMethodMarkEvidence(
+      source,
+      pixelDigest,
+      markEvidenceSnapshot,
+      decodedReplacementMark,
+      leaveOutMarginText ? { allowLeaveOutNeighborAlignment: true } : undefined,
+    );
     if (!validatedMark.ok) return refuse(validatedMark.reason);
     if (validatedMark.markNotCheckedReason) {
       receipt = { ...receipt, markNotCheckedReason: validatedMark.markNotCheckedReason };
     }
-    const marginTextOutcome = applyMarginTextLeaveOut(source, validatedMark, artifact.marginText === 'leave-out');
+    const marginTextOutcome = applyMarginTextLeaveOut(source, validatedMark, leaveOutMarginText);
     if (marginTextOutcome.overlayText === 'high') {
       return refuse(marginTextOutcome.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text');
     }

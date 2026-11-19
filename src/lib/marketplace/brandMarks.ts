@@ -1837,6 +1837,14 @@ export function verifyBrandMarkTemplateOnSource(
     readonly templatePatchRgba: Uint8Array;
     readonly templatePatchInk: Uint8Array;
   },
+  options?: {
+    /**
+     * Leave-out-only fallback for a 1-px push-binning shift between a 768 px fitted learning composite and full-size
+     * verification: when the primary alignment matches with unexplained ink (and does not touch the product), also
+     * test immediate ±1 px neighbors that still satisfy match correlation and difference.
+     */
+    readonly allowCleanNeighborAlignment?: boolean;
+  },
 ): VerifiedBrandMarkTemplate | { readonly matched: false } {
   const R = BRAND_MARK_RULES;
   const { width, height, rgba } = image;
@@ -1887,7 +1895,10 @@ export function verifyBrandMarkTemplateOnSource(
   if (agreement.correlation < R.matchCorrelation || agreement.difference > R.matchDifference) {
     return { matched: false };
   }
-  const box: BrandMarkBox = { x: rawBox.x + bestDx, y: rawBox.y + bestDy, width: rawBox.width, height: rawBox.height };
+  const verifyAtBox = (
+    box: BrandMarkBox,
+    boxAgreement: { readonly correlation: number; readonly difference: number },
+  ): VerifiedBrandMarkTemplate | { readonly matched: false } => {
   const insetX = right(corner) ? width - (box.x + box.width) : box.x;
   const insetY = bottom(corner) ? height - (box.y + box.height) : box.y;
   if (insetX > width * 0.12 || insetY > height * 0.12) return { matched: false };
@@ -2169,8 +2180,8 @@ export function verifyBrandMarkTemplateOnSource(
     && boxPlain / (finalBox.width * finalBox.height) >= 0.08;
   return {
     matched: true,
-    correlation: agreement.correlation,
-    difference: agreement.difference,
+    correlation: boxAgreement.correlation,
+    difference: boxAgreement.difference,
     alignedBox: box,
     box: finalBox,
     ink,
@@ -2180,6 +2191,38 @@ export function verifyBrandMarkTemplateOnSource(
     gapToProduct,
     backgroundRgb,
   };
+  };
+
+  const primaryBox: BrandMarkBox = { x: rawBox.x + bestDx, y: rawBox.y + bestDy, width: rawBox.width, height: rawBox.height };
+  const primary = verifyAtBox(primaryBox, agreement);
+  if (!options?.allowCleanNeighborAlignment || !primary.matched || !primary.hasUnexplainedInk || primary.touchesProduct) {
+    return primary;
+  }
+
+  const neighbors: { box: BrandMarkBox; agreement: { readonly correlation: number; readonly difference: number } }[] = [];
+  for (let ddy = -1; ddy <= 1; ddy++) {
+    for (let ddx = -1; ddx <= 1; ddx++) {
+      if (!ddx && !ddy) continue;
+      const ndx = bestDx + ddx, ndy = bestDy + ddy;
+      if (Math.abs(ndx) > 2 || Math.abs(ndy) > 2) continue;
+      const nx = rawBox.x + ndx, ny = rawBox.y + ndy;
+      if (nx < 0 || ny < 0 || nx + rawBox.width > width || ny + rawBox.height > height) continue;
+      const nBox: BrandMarkBox = { x: nx, y: ny, width: rawBox.width, height: rawBox.height };
+      const nAgr = patchAgreementForBox(templatePatchRgba, image, nBox, scaledTemplate);
+      if (nAgr.correlation >= R.matchCorrelation && nAgr.difference <= R.matchDifference
+        && nAgr.correlation >= agreement.correlation - 0.02) {
+        neighbors.push({ box: nBox, agreement: nAgr });
+      }
+    }
+  }
+  neighbors.sort((a, b) => b.agreement.correlation - a.agreement.correlation || a.agreement.difference - b.agreement.difference);
+  for (const neighbor of neighbors) {
+    const candidate = verifyAtBox(neighbor.box, neighbor.agreement);
+    if (candidate.matched && candidate.onPlainBackground && !candidate.hasUnexplainedInk && !candidate.touchesProduct) {
+      return candidate;
+    }
+  }
+  return primary;
 }
 
 function describeFinding(image: BrandMarkRaster, template: BrandMarkTemplate, box: BrandMarkBox, correlation: number): BrandMarkFinding | null {

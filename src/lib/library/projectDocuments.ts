@@ -1153,103 +1153,6 @@ function fittedDimensionsForEdge(width: number, height: number, maxEdge: number)
   };
 }
 
-interface BoxAxisMap {
-  readonly dst0: Uint16Array;
-  readonly hasSecond: Uint8Array;
-}
-
-/**
- * Maps each source coordinate `s` to the 1 or 2 destination bins whose box interval
- * `[Math.floor(d * src / dst), Math.ceil((d + 1) * src / dst))` contains `s`.
- * Matches `downscaleForBrandMarkLearning` in `brandMarks.ts` bit-for-bit on opaque rasters
- * while staying single-pass and streaming-friendly for tile scans.
- */
-function buildBoxAxisMap(src: number, dst: number): BoxAxisMap {
-  const dst0 = new Uint16Array(src);
-  const hasSecond = new Uint8Array(src);
-  dst0.fill(0xffff);
-  for (let d = 0; d < dst; d += 1) {
-    const s0 = Math.floor((d * src) / dst);
-    const s1 = Math.min(src, Math.max(s0 + 1, Math.ceil(((d + 1) * src) / dst)));
-    for (let s = s0; s < s1; s += 1) {
-      if (dst0[s] === 0xffff) dst0[s] = d;
-      else hasSecond[s] = 1;
-    }
-  }
-  return { dst0, hasSecond };
-}
-
-interface AreaDownsampleAccumulator {
-  readonly addRow: (srcData: Uint8Array, srcOffset: number, originX: number, sy: number, copyWidth: number) => void;
-  readonly finish: () => PixelBuffer;
-}
-
-function createAreaDownsampleAccumulator(
-  srcW: number,
-  srcH: number,
-  dstW: number,
-  dstH: number,
-): AreaDownsampleAccumulator {
-  const dstCount = dstW * dstH;
-  const accR = new Uint32Array(dstCount);
-  const accG = new Uint32Array(dstCount);
-  const accB = new Uint32Array(dstCount);
-  const accA = new Uint32Array(dstCount);
-  const accSamples = new Uint32Array(dstCount);
-  const xMap = buildBoxAxisMap(srcW, dstW);
-  const yMap = buildBoxAxisMap(srcH, dstH);
-
-  const deposit = (idx: number, r: number, g: number, b: number, a: number) => {
-    if (a > 0) {
-      accR[idx] = accR[idx]! + r * a;
-      accG[idx] = accG[idx]! + g * a;
-      accB[idx] = accB[idx]! + b * a;
-      accA[idx] = accA[idx]! + a;
-    }
-    accSamples[idx] = accSamples[idx]! + 1;
-  };
-
-  return {
-    addRow(srcData, startOffset, originX, sy, copyWidth) {
-      const dy0 = yMap.dst0[sy]!;
-      const hasY1 = yMap.hasSecond[sy] === 1;
-      const row0 = dy0 * dstW;
-      const row1 = hasY1 ? (dy0 + 1) * dstW : -1;
-      let srcOffset = startOffset;
-      for (let col = 0; col < copyWidth; col += 1) {
-        const sx = originX + col;
-        const dx0 = xMap.dst0[sx]!;
-        const hasX1 = xMap.hasSecond[sx] === 1;
-        const r = srcData[srcOffset]!;
-        const g = srcData[srcOffset + 1]!;
-        const b = srcData[srcOffset + 2]!;
-        const a = srcData[srcOffset + 3]!;
-        deposit(row0 + dx0, r, g, b, a);
-        if (hasX1) deposit(row0 + dx0 + 1, r, g, b, a);
-        if (row1 >= 0) {
-          deposit(row1 + dx0, r, g, b, a);
-          if (hasX1) deposit(row1 + dx0 + 1, r, g, b, a);
-        }
-        srcOffset += 4;
-      }
-    },
-    finish() {
-      const out = new Uint8Array(dstCount * 4);
-      for (let index = 0; index < dstCount; index += 1) {
-        const totalA = accA[index]!;
-        const samples = accSamples[index]!;
-        if (totalA === 0 || samples === 0) continue;
-        const outOffset = index * 4;
-        out[outOffset] = Math.round(accR[index]! / totalA);
-        out[outOffset + 1] = Math.round(accG[index]! / totalA);
-        out[outOffset + 2] = Math.round(accB[index]! / totalA);
-        out[outOffset + 3] = Math.round(totalA / samples);
-      }
-      return { width: dstW, height: dstH, data: out };
-    },
-  };
-}
-
 /**
  * Downsamples a packed straight-alpha RGBA8 buffer to fit within `maxEdge` on
  * its longer side without upscaling smaller inputs. RGB samples are weighted by
@@ -1260,11 +1163,47 @@ export function downsamplePixelBuffer(source: PixelBuffer, maxEdge: number): Pix
   if (target.width === source.width && target.height === source.height) {
     return { width: source.width, height: source.height, data: source.data.slice() };
   }
-  const acc = createAreaDownsampleAccumulator(source.width, source.height, target.width, target.height);
-  for (let sy = 0; sy < source.height; sy += 1) {
-    acc.addRow(source.data, sy * source.width * 4, 0, sy, source.width);
+  const dstW = target.width;
+  const dstH = target.height;
+  const dstCount = dstW * dstH;
+  const accR = new Uint32Array(dstCount);
+  const accG = new Uint32Array(dstCount);
+  const accB = new Uint32Array(dstCount);
+  const accA = new Uint32Array(dstCount);
+  const accSamples = new Uint32Array(dstCount);
+  const xMap = new Uint16Array(source.width);
+  for (let sx = 0; sx < source.width; sx += 1) {
+    xMap[sx] = Math.min(dstW - 1, Math.floor((sx * dstW) / source.width));
   }
-  return acc.finish();
+  const srcData = source.data;
+  for (let sy = 0; sy < source.height; sy += 1) {
+    const dyOffset = Math.min(dstH - 1, Math.floor((sy * dstH) / source.height)) * dstW;
+    let srcOffset = sy * source.width * 4;
+    for (let sx = 0; sx < source.width; sx += 1) {
+      const dstIdx = dyOffset + xMap[sx]!;
+      const a = srcData[srcOffset + 3]!;
+      if (a > 0) {
+        accR[dstIdx] = accR[dstIdx]! + srcData[srcOffset]! * a;
+        accG[dstIdx] = accG[dstIdx]! + srcData[srcOffset + 1]! * a;
+        accB[dstIdx] = accB[dstIdx]! + srcData[srcOffset + 2]! * a;
+        accA[dstIdx] = accA[dstIdx]! + a;
+      }
+      accSamples[dstIdx] = accSamples[dstIdx]! + 1;
+      srcOffset += 4;
+    }
+  }
+  const out = new Uint8Array(dstCount * 4);
+  for (let index = 0; index < dstCount; index += 1) {
+    const totalA = accA[index]!;
+    const samples = accSamples[index]!;
+    if (totalA === 0 || samples === 0) continue;
+    const outOffset = index * 4;
+    out[outOffset] = Math.round(accR[index]! / totalA);
+    out[outOffset + 1] = Math.round(accG[index]! / totalA);
+    out[outOffset + 2] = Math.round(accB[index]! / totalA);
+    out[outOffset + 3] = Math.round(totalA / samples);
+  }
+  return { width: dstW, height: dstH, data: out };
 }
 
 /**
@@ -1294,7 +1233,12 @@ export async function loadProjectDocumentFittedComposite(
     }
 
     let output: PixelBuffer | null = null;
-    let accumulator: AreaDownsampleAccumulator | null = null;
+    let accR: Uint32Array | null = null;
+    let accG: Uint32Array | null = null;
+    let accB: Uint32Array | null = null;
+    let accA: Uint32Array | null = null;
+    let accSamples: Uint32Array | null = null;
+    let xMap: Uint16Array | null = null;
     let dstW = 0;
     let dstH = 0;
     let directPixels: Uint8Array | null = null;
@@ -1322,15 +1266,37 @@ export async function loadProjectDocumentFittedComposite(
           };
         }
 
-        const acc = createAreaDownsampleAccumulator(width, height, dstW, dstH);
-        accumulator = acc;
+        const dstCount = dstW * dstH;
+        accR = new Uint32Array(dstCount);
+        accG = new Uint32Array(dstCount);
+        accB = new Uint32Array(dstCount);
+        accA = new Uint32Array(dstCount);
+        accSamples = new Uint32Array(dstCount);
+        xMap = new Uint16Array(width);
+        for (let sx = 0; sx < width; sx += 1) {
+          xMap[sx] = Math.min(dstW - 1, Math.floor((sx * dstW) / width));
+        }
         return (tile) => {
           const originX = tile.column * safeTileSize;
           const originY = tile.row * safeTileSize;
-          const copyWidth = Math.min(tile.width, width - originX);
-          if (copyWidth <= 0) return;
+          const tileData = tile.data;
           for (let row = 0; row < tile.height && originY + row < height; row += 1) {
-            acc.addRow(tile.data, row * tile.width * 4, originX, originY + row, copyWidth);
+            const sy = originY + row;
+            const dyOffset = Math.min(dstH - 1, Math.floor((sy * dstH) / height)) * dstW;
+            const copyWidth = Math.min(tile.width, width - originX);
+            let srcOffset = row * tile.width * 4;
+            for (let col = 0; col < copyWidth; col += 1) {
+              const dstIdx = dyOffset + xMap![originX + col]!;
+              const a = tileData[srcOffset + 3]!;
+              if (a > 0) {
+                accR![dstIdx] = accR![dstIdx]! + tileData[srcOffset]! * a;
+                accG![dstIdx] = accG![dstIdx]! + tileData[srcOffset + 1]! * a;
+                accB![dstIdx] = accB![dstIdx]! + tileData[srcOffset + 2]! * a;
+                accA![dstIdx] = accA![dstIdx]! + a;
+              }
+              accSamples![dstIdx] = accSamples![dstIdx]! + 1;
+              srcOffset += 4;
+            }
           }
         };
       },
@@ -1342,8 +1308,25 @@ export async function loadProjectDocumentFittedComposite(
 
     if (directPixels) {
       output = { width: dstW, height: dstH, data: directPixels };
-    } else if (accumulator) {
-      output = (accumulator as AreaDownsampleAccumulator).finish();
+    } else if (accR && accG && accB && accA && accSamples) {
+      const rArr = accR as Uint32Array;
+      const gArr = accG as Uint32Array;
+      const bArr = accB as Uint32Array;
+      const aArr = accA as Uint32Array;
+      const sArr = accSamples as Uint32Array;
+      const dstCount = dstW * dstH;
+      const out = new Uint8Array(dstCount * 4);
+      for (let index = 0; index < dstCount; index += 1) {
+        const totalA = aArr[index]!;
+        const samples = sArr[index]!;
+        if (totalA === 0 || samples === 0) continue;
+        const outOffset = index * 4;
+        out[outOffset] = Math.round(rArr[index]! / totalA);
+        out[outOffset + 1] = Math.round(gArr[index]! / totalA);
+        out[outOffset + 2] = Math.round(bArr[index]! / totalA);
+        out[outOffset + 3] = Math.round(totalA / samples);
+      }
+      output = { width: dstW, height: dstH, data: out };
     }
 
     return output

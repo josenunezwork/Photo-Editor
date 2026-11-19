@@ -526,6 +526,7 @@ export function validateLocalMethodMarkEvidence(
   pixelDigest: string,
   raw: LocalMethodMarkEvidence | undefined,
   replacementMark?: ReplacementMarkMatchInput | null,
+  options?: { readonly allowLeaveOutNeighborAlignment?: boolean },
 ): ValidatedLocalMethodMarkEvidence {
   const matchExistingReplacement = (
     suppliedOverlay: 'high' | 'low' | null,
@@ -694,8 +695,41 @@ export function validateLocalMethodMarkEvidence(
   });
   if (!verified.matched) return { ok: false, reason: 'invalid-mark-evidence' };
 
-  const hasUnexplainedInk = m.hasUnexplainedInk === true || verified.hasUnexplainedInk;
-  const allowClear = m.onPlainBackground && m.touchesProduct !== true && verified.onPlainBackground && !hasUnexplainedInk;
+  const maskWithinVerified = (target: { readonly box: LocalMethodMarkBox; readonly ink: Uint8Array }): boolean => {
+    const vb = target.box;
+    for (let ly = 0; ly < bh; ly++) {
+      const sy = y + ly;
+      for (let lx = 0; lx < bw; lx++) {
+        if (!m.ink[ly * bw + lx]) continue;
+        const sx = x + lx;
+        const inVerified = sx >= vb.x && sx < vb.x + vb.width && sy >= vb.y && sy < vb.y + vb.height
+          && target.ink[(sy - vb.y) * vb.width + (sx - vb.x)]! > 0;
+        if (!inVerified) return false;
+      }
+    }
+    return true;
+  };
+
+  let effectiveVerified = verified;
+  let hasUnexplainedInk = m.hasUnexplainedInk === true || verified.hasUnexplainedInk;
+  let allowClear = m.onPlainBackground && m.touchesProduct !== true && verified.onPlainBackground && !hasUnexplainedInk;
+  let neighborAligned = false;
+  if (!allowClear && options?.allowLeaveOutNeighborAlignment && hasUnexplainedInk
+    && m.touchesProduct !== true && !verified.touchesProduct) {
+    if (!maskWithinVerified(verified)) return { ok: false, reason: 'invalid-mark-evidence' };
+    const reverified = verifyBrandMarkTemplateOnSource(source, {
+      corner: m.corner,
+      templateBox: m.templateBox,
+      templatePatchRgba: m.templatePatchRgba,
+      templatePatchInk: m.templatePatchInk,
+    }, { allowCleanNeighborAlignment: true });
+    if (reverified.matched && reverified.onPlainBackground && !reverified.hasUnexplainedInk && !reverified.touchesProduct) {
+      effectiveVerified = reverified;
+      hasUnexplainedInk = false;
+      allowClear = true;
+      neighborAligned = true;
+    }
+  }
   if (!allowClear) {
     const detected = detectOverlayText(source, null);
     return {
@@ -704,11 +738,11 @@ export function validateLocalMethodMarkEvidence(
       mark: {
         template: m.template,
         corner: m.corner,
-        box: verified.box,
-        ink: verified.ink,
+        box: effectiveVerified.box,
+        ink: effectiveVerified.ink,
         onPlainBackground: false,
         hasUnexplainedInk,
-        fillRgb: verified.backgroundRgb,
+        fillRgb: effectiveVerified.backgroundRgb,
         cleanedRgba: null,
       },
       setLearnedLogos: true,
@@ -716,21 +750,14 @@ export function validateLocalMethodMarkEvidence(
   }
 
   // Reject tampered masks that try to clear pixels outside the template's verified stroke and 2-px fringe.
-  const vBox = verified.box;
-  for (let ly = 0; ly < bh; ly++) {
-    const sy = y + ly;
-    for (let lx = 0; lx < bw; lx++) {
-      if (!m.ink[ly * bw + lx]) continue;
-      const sx = x + lx;
-      const inVerified = sx >= vBox.x && sx < vBox.x + vBox.width && sy >= vBox.y && sy < vBox.y + vBox.height
-        && verified.ink[(sy - vBox.y) * vBox.width + (sx - vBox.x)]! > 0;
-      if (!inVerified) return { ok: false, reason: 'invalid-mark-evidence' };
-    }
+  if (!neighborAligned && !maskWithinVerified(effectiveVerified)) {
+    return { ok: false, reason: 'invalid-mark-evidence' };
   }
 
-  const fillRgb = verified.backgroundRgb;
-  const cleanedRgba = cleanVerifiedMarkPixels(source, vBox, verified.ink, fillRgb);
-  const detected = detectOverlayText(source, { box: vBox, ink: verified.ink });
+  const vBox = effectiveVerified.box;
+  const fillRgb = effectiveVerified.backgroundRgb;
+  const cleanedRgba = cleanVerifiedMarkPixels(source, vBox, effectiveVerified.ink, fillRgb);
+  const detected = detectOverlayText(source, { box: vBox, ink: effectiveVerified.ink });
   return {
     ok: true,
     ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detected, null, source),
@@ -738,7 +765,7 @@ export function validateLocalMethodMarkEvidence(
       template: m.template,
       corner: m.corner,
       box: vBox,
-      ink: verified.ink,
+      ink: effectiveVerified.ink,
       onPlainBackground: true,
       hasUnexplainedInk: false,
       fillRgb,
