@@ -3,8 +3,10 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import type { GeneralImageRegionDerivation, GeneralImageRegionDetectionUnion, GeneralImageRegionOperation, GeneralImageRegionPrompt, GeneralImageRegionReference, GeneralImageRegionResource } from './regionTypes';
 
 export const GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS = 120;
-/** The native text answer cap, repeated so the browser never imports the native protocol; a test pins the two equal. */
+/** The native text answer shortlist cap, repeated so the browser never imports the native protocol; a test pins the two equal. */
 export const GENERAL_IMAGE_REGION_MAX_TEXT_DETECTIONS = 12;
+/** The full-set union cap for repeated-part text detections before lattice filtering; pinned to SAM31_MAX_UNION_INSTANCES. */
+export const GENERAL_IMAGE_REGION_MAX_UNION_INSTANCES = 128;
 
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const MODEL_ID = /^[A-Za-z0-9._-]{1,80}$/;
@@ -75,7 +77,7 @@ function byteLength(value: string): number | null {
 const MODEL_OPTIONAL_KEYS = ['unreliable', 'detectionUnion'] as const;
 function detectionUnion(value: unknown): GeneralImageRegionDetectionUnion | null {
   const raw = readExactDataRecord(value, { required: ['basis', 'instances'] });
-  return raw && (raw.basis === 'name-cross-check' || raw.basis === 'all-instances') && typeof raw.instances === 'number' && Number.isSafeInteger(raw.instances) && raw.instances >= 1 && raw.instances <= GENERAL_IMAGE_REGION_MAX_TEXT_DETECTIONS
+  return raw && (raw.basis === 'name-cross-check' || raw.basis === 'all-instances') && typeof raw.instances === 'number' && Number.isSafeInteger(raw.instances) && raw.instances >= 1 && raw.instances <= GENERAL_IMAGE_REGION_MAX_UNION_INSTANCES
     ? { basis: raw.basis, instances: raw.instances } : null;
 }
 function reference(value: unknown): GeneralImageRegionReference | null {

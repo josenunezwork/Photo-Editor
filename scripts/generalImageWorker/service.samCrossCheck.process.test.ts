@@ -141,4 +141,70 @@ describe('region reliability and text answers', () => {
     expect(result.body.regions.some(item => item.detectionUnion !== undefined)).toBe(false);
     expect(result.body.outcome).toEqual({ kind: 'instances', matchedCount: 2, returnedCount: 2, hasMore: false });
   });
+  it('uses acceptedUnion over all instances (beyond 12), filters lattice outliers, and subtracts person occluders', async () => {
+    // 16 regular 4x6 panes on a 4x4 grid + 2 wide square outliers = 18 accepted instances (> 12 shortlist cap).
+    const panes: { x: number; y: number; width: number; height: number }[] = [];
+    for (let c = 0; c < 4; c += 1) {
+      for (let r = 0; r < 4; r += 1) {
+        panes.push({ x: 2 + c * 7, y: 2 + r * 9, width: 4, height: 6 });
+      }
+    }
+    const outliers = [
+      { x: 32, y: 2, width: 6, height: 6 },
+      { x: 32, y: 12, width: 6, height: 6 },
+    ];
+    const allBoxes = [...panes, ...outliers].map((bbox, index) => ({
+      score: 0.92 - index * 0.005,
+      bbox,
+      area: bbox.width * bbox.height,
+    }));
+    const fullUnion = new Uint8Array(size * size);
+    for (const item of allBoxes) {
+      for (let y = item.bbox.y; y < item.bbox.y + item.bbox.height; y += 1) {
+        for (let x = item.bbox.x; x < item.bbox.x + item.bbox.width; x += 1) {
+          fullUnion[y * size + x] = 255;
+        }
+      }
+    }
+    const personMask = rect(25, 11, 31, 25); // overlaps rightmost column panes
+    const top12 = allBoxes.slice(0, 12).map(item => ({ alpha: rect(item.bbox.x, item.bbox.y, item.bbox.x + item.bbox.width, item.bbox.y + item.bbox.height), score: item.score }));
+
+    const port = await new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(Error('port')); server.close(() => resolve(address.port)); }); });
+    const turn = (request: GeneralImageModelRequest, proposal: GeneralImageProposal): GeneralImageModelTurnResult => ({ proposal, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: 'routine', reservedMicros: 1000, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } } });
+    const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: null })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => turn(request, { kind: 'question', question: 'Which panes?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async () => { throw new Error('No image service.'); }) };
+    const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn<GeneralImageComputeRunner['experiment']>(async () => { throw new Error('No experiments.'); }), cancel: vi.fn(async () => undefined) };
+    const sam: Sam31WorkerRunner = {
+      status: vi.fn(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive', 'text'] as const })),
+      segment: vi.fn(async request => {
+        if (request.mode === 'text' && request.text === 'person') {
+          return answer(request, [{ alpha: personMask, score: 0.96 }], 1);
+        }
+        if (request.mode === 'text' && request.text === 'keypad') {
+          return answer(request, [], 0);
+        }
+        return {
+          ...answer(request, top12, allBoxes.length),
+          acceptedUnion: { alpha8Base64: b64(fullUnion), instances: allBoxes.length, minScore: allBoxes[allBoxes.length - 1]!.score, areaFraction: fullUnion.filter(v => v > 0).length / fullUnion.length },
+          acceptedBoxes: allBoxes,
+        };
+      }),
+      close: vi.fn(async () => undefined),
+    };
+    service = createGeneralImageWorkerService({ backend, runner, sam31: sam, port, origin, token }); await service.listen();
+    const call = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    expect((await call('turn', payload)).status).toBe(200);
+    const res = await call('region', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 1, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'locker window', exemplarBox: null } } });
+    expect(res.status).toBe(200);
+    const body = await res.json() as RegionBody;
+    expect(parseGeneralImageRegionResult(body)).not.toBeNull();
+    // Union covers all 16 panes (beyond the top-12 cut!), excludes the 2 square outliers, and subtracts the person mask.
+    expect(body.regions[0]).toMatchObject({ detectionUnion: { basis: 'all-instances', instances: 16 } });
+    const unionAlpha = Buffer.from(body.regions[0]!.alpha8Base64, 'base64');
+    // Pane #15 (col 3, row 3, beyond index 12) is covered!
+    expect(unionAlpha[(2 + 3 * 9 + 2) * size + (2 + 3 * 7 + 1)]).toBe(255);
+    // Square outliers at x=32..37 are excluded!
+    expect(unionAlpha[4 * size + 34]).toBe(0);
+    // Person pixels overlapping rightmost column are excluded!
+    expect(unionAlpha[15 * size + 26]).toBe(0);
+  });
 });

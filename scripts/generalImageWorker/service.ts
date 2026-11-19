@@ -84,8 +84,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
-import { cleanSam31ResponseMasks } from './samMaskCleanup';
-import { isUnreliableSamMask, samDetectionUnion, samNameCheck } from './samRegionCheck';
+import { cleanSam31ResponseMasks, samMaskSubtract } from './samMaskCleanup';
+import { filterRepeatedPaneBank } from './samBankRegularity';
+import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
 import { GeneralImageTaskRegionRegistry, executeGeneralImageRegionChain, generalImageRegionRefusalReason, regionChainAllowsImage, type GeneralImageRegionChainAdmission, type GeneralImageTaskRegionCapacityReservation } from './taskRegionRegistry';
 import { GeneralImageServiceScheduler, GeneralImageSchedulerBusyError } from './serviceScheduler';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -458,10 +459,59 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const replacement = await nameCrossCheck(decoded, prompt.label, prompt.box, input, `region_${grant.regionCalls}_name`, signal);
           if (replacement) { answers = replacement; matchedCount = replacement.length; }
         } else if (prompt.kind === 'text' && !strictCensus && decoded.length > maxNativeInstances) {
-          // More detections than one answer holds: the union of all of them first, then the strongest instances.
-          const union = samDetectionUnion(decoded, source.width, source.height);
-          if (!union) return null;
-          answers = [{ alpha: union.alpha, score: union.score, scoreKind: 'detector-confidence', detectionUnion: { basis: 'all-instances', instances: union.instances } }, ...decoded.slice(0, maxNativeInstances - 1)];
+          // More detections than one answer holds: unite ALL accepted detections (never truncated to 12),
+          // apply lattice clustering for repeated panes, and subtract overlapping people and protruding hardware.
+          let unionAlpha: Uint8Array;
+          let unionInstances: number;
+          let unionScore: number;
+          if (response.acceptedUnion && response.acceptedBoxes) {
+            unionAlpha = new Uint8Array(Buffer.from(response.acceptedUnion.alpha8Base64, 'base64'));
+            unionInstances = response.acceptedUnion.instances;
+            unionScore = response.acceptedUnion.minScore;
+            if (response.acceptedBoxes.length >= 6) {
+              const queryOccluders = async (label: string, maxSelfIou: number): Promise<Uint8Array[]> => {
+                try {
+                  const occ = cleanSam31ResponseMasks(await options.sam31!.segment({ version: SAM31_VERSION, requestId: `region_${grant.regionCalls}_occ_${label}`, source: input, mode: 'text', text: label }, signal));
+                  if (occ.sourceSha256 !== sourceSha256 || occ.width !== source.width || occ.height !== source.height) return [];
+                  const rawMasks = occ.acceptedUnion
+                    ? [new Uint8Array(Buffer.from(occ.acceptedUnion.alpha8Base64, 'base64'))]
+                    : occ.masks.map(item => new Uint8Array(Buffer.from(item.alpha8Base64, 'base64')));
+                  return rawMasks.filter(candidate => samMaskIou(candidate, unionAlpha) < maxSelfIou);
+                } catch {
+                  return [];
+                }
+              };
+              const isPersonQuery = /\b(person|people|worker|man|woman|human|face|body|sleeve|shirt|hand)\b/i.test(prompt.text);
+              const isPaneQuery = /\b(window|pane|glass|locker|cubby|compartment|cabinet|door)\b/i.test(prompt.text)
+                && !/\b(keypad|lock|handle|latch|knob|nameplate)\b/i.test(prompt.text);
+              const personMasks = isPersonQuery ? [] : await queryOccluders('person', 0.7);
+              const hardwareMasks = isPaneQuery ? await queryOccluders('keypad', 0.5) : [];
+              const sourceRgba = decodeGeneralImagePixels(source);
+              const filtered = filterRepeatedPaneBank({
+                unionAlpha,
+                acceptedBoxes: response.acceptedBoxes,
+                width: source.width,
+                height: source.height,
+                sourceRgba,
+                personMasks,
+                hardwareMasks,
+              });
+              if (filtered.alpha.some(value => value > 0)) {
+                unionAlpha = filtered.alpha;
+                if (filtered.applied) unionInstances = filtered.keptPanes.length;
+              } else if (personMasks.length > 0 || hardwareMasks.length > 0) {
+                const subtracted = samMaskSubtract(unionAlpha, [...personMasks, ...hardwareMasks], source.width, source.height, 2);
+                if (subtracted.some(value => value > 0)) unionAlpha = subtracted;
+              }
+            }
+          } else {
+            const union = samDetectionUnion(decoded, source.width, source.height);
+            if (!union) return null;
+            unionAlpha = union.alpha;
+            unionInstances = union.instances;
+            unionScore = union.score;
+          }
+          answers = [{ alpha: unionAlpha, score: unionScore, scoreKind: 'detector-confidence', detectionUnion: { basis: 'all-instances', instances: unionInstances } }, ...decoded.slice(0, maxNativeInstances - 1)];
         }
         resources = answers.map((answer, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(answer.alpha).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: answer.score, scoreKind: answer.scoreKind, ...(isUnreliableSamMask(answer.alpha, source.width, source.height) ? { unreliable: true as const } : {}), ...(answer.detectionUnion ? { detectionUnion: answer.detectionUnion } : {}), parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: Buffer.from(answer.alpha).toString('base64') }));
         outcome = { kind: prompt.kind === 'text' ? 'instances' : 'alternatives', matchedCount, returnedCount: resources.length, hasMore: answers === decoded ? discovered.hasMore ?? false : matchedCount > resources.length };

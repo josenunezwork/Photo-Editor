@@ -7,9 +7,12 @@ VERSION = 'sam3.1-selection-v1'
 MODEL = 'sam3.1-multiplex'
 CHECKPOINT = '0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6'
 MAX_SIDE = 1008
-# Interactive prompts return SAM's four alternatives; text keeps up to twelve detections (gia-sam-cross-check decision 2).
+# Interactive prompts return SAM's four alternatives; text keeps up to twelve individual masks in `masks` while
+# uniting up to MAX_UNION_INSTANCES accepted detections (bounded by MAX_UNION_AREA_FRACTION) before slicing.
 MAX_INTERACTIVE_MASKS = 4
 MAX_TEXT_MASKS = 12
+MAX_UNION_INSTANCES = 128
+MAX_UNION_AREA_FRACTION = 0.95
 MIN_DETECTION_SCORE = 0.5
 
 def synchronize():
@@ -48,9 +51,52 @@ def warm(detector, interactive):
     detector.generate_detections(encoded, detector.encode_exemplars(encoded, text='object'))
     synchronize()
 
+def binary_mask(mask, height, width):
+    full = torch.nn.functional.interpolate(mask[None, None].float(), size=(height, width), mode='bilinear', align_corners=False)[0, 0] > 0
+    return full.to('cpu').numpy()
+
 def alpha(mask, height, width):
-    full = torch.nn.functional.interpolate(mask[None, None], size=(height, width), mode='bilinear', align_corners=False)[0, 0] > 0
-    return base64.b64encode((full.to('cpu').numpy().astype(np.uint8) * 255).tobytes()).decode('ascii')
+    return base64.b64encode((binary_mask(mask, height, width).astype(np.uint8) * 255).tobytes()).decode('ascii')
+
+def build_text_union(flat_masks, accepted, score_values, height, width):
+    if not accepted:
+        return None, []
+    total_pixels = height * width
+    union = np.zeros((height, width), dtype=bool)
+    union_area = 0
+    boxes = []
+    min_score = 1.0
+    for index in accepted[:MAX_UNION_INSTANCES]:
+        instance = binary_mask(flat_masks[index], height, width)
+        ys, xs = np.nonzero(instance)
+        area = int(xs.size)
+        if area == 0:
+            continue
+        merged = np.logical_or(union, instance)
+        merged_area = int(merged.sum())
+        if boxes and merged_area / total_pixels > MAX_UNION_AREA_FRACTION:
+            continue
+        if not boxes and merged_area / total_pixels > MAX_UNION_AREA_FRACTION:
+            continue
+        union = merged
+        union_area = merged_area
+        score = max(0.0, min(1.0, float(score_values[index])))
+        min_score = min(min_score, score)
+        x0, x1 = int(xs.min()), int(xs.max())
+        y0, y1 = int(ys.min()), int(ys.max())
+        boxes.append({
+            'score': score,
+            'bbox': {'x': x0, 'y': y0, 'width': x1 - x0 + 1, 'height': y1 - y0 + 1},
+            'area': area,
+        })
+    if not boxes:
+        return None, []
+    return {
+        'alpha8Base64': base64.b64encode((union.astype(np.uint8) * 255).tobytes()).decode('ascii'),
+        'instances': len(boxes),
+        'minScore': min_score,
+        'areaFraction': union_area / total_pixels,
+    }, boxes
 
 def ready():
     return {'kind': 'ready', 'version': VERSION, 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps', 'capabilities': ['interactive', 'text']}
@@ -86,6 +132,7 @@ def main():
                 raise ValueError('nonfinite-result')
             candidates = [{'alpha8Base64': alpha(mask, source['height'], source['width']), 'score': max(0, min(1, float(score))), 'scoreKind': 'predicted-iou'} for mask, score in zip(masks[0][:MAX_INTERACTIVE_MASKS], scores[0][:MAX_INTERACTIVE_MASKS])]
             detected_count = len(candidates)
+            accepted_union, accepted_boxes = None, None
         else:
             encoded, encode_ms = encode(detector, image, cache, cache_key)
             synchronize(); started = time.perf_counter()
@@ -104,7 +151,12 @@ def main():
             # Text may produce no above-threshold instances. That is a valid no-match,
             # unlike an interactive prompt, which is required to produce candidates.
             detected_count = len(accepted)
-        print(json.dumps({'version': VERSION, 'requestId': request['requestId'], 'sourceSha256': source['sha256'], 'width': source['width'], 'height': source['height'], 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps', 'mode': request['mode'], 'masks': candidates, 'detectedCount': detected_count, 'hasMore': detected_count > len(candidates), 'elapsedMs': {'encode': encode_ms, 'decode': decode_ms}}, separators=(',', ':')), flush=True)
+            accepted_union, accepted_boxes = build_text_union(flat_masks, accepted, score_values, source['height'], source['width'])
+        payload = {'version': VERSION, 'requestId': request['requestId'], 'sourceSha256': source['sha256'], 'width': source['width'], 'height': source['height'], 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps', 'mode': request['mode'], 'masks': candidates, 'detectedCount': detected_count, 'hasMore': detected_count > len(candidates), 'elapsedMs': {'encode': encode_ms, 'decode': decode_ms}}
+        if accepted_union is not None:
+            payload['acceptedUnion'] = accepted_union
+            payload['acceptedBoxes'] = accepted_boxes
+        print(json.dumps(payload, separators=(',', ':')), flush=True)
 
 if __name__ == '__main__':
     main()

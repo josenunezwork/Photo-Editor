@@ -15,8 +15,12 @@ export const SAM31_MAX_CANDIDATES = 4;
  * eight grocery bags in the cross-check measurement, `.codex/gia-sam-cross-check.md`).
  */
 export const SAM31_MAX_TEXT_CANDIDATES = 12;
-/** One response line: twelve full-size base64 alpha masks at the pixel cap (67,108,896 bytes) plus 64 KiB for the envelope. */
-export const SAM31_MAX_RESPONSE_BYTES = SAM31_MAX_TEXT_CANDIDATES * Math.ceil(SAM31_MAX_PIXELS / 3) * 4 + 65_536;
+/** Full-set text union cap before lattice/bank filtering: covers dense multi-tier banks (e.g. 12x4 lockers + wall windows) without unbounded IPC growth. */
+export const SAM31_MAX_UNION_INSTANCES = 128;
+/** Maximum image fraction a multi-instance text union may cover before refusing runaway full-frame merges. */
+export const SAM31_MAX_UNION_AREA_FRACTION = 0.95;
+/** One response line: twelve full-size individual masks plus one full-set union mask at the pixel cap, plus 128 KiB for envelope and box metadata. */
+export const SAM31_MAX_RESPONSE_BYTES = (SAM31_MAX_TEXT_CANDIDATES + 1) * Math.ceil(SAM31_MAX_PIXELS / 3) * 4 + 131_072;
 export const SAM31_MAX_TEXT_CHARACTERS = 120;
 
 export type Sam31Point = readonly [number, number];
@@ -35,6 +39,17 @@ export interface Sam31Status {
   readonly capabilities: readonly ('interactive' | 'text')[];
 }
 export interface Sam31Mask { readonly alpha8Base64: string; readonly score: number; readonly scoreKind: 'predicted-iou' | 'detector-confidence' }
+export interface Sam31AcceptedBox {
+  readonly score: number;
+  readonly bbox: Readonly<{ x: number; y: number; width: number; height: number }>;
+  readonly area: number;
+}
+export interface Sam31AcceptedUnion {
+  readonly alpha8Base64: string;
+  readonly instances: number;
+  readonly minScore: number;
+  readonly areaFraction: number;
+}
 export interface Sam31Response {
   readonly version: typeof SAM31_VERSION;
   readonly requestId: string;
@@ -49,6 +64,10 @@ export interface Sam31Response {
   /** Text detector count before the returned shortlist cap (SAM31_MAX_TEXT_CANDIDATES); interactive candidates are always complete. */
   readonly detectedCount: number;
   readonly hasMore: boolean;
+  /** Union across all accepted text detections (up to SAM31_MAX_UNION_INSTANCES) computed before slicing `masks`. */
+  readonly acceptedUnion?: Sam31AcceptedUnion;
+  /** Per-instance bounding boxes and scores for every member merged into `acceptedUnion`. */
+  readonly acceptedBoxes?: readonly Sam31AcceptedBox[];
   readonly elapsedMs: Readonly<{ encode: number; decode: number }>;
 }
 
@@ -102,19 +121,64 @@ export function parseSam31Status(value: unknown): Sam31Status | null {
   if (!record || record.version !== SAM31_VERSION || (record.state !== 'ready' && record.state !== 'unavailable') || record.modelId !== SAM31_MODEL_ID || record.checkpointSha256 !== SAM31_CHECKPOINT_SHA256 || !(record.backend === SAM31_BACKEND || record.backend === null) || !Array.isArray(record.capabilities) || record.capabilities.length !== 2 || record.capabilities[0] !== 'interactive' || record.capabilities[1] !== 'text' || (record.state === 'ready' ? record.backend !== SAM31_BACKEND : record.backend !== null)) return null;
   return { version: SAM31_VERSION, state: record.state, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: record.backend, capabilities: ['interactive', 'text'] };
 }
+function isBinaryAlphaBase64(value: string, pixelCount: number): boolean {
+  if (byteLength(value) !== pixelCount) return false;
+  const alpha = atob(value);
+  for (let index = 0; index < alpha.length; index += 1) {
+    const code = alpha.charCodeAt(index);
+    if (code !== 0 && code !== 255) return false;
+  }
+  return true;
+}
+function parseAcceptedBox(value: unknown, width: number, height: number): Sam31AcceptedBox | null {
+  const record = exact(value, ['score', 'bbox', 'area']);
+  if (!record || typeof record.score !== 'number' || !Number.isFinite(record.score) || record.score < 0 || record.score > 1) return null;
+  if (typeof record.area !== 'number' || !Number.isSafeInteger(record.area) || record.area < 1 || record.area > width * height) return null;
+  const bbox = exact(record.bbox, ['x', 'y', 'width', 'height']);
+  if (!bbox) return null;
+  const { x, y, width: bw, height: bh } = bbox;
+  if (typeof x !== 'number' || typeof y !== 'number' || typeof bw !== 'number' || typeof bh !== 'number'
+    || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(bw) || !Number.isSafeInteger(bh)
+    || x < 0 || y < 0 || bw < 1 || bh < 1 || x + bw > width || y + bh > height || record.area > bw * bh) return null;
+  return { score: record.score, bbox: { x, y, width: bw, height: bh }, area: record.area };
+}
+function parseAcceptedUnion(value: unknown, width: number, height: number): Sam31AcceptedUnion | null {
+  const record = exact(value, ['alpha8Base64', 'instances', 'minScore', 'areaFraction']);
+  if (!record || typeof record.alpha8Base64 !== 'string' || !isBinaryAlphaBase64(record.alpha8Base64, width * height)) return null;
+  if (typeof record.instances !== 'number' || !Number.isSafeInteger(record.instances) || record.instances < 1 || record.instances > SAM31_MAX_UNION_INSTANCES) return null;
+  if (typeof record.minScore !== 'number' || !Number.isFinite(record.minScore) || record.minScore < 0 || record.minScore > 1) return null;
+  if (typeof record.areaFraction !== 'number' || !Number.isFinite(record.areaFraction) || record.areaFraction <= 0 || record.areaFraction > SAM31_MAX_UNION_AREA_FRACTION + 1e-6) return null;
+  return { alpha8Base64: record.alpha8Base64, instances: record.instances, minScore: record.minScore, areaFraction: record.areaFraction };
+}
+const RESPONSE_KEYS = new Set(['version', 'requestId', 'sourceSha256', 'width', 'height', 'modelId', 'checkpointSha256', 'backend', 'mode', 'masks', 'detectedCount', 'hasMore', 'elapsedMs', 'acceptedUnion', 'acceptedBoxes']);
 export function parseSam31Response(value: unknown): Sam31Response | null {
-  if (!isExactDataRecord(value) || value.version !== SAM31_VERSION || typeof value.requestId !== 'string' || !ID.test(value.requestId) || typeof value.sourceSha256 !== 'string' || !HEX_256.test(value.sourceSha256) || !count(value.width, SAM31_MAX_DIMENSION) || !count(value.height, SAM31_MAX_DIMENSION) || value.width * value.height > SAM31_MAX_PIXELS || value.modelId !== SAM31_MODEL_ID || value.checkpointSha256 !== SAM31_CHECKPOINT_SHA256 || value.backend !== SAM31_BACKEND || (value.mode !== 'interactive' && value.mode !== 'text') || !Array.isArray(value.masks) || value.masks.length > (value.mode === 'text' ? SAM31_MAX_TEXT_CANDIDATES : SAM31_MAX_CANDIDATES) || !Number.isSafeInteger(value.detectedCount) || typeof value.hasMore !== 'boolean') return null;
+  if (!isExactDataRecord(value) || Object.keys(value).some(key => !RESPONSE_KEYS.has(key)) || value.version !== SAM31_VERSION || typeof value.requestId !== 'string' || !ID.test(value.requestId) || typeof value.sourceSha256 !== 'string' || !HEX_256.test(value.sourceSha256) || !count(value.width, SAM31_MAX_DIMENSION) || !count(value.height, SAM31_MAX_DIMENSION) || value.width * value.height > SAM31_MAX_PIXELS || value.modelId !== SAM31_MODEL_ID || value.checkpointSha256 !== SAM31_CHECKPOINT_SHA256 || value.backend !== SAM31_BACKEND || (value.mode !== 'interactive' && value.mode !== 'text') || !Array.isArray(value.masks) || value.masks.length > (value.mode === 'text' ? SAM31_MAX_TEXT_CANDIDATES : SAM31_MAX_CANDIDATES) || !Number.isSafeInteger(value.detectedCount) || typeof value.hasMore !== 'boolean') return null;
   const detectedCount = value.detectedCount as number;
   if (detectedCount < value.masks.length || value.hasMore !== (detectedCount > value.masks.length)) return null;
   const scoreKind = value.mode === 'interactive' ? 'predicted-iou' : 'detector-confidence'; const masks: Sam31Mask[] = [];
   for (const raw of value.masks) {
     const mask = exact(raw, ['alpha8Base64', 'score', 'scoreKind']);
-    if (!mask || typeof mask.alpha8Base64 !== 'string' || byteLength(mask.alpha8Base64) !== value.width * value.height || typeof mask.score !== 'number' || !Number.isFinite(mask.score) || mask.score < 0 || mask.score > 1 || mask.scoreKind !== scoreKind) return null;
-    const alpha = atob(mask.alpha8Base64); for (let index = 0; index < alpha.length; index += 1) if (alpha.charCodeAt(index) !== 0 && alpha.charCodeAt(index) !== 255) return null;
+    if (!mask || typeof mask.alpha8Base64 !== 'string' || !isBinaryAlphaBase64(mask.alpha8Base64, value.width * value.height) || typeof mask.score !== 'number' || !Number.isFinite(mask.score) || mask.score < 0 || mask.score > 1 || mask.scoreKind !== scoreKind) return null;
     masks.push({ alpha8Base64: mask.alpha8Base64, score: mask.score, scoreKind });
+  }
+  const hasUnion = value.acceptedUnion !== undefined || value.acceptedBoxes !== undefined;
+  let acceptedUnion: Sam31AcceptedUnion | undefined;
+  let acceptedBoxes: Sam31AcceptedBox[] | undefined;
+  if (hasUnion) {
+    if (value.mode !== 'text' || value.acceptedUnion === undefined || !Array.isArray(value.acceptedBoxes) || value.acceptedBoxes.length > SAM31_MAX_UNION_INSTANCES) return null;
+    const parsedUnion = parseAcceptedUnion(value.acceptedUnion, value.width, value.height);
+    if (!parsedUnion || value.acceptedBoxes.length !== parsedUnion.instances) return null;
+    const parsedBoxes: Sam31AcceptedBox[] = [];
+    for (const rawBox of value.acceptedBoxes) {
+      const boxItem = parseAcceptedBox(rawBox, value.width, value.height);
+      if (!boxItem) return null;
+      parsedBoxes.push(boxItem);
+    }
+    acceptedUnion = parsedUnion;
+    acceptedBoxes = parsedBoxes;
   }
   const elapsed = exact(value.elapsedMs, ['encode', 'decode']);
   if (!elapsed || typeof elapsed.encode !== 'number' || typeof elapsed.decode !== 'number' || !Number.isFinite(elapsed.encode) || !Number.isFinite(elapsed.decode) || elapsed.encode < 0 || elapsed.decode < 0 || elapsed.encode > 90_000 || elapsed.decode > 90_000) return null;
   if (value.mode === 'interactive' && (masks.length < 1 || detectedCount !== masks.length || value.hasMore)) return null;
-  return { version: SAM31_VERSION, requestId: value.requestId, sourceSha256: value.sourceSha256, width: value.width, height: value.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND, mode: value.mode, masks, detectedCount, hasMore: value.hasMore, elapsedMs: { encode: elapsed.encode, decode: elapsed.decode } };
+  return { version: SAM31_VERSION, requestId: value.requestId, sourceSha256: value.sourceSha256, width: value.width, height: value.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND, mode: value.mode, masks, detectedCount, hasMore: value.hasMore, ...(acceptedUnion && acceptedBoxes ? { acceptedUnion, acceptedBoxes } : {}), elapsedMs: { encode: elapsed.encode, decode: elapsed.decode } };
 }
