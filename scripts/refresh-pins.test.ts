@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { isSourceFile, menuCheckEnvironment, pinRevision, sourcePaths, sourceRow } from './refresh-pins.mjs';
+import {
+  formatBundleBaselineDiff,
+  isSourceFile,
+  menuCheckEnvironment,
+  pinRevision,
+  pruneConsumedAllowancesDocument,
+  sourcePaths,
+  sourceRow,
+  standaloneBuildEnvironment,
+} from './refresh-pins.mjs';
 
 describe('mechanical source pin planning', () => {
   it('includes new source files and excludes tests and files outside src', () => {
@@ -36,6 +45,63 @@ describe('mechanical source pin planning', () => {
     expect(menuCheckEnvironment({ UPDATE_MENU_TREE_PIN: '1', PATH: '/bin' }))
       .toEqual({ UPDATE_MENU_TREE_PIN: '0', PATH: '/bin' });
     expect(menuCheckEnvironment({}).UPDATE_MENU_TREE_PIN).toBe('0');
+  });
+
+  it('forces standalone mode by deleting hosted and agentic flags when building the bundle baseline pin', () => {
+    const env = standaloneBuildEnvironment({
+      VITE_AGENTIC_BUILD: 'true',
+      VITE_HOSTED_ACCESS_ENABLED: 'true',
+      VITE_HOSTED_AUTH_UI: 'true',
+      GIMPSHOP_BUILD_OUT_DIR: 'dist-agentic',
+      PATH: '/bin',
+    });
+    expect(env).toEqual({
+      GIMPSHOP_BUILD_OUT_DIR: 'dist',
+      PATH: '/bin',
+    });
+    expect('VITE_AGENTIC_BUILD' in env).toBe(false);
+    expect('VITE_HOSTED_ACCESS_ENABLED' in env).toBe(false);
+    expect('VITE_HOSTED_AUTH_UI' in env).toBe(false);
+  });
+
+  it('summarizes bundle baseline changes compactly and prunes consumed allowances behind mergeBase', () => {
+    const before = JSON.stringify({
+      schemaVersion: 1,
+      mode: 'standalone',
+      editorRevision: 'a'.repeat(40),
+      totals: { entryGzipBytes: 280_000, bootGzipBytes: 650_000, precacheJsGzipBytes: 1_540_000, precacheTotalRawBytes: 5_500_000, agentOnDemandGzipBytes: 460_000, nonAgentOnDemandGzipBytes: 910_000 },
+      chunks: { 'assets/index': 280_000, 'assets/editor-core': 200_000 },
+    });
+    const after = JSON.stringify({
+      schemaVersion: 1,
+      mode: 'standalone',
+      editorRevision: 'b'.repeat(40),
+      totals: { entryGzipBytes: 285_000, bootGzipBytes: 655_000, precacheJsGzipBytes: 1_545_000, precacheTotalRawBytes: 5_510_000, agentOnDemandGzipBytes: 460_000, nonAgentOnDemandGzipBytes: 910_000 },
+      chunks: { 'assets/index': 285_000, 'assets/editor-core': 200_000 },
+    });
+    expect(formatBundleBaselineDiff(before, before)).toBeNull();
+    const diff = formatBundleBaselineDiff(before, after);
+    expect(diff).toContain('aaaaaaaaa -> bbbbbbbbb');
+    expect(diff).toContain('entry: 280.00 kB -> 285.00 kB (+5.00 kB)');
+    expect(diff).toContain('assets/index');
+
+    const oldCommit = '1'.repeat(40);
+    const activeCommit = '2'.repeat(40);
+    const pruned = pruneConsumedAllowancesDocument(
+      {
+        schemaVersion: 1,
+        allowances: [
+          { baseCommit: oldCommit, date: '2026-11-17', group: 'boot', maxGrowthGzipBytes: 25_000, reason: 'Consumed previous boot growth' },
+          { baseCommit: activeCommit, date: '2026-11-18', group: 'entry', maxGrowthGzipBytes: 15_000, reason: 'Active current entry growth' },
+        ],
+      },
+      activeCommit,
+      sha => sha === oldCommit,
+    );
+    expect(pruned.pruned).toHaveLength(1);
+    expect(pruned.nextDocument.allowances).toEqual([
+      expect.objectContaining({ baseCommit: activeCommit, group: 'entry' }),
+    ]);
   });
 
 });

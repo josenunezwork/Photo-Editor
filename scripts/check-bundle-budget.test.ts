@@ -1,50 +1,80 @@
+import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 import {
+  type BundleBaseline,
   type BundleBudget,
+  type BundleGrowthAllowance,
   type BundleReport,
+  AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES,
   APPROVED_LITERT_RUNTIME_ARTIFACTS,
   APPROVED_WASM_ARTIFACTS,
   AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS,
   AGENT_ON_DEMAND_JS_ROOTS,
+  BOOT_ALARM_DELTA_GZIP_BYTES,
   BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
   BOOT_FORBIDDEN_SOURCE_PREFIXES,
-  BOOT_GZIP_BUDGET_BYTES,
+  BOOT_HARD_CEILING_GZIP_BYTES,
+  ENTRY_ALARM_DELTA_GZIP_BYTES,
   ENTRY_FORBIDDEN_SOURCE_PREFIXES,
-  ENTRY_GZIP_BUDGET_BYTES,
-  ON_DEMAND_JS_GZIP_BUDGET_BYTES,
-  AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES,
-  NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES,
-  AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES,
+  ENTRY_HARD_CEILING_GZIP_BYTES,
+  FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES,
+  FIRST_USE_CHUNK_WARN_GZIP_BYTES,
+  FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES,
+  FIRST_USE_CLOSURE_WARN_GZIP_BYTES,
   NON_AGENT_ON_DEMAND_JS_ROOTS,
-  PRECACHED_JS_GZIP_BUDGET_BYTES,
+  PRECACHE_ALARM_DELTA_GZIP_BYTES,
+  PRECACHE_JS_HARD_CEILING_GZIP_BYTES,
   PRECACHE_ON_DEMAND_EXTENSIONS,
   PRECACHE_ON_DEMAND_PATH_SEGMENTS,
+  PRECACHE_TOTAL_RAW_CEILING_BYTES,
   RAW_WASM_GZIP_BUDGET_BYTES,
   RAW_WASM_RAW_BUDGET_BYTES,
   SHIPPED_FORBIDDEN_SOURCE_PREFIXES,
   SOURCE_PATH_PINS,
-  classifyBundleArtifactMode,
-  formatInstallPrecacheMeasurement,
-  formatBundleBudgetLimits,
-  optionalAggregateBudgetForMode,
   TOTAL_WASM_GZIP_BUDGET_BYTES,
   TOTAL_WASM_RAW_BUDGET_BYTES,
-  evaluateBundleBudget,
+  attributeChunkSourcesGzip,
+  buildBundleBaseline,
+  classifyBundleArtifactMode,
+  computeFirstUseStaticClosures,
+  computeGroupDiffs,
+  decodeVlqSegment,
+  defaultBundleBudgetForMode,
   evaluateAgentCompanionArtifactAbsence,
+  evaluateBundleBudget,
+  evaluateFirstUseChunks,
+  evaluateGrowthAlarms,
   evaluateLiteRtRuntimeArtifacts,
   evaluatePrecacheManifest,
   evaluatePrecacheStaticImportBoundary,
+  evaluateSourcePathPinExistence,
+  evaluateWasmBudget,
   evaluateWorkerArtifactRouting,
   evaluateWorkerOutputRouting,
-  evaluateSourcePathPinExistence,
-  parseStaticImportSpecifiers,
-  evaluateWasmBudget,
   findUnmeasuredJavaScriptOutputs,
+  firstUseClosureWarnCeilingForMode,
+  formatBundleBudgetLimits,
+  formatBundleGuardReport,
+  formatInstallPrecacheMeasurement,
+  isPlaceholderAllowanceReason,
   isRawDecoderWasmPath,
+  loadWorkingTreeBaseline,
+  logicalChunkStem,
+  parseBundleBaseline,
+  parseBundleGrowthAllowances,
+  parseBundleGuardCliArgs,
+  parseStaticImportSpecifiers,
+  pruneConsumedAllowances,
+  readBundleReport,
+  readPrecacheStorageTotals,
+  resolveComparisonBaseline,
+  shouldVerifyWorkingTreeBaselinePin,
+  summarizeStartupResidency,
+  verifyBundleBaselinePin,
   type PrecachePolicy,
   type SourcePathPin,
   type WasmBudget,
@@ -201,8 +231,11 @@ const budget: BundleBudget = {
   entryGzipBytes: 420 * KB,
   bootGzipBytes: 620 * KB,
   precachedGzipBytes: 720 * KB,
-  onDemandGzipBytes: 300 * KB,
-  nonAgentOnDemandGzipBytes: 320 * KB,
+  precacheTotalRawBytes: 10_000 * KB,
+  firstUseChunkWarnGzipBytes: 150 * KB,
+  firstUseChunkHardCeilingGzipBytes: 425 * KB,
+  firstUseClosureWarnGzipBytes: 750 * KB,
+  firstUseClosureHardCeilingGzipBytes: 1_500 * KB,
   forbiddenEntrySourcePrefixes: ['src/lib/automation/', 'src/ui/panels/'],
   forbiddenBootSourcePrefixes: ['src/ui/dialogs/ColorRangeDialog.', 'src/lib/export/tiff.'],
   forbiddenBootChunkNamePrefixes: ['icons-lazy', 'radix-lazy'],
@@ -312,83 +345,243 @@ describe('evaluateBundleBudget', () => {
     expect(errors[0]).toContain('Install-precached JavaScript');
   });
 
-  it('does not apply the install budget to hosted, while entry and boot still fail', () => {
+  it('enforces the assets/ JS ceiling in hosted while skipping raw precache storage', () => {
     const report = cleanReport({
       chunkGzipBytes: {
         'index-abc.js': 421 * KB,
         'vendor-def.js': 200 * KB,
         'extra-ghi.js': 200 * KB,
       },
+      precacheTotalRawBytes: 12_000 * KB,
     });
     const errors = evaluateBundleBudget(report, budget, 'hosted');
     expect(errors).toEqual([
       expect.stringContaining('Entry chunk'),
       expect.stringContaining('Boot-critical'),
+      expect.stringContaining('Hosted assets/ JavaScript'),
     ]);
-    expect(errors.join('\n')).not.toContain('Install-precached JavaScript');
+    expect(errors.join('\n')).not.toContain('Install precache storage');
   });
 
-  it('continues enforcing install precache in standalone and agentic artifacts', () => {
+  it('enforces install precache JS and raw storage ceilings in standalone and agentic artifacts', () => {
     const report = cleanReport({
       chunkGzipBytes: {
         'index-abc.js': 400 * KB,
         'vendor-def.js': 200 * KB,
         'extra-ghi.js': 200 * KB,
       },
+      precacheTotalRawBytes: 10_001 * KB,
     });
     for (const mode of ['standalone', 'agentic'] as const) {
       expect(evaluateBundleBudget(report, budget, mode)).toEqual([
         expect.stringContaining('Install-precached JavaScript'),
+        expect.stringContaining('Install precache storage'),
       ]);
     }
   });
 
-  it('fails when the Agent Run on-demand segment exceeds its own budget', () => {
-    const errors = evaluateBundleBudget(
-      cleanReport({ onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run-abc.js': 301 * KB } } }),
-      budget,
-    );
-    expect(errors).toEqual([expect.stringContaining('On-demand Agent Run JavaScript')]);
-  });
-
-  it('charges a reserved AX family root to the Agent fence, and names the family (AX3)', () => {
-    const errors = evaluateBundleBudget(
-      cleanReport({ onDemandChunkGzipBytes: { 'agent-brief-lazy': { 'agent-brief-abc.js': 301 * KB } } }),
-      budget,
-    );
-    // The diagnostic names the charged family independently of the other aggregate.
-    expect(errors).toEqual([expect.stringContaining('On-demand Agent Run JavaScript')]);
-    expect(errors[0]).toContain('agent-brief-lazy');
-    expect(errors.join('\n')).not.toContain('Non-Agent on-demand JavaScript');
-  });
-
-  it('sums the whole Agent family against the one fence, with a per-family breakdown', () => {
-    const errors = evaluateBundleBudget(
-      cleanReport({
-        onDemandChunkGzipBytes: {
-          'agent-lazy': { 'agent-run-abc.js': 280 * KB },
-          'agent-review-lazy': { 'agent-review-def.js': 21 * KB },
-          'agent-learn-lazy': {},
-        },
-      }),
-      budget,
-    );
-    expect(errors).toEqual([expect.stringContaining('On-demand Agent Run JavaScript')]);
-    expect(errors[0]).toContain('301.00 kB');
-    expect(errors[0]).toContain('agent-lazy 280.00 kB');
-    expect(errors[0]).toContain('agent-review-lazy 21.00 kB');
-    // Empty roots are retained in the report but never named in the failure.
-    expect(errors[0]).not.toContain('agent-learn-lazy');
-  });
-
-  it('bounds the aggregate of every reviewed non-Agent first-use root', () => {
-    const errors = evaluateBundleBudget(cleanReport({
-      nonAgentOnDemandChunkGzipBytes: {
-        'lut-lazy': { 'lut-picker.js': 100 * KB },
-        'provenance-lazy': { 'inspector.js': 221 * KB },
+  it('passes any aggregate size of independent first-use chunks under the 425 kB per-chunk cap', () => {
+    const report = cleanReport({
+      onDemandChunkGzipBytes: {
+        'agent-lazy': { 'agent-run-abc.js': 360 * KB, 'agent-image-task-def.js': 360 * KB },
       },
-    }), budget);
-    expect(errors).toEqual([expect.stringContaining('Non-Agent on-demand JavaScript')]);
+      nonAgentOnDemandChunkGzipBytes: {
+        'export-dialog-lazy': {
+          'synthetic-1.js': 300 * KB,
+          'synthetic-2.js': 300 * KB,
+          'synthetic-3.js': 300 * KB,
+          'synthetic-4.js': 300 * KB,
+          'synthetic-5.js': 300 * KB,
+        },
+      },
+    });
+    expect(evaluateBundleBudget(report, budget)).toEqual([]);
+    const firstUseEval = evaluateFirstUseChunks(report, budget);
+    expect(firstUseEval.errors).toEqual([]);
+    expect(firstUseEval.warnings).toHaveLength(7);
+  });
+
+  it('warns above 150 kB and fails above 425 kB for a single first-use chunk', () => {
+    const warnReport = cleanReport({
+      nonAgentOnDemandChunkGzipBytes: { 'export-dialog-lazy': { 'big-dialog.js': 151 * KB } },
+    });
+    expect(evaluateBundleBudget(warnReport, budget)).toEqual([]);
+    expect(evaluateFirstUseChunks(warnReport, budget).warnings).toEqual([
+      expect.stringContaining('export-dialog-lazy/big-dialog.js'),
+    ]);
+
+    const failReport = cleanReport({
+      onDemandChunkGzipBytes: { 'agent-lazy': { 'monolith.js': 426 * KB } },
+    });
+    expect(evaluateBundleBudget(failReport, budget)).toEqual([
+      expect.stringContaining('First-use chunk agent-lazy/monolith.js'),
+    ]);
+  });
+
+  it('computes unprecached static closures and fails chained chunks exceeding 1,500 kB even when each passes 425 kB', () => {
+    const baseReport = cleanReport({
+      nonAgentOnDemandChunkGzipBytes: {
+        'export-dialog-lazy': {
+          'chain-1.js': 310 * KB,
+          'chain-2.js': 310 * KB,
+          'chain-3.js': 310 * KB,
+          'chain-4.js': 310 * KB,
+          'chain-5.js': 310 * KB,
+        },
+      },
+    });
+    const artifacts: Record<string, string> = {
+      'assets/index-abc.js': 'export const a = 1;',
+      'export-dialog-lazy/chain-1.js': 'import "./chain-2.js"; import "../assets/index-abc.js";',
+      'export-dialog-lazy/chain-2.js': 'import "./chain-3.js";',
+      'export-dialog-lazy/chain-3.js': 'import "./chain-4.js";',
+      'export-dialog-lazy/chain-4.js': 'import "./chain-5.js";',
+      'export-dialog-lazy/chain-5.js': 'export const end = 1;',
+    };
+    const closures = computeFirstUseStaticClosures(baseReport, artifacts);
+    const chain1 = closures.find((c) => c.path === 'export-dialog-lazy/chain-1.js');
+    expect(chain1?.closureGzipBytes).toBe(1550 * KB);
+    expect(chain1?.closureChunkPaths).toHaveLength(5);
+
+    const chainedReport = {
+      ...baseReport,
+      allChunkSources: { 'assets/index-abc.js': ['src/main.tsx'] },
+      firstUseChunks: closures,
+    };
+    for (const mode of ['standalone', 'agentic', 'hosted'] as const) {
+      const errors = evaluateBundleBudget(chainedReport, defaultBundleBudgetForMode(mode), mode);
+      expect(errors).toEqual([
+        expect.stringContaining('unprecached static closure is 1550.00 kB'),
+      ]);
+    }
+  });
+
+  it('counts non-resident assets/ dependencies in hosted first-use closures while still excluding boot and startup-resident chunks', () => {
+    // Reviewer's construction: five-chunk chain totalling 1,557.02 kB where
+    // three chunks live in a first-use root (934.23 kB) and two live in
+    // assets/ (622.79 kB) outside boot and startup-resident closures.
+    const baseReport = cleanReport({
+      chunkGzipBytes: {
+        'index-abc.js': 280 * KB,
+        'vendor-def.js': 200 * KB,
+        'AutomationRoot-aaa.js': 120 * KB,
+        'automation-dep-bbb.js': 30 * KB,
+        'hosted-dep-4.js': 311_400,
+        'hosted-dep-5.js': 311_390,
+      },
+      bootChunks: ['index-abc.js', 'vendor-def.js'],
+      nonAgentOnDemandChunkGzipBytes: {
+        'export-dialog-lazy': {
+          'chain-1.js': 311_410,
+          'chain-2.js': 311_410,
+          'chain-3.js': 311_410,
+        },
+      },
+    });
+    const artifacts: Record<string, string> = {
+      'assets/index-abc.js': 'import "./vendor-def.js";',
+      'assets/vendor-def.js': 'export const v = 1;',
+      'assets/AutomationRoot-aaa.js': 'import "./automation-dep-bbb.js";',
+      'assets/automation-dep-bbb.js': 'export const a = 1;',
+      'export-dialog-lazy/chain-1.js':
+        'import "./chain-2.js"; import "../assets/index-abc.js"; import "../assets/AutomationRoot-aaa.js";',
+      'export-dialog-lazy/chain-2.js': 'import "./chain-3.js";',
+      'export-dialog-lazy/chain-3.js': 'import "../assets/hosted-dep-4.js";',
+      'assets/hosted-dep-4.js': 'import "./hosted-dep-5.js";',
+      'assets/hosted-dep-5.js': 'export const end = 1;',
+    };
+
+    const standaloneClosures = computeFirstUseStaticClosures(baseReport, artifacts, {
+      hasInstallPrecache: true,
+    });
+    const standaloneChain1 = standaloneClosures.find((c) => c.path === 'export-dialog-lazy/chain-1.js');
+    expect(standaloneChain1?.closureGzipBytes).toBe(934_230);
+    expect(standaloneChain1?.closureChunkPaths).toEqual([
+      'export-dialog-lazy/chain-1.js',
+      'export-dialog-lazy/chain-2.js',
+      'export-dialog-lazy/chain-3.js',
+    ]);
+
+    const hostedClosures = computeFirstUseStaticClosures(baseReport, artifacts, {
+      hasInstallPrecache: false,
+    });
+    const hostedChain1 = hostedClosures.find((c) => c.path === 'export-dialog-lazy/chain-1.js');
+    expect(hostedChain1?.closureGzipBytes).toBe(1_557_020);
+    expect(hostedChain1?.closureChunkPaths).toEqual([
+      'assets/hosted-dep-4.js',
+      'assets/hosted-dep-5.js',
+      'export-dialog-lazy/chain-1.js',
+      'export-dialog-lazy/chain-2.js',
+      'export-dialog-lazy/chain-3.js',
+    ]);
+
+    const hostedReport: BundleReport = {
+      ...baseReport,
+      allChunkSources: {
+        'assets/index-abc.js': ['src/main.tsx'],
+        'assets/vendor-def.js': ['node_modules/react/index.js'],
+        'assets/AutomationRoot-aaa.js': ['src/ui/automation/AutomationRoot.tsx'],
+        'assets/automation-dep-bbb.js': ['src/ui/automation/dep.ts'],
+        'assets/hosted-dep-4.js': ['src/lib/shared4.ts'],
+        'assets/hosted-dep-5.js': ['src/lib/shared5.ts'],
+        'export-dialog-lazy/chain-1.js': ['src/ui/dialogs/c1.ts'],
+        'export-dialog-lazy/chain-2.js': ['src/ui/dialogs/c2.ts'],
+        'export-dialog-lazy/chain-3.js': ['src/ui/dialogs/c3.ts'],
+      },
+      firstUseChunks: hostedClosures,
+    };
+    const hostedErrors = evaluateBundleBudget(hostedReport, defaultBundleBudgetForMode('hosted'), 'hosted');
+    expect(hostedErrors).toEqual([
+      expect.stringContaining('unprecached static closure is 1557.02 kB'),
+    ]);
+
+    // Verify readBundleReport wires hosted (no precache manifest) vs standalone automatically.
+    const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-hosted-closure-'));
+    try {
+      mkdirSync(resolve(dist, 'assets'), { recursive: true });
+      mkdirSync(resolve(dist, 'export-dialog-lazy'), { recursive: true });
+      writeFileSync(
+        resolve(dist, 'index.html'),
+        '<!doctype html><head><script type="module" src="./assets/index-abc.js"></script></head>',
+      );
+      writeFileSync(resolve(dist, 'assets', 'index-abc.js'), 'export const entry = 1;');
+      writeFileSync(resolve(dist, 'assets', 'AutomationRoot-aaa.js'), 'import "./automation-dep-bbb.js";');
+      writeFileSync(resolve(dist, 'assets', 'automation-dep-bbb.js'), 'export const a = 1;');
+      writeFileSync(resolve(dist, 'assets', 'non-resident-dep.js'), 'export const dep = "payload";');
+      writeFileSync(
+        resolve(dist, 'export-dialog-lazy', 'dialog-1.js'),
+        'import "../assets/index-abc.js"; import "../assets/AutomationRoot-aaa.js"; import "../assets/non-resident-dep.js";',
+      );
+
+      // Hosted dist: no manifest.webmanifest / precache-manifest.json -> includes non-resident-dep.js.
+      const hostedDiskReport = readBundleReport(dist);
+      const hostedDialog = hostedDiskReport.firstUseChunks?.find((c) => c.path === 'export-dialog-lazy/dialog-1.js');
+      expect(hostedDialog?.closureChunkPaths).toEqual([
+        'assets/non-resident-dep.js',
+        'export-dialog-lazy/dialog-1.js',
+      ]);
+
+      // Standalone dist: manifest.webmanifest + precache-manifest.json -> excludes precached assets/.
+      writeFileSync(resolve(dist, 'manifest.webmanifest'), '{}');
+      writeFileSync(
+        resolve(dist, 'precache-manifest.json'),
+        JSON.stringify([
+          './',
+          './index.html',
+          './assets/index-abc.js',
+          './assets/AutomationRoot-aaa.js',
+          './assets/automation-dep-bbb.js',
+          './assets/non-resident-dep.js',
+        ]),
+      );
+      const standaloneDiskReport = readBundleReport(dist);
+      const standaloneDialog = standaloneDiskReport.firstUseChunks?.find(
+        (c) => c.path === 'export-dialog-lazy/dialog-1.js',
+      );
+      expect(standaloneDialog?.closureChunkPaths).toEqual(['export-dialog-lazy/dialog-1.js']);
+    } finally {
+      rmSync(dist, { force: true, recursive: true });
+    }
   });
 
   it('fails closed when a lazy output root was not explicitly reviewed', () => {
@@ -577,14 +770,19 @@ describe('evaluateBundleBudget', () => {
     expect(errors.join('\n')).toContain('No JavaScript chunks');
   });
 
-  it('pins the measured aggregate limits and the tightened entry and boot policy', () => {
-    expect(ENTRY_GZIP_BUDGET_BYTES).toBe(320 * KB);
-    expect(BOOT_GZIP_BUDGET_BYTES).toBe(695 * KB);
-    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1555 * KB);
-    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(470 * KB);
-    expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(730 * KB);
-    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(930 * KB);
-    expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(935 * KB);
+  it('pins the ADR 0162 experience-tied ceilings, per-change alarms, and first-use caps', () => {
+    expect(ENTRY_HARD_CEILING_GZIP_BYTES).toBe(450 * KB);
+    expect(BOOT_HARD_CEILING_GZIP_BYTES).toBe(950 * KB);
+    expect(PRECACHE_JS_HARD_CEILING_GZIP_BYTES).toBe(2_500 * KB);
+    expect(PRECACHE_TOTAL_RAW_CEILING_BYTES).toBe(10_000 * KB);
+    expect(ENTRY_ALARM_DELTA_GZIP_BYTES).toBe(10 * KB);
+    expect(BOOT_ALARM_DELTA_GZIP_BYTES).toBe(15 * KB);
+    expect(PRECACHE_ALARM_DELTA_GZIP_BYTES).toBe(35 * KB);
+    expect(FIRST_USE_CHUNK_WARN_GZIP_BYTES).toBe(150 * KB);
+    expect(FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES).toBe(425 * KB);
+    expect(FIRST_USE_CLOSURE_WARN_GZIP_BYTES).toBe(750 * KB);
+    expect(AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES).toBe(1_150 * KB);
+    expect(FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES).toBe(1_500 * KB);
     expect(ENTRY_FORBIDDEN_SOURCE_PREFIXES.length).toBeGreaterThan(0);
   });
 
@@ -787,108 +985,490 @@ describe('evaluateBundleBudget', () => {
   });
 });
 
-describe('optionalAggregateBudgetForMode', () => {
-  it('keeps standalone and hosted at the common optional aggregates', () => {
-    const expected = {
-      onDemandGzipBytes: 470 * KB,
-      nonAgentOnDemandGzipBytes: 930 * KB,
-    };
-    expect(optionalAggregateBudgetForMode('standalone')).toEqual(expected);
-    expect(optionalAggregateBudgetForMode('hosted')).toEqual(expected);
-  });
-
-  it('selects the Agentic aggregate only from its explicit artifact mode', () => {
+describe('experience-tied cross-mode guard policy, growth alarms, allowances, and attribution', () => {
+  it('selects mode-specific closure warning ceilings from artifact mode only, never ambient env', () => {
     const previous = process.env.VITE_AGENTIC_BUILD;
     process.env.VITE_AGENTIC_BUILD = 'true';
     try {
-      expect(optionalAggregateBudgetForMode('standalone')).toEqual({
-        onDemandGzipBytes: 470 * KB,
-        nonAgentOnDemandGzipBytes: 930 * KB,
-      });
-      expect(optionalAggregateBudgetForMode('agentic')).toEqual({
-        onDemandGzipBytes: 730 * KB,
-        nonAgentOnDemandGzipBytes: 935 * KB,
-      });
+      expect(firstUseClosureWarnCeilingForMode('standalone')).toBe(750 * KB);
+      expect(firstUseClosureWarnCeilingForMode('hosted')).toBe(750 * KB);
+      expect(firstUseClosureWarnCeilingForMode('agentic')).toBe(1_150 * KB);
+      expect(formatBundleBudgetLimits(defaultBundleBudgetForMode('standalone'))).toContain('closure warn > 750.00 kB / fail > 1500.00 kB');
+      expect(formatBundleBudgetLimits(defaultBundleBudgetForMode('agentic'))).toContain('closure warn > 1150.00 kB / fail > 1500.00 kB');
     } finally {
       if (previous === undefined) delete process.env.VITE_AGENTIC_BUILD;
       else process.env.VITE_AGENTIC_BUILD = previous;
     }
   });
 
-  it.each(['standalone', 'hosted', 'agentic'] as const)(
-    'accepts the exact Agent-family limit and rejects one byte over in %s',
-    (mode) => {
-      const selected = { ...budget, ...optionalAggregateBudgetForMode(mode) };
-      const report = (bytes: number) => cleanReport({
-        onDemandChunkGzipBytes: { 'agent-lazy': { 'ask.js': bytes } },
-      });
-      expect(evaluateBundleBudget(report(selected.onDemandGzipBytes), selected, mode)).toEqual([]);
-      expect(evaluateBundleBudget(report(selected.onDemandGzipBytes + 1), selected, mode)).toEqual([
-        expect.stringContaining('On-demand Agent Run JavaScript'),
-      ]);
-    },
-  );
-
-  it.each(['standalone', 'hosted', 'agentic'] as const)(
-    'accepts the exact non-Agent limit and rejects one byte over in %s',
-    (mode) => {
-      const selected = { ...budget, ...optionalAggregateBudgetForMode(mode) };
-      const report = (bytes: number) => cleanReport({
-        nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': bytes } },
-      });
-      expect(evaluateBundleBudget(report(selected.nonAgentOnDemandGzipBytes), selected, mode)).toEqual([]);
-      expect(evaluateBundleBudget(report(selected.nonAgentOnDemandGzipBytes + 1), selected, mode)).toEqual([
-        expect.stringContaining('Non-Agent on-demand JavaScript'),
-      ]);
-    },
-  );
-
-  it.each(['standalone', 'agentic'] as const)(
-    'accepts the exact install-precache limit and rejects one byte over in %s',
-    (mode) => {
-      const selected = { ...budget, precachedGzipBytes: PRECACHED_JS_GZIP_BUDGET_BYTES };
-      const report = (bytes: number) => cleanReport({
-        chunkGzipBytes: { 'index-abc.js': 0, 'deferred.js': bytes },
-        bootChunks: ['index-abc.js'],
-      });
-      expect(evaluateBundleBudget(report(selected.precachedGzipBytes), selected, mode)).toEqual([]);
-      expect(evaluateBundleBudget(report(selected.precachedGzipBytes + 1), selected, mode)).toEqual([
-        expect.stringContaining('Install-precached JavaScript'),
-      ]);
-    },
-  );
-
-  it('keeps hosted outside the install-precache limit', () => {
-    const selected = { ...budget, precachedGzipBytes: PRECACHED_JS_GZIP_BUDGET_BYTES };
-    const report = cleanReport({
-      chunkGzipBytes: { 'index-abc.js': 0, 'deferred.js': selected.precachedGzipBytes + 1 },
-      bootChunks: ['index-abc.js'],
-    });
-    expect(evaluateBundleBudget(report, selected, 'hosted')).toEqual([]);
-    expect(formatBundleBudgetLimits(selected)).toContain('install-precached <= 1555.00 kB');
+  it('applies identical hard ceilings across standalone, hosted, and agentic modes', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      const modeBudget = defaultBundleBudgetForMode(mode);
+      expect(modeBudget.entryGzipBytes).toBe(450 * KB);
+      expect(modeBudget.bootGzipBytes).toBe(950 * KB);
+      expect(modeBudget.precachedGzipBytes).toBe(2_500 * KB);
+      expect(modeBudget.firstUseChunkHardCeilingGzipBytes).toBe(425 * KB);
+      expect(modeBudget.firstUseClosureHardCeilingGzipBytes).toBe(1_500 * KB);
+    }
   });
 
-  it('uses the selected values in the evaluator and CLI diagnostics', () => {
-    const agenticBudget = { ...budget, ...optionalAggregateBudgetForMode('agentic') };
-    const atThreshold = cleanReport({
-      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 730 * KB } },
-      nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 935 * KB } },
-    });
-    expect(evaluateBundleBudget(atThreshold, agenticBudget, 'agentic')).toEqual([]);
-    expect(evaluateBundleBudget(atThreshold, { ...budget, ...optionalAggregateBudgetForMode('standalone') }, 'standalone'))
-      .toEqual([
-        expect.stringContaining('On-demand Agent Run JavaScript'),
-        expect.stringContaining('Non-Agent on-demand JavaScript'),
-      ]);
-    expect(evaluateBundleBudget(cleanReport({
-      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 730 * KB + 1 } },
-      nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 935 * KB + 1 } },
-    }), agenticBudget, 'agentic')).toEqual([
-      expect.stringContaining('On-demand Agent Run JavaScript'),
-      expect.stringContaining('Non-Agent on-demand JavaScript'),
+  it('fails a +30 kB boot addition without an allowance, passes with a matching one, and fails again once the base moves', () => {
+    const baseSha = 'a'.repeat(40);
+    const movedSha = 'b'.repeat(40);
+    const baselineTotals = {
+      entryGzipBytes: 285 * KB,
+      bootGzipBytes: 650 * KB,
+      precacheJsGzipBytes: 1_550 * KB,
+    };
+    const grownTotals = {
+      ...baselineTotals,
+      bootGzipBytes: 680 * KB,
+    };
+
+    const withoutAllowance = evaluateGrowthAlarms(grownTotals, baselineTotals, baseSha, []);
+    expect(withoutAllowance.errors).toEqual([expect.stringContaining('Boot JS grew by +30.00 kB')]);
+
+    const allowance: BundleGrowthAllowance = {
+      baseCommit: baseSha,
+      date: '2026-11-18',
+      group: 'boot',
+      maxGrowthGzipBytes: 32 * KB,
+      reason: 'Offline ICC soft-proofing LUT interpolator in editor-core',
+    };
+    const withMatchingAllowance = evaluateGrowthAlarms(grownTotals, baselineTotals, baseSha, [allowance]);
+    expect(withMatchingAllowance.errors).toEqual([]);
+    expect(withMatchingAllowance.results.find((r) => r.group === 'boot')?.status).toBe('covered-by-allowance');
+
+    const afterBaseMoves = evaluateGrowthAlarms(grownTotals, baselineTotals, movedSha, [allowance]);
+    expect(afterBaseMoves.errors).toEqual([expect.stringContaining('Boot JS grew by +30.00 kB')]);
+    expect(afterBaseMoves.staleAllowances).toEqual([allowance]);
+  });
+
+  it('refuses an allowance that exceeds the remaining distance to the hard ceiling', () => {
+    const baseSha = 'c'.repeat(40);
+    const baselineTotals = {
+      entryGzipBytes: 420 * KB,
+      bootGzipBytes: 920 * KB,
+      precacheJsGzipBytes: 2_450 * KB,
+    };
+    const allowance: BundleGrowthAllowance = {
+      baseCommit: baseSha,
+      date: '2026-11-18',
+      group: 'boot',
+      maxGrowthGzipBytes: 40 * KB,
+      reason: 'Allowance exceeding remaining 30 kB distance to 950 kB boot ceiling',
+    };
+    const evaluation = evaluateGrowthAlarms(baselineTotals, baselineTotals, baseSha, [allowance]);
+    expect(evaluation.errors).toEqual([
+      expect.stringContaining('exceeding the remaining distance to the 950.00 kB hard ceiling (30.00 kB)'),
     ]);
-    expect(formatBundleBudgetLimits(agenticBudget)).toContain('on-demand Agent Run <= 730.00 kB');
-    expect(formatBundleBudgetLimits(agenticBudget)).toContain('non-Agent on-demand <= 935.00 kB');
+  });
+
+  it('rejects malformed, wildcard, structural-guard, duplicate, and placeholder allowance entries', () => {
+    const validSha = 'd'.repeat(40);
+    const validEntry = {
+      baseCommit: validSha,
+      date: '2026-11-18',
+      group: 'boot',
+      maxGrowthGzipBytes: 30_000,
+      reason: 'Offline ICC soft-proofing LUT interpolator in editor-core',
+    };
+    expect(parseBundleGrowthAllowances({ schemaVersion: 1, allowances: [validEntry] }).allowances).toHaveLength(1);
+
+    // Wildcard groups and structural-guard exemptions are refused.
+    for (const badGroup of ['*', 'all', 'shape', 'wasm', 'precache-boundary', 'firstUse']) {
+      expect(() => parseBundleGrowthAllowances({
+        schemaVersion: 1,
+        allowances: [{ ...validEntry, group: badGroup }],
+      })).toThrow('no wildcard groups and no structural-guard allowances');
+    }
+    // Extra properties (such as trying to waive a structural guard) are refused.
+    expect(() => parseBundleGrowthAllowances({
+      schemaVersion: 1,
+      allowances: [{ ...validEntry, allowStructuralViolation: true }],
+    })).toThrow('unexpected property');
+
+    // Non-40-hex commits and invalid dates are refused.
+    for (const badCommit of ['*', 'main', 'deadbeef', 'A'.repeat(40)]) {
+      expect(() => parseBundleGrowthAllowances({
+        schemaVersion: 1,
+        allowances: [{ ...validEntry, baseCommit: badCommit }],
+      })).toThrow('40-character lowercase hex');
+    }
+    for (const badDate of ['2026-02-30', '2026-13-01', 'today']) {
+      expect(() => parseBundleGrowthAllowances({
+        schemaVersion: 1,
+        allowances: [{ ...validEntry, date: badDate }],
+      })).toThrow('YYYY-MM-DD');
+    }
+
+    // Placeholder, blank, short, and multi-line reasons are refused.
+    for (const badReason of [
+      '',
+      '   ',
+      'n/a',
+      'N/A - not applicable',
+      'todo',
+      'TODO: fill in later',
+      'wip',
+      'WIP: temporary bump',
+      'todo todo todo',
+      'temp bump growth',
+      'aaaaaaaaaaaa',
+      'Real reason\nwith newline',
+    ]) {
+      expect(isPlaceholderAllowanceReason(badReason)).toBe(true);
+      expect(() => parseBundleGrowthAllowances({
+        schemaVersion: 1,
+        allowances: [{ ...validEntry, reason: badReason }],
+      })).toThrow('explanatory sentence');
+    }
+
+    // Duplicate (baseCommit, group) pairs and invalid byte counts are refused.
+    expect(() => parseBundleGrowthAllowances({
+      schemaVersion: 1,
+      allowances: [validEntry, validEntry],
+    })).toThrow('duplicate allowance');
+    expect(() => parseBundleGrowthAllowances({
+      schemaVersion: 1,
+      allowances: [{ ...validEntry, maxGrowthGzipBytes: 0 }],
+    })).toThrow('positive integer');
+    expect(() => parseBundleGrowthAllowances({
+      schemaVersion: 1,
+      allowances: [{ ...validEntry, maxGrowthGzipBytes: BOOT_HARD_CEILING_GZIP_BYTES + 1 }],
+    })).toThrow('hard ceiling');
+  });
+
+  it('prunes consumed allowances behind the merge base while retaining active entries', () => {
+    const oldSha = '1'.repeat(40);
+    const currentSha = '2'.repeat(40);
+    const oldEntry: BundleGrowthAllowance = {
+      baseCommit: oldSha,
+      date: '2026-11-17',
+      group: 'boot',
+      maxGrowthGzipBytes: 25_000,
+      reason: 'Consumed boot allowance from previous merge base',
+    };
+    const activeEntry: BundleGrowthAllowance = {
+      baseCommit: currentSha,
+      date: '2026-11-18',
+      group: 'entry',
+      maxGrowthGzipBytes: 15_000,
+      reason: 'Active entry allowance for current merge base',
+    };
+    const result = pruneConsumedAllowances([oldEntry, activeEntry], currentSha, (sha) => sha === oldSha);
+    expect(result.pruned).toEqual([oldEntry]);
+    expect(result.kept).toEqual([activeEntry]);
+  });
+
+  it('decodes VLQ segments, apportions chunk gzip bytes across sourcemap spans, and degrades cleanly when sourcemaps are absent', () => {
+    expect(decodeVlqSegment('AAAA')).toEqual([0, 0, 0, 0]);
+    expect(decodeVlqSegment('UCAA')).toEqual([10, 1, 0, 0]);
+
+    const jsCode = 'const a=1;const b=22222222222222222222;';
+    // Col 0 -> source 0 (length 10), col 10 -> source 1 (length 29).
+    const attributed = attributeChunkSourcesGzip(
+      jsCode,
+      { sources: ['../src/a.ts', '../src/b.ts'], mappings: 'AAAA,UCAA' },
+      3900,
+    );
+    expect(Math.round(attributed['src/a.ts'] ?? 0)).toBe(1000);
+    expect(Math.round(attributed['src/b.ts'] ?? 0)).toBe(2900);
+
+    // Top-15 contributor limit with signed bytes.
+    const beforeSources: Record<string, number> = {};
+    const afterSources: Record<string, number> = {};
+    for (let i = 1; i <= 20; i += 1) {
+      beforeSources[`src/file${i.toString().padStart(2, '0')}.ts`] = 1000;
+      afterSources[`src/file${i.toString().padStart(2, '0')}.ts`] = 1000 + (i % 2 === 0 ? i * 500 : -i * 400);
+    }
+    const sourceDiff = computeGroupDiffs({
+      beforeSources,
+      afterSources,
+      beforeChunks: { 'assets/index': 20_000 },
+      afterChunks: { 'assets/index': 25_000 },
+      missingSourcemaps: [],
+    });
+    expect(sourceDiff.attributionMode).toBe('sourcemap');
+    expect(sourceDiff.degradedReason).toBeNull();
+    expect(sourceDiff.totalChangedCount).toBe(20);
+    expect(sourceDiff.rows).toHaveLength(15);
+    expect(sourceDiff.rows[0]?.key).toBe('src/file20.ts');
+    expect(sourceDiff.rows[0]?.deltaBytes).toBe(10_000);
+
+    // Degrade to chunk-level attribution with an explicit note when sourcemaps are absent.
+    const degradedDiff = computeGroupDiffs({
+      beforeSources: { 'src/a.ts': 10_000 },
+      afterSources: {},
+      beforeChunks: { 'assets/editor-core': 100_000 },
+      afterChunks: { 'assets/editor-core': 130_000 },
+      missingSourcemaps: ['assets/editor-core-abc12345.js'],
+    });
+    expect(degradedDiff.attributionMode).toBe('chunk');
+    expect(degradedDiff.degradedReason).toContain('sourcemaps absent');
+    expect(degradedDiff.rows).toEqual([
+      {
+        key: 'assets/editor-core',
+        beforeBytes: 100_000,
+        afterBytes: 130_000,
+        deltaBytes: 30_000,
+        status: 'changed',
+      },
+    ]);
+  });
+
+  it('verifies baseline pin freshness and resolves missing-at-base, unresolvable-base, and valid baselines from git', () => {
+    expect(logicalChunkStem('assets/editor-core-CGwgApe4.js')).toBe('assets/editor-core');
+    expect(logicalChunkStem('litert-wasm/litert_wasm_compat_internal.js')).toBe('litert-wasm/litert_wasm_compat_internal');
+
+    const rev = 'e'.repeat(40);
+    const baseline: BundleBaseline = buildBundleBaseline({
+      mode: 'standalone',
+      editorRevision: rev,
+      nodeVersion: 'v24.20.0',
+      zlibVersion: '1.3.2',
+      totals: {
+        entryGzipBytes: 285_000,
+        bootGzipBytes: 653_000,
+        precacheJsGzipBytes: 1_547_000,
+        precacheTotalRawBytes: 5_500_000,
+        precacheTotalGzipBytes: 1_588_000,
+        agentOnDemandGzipBytes: 462_000,
+        nonAgentOnDemandGzipBytes: 919_000,
+      },
+      chunksByStem: { 'assets/index': 285_000 },
+      sourcesByGroup: {
+        entry: { 'src/main.tsx': 285_000 },
+        boot: { 'src/main.tsx': 285_000 },
+        precache: { 'src/main.tsx': 285_000 },
+        firstUse: {},
+      },
+    });
+    expect(parseBundleBaseline(baseline)).toEqual(baseline);
+    expect(verifyBundleBaselinePin(baseline, baseline)).toEqual([]);
+    const drifted = {
+      ...baseline,
+      totals: { ...baseline.totals, entryGzipBytes: 285_100 },
+    };
+    expect(verifyBundleBaselinePin(drifted, baseline)).toEqual([
+      expect.stringContaining('Bundle baseline pin is stale; run npm run pins.'),
+    ]);
+    // Post-commit `__BUILD_SHA__` churn (same runtime, new revision) permits
+    // <= 512 B total / <= 64 B per chunk while still refusing real drift or chunk changes.
+    const postCommitChurn: BundleBaseline = {
+      ...baseline,
+      editorRevision: 'f'.repeat(40),
+      totals: { ...baseline.totals, precacheJsGzipBytes: baseline.totals.precacheJsGzipBytes + 120 },
+      chunks: { 'assets/index': 285_010 },
+    };
+    expect(verifyBundleBaselinePin(postCommitChurn, baseline)).toEqual([]);
+    const postCommitRealGrowth: BundleBaseline = {
+      ...postCommitChurn,
+      totals: { ...baseline.totals, entryGzipBytes: baseline.totals.entryGzipBytes + 800 },
+    };
+    expect(verifyBundleBaselinePin(postCommitRealGrowth, baseline)).toEqual([
+      expect.stringContaining('Bundle baseline pin is stale; run npm run pins.'),
+    ]);
+    // Different runtime permits <= 1,024 B total / <= 128 B per chunk drift.
+    const crossRuntime = { ...drifted, runtime: { node: 'v22.0.0', zlib: '1.2.12' } };
+    expect(verifyBundleBaselinePin(crossRuntime, baseline)).toEqual([]);
+
+    // Exercise real git resolution: missing-at-base (first landing), resolved, and unresolvable ref.
+    const repo = mkdtempSync(resolve(tmpdir(), 'gimpshop-bundle-base-'));
+    try {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' }).toString().trim();
+      git('init', '-b', 'main');
+      git('config', 'user.email', 'test@example.com');
+      git('config', 'user.name', 'Test');
+      mkdirSync(resolve(repo, 'scripts'), { recursive: true });
+      writeFileSync(resolve(repo, 'README.md'), 'init\n');
+      git('add', 'README.md');
+      git('commit', '-m', 'base without baseline');
+      git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+
+      const firstLanding = resolveComparisonBaseline(repo, 'origin/main');
+      expect(firstLanding.status).toBe('missing-at-base');
+      expect(firstLanding.mergeBase).toMatch(/^[0-9a-f]{40}$/u);
+
+      const unresolvable = resolveComparisonBaseline(repo, 'refs/remotes/origin/does-not-exist');
+      expect(unresolvable).toEqual({
+        status: 'base-unresolvable',
+        baseRef: 'refs/remotes/origin/does-not-exist',
+        mergeBase: null,
+        baseline: null,
+      });
+
+      writeFileSync(resolve(repo, 'scripts/bundle-baseline.json'), JSON.stringify(baseline, null, 2));
+      git('add', 'scripts/bundle-baseline.json');
+      git('commit', '-m', 'add baseline');
+      git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+
+      const resolved = resolveComparisonBaseline(repo, 'origin/main');
+      expect(resolved.status).toBe('resolved');
+      if (resolved.status === 'resolved') {
+        expect(resolved.baseline.totals.bootGzipBytes).toBe(653_000);
+      }
+    } finally {
+      rmSync(repo, { force: true, recursive: true });
+    }
+  });
+
+  it('parses CLI flags cleanly and rejects unknown flags', () => {
+    expect(parseBundleGuardCliArgs(['dist-agentic', '--verify-baseline-pin', '--base', 'HEAD'])).toEqual({
+      distDir: 'dist-agentic',
+      writeBaselinePath: null,
+      verifyBaselinePin: true,
+      baseRef: 'HEAD',
+      allowancesPath: null,
+      baselinePinPath: null,
+    });
+    expect(() => parseBundleGuardCliArgs(['--unknown-flag'])).toThrow('Unknown CLI flag');
+  });
+
+  it('prints source attribution against the working-tree baseline on first landing, explains when absent, and verifies the pin on an unresolvable base regardless of flag', () => {
+    // Unresolvable base forces working-tree pin verification on standalone even without --verify-baseline-pin.
+    expect(shouldVerifyWorkingTreeBaselinePin('standalone', false, 'base-unresolvable')).toBe(true);
+    expect(shouldVerifyWorkingTreeBaselinePin('standalone', false, 'missing-at-base')).toBe(false);
+    expect(shouldVerifyWorkingTreeBaselinePin('standalone', false, 'resolved')).toBe(false);
+    expect(shouldVerifyWorkingTreeBaselinePin('standalone', true, 'resolved')).toBe(true);
+    expect(shouldVerifyWorkingTreeBaselinePin('hosted', false, 'base-unresolvable')).toBe(false);
+    expect(shouldVerifyWorkingTreeBaselinePin('agentic', false, 'base-unresolvable')).toBe(false);
+
+    const rev = 'a'.repeat(40);
+    const mergeBase = 'b'.repeat(40);
+    const workingBaseline: BundleBaseline = buildBundleBaseline({
+      mode: 'standalone',
+      editorRevision: rev,
+      nodeVersion: 'v24.20.0',
+      zlibVersion: '1.3.2',
+      totals: {
+        entryGzipBytes: 280_000,
+        bootGzipBytes: 640_000,
+        precacheJsGzipBytes: 1_500_000,
+        precacheTotalRawBytes: 5_400_000,
+        precacheTotalGzipBytes: 1_540_000,
+        agentOnDemandGzipBytes: 450_000,
+        nonAgentOnDemandGzipBytes: 900_000,
+      },
+      chunksByStem: { 'assets/index': 280_000 },
+      sourcesByGroup: {
+        entry: { 'src/main.tsx': 280_000 },
+        boot: { 'src/main.tsx': 280_000, 'src/state/editorStore.ts': 360_000 },
+        precache: { 'src/main.tsx': 280_000 },
+        firstUse: {},
+      },
+    });
+
+    const repo = mkdtempSync(resolve(tmpdir(), 'gimpshop-wt-baseline-'));
+    try {
+      const missingLoad = loadWorkingTreeBaseline(repo);
+      expect(missingLoad.baseline).toBeNull();
+      expect(missingLoad.error).toContain('Missing scripts/bundle-baseline.json');
+
+      mkdirSync(resolve(repo, 'scripts'), { recursive: true });
+      writeFileSync(resolve(repo, 'scripts/bundle-baseline.json'), JSON.stringify(workingBaseline));
+      const presentLoad = loadWorkingTreeBaseline(repo);
+      expect(presentLoad.error).toBeNull();
+      expect(presentLoad.baseline).toEqual(workingBaseline);
+    } finally {
+      rmSync(repo, { force: true, recursive: true });
+    }
+
+    const sampleReport = cleanReport({
+      chunkGzipBytes: { 'index-abc.js': 285_000, 'vendor-def.js': 365_000 },
+      bootChunks: ['index-abc.js', 'vendor-def.js'],
+    });
+    const sampleTotals = {
+      entryGzipBytes: 285_000,
+      bootGzipBytes: 650_000,
+      precacheJsGzipBytes: 1_510_000,
+      precacheTotalRawBytes: 5_450_000,
+      precacheTotalGzipBytes: 1_550_000,
+      agentOnDemandGzipBytes: 450_000,
+      nonAgentOnDemandGzipBytes: 900_000,
+    };
+    const sampleAttribution = {
+      chunksByStem: { 'assets/index': 285_000 },
+      chunksByGroup: {
+        entry: { 'assets/index': 285_000 },
+        boot: { 'assets/index': 285_000, 'assets/vendor': 365_000 },
+        precache: { 'assets/index': 285_000 },
+        firstUse: {},
+      },
+      sourcesByGroup: {
+        entry: { 'src/main.tsx': 285_000 },
+        boot: { 'src/main.tsx': 285_000, 'src/state/editorStore.ts': 365_000 },
+        precache: { 'src/main.tsx': 285_000 },
+        firstUse: {},
+      },
+      missingSourcemapsByGroup: { entry: [], boot: [], precache: [], firstUse: [] },
+    };
+    const sampleStartup = summarizeStartupResidency(
+      sampleReport,
+      { 'assets/index-abc.js': '', 'assets/vendor-def.js': '' },
+      [],
+    );
+    const sharedFormatParams = {
+      mode: 'standalone' as const,
+      distDisplay: 'dist',
+      report: sampleReport,
+      budget: defaultBundleBudgetForMode('standalone'),
+      totals: sampleTotals,
+      startupResidency: sampleStartup,
+      precacheReport: { offlineArtifact: true, urls: ['./', './index.html'] },
+      wasmReport: { files: {} },
+      firstUseEvaluation: { chunks: [], errors: [], warnings: [] },
+      growthEvaluation: null,
+      attribution: sampleAttribution,
+      crossModeNotice: null,
+      structuralStatus: {
+        precacheImportClean: true,
+        shapeClean: true,
+        startupResidencyClean: true,
+        wasmClean: true,
+        provenanceAndRoutingClean: true,
+      },
+    };
+
+    // First landing WITH working-tree baseline: prints source contributor report against working tree.
+    const firstLandingWithWt = formatBundleGuardReport({
+      ...sharedFormatParams,
+      comparison: { status: 'missing-at-base', baseRef: 'origin/main', mergeBase, baseline: null },
+      workingTreeBaseline: { path: 'scripts/bundle-baseline.json', baseline: workingBaseline, error: null },
+    });
+    expect(firstLandingWithWt).toContain('skipped per-change alarms');
+    expect(firstLandingWithWt).toContain('3. Top Contributors vs Working-Tree Baseline');
+    expect(firstLandingWithWt).toContain('src/main.tsx');
+    expect(firstLandingWithWt).toContain('+5.00 kB');
+
+    // First landing WITHOUT working-tree baseline: says in one line why there is nothing to compare.
+    const firstLandingWithoutWt = formatBundleGuardReport({
+      ...sharedFormatParams,
+      comparison: { status: 'missing-at-base', baseRef: 'origin/main', mergeBase, baseline: null },
+      workingTreeBaseline: {
+        path: 'scripts/bundle-baseline.json',
+        baseline: null,
+        error: 'Missing scripts/bundle-baseline.json; run npm run pins.',
+      },
+    });
+    expect(firstLandingWithoutWt).toContain('3. Top Contributors');
+    expect(firstLandingWithoutWt).toContain('no scripts/bundle-baseline.json at merge base');
+    expect(firstLandingWithoutWt).toContain('no working-tree scripts/bundle-baseline.json');
+
+    // Unresolvable base: keeps the printed skip line.
+    const unresolvableOutput = formatBundleGuardReport({
+      ...sharedFormatParams,
+      comparison: {
+        status: 'base-unresolvable',
+        baseRef: 'refs/remotes/origin/missing',
+        mergeBase: null,
+        baseline: null,
+      },
+      workingTreeBaseline: { path: 'scripts/bundle-baseline.json', baseline: workingBaseline, error: null },
+    });
+    expect(unresolvableOutput).toContain(
+      'Baseline comparison: skipped per-change alarms — could not resolve merge base with "refs/remotes/origin/missing"',
+    );
   });
 });
 
@@ -1162,6 +1742,90 @@ describe('evaluatePrecacheManifest', () => {
     );
   });
 
+  it('produces guard diagnostics without EISDIR for excluded directories, directory entries, missing files, and paths outside dist/', () => {
+    const root = mkdtempSync(resolve(tmpdir(), 'gimpshop-precache-storage-'));
+    const dist = resolve(root, 'dist');
+    try {
+      mkdirSync(resolve(dist, 'assets'), { recursive: true });
+      mkdirSync(resolve(dist, 'agent-lazy'), { recursive: true });
+      writeFileSync(
+        resolve(dist, 'index.html'),
+        '<!doctype html><head><script type="module" src="./assets/index-abc.js"></script></head>',
+      );
+      writeFileSync(resolve(dist, 'manifest.webmanifest'), '{}');
+      writeFileSync(resolve(dist, 'assets', 'index-abc.js'), 'export const entry = 1;');
+      writeFileSync(resolve(root, 'outside-secret.txt'), 'must never be read from outside dist');
+
+      // 1. Excluded directory (`./agent-lazy/`): exclusion guard names it and
+      // reading the dist never crashes with EISDIR.
+      writeFileSync(
+        resolve(dist, 'precache-manifest.json'),
+        JSON.stringify(['./', './index.html', './assets/index-abc.js', './agent-lazy/']),
+      );
+      const excludedDirReport = readBundleReport(dist);
+      const exclusionErrors = evaluatePrecacheManifest(
+        { offlineArtifact: true, urls: ['./', './index.html', './assets/index-abc.js', './agent-lazy/'] },
+        precachePolicy,
+      );
+      expect(exclusionErrors).toEqual([expect.stringContaining('agent-lazy/')]);
+      expect(excludedDirReport.precacheStorageErrors).toEqual([
+        expect.stringContaining('./agent-lazy/'),
+      ]);
+      expect(excludedDirReport.precacheStorageErrors?.[0]).toContain('directory');
+
+      // 2. Non-excluded directory entry (`./assets/`): produces the guard's directory diagnostic.
+      const dirStorage = readPrecacheStorageTotals(
+        dist,
+        { offlineArtifact: true, urls: ['./', './index.html', './assets/'] },
+        precachePolicy,
+      );
+      expect(dirStorage.errors).toEqual([
+        expect.stringMatching(/\.\/assets\/.*directory/i),
+      ]);
+
+      // 3. Missing file entry (`./assets/missing-abc.js`): produces the guard's missing-file diagnostic.
+      const missingStorage = readPrecacheStorageTotals(
+        dist,
+        { offlineArtifact: true, urls: ['./', './index.html', './assets/missing-abc.js'] },
+        precachePolicy,
+      );
+      expect(missingStorage.errors).toEqual([
+        expect.stringMatching(/\.\/assets\/missing-abc\.js.*missing|does not exist/i),
+      ]);
+
+      // 4. Paths outside dist/: produce the guard's outside-dist diagnostic and never read their bytes.
+      const baselineStorage = readPrecacheStorageTotals(
+        dist,
+        { offlineArtifact: true, urls: ['./', './index.html'] },
+        precachePolicy,
+      );
+      expect(baselineStorage.errors).toEqual([]);
+
+      const outsideStorage = readPrecacheStorageTotals(
+        dist,
+        {
+          offlineArtifact: true,
+          urls: [
+            './',
+            './index.html',
+            '../outside-secret.txt',
+            './../outside-secret.txt',
+            './assets/../../outside-secret.txt',
+            '/etc/passwd',
+          ],
+        },
+        precachePolicy,
+      );
+      expect(outsideStorage.errors).toHaveLength(4);
+      for (const err of outsideStorage.errors) {
+        expect(err).toMatch(/outside dist\//i);
+      }
+      expect(outsideStorage.totalRawBytes).toBe(baselineStorage.totalRawBytes);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   it('keeps every on-demand class in the shipped policy', () => {
     expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/', 'agent-brief-lazy/', 'agent-review-lazy/', 'agent-project-lazy/', 'agent-learn-lazy/', 'agent-look-lazy/', 'editor-coach-lazy/', 'content-aware-scale-lazy/', 'native-selection-lazy/', 'photo-action-preview-lazy/', 'image-codecs-lazy/', 'export-dialog-lazy/', 'wand-select-host-lazy/', 'photoshop-lazy/', 'photoshop-vendor-lazy/', 'gpu-paint-lazy/', 'automation-panel-lazy/', 'clear-history-lazy/', 'project-photo-conflict-lazy/', 'text-format-lazy/', 'color-comparison-lazy/', 'library-organization-lazy/', 'project-duplicates-lazy/', 'project-families-lazy/', 'selection-refinement-lazy/', 'mask-reuse-lazy/', 'gradient-ramp-lazy/', 'library-source-recovery-lazy/', 'export-comparison-lazy/', 'target-review-lazy/', 'guide-workflow-lazy/', 'layer-clipping-lazy/', 'blend-if-review-lazy/', 'library-snapshot-open-lazy/', 'export-size-set-lazy/', 'job-history-lazy/', 'saved-selection-reuse-lazy/', 'layer-grouping-lazy/', 'layer-naming-lazy/', 'effect-color-review-lazy/', 'vector-anchor-geometry-lazy/', 'shape-selection-lazy/', 'layer-style-selection-lazy/', 'palette-extraction-lazy/', 'cull-preview-lazy/', 'image-size-pack-lazy/', 'marketplace-batch-lazy/', 'document-close-review-lazy/', 'layer-photographic-merge-lazy/', 'effect-settings-reuse-lazy/', 'export-delivery-review-lazy/', 'history-return-lazy/', 'layer-alignment-lazy/', 'channel-mixer-review-lazy/', 'library-version-review-lazy/', 'saved-selection-management-lazy/', 'batch-export-review-lazy/', 'project-methods-lazy/', 'catalogue-check-lazy/', 'whole-layer-filters-lazy/', 'project-automation-lazy/', 'project-method-lazy/', 'canvas-extension-lazy/', 'agent-provider-lazy/', 'worker-lazy/']);
     expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy', 'editor-coach-lazy', 'content-aware-scale-lazy', 'native-selection-lazy', 'photo-action-preview-lazy', 'image-codecs-lazy', 'export-dialog-lazy', 'wand-select-host-lazy', 'photoshop-lazy', 'photoshop-vendor-lazy', 'gpu-paint-lazy', 'automation-panel-lazy', 'clear-history-lazy', 'project-photo-conflict-lazy', 'text-format-lazy', 'color-comparison-lazy', 'library-organization-lazy', 'project-duplicates-lazy', 'project-families-lazy', 'selection-refinement-lazy', 'mask-reuse-lazy', 'gradient-ramp-lazy', 'library-source-recovery-lazy', 'export-comparison-lazy', 'target-review-lazy', 'guide-workflow-lazy', 'layer-clipping-lazy', 'blend-if-review-lazy', 'library-snapshot-open-lazy', 'export-size-set-lazy', 'job-history-lazy', 'saved-selection-reuse-lazy', 'layer-grouping-lazy', 'layer-naming-lazy', 'effect-color-review-lazy', 'vector-anchor-geometry-lazy', 'shape-selection-lazy', 'layer-style-selection-lazy', 'palette-extraction-lazy', 'cull-preview-lazy', 'image-size-pack-lazy', 'marketplace-batch-lazy', 'document-close-review-lazy', 'layer-photographic-merge-lazy', 'effect-settings-reuse-lazy', 'export-delivery-review-lazy', 'history-return-lazy', 'layer-alignment-lazy', 'channel-mixer-review-lazy', 'library-version-review-lazy', 'saved-selection-management-lazy', 'batch-export-review-lazy', 'project-methods-lazy', 'catalogue-check-lazy', 'whole-layer-filters-lazy', 'project-automation-lazy', 'project-method-lazy', 'canvas-extension-lazy', 'agent-provider-lazy', 'worker-lazy']);
@@ -1202,10 +1866,11 @@ describe('evaluatePrecacheManifest', () => {
     // move — no precache eviction ever buys boot a byte. The full argument,
     // including the honest cold-offline cost and the five rejected
     // alternatives, is written on the constant itself.
-    // The current non-Agent allowances cover the lazy size-pack UI and decoder worker.
-    // See docs/plan/18-bundle-fence-history.md for the measured allocation.
-    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(930 * KB);
-    expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(935 * KB);
+    // ADR 0162 retired constant aggregate on-demand ceilings in favor of per-chunk
+    // and unprecached static-closure caps; the reviewed root registries and
+    // precache extension exclusions remain fail-closed.
+    expect(FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES).toBe(425 * KB);
+    expect(FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES).toBe(1_500 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });

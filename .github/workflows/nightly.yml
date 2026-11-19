@@ -166,6 +166,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Use Node.js 24
         uses: actions/setup-node@v4
@@ -212,6 +214,11 @@ jobs:
       - name: Bundle-size budget
         run: npx vite-node scripts/check-bundle-budget.ts
 
+      # Nightly-only cold startup timing check (ADR 0162): 5 cold loads under
+      # Profile (b) (4x CPU, 20 Mbps / 40 ms RTT). Never runs in the ordinary gate.
+      - name: Cold startup timing (nightly only)
+        run: npx vite-node scripts/check-startup-timing.ts
+
       # GR1: the OTHER emitted artifact. ADR 0046 ships two builds — the standalone bundle
       # qualified above, and the agentic bundle whose CSP names two provider origins and whose
       # chunks carry the BYO-key transports. Only the standalone one had continuous browser proof,
@@ -253,6 +260,11 @@ jobs:
           GIMPSHOP_PRIVACY_DIST: dist-agentic
           GIMPSHOP_BUILD_OUT_DIR: dist-agentic
         run: npm run agentic:inspect:dist
+
+      - name: Agentic bundle guard
+        env:
+          GIMPSHOP_BUILD_OUT_DIR: dist-agentic
+        run: npx vite-node scripts/check-bundle-budget.ts dist-agentic
 
       - name: Upload artifact-suite diagnostics
         if: always()
