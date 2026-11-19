@@ -85,7 +85,7 @@ function regionChainProposal(value: unknown): GeneralImageRegionChainProposal | 
 
 export function generalImageRegionChainCapacity(request: GeneralImageModelRequest): number {
   if (request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.criteriaRevision || request.collectionBinding || request.loadedMethod
-    || request.assets.some(asset => asset.role === 'reference') || !request.regionCapabilities?.length) return 0;
+    || !request.regionCapabilities?.length) return 0;
   return Math.max(0, Math.min(request.regionChainMaxSteps ?? 0, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS,
     request.remainingRegionOperations ?? 0, request.remainingExperiments));
 }
