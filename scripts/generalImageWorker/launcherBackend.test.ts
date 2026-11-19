@@ -140,4 +140,45 @@ describe('General Image launcher recipient configuration', () => {
     expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--model-service-tier', 'ultrafast'])).toThrow('--model-service-tier');
     expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--model-service-tier'])).toThrow('--model-service-tier');
   });
+
+  it('selects agy-cli with default executable and applies --planner-model across every route for claude-cli and agy-cli', async () => {
+    const environment = {
+      get OPENAI_API_KEY(): never { throw new Error('Unselected credential accessed.'); },
+      get GEMINI_API_KEY(): never { throw new Error('Unselected credential accessed.'); },
+      get GOOGLE_API_KEY(): never { throw new Error('Unselected credential accessed.'); },
+    };
+    const fetcher = vi.fn<typeof fetch>(async () => { throw new Error('A CLI planner must not fetch.'); });
+
+    const agy = generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-carbon-high']);
+    expect(agy).toMatchObject({ plannerProvider: 'agy-cli', model: 'gemini-4-carbon-high', imageCost: null });
+    expect(agy.plannerExecutable).toBeUndefined();
+    const agyStatus = await createGeneralImageLauncherBackend({ ...agy, plannerExecutable: '/nonexistent/agy' }, environment, 'worker-1', fetcher).status(new AbortController().signal);
+    expect(agyStatus.modelRouting).toMatchObject({
+      plannerProvider: 'agy-cli',
+      plannerAdapterRevision: 'agy-cli-acp-v1',
+      routine: { model: 'gemini-4-carbon-high' },
+      repair: { model: 'gemini-4-carbon-high' },
+      critic: { model: 'gemini-4-carbon-high' },
+      'expert-critic': { model: 'gemini-4-carbon-high' },
+    });
+
+    const sha = 'cd'.repeat(32);
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--planner-executable-profile', `227120336:${sha}:1.5.13`]).plannerExecutableProfile).toEqual({
+      bytes: 227120336, sha256: sha, versionLine: '1.5.13',
+    });
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--planner-executable-profile', `227120336:${sha}`])).toThrow('--planner-executable-profile');
+
+    const claudeOpus = generalImageLauncherBackendConfiguration(['--planner-provider', 'claude-cli', '--planner-executable', '/nonexistent/claude', '--planner-model', 'claude-opus-5-5']);
+    const claudeStatus = await createGeneralImageLauncherBackend(claudeOpus, environment, 'worker-1', fetcher).status(new AbortController().signal);
+    expect(claudeStatus.modelRouting).toMatchObject({
+      plannerProvider: 'claude-cli',
+      routine: { model: 'claude-opus-5-5' },
+      repair: { model: 'claude-opus-5-5' },
+      critic: { model: 'claude-opus-5-5' },
+      'expert-critic': { model: 'claude-opus-5-5' },
+    });
+
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'claude-cli', '--planner-executable', '/nonexistent/claude', '--planner-model', 'claude-opus-5-5', '--routine-model', 'claude-fable-5-2'])).toThrow('Cannot set both');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
 });

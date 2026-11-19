@@ -64,6 +64,22 @@ describe('engine settings', () => {
     await writeFile(file, 'abc');
     expect(await installedPlannerProfile('claude-cli', file)).toBe('3:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
   });
+
+  it('persists planner-model and avoids leaking provider-specific executable/model overrides across providers', () => {
+    expect(parseEngineSettings('{"planner-provider":"agy-cli","planner-model":"gemini-4-carbon-high"}')).toEqual({
+      'planner-provider': 'agy-cli', 'planner-model': 'gemini-4-carbon-high',
+    });
+    const saved = {
+      'planner-provider': 'codex-cli',
+      'planner-executable': '/opt/codex',
+      'planner-executable-profile': 'installed',
+      'planner-model': 'gpt-6.2-sol',
+      'docker-socket': '/run/d.sock',
+    } as const;
+    expect(mergeEngineSettings(['--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-neon-high'], saved)).toEqual([
+      '--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-neon-high', '--docker-socket', '/run/d.sock', '--planner-executable-profile', 'installed',
+    ]);
+  });
 });
 
 describe('engine startup check', () => {
@@ -132,6 +148,28 @@ describe('engine startup check', () => {
     const session = await engineDoctor(['--planner-provider', 'gemini', '--credential-source', 'photo-editor-session'], ports({ loadSessionClient: readySessionClient({ gemini: 'AIzaSyFakeSessionPlannerKey0001' }) }));
     expect(session.find(check => check.name === 'Planner')).toMatchObject({ name: 'Planner', ok: true });
     expect(engineDoctorReport(session)).not.toContain('AIzaSyFakeSessionPlannerKey0001');
+
+    const agy = (await engineDoctor(
+      ['--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-carbon-high'],
+      ports({ defaultAgyExecutable: '/opt/agy' }),
+    )).find(check => check.name === 'Planner');
+    expect(agy).toMatchObject({ ok: true });
+    expect(agy?.detail).toContain('agy-cli at /opt/agy.');
+    expect(agy?.detail).toContain('gemini-4-carbon-high');
+
+    const claudeOpus = (await engineDoctor(
+      ['--planner-provider', 'claude-cli', '--planner-executable', '/opt/claude', '--planner-model', 'claude-opus-5-5'],
+      ports(),
+    )).find(check => check.name === 'Planner');
+    expect(claudeOpus).toMatchObject({ ok: true });
+    expect(claudeOpus?.detail).toContain('claude-opus-5-5');
+
+    const invalidModel = (await engineDoctor(
+      ['--planner-provider', 'agy-cli', '--planner-model', 'INVALID MODEL'],
+      ports({ defaultAgyExecutable: '/opt/agy' }),
+    )).find(check => check.name === 'Planner');
+    expect(invalidModel).toMatchObject({ ok: false });
+    expect(invalidModel?.fix).toBeTruthy();
   });
 });
 
