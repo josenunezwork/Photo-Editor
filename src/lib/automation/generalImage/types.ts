@@ -462,6 +462,8 @@ export interface GeneralImageSpendLedgerSnapshot {
   readonly unmatchedMicros?: number;
   readonly remainingMicros: number;
   readonly priorSpendUnknown?: boolean;
+  readonly olderCount?: number;
+  readonly olderTotalMicros?: number;
   readonly calls: readonly GeneralImageSpendCallEntry[];
   readonly unmatched?: readonly GeneralImageSpendUnmatchedReceipt[];
 }

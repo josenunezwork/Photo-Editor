@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
+  MAX_SPEND_SNAPSHOT_CALL_DETAILS,
   SPEND_LEDGER_UNREADABLE_MESSAGE,
   parseGeneralImageClearUnconfirmedHoldResponse,
   parseGeneralImageResetUnreadableLedgerResponse,
@@ -244,5 +245,55 @@ describe('spendLedgerProtocol shared serializer and parser (Ruling 4)', () => {
       chargedMicros: MAX_SANE_IMAGE_CHARGE_MICROS + 1,
       costStatus: 'actual',
     })).toBeNull();
+  });
+
+  it('bounds receipt details to latest N with olderCount and olderTotalMicros while keeping complete totals at 0, N, N+1, and 5,000 calls', () => {
+    const N = MAX_SPEND_SNAPSHOT_CALL_DETAILS;
+    for (const totalCount of [0, N, N + 1, 5_000]) {
+      const allCalls: GeneralImageSpendCallEntry[] = Array.from({ length: totalCount }, (_, index) => ({
+        reservationId: `res-${String(index)}`,
+        assignmentId: 'asg-history',
+        taskId: `task-${String(index)}`,
+        reservedMicros: 1_500_000,
+        heldAt: 1_700_000_000_000 + index,
+        status: 'settled',
+        dispatched: true,
+        chargedMicros: 1_000,
+        costStatus: 'actual',
+        estimated: false,
+        usage: USAGE,
+        settledAt: 1_700_000_000_001 + index,
+      }));
+      const totalSettled = totalCount * 1_000;
+      const allowance = 10_000_000;
+      const serialized = serializeGeneralImageSpendLedgerSnapshot({
+        assignmentId: 'asg-history',
+        allowanceMicros: allowance,
+        settledMicros: totalSettled,
+        heldMicros: 0,
+        unconfirmedMicros: 0,
+        unmatchedMicros: 0,
+        remainingMicros: allowance - totalSettled,
+        calls: allCalls,
+        unmatched: [],
+      });
+      const parsed = parseGeneralImageSpendLedgerSnapshot(JSON.parse(JSON.stringify(serialized)));
+      expect(parsed).toEqual(serialized);
+      expect(parsed?.settledMicros).toBe(totalSettled);
+      expect(parsed?.remainingMicros).toBe(allowance - totalSettled);
+      if (totalCount <= N) {
+        expect(parsed?.calls).toHaveLength(totalCount);
+        expect(parsed?.olderCount).toBeUndefined();
+        expect(parsed?.olderTotalMicros).toBeUndefined();
+      } else {
+        expect(parsed?.calls).toHaveLength(N);
+        expect(parsed?.calls[0]?.reservationId).toBe(`res-${String(totalCount - N)}`);
+        expect(parsed?.calls[N - 1]?.reservationId).toBe(`res-${String(totalCount - 1)}`);
+        expect(parsed?.olderCount).toBe(totalCount - N);
+        expect(parsed?.olderTotalMicros).toBe((totalCount - N) * 1_000);
+        const visibleTotal = parsed!.calls.reduce((sum, call) => sum + (call.chargedMicros ?? 0), 0);
+        expect(visibleTotal + (parsed?.olderTotalMicros ?? 0)).toBe(totalSettled);
+      }
+    }
   });
 });

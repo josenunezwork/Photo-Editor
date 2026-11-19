@@ -33,6 +33,16 @@ export const MAX_SANE_IMAGE_CHARGE_MICROS = 100_000_000;
 /** Maximum plausible token count per usage bucket on a single paid image call. */
 export const MAX_SANE_IMAGE_USAGE_TOKENS = 10_000_000;
 
+/**
+ * Maximum number of recent call detail entries included in a serialized spend snapshot.
+ * Both serializer and parser use this exact constant; totals always cover the complete history
+ * and omitted older calls are summarized by `olderCount` and `olderTotalMicros`.
+ */
+export const MAX_SPEND_SNAPSHOT_CALL_DETAILS = 256;
+
+/** Maximum number of recent unmatched receipt details included in a serialized spend snapshot. */
+export const MAX_SPEND_SNAPSHOT_UNMATCHED_DETAILS = 128;
+
 export const SPEND_LEDGER_UNREADABLE_MESSAGE = "The spending record couldn't be read, so nothing was sent.";
 export const SPEND_LEDGER_LOCKED_MESSAGE = 'Another worker is already using this spending record, so nothing was sent.';
 
@@ -344,6 +354,23 @@ export function parseGeneralImageSpendUnmatchedReceipt(value: unknown): GeneralI
 export function serializeGeneralImageSpendLedgerSnapshot(snapshot: GeneralImageSpendLedgerSnapshot): GeneralImageSpendLedgerSnapshot {
   const unmatchedMicros = snapshot.unmatchedMicros ?? 0;
   const unmatched = snapshot.unmatched ?? [];
+  const allCalls = snapshot.calls;
+  let boundedCalls = allCalls;
+  let olderCount = snapshot.olderCount ?? 0;
+  let olderTotalMicros = snapshot.olderTotalMicros ?? 0;
+  if (allCalls.length > MAX_SPEND_SNAPSHOT_CALL_DETAILS) {
+    const omitCount = allCalls.length - MAX_SPEND_SNAPSHOT_CALL_DETAILS;
+    const omitted = allCalls.slice(0, omitCount);
+    boundedCalls = allCalls.slice(omitCount);
+    olderCount += omitted.length;
+    for (const entry of omitted) {
+      if (entry.status === 'settled') olderTotalMicros += effectiveSpendCallChargedMicros(entry);
+      else if (entry.status === 'held' || entry.status === 'unconfirmed') olderTotalMicros += entry.reservedMicros;
+    }
+  }
+  const boundedUnmatched = unmatched.length > MAX_SPEND_SNAPSHOT_UNMATCHED_DETAILS
+    ? unmatched.slice(unmatched.length - MAX_SPEND_SNAPSHOT_UNMATCHED_DETAILS)
+    : unmatched;
   return Object.freeze({
     assignmentId: snapshot.assignmentId,
     allowanceMicros: snapshot.allowanceMicros,
@@ -353,15 +380,16 @@ export function serializeGeneralImageSpendLedgerSnapshot(snapshot: GeneralImageS
     unmatchedMicros,
     remainingMicros: snapshot.remainingMicros,
     ...(snapshot.priorSpendUnknown === true ? { priorSpendUnknown: true } : {}),
-    calls: Object.freeze(snapshot.calls.map(serializeGeneralImageSpendCallEntry)),
-    unmatched: Object.freeze(unmatched.map(serializeGeneralImageSpendUnmatchedReceipt)),
+    ...(olderCount > 0 ? { olderCount, olderTotalMicros } : {}),
+    calls: Object.freeze(boundedCalls.map(serializeGeneralImageSpendCallEntry)),
+    unmatched: Object.freeze(boundedUnmatched.map(serializeGeneralImageSpendUnmatchedReceipt)),
   });
 }
 
 export function parseGeneralImageSpendLedgerSnapshot(value: unknown): GeneralImageSpendLedgerSnapshot | null {
   const v = readExactDataRecord(value, {
     required: ['assignmentId', 'allowanceMicros', 'settledMicros', 'heldMicros', 'unconfirmedMicros', 'remainingMicros', 'calls'],
-    optional: ['unmatchedMicros', 'priorSpendUnknown', 'unmatched'],
+    optional: ['unmatchedMicros', 'priorSpendUnknown', 'olderCount', 'olderTotalMicros', 'unmatched'],
   });
   if (
     !v
@@ -376,15 +404,21 @@ export function parseGeneralImageSpendLedgerSnapshot(value: unknown): GeneralIma
   }
   if (v.unmatchedMicros !== undefined && !isSafeCount(v.unmatchedMicros)) return null;
   if (v.priorSpendUnknown !== undefined && typeof v.priorSpendUnknown !== 'boolean') return null;
+  if (v.olderCount !== undefined && !isSafeCount(v.olderCount)) return null;
+  if (v.olderTotalMicros !== undefined && !isSafeCount(v.olderTotalMicros)) return null;
+  if ((v.olderCount !== undefined && v.olderCount > 0 && v.olderTotalMicros === undefined)
+    || (v.olderTotalMicros !== undefined && (v.olderCount === undefined || v.olderCount === 0))) {
+    return null;
+  }
 
-  const rawCalls = readDenseDataArray(v.calls, 512);
+  const rawCalls = readDenseDataArray(v.calls, MAX_SPEND_SNAPSHOT_CALL_DETAILS);
   if (!rawCalls) return null;
   const calls = rawCalls.map(parseGeneralImageSpendCallEntry);
   if (calls.some(item => item === null)) return null;
 
   let unmatched: GeneralImageSpendUnmatchedReceipt[] = [];
   if (v.unmatched !== undefined) {
-    const rawUnmatched = readDenseDataArray(v.unmatched, 256);
+    const rawUnmatched = readDenseDataArray(v.unmatched, MAX_SPEND_SNAPSHOT_UNMATCHED_DETAILS);
     if (!rawUnmatched) return null;
     const parsedUnmatched = rawUnmatched.map(parseGeneralImageSpendUnmatchedReceipt);
     if (parsedUnmatched.some(item => item === null)) return null;
@@ -400,9 +434,17 @@ export function parseGeneralImageSpendLedgerSnapshot(value: unknown): GeneralIma
     unmatchedMicros: typeof v.unmatchedMicros === 'number' ? v.unmatchedMicros : 0,
     remainingMicros: v.remainingMicros,
     ...(v.priorSpendUnknown === true ? { priorSpendUnknown: true } : {}),
+    ...(typeof v.olderCount === 'number' && v.olderCount > 0 ? { olderCount: v.olderCount, olderTotalMicros: v.olderTotalMicros as number } : {}),
     calls: calls as GeneralImageSpendCallEntry[],
     unmatched,
   });
+}
+
+function boundUnconfirmedDetails(entries: readonly GeneralImageSpendCallEntry[]): readonly GeneralImageSpendCallEntry[] {
+  const sliced = entries.length > MAX_SPEND_SNAPSHOT_CALL_DETAILS
+    ? entries.slice(entries.length - MAX_SPEND_SNAPSHOT_CALL_DETAILS)
+    : entries;
+  return Object.freeze(sliced.map(serializeGeneralImageSpendCallEntry));
 }
 
 export function serializeGeneralImageWorkerSpendLedgerResponse(
@@ -414,7 +456,7 @@ export function serializeGeneralImageWorkerSpendLedgerResponse(
     ...(response.ledgerMessage ? { ledgerMessage: response.ledgerMessage } : {}),
     ...(response.priorSpendUnknown === true ? { priorSpendUnknown: true } : {}),
     assignment: response.assignment ? serializeGeneralImageSpendLedgerSnapshot(response.assignment) : null,
-    unconfirmed: Object.freeze(response.unconfirmed.map(serializeGeneralImageSpendCallEntry)),
+    unconfirmed: boundUnconfirmedDetails(response.unconfirmed),
   });
 }
 
@@ -431,7 +473,7 @@ export function parseGeneralImageWorkerSpendLedgerResponse(value: unknown): Gene
   const assignment = v.assignment === null ? null : parseGeneralImageSpendLedgerSnapshot(v.assignment);
   if (v.assignment !== null && !assignment) return null;
 
-  const rawUnconfirmed = readDenseDataArray(v.unconfirmed, 512);
+  const rawUnconfirmed = readDenseDataArray(v.unconfirmed, MAX_SPEND_SNAPSHOT_CALL_DETAILS);
   if (!rawUnconfirmed) return null;
   const unconfirmed = rawUnconfirmed.map(parseGeneralImageSpendCallEntry);
   if (unconfirmed.some(item => item === null)) return null;
@@ -457,7 +499,7 @@ export function serializeGeneralImageClearUnconfirmedHoldResponse(
     ledgerState: response.ledgerState ?? 'ready',
     ...(response.priorSpendUnknown === true ? { priorSpendUnknown: true } : {}),
     assignment: response.assignment ? serializeGeneralImageSpendLedgerSnapshot(response.assignment) : null,
-    unconfirmed: Object.freeze(response.unconfirmed.map(serializeGeneralImageSpendCallEntry)),
+    unconfirmed: boundUnconfirmedDetails(response.unconfirmed),
   });
 }
 
@@ -474,7 +516,7 @@ export function parseGeneralImageClearUnconfirmedHoldResponse(value: unknown): G
   const assignment = v.assignment === null ? null : parseGeneralImageSpendLedgerSnapshot(v.assignment);
   if (v.assignment !== null && !assignment) return null;
 
-  const rawUnconfirmed = readDenseDataArray(v.unconfirmed, 512);
+  const rawUnconfirmed = readDenseDataArray(v.unconfirmed, MAX_SPEND_SNAPSHOT_CALL_DETAILS);
   if (!rawUnconfirmed) return null;
   const unconfirmed = rawUnconfirmed.map(parseGeneralImageSpendCallEntry);
   if (unconfirmed.some(item => item === null)) return null;
@@ -497,7 +539,7 @@ export function serializeGeneralImageSetAllowanceResponse(
   return Object.freeze({
     version: GENERAL_IMAGE_PROTOCOL,
     assignment: serializeGeneralImageSpendLedgerSnapshot(response.assignment),
-    unconfirmed: Object.freeze(response.unconfirmed.map(serializeGeneralImageSpendCallEntry)),
+    unconfirmed: boundUnconfirmedDetails(response.unconfirmed),
   });
 }
 
@@ -508,7 +550,7 @@ export function parseGeneralImageSetAllowanceResponse(value: unknown): GeneralIm
   if (!v || v.version !== GENERAL_IMAGE_PROTOCOL) return null;
   const assignment = parseGeneralImageSpendLedgerSnapshot(v.assignment);
   if (!assignment) return null;
-  const rawUnconfirmed = readDenseDataArray(v.unconfirmed, 512);
+  const rawUnconfirmed = readDenseDataArray(v.unconfirmed, MAX_SPEND_SNAPSHOT_CALL_DETAILS);
   if (!rawUnconfirmed) return null;
   const unconfirmed = rawUnconfirmed.map(parseGeneralImageSpendCallEntry);
   if (unconfirmed.some(item => item === null)) return null;
@@ -528,7 +570,7 @@ export function serializeGeneralImageResetUnreadableLedgerResponse(
     ...(response.archivedPath ? { archivedPath: response.archivedPath } : {}),
     priorSpendUnknown: true as const,
     ledgerState: 'ready' as const,
-    unconfirmed: Object.freeze(response.unconfirmed.map(serializeGeneralImageSpendCallEntry)),
+    unconfirmed: boundUnconfirmedDetails(response.unconfirmed),
   });
 }
 
@@ -547,7 +589,7 @@ export function parseGeneralImageResetUnreadableLedgerResponse(value: unknown): 
     return null;
   }
   if (v.archivedPath !== undefined && (typeof v.archivedPath !== 'string' || v.archivedPath.length === 0 || v.archivedPath.length > 512)) return null;
-  const rawUnconfirmed = readDenseDataArray(v.unconfirmed, 512);
+  const rawUnconfirmed = readDenseDataArray(v.unconfirmed, MAX_SPEND_SNAPSHOT_CALL_DETAILS);
   if (!rawUnconfirmed) return null;
   const unconfirmed = rawUnconfirmed.map(parseGeneralImageSpendCallEntry);
   if (unconfirmed.some(item => item === null)) return null;
