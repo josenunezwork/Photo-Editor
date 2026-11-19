@@ -59,6 +59,13 @@ export interface CapabilityStdV1 {
   andMask(a: Uint8Array, b: Uint8Array, out?: Uint8Array): Uint8Array;
   orMask(a: Uint8Array, b: Uint8Array, out?: Uint8Array): Uint8Array;
   iouMasks(a: Uint8Array, b: Uint8Array): number;
+  /**
+   * Aligns `maskA` (`wA x hA`) against `maskB` (`wB x hB`) over integer shifts `[-s, +s]` where
+   * `s = min(32, maxShift)` (`maxShift` must be a non-negative safe integer). Ranks shifts by exact
+   * unsaturated integer mean-SAD (`sad / overlap`), breaking ties by smallest `|dx| + |dy|`.
+   * Returns `Int32Array([bestDx, bestDy, saturatedBestSad, bestOverlap])`, where `saturatedBestSad`
+   * saturates at `2_147_483_647` (`INT32_MAX`) when the true SAD exceeds 31-bit signed range.
+   */
   alignPatchSad(
     maskA: Uint8Array,
     wA: number,
@@ -85,6 +92,37 @@ export const CAPABILITY_STD_MEMBER_NAMES = Object.freeze([
 ] as const);
 
 const MAX_LABEL_PROVISIONAL = 131_072;
+
+/**
+ * Compares non-negative integer ratios `sadA / overlapA` vs `sadB / overlapB` using exact two-limb
+ * base-2^24 cross-multiplication (`sadA * overlapB` vs `sadB * overlapA`), avoiding IEEE-754 double
+ * rounding when cross-products exceed `Number.MAX_SAFE_INTEGER`. Returns `-1`, `0`, or `1`.
+ */
+export function compareSadRatiosExact(
+  sadA: number,
+  overlapA: number,
+  sadB: number,
+  overlapB: number,
+): -1 | 0 | 1 {
+  const BASE = 16_777_216;
+  const aHi = Math.floor(sadA / BASE);
+  const aLo = sadA - aHi * BASE;
+  const lhsLoRaw = aLo * overlapB;
+  const lhsCarry = Math.floor(lhsLoRaw / BASE);
+  const lhsLo = lhsLoRaw - lhsCarry * BASE;
+  const lhsHi = aHi * overlapB + lhsCarry;
+
+  const bHi = Math.floor(sadB / BASE);
+  const bLo = sadB - bHi * BASE;
+  const rhsLoRaw = bLo * overlapA;
+  const rhsCarry = Math.floor(rhsLoRaw / BASE);
+  const rhsLo = rhsLoRaw - rhsCarry * BASE;
+  const rhsHi = bHi * overlapA + rhsCarry;
+
+  if (lhsHi !== rhsHi) return lhsHi < rhsHi ? -1 : 1;
+  if (lhsLo !== rhsLo) return lhsLo < rhsLo ? -1 : 1;
+  return 0;
+}
 
 /**
  * Exact `capability-std-v1` JS source matching `main`'s revision-1 allocations, BFS
@@ -765,14 +803,15 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
     function alignPatchSadImpl(maskA, wA, hA, maskB, wB, hB, maxShift) {
       checkMask(maskA, wA, hA);
       checkMask(maskB, wB, hB);
-      if (typeof maxShift !== 'number' || maxShift !== maxShift) {
+      if (typeof maxShift !== 'number' || !_isSafeInteger(maxShift) || maxShift < 0) {
         throw new _Error('capability-std-invalid-args');
       }
-      const s = _Math.max(0, _Math.min(32, maxShift | 0));
+      const s = _Math.min(32, maxShift);
       const shifts = (2 * s + 1) * (2 * s + 1);
       const overlapBound = _Math.min(wA, wB) * _Math.min(hA, hB);
       consumeFuel(_Math.max(1, shifts * overlapBound));
       const out = alloc(_Int32Array, 4, 4);
+      const BASE = 16777216;
       let bestDx = 0;
       let bestDy = 0;
       let bestSad = 0;
@@ -800,11 +839,23 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
           if (!hasBest) {
             better = true;
           } else {
-            const lhs = sad * bestOverlap;
-            const rhs = bestSad * overlap;
-            if (lhs < rhs) {
+            const aHi = _Math.floor(sad / BASE);
+            const aLo = sad - aHi * BASE;
+            const lhsLoRaw = aLo * bestOverlap;
+            const lhsCarry = _Math.floor(lhsLoRaw / BASE);
+            const lhsLo = lhsLoRaw - lhsCarry * BASE;
+            const lhsHi = aHi * bestOverlap + lhsCarry;
+
+            const bHi = _Math.floor(bestSad / BASE);
+            const bLo = bestSad - bHi * BASE;
+            const rhsLoRaw = bLo * overlap;
+            const rhsCarry = _Math.floor(rhsLoRaw / BASE);
+            const rhsLo = rhsLoRaw - rhsCarry * BASE;
+            const rhsHi = bHi * overlap + rhsCarry;
+
+            if (lhsHi < rhsHi || (lhsHi === rhsHi && lhsLo < rhsLo)) {
               better = true;
-            } else if (lhs === rhs) {
+            } else if (lhsHi === rhsHi && lhsLo === rhsLo) {
               const mag = _Math.abs(dx) + _Math.abs(dy);
               const bestMag = _Math.abs(bestDx) + _Math.abs(bestDy);
               if (mag < bestMag) better = true;
@@ -1559,10 +1610,10 @@ export function createCapabilityStd(
   ): Int32Array => {
     checkMask(maskA, wA, hA);
     checkMask(maskB, wB, hB);
-    if (typeof maxShift !== 'number' || Number.isNaN(maxShift)) {
+    if (typeof maxShift !== 'number' || !Number.isSafeInteger(maxShift) || maxShift < 0) {
       throw new Error('capability-std-invalid-args');
     }
-    const s = Math.max(0, Math.min(32, maxShift | 0));
+    const s = Math.min(32, maxShift);
     const shifts = (2 * s + 1) * (2 * s + 1);
     const overlapBound = Math.min(wA, wB) * Math.min(hA, hB);
     consumeFuel(Math.max(1, shifts * overlapBound));
@@ -1594,11 +1645,10 @@ export function createCapabilityStd(
         if (!hasBest) {
           better = true;
         } else {
-          const lhs = sad * bestOverlap;
-          const rhs = bestSad * overlap;
-          if (lhs < rhs) {
+          const cmp = compareSadRatiosExact(sad, overlap, bestSad, bestOverlap);
+          if (cmp < 0) {
             better = true;
-          } else if (lhs === rhs) {
+          } else if (cmp === 0) {
             const mag = Math.abs(dx) + Math.abs(dy);
             const bestMag = Math.abs(bestDx) + Math.abs(bestDy);
             if (mag < bestMag) better = true;

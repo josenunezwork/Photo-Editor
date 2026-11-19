@@ -10,7 +10,7 @@ import {
   CAPABILITY_STD_REVISION_V1,
   PROJECT_CAPABILITY_SCHEMA,
 } from './capabilityProtocol';
-import { CAPABILITY_STD_MEMBER_NAMES, createCapabilityStd } from './capabilityStd';
+import { CAPABILITY_STD_MEMBER_NAMES, compareSadRatiosExact, createCapabilityStd } from './capabilityStd';
 import { buildCapabilityWorkerSource } from './capabilityWorkerSource';
 
 describe('capability-std-v1 frozen primitives, determinism, and O(n) fuel accounting', () => {
@@ -612,5 +612,88 @@ function run(photo, std) {
     expect(v2Reply[0]).toBe(1);
     expect(Array.from(new Float64Array(v2Reply[2] as ArrayBuffer))).toEqual([1, 64]);
     expect(v2Reply[3]).toBe(1_274); // 1,258 (v2 labelComponents + out) + 16 (charged reply copy)
+  });
+
+  it('validates finite non-negative integer maxShift, compares SAD ratios exactly past MAX_SAFE_INTEGER, and saturates out[2] at INT32_MAX', () => {
+    const { std } = createCapabilityStd(96 * 1024 * 1024, () => {});
+    const a = std.u8(16);
+    const b = std.u8(16);
+
+    // Invalid maxShift values (negative wraparound, negative, Infinity, -Infinity, NaN, non-integer) MUST throw.
+    for (const badShift of [-2_147_483_649, -1, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN, 1.5]) {
+      expect(() => std.alignPatchSad(a, 4, 4, b, 4, 4, badShift), `badShift=${String(badShift)}`).toThrow('capability-std-invalid-args');
+    }
+
+    // Valid large finite non-negative integer clamps safely to 32 without 32-bit wraparound.
+    const clampedOk = std.alignPatchSad(a, 4, 4, b, 4, 4, 100);
+    expect(Array.from(clampedOk)).toEqual([0, 0, 0, 16]);
+
+    // Verify VM-generated alignPatchSad also rejects -2147483649 and Infinity.
+    for (const badExpr of ['-2147483649', '1 / 0']) {
+      const def = buildCapabilityDefinition({
+        schema: PROJECT_CAPABILITY_SCHEMA,
+        capabilityId: 'align-bad-shift',
+        version: 1,
+        name: 'Align Bad Shift',
+        description: 'Reject invalid maxShift in VM.',
+        runtime: CAPABILITY_RUNTIME_ID,
+        stdRevision: CAPABILITY_STD_REVISION,
+        stage: 'pre-check',
+        inputKind: 'photo-rgba8',
+        outputKind: 'measurement',
+        measurementSpec: { count: 1, min: 0, max: 10 },
+        limits: { maxCodeBytes: 4096, maxMemoryBytes: 64 * 1024, maxFuel: 100_000, maxMilliseconds: 200 },
+        source: `function run(photo, std) { const m = std.u8(16); std.alignPatchSad(m, 4, 4, m, 4, 4, ${badExpr}); return std.f64(1); }`,
+        selfTests: [{ name: 't', width: 2, height: 2, rgba: new Array(16).fill(0), expectMin: [0], expectMax: [10] }],
+      });
+      const vmSrc = buildCapabilityWorkerSource(def, 'node');
+      const ctx = vm.createContext(Object.create(null), { codeGeneration: { strings: false, wasm: false } });
+      const h = vm.runInContext(vmSrc, ctx) as {
+        alloc(r: number, s: number): [ArrayBuffer, ArrayBuffer | null];
+        exec(op: number, w: number, h: number, c: number): unknown[];
+      };
+      h.alloc(16, 0);
+      const reply = h.exec(0, 2, 2, 1);
+      expect(reply[0]).toBe(0);
+      expect(reply[1]).toBe('capability-std-invalid-args');
+    }
+
+    // Exact integer ratio comparison where Number cross-products collide due to 53-bit float rounding:
+    // 100_000_000 * 100_000_002 = 10_000_000_200_000_000
+    // 100_000_001 * 100_000_001 = 10_000_000_200_000_001 (identical in IEEE-754 double!)
+    expect(100_000_000 * 100_000_002 === 100_000_001 * 100_000_001).toBe(true);
+    expect(compareSadRatiosExact(100_000_000, 100_000_001, 100_000_001, 100_000_002)).toBe(-1);
+    expect(compareSadRatiosExact(100_000_001, 100_000_002, 100_000_000, 100_000_001)).toBe(1);
+    expect(compareSadRatiosExact(100_000_000, 100_000_001, 100_000_000, 100_000_001)).toBe(0);
+
+    // Explicit INT32_MAX saturation test (> 2,147,483,647 true SAD): 9M pixels * 255 = 2,295,000,000.
+    // Both (0, 0) and (1, 0) saturate INT32_MAX, yet (1, 0) has lower true mean SAD (column 0 of A
+    // matches column 1 of B) so exact unsaturated ranking MUST still select dx = 1, dy = 0.
+    const satW = 3000;
+    const satH = 3000;
+    const satA = std.u8(satW * satH);
+    const satB = std.u8(satW * satH);
+    satA.fill(0);
+    satB.fill(255);
+    // Left-edge strip x=0..99 is 255 in satA, while satB[x=0]=0 and satB[x>=1]=255:
+    // dx=0 has 99 matching cols / 3000, dx=-1 has 98 / 2999, dx=+1 has 100 / 2999 (unique minimum).
+    for (let y = 0; y < satH; y += 1) {
+      const row = y * satW;
+      satB[row] = 0;
+      for (let x = 0; x < 100; x += 1) {
+        satA[row + x] = 255;
+      }
+    }
+    const satRes0 = std.alignPatchSad(satA, satW, satH, satB, satW, satH, 0);
+    expect(satRes0[0]).toBe(0);
+    expect(satRes0[1]).toBe(0);
+    expect(satRes0[2]).toBe(2_147_483_647); // explicitly saturated to INT32_MAX
+    expect(satRes0[3]).toBe(satW * satH);
+
+    const satRes1 = std.alignPatchSad(satA, satW, satH, satB, satW, satH, 1);
+    expect(satRes1[0]).toBe(1);
+    expect(satRes1[1]).toBe(0);
+    expect(satRes1[2]).toBe(2_147_483_647); // true SAD ~2.218e9 > INT32_MAX, still ranked below dx=0 (~2.295e9)
+    expect(satRes1[3]).toBe((satW - 1) * satH);
   });
 });
