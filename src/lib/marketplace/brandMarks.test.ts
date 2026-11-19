@@ -542,23 +542,24 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       }
     }
 
-    // 3) Connected cable fitting: a dark cable attached to the main product extends into the corner mark box
-    //    and overlaps the template's strokes. Must be reported as touching the product and never cleared.
-    const withCable = canvas(320, 320);
-    paintRect(withCable, 84, 40, 136, 210, [40, 52, 68]);
-    // Cable runs continuously from main product (x=219, y=240) down-right into the corner mark (x=236, y=292)
-    for (let t = 0; t <= 56; t++) {
-      const cx = Math.round(218 + (t * 22) / 56);
-      const cy = Math.round(240 + (t * 54) / 56);
-      paintRect(withCable, cx, cy, 4, 4, [34, 42, 54]);
-    }
-    paintGapped(withCable, 232, 286, 84, 30);
-    // Fitting overlaps the badge's left stroke in the same dark blue-grey range.
-    paintRect(withCable, 234, 290, 8, 8, [28, 64, 124]);
-    const cableHit = findBrandMark(withCable, learned);
-    if (cableHit) {
-      expect(cableHit.touchesProduct).toBe(true);
-      expect(cableHit.onPlainBackground).toBe(false);
+    // 3) Connected cable fitting: both a dark cable and a near-white (RGB 240) faint cable attached to the main
+    //    product extending into the corner mark box must mark the finding as touching the product and never clear it.
+    for (const cableRgb of [[34, 42, 54], [240, 240, 240]] as const) {
+      const withCable = canvas(320, 320);
+      paintRect(withCable, 84, 40, 136, 210, [40, 52, 68]);
+      // Cable runs continuously from main product (x=219, y=240) down-right into the corner mark (x=236, y=292)
+      for (let t = 0; t <= 56; t++) {
+        const cx = Math.round(218 + (t * 22) / 56);
+        const cy = Math.round(240 + (t * 54) / 56);
+        paintRect(withCable, cx, cy, 4, 4, cableRgb);
+      }
+      paintGapped(withCable, 232, 286, 84, 30);
+      // Fitting overlaps the badge's left stroke in the same dark blue-grey range (64 pixels).
+      paintRect(withCable, 234, 290, 8, 8, [28, 64, 124]);
+      const cableHit = findBrandMark(withCable, learned);
+      expect(cableHit).not.toBeNull();
+      expect(cableHit!.touchesProduct).toBe(true);
+      expect(cableHit!.onPlainBackground).toBe(false);
     }
   });
 

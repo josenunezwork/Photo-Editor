@@ -767,6 +767,65 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(res.receipt.failures).toEqual(['overlay-text']);
   });
 
+  it('refuses a photo whose corner-box fitting is joined to the product by a near-white (RGB 240) cable instead of clearing it', async () => {
+    const paintBadge = (rgba: Uint8Array, w: number, x0: number, y0: number, bw: number, bh: number) => {
+      for (let y = y0; y < y0 + bh; y++) {
+        for (let x = x0; x < x0 + bw; x++) {
+          const rx = x - x0, ry = y - y0;
+          const border = rx < 2 || rx >= bw - 2 || ry < 2 || ry >= bh - 2;
+          const letter = ry >= 6 && ry < bh - 6 && ((rx >= 8 && rx < 22) || (rx >= 30 && rx < 44) || (rx >= 52 && rx < 72));
+          if (border || letter) rgba.set([28, 64, 124, 255], (y * w + x) * 4);
+        }
+      }
+    };
+    const makeCanvas = () => new Uint8Array(320 * 320 * 4).fill(255);
+    const fillRect = (rgba: Uint8Array, w: number, x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) => {
+      for (let y = y0; y < y0 + rh; y++) for (let x = x0; x < x0 + rw; x++) rgba.set([rgb[0], rgb[1], rgb[2], 255], (y * w + x) * 4);
+    };
+    const samples = [0, 1, 2, 3].map(i => {
+      const rgba = makeCanvas();
+      fillRect(rgba, 320, 48 + i * 16, 36 + i * 12, 130, 196, [44 + i * 32, 74 + i * 18, 126 - i * 16]);
+      paintBadge(rgba, 320, 232, 286, 84, 30);
+      return { width: 320, height: 320, rgba };
+    });
+    const markSet = learnBrandMarks(samples);
+    expect(markSet.templates).toHaveLength(1);
+
+    const rgba = makeCanvas();
+    fillRect(rgba, 320, 84, 40, 136, 210, [40, 52, 68]);
+    // Near-white (RGB 240) cable runs continuously from main product to an 8x8 fitting inside the corner mark box.
+    for (let t = 0; t <= 56; t++) {
+      const cx = Math.round(218 + (t * 22) / 56);
+      const cy = Math.round(240 + (t * 54) / 56);
+      fillRect(rgba, 320, cx, cy, 4, 4, [240, 240, 240]);
+    }
+    paintBadge(rgba, 320, 232, 286, 84, 30);
+    fillRect(rgba, 320, 234, 290, 8, 8, [28, 64, 124]);
+
+    const source: LocalMethodSource = {
+      width: 320, height: 320, rgba, identity: 'faint-cable-fitting', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    };
+    const markEvidence = await buildLocalMethodMarkEvidence(source, markSet);
+    expect(markEvidence?.mark?.touchesProduct).toBe(true);
+    expect(markEvidence?.mark?.onPlainBackground).toBe(false);
+
+    const baseMethod = await whiteMethod();
+    for (const policy of ['keep', 'remove'] as const) {
+      const method = {
+        ...baseMethod,
+        artifact: {
+          ...baseMethod.artifact,
+          targetProfile: { ...baseMethod.artifact.targetProfile, width: 320, height: 320 },
+          logos: { policy },
+          maxEnlargement: 1.25,
+        },
+      };
+      const res = await runLocalMethod(method, { ...source, markEvidence });
+      expect(res.status).toBe('needs-check');
+      expect(res.receipt.failures).toEqual(['mark-not-on-plain-background']);
+    }
+  });
+
   // Pre-existing single-silhouette limit (also passes on main, not a regression): overlapping items that form one
   // connected foreground silhouette cannot be counted by classical connected-component checks alone.
   it.todo(

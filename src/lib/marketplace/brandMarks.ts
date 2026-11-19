@@ -1700,25 +1700,69 @@ export function verifyBrandMarkTemplateOnSource(
   for (let y = 0; y < height; y += 2) { frame(0, y); frame(width - 1, y); }
   const backgroundRgb: [number, number, number] = ring[0]!.length >= 8 ? [median(ring[0]!), median(ring[1]!), median(ring[2]!)] : cornerRgb;
 
+  // Estimate the plain backdrop's own noise from the corner's outer edges (behind the mark, where an inward cable
+  // never crosses) so faint links (such as a near-white cable) above backdrop noise still count as connected.
+  const win = cornerWindow(width, height, corner);
+  const outerY = bottom(corner) ? [height - 1, Math.max(0, height - 2)] : [0, Math.min(height - 1, 1)];
+  const outerX = right(corner) ? [width - 1, Math.max(0, width - 2)] : [0, Math.min(width - 1, 1)];
+  const backdropDists: number[] = [];
+  const sampleBackdropNoise = (x: number, y: number) => {
+    const p = (y * width + x) * 4;
+    if (rgba[p + 3]! < 240) return;
+    const d = channelDistance(rgba, p, backgroundRgb);
+    if (d <= R.inkDistance) backdropDists.push(d);
+  };
+  for (let x = win.x; x < win.x + win.width; x++) for (const y of outerY) sampleBackdropNoise(x, y);
+  for (let y = win.y; y < win.y + win.height; y++) for (const x of outerX) sampleBackdropNoise(x, y);
+  backdropDists.sort((a, b) => a - b);
+  const backdropNoise = backdropDists.length
+    ? backdropDists[Math.min(backdropDists.length - 1, Math.floor(backdropDists.length * 0.95))]!
+    : 0;
+  const faintLinkDistance = Math.min(R.inkDistance, Math.max(10, Math.ceil(backdropNoise * 2 + 6)));
+
   // Label unmasked foreground components across the whole frame BEFORE touching template ink so a cable fitting
   // or product leg connected to the main product can never be severed and erased by a template.
   const rawFg = new Uint8Array(width * height);
+  const faintFg = new Uint8Array(width * height);
   for (let i = 0; i < width * height; i++) {
-    if (channelDistance(rgba, i * 4, backgroundRgb) > R.inkDistance) rawFg[i] = 1;
+    const dist = channelDistance(rgba, i * 4, backgroundRgb);
+    if (dist > faintLinkDistance) {
+      faintFg[i] = 1;
+      if (dist > R.inkDistance) rawFg[i] = 1;
+    }
   }
   const rawParts = labelComponents(rawFg, width, height, 8);
   const extendsInward = (b: BrandMarkBox) =>
     (right(corner) ? b.x < box.x - 3 : b.x + b.width > box.x + box.width + 3)
     || (bottom(corner) ? b.y < box.y - 3 : b.y + b.height > box.y + box.height + 3);
   const productCompIds = new Set(rawParts.components.filter(c => c.pixels >= 12 && extendsInward(c.box)).map(c => c.id));
+  const faintParts = labelComponents(faintFg, width, height, 8);
+  const faintProductCompIds = new Set<number>();
+  for (let i = 0; i < width * height; i++) {
+    if (productCompIds.has(rawParts.labels[i]!)) {
+      const fl = faintParts.labels[i]!;
+      if (fl > 0) faintProductCompIds.add(fl);
+    }
+  }
   const isProductComp = (x: number, y: number) =>
     x >= 0 && x < width && y >= 0 && y < height && productCompIds.has(rawParts.labels[y * width + x]!);
+  const isFaintConnectedToProduct = (x: number, y: number) =>
+    x >= 0 && x < width && y >= 0 && y < height && faintProductCompIds.has(faintParts.labels[y * width + x]!);
 
   // Explain ink strictly where BOTH the template has derived ink AND the photo pixel matches the template's
-  // colour there within tolerance. Any pixel belonging to a product connected component is never cleared.
+  // colour there within tolerance. Any pixel belonging to a product connected component (including via a faint
+  // link above backdrop noise) is never cleared.
   const matchedInk = new Uint8Array(width * height);
   const coreInk = new Uint8Array(width * height);
   let overlapsProductComp = false;
+  for (let y = box.y; y < box.y + box.height && !overlapsProductComp; y++) {
+    for (let x = box.x; x < box.x + box.width; x++) {
+      if (isFaintConnectedToProduct(x, y)) {
+        overlapsProductComp = true;
+        break;
+      }
+    }
+  }
   for (let y = box.y; y < box.y + box.height; y++) {
     const vStart = (y - box.y) * PH / box.height;
     const vEnd = (y - box.y + 1) * PH / box.height;
@@ -1741,8 +1785,8 @@ export function verifyBrandMarkTemplateOnSource(
       }
       if (!inFootprintInk) continue;
       const i = y * width + x, p = i * 4;
-      if (isProductComp(x, y)) {
-        if (channelDistance(rgba, p, backgroundRgb) > R.inkDistance) overlapsProductComp = true;
+      if (isProductComp(x, y) || isFaintConnectedToProduct(x, y)) {
+        if (channelDistance(rgba, p, backgroundRgb) > faintLinkDistance) overlapsProductComp = true;
         continue;
       }
       const dist = channelDistance(rgba, p, backgroundRgb);
@@ -1762,7 +1806,7 @@ export function verifyBrandMarkTemplateOnSource(
     const cy = Math.min(PH - 1, Math.max(0, Math.floor((y - box.y + 0.5) * PH / box.height)));
     for (let x = wx0; x <= wx1; x++) {
       const i = y * width + x;
-      if (full[i] || isProductComp(x, y)) continue;
+      if (full[i] || isProductComp(x, y) || isFaintConnectedToProduct(x, y)) continue;
       let touchesMatched = false;
       let adjacentSolidProduct = false;
       for (let dy = -1; dy <= 1; dy++) {
