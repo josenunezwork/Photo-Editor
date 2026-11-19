@@ -223,6 +223,182 @@ export function classifyGeneralImageTaskIntent(goal: string, userDirections: rea
   return classifyIntentText(activeIntentText(goal, userDirections));
 }
 
+export interface GeneralImageMinimumChangeThreshold {
+  readonly intent: GeneralImageTaskIntent;
+  readonly label: string;
+  /** Minimum mean absolute channel delta (0-255) inside the target (or across changed pixels when no target region count is present). */
+  readonly minTargetMeanAbsoluteDelta: number;
+  /** Minimum fraction (0-1) of target pixels changed when browserRegionMeasurement gives insidePixels. */
+  readonly minTargetChangedFraction: number;
+  /** Minimum whole-image meanAbsoluteDelta (0-255) for room-scale intents when no region narrows the denominator; 0 for localized intents. */
+  readonly minWholeMeanAbsoluteDelta: number;
+}
+
+/**
+ * Named minimum visible change floors per intent: prevents the critic from accepting near-no-op edits
+ * ("barely changed") while keeping small-area edits (such as corner badges) judged by change inside the target.
+ */
+export const GENERAL_IMAGE_MINIMUM_VISIBLE_CHANGE: Readonly<Record<GeneralImageTaskIntent, GeneralImageMinimumChangeThreshold>> = Object.freeze({
+  'composite-grounding': Object.freeze({
+    intent: 'composite-grounding',
+    label: 'composite room grounding',
+    minTargetMeanAbsoluteDelta: 3.0,
+    minTargetChangedFraction: 0.05,
+    minWholeMeanAbsoluteDelta: 1.5,
+  }),
+  'composite-realism': Object.freeze({
+    intent: 'composite-realism',
+    label: 'composite and glass realism',
+    minTargetMeanAbsoluteDelta: 3.5,
+    minTargetChangedFraction: 0.10,
+    minWholeMeanAbsoluteDelta: 0,
+  }),
+  'erase-reconstruct': Object.freeze({
+    intent: 'erase-reconstruct',
+    label: 'removal and surface reconstruction',
+    minTargetMeanAbsoluteDelta: 4.0,
+    minTargetChangedFraction: 0.05,
+    minWholeMeanAbsoluteDelta: 0,
+  }),
+  recolor: Object.freeze({
+    intent: 'recolor',
+    label: 'object recolour',
+    minTargetMeanAbsoluteDelta: 6.0,
+    minTargetChangedFraction: 0.15,
+    minWholeMeanAbsoluteDelta: 0,
+  }),
+  'upscale-detail': Object.freeze({
+    intent: 'upscale-detail',
+    label: 'detail sharpening',
+    minTargetMeanAbsoluteDelta: 2.0,
+    minTargetChangedFraction: 0.05,
+    minWholeMeanAbsoluteDelta: 0,
+  }),
+  general: Object.freeze({
+    intent: 'general',
+    label: 'general image edit',
+    minTargetMeanAbsoluteDelta: 2.0,
+    minTargetChangedFraction: 0.02,
+    minWholeMeanAbsoluteDelta: 0,
+  }),
+});
+
+export interface GeneralImageMinimumVisibleChangeEvaluation {
+  readonly intent: GeneralImageTaskIntent;
+  readonly intentLabel: string;
+  readonly wholeMeanAbsoluteDelta: number;
+  readonly changedPixels: number;
+  readonly totalPixels: number;
+  readonly changedFraction: number;
+  readonly targetMeanAbsoluteDelta: number;
+  readonly targetChangedFraction: number;
+  readonly meanInsideLumaDelta: number | null;
+  readonly minimumTargetMeanAbsoluteDelta: number;
+  readonly minimumTargetChangedFraction: number;
+  readonly minimumWholeMeanAbsoluteDelta: number;
+  readonly pairedNativeCropCount: number;
+  readonly belowMinimum: boolean;
+  readonly reason: string | null;
+}
+
+function countPairedNativeCrops(previews: GeneralImageModelRequest['previews']): number {
+  const sourceKeys = new Set<string>();
+  const candidateKeys = new Set<string>();
+  for (const preview of previews) {
+    if (!preview.crop) continue;
+    const key = `${preview.crop.x}:${preview.crop.y}:${preview.crop.width}:${preview.crop.height}:${preview.crop.sourceWidth}:${preview.crop.sourceHeight}`;
+    if (preview.role === 'source') sourceKeys.add(key);
+    else if (preview.role === 'candidate') candidateKeys.add(key);
+  }
+  let pairs = 0;
+  for (const key of sourceKeys) if (candidateKeys.has(key)) pairs += 1;
+  return pairs;
+}
+
+/**
+ * Evaluates whether a critic request's measured visible change inside the target meets the named minimum
+ * for its intent. Returns null when measurements are absent or evidence sharing is disabled.
+ */
+export function evaluateGeneralImageMinimumVisibleChange(request: GeneralImageModelRequest): GeneralImageMinimumVisibleChangeEvaluation | null {
+  if (request.role !== 'critic' || !request.shareEvidence || !request.browserMeasurement || request.browserMeasurement.totalPixels <= 0) return null;
+  const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
+  const threshold = GENERAL_IMAGE_MINIMUM_VISIBLE_CHANGE[intent];
+  const m = request.browserMeasurement;
+  const rm = request.browserRegionMeasurement ?? null;
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+  const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
+  const wholeMeanAbs = m.meanAbsoluteDelta;
+  const changedFraction = m.changedPixels / m.totalPixels;
+  const meanOnChanged = m.changedPixels > 0 ? (m.meanAbsoluteDelta * m.totalPixels) / m.changedPixels : 0;
+  const pairedCrops = countPairedNativeCrops(request.previews);
+  // A repair step over an already-changed parent reports incremental delta in browserMeasurement while verifiedFacts tracks cumulative changed pixels vs ORIGINAL.
+  const isIncrementalRepair = request.verifiedFacts !== undefined && request.verifiedFacts !== null
+    && request.verifiedFacts.changedPixels > m.changedPixels * 1.5;
+
+  let targetMeanAbs: number;
+  let targetChangedFrac: number;
+  let belowMinimum = false;
+  let reason: string | null = null;
+
+  if (rm !== null && rm.insidePixels > 0) {
+    targetChangedFrac = rm.changedInsidePixels / rm.insidePixels;
+    targetMeanAbs = rm.maxOutsideRegionDelta === 0
+      ? (m.meanAbsoluteDelta * m.totalPixels) / rm.insidePixels
+      : meanOnChanged;
+    if (m.changedPixels === 0) {
+      belowMinimum = true;
+      reason = 'zero changed pixels';
+    } else if (targetChangedFrac < threshold.minTargetChangedFraction) {
+      belowMinimum = true;
+      reason = `only ${(targetChangedFrac * 100).toFixed(1)}% of target pixels changed (minimum ${(threshold.minTargetChangedFraction * 100).toFixed(0)}% for ${threshold.label})`;
+    } else if (targetMeanAbs < threshold.minTargetMeanAbsoluteDelta) {
+      belowMinimum = true;
+      reason = `mean target change is ${targetMeanAbs.toFixed(2)}/255 (minimum ${threshold.minTargetMeanAbsoluteDelta.toFixed(1)}/255 for ${threshold.label})`;
+    }
+  } else if (isIncrementalRepair) {
+    targetChangedFrac = request.verifiedFacts!.changedPixels / m.totalPixels;
+    targetMeanAbs = meanOnChanged;
+    if (m.changedPixels === 0) {
+      belowMinimum = true;
+      reason = 'zero changed pixels in repair pass';
+    } else if (meanOnChanged < 1.0) {
+      belowMinimum = true;
+      reason = `mean repair change is ${meanOnChanged.toFixed(2)}/255`;
+    }
+  } else {
+    targetChangedFrac = changedFraction;
+    targetMeanAbs = meanOnChanged;
+    if (m.changedPixels === 0) {
+      belowMinimum = true;
+      reason = 'zero changed pixels';
+    } else if (meanOnChanged < threshold.minTargetMeanAbsoluteDelta) {
+      belowMinimum = true;
+      reason = `mean change across edited pixels is ${meanOnChanged.toFixed(2)}/255 (minimum ${threshold.minTargetMeanAbsoluteDelta.toFixed(1)}/255 for ${threshold.label})`;
+    } else if (threshold.minWholeMeanAbsoluteDelta > 0 && wholeMeanAbs < threshold.minWholeMeanAbsoluteDelta) {
+      belowMinimum = true;
+      reason = `whole-image mean change is ${wholeMeanAbs.toFixed(2)}/255 (minimum ${threshold.minWholeMeanAbsoluteDelta.toFixed(1)}/255 for ${threshold.label})`;
+    }
+  }
+
+  return Object.freeze({
+    intent,
+    intentLabel: threshold.label,
+    wholeMeanAbsoluteDelta: round2(wholeMeanAbs),
+    changedPixels: m.changedPixels,
+    totalPixels: m.totalPixels,
+    changedFraction: round4(changedFraction),
+    targetMeanAbsoluteDelta: round2(targetMeanAbs),
+    targetChangedFraction: round4(targetChangedFrac),
+    meanInsideLumaDelta: rm?.meanInsideLumaDelta != null ? round2(rm.meanInsideLumaDelta) : null,
+    minimumTargetMeanAbsoluteDelta: threshold.minTargetMeanAbsoluteDelta,
+    minimumTargetChangedFraction: threshold.minTargetChangedFraction,
+    minimumWholeMeanAbsoluteDelta: threshold.minWholeMeanAbsoluteDelta,
+    pairedNativeCropCount: pairedCrops,
+    belowMinimum,
+    reason,
+  });
+}
+
 export interface UpscaleSizeMismatch {
   readonly sourceWidth: number;
   readonly sourceHeight: number;
@@ -582,7 +758,8 @@ function requestMetadata(request: GeneralImageModelRequest, pythonTools: General
   const nativeAdjustment = nativeAdjustmentMetadata(nativeAdjustmentPlanning(request));
   const composition = critic && request.shareEvidence ? request.browserCompositionEvidence : undefined;
   const browserCompositionEvidence = composition ? { kind: composition.kind, sourceSha256: composition.sourceSha256, candidateSha256: composition.candidateSha256, editable: composition.editable } : null;
-  const review = critic ? { ...common, ...(boundaryReview ? { maskBoundaryReview: boundaryReview } : {}), ...(partialReview ? { partialApplicationReview: partialReview } : {}), ...(request.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } : request.feedback === GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_FINAL_INSPECTION_NOTICE } : {}), ...(continuation?{continuationReview:{assetId:continuation.assetId,width:continuation.width,height:continuation.height,parentPixelDigest:continuation.parentPixelDigest,contextDigest:continuation.contextDigest,meaning:'actual working-input reference',sourceComparisonBasis:'original-to-result'}}:{}), ...(quality ? { qualityEvidence: { version: quality.version, viewSetDigest: quality.viewSetDigest, sourceWidth: quality.sourceWidth, sourceHeight: quality.sourceHeight, detailAvailability: quality.detailAvailability, views: quality.views, coverage: generalImageQualityCoverage(quality), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}) } } : {}), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), browserMeasurement: request.browserMeasurement ?? null, browserRegionMeasurement: request.shareEvidence ? request.browserRegionMeasurement ?? null : null, browserCompositionEvidence, journal: [], observations: [], previousProgram: null } : {
+  const targetChange = critic ? evaluateGeneralImageMinimumVisibleChange(request) : null;
+  const review = critic ? { ...common, ...(boundaryReview ? { maskBoundaryReview: boundaryReview } : {}), ...(partialReview ? { partialApplicationReview: partialReview } : {}), ...(request.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } : request.feedback === GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_FINAL_INSPECTION_NOTICE } : {}), ...(continuation?{continuationReview:{assetId:continuation.assetId,width:continuation.width,height:continuation.height,parentPixelDigest:continuation.parentPixelDigest,contextDigest:continuation.contextDigest,meaning:'actual working-input reference',sourceComparisonBasis:'original-to-result'}}:{}), ...(quality ? { qualityEvidence: { version: quality.version, viewSetDigest: quality.viewSetDigest, sourceWidth: quality.sourceWidth, sourceHeight: quality.sourceHeight, detailAvailability: quality.detailAvailability, views: quality.views, coverage: generalImageQualityCoverage(quality), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}) } } : {}), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), browserMeasurement: request.browserMeasurement ?? null, browserRegionMeasurement: request.shareEvidence ? request.browserRegionMeasurement ?? null : null, ...(targetChange ? { targetChangeSummary: targetChange } : {}), browserCompositionEvidence, journal: [], observations: [], previousProgram: null } : {
     ...common, ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), ...(pythonTools ? { pythonTools: request.role === 'planner' && request.planRequired === true && request.criteriaRevision === undefined ? describeGeneralImagePythonToolOverview(pythonTools) : describeGeneralImagePythonTools(pythonTools) } : {}), ...(nativeAdjustment ? { nativeAdjustmentStep: nativeAdjustment, milestonePlanning: { goal: 'visible outcome', inputs: 'admitted existing inputs', result: 'checked candidate then explicit Keep', recipes: 'optional guidance', toolCalls: 'ordered and individually admitted' } } : {}), experimentContract: { context: { sourceAssetId: 'source' }, targetRegionMaskAssetId: 'mask', targetRegionMaskChannel: 3 }, journal: request.journal, feedback: request.feedback, remainingExperiments: request.remainingExperiments,
     ...(currentRegions !== null ? { currentRegionInput: { ...parseGeneralImageCurrentRegionInputCapability(request.currentRegionInput)!, sourceAssetId: GENERAL_IMAGE_CURRENT_ASSET_ID, pythonSource: 'accepted CURRENT with a CURRENT-bound target region', originalProtectionPreserved: true } } : {}),
     ...(localRepair ? { localRepairInput: { ...localRepair, accepted: false, incumbent: false } } : {}),
@@ -733,6 +910,33 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
   if (surfacedUnaddressed && parsed.verdict === 'accept') return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Localized evidence does not address every surfaced partial-application finding.', issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
   // An accept that silently drops a still-open finding from the prior review is not established (s01, s07: findings vanished between reviews).
   if (priorUndisposed && parsed.verdict === 'accept') return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Localized evidence does not dispose every open finding from the prior review.', issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
+  // An edit whose visible change inside the target is below the named minimum for its intent cannot be accepted as done ("barely changed").
+  const minimumChange = evaluateGeneralImageMinimumVisibleChange(request);
+  if (minimumChange?.belowMinimum && parsed.verdict === 'accept') {
+    const keptDeterministicMet = facts
+      ? visualRequirements.filter(req => {
+        const decided = deterministicRequirementFacts(req.text, facts);
+        return decided !== null && decided.every(Boolean);
+      }).map(req => req.id)
+      : [];
+    const forcedUnmet = visualRequirements.map(req => req.id).filter(id => !keptDeterministicMet.includes(id));
+    const finalUnmet = forcedUnmet.length > 0 ? forcedUnmet : visualRequirements.map(req => req.id);
+    const detail = minimumChange.reason ?? `mean target change is ${minimumChange.targetMeanAbsoluteDelta.toFixed(2)}/255`;
+    const barelyChangedIssue = `Barely changed inside the target: ${detail}; the requested edit is not visibly complete.`;
+    const mergedIssues = [...parsed.issues, barelyChangedIssue].filter((item, idx, arr) => arr.indexOf(item) === idx).slice(0, 12);
+    return {
+      ...value,
+      proposal: {
+        ...canonical,
+        verdict: 'revise',
+        uncertainReason: null,
+        summary: `Barely changed inside the target (${detail}); the requested edit is not visibly complete.`,
+        issues: mergedIssues,
+        metRequirementIds: keptDeterministicMet.filter(id => !finalUnmet.includes(id)),
+        unmetRequirementIds: finalUnmet,
+      },
+    };
+  }
   // The critic's met IDs survive a regression so a regressed revise can still become a working repair input (s03).
   // A revise or reject keeps the critic's own summary, which names the defect; an accept over a regression gets the generic one.
   if (preservation.result === 'regressed') return { ...value, proposal: { ...canonical, verdict: 'revise', uncertainReason: null, summary: parsed.verdict === 'revise' || parsed.verdict === 'reject' ? parsed.summary : 'Source comparison identifies a preservation regression.', issues: parsed.issues.length ? parsed.issues : ['Source comparison reports a preservation regression.'], metRequirementIds: met.filter(id => !unmet.includes(id)), unmetRequirementIds: unmet } };
