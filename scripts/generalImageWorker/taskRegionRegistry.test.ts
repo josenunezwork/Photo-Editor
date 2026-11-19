@@ -187,4 +187,52 @@ describe('task-local SAM region registry', () => {
     );
     expect(ambiguous.targetRegionId).toBeNull();
   });
+
+  it('selects the all-instances union in a region chain even when individual sample panes accompany it with higher scores', async () => {
+    const bytes = [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255];
+    const unionAlpha = Uint8Array.from([255, 255, 255, 0]);
+    const singleAlpha = Uint8Array.from([255, 0, 0, 0]);
+    const registry = new GeneralImageTaskRegionRegistry('task', [source(bytes, 'source', 4)]);
+    registry.useIntentEpoch(1);
+    const base = {
+      taskId: 'task', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: digest(Buffer.from(bytes)),
+      width: 4, height: 1, provenance: 'model' as const, modelId: 'sam', checkpointSha256: 'a'.repeat(64),
+      version: 1, scoreKind: 'detector-confidence' as const, parentIds: [] as readonly string[], overlayPreviewId: null,
+    };
+    const unionRegion = {
+      ...base, id: 'region_1_1', maskSha256: digest(unionAlpha), bounds: { x: 0, y: 0, width: 3, height: 1 },
+      coverage: 0.75, score: 0.82,
+      detectionUnion: { basis: 'all-instances' as const, instances: 48, detectedCount: 44, inferredCount: 4 },
+      alpha8Base64: Buffer.from(unionAlpha).toString('base64'),
+    };
+    const samplePane = {
+      ...base, id: 'region_1_2', maskSha256: digest(singleAlpha), bounds: { x: 0, y: 0, width: 1, height: 1 },
+      coverage: 0.25, score: 0.96,
+      alpha8Base64: Buffer.from(singleAlpha).toString('base64'),
+    };
+    registry.admitNative([unionRegion, samplePane]);
+    const proposal = {
+      kind: 'chain' as const,
+      steps: [{
+        id: '$1' as const,
+        operation: { kind: 'segment' as const, sourceAssetId: 'source', modelId: 'sam', prompt: { kind: 'text' as const, text: 'locker window', exemplarBox: null } },
+        minCoverage: 0.1, maxCoverage: 0.9, minScore: 0.5, scoreKind: 'detector-confidence' as const,
+      }],
+      edit: { stepId: '$1' as const, prompt: 'LOCAL EDIT: make all locker glass interiors look real.' },
+      explanation: 'Edit all locker panes together.',
+    };
+    const result = await executeGeneralImageRegionChain(
+      proposal,
+      registry,
+      async () => ({
+        regions: [unionRegion, samplePane],
+        evictedRegionIds: [],
+        outcome: { kind: 'instances', matchedCount: 48, returnedCount: 2, hasMore: true },
+      }),
+      new AbortController().signal,
+    );
+    expect(result.targetRegionId).toBe('region_1_1');
+    expect(result.feedback).toContain('combined into all-instances union region_1_1');
+    expect(result.feedback).not.toContain('additional masks omitted');
+  });
 });

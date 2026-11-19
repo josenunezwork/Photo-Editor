@@ -37,6 +37,33 @@ describe('SAM region roughness', () => {
     expect(isUnreliableSamMask(sparse, size, size)).toBe(true);
     expect(() => samMaskRoughness(new Uint8Array(3), 2, 2)).toThrow(RangeError);
   });
+  it('treats a clean multi-instance pane bank union as reliable even when total roughness scales with sqrt(N), while still flagging noisy unions', () => {
+    // 48 disjoint 12x24 rectangular panes on a 240x160 grid: each pane has roughness ~4.24,
+    // so total roughness is ~4.24 * sqrt(48) ~= 29.4..33+ (exceeding 30 as aspect or count grows).
+    const w = 320;
+    const h = 200;
+    const bank = new Uint8Array(w * h);
+    let panes = 0;
+    for (let row = 0; row < 4; row += 1) {
+      for (let col = 0; col < 14; col += 1) {
+        const x0 = 4 + col * 22;
+        const y0 = 6 + row * 46;
+        for (let y = y0; y < y0 + 36; y += 1) {
+          for (let x = x0; x < x0 + 14; x += 1) bank[y * w + x] = 255;
+        }
+        panes += 1;
+      }
+    }
+    expect(panes).toBe(56);
+    expect(samMaskRoughness(bank, w, h)).toBeGreaterThan(SAM_REGION_UNRELIABLE_ROUGHNESS);
+    // Single-mask check keeps its raw threshold, whereas the multi-instance union check evaluates per-component compactness.
+    expect(isUnreliableSamMask(bank, w, h)).toBe(true);
+    expect(isUnreliableSamMask(bank, w, h, panes)).toBe(false);
+
+    // A speckled/scattered multi-instance mask still fails the union reliability check.
+    const noisy = speckled();
+    expect(isUnreliableSamMask(noisy, size, size, 4)).toBe(true);
+  });
   it('measures 4 MP in well under a second', () => {
     const width = 2048, height = 2048, alpha = new Uint8Array(width * height);
     for (let y = 500; y < 1500; y += 1) alpha.fill(255, y * width + 500, y * width + 1500);
