@@ -98,11 +98,16 @@ describe('generative detail restoration', () => {
     }
   });
 
-  it('leaves tiny editable areas to the candidate and reports the bypass', () => {
+  it('leaves tiny editable areas to the candidate, keeps outside pixels exact to source, and reports the bypass', () => {
     const source = texture(), candidate = soften(source), mask = new Uint8Array(source.length);
     for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) mask[at(x, y) + 3] = 255;
     const result = restoreGenerativeDetail(source, candidate, mask, size, size);
-    expect(Buffer.from(result.pixels).equals(Buffer.from(candidate))).toBe(true);
+    const expected = new Uint8Array(source);
+    for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) {
+      const off = at(x, y);
+      expected.set(candidate.subarray(off, off + 4), off);
+    }
+    expect(Buffer.from(result.pixels).equals(Buffer.from(expected))).toBe(true);
     expect(result.pixels).not.toBe(candidate);
     expect(result.measurements).toEqual({ detailRestorationVersion: GENERATIVE_DETAIL_RESTORATION_VERSION, detailSourceFraction: 0, detailCandidateFraction: 1 });
   });

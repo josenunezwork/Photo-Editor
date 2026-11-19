@@ -8,7 +8,9 @@ import {
   type GeneralImageProposal,
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
-import { createGeneralImageTaskController } from './generalImageTaskController';
+import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
+import { createGeneralImageTaskController as createRawGeneralImageTaskController } from './generalImageTaskController';
+const createGeneralImageTaskController: typeof createRawGeneralImageTaskController = (...args) => withSimulatedWholePhotoClick(createRawGeneralImageTaskController(...args));
 
 function pixels(bytes: readonly number[], width = 1, height = 1): GeneralImagePixels {
   return { width, height, rgbaBase64: btoa(String.fromCharCode(...bytes)) };

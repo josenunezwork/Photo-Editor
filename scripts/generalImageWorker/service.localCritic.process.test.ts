@@ -51,6 +51,7 @@ async function fixture(goal = context.goal, userDirections: readonly string[] = 
   await service.listen();
   const call = (path: string, body: unknown = null) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }) }, body: body === null ? null : JSON.stringify(body) });
   expect((await call('turn', { ...context, goal, userDirections })).status).toBe(200);
+  expect((await call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', turnId: 0 })).status).toBe(200);
   return { backend, call };
 }
 const meanDifference = (a: Uint8Array, b: Uint8Array): number => { let sum = 0; for (let i = 0; i < a.length; i++) if (i % 4 !== 3) sum += Math.abs(a[i]! - b[i]!); return sum / (a.length * 0.75); };

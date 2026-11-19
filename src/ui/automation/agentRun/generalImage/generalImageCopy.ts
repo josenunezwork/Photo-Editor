@@ -52,6 +52,10 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   regionBounds: (x: number, y: number, width: number, height: number) => `Source area ${String(x)}, ${String(y)} · ${String(width)} × ${String(height)} px.`,
   modelRegion: 'Model-created region.',
   derivedRegion: 'Derived from other regions; no model confidence applies.',
+  regionProvenanceSummary: (detectedCount: number, inferredCount: number) =>
+    inferredCount > 0
+      ? `${countNoun(detectedCount, 'detected area')} · ${countNoun(inferredCount, 'inferred area')} (highlighted in amber)`
+      : `${countNoun(detectedCount, 'detected area')}`,
   regionOverlay: (id: string) => `Source-bound overlay for region ${id}`,
   regionOverlayUnavailable: 'This region preview is no longer available.',
   outcome: 'Outcome',

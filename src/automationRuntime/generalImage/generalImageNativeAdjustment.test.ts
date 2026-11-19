@@ -4,9 +4,9 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvas
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
-const pixel = (value: number) => ({ width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(value, 20, 30, 255)) });
+const pixel = (value: number) => ({ width: 2, height: 1, rgbaBase64: btoa(String.fromCharCode(value, 20, 30, 255, 10, 20, 30, 255)) });
 const source: GeneralImageAsset = { id: 'source', name: 'source', role: 'source', ...pixel(10) };
-const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89', width: 1, height: 1, provenance: 'model' as const, modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: '/w==' };
+const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'd1802f7855373b702f3d9553ff46dc49294bbde4094b43070591132c9ac7a57c', maskSha256: 'ea5dbf9596d187e9500f23e9a680109475341cf4e81f7e043f7d97152c10772f', width: 2, height: 1, provenance: 'model' as const, modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255, 0)) };
 const segment: GeneralImageProposal = { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find subject.' };
 const input = { goal: 'Light the subject.', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'key', sharePreviews: true, maxImageCostMicros: 0 , maxModelCostMicros: 5_000_000};
 function fixture(now?: () => number, rejectCandidatePreview = false) {
@@ -44,7 +44,7 @@ describe('finite native adjustment controller admission', () => {
   });
   it('refuses changed original transparency before candidate admission and review', async () => {
     const { controller, worker, canvas } = fixture();
-    vi.mocked(canvas.stageNativeAdjustmentStep!).mockImplementation(async ({ step }) => ({ stagedId: 'alpha', pixels: { ...pixel(20), rgbaBase64: btoa(String.fromCharCode(20, 20, 30, 0)) }, step }));
+    vi.mocked(canvas.stageNativeAdjustmentStep!).mockImplementation(async ({ step }) => ({ stagedId: 'alpha', pixels: { ...pixel(20), rgbaBase64: btoa(String.fromCharCode(20, 20, 30, 0, 10, 20, 30, 255)) }, step }));
     vi.mocked(worker.propose).mockImplementation(turns([segment, step, finish]));
     await controller.start(input);
     expect(canvas.releaseComposition).toHaveBeenCalledWith('alpha');
@@ -169,7 +169,7 @@ it('binds the narrow follow-up permission before first announcing a keepable nat
   });
   await controller.start(input);
   expect(firstMask?.role).toBe('mask');
-  expect(firstMask?.rgbaBase64).toBe('AAAA/w==');
+  expect(firstMask?.rgbaBase64).toBe(btoa(String.fromCharCode(0, 0, 0, 255, 0, 0, 0, 0)));
   unsubscribe(); controller.dispose();
 });
 
@@ -180,14 +180,14 @@ it('continues a full-width native result after Keep without treating its preview
   const { sha256Bytes } = await import('@/lib/automation/core/digest');
   const pixels = (red: number) => {
     const bytes = new Uint8Array(2048 * 4);
-    for (let offset = 0; offset < bytes.length; offset += 4) bytes.set([red, 20, 30, 255], offset);
+    for (let offset = 0; offset < bytes.length; offset += 4) bytes.set([offset < 1024 * 4 ? red : 10, 20, 30, 255], offset);
     return { bytes, pixels: encodeGeneralImagePixels(2048, 1, bytes)! };
   };
   const original = pixels(10), result = pixels(20);
   const wideSource = { ...source, ...original.pixels };
   const wideResult = { ...source, ...result.pixels };
-  const alpha = new Uint8Array(2048).fill(255);
-  vi.mocked(worker.region!).mockResolvedValue({ regions: [{ ...region, width: 2048, bounds: { x: 0, y: 0, width: 2048, height: 1 }, sourceSha256: await sha256Bytes(original.bytes), maskSha256: await sha256Bytes(alpha), alpha8Base64: bytesToBase64(alpha) }], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
+  const alpha = new Uint8Array(2048).fill(255, 0, 1024);
+  vi.mocked(worker.region!).mockResolvedValue({ regions: [{ ...region, width: 2048, bounds: { x: 0, y: 0, width: 1024, height: 1 }, coverage: 0.5, sourceSha256: await sha256Bytes(original.bytes), maskSha256: await sha256Bytes(alpha), alpha8Base64: bytesToBase64(alpha) }], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
   vi.mocked(worker.propose).mockImplementation(turns([segment, step, { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] }, { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Refine.' }, { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] }]));
   vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels(30).pixels, report: { summary: 'Refined.', measurements: {} } });
   vi.mocked(canvas.stageNativeAdjustmentStep!).mockImplementation(async ({ step }) => ({ stagedId: 'wide-native', pixels: result.pixels, step }));

@@ -26,6 +26,7 @@ async function fixture(maxImageCostMicros=100) {
   await service.listen();
   const call = (path: string, body: unknown = null) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }) }, body: body === null ? null : JSON.stringify(body) });
   expect((await call('turn', {...context,maxImageCostMicros})).status).toBe(200);
+  expect((await call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', turnId: 0 })).status).toBe(200);
   return { backend, call };
 }
 

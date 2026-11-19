@@ -90,6 +90,53 @@ class DetectionScoreTransferParity(unittest.TestCase):
         self.compare([0.9] * 20 + [0.5, 0.49999997, 1.1], device='mps')
         self.compare([0.5, 0.9, 0.9, 0.4999, 1.0], device='mps', dtype=torch.float16)
 
+    def test_full_accepted_union_covers_all_51_instances_not_truncated_to_12(self):
+        # 51 disjoint 2x2 panes arranged on a 30x20 canvas so all 51 fit cleanly without clipping.
+        width, height = 30, 20
+        total = 51
+        masks = torch.full((1, total, height, width), -1.0, dtype=torch.float32)
+        for index in range(total):
+            col = index % 10
+            row = index // 10
+            x0, y0 = col * 3, row * 3
+            masks[0, index, y0:y0 + 2, x0:x0 + 2] = 1.0
+        scores = torch.tensor([[0.91 - index * 0.002 for index in range(total)]], dtype=torch.float32)
+        accepted = list(range(total))
+        score_values = scores.reshape(-1).tolist()
+        union, boxes = native.build_text_union(masks[0], accepted, score_values, height, width)
+        self.assertEqual(union['instances'], 51)
+        self.assertEqual(len(boxes), 51)
+        # Every one of the 51 panes (including indices 12..50) must be set in the union alpha.
+        import base64
+        alpha_bytes = base64.b64decode(union['alpha8Base64'])
+        self.assertEqual(len(alpha_bytes), width * height)
+        for index in range(total):
+            col = index % 10
+            row = index // 10
+            x0, y0 = col * 3, row * 3
+            self.assertEqual(alpha_bytes[y0 * width + x0], 255)
+            self.assertEqual(boxes[index]['bbox'], {'x': x0, 'y': y0, 'width': 2, 'height': 2})
+            self.assertEqual(boxes[index]['area'], 4)
+
+    def test_full_accepted_union_respects_count_and_area_bounds(self):
+        # Count bound: 140 small masks cap at MAX_UNION_INSTANCES.
+        width, height = 160, 10
+        masks = torch.full((1, 140, height, width), -1.0, dtype=torch.float32)
+        for i in range(140):
+            masks[0, i, 0, i] = 1.0
+        union, boxes = native.build_text_union(masks[0], list(range(140)), [0.8] * 140, height, width)
+        self.assertEqual(union['instances'], native.MAX_UNION_INSTANCES)
+        self.assertEqual(len(boxes), native.MAX_UNION_INSTANCES)
+
+        # Area bound: a second mask pushing total coverage over MAX_UNION_AREA_FRACTION is not merged.
+        full_masks = torch.full((1, 2, 10, 10), -1.0, dtype=torch.float32)
+        full_masks[0, 0, 0:5, :] = 1.0  # 50%
+        full_masks[0, 1, 5:10, :] = 1.0  # +50% -> 100% > 95%
+        bounded_union, bounded_boxes = native.build_text_union(full_masks[0], [0, 1], [0.9, 0.85], 10, 10)
+        self.assertEqual(bounded_union['instances'], 1)
+        self.assertEqual(len(bounded_boxes), 1)
+        self.assertLessEqual(bounded_union['areaFraction'], native.MAX_UNION_AREA_FRACTION)
+
 
 if __name__ == '__main__':
     unittest.main()

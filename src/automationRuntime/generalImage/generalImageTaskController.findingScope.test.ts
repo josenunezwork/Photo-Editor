@@ -11,7 +11,9 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityBox, typ
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { generalImageRectContains } from './generalImageCriticEvidence';
-import { createGeneralImageTaskController } from './generalImageTaskController';
+import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
+import { createGeneralImageTaskController as createRawGeneralImageTaskController } from './generalImageTaskController';
+const createGeneralImageTaskController: typeof createRawGeneralImageTaskController = (...args) => withSimulatedWholePhotoClick(createRawGeneralImageTaskController(...args));
 
 // The finding-scoped footprint (lane L2) arrives on the repair activation; this lane reads it defensively, so the test attaches it here.
 const scoped = vi.hoisted(() => ({ scope: null as null | Readonly<{ citedBoxes: readonly GeneralImageInspectionRect[]; unreachable: readonly number[]; bounds: GeneralImageInspectionRect | null }> }));

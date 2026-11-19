@@ -10,7 +10,7 @@ it('runs the full replay over loopback HTTP and closes its private listener', as
   await runEngineSmoke();
   const urls = fetcher.mock.calls.map(([url]) => new URL(String(url)));
   expect(urls.map(url => url.pathname)).toEqual([
-    '/v1/discover', '/v1/connect', '/v1/status', '/v1/turn', '/v1/image-variants', '/v1/cancel', '/v1/image-variants',
+    '/v1/discover', '/v1/connect', '/v1/status', '/v1/turn', '/v1/edit-scope/whole-photo', '/v1/image-variants', '/v1/cancel', '/v1/image-variants',
     '/v1/discover', '/v1/connect', '/v1/status',
   ]);
   expect(urls.every(url => url.hostname === '127.0.0.1' && url.origin === urls[0]!.origin)).toBe(true);

@@ -12,7 +12,9 @@ import {
   type GeneralImageProposal,
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
-import { createGeneralImageTaskController } from './generalImageTaskController';
+import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
+import { createGeneralImageTaskController as createRawGeneralImageTaskController } from './generalImageTaskController';
+const createGeneralImageTaskController: typeof createRawGeneralImageTaskController = (...args) => withSimulatedWholePhotoClick(createRawGeneralImageTaskController(...args));
 
 const { cropGate } = vi.hoisted(() => ({ cropGate: { next: null as (() => Promise<unknown> | null) | null } }));
 vi.mock('@/lib/automation/generalImage/pixels', async (importOriginal) => {

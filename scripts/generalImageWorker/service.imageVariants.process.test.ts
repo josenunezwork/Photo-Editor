@@ -49,6 +49,7 @@ async function fixture(duplicateOutputs = false, tight = false, imageAllowance =
   service = createGeneralImageWorkerService({ backend, runner, origin, token, port }); await service.listen();
   const call = (path: string, body: unknown = null) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }) }, body: body === null ? null : JSON.stringify(body) });
   expect((await call('turn', taskContext)).status).toBe(200);
+  expect((await call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', turnId: 0 })).status).toBe(200);
   const generate = async () => {
     const response = await call('image-variants', request);
     expect(response.status, await response.clone().text()).toBe(200);
@@ -294,7 +295,7 @@ describe('human image choices over authenticated loopback', () => {
       chargedMicros: 100,
       costStatus: 'upper-bound' as const,
     })));
-    const response = await f.call('image-variants', { ...human(), taskId: 'masked-task', mask });
+    const response = await f.call('image-variants', { ...human(), taskId: 'masked-task', mask, maskOrigin: 'person' });
     expect(response.status).toBe(200);
     const events = (await response.text()).trim().split('\n').map(line => JSON.parse(line));
     const parsed = parseGeneralImageImageVariantsResult(events.at(-1)!.result);

@@ -129,7 +129,24 @@ export class GeneralImageSupportSetPreparations {
       if (!combined) return null;
       const support = recipe.target === 'inside' ? combined : await derive('invert', [combined.id]);
       if (!support || !active()) return null;
-      const proof: Proof = { target: recipe.target, groups: proofs, combinedRegion: lineage(combined), supportRegion: lineage(support), logicalOperations: completed, logicalRegions: registered };
+      const finalizedSupport = await host.finalizeRegion(support.id);
+      if (!finalizedSupport || !active()) return null;
+      const finalizedLineage = lineage(finalizedSupport);
+      const refreshLineage = (entry: GeneralImageMethodSupportSetRegionLineage): GeneralImageMethodSupportSetRegionLineage =>
+        entry.id === finalizedSupport.id ? finalizedLineage : entry;
+      const finalizedProofs: GeneralImageMethodSupportSetGroupProof[] = proofs.map(group => ({
+        ...group,
+        nativeRegions: group.nativeRegions.map(refreshLineage),
+        region: refreshLineage(group.region),
+      }));
+      const proof: Proof = {
+        target: recipe.target,
+        groups: finalizedProofs,
+        combinedRegion: refreshLineage(lineage(combined)),
+        supportRegion: finalizedLineage,
+        logicalOperations: completed,
+        logicalRegions: registered,
+      };
       return await this.issue(request, host, capability, proof, sourceSha256, protectionDigest, registryId, supportKey, active);
     } finally { operations?.release(); if (capacity) host.registry.releaseCapacity(capacity); }
   }

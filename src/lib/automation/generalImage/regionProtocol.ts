@@ -3,8 +3,10 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import type { GeneralImageRegionDerivation, GeneralImageRegionDetectionUnion, GeneralImageRegionOperation, GeneralImageRegionPrompt, GeneralImageRegionReference, GeneralImageRegionResource } from './regionTypes';
 
 export const GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS = 120;
-/** The native text answer cap, repeated so the browser never imports the native protocol; a test pins the two equal. */
+/** The native text answer shortlist cap, repeated so the browser never imports the native protocol; a test pins the two equal. */
 export const GENERAL_IMAGE_REGION_MAX_TEXT_DETECTIONS = 12;
+/** The full-set union cap for repeated-part text detections before lattice filtering; pinned to SAM31_MAX_UNION_INSTANCES. */
+export const GENERAL_IMAGE_REGION_MAX_UNION_INSTANCES = 128;
 
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const MODEL_ID = /^[A-Za-z0-9._-]{1,80}$/;
@@ -73,10 +75,50 @@ function byteLength(value: string): number | null {
 }
 /** Optional model-region fields: absent unless true or present, so records written before them still parse. */
 const MODEL_OPTIONAL_KEYS = ['unreliable', 'detectionUnion'] as const;
-function detectionUnion(value: unknown): GeneralImageRegionDetectionUnion | null {
-  const raw = readExactDataRecord(value, { required: ['basis', 'instances'] });
-  return raw && (raw.basis === 'name-cross-check' || raw.basis === 'all-instances') && typeof raw.instances === 'number' && Number.isSafeInteger(raw.instances) && raw.instances >= 1 && raw.instances <= GENERAL_IMAGE_REGION_MAX_TEXT_DETECTIONS
-    ? { basis: raw.basis, instances: raw.instances } : null;
+function detectionUnion(value: unknown, width: number, height: number): GeneralImageRegionDetectionUnion | null {
+  const raw = readExactDataRecord(value, { required: ['basis', 'instances'], optional: ['detectedCount', 'inferredCount', 'inferredRects'] });
+  if (!raw || (raw.basis !== 'name-cross-check' && raw.basis !== 'all-instances') || typeof raw.instances !== 'number' || !Number.isSafeInteger(raw.instances) || raw.instances < 1 || raw.instances > GENERAL_IMAGE_REGION_MAX_UNION_INSTANCES) {
+    return null;
+  }
+  const hasProvenance = raw.detectedCount !== undefined || raw.inferredCount !== undefined || raw.inferredRects !== undefined;
+  if (!hasProvenance) return { basis: raw.basis, instances: raw.instances };
+  if (
+    typeof raw.detectedCount !== 'number' || !Number.isSafeInteger(raw.detectedCount) || raw.detectedCount < 0 || raw.detectedCount > raw.instances
+    || typeof raw.inferredCount !== 'number' || !Number.isSafeInteger(raw.inferredCount) || raw.inferredCount < 0 || raw.detectedCount + raw.inferredCount !== raw.instances
+  ) {
+    return null;
+  }
+  let inferredRects: readonly { readonly x: number; readonly y: number; readonly width: number; readonly height: number }[] | undefined;
+  if (raw.inferredRects !== undefined) {
+    const list = readDenseDataArray(raw.inferredRects, GENERAL_IMAGE_REGION_MAX_UNION_INSTANCES);
+    if (!list || list.length !== raw.inferredCount) return null;
+    const parsed: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }[] = [];
+    for (const item of list) {
+      const r = readExactDataRecord(item, { required: ['x', 'y', 'width', 'height'] });
+      if (
+        !r
+        || typeof r.x !== 'number' || !Number.isSafeInteger(r.x) || r.x < 0
+        || typeof r.y !== 'number' || !Number.isSafeInteger(r.y) || r.y < 0
+        || typeof r.width !== 'number' || !Number.isSafeInteger(r.width) || r.width < 1
+        || typeof r.height !== 'number' || !Number.isSafeInteger(r.height) || r.height < 1
+        || r.x + r.width > width
+        || r.y + r.height > height
+      ) {
+        return null;
+      }
+      parsed.push(Object.freeze({ x: r.x, y: r.y, width: r.width, height: r.height }));
+    }
+    inferredRects = Object.freeze(parsed);
+  } else if (raw.inferredCount > 0) {
+    return null;
+  }
+  return {
+    basis: raw.basis,
+    instances: raw.instances,
+    detectedCount: raw.detectedCount,
+    inferredCount: raw.inferredCount,
+    ...(inferredRects ? { inferredRects } : {}),
+  };
 }
 function reference(value: unknown): GeneralImageRegionReference | null {
   const raw = readExactDataRecord(value, { required: REFERENCE_KEYS, optional: MODEL_OPTIONAL_KEYS });
@@ -90,7 +132,7 @@ function reference(value: unknown): GeneralImageRegionReference | null {
   const widthNumber = parsedWidth; const heightNumber = parsedHeight; const versionNumber = parsedVersion; const epochNumber = parsedEpoch; const xNumber = parsedX; const yNumber = parsedY; const boundsWidthNumber = parsedBoundsWidth; const boundsHeightNumber = parsedBoundsHeight;
   const base = { id: raw.id as string, taskId: raw.taskId as string, intentEpoch: epochNumber, sourceAssetId: raw.sourceAssetId as string, sourceSha256: raw.sourceSha256 as string, maskSha256: raw.maskSha256 as string, width: widthNumber, height: heightNumber, version: versionNumber, bounds: { x: xNumber, y: yNumber, width: boundsWidthNumber, height: boundsHeightNumber }, coverage: raw.coverage as number, parentIds: parents as string[], overlayPreviewId: raw.overlayPreviewId as string | null };
   if (raw.provenance === 'derived') return raw.modelId === 'derived' && raw.checkpointSha256 === null && raw.score === null && raw.scoreKind === null && parents.length > 0 && MODEL_OPTIONAL_KEYS.every(key => raw[key] === undefined) ? { ...base, provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null } : null;
-  const union = raw.detectionUnion === undefined ? undefined : detectionUnion(raw.detectionUnion);
+  const union = raw.detectionUnion === undefined ? undefined : detectionUnion(raw.detectionUnion, widthNumber, heightNumber);
   // A union is a set of text detections, so it carries their detector confidence.
   if (union === null || union && raw.scoreKind !== 'detector-confidence' || !(raw.unreliable === undefined || raw.unreliable === true)) return null;
   return raw.provenance === 'model' && typeof raw.modelId === 'string' && MODEL_ID.test(raw.modelId) && typeof raw.checkpointSha256 === 'string' && SHA.test(raw.checkpointSha256) && typeof raw.score === 'number' && Number.isFinite(raw.score) && raw.score >= 0 && raw.score <= 1 && (raw.scoreKind === 'predicted-iou' || raw.scoreKind === 'detector-confidence') ? { ...base, provenance: 'model', modelId: raw.modelId, checkpointSha256: raw.checkpointSha256, score: raw.score, scoreKind: raw.scoreKind, ...(raw.unreliable === true ? { unreliable: true } : {}), ...(union ? { detectionUnion: union } : {}) } : null;

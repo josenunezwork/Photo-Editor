@@ -52,7 +52,16 @@ interface GeneralImageRegionReferenceBase {
  * text prompt, returned beside the first instances when there were more than fit one answer. `instances` counts the
  * detections united; the region's score is the lowest of their detector confidences.
  */
-export interface GeneralImageRegionDetectionUnion { readonly basis: 'name-cross-check' | 'all-instances'; readonly instances: number }
+export interface GeneralImageRegionDetectionUnion {
+  readonly basis: 'name-cross-check' | 'all-instances';
+  readonly instances: number;
+  /** Number of kept cells directly detected by the segmentation model. */
+  readonly detectedCount?: number;
+  /** Number of lattice cells inferred from verified image edge + interior evidence. */
+  readonly inferredCount?: number;
+  /** Bounding boxes of inferred cells so overlays draw them distinctly from detected ones. */
+  readonly inferredRects?: readonly GeneralImageRegionBounds[];
+}
 export type GeneralImageRegionReference =
   | Readonly<GeneralImageRegionReferenceBase & {
     readonly provenance: 'model'; readonly modelId: string; readonly checkpointSha256: string; readonly score: number; readonly scoreKind: 'predicted-iou' | 'detector-confidence';

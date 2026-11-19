@@ -1,10 +1,18 @@
 import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageCanvasPort, GeneralImagePixels, GeneralImagePublication, GeneralImageTaskController, GeneralImageTaskInput, GeneralImageTaskView, GeneralImageWorkerPort, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
-import { countGeneralImageChangedPixels, deriveGeneralImageOverlay } from '@/lib/automation/generalImage/pixels';
+import { isWholePhotoEngineRegionCoverage, measureMaskEditableFraction, resolveGeneralImageAreaOrigin, type GeneralImageAreaOrigin } from '@/lib/automation/generalImage/editScope';
+import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneralImageOverlay } from '@/lib/automation/generalImage/pixels';
 import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal, generalImageFollowupPreview } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
 
-interface Step { candidate: GeneralImageCandidate; request: string; source: GeneralImageAsset; strength: number; pixels: GeneralImagePixels; full?: GeneralImagePixels; owner: GeneralImageTaskController; mask: GeneralImageAsset | null; }
+interface Step { candidate: GeneralImageCandidate; request: string; source: GeneralImageAsset; strength: number; pixels: GeneralImagePixels; full?: GeneralImagePixels; owner: GeneralImageTaskController; mask: GeneralImageAsset | null; canonicalRegionKey: string | null; areaEdit: boolean; areaOrigin: GeneralImageAreaOrigin; }
+
+function maskCoversWholePhoto(mask: GeneralImageAsset | null): boolean {
+  if (mask === null) return false;
+  const decoded = decodeGeneralImagePixels(mask);
+  if (!decoded) return true;
+  return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, mask.width * mask.height));
+}
 export interface GeneralImageFollowupState { readonly count: number; readonly selected: number; readonly strength: number; readonly busy: boolean; readonly notice: string | null; readonly goal: string; readonly remainingModelCostMicros: number; readonly remainingImageCostMicros: number; }
 export interface GeneralImageFollowups {
   snapshot(): GeneralImageFollowupState;
@@ -64,10 +72,25 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     if (!kept && view.phase !== 'published' && candidate && view.source) {
       pending = false;
       const last = steps.at(-1);
+      const stepMask = active.followupMask?.() ?? original?.assets.find(asset => asset.role === 'mask') ?? null;
+      const stepCanonicalRegionKey = candidate.canonicalRegionKey ?? active.followupCanonicalRegionKey?.() ?? original?.canonicalRegionKey ?? null;
+      const stepAreaEdit = Boolean(candidate.areaEdit || stepCanonicalRegionKey || stepMask || original?.areaEdit || original?.canonicalRegionKey);
+      const stepAreaOrigin = resolveGeneralImageAreaOrigin(candidate.areaOrigin ?? active.followupAreaOrigin?.() ?? original?.areaOrigin);
       if (last?.owner === active) {
-        if (last.candidate.id === candidate.id) { last.candidate = candidate; last.mask = active.followupMask?.() ?? last.mask; }
-        else { steps[steps.length - 1] = { candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: active.followupMask?.() ?? original?.assets.find(asset => asset.role === 'mask') ?? null }; selected = steps.length; }
-      } else { steps.push({ candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: active.followupMask?.() ?? original?.assets.find(asset => asset.role === 'mask') ?? null }); selected = steps.length; }
+        if (last.candidate.id === candidate.id) {
+          last.candidate = candidate;
+          last.mask = active.followupMask?.() ?? last.mask;
+          last.canonicalRegionKey = candidate.canonicalRegionKey ?? active.followupCanonicalRegionKey?.() ?? last.canonicalRegionKey;
+          last.areaEdit = Boolean(last.areaEdit || stepAreaEdit);
+          last.areaOrigin = last.areaOrigin === 'engine' ? 'engine' : stepAreaOrigin;
+        } else {
+          steps[steps.length - 1] = { candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin };
+          selected = steps.length;
+        }
+      } else {
+        steps.push({ candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin });
+        selected = steps.length;
+      }
     }
     emit();
   };
@@ -149,7 +172,25 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         if (disposed || ticket !== generation) return;
         if (!capture || capture.binding.documentId !== original.binding?.documentId || (keptSourceKey !== null ? capture.sourceKey !== keptSourceKey : capture.asset.rgbaBase64 !== keptPixels?.rgbaBase64) || capture.asset.width !== keptPixels?.width || capture.asset.height !== keptPixels?.height) { notice = COPY.closed; return; }
         publicationBase = capture.asset; changedCounts = new WeakMap();
-        original = { ...original, binding: capture.binding, sourceKey: capture.sourceKey, assets: original.assets.map(asset => asset.role === 'source' ? capture.asset : asset) };
+        const priorMask = original.assets.find(asset => asset.role === 'mask') ?? null;
+        const priorWholePhoto = maskCoversWholePhoto(priorMask)
+          || (original.canonicalRegion != null && isWholePhotoEngineRegionCoverage(original.canonicalRegion.editablePixels / (original.canonicalRegion.width * original.canonicalRegion.height)));
+        const { canonicalRegionKey: _oldKey, canonicalRegion: _oldRegion, areaEdit: _oldAreaEdit, areaOrigin: _oldOrigin, ...restOriginal } = original;
+        const nextAssets = priorWholePhoto
+          ? original.assets.filter(asset => asset.role !== 'mask').map(asset => asset.role === 'source' ? capture.asset : asset)
+          : original.assets.map(asset => asset.role === 'source' ? capture.asset : asset);
+        original = {
+          ...restOriginal,
+          binding: capture.binding,
+          sourceKey: capture.sourceKey,
+          ...(priorWholePhoto ? {} : {
+            ...(capture.canonicalRegionKey !== undefined ? { canonicalRegionKey: capture.canonicalRegionKey } : original.canonicalRegionKey !== undefined ? { canonicalRegionKey: original.canonicalRegionKey } : {}),
+            ...(capture.canonicalRegion !== undefined ? { canonicalRegion: capture.canonicalRegion } : original.canonicalRegion !== undefined ? { canonicalRegion: original.canonicalRegion } : {}),
+            ...(original.areaEdit !== undefined ? { areaEdit: original.areaEdit } : {}),
+            ...(capture.areaOrigin !== undefined ? { areaOrigin: capture.areaOrigin } : original.areaOrigin !== undefined ? { areaOrigin: original.areaOrigin } : {}),
+          }),
+          assets: nextAssets,
+        };
         steps = []; selected = 0; kept = false;
       }
       const baseline = original.assets.find(asset => asset.role === 'source')!;
@@ -162,9 +203,24 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       active = create(); active.setPace(currentPace); owners.add(active); passes += 1; request = nextRequest; retrySource = source; stoppedByKeep = false;
       unsubscribe = active.subscribe(record);
       const pass = active;
-      const permission = step?.mask ?? original.assets.find(asset => asset.role === 'mask') ?? null;
+      const rawPermission = step?.mask ?? original.assets.find(asset => asset.role === 'mask') ?? null;
+      const stripWholePhotoCarry = maskCoversWholePhoto(rawPermission)
+        || (original.canonicalRegion != null && isWholePhotoEngineRegionCoverage(original.canonicalRegion.editablePixels / (original.canonicalRegion.width * original.canonicalRegion.height)));
+      const permission = stripWholePhotoCarry ? null : rawPermission;
+      const inheritedCanonicalRegionKey = stripWholePhotoCarry ? null : (step?.canonicalRegionKey ?? original.canonicalRegionKey ?? null);
+      const inheritedAreaEdit = !stripWholePhotoCarry && Boolean(step?.areaEdit || original.areaEdit || inheritedCanonicalRegionKey || permission !== null);
+      const inheritedAreaOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(step?.areaOrigin ?? original.areaOrigin);
       const assets = [...original.assets.filter(asset => asset.role !== 'mask').map(asset => asset.role === 'source' ? source : asset), ...(permission ? [permission] : [])];
-      await pass.start({ ...original, originalReferenceSharing: undefined, goal: nextRequest, assets, maxImageCostMicros: imageRemainder, maxModelCostMicros: modelRemainder });
+      const { canonicalRegionKey: _k, canonicalRegion: _r, areaEdit: _ae, areaOrigin: _ao, ...passBase } = original;
+      await pass.start({
+        ...passBase,
+        originalReferenceSharing: undefined,
+        goal: nextRequest,
+        assets,
+        ...(inheritedAreaEdit ? { areaEdit: true, canonicalRegionKey: inheritedCanonicalRegionKey, ...(original.canonicalRegion ? { canonicalRegion: original.canonicalRegion } : {}), areaOrigin: inheritedAreaOrigin } : {}),
+        maxImageCostMicros: imageRemainder,
+        maxModelCostMicros: modelRemainder,
+      });
       if (disposed || ticket !== generation) return;
       const next = pass.getSnapshot();
       if (!next.candidates.some(item => item.hardChecks === 'passed')) notice = COPY.unsupported;
@@ -180,7 +236,14 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       if (disposed || ticket !== generation) return false;
       if (!capture || capture.binding.documentId !== original.binding?.documentId || (keptSourceKey !== null ? capture.sourceKey !== keptSourceKey : capture.asset.rgbaBase64 !== keptPixels?.rgbaBase64) || capture.asset.width !== keptPixels?.width || capture.asset.height !== keptPixels?.height) { notice = COPY.closed; return false; }
       publicationBase = capture.asset; changedCounts = new WeakMap();
-      original = { ...original, binding: capture.binding, sourceKey: capture.sourceKey };
+      original = {
+        ...original,
+        binding: capture.binding,
+        sourceKey: capture.sourceKey,
+        ...(capture.canonicalRegionKey !== undefined ? { canonicalRegionKey: capture.canonicalRegionKey } : {}),
+        ...(capture.canonicalRegion !== undefined ? { canonicalRegion: capture.canonicalRegion } : {}),
+        ...(capture.areaOrigin !== undefined ? { areaOrigin: capture.areaOrigin } : {}),
+      };
       kept = false; notice = null; return true;
     } catch { if (!disposed && ticket === generation) notice = COPY.closed; return false; }
     finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
@@ -243,8 +306,28 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       try {
         stoppedByKeep = true; unsubscribe(); active.stop(); unsubscribe = active.subscribe(record);
         const overlay = deriveGeneralImageOverlay(baseline, output);
-        const result = await canvas.publish({ binding: original.binding, pixels: overlay ?? output, form: overlay ? 'overlay' : 'replacement', name: request, signal: publishAbort.signal });
+        const stepAreaEdit = Boolean(step.areaEdit || step.canonicalRegionKey || step.mask || original.areaEdit || original.canonicalRegionKey);
+        const stepWholePhoto = step.candidate.editScope?.kind === 'whole-photo'
+          ? Object.freeze({
+              taskId: step.candidate.editScope.taskId,
+              turnId: step.candidate.editScope.turnId,
+              grantedBy: step.candidate.editScope.grantedBy,
+            })
+          : activeView.wholePhotoAuthorized ?? null;
+        const result = await canvas.publish({
+          binding: original.binding,
+          pixels: overlay ?? output,
+          form: overlay ? 'overlay' : 'replacement',
+          name: request,
+          ...(stepAreaEdit
+            ? { areaEdit: true, canonicalRegionKey: step.canonicalRegionKey ?? original.canonicalRegionKey ?? null }
+            : stepWholePhoto !== null
+              ? { wholePhotoScope: stepWholePhoto }
+              : {}),
+          signal: publishAbort.signal,
+        });
         if (!disposed && ticket === generation && result.status === 'published') { kept = true; keptSourceKey = result.sourceKey; keptPixels = output; notice = COPY.kept; }
+        if (!disposed && ticket === generation && result.status === 'invalid' && result.reason) { notice = result.reason; }
         if (result.status === 'uncertain') { uncertain = true; notice = COPY.uncertain; }
         if (result.status === 'stale') { sourceChanged = true; notice = COPY.closed; }
         return result;
@@ -253,6 +336,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         return { status: 'uncertain' };
       } finally { publishing = false; publishAbort = null; if (!disposed && ticket === generation) emit(); }
     },
+    authorizeWholePhoto: () => active.authorizeWholePhoto?.() ?? Promise.resolve(),
     retryFailedOption: option => active.retryFailedOption?.(option) ?? Promise.resolve(),
     tryThreeMore: () => active.tryThreeMore?.() ?? Promise.resolve(),
     answer: (text, references) => {

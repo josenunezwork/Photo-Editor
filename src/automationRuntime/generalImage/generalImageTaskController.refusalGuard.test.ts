@@ -9,7 +9,9 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelR
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
-import { createGeneralImageTaskController } from './generalImageTaskController';
+import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
+import { createGeneralImageTaskController as createRawGeneralImageTaskController } from './generalImageTaskController';
+const createGeneralImageTaskController: typeof createRawGeneralImageTaskController = (...args) => withSimulatedWholePhotoClick(createRawGeneralImageTaskController(...args));
 import { normalizeGeneralImageRefusalReason } from './generalImageRefusalGuard';
 
 /**

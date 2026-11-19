@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageDeliveryGatePrepareRequest, parseGeneralImageDeliveryGateEvaluateRequest, parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
+import { GENERAL_IMAGE_DELIVERY_GATE_INCLUDES_PERSON_NOTE, GENERAL_IMAGE_DELIVERY_GATE_REGIONAL_PEOPLE_NOTE } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as SCHEMA_V2, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as DEFAULT_PROMPTS, GENERAL_IMAGE_DELIVERY_GATE_LIMITS, type GeneralImageDeliveryGateStatus, type GeneralImageDeliveryGatePrepareRequest, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateRequest, type GeneralImageDeliveryGateEvaluateResult, type GeneralImageDeliveryGateInstance, type GeneralImageDeliveryGateCheck } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, SAM31_MAX_TEXT_CANDIDATES, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 import { IDENTITY_GATE_VERSION, evaluateIdentityGate, type IdentityInstance } from './identityGate';
@@ -157,8 +158,28 @@ export class GeneralImageDeliveryGateCache {
     const failureReasons = isV2 && !result.pass && result.reasons.length > 0
       ? [...new Set(result.reasons.map(reason => reason.slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxFailureReasonCharacters)).filter(Boolean))].slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxFailureReasons)
       : undefined;
-    const notes = isV2 && result.notes && result.notes.length > 0
-      ? [...new Set(result.notes.map(note => note.trim().slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxNoteCharacters)).filter(Boolean))].slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxNotes)
+    let targetIncludesPerson = false;
+    if (isV2 && dimensionsMatch && target && personInstances.length > 0) {
+      for (const person of personInstances) {
+        for (let i = 0; i < person.mask.length; i++) {
+          if (person.mask[i] && target[i]! > 0) {
+            targetIncludesPerson = true;
+            break;
+          }
+        }
+        if (targetIncludesPerson) break;
+      }
+    }
+    const rawNotes = [...(result.notes ?? [])];
+    if (
+      targetIncludesPerson
+      && !rawNotes.includes(GENERAL_IMAGE_DELIVERY_GATE_REGIONAL_PEOPLE_NOTE)
+      && !rawNotes.includes(GENERAL_IMAGE_DELIVERY_GATE_INCLUDES_PERSON_NOTE)
+    ) {
+      rawNotes.push(GENERAL_IMAGE_DELIVERY_GATE_INCLUDES_PERSON_NOTE);
+    }
+    const notes = isV2 && rawNotes.length > 0
+      ? [...new Set(rawNotes.map(note => note.trim().slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxNoteCharacters)).filter(Boolean))].slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxNotes)
       : undefined;
     const parsed = parseGeneralImageDeliveryGateEvaluateResult({ version: request.version, gateVersion: IDENTITY_GATE_VERSION, pass: result.pass, failures: result.failures, ...(failureReasons && failureReasons.length > 0 ? { failureReasons } : {}), ...(notes && notes.length > 0 ? { notes } : {}), measured: result.measured, unmeasured,
       targetInstanceIds: instances.filter(i => i.role === 'target').map(i => i.id!),

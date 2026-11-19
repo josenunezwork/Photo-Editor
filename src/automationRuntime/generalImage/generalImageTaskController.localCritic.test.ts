@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceResult, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import type { GeneralImageLocalCriticReport } from '@/lib/automation/generalImage/localCriticTypes';
+import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(1, 2, 3, 255)) };
@@ -16,7 +17,7 @@ function fixture(goal = 'Tint the photo', prompt = goal) {
     propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => generalImageTestTurn(request, request.role === 'planner' ? { kind: 'image-edit', prompt, sourceAssetId: 'source', maskAssetId: null, explanation: 'Generate one result' } : { kind: 'critique', verdict: 'accept', summary: 'Checked', issues: [] })),
     experiment: vi.fn(), imageEdit: vi.fn<GeneralImageWorkerPort['imageEdit']>(async () => result), cancel: vi.fn(async () => undefined),
   };
-  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { createTaskId: () => 'task', createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }) });
+  const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { createTaskId: () => 'task', createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }) }));
   const input = { goal, assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 20, maxModelCostMicros: 5_000_000 };
   return { worker, controller, input };
 }

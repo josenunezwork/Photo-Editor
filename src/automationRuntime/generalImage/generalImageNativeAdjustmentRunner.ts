@@ -13,6 +13,9 @@ import { GENERAL_IMAGE_NATIVE_ADJUSTMENT_COPY as COPY } from './generalImageNati
 
 export interface GeneralImageNativeAdjustmentTask {
   readonly binding: GeneralImageSourceBinding; readonly source: GeneralImageAsset; readonly protectionMask: GeneralImageAsset | null;
+  readonly canonicalRegionKey?: string | null; readonly areaEdit?: boolean;
+  readonly areaOrigin?: import('@/lib/automation/generalImage/editScope').GeneralImageAreaOrigin;
+  readonly wholePhotoScope?: import('@/lib/automation/generalImage/editScope').GeneralImageWholePhotoFlag | null;
   readonly taskId: string; readonly intentEpoch: number; readonly remainingOperations: number;
   readonly signal: AbortSignal; readonly isCurrent: () => boolean; readonly now: () => number;
 }
@@ -62,7 +65,19 @@ export async function runGeneralImageNativeAdjustmentStep(input: Readonly<{
     if (!current()) return { status: 'stale', summary: COPY.stale };
     input.onDispatch(step.operations.length);
     if (!current()) return { status: 'stale', summary: COPY.stale };
-    staged = await input.canvas.stageNativeAdjustmentStep({ binding: task.binding, source: task.source, step, regions: input.regions, protectionMask: task.protectionMask, base, signal: task.signal });
+    staged = await input.canvas.stageNativeAdjustmentStep({
+      binding: task.binding,
+      source: task.source,
+      step,
+      regions: input.regions,
+      protectionMask: task.protectionMask,
+      base,
+      ...(task.canonicalRegionKey !== undefined ? { canonicalRegionKey: task.canonicalRegionKey } : {}),
+      ...(task.areaEdit !== undefined ? { areaEdit: task.areaEdit } : {}),
+      ...(task.areaOrigin !== undefined ? { areaOrigin: task.areaOrigin } : {}),
+      ...(task.wholePhotoScope !== undefined ? { wholePhotoScope: task.wholePhotoScope } : {}),
+      signal: task.signal,
+    });
     if (!current()) return refuse('stale', COPY.stale);
     if (!staged || !sameStep(step, staged.step)) return refuse('refused', COPY.failed);
     if (!preservesGeneralImageWorkingInput(task.source, baseline, staged.pixels, task.protectionMask, footprint)) return refuse('refused', COPY.protection);

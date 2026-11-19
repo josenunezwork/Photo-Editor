@@ -145,11 +145,20 @@ describe('mask composition goldens', () => {
   const edited = (() => { const o = scene(2); for (let i = 0; i < N; i++) { o[i * 4] = (o[i * 4]! + 90) & 255; o[i * 4 + 3] = 255; } return o; })();
   const rect = (x0: number, y0: number, x1: number, y1: number, rgbaMask = true) => { const m = new Uint8Array(rgbaMask ? N * 4 : N); for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { if (rgbaMask) m[(y * W + x) * 4 + 3] = 255; else m[y * W + x] = 1; } return m; };
   const mask = rect(10, 10, 190, 140);
+  // Masked composition checks exterior-band registration against source; keep source outside the mask for aligned goldens.
+  const alignedEdited = (() => {
+    const o = new Uint8Array(source);
+    for (let i = 0; i < N; i++) {
+      if (mask[i * 4 + 3]! > 0) o.set(edited.subarray(i * 4, i * 4 + 4), i * 4);
+    }
+    return o;
+  })();
   const regions = (recolor: boolean): GeminiTaskRegions => ({ width: W, height: H, products: [rect(30, 30, 90, 100, false)], people: [rect(120, 20, 170, 120, false)], props: [rect(95, 105, 130, 135, false)], recolor, oracle: true });
   type Composition = Parameters<typeof composeGeminiCarrierResult>[0];
   const compose = (c: Partial<Composition>) => {
     const m = c.mask === undefined ? mask : c.mask;
-    const r = composeGeminiCarrierResult({ frame: new Uint8Array(edited), source, mask: m, width: W, height: H, target: { source: new Uint8Array(source), mask: m ? new Uint8Array(m) : null, width: W, height: H }, focus: null, fullFrame: true, gateMode: 'off', targetRects: null, ...c });
+    const frame = m ? alignedEdited : edited;
+    const r = composeGeminiCarrierResult({ frame: new Uint8Array(frame), source, mask: m, width: W, height: H, target: { source: new Uint8Array(source), mask: m ? new Uint8Array(m) : null, width: W, height: H }, focus: null, fullFrame: true, gateMode: 'off', targetRects: null, ...c });
     return `${createHash('sha256').update(r.pixels).digest('hex').slice(0, 16)} ${createHash('sha256').update(JSON.stringify(r.measurements) + r.facts).digest('hex').slice(0, 16)}`;
   };
   const cases: Record<string, Partial<Composition>> = {
@@ -160,15 +169,29 @@ describe('mask composition goldens', () => {
     maskGateRegions: { gateMode: 'report', taskRegions: regions(false) },
     maskGatePrompt: { gateMode: 'report', prompt: 'fix x=40-70, y=40-70' },
   };
+  it('rejects a masked candidate whose exterior band does not line up with the source', () => {
+    expect(() => composeGeminiCarrierResult({
+      frame: new Uint8Array(edited),
+      source,
+      mask,
+      width: W,
+      height: H,
+      target: { source: new Uint8Array(source), mask: new Uint8Array(mask), width: W, height: H },
+      focus: null,
+      fullFrame: true,
+      gateMode: 'off',
+      targetRects: null,
+    })).toThrow('The result did not line up with your photo.');
+  });
   it('keeps structural pixel goldens and records restoration revision 2', () => {
-    // Structural pixel hashes stay fixed; receipt hashes include the restoration revision.
+    // Structural pixel hashes stay fixed; receipt hashes reflect aligned exterior registration + restoration revision 2.
     const golden: Record<string, string> = {
-      maskPlain: '0a859e87e852e0dc 84714d2c74ccacce',
+      maskPlain: '0a859e87e852e0dc 645acbc9c3b76cb3',
       maskNoMask: 'b1fa0790bca091c9 4c69fce73d6f0bfa',
-      maskRegions: '0a859e87e852e0dc ca79c9c9bc25c019',
-      maskGate: '0a859e87e852e0dc 7858758fb8a47356', // gate 'report' now also measures collateral_s_smear and collateral_g_edge_shift (r2 smear lens); pixels and facts unchanged
-      maskGateRegions: '0a859e87e852e0dc d930f8d057663dcc', // + smear-lens keys, as maskGate
-      maskGatePrompt: '0a859e87e852e0dc 14d90826db031c38', // + smear-lens keys, as maskGate
+      maskRegions: '0a859e87e852e0dc 621cbdd23d820a62',
+      maskGate: '0a859e87e852e0dc 2c6f58fc9af05c3e',
+      maskGateRegions: '0a859e87e852e0dc 524f583998c6021e',
+      maskGatePrompt: '0a859e87e852e0dc 701774c3446a4d5e',
     };
     for (const [name, c] of Object.entries(cases)) expect([name, compose(c)]).toEqual([name, golden[name]]);
   });

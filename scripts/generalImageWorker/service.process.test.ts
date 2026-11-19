@@ -48,6 +48,13 @@ const freePort = () => new Promise<number>((resolve, reject) => { const server =
 function interactiveSam(requestId: string, sourceSha256: string, width: number, height: number, masks: readonly string[]): Sam31Response {
  return { version: SAM31_VERSION, requestId, sourceSha256, width, height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'interactive', masks: masks.map(alpha8Base64 => ({ alpha8Base64, score: 0.9, scoreKind: 'predicted-iou' as const })), detectedCount: masks.length, hasMore: false, elapsedMs: { encode: 1, decode: 1 } };
 }
+function enableTextPeopleCheck(sam: { status: ReturnType<typeof vi.fn<Sam31WorkerRunner['status']>>; segment: ReturnType<typeof vi.fn<Sam31WorkerRunner['segment']>> }): void {
+ sam.status.mockResolvedValue({ version: SAM31_VERSION, state: 'ready', modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', capabilities: ['interactive', 'text'] });
+ const base = sam.segment.getMockImplementation();
+ sam.segment.mockImplementation(async (request, signal) => request.mode === 'text' && request.text === 'person'
+  ? { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width: request.source.width, height: request.source.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text', masks: [], detectedCount: 0, hasMore: false, elapsedMs: { encode: 1, decode: 1 } }
+  : (base ? base(request, signal) : interactiveSam(request.requestId, request.source.sha256, request.source.width, request.source.height, ['/w=='])));
+}
 async function fixture(collectionJournal?:CollectionJournal,sam31?:Sam31WorkerRunner,withoutSam=false) {
  const port = await freePort();
  const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000, executionRevision: 'fixture-v1' } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => turnResult(request, request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] } : { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
@@ -95,7 +102,7 @@ async function referenceServiceFixture(record?:(event:CollectionJournalEvent)=>P
 async function compactServiceFixture(v3=false){
  const events:CollectionJournalEvent[]=[],journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{events.push(event);},close:async()=>{}};
  const source={id:'source',name:'Source',role:'source' as const,...encodeGeneralImagePixels(v3?2:1,1,Uint8Array.from(v3?[1,2,3,255,4,5,6,1]:[1,2,3,255]))!};
- const sam31:Sam31WorkerRunner={status:vi.fn<Sam31WorkerRunner['status']>(async()=>({version:SAM31_VERSION,state:'ready',modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,backend:'mps',capabilities:['text','interactive']})),segment:vi.fn<Sam31WorkerRunner['segment']>(async request=>({version:SAM31_VERSION,requestId:request.requestId,sourceSha256:request.source.sha256,width:2,height:1,modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,backend:'mps',mode:'text',masks:[{alpha8Base64:'/wA=',score:0.9,scoreKind:'detector-confidence'}],detectedCount:1,hasMore:false,elapsedMs:{encode:1,decode:1}})),close:vi.fn(async()=>{})};
+ const sam31:Sam31WorkerRunner={status:vi.fn<Sam31WorkerRunner['status']>(async()=>({version:SAM31_VERSION,state:'ready',modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,backend:'mps',capabilities:['text','interactive']})),segment:vi.fn<Sam31WorkerRunner['segment']>(async request=>request.mode==='text'&&request.text==='person'?{version:SAM31_VERSION,requestId:request.requestId,sourceSha256:request.source.sha256,width:2,height:1,modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,backend:'mps',mode:'text',masks:[],detectedCount:0,hasMore:false,elapsedMs:{encode:1,decode:1}}:{version:SAM31_VERSION,requestId:request.requestId,sourceSha256:request.source.sha256,width:2,height:1,modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,backend:'mps',mode:'text',masks:[{alpha8Base64:'/wA=',score:0.9,scoreKind:'detector-confidence'}],detectedCount:1,hasMore:false,elapsedMs:{encode:1,decode:1}}),close:vi.fn(async()=>{})};
  const f=await fixture(journal,v3?sam31:undefined),invocation={parameters:[],referenceBindings:[]};
  const base={name:'Tint',purpose:'Tint source',appliesWhen:'Source is available',excludes:'',guidance:'',parameters:[],referenceSlots:[],artifact:{kind:'python' as const,program:'def edit(images, context): pass'}};
  const definition:GeneralImageMethodDefinition=v3?{...base,schema:'general-image-method-v3',referenceSlots:[],regionPreparation:{kind:'sam-text',model:{modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,executionRevision:GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION},queryParts:[{kind:'literal',text:'chair'}],matches:'exactly-one',target:'inside'}}:{...base,schema:'general-image-method-v1'};
@@ -306,10 +313,10 @@ describe('paired worker HTTP boundary', () => {
   const response=await f.call('method/region-prepare',f.preparation);expect(response.status).toBe(200);const prepared=parseGeneralImageMethodRegionPreparationResult(await response.json(),f.capability);if(!prepared||prepared.receipt.schema!=='general-image-method-region-preparation-v3')throw Error('V4 preparation unavailable.');expect(prepared.receipt.referenceWitness.slotName).toBe('logo');expect(prepared.receipt.supportOrigin).toBe('computed');
   const execution={version:GENERAL_IMAGE_PROTOCOL,taskId:f.taskId,intentEpoch:0,program:f.method.definition.artifact.kind==='python'?f.method.definition.artifact.program:'',assets:[f.source,f.reference],targetRegionId:prepared.receipt.targetRegionId,method:{definition:f.method.definition,contentDigest:f.method.contentDigest,invocation:prepared.invocation,invocationDigest:prepared.receipt.resolvedInvocationDigest,preparation:prepared.receipt}};
   expect((await f.call('experiment',{...execution,assets:[f.source,{...f.reference,rgbaBase64:'AAAA/w=='}]})).status).toBe(409);expect(f.runner.experiment).not.toHaveBeenCalled();
-  vi.mocked(f.runner.experiment).mockResolvedValue({kind:'candidate',pixels:encodeGeneralImagePixels(2,1,Uint8Array.from([20,30,40,0,50,60,70,255]))!,report:{summary:'Tint with reference',measurements:{}}});const edited=await f.call('experiment',execution);expect(edited.status).toBe(200);expect(Array.from(decodeGeneralImagePixels((await edited.json()).pixels)!)).toEqual([20,30,40,255,4,5,6,1]);const input=vi.mocked(f.runner.experiment).mock.calls[0]![0];expect(input.assets.map(asset=>asset.role)).toEqual(['source','reference','mask']);expect(input.assets[1]?.rgbaBase64).toBe(f.reference.rgbaBase64);expect(input.assets[2]?.rgbaBase64).toBe(prepared.effectiveMask.rgbaBase64);expect((await f.call('experiment',execution)).status).toBe(409);expect(f.sam31.segment).toHaveBeenCalledTimes(1);expect(f.runner.experiment).toHaveBeenCalledTimes(1);expect(vi.mocked(f.backend.propose).mock.calls).toHaveLength(modelCalls);
+  vi.mocked(f.runner.experiment).mockResolvedValue({kind:'candidate',pixels:encodeGeneralImagePixels(2,1,Uint8Array.from([20,30,40,0,50,60,70,255]))!,report:{summary:'Tint with reference',measurements:{}}});const edited=await f.call('experiment',execution);expect(edited.status).toBe(200);expect(Array.from(decodeGeneralImagePixels((await edited.json()).pixels)!)).toEqual([20,30,40,255,4,5,6,1]);const input=vi.mocked(f.runner.experiment).mock.calls[0]![0];expect(input.assets.map(asset=>asset.role)).toEqual(['source','reference','mask']);expect(input.assets[1]?.rgbaBase64).toBe(f.reference.rgbaBase64);expect(input.assets[2]?.rgbaBase64).toBe(prepared.effectiveMask.rgbaBase64);expect((await f.call('experiment',execution)).status).toBe(409);expect(vi.mocked(f.sam31.segment).mock.calls.map(([req])=>req.mode==='text'?req.text:req.mode)).toEqual(['chair','person']);expect(f.runner.experiment).toHaveBeenCalledTimes(1);expect(vi.mocked(f.backend.propose).mock.calls).toHaveLength(modelCalls);
  });
  it('requires the original ordinary protection mask and injects only its issued intersection into Python',async()=>{
-  const f=await preparedReferenceServiceFixture(false,true);if(!f.protectionMask)throw Error('Original protection unavailable.');const segment=vi.mocked(f.sam31.segment).getMockImplementation()!;vi.mocked(f.sam31.segment).mockImplementation(async(request,signal)=>({...await segment(request,signal),masks:[{alpha8Base64:'//8=',score:0.9,scoreKind:'detector-confidence' as const}]}));
+  const f=await preparedReferenceServiceFixture(false,true);if(!f.protectionMask)throw Error('Original protection unavailable.');const segment=vi.mocked(f.sam31.segment).getMockImplementation()!;vi.mocked(f.sam31.segment).mockImplementation(async(request,signal)=>{const answer=await segment(request,signal);return request.mode==='text'&&request.text==='person'?answer:{...answer,masks:[{alpha8Base64:'//8=',score:0.9,scoreKind:'detector-confidence' as const}]};});
   const response=await f.call('method/region-prepare',f.preparation);expect(response.status).toBe(200);const prepared=parseGeneralImageMethodRegionPreparationResult(await response.json(),f.capability);if(!prepared)throw Error('Protected V4 preparation unavailable.');
   const execution={version:GENERAL_IMAGE_PROTOCOL,taskId:f.taskId,intentEpoch:0,program:f.method.definition.artifact.kind==='python'?f.method.definition.artifact.program:'',assets:[f.source,f.reference,f.protectionMask],targetRegionId:prepared.receipt.targetRegionId,method:{definition:f.method.definition,contentDigest:f.method.contentDigest,invocation:prepared.invocation,invocationDigest:prepared.receipt.resolvedInvocationDigest,preparation:prepared.receipt}};
   expect((await f.call('experiment',{...execution,assets:[f.source,f.reference]})).status).toBe(409);expect((await f.call('experiment',{...execution,assets:[f.source,f.reference,{...f.protectionMask,rgbaBase64:encodeGeneralImagePixels(2,1,Uint8Array.from([1,0,0,255,0,0,0,0]))!.rgbaBase64}]})).status).toBe(409);expect(f.runner.experiment).not.toHaveBeenCalled();
@@ -318,7 +325,7 @@ describe('paired worker HTTP boundary', () => {
  it('derives a collection V4 reference from current registration without uploading it for preparation',async()=>{
   const f=await preparedReferenceServiceFixture(true);expect(f.preparation.referencePreparation).toEqual({kind:'collection-reference',referenceSetDigest:f.binding?.referenceSetDigest});expect(JSON.stringify(f.preparation)).not.toContain(f.reference.rgbaBase64);
   const response=await f.call('method/region-prepare',f.preparation);expect(response.status).toBe(200);const prepared=parseGeneralImageMethodRegionPreparationResult(await response.json(),f.capability);if(!prepared||prepared.receipt.schema!=='general-image-method-region-preparation-v3')throw Error('Collection V4 preparation unavailable.');expect((await f.call('collection/execute-item',{version:GENERAL_IMAGE_PROTOCOL,taskId:f.taskId,collectionBinding:f.binding})).status).toBe(409);
-  vi.mocked(f.runner.experiment).mockResolvedValue({kind:'candidate',pixels:encodeGeneralImagePixels(2,1,Uint8Array.from([20,30,40,0,50,60,70,255]))!,report:{summary:'Reference in support',measurements:{}}});const execution={version:GENERAL_IMAGE_PROTOCOL,taskId:f.taskId,intentEpoch:0,program:f.method.definition.artifact.kind==='python'?f.method.definition.artifact.program:'',assets:[f.source,f.reference],targetRegionId:prepared.receipt.targetRegionId,collectionBinding:f.binding,method:{definition:f.method.definition,contentDigest:f.method.contentDigest,invocation:prepared.invocation,invocationDigest:prepared.receipt.resolvedInvocationDigest,preparation:prepared.receipt}};const edited=await f.call('experiment',execution);expect(edited.status).toBe(200);expect(Array.from(decodeGeneralImagePixels((await edited.json()).pixels)!)).toEqual([20,30,40,255,4,5,6,1]);expect(f.backend.propose).not.toHaveBeenCalled();expect(f.sam31.segment).toHaveBeenCalledTimes(1);
+  vi.mocked(f.runner.experiment).mockResolvedValue({kind:'candidate',pixels:encodeGeneralImagePixels(2,1,Uint8Array.from([20,30,40,0,50,60,70,255]))!,report:{summary:'Reference in support',measurements:{}}});const execution={version:GENERAL_IMAGE_PROTOCOL,taskId:f.taskId,intentEpoch:0,program:f.method.definition.artifact.kind==='python'?f.method.definition.artifact.program:'',assets:[f.source,f.reference],targetRegionId:prepared.receipt.targetRegionId,collectionBinding:f.binding,method:{definition:f.method.definition,contentDigest:f.method.contentDigest,invocation:prepared.invocation,invocationDigest:prepared.receipt.resolvedInvocationDigest,preparation:prepared.receipt}};const edited=await f.call('experiment',execution);expect(edited.status).toBe(200);expect(Array.from(decodeGeneralImagePixels((await edited.json()).pixels)!)).toEqual([20,30,40,255,4,5,6,1]);expect(f.backend.propose).not.toHaveBeenCalled();expect(vi.mocked(f.sam31.segment).mock.calls.map(([req])=>req.mode==='text'?req.text:req.mode)).toEqual(['chair','person']);
  });
  it('rechecks Stop after asynchronous V4 reference authorization before incrementing or dispatching Python',async()=>{
   const f=await preparedReferenceServiceFixture(),response=await f.call('method/region-prepare',f.preparation);expect(response.status).toBe(200);const prepared=parseGeneralImageMethodRegionPreparationResult(await response.json(),f.capability);if(!prepared)throw Error('V4 preparation unavailable.');let entered!:()=>void,release!:()=>void;const authorized=new Promise<void>(resolve=>{entered=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
@@ -350,7 +357,10 @@ describe('paired worker HTTP boundary', () => {
  it('runs four image edits independently of local compute and cancels a fifth queued edit', async () => {
   const {call,backend,runner,sam}=await fixture();
   const activeIds=['image-a','image-b','image-c','image-d'];
-  for (const taskId of [...activeIds,'image-e','local']) expect((await call('turn',{...payload,taskId})).status).toBe(200);
+  for (const taskId of [...activeIds,'image-e','local']) {
+   expect((await call('turn',{...payload,taskId})).status).toBe(200);
+   if (taskId !== 'local') expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId,turnId:0})).status).toBe(200);
+  }
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   const image=(taskId:string)=>({version:GENERAL_IMAGE_PROTOCOL,taskId,intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
   const releases:Array<()=>void>=[];
@@ -378,7 +388,10 @@ describe('paired worker HTTP boundary', () => {
  });
  it('serializes same-task image edits while a different task uses the second image slot', async () => {
   const {call,backend}=await fixture();
-  for(const taskId of ['one','two']) expect((await call('turn',{...payload,taskId,maxImageCostMicros:500000})).status).toBe(200);
+  for(const taskId of ['one','two']) {
+   expect((await call('turn',{...payload,taskId,maxImageCostMicros:500000})).status).toBe(200);
+   expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId,turnId:0})).status).toBe(200);
+  }
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   const image=(taskId:string)=>({version:GENERAL_IMAGE_PROTOCOL,taskId,intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
   const running:Array<{taskId:string;release:()=>void}>=[]; let firstStarted!:()=>void, secondStarted!:()=>void, thirdStarted!:()=>void;
@@ -397,6 +410,7 @@ describe('paired worker HTTP boundary', () => {
  it('stops active and queued image work without cancelling unrelated local computation', async () => {
   const {call,backend,runner}=await fixture();
   for(const taskId of ['image','local']) expect((await call('turn',{...payload,taskId,maxImageCostMicros:500000})).status).toBe(200);
+  expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId:'image',turnId:0})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'image',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService};
   let startedImage!:()=>void,startedLocal!:()=>void,releaseLocal!:()=>void; const imageEntered=new Promise<void>(resolve=>{startedImage=resolve;}); const localEntered=new Promise<void>(resolve=>{startedLocal=resolve;}); const localWait=new Promise<void>(resolve=>{releaseLocal=resolve;});
@@ -415,7 +429,10 @@ describe('paired worker HTTP boundary', () => {
  it('drains four active image edits and a fifth queued edit when the worker shuts down', async () => {
   const {call,backend}=await fixture();
   const activeIds=['a','b','c','d'];
-  for(const taskId of [...activeIds,'e']) expect((await call('turn',{...payload,taskId})).status).toBe(200);
+  for(const taskId of [...activeIds,'e']) {
+   expect((await call('turn',{...payload,taskId})).status).toBe(200);
+   expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId,turnId:0})).status).toBe(200);
+  }
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   const image=(taskId:string)=>({version:GENERAL_IMAGE_PROTOCOL,taskId,intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
   let aborted=0;
@@ -442,6 +459,7 @@ describe('paired worker HTTP boundary', () => {
  });
  it('sanitizes billing failures and keeps the planner usable', async () => {
   const {call,backend}=await fixture(); expect((await call('turn',payload)).status).toBe(200);
+  expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',turnId:0})).status).toBe(200);
   vi.mocked(backend.imageEdit).mockRejectedValueOnce(new ImageServiceFailure('billing','sent'));
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   const edit={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Edit',source,mask:null,maxCostMicros:250000,imageService:payload.imageService};
@@ -531,6 +549,7 @@ describe('paired worker HTTP boundary', () => {
  });
   it('stores task-bound effective SAM regions without changing the original task asset manifest', async () => {
    const { call, sam } = await fixture();
+   enableTextPeopleCheck(sam);
    expect((await call('turn', payload)).status).toBe(200);
    const bytes = Buffer.from([10, 20, 30, 255]);
    const sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -544,6 +563,7 @@ describe('paired worker HTTP boundary', () => {
   });
   it('cleans SAM 3.1 specks before a region is digested, bounded and measured, and before selection answers', async () => {
    const { call, sam } = await fixture();
+   enableTextPeopleCheck(sam);
    const size = 40;
    expect((await call('turn', { ...payload, assets: [{ ...payload.assets[0]!, width: size, height: size }] })).status).toBe(200);
    const clean = new Uint8Array(size * size); for (let y = 10; y < 30; y += 1) for (let x = 10; x < 30; x += 1) clean[y * size + x] = 255;
@@ -562,6 +582,7 @@ describe('paired worker HTTP boundary', () => {
   });
  it('round-trips native and derived regions through the HTTP service and actual worker client', async () => {
   const { sam, port } = await fixture();
+  enableTextPeopleCheck(sam);
   const nativeFetch = globalThis.fetch;
   vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
@@ -590,6 +611,7 @@ describe('paired worker HTTP boundary', () => {
  });
  it('refuses a wholly protected target region before local or billed dispatch', async () => {
   const { call, sam, backend, runner } = await fixture();
+  enableTextPeopleCheck(sam);
   const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: Buffer.from([10, 20, 30, 255]).toString('base64') };
   const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, width: 1, height: 1, rgbaBase64: Buffer.from([0, 0, 0, 0]).toString('base64') };
   const task = { ...payload, assets: [{ id: source.id, name: source.name, role: source.role, width: 1, height: 1 }, { id: mask.id, name: mask.name, role: mask.role, width: 1, height: 1 }] };
@@ -607,6 +629,7 @@ describe('paired worker HTTP boundary', () => {
  });
  it('hands an experiment the masks of the regions it names, each under its own handle, and clamps nothing to them', async () => {
   const { call, sam, runner } = await fixture();
+  enableTextPeopleCheck(sam);
   const bytes = Buffer.from([10, 20, 30, 255, 40, 50, 60, 255]);
   const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 2, height: 1, rgbaBase64: bytes.toString('base64') };
   expect((await call('turn', { ...payload, assets: [{ id: source.id, name: source.name, role: source.role, width: 2, height: 1 }] })).status).toBe(200);
@@ -1048,6 +1071,7 @@ describe('paired worker HTTP boundary', () => {
   vi.mocked(backend.status).mockResolvedValue({...original,imageService:{provider:'openai',model:'image',maxCostMicrosPerCall:250000,executionRevision:'fixture-v1'}});
   const {imageService: _ignored,...legacy}=payload;
   expect((await call('turn',legacy)).status).toBe(200);
+  expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',turnId:0})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   expect((await call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000})).status).toBe(200);
  });
@@ -1057,6 +1081,7 @@ describe('paired worker HTTP boundary', () => {
   const selected={provider:'gemini',model:'gemini-image',maxCostMicrosPerCall:250000,executionRevision:'fixture-v1'};
   vi.mocked(backend.status).mockResolvedValue({...original,imageService:selected});
   expect((await call('turn',{...payload,imageService:selected})).status).toBe(200);
+  expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',turnId:0})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   const edit={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:selected};
   expect((await call('image-edit',edit)).status).toBe(200);
@@ -1065,6 +1090,7 @@ describe('paired worker HTTP boundary', () => {
  it('verifies generative method and service context before charging and issues its own receipt', async () => {
   const {call,backend}=await fixture();
   expect((await call('turn',payload)).status).toBe(200);
+  expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',turnId:0})).status).toBe(200);
   const descriptor=payload.imageService!;
   const definition: GeneralImageMethodDefinition={schema:'general-image-method-v2',name:'Fabric',purpose:'Change fabric',appliesWhen:'Surface is suitable',excludes:'',guidance:'',parameters:[{name:'fabric',type:'text',maxLength:20,default:'linen'}],referenceSlots:[],artifact:{kind:'image-service',target:'task-allowed-area',promptParts:[{kind:'literal',text:'Use '},{kind:'parameter',name:'fabric'}]}};
   const invocation: GeneralImageMethodInvocation={parameters:[{name:'fabric',value:'linen'}],referenceBindings:[]};
@@ -1083,6 +1109,7 @@ describe('paired worker HTTP boundary', () => {
  it('rejects an adapter-supplied method receipt instead of trusting provider provenance', async () => {
   const {call,backend}=await fixture();
   expect((await call('turn',payload)).status).toBe(200);
+  expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',turnId:0})).status).toBe(200);
   vi.mocked(backend.imageEdit).mockImplementationOnce(async request=>({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'Edited',measurements:{},chargedMicros:250000,costStatus:'upper-bound',method:{contentDigest:'a'.repeat(64),invocationDigest:'b'.repeat(64),serviceContextDigest:'c'.repeat(64)}}));
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   const response=await call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
@@ -1091,6 +1118,7 @@ describe('paired worker HTTP boundary', () => {
  it('discards a late image-service response after task cancellation', async () => {
   const {call,backend}=await fixture();
   expect((await call('turn',payload)).status).toBe(200);
+  expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',turnId:0})).status).toBe(200);
   let entered!:()=>void; let release!:()=>void; let aborted!:()=>void;
   const started=new Promise<void>(resolve=>{entered=resolve;});
   const cancelled=new Promise<void>(resolve=>{aborted=resolve;});
@@ -1105,6 +1133,7 @@ describe('paired worker HTTP boundary', () => {
  });
  it('reserves a complete external image allowance before a billed request', async () => {
   const {call,backend} = await fixture(); await call('turn',payload);
+  expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',turnId:0})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   const edit={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'edit',source,mask:null,imageService:{provider:'fixture',model:'fixture',maxCostMicrosPerCall:250000,executionRevision:'fixture-v1'},maxCostMicros:249999};
   expect((await call('image-edit',edit)).status).toBe(409);expect(backend.imageEdit).not.toHaveBeenCalled();
@@ -1224,6 +1253,7 @@ describe('paired worker HTTP boundary', () => {
 it('settles actual image spend, releases unused reservation, and refuses remaining allowance below a full ceiling', async () => {
  const {call,backend}=await fixture();
  expect((await call('turn',{...payload,maxImageCostMicros:300000})).status).toBe(200);
+ expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',turnId:0})).status).toBe(200);
  const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Warm',source:{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='},mask:null,maxCostMicros:250000,imageService:payload.imageService};
  vi.mocked(backend.imageEdit).mockImplementation(async request=>({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'Edited',measurements:{},reservedMicros:250000,chargedMicros:50000,costStatus:'actual',usage:{textInputTokens:10,imageInputTokens:10,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:100}}));
  for(let i=0;i<2;i++){const response=await call('image-edit',image);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({chargedMicros:50000,costStatus:'actual',usage:{textInputTokens:10}});}
@@ -1234,6 +1264,7 @@ it('settles actual image spend, releases unused reservation, and refuses remaini
 it('retains a full ceiling without usage and blocks another dispatch when the remainder is too small', async () => {
  const {call,backend}=await fixture();
  expect((await call('turn',{...payload,maxImageCostMicros:300000})).status).toBe(200);
+ expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',turnId:0})).status).toBe(200);
  const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Warm',source:{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='},mask:null,maxCostMicros:250000,imageService:payload.imageService};
  expect((await call('image-edit',image)).status).toBe(200);
  expect((await call('image-edit',image)).status).toBe(409);
@@ -1243,6 +1274,7 @@ it('retains a full ceiling without usage and blocks another dispatch when the re
 it('returns the true over-cap charge and fences further paid images despite a large run allowance', async () => {
  const {call,backend}=await fixture();
  expect((await call('turn',{...payload,maxImageCostMicros:1000000})).status).toBe(200);
+ expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',turnId:0})).status).toBe(200);
  const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Warm',source:{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='},mask:null,maxCostMicros:250000,imageService:payload.imageService};
  vi.mocked(backend.imageEdit).mockImplementation(async request=>({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'Edited',measurements:{},reservedMicros:250000,chargedMicros:308925,costStatus:'actual',usage:{textInputTokens:500,imageInputTokens:1000,cachedTextInputTokens:100,cachedImageInputTokens:200,imageOutputTokens:10000}}));
  const response=await call('image-edit',image);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({chargedMicros:308925,costStatus:'actual'});

@@ -7,7 +7,9 @@ import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplem
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { createGeneralImageTaskController } from './generalImageTaskController';
+import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
+import { createGeneralImageTaskController as createRawGeneralImageTaskController } from './generalImageTaskController';
+const createGeneralImageTaskController: typeof createRawGeneralImageTaskController = (...args) => withSimulatedWholePhotoClick(createRawGeneralImageTaskController(...args));
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_DEADLINE_RESERVE_MS } from './generalImageDeadlineReserve';
@@ -68,24 +70,25 @@ describe('general image task controller', () => {
   });
 
   it('records a native layer transform using the canvas replacement receipt', async () => {
-    const { controller, worker, canvas, source } = fixture();
+    const { controller, worker, canvas } = fixture();
+    const wide = { ...asset('source', 'source', [10, 20, 30, 255, 10, 20, 30, 255]), width: 2, height: 1 };
     const region = {
-      id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89',
-      width: 1, height: 1, provenance: 'model' as const, modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1,
-      bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const,
-      parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
+      id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'd1802f7855373b702f3d9553ff46dc49294bbde4094b43070591132c9ac7a57c', maskSha256: 'ea5dbf9596d187e9500f23e9a680109475341cf4e81f7e043f7d97152c10772f',
+      width: 2, height: 1, provenance: 'model' as const, modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1,
+      bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5, score: 0.9, scoreKind: 'predicted-iou' as const,
+      parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255, 0)),
     };
     vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 3, returnedCount: 1, hasMore: true } });
     vi.mocked(worker.propose)
-      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'geometric', foreground: [[0.25, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'compose', plan: { kind: 'layer-transform', regionId: 'region-1', x: 0.1, y: 0, scale: 1, rotation: 0, name: 'Move subject' }, explanation: 'Stage the editable transform.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'The transformed layer is ready.', issues: [] }));
-    canvas.stageComposition = vi.fn().mockResolvedValue({ stagedId: 'stage-1', pixels: pixels([44, 55, 66, 255]), plan: { kind: 'layer-transform', regionId: 'region-1', x: 0.1, y: 0, scale: 1, rotation: 0, name: 'Move subject' } });
-    canvas.publishComposition = vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement', binding: input(source).binding, sourceKey: null });
+    canvas.stageComposition = vi.fn().mockResolvedValue({ stagedId: 'stage-1', pixels: pixels([44, 55, 66, 255, 10, 20, 30, 255], 2, 1), plan: { kind: 'layer-transform', regionId: 'region-1', x: 0.1, y: 0, scale: 1, rotation: 0, name: 'Move subject' } });
+    canvas.publishComposition = vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement', binding: input(wide).binding, sourceKey: null });
     canvas.releaseComposition = vi.fn().mockResolvedValue(undefined);
 
-    await controller.start({ ...input(source), sharePreviews: true });
+    await controller.start({ ...input(wide), sharePreviews: true });
     expect(worker.region).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'task-1', operation: expect.objectContaining({ kind: 'segment' }) }), expect.any(AbortSignal));
     expect(vi.mocked(worker.propose).mock.calls[1]![0].regions).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'region-1' })]));
     expect(vi.mocked(worker.propose).mock.calls[1]![0].regions?.[0]).not.toHaveProperty('alpha8Base64');
@@ -165,22 +168,23 @@ describe('general image task controller', () => {
   });
 
   it('keeps a canvas-staged source cutout even when the composite pixels are unchanged', async () => {
-    const { controller, worker, canvas, source } = fixture();
+    const { controller, worker, canvas } = fixture();
+    const wide = { ...asset('source', 'source', [10, 20, 30, 255, 10, 20, 30, 255]), width: 2, height: 1 };
     const region = {
-      id: 'cutout', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89',
-      width: 1, height: 1, provenance: 'model' as const, modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1,
-      score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
+      id: 'cutout', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'd1802f7855373b702f3d9553ff46dc49294bbde4094b43070591132c9ac7a57c', maskSha256: 'ea5dbf9596d187e9500f23e9a680109475341cf4e81f7e043f7d97152c10772f',
+      width: 2, height: 1, provenance: 'model' as const, modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5,
+      score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255, 0)),
     };
     vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
     vi.mocked(worker.propose)
-      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'geometric', foreground: [[0.25, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'compose', plan: { kind: 'source-cutout', regionId: 'cutout', name: 'Editable subject cutout' }, explanation: 'Stage an editable duplicate.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'The editable layer is ready.', issues: [] }));
-    canvas.stageComposition = vi.fn().mockResolvedValue({ stagedId: 'cutout-stage', pixels: source, plan: { kind: 'source-cutout', regionId: 'cutout', name: 'Editable subject cutout' } });
-    canvas.publishComposition = vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history-cutout', layerId: 'cutout-layer', form: 'overlay', binding: input(source).binding, sourceKey: null });
+    canvas.stageComposition = vi.fn().mockResolvedValue({ stagedId: 'cutout-stage', pixels: wide, plan: { kind: 'source-cutout', regionId: 'cutout', name: 'Editable subject cutout' } });
+    canvas.publishComposition = vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history-cutout', layerId: 'cutout-layer', form: 'overlay', binding: input(wide).binding, sourceKey: null });
 
-    await controller.start({ ...input(source), sharePreviews: true });
+    await controller.start({ ...input(wide), sharePreviews: true });
     await expect(controller.keep()).resolves.toMatchObject({ status: 'published', layerId: 'cutout-layer' });
     expect(canvas.publish).not.toHaveBeenCalled();
     expect(canvas.publishComposition).toHaveBeenCalledWith({ stagedId: 'cutout-stage', signal: expect.any(AbortSignal) });
@@ -890,7 +894,7 @@ describe('general image task controller', () => {
     vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([14, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source, [mask]).binding, sourceKey: 'source-key' });
-    await controller.start({ ...input(source, [mask]), sourceKey: 'source-key' }); await controller.keep('human');
+    await controller.start({ ...input(source, [mask]), areaOrigin: 'person', sourceKey: 'source-key' }); await controller.keep('human');
     vi.mocked(canvas.capture).mockResolvedValue({ binding: { documentId: 'doc-1', revision: 3, generation: 4 }, asset: { ...source, ...pixels([14, 20, 30, 255]) }, sourceKey: 'changed-key' });
     await controller.continueAssignment(null);
     expect(controller.getSnapshot().summary).toContain('protected mask');
@@ -905,7 +909,7 @@ describe('general image task controller', () => {
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Next step.', unmet: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([15, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source, [mask]).binding, sourceKey: 'fresh-post-keep' });
-    await controller.start({ ...input(source, [mask]), sourceKey: 'pre-keep' }); await controller.keep('human');
+    await controller.start({ ...input(source, [mask]), areaOrigin: 'person', sourceKey: 'pre-keep' }); await controller.keep('human');
     vi.mocked(canvas.capture).mockResolvedValue({ binding: { documentId: 'doc-1', revision: 3, generation: 4 }, asset: { ...source, ...pixels([15, 20, 30, 255]) }, sourceKey: 'fresh-post-keep' });
     await controller.continueAssignment(null);
     expect(worker.propose).toHaveBeenCalledTimes(2);

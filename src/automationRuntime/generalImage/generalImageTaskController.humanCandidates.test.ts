@@ -6,6 +6,7 @@ import { candidateFixtureOutcomes, candidateFixtureResult, candidateFixtureStatu
 import { generalImageTestReconciliation, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImagePartialPreview, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
+import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 function fixture() {
@@ -19,7 +20,7 @@ function fixture() {
     selectImageVariants: vi.fn(), finishImageVariants: vi.fn(async request => ({ ...request, finished: true })), revokeImageVariants: vi.fn(),
   };
   const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) };
-  const controller = createGeneralImageTaskController(worker, canvas, { createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) });
+  const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, canvas, { createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) }));
   const input = { candidateCount: 3 as const, goal: 'Warm the photo', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 300_000, maxModelCostMicros: 2_000_000 };
   return { controller, worker, canvas, input };
 }
@@ -164,7 +165,7 @@ describe('human image candidates', () => {
     };
     const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: 'key-2' })) };
     const controller = createGeneralImageFollowupController(
-      () => createGeneralImageTaskController(worker, canvas, { createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) }),
+      () => withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, canvas, { createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) })),
       canvas,
       1,
     );

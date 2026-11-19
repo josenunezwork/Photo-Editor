@@ -28,6 +28,7 @@ describe('CanvasView lazy General Image facade', () => {
     const host: Required<GeneralImageCanvasPort> = {
       capture: vi.fn(async () => capture),
       publish: vi.fn(async () => ({ status: 'stale' as const })),
+      registerCanonicalRegion: vi.fn(async () => 'canonical-region-1'),
       stageComposition: vi.fn(async () => staged),
       stageNativeAdjustmentStep: vi.fn(async () => null),
       publishComposition: vi.fn(async () => ({ status: 'cancelled' as const })),

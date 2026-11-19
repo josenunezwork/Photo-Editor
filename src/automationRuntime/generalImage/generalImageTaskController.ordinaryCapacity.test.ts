@@ -3,7 +3,9 @@ import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalI
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { createGeneralImageTaskController } from './generalImageTaskController';
+import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
+import { createGeneralImageTaskController as createRawGeneralImageTaskController } from './generalImageTaskController';
+const createGeneralImageTaskController: typeof createRawGeneralImageTaskController = (...args) => withSimulatedWholePhotoClick(createRawGeneralImageTaskController(...args));
 import { GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
 import { generalImageCriticInspectionCapacity } from './generalImageCriticEvidence';
 const row = (red: number) => encodeGeneralImagePixels(32, 1, Uint8Array.from({ length: 128 }, (_, index) => [red, 20, 30, 255][index % 4]!))!;

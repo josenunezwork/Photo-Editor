@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SAM31_MAX_TEXT_CANDIDATES, SAM31_MAX_TEXT_CHARACTERS, SAM31_MODEL_ID } from '@/lib/segmentation/sam31Protocol';
-import { GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS, GENERAL_IMAGE_REGION_MAX_TEXT_DETECTIONS, parseGeneralImageRegionOperation, parseGeneralImageRegionPrompt, parseGeneralImageRegionReference, parseGeneralImageRegionResource } from './regionProtocol';
+import { SAM31_MAX_TEXT_CANDIDATES, SAM31_MAX_TEXT_CHARACTERS, SAM31_MAX_UNION_INSTANCES, SAM31_MODEL_ID } from '@/lib/segmentation/sam31Protocol';
+import { GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS, GENERAL_IMAGE_REGION_MAX_TEXT_DETECTIONS, GENERAL_IMAGE_REGION_MAX_UNION_INSTANCES, parseGeneralImageRegionOperation, parseGeneralImageRegionPrompt, parseGeneralImageRegionReference, parseGeneralImageRegionResource } from './regionProtocol';
 
 describe('text region prompt admission', () => {
   it('matches the fixed native SAM 3.1 text limit and rejects the first oversized request', () => {
@@ -41,8 +41,9 @@ describe('a labelled box', () => {
 describe('region reliability and detection unions on the wire', () => {
   const reference = { id: 'region_1_1', taskId: 'task', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 4, height: 4, provenance: 'model', modelId: SAM31_MODEL_ID, checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 4, height: 4 }, coverage: 0.5, score: 0.9, scoreKind: 'detector-confidence', parentIds: [], overlayPreviewId: null };
   const derived = { ...reference, id: 'region_2', provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null, parentIds: ['region_1_1'] };
-  it('pins the browser copy of the text answer cap to the native one', () => {
+  it('pins the browser copy of the text answer and union caps to the native ones', () => {
     expect(GENERAL_IMAGE_REGION_MAX_TEXT_DETECTIONS).toBe(SAM31_MAX_TEXT_CANDIDATES);
+    expect(GENERAL_IMAGE_REGION_MAX_UNION_INSTANCES).toBe(SAM31_MAX_UNION_INSTANCES);
   });
   it('parses records without the new fields as before and carries them exactly when present', () => {
     expect(parseGeneralImageRegionReference(reference)).toEqual(reference);
@@ -51,14 +52,15 @@ describe('region reliability and detection unions on the wire', () => {
     expect(parseGeneralImageRegionReference(marked)).toEqual(marked);
     expect(parseGeneralImageRegionResource({ ...marked, alpha8Base64: Buffer.alloc(15).toString('base64') })).toBeNull();
     expect(parseGeneralImageRegionResource({ ...marked, alpha8Base64: Buffer.alloc(16).toString('base64') })).toEqual({ ...marked, alpha8Base64: Buffer.alloc(16).toString('base64') });
-    expect(parseGeneralImageRegionReference({ ...reference, detectionUnion: { basis: 'all-instances', instances: 12 } })).not.toBeNull();
+    expect(parseGeneralImageRegionReference({ ...reference, detectionUnion: { basis: 'all-instances', instances: 47 } })).not.toBeNull();
+    expect(parseGeneralImageRegionReference({ ...reference, detectionUnion: { basis: 'all-instances', instances: 128 } })).not.toBeNull();
   });
   it('refuses unknown keys, malformed values and fields a derived region cannot carry', () => {
     expect(parseGeneralImageRegionReference({ ...reference, roughness: 31 })).toBeNull();
     expect(parseGeneralImageRegionReference({ ...reference, unreliable: false })).toBeNull();
     expect(parseGeneralImageRegionReference({ ...reference, unreliable: 'yes' })).toBeNull();
     expect(parseGeneralImageRegionReference({ ...reference, detectionUnion: { basis: 'box', instances: 1 } })).toBeNull();
-    expect(parseGeneralImageRegionReference({ ...reference, detectionUnion: { basis: 'all-instances', instances: 13 } })).toBeNull();
+    expect(parseGeneralImageRegionReference({ ...reference, detectionUnion: { basis: 'all-instances', instances: 129 } })).toBeNull();
     expect(parseGeneralImageRegionReference({ ...reference, detectionUnion: { basis: 'all-instances', instances: 0 } })).toBeNull();
     expect(parseGeneralImageRegionReference({ ...reference, detectionUnion: { basis: 'all-instances', instances: 2, extra: true } })).toBeNull();
     expect(parseGeneralImageRegionReference({ ...reference, scoreKind: 'predicted-iou', detectionUnion: { basis: 'name-cross-check', instances: 1 } })).toBeNull();

@@ -32,6 +32,7 @@ it('quarantines native History on a changed resource host before touching either
     modelId: 'sam', checkpointSha256: 'a'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9,
     scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)) };
   const staged = await port.stageNativeAdjustmentStep!({ binding: capture.binding, source: capture.asset, protectionMask: null, base: null,
+    wholePhotoScope: { taskId: 'task', turnId: 0, grantedBy: 'user-click' },
     signal, regions: [region], step: { base: 'ORIGINAL', operations: [{ kind: 'masked-adjustment', regionId: region.id,
       adjustment: 'brightness-contrast', values: { brightness: 0.1, contrast: 0 }, name: 'Tone' }] } });
   expect(staged).not.toBeNull();

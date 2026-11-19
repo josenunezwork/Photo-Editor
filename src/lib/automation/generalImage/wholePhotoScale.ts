@@ -7,7 +7,21 @@ import {
   type AreaEditRect,
 } from './areaEdit';
 import { generalImageByteLength } from './pixels';
+import { inwardFeatherWeightAt, PIXEL_LOCK_INWARD_FEATHER_PX } from './pixelLock';
+import { PIXEL_LOCK_COPY } from './pixelLockCopy';
 import { GENERAL_IMAGE_LIMITS } from './types';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Plans, results and limits — The scale plan, change plan and result shapes, and provider size limits.
+//   2. Working size planning — Chooses the size sent to an image service for a photo of any size.
+//   3. Linear-light downsampling — Strip accumulator that reduces a large photo without loading it whole.
+//   4. Change plan — Finds where a returned result differs from what was sent, on the working grid.
+//   5. Whole-photo compositing and previews — Carries a working-size change onto full-size pixels, by strips or whole.
+//   6. Approved-area mask and Keep verification — Resamples the approved area exactly and counts changes outside it.
+//   7. Locked-area compositing — Writes a result only inside the approved area at document size.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Plans, results and limits ────────────────────────────────────────
 
 export interface WholePhotoScalePlan {
   readonly documentWidth: number;
@@ -93,6 +107,8 @@ export const MAX_MULTI_CANDIDATE_MASKED_WHOLE_PHOTO_REQUEST_PIXELS = Math.min(
   GENERAL_IMAGE_LIMITS.maxPixels,
   Math.floor(GENERAL_IMAGE_LIMITS.maxTotalPixels / 5),
 );
+
+// ── 2. Working size planning ────────────────────────────────────────
 
 function linearToSrgb8(value: number): number {
   if (value <= 0) return 0;
@@ -306,6 +322,8 @@ export function planWholePhotoScale(
   });
 }
 
+// ── 3. Linear-light downsampling ────────────────────────────────────────
+
 export interface StripDownsampler {
   pushStrip(stripRgba: Uint8Array, stripY: number, stripHeight: number): void;
   finish(): Uint8Array;
@@ -465,6 +483,8 @@ export function downsampleWholePhotoRgba(
   downsampler.pushStrip(sourceRgba, 0, srcHeight);
   return downsampler.finish();
 }
+
+// ── 4. Change plan ────────────────────────────────────────
 
 function boxMean3x3(src: Float32Array, width: number, height: number): Float32Array {
   const horiz = new Float32Array(width * height);
@@ -762,6 +782,8 @@ export function projectWorkingSupportToDocumentBounds(
     height: docY1 - docY0 + 1,
   });
 }
+
+// ── 5. Whole-photo compositing and previews ────────────────────────────────────────
 
 function catmullRomWeights(t: number): readonly [number, number, number, number] {
   const t2 = t * t;
@@ -1205,4 +1227,856 @@ export function renderScaledPreviewRgba(
     requestWidth,
     requestHeight,
   )?.previewRgba ?? null;
+}
+
+// ── 6. Approved-area mask and Keep verification ────────────────────────────────────────
+
+/**
+ * Resamples an approved permission mask (alpha8 or RGBA) from `srcWidth × srcHeight` to
+ * `dstWidth × dstHeight` via exact nearest-neighbor pixel-center mapping.
+ * Never dilates, never blurs outward, and never re-derives permission from pixel differences.
+ */
+export function resamplePermissionMaskAlpha8(
+  mask: Uint8Array,
+  srcWidth: number,
+  srcHeight: number,
+  dstWidth: number,
+  dstHeight: number,
+): Uint8Array {
+  const srcCount = srcWidth * srcHeight;
+  const isRgba = mask.length === srcCount * 4;
+  if (
+    !Number.isSafeInteger(srcWidth)
+    || !Number.isSafeInteger(srcHeight)
+    || !Number.isSafeInteger(dstWidth)
+    || !Number.isSafeInteger(dstHeight)
+    || srcWidth <= 0
+    || srcHeight <= 0
+    || dstWidth <= 0
+    || dstHeight <= 0
+    || (!isRgba && mask.length !== srcCount)
+  ) {
+    throw new RangeError('Permission mask resample inputs do not match their declared dimensions.');
+  }
+  const dstCount = dstWidth * dstHeight;
+  const out = new Uint8Array(dstCount);
+  if (srcWidth === dstWidth && srcHeight === dstHeight) {
+    for (let i = 0; i < dstCount; i += 1) {
+      const alpha = isRgba ? mask[i * 4 + 3]! : mask[i]!;
+      if (alpha > 0) out[i] = 255;
+    }
+    return out;
+  }
+  const xMap = new Int32Array(dstWidth);
+  for (let dx = 0; dx < dstWidth; dx += 1) {
+    xMap[dx] = Math.min(srcWidth - 1, Math.floor(((dx + 0.5) * srcWidth) / dstWidth));
+  }
+  for (let dy = 0; dy < dstHeight; dy += 1) {
+    const sy = Math.min(srcHeight - 1, Math.floor(((dy + 0.5) * srcHeight) / dstHeight));
+    const srcRow = sy * srcWidth;
+    const dstRow = dy * dstWidth;
+    for (let dx = 0; dx < dstWidth; dx += 1) {
+      const sIdx = srcRow + xMap[dx]!;
+      const alpha = isRgba ? mask[sIdx * 4 + 3]! : mask[sIdx]!;
+      if (alpha > 0) out[dstRow + dx] = 255;
+    }
+  }
+  return out;
+}
+
+function measurePermissionMaskBounds(maskAlpha8: Uint8Array, width: number, height: number): AreaEditRect | null {
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (maskAlpha8[row + x]! > 0) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) return null;
+  return Object.freeze({ x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 });
+}
+
+function computeWorkingDetailWeights(
+  workingSourceRgba: Uint8Array,
+  workingCandidateRgba: Uint8Array,
+  requestWidth: number,
+  requestHeight: number,
+): Float32Array {
+  const count = requestWidth * requestHeight;
+  const rawMaxDiff = new Float32Array(count);
+  const signedR = new Float32Array(count);
+  const signedG = new Float32Array(count);
+  const signedB = new Float32Array(count);
+  const signedA = new Float32Array(count);
+  const srcPercepY = new Float32Array(count);
+  const candPercepY = new Float32Array(count);
+
+  for (let i = 0; i < count; i += 1) {
+    const idx = i * 4;
+    const sr = workingSourceRgba[idx]!;
+    const sg = workingSourceRgba[idx + 1]!;
+    const sb = workingSourceRgba[idx + 2]!;
+    const sa = workingSourceRgba[idx + 3]!;
+    const cr = workingCandidateRgba[idx]!;
+    const cg = workingCandidateRgba[idx + 1]!;
+    const cb = workingCandidateRgba[idx + 2]!;
+    const ca = workingCandidateRgba[idx + 3]!;
+    const dr = cr - sr;
+    const dg = cg - sg;
+    const db = cb - sb;
+    const da = ca - sa;
+    rawMaxDiff[i] = Math.max(Math.abs(dr), Math.abs(dg), Math.abs(db), Math.abs(da)) / 255;
+    signedR[i] = dr / 255;
+    signedG[i] = dg / 255;
+    signedB[i] = db / 255;
+    signedA[i] = da / 255;
+    srcPercepY[i] = Math.sqrt(Math.max(0, 0.2126 * SRGB8_TO_LINEAR[sr]! + 0.7152 * SRGB8_TO_LINEAR[sg]! + 0.0722 * SRGB8_TO_LINEAR[sb]!));
+    candPercepY[i] = Math.sqrt(Math.max(0, 0.2126 * SRGB8_TO_LINEAR[cr]! + 0.7152 * SRGB8_TO_LINEAR[cg]! + 0.0722 * SRGB8_TO_LINEAR[cb]!));
+  }
+
+  const meanSignedR = boxMean3x3(signedR, requestWidth, requestHeight);
+  const meanSignedG = boxMean3x3(signedG, requestWidth, requestHeight);
+  const meanSignedB = boxMean3x3(signedB, requestWidth, requestHeight);
+  const srcMeanY = boxMean3x3(srcPercepY, requestWidth, requestHeight);
+  const candMeanY = boxMean3x3(candPercepY, requestWidth, requestHeight);
+  const srcHigh = new Float32Array(count);
+  const candHigh = new Float32Array(count);
+  for (let i = 0; i < count; i += 1) {
+    srcHigh[i] = srcPercepY[i]! - srcMeanY[i]!;
+    candHigh[i] = candPercepY[i]! - candMeanY[i]!;
+  }
+
+  const rawDetail = new Float32Array(count);
+  for (let y = 0; y < requestHeight; y += 1) {
+    const row = y * requestWidth;
+    for (let x = 0; x < requestWidth; x += 1) {
+      const idx = row + x;
+      if (rawMaxDiff[idx]! === 0) continue;
+      let vS = 0;
+      let vC = 0;
+      let cov = 0;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        const ny = y + dy < 0 ? 0 : y + dy >= requestHeight ? requestHeight - 1 : y + dy;
+        const nRow = ny * requestWidth;
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx < 0 ? 0 : x + dx >= requestWidth ? requestWidth - 1 : x + dx;
+          const hs = srcHigh[nRow + nx]!;
+          const hc = candHigh[nRow + nx]!;
+          vS += hs * hs;
+          vC += hc * hc;
+          cov += hs * hc;
+        }
+      }
+      const toneDelta = Math.abs(candMeanY[idx]! - srcMeanY[idx]!);
+      const rawDelta = rawMaxDiff[idx]!;
+      if (vS < 1e-4 && vC < 1e-4) {
+        rawDetail[idx] = (1 - smoothstep(0.08, 0.25, rawDelta)) * (1 - smoothstep(0.18, 0.4, toneDelta));
+      } else {
+        const corr = cov > 0 ? cov / (Math.sqrt(vS * vC) + 1e-5) : 0;
+        const ampRatio = Math.min(1, Math.sqrt((vC + 1e-6) / (vS + 1e-6)));
+        rawDetail[idx] = smoothstep(0.45, 0.85, corr)
+          * smoothstep(0.35, 0.8, ampRatio)
+          * (1 - smoothstep(0.35, 0.7, toneDelta));
+      }
+    }
+  }
+  const detailWeights = boxMean3x3(rawDetail, requestWidth, requestHeight);
+  for (let i = 0; i < count; i += 1) {
+    if (
+      signedA[i] === 0
+      && Math.max(
+        Math.abs(signedR[i]! - meanSignedR[i]!),
+        Math.abs(signedG[i]! - meanSignedG[i]!),
+        Math.abs(signedB[i]! - meanSignedB[i]!),
+      ) < 1.5 / 255
+    ) {
+      detailWeights[i] = 1;
+    }
+  }
+  return detailWeights;
+}
+
+export interface VerifyKeepCommittedPixelsInput {
+  readonly originalRgba?: Uint8Array | null;
+  readonly committedRgba: Uint8Array;
+  readonly form: 'overlay' | 'replacement';
+  readonly bounds: AreaEditRect;
+  readonly documentWidth: number;
+  readonly documentHeight: number;
+  readonly documentPermissionMaskAlpha8: Uint8Array;
+}
+
+export interface VerifyKeepCommittedPixelsResult {
+  readonly ok: boolean;
+  readonly outsideChangedPixels: number;
+  readonly outsideMaxDelta: number;
+  readonly reason?: string;
+}
+
+/**
+ * Independent pre-commit Keep guard: verifies on the exact pixels Keep is about to write
+ * that nothing outside `documentPermissionMaskAlpha8` can differ from the document's current pixels.
+ */
+export function verifyKeepCommittedPixels(input: VerifyKeepCommittedPixelsInput): VerifyKeepCommittedPixelsResult {
+  const {
+    originalRgba,
+    committedRgba,
+    form,
+    bounds,
+    documentWidth,
+    documentHeight,
+    documentPermissionMaskAlpha8,
+  } = input;
+  const docCount = documentWidth * documentHeight;
+  if (
+    documentPermissionMaskAlpha8.length !== docCount
+    || bounds.x < 0
+    || bounds.y < 0
+    || bounds.width < 1
+    || bounds.height < 1
+    || bounds.x + bounds.width > documentWidth
+    || bounds.y + bounds.height > documentHeight
+    || committedRgba.byteLength !== bounds.width * bounds.height * 4
+  ) {
+    return Object.freeze({ ok: false, outsideChangedPixels: 1, outsideMaxDelta: 255, reason: PIXEL_LOCK_COPY.keepOutsideViolation });
+  }
+  if (form === 'replacement' && (!originalRgba || originalRgba.byteLength !== bounds.width * bounds.height * 4)) {
+    return Object.freeze({ ok: false, outsideChangedPixels: 1, outsideMaxDelta: 255, reason: PIXEL_LOCK_COPY.keepOutsideViolation });
+  }
+
+  let outsideChangedPixels = 0;
+  let outsideMaxDelta = 0;
+  for (let row = 0; row < bounds.height; row += 1) {
+    const docRow = (bounds.y + row) * documentWidth + bounds.x;
+    const localRowBase = row * bounds.width * 4;
+    for (let col = 0; col < bounds.width; col += 1) {
+      if (documentPermissionMaskAlpha8[docRow + col]! !== 0) continue;
+      const pxIdx = localRowBase + col * 4;
+      if (form === 'overlay') {
+        const d = Math.max(
+          committedRgba[pxIdx]!,
+          committedRgba[pxIdx + 1]!,
+          committedRgba[pxIdx + 2]!,
+          committedRgba[pxIdx + 3]!,
+        );
+        if (d > 0) {
+          outsideChangedPixels += 1;
+          if (d > outsideMaxDelta) outsideMaxDelta = d;
+        }
+      } else {
+        const d = Math.max(
+          Math.abs(committedRgba[pxIdx]! - originalRgba![pxIdx]!),
+          Math.abs(committedRgba[pxIdx + 1]! - originalRgba![pxIdx + 1]!),
+          Math.abs(committedRgba[pxIdx + 2]! - originalRgba![pxIdx + 2]!),
+          Math.abs(committedRgba[pxIdx + 3]! - originalRgba![pxIdx + 3]!),
+        );
+        if (d > 0) {
+          outsideChangedPixels += 1;
+          if (d > outsideMaxDelta) outsideMaxDelta = d;
+        }
+      }
+    }
+  }
+
+  if (outsideChangedPixels > 0 || outsideMaxDelta > 0) {
+    return Object.freeze({
+      ok: false,
+      outsideChangedPixels,
+      outsideMaxDelta,
+      reason: PIXEL_LOCK_COPY.keepOutsideViolation,
+    });
+  }
+  return Object.freeze({ ok: true, outsideChangedPixels: 0, outsideMaxDelta: 0 });
+}
+
+// ── 7. Locked-area compositing ────────────────────────────────────────
+
+interface LockedRegionStripCompositorInput {
+  readonly documentWidth: number;
+  readonly documentHeight: number;
+  readonly requestWidth: number;
+  readonly requestHeight: number;
+  readonly workingSourceRgba: Uint8Array;
+  readonly workingCandidateRgba: Uint8Array;
+  readonly documentPermissionMaskAlpha8: Uint8Array;
+  readonly bounds: AreaEditRect;
+  readonly inwardFeatherPx: number;
+}
+
+function createLockedRegionStripCompositor(input: LockedRegionStripCompositorInput): WholePhotoStripCompositor {
+  const {
+    documentWidth,
+    documentHeight,
+    requestWidth,
+    requestHeight,
+    workingSourceRgba,
+    workingCandidateRgba,
+    documentPermissionMaskAlpha8,
+    bounds,
+    inwardFeatherPx,
+  } = input;
+
+  const detailWeights = computeWorkingDetailWeights(
+    workingSourceRgba,
+    workingCandidateRgba,
+    requestWidth,
+    requestHeight,
+  );
+  const count = requestWidth * requestHeight;
+  const candPremulR = new Float32Array(count);
+  const candPremulG = new Float32Array(count);
+  const candPremulB = new Float32Array(count);
+  const candAlpha = new Float32Array(count);
+  const sourceChannels = [new Float32Array(count), new Float32Array(count), new Float32Array(count)];
+
+  for (let i = 0; i < count; i += 1) {
+    const idx = i * 4;
+    const ca = workingCandidateRgba[idx + 3]! / 255;
+    candPremulR[i] = SRGB8_TO_LINEAR[workingCandidateRgba[idx]!]! * ca;
+    candPremulG[i] = SRGB8_TO_LINEAR[workingCandidateRgba[idx + 1]!]! * ca;
+    candPremulB[i] = SRGB8_TO_LINEAR[workingCandidateRgba[idx + 2]!]! * ca;
+    candAlpha[i] = ca;
+    for (let channel = 0; channel < 3; channel += 1) {
+      sourceChannels[channel]![i] = SRGB8_TO_LINEAR[workingSourceRgba[idx + channel]!]!;
+    }
+  }
+
+  const outW = bounds.width;
+  const bx0Arr = new Int32Array(outW);
+  const bx1Arr = new Int32Array(outW);
+  const btxArr = new Float32Array(outW);
+  const cxIdx = new Int32Array(outW * 4);
+  const cxW = new Float32Array(outW * 4);
+  const invDocScaleX = requestWidth / documentWidth;
+  const invDocScaleY = requestHeight / documentHeight;
+
+  for (let col = 0; col < outW; col += 1) {
+    const docX = bounds.x + col;
+    const u = (docX + 0.5) * invDocScaleX - 0.5;
+    const clampedU = Math.max(0, Math.min(requestWidth - 1, u));
+    const bx0 = Math.floor(clampedU);
+    bx0Arr[col] = bx0;
+    bx1Arr[col] = Math.min(requestWidth - 1, bx0 + 1);
+    btxArr[col] = clampedU - bx0;
+
+    const ix = Math.floor(u);
+    const tx = u - ix;
+    const [w0, w1, w2, w3] = catmullRomWeights(tx);
+    const base = col * 4;
+    cxIdx[base] = Math.max(0, Math.min(requestWidth - 1, ix - 1));
+    cxIdx[base + 1] = Math.max(0, Math.min(requestWidth - 1, ix));
+    cxIdx[base + 2] = Math.max(0, Math.min(requestWidth - 1, ix + 1));
+    cxIdx[base + 3] = Math.max(0, Math.min(requestWidth - 1, ix + 2));
+    cxW[base] = w0;
+    cxW[base + 1] = w1;
+    cxW[base + 2] = w2;
+    cxW[base + 3] = w3;
+  }
+
+  const vertR = new Float32Array(requestWidth);
+  const vertG = new Float32Array(requestWidth);
+  const vertB = new Float32Array(requestWidth);
+  const vertA = new Float32Array(requestWidth);
+  const vertSource = [new Float32Array(requestWidth), new Float32Array(requestWidth), new Float32Array(requestWidth)];
+  const vertDetail = new Float32Array(requestWidth);
+
+  const clampCubicSample = (
+    arr: Float32Array,
+    i0: number,
+    i1: number,
+    i2: number,
+    i3: number,
+    w0: number,
+    w1: number,
+    w2: number,
+    w3: number,
+  ): number => {
+    const v0 = arr[i0]!;
+    const v1 = arr[i1]!;
+    const v2 = arr[i2]!;
+    const v3 = arr[i3]!;
+    const raw = v0 * w0 + v1 * w1 + v2 * w2 + v3 * w3;
+    const lo = Math.min(v0, v1, v2, v3);
+    const hi = Math.max(v0, v1, v2, v3);
+    return raw < lo ? lo : raw > hi ? hi : raw;
+  };
+
+  return {
+    compositeStrip(originalStripRgba, localStripY, stripHeight) {
+      const stripPixels = outW * stripHeight;
+      const compositedStripRgba = new Uint8Array(stripPixels * 4);
+      const overlayStripRgba = new Uint8Array(stripPixels * 4);
+      let opaqueOverlayEligible = true;
+      let outsideFeatherMaxDelta = 0;
+      let changedPixels = 0;
+
+      for (let row = 0; row < stripHeight; row += 1) {
+        const docY = bounds.y + localStripY + row;
+        const docRowBase = docY * documentWidth + bounds.x;
+        const rowByteBase = row * outW * 4;
+
+        let rowHasEditable = false;
+        for (let col = 0; col < outW; col += 1) {
+          if (documentPermissionMaskAlpha8[docRowBase + col]! > 0) {
+            rowHasEditable = true;
+            break;
+          }
+        }
+        if (!rowHasEditable) {
+          compositedStripRgba.set(originalStripRgba.subarray(rowByteBase, rowByteBase + outW * 4), rowByteBase);
+          continue;
+        }
+
+        const v = (docY + 0.5) * invDocScaleY - 0.5;
+        const clampedV = Math.max(0, Math.min(requestHeight - 1, v));
+        const by0 = Math.floor(clampedV);
+        const by1 = Math.min(requestHeight - 1, by0 + 1);
+        const bty = clampedV - by0;
+        const bRow0 = by0 * requestWidth;
+        const bRow1 = by1 * requestWidth;
+
+        const iy = Math.floor(v);
+        const ty = v - iy;
+        const [wy0, wy1, wy2, wy3] = catmullRomWeights(ty);
+        const r0 = Math.max(0, Math.min(requestHeight - 1, iy - 1)) * requestWidth;
+        const r1 = Math.max(0, Math.min(requestHeight - 1, iy)) * requestWidth;
+        const r2 = Math.max(0, Math.min(requestHeight - 1, iy + 1)) * requestWidth;
+        const r3 = Math.max(0, Math.min(requestHeight - 1, iy + 2)) * requestWidth;
+
+        for (let wx = 0; wx < requestWidth; wx += 1) {
+          vertDetail[wx] = detailWeights[bRow0 + wx]! * (1 - bty) + detailWeights[bRow1 + wx]! * bty;
+          vertR[wx] = clampCubicSample(candPremulR, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          vertG[wx] = clampCubicSample(candPremulG, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          vertB[wx] = clampCubicSample(candPremulB, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          vertA[wx] = clampCubicSample(candAlpha, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          for (let channel = 0; channel < 3; channel += 1) {
+            vertSource[channel]![wx] = clampCubicSample(sourceChannels[channel]!, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          }
+        }
+
+        for (let col = 0; col < outW; col += 1) {
+          const pxIdx = rowByteBase + col * 4;
+          const origR = originalStripRgba[pxIdx]!;
+          const origG = originalStripRgba[pxIdx + 1]!;
+          const origB = originalStripRgba[pxIdx + 2]!;
+          const origA = originalStripRgba[pxIdx + 3]!;
+          const docX = bounds.x + col;
+
+          // Exact permission check: strictly 0 outside the approved region, 2 px inward Euclidean feather inside.
+          const weight = inwardFeatherWeightAt(
+            documentPermissionMaskAlpha8,
+            documentWidth,
+            documentHeight,
+            docX,
+            docY,
+            inwardFeatherPx,
+          );
+          if (weight <= 0) {
+            compositedStripRgba[pxIdx] = origR;
+            compositedStripRgba[pxIdx + 1] = origG;
+            compositedStripRgba[pxIdx + 2] = origB;
+            compositedStripRgba[pxIdx + 3] = origA;
+            continue;
+          }
+
+          const base = col * 4;
+          const c0 = cxIdx[base]!;
+          const c1 = cxIdx[base + 1]!;
+          const c2 = cxIdx[base + 2]!;
+          const c3 = cxIdx[base + 3]!;
+          const cw0 = cxW[base]!;
+          const cw1 = cxW[base + 1]!;
+          const cw2 = cxW[base + 2]!;
+          const cw3 = cxW[base + 3]!;
+
+          let cPremulR = clampCubicSample(vertR, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+          let cPremulG = clampCubicSample(vertG, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+          let cPremulB = clampCubicSample(vertB, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+          const cAlpha = Math.min(1, Math.max(0, clampCubicSample(vertA, c0, c1, c2, c3, cw0, cw1, cw2, cw3)));
+
+          const bx0 = bx0Arr[col]!;
+          const bx1 = bx1Arr[col]!;
+          const btx = btxArr[col]!;
+          const detailTau = vertDetail[bx0]! * (1 - btx) + vertDetail[bx1]! * btx;
+          if (detailTau > 0.01 && cAlpha > 1e-5 && origA > 0) {
+            const lowR = clampCubicSample(vertSource[0]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+            const lowG = clampCubicSample(vertSource[1]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+            const lowB = clampCubicSample(vertSource[2]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+            cPremulR = Math.min(cAlpha, Math.max(0, cPremulR + (SRGB8_TO_LINEAR[origR]! - lowR) * detailTau * cAlpha));
+            cPremulG = Math.min(cAlpha, Math.max(0, cPremulG + (SRGB8_TO_LINEAR[origG]! - lowG) * detailTau * cAlpha));
+            cPremulB = Math.min(cAlpha, Math.max(0, cPremulB + (SRGB8_TO_LINEAR[origB]! - lowB) * detailTau * cAlpha));
+          }
+
+          let outR = 0;
+          let outG = 0;
+          let outB = 0;
+          let outA = 0;
+          if (weight >= 1) {
+            outA = Math.round(cAlpha * 255);
+            if (outA > 0 && cAlpha > 1e-6) {
+              const invA = 1 / cAlpha;
+              outR = linearToSrgb8(cPremulR * invA);
+              outG = linearToSrgb8(cPremulG * invA);
+              outB = linearToSrgb8(cPremulB * invA);
+            }
+          } else {
+            const invW = 1 - weight;
+            const oAlpha = origA / 255;
+            const blendA = invW * oAlpha + weight * cAlpha;
+            outA = Math.round(Math.min(1, Math.max(0, blendA)) * 255);
+            if (outA > 0 && blendA > 1e-6) {
+              const oPremulR = SRGB8_TO_LINEAR[origR]! * oAlpha;
+              const oPremulG = SRGB8_TO_LINEAR[origG]! * oAlpha;
+              const oPremulB = SRGB8_TO_LINEAR[origB]! * oAlpha;
+              const invBlendA = 1 / blendA;
+              outR = linearToSrgb8((invW * oPremulR + weight * cPremulR) * invBlendA);
+              outG = linearToSrgb8((invW * oPremulG + weight * cPremulG) * invBlendA);
+              outB = linearToSrgb8((invW * oPremulB + weight * cPremulB) * invBlendA);
+            }
+          }
+
+          compositedStripRgba[pxIdx] = outR;
+          compositedStripRgba[pxIdx + 1] = outG;
+          compositedStripRgba[pxIdx + 2] = outB;
+          compositedStripRgba[pxIdx + 3] = outA;
+
+          if (origA !== 255 || outA !== 255) {
+            opaqueOverlayEligible = false;
+          } else {
+            overlayStripRgba[pxIdx] = outR;
+            overlayStripRgba[pxIdx + 1] = outG;
+            overlayStripRgba[pxIdx + 2] = outB;
+            overlayStripRgba[pxIdx + 3] = 255;
+          }
+
+          if (outR !== origR || outG !== origG || outB !== origB || outA !== origA) {
+            changedPixels += 1;
+          }
+        }
+
+        // Verify bit-exact zero delta outside the approved document permission mask on this row.
+        for (let col = 0; col < outW; col += 1) {
+          if (documentPermissionMaskAlpha8[docRowBase + col]! !== 0) continue;
+          const pxIdx = rowByteBase + col * 4;
+          for (let c = 0; c < 4; c += 1) {
+            const delta = Math.abs(compositedStripRgba[pxIdx + c]! - originalStripRgba[pxIdx + c]!);
+            if (delta > outsideFeatherMaxDelta) outsideFeatherMaxDelta = delta;
+          }
+          if (overlayStripRgba[pxIdx + 3]! > outsideFeatherMaxDelta) {
+            outsideFeatherMaxDelta = overlayStripRgba[pxIdx + 3]!;
+          }
+        }
+      }
+
+      return {
+        compositedStripRgba,
+        overlayStripRgba,
+        opaqueOverlayEligible,
+        outsideFeatherMaxDelta,
+        changedPixels,
+      };
+    },
+  };
+}
+
+/**
+ * Full-buffer locked-region Keep compositor: applies a working-resolution candidate to the full-resolution
+ * document strictly inside `documentPermissionMaskAlpha8` with a 2 px inward Euclidean feather, never
+ * deriving permission from pixel differences.
+ */
+export function compositeLockedRegionFullBuffer(
+  originalFullRgba: Uint8Array,
+  workingSourceRgba: Uint8Array,
+  workingCandidateRgba: Uint8Array,
+  documentPermissionMaskAlpha8: Uint8Array,
+  documentWidth: number,
+  documentHeight: number,
+  requestWidth: number,
+  requestHeight: number,
+  inwardFeatherPx: number = PIXEL_LOCK_INWARD_FEATHER_PX,
+): CompositeWholePhotoResult | null {
+  if (
+    originalFullRgba.byteLength !== documentWidth * documentHeight * 4
+    || workingSourceRgba.byteLength !== requestWidth * requestHeight * 4
+    || workingCandidateRgba.byteLength !== requestWidth * requestHeight * 4
+    || documentPermissionMaskAlpha8.byteLength !== documentWidth * documentHeight
+  ) {
+    return null;
+  }
+  const activeBounds = measurePermissionMaskBounds(documentPermissionMaskAlpha8, documentWidth, documentHeight);
+  if (!activeBounds) return null;
+
+  const activeOriginal = new Uint8Array(activeBounds.width * activeBounds.height * 4);
+  for (let row = 0; row < activeBounds.height; row += 1) {
+    const srcStart = ((activeBounds.y + row) * documentWidth + activeBounds.x) * 4;
+    activeOriginal.set(
+      originalFullRgba.subarray(srcStart, srcStart + activeBounds.width * 4),
+      row * activeBounds.width * 4,
+    );
+  }
+
+  const compositor = createLockedRegionStripCompositor({
+    documentWidth,
+    documentHeight,
+    requestWidth,
+    requestHeight,
+    workingSourceRgba,
+    workingCandidateRgba,
+    documentPermissionMaskAlpha8,
+    bounds: activeBounds,
+    inwardFeatherPx,
+  });
+  const strip = compositor.compositeStrip(activeOriginal, 0, activeBounds.height);
+  if (strip.outsideFeatherMaxDelta !== 0) return null;
+
+  if (strip.opaqueOverlayEligible && strip.changedPixels > 0) {
+    const isSubDocumentPatch = activeBounds.width < documentWidth || activeBounds.height < documentHeight;
+    let hasTransparentPixel = false;
+    if (!isSubDocumentPatch) {
+      for (let i = 3; i < strip.overlayStripRgba.length; i += 4) {
+        if (strip.overlayStripRgba[i] === 0) {
+          hasTransparentPixel = true;
+          break;
+        }
+      }
+    }
+    if (isSubDocumentPatch || hasTransparentPixel) {
+      const check = verifyKeepCommittedPixels({
+        committedRgba: strip.overlayStripRgba,
+        form: 'overlay',
+        bounds: activeBounds,
+        documentWidth,
+        documentHeight,
+        documentPermissionMaskAlpha8,
+      });
+      if (!check.ok) return null;
+      return Object.freeze({
+        bounds: activeBounds,
+        rgba: strip.overlayStripRgba,
+        form: 'overlay',
+        outsideFeatherMaxDelta: 0,
+        changedPixels: strip.changedPixels,
+      });
+    }
+  }
+
+  const fullOutput = originalFullRgba.slice();
+  for (let row = 0; row < activeBounds.height; row += 1) {
+    const dstStart = ((activeBounds.y + row) * documentWidth + activeBounds.x) * 4;
+    const srcStart = row * activeBounds.width * 4;
+    fullOutput.set(strip.compositedStripRgba.subarray(srcStart, srcStart + activeBounds.width * 4), dstStart);
+  }
+  const fullBounds: AreaEditRect = { x: 0, y: 0, width: documentWidth, height: documentHeight };
+  const check = verifyKeepCommittedPixels({
+    originalRgba: originalFullRgba,
+    committedRgba: fullOutput,
+    form: 'replacement',
+    bounds: fullBounds,
+    documentWidth,
+    documentHeight,
+    documentPermissionMaskAlpha8,
+  });
+  if (!check.ok) return null;
+
+  return Object.freeze({
+    bounds: fullBounds,
+    rgba: fullOutput,
+    form: 'replacement',
+    outsideFeatherMaxDelta: 0,
+    changedPixels: strip.changedPixels,
+  });
+}
+
+export interface CompositeLockedRegionStripsAsyncOptions {
+  readonly documentWidth: number;
+  readonly documentHeight: number;
+  readonly requestWidth: number;
+  readonly requestHeight: number;
+  readonly workingSourceRgba: Uint8Array;
+  readonly workingCandidateRgba: Uint8Array;
+  readonly documentPermissionMaskAlpha8: Uint8Array;
+  readonly inwardFeatherPx?: number;
+  readonly stripRows?: number;
+  readonly readBoundsStrip: (bounds: AreaEditRect, localStripY: number, stripHeight: number) => Promise<Uint8Array>;
+  readonly onProgress?: (completedStrips: number, totalStrips: number) => void;
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * Streaming strip compositor for full-resolution locked-region Keep (scales cleanly to 12 MP+ documents).
+ * Never derives permission from pixel differences; enforces the 2 px inward Euclidean feather at full
+ * document resolution and independently verifies every committed pixel outside the permission mask.
+ */
+export async function compositeLockedRegionStripsAsync(
+  options: CompositeLockedRegionStripsAsyncOptions,
+): Promise<Readonly<CompositeWholePhotoResult & { readonly sparseOverlayVerified?: boolean }> | null> {
+  const {
+    documentWidth,
+    documentHeight,
+    requestWidth,
+    requestHeight,
+    workingSourceRgba,
+    workingCandidateRgba,
+    documentPermissionMaskAlpha8,
+    readBoundsStrip,
+    onProgress,
+    signal,
+  } = options;
+  const inwardFeatherPx = options.inwardFeatherPx ?? PIXEL_LOCK_INWARD_FEATHER_PX;
+  const stripRows = Math.max(16, Math.min(512, options.stripRows ?? 256));
+
+  if (
+    workingSourceRgba.byteLength !== requestWidth * requestHeight * 4
+    || workingCandidateRgba.byteLength !== requestWidth * requestHeight * 4
+    || documentPermissionMaskAlpha8.byteLength !== documentWidth * documentHeight
+    || signal?.aborted
+  ) {
+    return null;
+  }
+
+  const activeBounds = measurePermissionMaskBounds(documentPermissionMaskAlpha8, documentWidth, documentHeight);
+  if (!activeBounds) return null;
+
+  const compositor = createLockedRegionStripCompositor({
+    documentWidth,
+    documentHeight,
+    requestWidth,
+    requestHeight,
+    workingSourceRgba,
+    workingCandidateRgba,
+    documentPermissionMaskAlpha8,
+    bounds: activeBounds,
+    inwardFeatherPx,
+  });
+
+  const totalStrips = Math.ceil(activeBounds.height / stripRows);
+  const overlayBytes = new Uint8Array(activeBounds.width * activeBounds.height * 4);
+  let compositedBytes: Uint8Array | null = null;
+  let opaqueOverlayEligible = true;
+  let totalChangedPixels = 0;
+  let hasTransparentOverlayPixel = activeBounds.width < documentWidth || activeBounds.height < documentHeight;
+
+  for (let stripIndex = 0; stripIndex < totalStrips; stripIndex += 1) {
+    if (signal?.aborted) return null;
+    const localStripY = stripIndex * stripRows;
+    const stripHeight = Math.min(stripRows, activeBounds.height - localStripY);
+    const originalStrip = await readBoundsStrip(activeBounds, localStripY, stripHeight);
+    if (signal?.aborted || originalStrip.byteLength !== activeBounds.width * stripHeight * 4) return null;
+
+    const result = compositor.compositeStrip(originalStrip, localStripY, stripHeight);
+    if (result.outsideFeatherMaxDelta !== 0) return null;
+    totalChangedPixels += result.changedPixels;
+
+    const dstOffset = localStripY * activeBounds.width * 4;
+    if (opaqueOverlayEligible && result.opaqueOverlayEligible) {
+      overlayBytes.set(result.overlayStripRgba, dstOffset);
+      if (!hasTransparentOverlayPixel) {
+        for (let i = 3; i < result.overlayStripRgba.length; i += 4) {
+          if (result.overlayStripRgba[i] === 0) {
+            hasTransparentOverlayPixel = true;
+            break;
+          }
+        }
+      }
+    } else {
+      if (opaqueOverlayEligible) {
+        opaqueOverlayEligible = false;
+        compositedBytes = new Uint8Array(activeBounds.width * activeBounds.height * 4);
+        // Backfill prior opaque strips into composited replacement buffer.
+        for (let priorY = 0; priorY < localStripY; priorY += stripRows) {
+          const priorH = Math.min(stripRows, localStripY - priorY);
+          const priorOrig = await readBoundsStrip(activeBounds, priorY, priorH);
+          if (signal?.aborted || priorOrig.byteLength !== activeBounds.width * priorH * 4) return null;
+          const priorOff = priorY * activeBounds.width * 4;
+          const priorLen = activeBounds.width * priorH * 4;
+          compositedBytes.set(priorOrig, priorOff);
+          for (let p = 0; p < priorLen; p += 4) {
+            if (overlayBytes[priorOff + p + 3]! > 0) {
+              compositedBytes[priorOff + p] = overlayBytes[priorOff + p]!;
+              compositedBytes[priorOff + p + 1] = overlayBytes[priorOff + p + 1]!;
+              compositedBytes[priorOff + p + 2] = overlayBytes[priorOff + p + 2]!;
+              compositedBytes[priorOff + p + 3] = overlayBytes[priorOff + p + 3]!;
+            }
+          }
+        }
+      }
+      compositedBytes!.set(result.compositedStripRgba, dstOffset);
+    }
+    onProgress?.(stripIndex + 1, totalStrips);
+    await Promise.resolve();
+  }
+
+  if (opaqueOverlayEligible && hasTransparentOverlayPixel && totalChangedPixels > 0) {
+    const check = verifyKeepCommittedPixels({
+      committedRgba: overlayBytes,
+      form: 'overlay',
+      bounds: activeBounds,
+      documentWidth,
+      documentHeight,
+      documentPermissionMaskAlpha8,
+    });
+    if (!check.ok) return null;
+    return Object.freeze({
+      bounds: activeBounds,
+      rgba: overlayBytes,
+      form: 'overlay',
+      outsideFeatherMaxDelta: 0,
+      changedPixels: totalChangedPixels,
+      sparseOverlayVerified: true,
+    });
+  }
+
+  // Assemble full replacement document from current document strips + composited active bounds.
+  const fullBounds: AreaEditRect = { x: 0, y: 0, width: documentWidth, height: documentHeight };
+  const fullOriginal = new Uint8Array(documentWidth * documentHeight * 4);
+  const fullOutput = new Uint8Array(documentWidth * documentHeight * 4);
+  const fullStrips = Math.ceil(documentHeight / stripRows);
+  for (let s = 0; s < fullStrips; s += 1) {
+    if (signal?.aborted) return null;
+    const sy = s * stripRows;
+    const sh = Math.min(stripRows, documentHeight - sy);
+    const stripOrig = await readBoundsStrip(fullBounds, sy, sh);
+    if (signal?.aborted || stripOrig.byteLength !== documentWidth * sh * 4) return null;
+    fullOriginal.set(stripOrig, sy * documentWidth * 4);
+    fullOutput.set(stripOrig, sy * documentWidth * 4);
+  }
+  const activeSource = compositedBytes ?? overlayBytes;
+  for (let row = 0; row < activeBounds.height; row += 1) {
+    const docRowBase = (activeBounds.y + row) * documentWidth + activeBounds.x;
+    const localRowBase = row * activeBounds.width * 4;
+    for (let col = 0; col < activeBounds.width; col += 1) {
+      if (documentPermissionMaskAlpha8[docRowBase + col]! === 0) continue;
+      const dstOff = (docRowBase + col) * 4;
+      const srcOff = localRowBase + col * 4;
+      fullOutput[dstOff] = activeSource[srcOff]!;
+      fullOutput[dstOff + 1] = activeSource[srcOff + 1]!;
+      fullOutput[dstOff + 2] = activeSource[srcOff + 2]!;
+      fullOutput[dstOff + 3] = activeSource[srcOff + 3]!;
+    }
+  }
+  const check = verifyKeepCommittedPixels({
+    originalRgba: fullOriginal,
+    committedRgba: fullOutput,
+    form: 'replacement',
+    bounds: fullBounds,
+    documentWidth,
+    documentHeight,
+    documentPermissionMaskAlpha8,
+  });
+  if (!check.ok) return null;
+  return Object.freeze({
+    bounds: fullBounds,
+    rgba: fullOutput,
+    form: 'replacement',
+    outsideFeatherMaxDelta: 0,
+    changedPixels: totalChangedPixels,
+  });
 }

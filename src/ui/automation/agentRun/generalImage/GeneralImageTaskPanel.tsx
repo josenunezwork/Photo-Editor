@@ -25,7 +25,11 @@ import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY } from './gener
 import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence, GeneralImageSelectedMethodLearning } from '@/lib/automation/generalImage/methodTypes';
 import type { ChangeEvent } from 'react';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import { resolveGeneralImageAreaOrigin, type GeneralImageAreaOrigin } from '@/lib/automation/generalImage/editScope';
+import { generalImageResultScopeSentence } from '@/lib/automation/generalImage/pixelLock';
+import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { renderMaskOverlayPixels } from '@/lib/automation/generalImage/regionOverlay';
 import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
@@ -37,6 +41,8 @@ import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY, generalImageDeliveryGate
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
+import { beginAskAreaPendingRequest, cancelAskAreaPendingRequest, setAskAreaToolMode } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
@@ -57,7 +63,7 @@ import { GeneralImageProgress, GeneralImageProgressUsage, GeneralImageSpendLine,
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
 import { GeneralImagePhotoWarmup } from './GeneralImagePhotoWarmup';
-import { GeneralImageSendCard } from './GeneralImageSendCard';
+import { GeneralImageSendCard, buildGeneralImageSendCardRegionData } from './GeneralImageSendCard';
 import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
 import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped } from './generalImageFailureHelp';
@@ -659,8 +665,19 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       setAssignmentProjectId(projectId);
       setAssignmentFence(fence);
       setError(null);
+      const importedMask = assets.find(asset => asset.role === 'mask') ?? null;
+      const hasCapturedArea = Boolean(sourceCapture.areaEdit || sourceCapture.selectionMask || sourceCapture.canonicalRegionKey);
+      const taskAreaOrigin: GeneralImageAreaOrigin | undefined = hasCapturedArea
+        ? resolveGeneralImageAreaOrigin(sourceCapture.areaOrigin)
+        : importedMask
+          ? 'person'
+          : undefined;
       const taskInput: GeneralImageTaskInput = { candidateCount, goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
         ...(originalReferenceSharing ? { originalReferenceSharing } : {}),
+        ...(sourceCapture.canonicalRegionKey ? { canonicalRegionKey: sourceCapture.canonicalRegionKey } : {}),
+        ...(sourceCapture.canonicalRegion ? { canonicalRegion: sourceCapture.canonicalRegion } : {}),
+        ...(hasCapturedArea || importedMask ? { areaEdit: true } : {}),
+        ...(taskAreaOrigin !== undefined ? { areaOrigin: taskAreaOrigin } : {}),
         sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
       startedWith.current = startChoices();
       if (revisionHandoff) {
@@ -964,11 +981,66 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     return () => generalImageConnection.setWorking(false);
   }, [view?.phase]);
   useEffect(() => { recordEngineEstimate(state.worker, view); }, [state.worker, view]);
+  useEffect(() => {
+    if (view?.phase === 'needs-input' && view.question?.needsArea && view.taskId) {
+      beginAskAreaPendingRequest({
+        key: `engine-area:${view.taskId}:${view.intentRevision}`,
+        text: view.goal,
+        prompt: view.question.text,
+        mode: 'point',
+      });
+      return () => cancelAskAreaPendingRequest();
+    }
+    return undefined;
+  }, [view?.phase, view?.question?.needsArea, view?.question?.text, view?.taskId, view?.intentRevision, view?.goal]);
   const expectedDurationLabel = expectedEngineDurationLabel(state.worker);
   const followups = generalImageFollowups(state.controller);
   const refiningResult = !!followups?.snapshot().count && !!view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase);
   const mask = preparedTaskAssets?.find(asset => asset.role === 'mask') ?? assets.find(asset => asset.role === 'mask') ?? null;
-  const areaScopedResult = Boolean(sourceCapture?.areaEdit || sourceCapture?.selectionMask || mask !== null);
+  const activeSelection = useEditorStore(store => store.document?.selection ?? null);
+  const sendMaskAsset = sourceCapture?.selectionMask ?? mask;
+  const [sendRegionOverlayUrl, setSendRegionOverlayUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!cardActive || !sendMaskAsset) { setSendRegionOverlayUrl(null); return undefined; }
+    const sourceAssetForOverlay = sourceCapture?.asset ?? assets.find(asset => asset.role === 'source') ?? null;
+    if (!sourceAssetForOverlay || sourceAssetForOverlay.width !== sendMaskAsset.width || sourceAssetForOverlay.height !== sendMaskAsset.height) {
+      setSendRegionOverlayUrl(null);
+      return undefined;
+    }
+    let current = true;
+    const overlay = renderMaskOverlayPixels(sourceAssetForOverlay, sendMaskAsset);
+    if (!overlay) { setSendRegionOverlayUrl(null); return undefined; }
+    void createGeneralImagePreview(overlay, 'send-region-overlay', 'region').then(
+      preview => { if (current) setSendRegionOverlayUrl(preview.dataUrl); },
+      () => { if (current) setSendRegionOverlayUrl(null); },
+    );
+    return () => { current = false; };
+  }, [cardActive, sendMaskAsset, sourceCapture, assets]);
+  const sendRegionData = useMemo(
+    () => buildGeneralImageSendCardRegionData({
+      region: view?.regions?.[0] ?? null,
+      mask: sendMaskAsset,
+      hasSelection: Boolean(sourceCapture?.areaEdit || activeSelection),
+    }),
+    [view?.regions, sendMaskAsset, sourceCapture?.areaEdit, activeSelection],
+  );
+  const previewDocumentDimensions = sourceCapture?.areaEdit
+    ? { width: sourceCapture.areaEdit.documentWidth, height: sourceCapture.areaEdit.documentHeight }
+    : sourceCapture?.scaledPhoto
+      ? { width: sourceCapture.scaledPhoto.documentWidth, height: sourceCapture.scaledPhoto.documentHeight }
+      : editorDocument
+        ? { width: editorDocument.width, height: editorDocument.height }
+        : null;
+  const selectedScopeSentence = generalImageResultScopeSentence(selected, {
+    documentDimensions: previewDocumentDimensions,
+    canonicalRegion: sourceCapture?.canonicalRegion ?? null,
+  });
+  const keptScopeStep = view?.phase === 'published'
+    ? (view.steps.find(step => step.taskId === view.taskId && step.candidateId === selected?.id) ?? keptStep ?? null)
+    : null;
+  const keptScopeSentence = view?.phase === 'published'
+    ? generalImageResultScopeSentence(selected, { kept: true, keepVerdict: keptScopeStep?.pixelLockVerdict ?? null })
+    : null;
   const scaledRasterResult = Boolean(
     sourceCapture?.scaledPhoto?.downscaled
       && selected
@@ -1044,6 +1116,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {(launching || expressActive) && !view?.taskId ? <p role="status" data-general-image-preparing="true" className="text-[13px] leading-5 text-primary">{GENERAL_IMAGE_STATUS_COPY.planning}</p> : null}
           {settingUp && cardActive ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
             imageServiceDisclosure={allowImageServices && state.worker?.imageService ? `${SETUP_COPY.imageServiceConsentMeaning(generalImageServiceName(state.worker)!)} ${costDisclosure}` : null}
+            regionData={sendRegionData}
+            regionOverlayUrl={sendRegionOverlayUrl}
+            onAdjustArea={sendRegionData ? (mode => {
+              beginAskAreaPendingRequest({ key: 'engine-send-area', text: goal, prompt: PIXEL_LOCK_COPY.showAreaHeadline, mode });
+              setAskAreaToolMode(mode);
+            }) : undefined}
             sending={launching || starting || loadingAsset} blockedReason={cardBlockedReason} onSend={launch} onMoreOptions={() => setCardActive(false)} /> : null}
           {settingUp && !cardActive ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={requestFromAskShown && !collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
           {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
@@ -1068,6 +1146,25 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                   <h4 id={`${questionId}-heading`} className="text-[12px] font-medium text-primary">{COPY.question}</h4>
                   <p id={questionId} className="break-words text-[13px] leading-5 text-primary">{question.text}</p>
+                  {question.detail ? <p className="break-words text-[12px] leading-5 text-secondary">{question.detail}</p> : null}
+                  {question.needsArea ? (
+                    <div data-general-image-area-confirm="true" className="flex flex-wrap gap-2">
+                      <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending}
+                        onClick={() => {
+                          beginAskAreaPendingRequest({ key: `engine-area:${view.taskId}:${view.intentRevision}`, text: view.goal, prompt: question.text, mode: 'point' });
+                          setAskAreaToolMode('point');
+                        }}>{ASK_AREA_COPY.pointToolShort}</button>
+                      <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
+                        onClick={() => {
+                          beginAskAreaPendingRequest({ key: `engine-area:${view.taskId}:${view.intentRevision}`, text: view.goal, prompt: question.text, mode: 'brush' });
+                          setAskAreaToolMode('brush');
+                        }}>{ASK_AREA_COPY.brushToolShort}</button>
+                      {question.canAuthorizeWholePhoto ? (
+                        <button type="button" data-general-image-whole-photo-control="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
+                          onClick={() => void state.controller?.authorizeWholePhoto?.()}>{PIXEL_LOCK_COPY.showAreaWholePhotoOption}</button>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <label className={`${ASK_CONTROL_CLASS} focus-ring-within w-fit`}><span>{SETUP_COPY.addReference}</span><input type="file" accept="image/*" className="sr-only" disabled={view.transitionPending || starting || pairing || loadingAsset} onChange={event => void addFile('reference', event)} /></label>
                   {questionReferences?.taskId === view.taskId && questionReferences.revision === view.intentRevision && questionReferences.assets.length ? <div className="grid gap-1">
                     <p className="text-[11px] leading-4 text-secondary">{RECOVERY_COPY.referenceSharing}</p>
@@ -1094,14 +1191,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) + ' · ' : ''}${CANDIDATE_COPY.choose}` : generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary, selected.localFallback)}</p> : null}
               {view.humanCandidates && view.humanCandidateBatch?.failures?.length && !ACTIVE.has(view.phase) ? <GeneralImageFailedOptions failures={view.humanCandidateBatch.failures} cost={state.worker?.imageService?.maxCostMicrosPerCall} remaining={(allowance ?? 0) - view.imageCostMicros} busy={!!view.transitionPending} onRetry={option => void state.controller?.retryFailedOption?.(option)} /> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={!!view.transitionPending} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
-              {(view.phase === 'ready' || view.phase === 'partial') && selected && areaScopedResult ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.onlyMarkedAreaChanged}</p> : null}
+              {(view.phase === 'ready' || view.phase === 'partial') && selected && selectedScopeSentence ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && deliveryGateNotes.length > 0 ? deliveryGateNotes.map(note => <p key={note} data-general-image-delivery-gate-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
               {resultAdvice && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                 <p className="text-[13px] font-medium leading-5 text-primary">{keptUndone ? COPY.keptUndone : COPY.kept}</p>
-                {areaScopedResult && !(keptUndone) ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.onlyMarkedAreaChanged}</p> : null}
+                {keptScopeSentence && !(keptUndone) ? <p data-general-image-area-preserved={keptScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={keptScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{keptScopeSentence.text}</p> : null}
                 {scaledRasterResult && !(keptUndone) ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
                 <div className="flex flex-wrap gap-2">
                   {keptUndo.available ? <button type="button" data-general-image-kept-undo="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending} onClick={undoKeep}>{COPY.undoKeep}</button> : null}
@@ -1123,6 +1220,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               </div> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }} />
+              {view.regions && view.regions.length > 0 && !selected ? (
+                <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
+                  activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={false}
+                  onAdjustArea={mode => {
+                    beginAskAreaPendingRequest({ key: `engine-area:${view.taskId}:${view.intentRevision}`, text: view.goal, prompt: PIXEL_LOCK_COPY.showAreaHeadline, mode });
+                    setAskAreaToolMode(mode);
+                  }} />
+              ) : null}
               <details data-general-image-details="true" open={detailsOpen} className="border-t border-border pt-1"
                 onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open);
                   // Closing it at Keep (addition C) is not the person's choice, so it is not remembered.
@@ -1154,8 +1259,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
             <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
             {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods retrievalContext={methodRetrievalContext} projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
           </section>
-              <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
-                activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={selected !== null} />
+              {!(view.regions && view.regions.length > 0 && !selected) ? <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
+                activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={selected !== null} /> : null}
               {selected && view.source ? <details className="border-t border-border pt-2">
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
                 <div className="mt-2 grid gap-2 break-words text-[12px] leading-5 text-secondary">

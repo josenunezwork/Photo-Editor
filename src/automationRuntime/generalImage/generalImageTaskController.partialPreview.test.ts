@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImagePartialPreview, type GeneralImageServiceResult, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(1, 2, 3, 255)) };
@@ -43,10 +44,10 @@ describe('partial image previews in GeneralImageTaskController', () => {
       })),
       cancel: vi.fn(async () => undefined),
     };
-    const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish }, {
+    const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, { capture: vi.fn(), publish }, {
       createTaskId: () => 'task-partial',
       createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }),
-    });
+    }));
     const running = controller.start({
       goal: 'Add a red balloon',
       assets: [source],
@@ -113,10 +114,10 @@ describe('partial image previews in GeneralImageTaskController', () => {
       })),
       cancel: vi.fn(async () => undefined),
     };
-    const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+    const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
       createTaskId: () => 'task-stop',
       createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }),
-    });
+    }));
     const running = controller.start({
       goal: 'Add balloon',
       assets: [source],

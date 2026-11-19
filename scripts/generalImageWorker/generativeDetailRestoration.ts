@@ -1,3 +1,5 @@
+import { inwardFeatherWeights, PIXEL_LOCK_INWARD_FEATHER_PX } from '@/lib/automation/generalImage/pixelLock';
+
 /** Generative re-rendering softens detail it was never asked to edit; source detail returns wherever no structural change is measured. */
 export const GENERATIVE_DETAIL_RESTORATION_VERSION = 2;
 export interface GenerativeDetailRestoration {
@@ -103,7 +105,18 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || source.length !== width * height * 4 || candidate.length !== source.length || mask !== null && mask.length !== source.length) throw new Error('Generative detail restoration dimensions are invalid.');
   if (mode === 'local' && mask !== null) mode = 'structural';
   if (mode === 'tone') return transferTone(source, candidate, mask, width, height);
+  // Outside-mask pixels always come verbatim from source so detail restoration can never write or retain outside changes.
   const output = new Uint8Array(candidate);
+  if (mask !== null) {
+    for (let offset = 0; offset < output.length; offset += 4) {
+      if (mask[offset + 3] === 0) {
+        output[offset] = source[offset]!;
+        output[offset + 1] = source[offset + 1]!;
+        output[offset + 2] = source[offset + 2]!;
+        output[offset + 3] = source[offset + 3]!;
+      }
+    }
+  }
   const cell = Math.max(4, Math.min(16, Math.round(Math.sqrt(width * height) / 240)));
   const gw = Math.ceil(width / cell), gh = Math.ceil(height / cell), cells = gw * gh;
   const columnCell = Int32Array.from({ length: width }, (_, x) => Math.floor(x / cell));
@@ -269,14 +282,16 @@ function transferTone(source: Uint8Array, candidate: Uint8Array, mask: Uint8Arra
   for (let i = 0; i < weights.length; i++) if (weights[i]) for (let c = 0; c < 3; c++) delta[i * 3 + c] /= weights[i]!;
   const field = smooth(smooth(delta, weights, 3, gw, gh), weights, 3, gw, gh);
   const output = new Uint8Array(source);
+  const featherWeights = mask !== null ? inwardFeatherWeights(mask, width, height, PIXEL_LOCK_INWARD_FEATHER_PX) : null;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const at = (y * width + x) * 4;
-    if (source[at + 3] === 0 || mask !== null && mask[at + 3] === 0) continue;
+    const pixel = y * width + x, at = pixel * 4;
+    const fw = featherWeights ? featherWeights[pixel]! : 1;
+    if (source[at + 3] === 0 || fw <= 0) continue;
     const gx = Math.max(0, Math.min(gw - 1, (x + 0.5) / cell - 0.5)), gy = Math.max(0, Math.min(gh - 1, (y + 0.5) / cell - 0.5));
     const x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = Math.min(gw - 1, x0 + 1), y1 = Math.min(gh - 1, y0 + 1), fx = gx - x0, fy = gy - y0;
     for (let c = 0; c < 3; c++) {
-      const lift = (1 - fy) * ((1 - fx) * field[(y0 * gw + x0) * 3 + c]! + fx * field[(y0 * gw + x1) * 3 + c]!)
-        + fy * ((1 - fx) * field[(y1 * gw + x0) * 3 + c]! + fx * field[(y1 * gw + x1) * 3 + c]!);
+      const lift = ((1 - fy) * ((1 - fx) * field[(y0 * gw + x0) * 3 + c]! + fx * field[(y0 * gw + x1) * 3 + c]!)
+        + fy * ((1 - fx) * field[(y1 * gw + x0) * 3 + c]! + fx * field[(y1 * gw + x1) * 3 + c]!)) * fw;
       output[at + c] = srgbByte(linear[source[at + c]!]! + lift);
     }
   }

@@ -46,4 +46,25 @@ describe('GeneralImageRegionStatus', () => {
     expect(screen.getByText(COPY.derivedRegion)).toBeTruthy();
     expect(screen.queryByText('0.9')).toBeNull();
   });
+
+  it('shows detected and inferred counts when a detection union carries provenance', () => {
+    const withProvenance: GeneralImageRegionReference = {
+      ...region,
+      scoreKind: 'detector-confidence',
+      detectionUnion: {
+        basis: 'all-instances',
+        instances: 47,
+        detectedCount: 43,
+        inferredCount: 4,
+        inferredRects: [
+          { x: 1, y: 1, width: 4, height: 4 },
+          { x: 10, y: 1, width: 4, height: 4 },
+          { x: 20, y: 1, width: 4, height: 4 },
+          { x: 30, y: 1, width: 4, height: 4 },
+        ],
+      },
+    };
+    render(<GeneralImageRegionStatus regions={[withProvenance]} capabilities={capabilities} activeRequest={null} previews={[preview]} />);
+    expect(screen.getByText(COPY.regionProvenanceSummary(43, 4))).toBeTruthy();
+  });
 });

@@ -77,7 +77,7 @@ export async function runGeneralImageFiniteMethod(worker: GeneralImageFiniteMeth
       await reservation.dispatched();
       if (!alive()) return unresolved();
       let result;
-      try { result = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, prompt, source, mask: null, ...(resolvedInvocation.targetRegionId ? { targetRegionId: resolvedInvocation.targetRegionId } : {}), maxCostMicros: task.imageService.maxCostMicrosPerCall, imageService: task.imageService, method: execution }, signal); }
+      try { result = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, prompt, source, mask: null, ...(resolvedInvocation.targetRegionId ? { targetRegionId: resolvedInvocation.targetRegionId, editScope: { kind: 'region' as const } } : {}), maxCostMicros: task.imageService.maxCostMicrosPerCall, imageService: task.imageService, method: execution }, signal); }
       catch (error) {
         if (error instanceof GeneralImageImageServiceError && error.dispatch === 'notSent') await reservation.releaseNotSent();
         if (!alive()) return unresolved();

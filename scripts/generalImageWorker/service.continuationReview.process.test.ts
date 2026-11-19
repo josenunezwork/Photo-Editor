@@ -41,7 +41,7 @@ async function fixture(modelBudget=1000,catalog?:readonly GeneralImageMethodMeta
  const review:GeneralImageModelRequest={...criticContext,role:'critic',routing:{route:'critic',reason:'critic'},planAllowed:false,requirements:[{id:'req-1',text:'Tint both subjects'}],previews:[await createGeneralImagePreview(source,'source','source'),await createGeneralImagePreview(current,'candidate','candidate')],workingReview:{outputId:output.outputId,scopeDigest:output.scopeDigest,candidate:current}};
  const accept=async()=>{const response=await call('turn',review);expect(response.status).toBe(200);const accepted=(await response.json()).workingAcceptedReview as GeneralImageWorkingAcceptedReview;expect(accepted).toMatchObject({outputId:output.outputId,scopeDigest:output.scopeDigest});return accepted;};
  const activation=(accepted:GeneralImageWorkingAcceptedReview,selectionRevision=1):GeneralImageWorkingActivationRequest=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,outputId:output.outputId,acceptedReviewId:accepted.acceptedReviewId,selectionRevision,scopeDigest:output.scopeDigest,sourceSha256:output.sourceSha256,protectionMaskSha256:output.protectionMaskSha256,serviceContextDigest:output.serviceContextDigest!,width:source.width,height:source.height,goal:context.goal,userDirections:context.userDirections,requirements:context.requirements.map(({id,text,proof})=>({id,text,...(proof?{proof}:{})}))});
- const image=(activationId:string,selectionRevision=1):GeneralImageServiceRequest=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint the second subject',source,mask,imageService:descriptor,maxCostMicros:100,workingInput:{activationId,selectionRevision,scopeDigest:output.scopeDigest,pixels:current}});
+ const image=(activationId:string,selectionRevision=1):GeneralImageServiceRequest=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint the second subject',source,mask,maskOrigin:'person',imageService:descriptor,maxCostMicros:100,workingInput:{activationId,selectionRevision,scopeDigest:output.scopeDigest,pixels:current}});
  return{backend,runner,call,output,review,accept,activation,image};
 }
 
@@ -88,7 +88,7 @@ describe('parent-aware continuation review service boundary', () => {
     const proof = (await review.json()).workingRepairReview; expect(proof).toMatchObject({ outputId: f.output.outputId, verdict: 'revise' });
     const activation = await f.call('repair-input/activate', { version: GENERAL_IMAGE_PROTOCOL, purpose: 'reviewed-repair', taskId: 'task', intentEpoch: 0, outputId: f.output.outputId, reviseReviewId: proof.reviseReviewId, reviewSequence: proof.reviewSequence, selectionRevision: 1, scopeDigest: f.output.scopeDigest, effectiveMaskSha256: proof.effectiveMaskSha256, sourceSha256: f.output.sourceSha256, protectionMaskSha256: f.output.protectionMaskSha256, serviceContextDigest: f.output.serviceContextDigest, width: source.width, height: source.height, goal: context.goal, userDirections: context.userDirections, requirements: context.requirements.map(({ id, text }) => ({ id, text })) }); expect(activation.status).toBe(200);
     const active = await activation.json();
-    const edited = await f.call('image-edit', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Tint the second subject', source, mask, imageService: descriptor, maxCostMicros: 100, repairInput: { purpose: 'reviewed-repair', activationId: active.activationId, selectionRevision: 1, scopeDigest: f.output.scopeDigest, pixels: current, footprint: { kind: 'task-permission' } } }); expect(edited.status).toBe(200);
+    const edited = await f.call('image-edit', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Tint the second subject', source, mask, maskOrigin: 'person', imageService: descriptor, maxCostMicros: 100, repairInput: { purpose: 'reviewed-repair', activationId: active.activationId, selectionRevision: 1, scopeDigest: f.output.scopeDigest, pixels: current, footprint: { kind: 'task-permission' } } }); expect(edited.status).toBe(200);
     const child = (await edited.json()).workingOutput as GeneralImageWorkingOutputProof;
     const childReview = { ...f.review, workingReview: { outputId: child.outputId, scopeDigest: child.scopeDigest, candidate }, continuationReview: { version, parentOutputId: f.output.outputId, parent: current }, previews: [await createGeneralImagePreview(source, 'source', 'source'), await createGeneralImagePreview(candidate, 'child', 'candidate')] };
     expect((await f.call('turn', childReview)).status).toBe(200);
@@ -119,7 +119,7 @@ describe('parent-aware continuation review service boundary', () => {
   it('keeps the verified parent on the final image-blocked request clone', async () => {
     const f = await continuationFixture();
     vi.mocked(f.backend.imageEdit).mockRejectedValueOnce(new ImageServiceFailure('billing', 'sent'));
-    const failed = await f.call('image-edit', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Another original edit', source, mask, imageService: descriptor, maxCostMicros: 100 }); expect(failed.status).toBe(422);
+    const failed = await f.call('image-edit', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Another original edit', source, mask, maskOrigin: 'person', imageService: descriptor, maxCostMicros: 100 }); expect(failed.status).toBe(422);
     const response = await f.call('turn', f.childReview); expect(response.status).toBe(200);
     const provider = vi.mocked(f.backend.propose).mock.calls.at(-1)![0];
     expect(provider.imageServicesAllowed).toBe(false); expect(getVerifiedContinuationReview(provider)?.kind).toBe('accepted-current');
@@ -144,7 +144,7 @@ describe('parent-aware continuation review service boundary', () => {
 
   it('refuses an ORIGINAL child without consumed-parent lineage and keeps absent negotiation legacy', async () => {
     const f = await fixture();
-    const original = await f.call('image-edit', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Original edit', source, mask, imageService: descriptor, maxCostMicros: 100 }); expect(original.status).toBe(200);
+    const original = await f.call('image-edit', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Original edit', source, mask, maskOrigin: 'person', imageService: descriptor, maxCostMicros: 100 }); expect(original.status).toBe(200);
     const child = (await original.json()).workingOutput as GeneralImageWorkingOutputProof;
     const review: GeneralImageModelRequest = { ...f.review, workingReview: { outputId: child.outputId, scopeDigest: child.scopeDigest, candidate }, previews: [await createGeneralImagePreview(source, 'source', 'source'), await createGeneralImagePreview(candidate, 'child', 'candidate')] };
     const count = vi.mocked(f.backend.propose).mock.calls.length;
