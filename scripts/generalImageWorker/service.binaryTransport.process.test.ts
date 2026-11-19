@@ -48,3 +48,50 @@ it('authenticates versioned binary requests and refuses misses or mismatches bef
   const mismatch = await fetch('http://127.0.0.1:36902/v1/experiment', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/vnd.gimpshop.image-packet-v99' }, body: 'x' });
   expect(mismatch.status).toBe(415); expect(await mismatch.json()).toEqual({ code: 'image-transport-mismatch' }); expect(run).toHaveBeenCalledTimes(3);
 });
+
+it('primes the raster cache via /v1/cache-asset so digest-only binary requests succeed without a 409 round-trip', async () => {
+  const source = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([42, 84, 126, 255]))!, id: 'source', name: 'Photo', role: 'source' as const };
+  const run = vi.fn(async () => ({ kind: 'candidate' as const, pixels: { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 }, report: { summary: 'Cached', measurements: {} } }));
+  const origin = 'http://127.0.0.1:36900';
+  service = createGeneralImageWorkerService({ origin, port: 36903, token: 'a'.repeat(64), backend: {
+    status: async () => ({ ...candidateFixtureStatus, imageService: null }),
+    propose: async request => generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Local' }),
+    imageEdit: async () => { throw new Error('No provider calls'); },
+  }, runner: { available: async () => true, experiment: run, cancel: async () => {} } });
+  await service.listen();
+  const authHeaders = { Origin: origin, Authorization: `Bearer ${'a'.repeat(64)}` };
+
+  // Refuses malformed/non-source payloads before touching cache.
+  const bad = await fetch('http://127.0.0.1:36903/v1/cache-asset', {
+    method: 'POST',
+    headers: { ...authHeaders, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ version: GENERAL_IMAGE_PROTOCOL, source: { ...source, role: 'reference' } }),
+  });
+  expect(bad.status).toBe(400);
+
+  // Prime cache via /v1/cache-asset without opening a task or requiring SAM.
+  const primed = await fetch('http://127.0.0.1:36903/v1/cache-asset', {
+    method: 'POST',
+    headers: { ...authHeaders, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ version: GENERAL_IMAGE_PROTOCOL, source }),
+  });
+  expect(primed.status).toBe(200);
+  const primedJson = await primed.json() as { cached: boolean; sourceSha256: string; width: number; height: number };
+  expect(primedJson).toMatchObject({ version: GENERAL_IMAGE_PROTOCOL, cached: true, width: 1, height: 1 });
+  expect(primed.headers.get(IMAGE_PACKET_RASTERS_HEADER)).toBe(primedJson.sourceSha256);
+
+  // Open task and send a digest-only binary experiment packet immediately — zero 409 image-cache-miss!
+  const planner: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'primed-task', intentEpoch: 0, role: 'planner', routingPolicyId: candidateFixtureStatus.modelRouting.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 1_500_000, planAllowed: true, goal: 'Local edit', assets: [{ id: source.id, name: source.name, role: source.role, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Local edit', status: 'open' }], step: 1 };
+  const turn = await encodeImagePacket(planner);
+  expect((await fetch('http://127.0.0.1:36903/v1/turn', { method: 'POST', headers: { ...authHeaders, 'Content-Type': IMAGE_PACKET_TYPE }, body: new Blob([turn.bytes as Uint8Array<ArrayBuffer>]) })).status).toBe(200);
+
+  const execution = { version: GENERAL_IMAGE_PROTOCOL, taskId: planner.taskId, intentEpoch: 0, program: 'def edit(images, context): return images["source"]', assets: [source] };
+  const referenceOnly = await encodeImagePacket(execution, [primedJson.sourceSha256]);
+  const hit = await fetch('http://127.0.0.1:36903/v1/experiment', {
+    method: 'POST',
+    headers: { ...authHeaders, 'Content-Type': IMAGE_PACKET_TYPE },
+    body: new Blob([referenceOnly.bytes as Uint8Array<ArrayBuffer>]),
+  });
+  expect(hit.status).toBe(200);
+  expect(run).toHaveBeenCalledOnce();
+});

@@ -1,6 +1,7 @@
 import { GeneralImageServiceScheduler } from './serviceScheduler';
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { IMAGE_PACKET_RASTERS_HEADER } from '@/lib/automation/generalImage/binaryTransport';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService, type Sam31WorkerRunner } from './service';
 
@@ -31,7 +32,9 @@ describe('photo warmup HTTP boundary', () => {
     const f = await fixture();
     const response = await f.call();
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ version: GENERAL_IMAGE_PROTOCOL, ready: true, width: 1, height: 1 });
+    const json = await response.json() as { sourceSha256: string };
+    expect(json).toMatchObject({ version: GENERAL_IMAGE_PROTOCOL, ready: true, width: 1, height: 1 });
+    expect(response.headers.get(IMAGE_PACKET_RASTERS_HEADER)).toBe(json.sourceSha256);
     expect(f.prewarmPhoto).toHaveBeenCalledOnce();
     expect(f.prewarmPhoto.mock.calls[0]![0]).toMatchObject({ width: 1, height: 1, rgbaBase64: source.rgbaBase64, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
     expect(f.warmup).toHaveBeenCalledOnce();

@@ -1410,7 +1410,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const isSpendControl = (request.method === 'GET' && path === '/v1/spend/ledger')
         || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
       const isControl = isSpendControl || authorStatus || authorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
-      const isOperation = authorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
+      const isOperation = authorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = isSpendControl ? 'spend' : path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
@@ -1496,6 +1496,16 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (beforeDeadline()) send(response, 200, { ...result, version: METHOD_SAM_VERSION }, origin);
         return;
       }
+      if (path === '/v1/cache-asset') {
+        const parsed = parseGeneralImagePhotoWarmupRequest(value);
+        if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        const source = parsed.source;
+        const sourceSha256 = sourceDigest(source);
+        if (!sourceSha256) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        cacheOutput(source, response);
+        if (beforeDeadline()) send(response, 200, { version: parsed.version, cached: true, sourceSha256, width: source.width, height: source.height }, origin);
+        return;
+      }
       if (path === '/v1/sam/prewarm') {
         const parsed = parseGeneralImagePhotoWarmupRequest(value);
         if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -1505,6 +1515,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const source = parsed.source;
         const sourceSha256 = createHash('sha256').update(Buffer.from(source.rgbaBase64, 'base64')).digest('hex');
         await options.sam31.prewarmPhoto({ width: source.width, height: source.height, rgbaBase64: source.rgbaBase64, sha256: sourceSha256 }, controller.signal, prewarmShutdown.signal);
+        cacheOutput(source, response);
         if (beforeDeadline()) send(response, 200, { version: parsed.version, ready: true, sourceSha256, width: source.width, height: source.height }, origin);
         return;
       }
