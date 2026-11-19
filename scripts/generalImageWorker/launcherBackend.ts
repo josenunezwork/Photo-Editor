@@ -6,6 +6,8 @@ import { createGeminiRoutingPolicy } from './geminiProviderRouting';
 import { createClaudeCliGeneralImageProviderBackend, type ClaudeCliRouteConfiguration } from './claudeCliProvider';
 import { createCodexCliGeneralImageProviderBackend, type CodexCliRouteConfiguration } from './codexCliProvider';
 import { createGeminiFullFrameImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
+import { createGeminiVariantRanker } from './geminiVariantRanker';
+import { createImageEditBestOfService, IMAGE_EDIT_BEST_OF_MAX_ARMS } from './imageEditBestOf';
 import { createGeneralImageMixedBackend } from './mixedBackend';
 import type { GeneralImageWorkerBackend } from './service';
 
@@ -22,6 +24,8 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly plannerExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string }>;
   readonly imageProvider: 'openai' | 'gemini';
   readonly imageCost: number | null;
+  /** Opt-in parallel best-of-N arms (default off / undefined; requires admitted Gemini image service). */
+  readonly imageBestOf?: number;
   readonly originalReference?: boolean;
   readonly model?: string;
   readonly reasoningEffort?: GeneralImageRoutingConfiguration['reasoningEffort'];
@@ -55,6 +59,10 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   if (plannerProvider !== 'openai' && imageProvider === 'openai' && imageCost !== null) throw new Error('The OpenAI image service needs --planner-provider openai; select --image-provider gemini or omit --image-cost-micros.');
   const originalReference = stringArgument('--image-original-reference') ?? 'disabled';
   if (!['disabled', 'enabled'].includes(originalReference) || originalReference === 'enabled' && (imageProvider !== 'gemini' || imageCost === null)) throw new Error('Original reference requires an admitted Gemini image service.');
+  const rawBestOf = stringArgument('--image-best-of');
+  const imageBestOf = rawBestOf === null ? null : Number(rawBestOf);
+  if (imageBestOf !== null && (!Number.isSafeInteger(imageBestOf) || imageBestOf < 1 || imageBestOf > IMAGE_EDIT_BEST_OF_MAX_ARMS)) throw new Error('Invalid --image-best-of value.');
+  if (imageBestOf !== null && imageBestOf >= 2 && (imageProvider !== 'gemini' || imageCost === null || originalReference === 'enabled')) throw new Error('Best-of image edit requires an admitted Gemini image service.');
   const reasoningEffort: Record<string, string> = {};
   for (const route of ['routine', 'repair', 'critic', 'expert-critic']) {
     const value = stringArgument(`--${route}-reasoning-effort`);
@@ -64,7 +72,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   }
   const configuration: GeneralImageLauncherBackendConfiguration = {
     ...(Object.keys(reasoningEffort).length ? { reasoningEffort: reasoningEffort as GeneralImageRoutingConfiguration['reasoningEffort'] } : {}),
-    plannerProvider, ...(plannerExecutable === null ? {} : { plannerExecutable }), ...(plannerExecutableProfile === null ? {} : { plannerExecutableProfile }), imageProvider, imageCost, ...(originalReference === 'enabled' ? { originalReference: true } : {}), model: stringArgument('--routine-model') ?? undefined,
+    plannerProvider, ...(plannerExecutable === null ? {} : { plannerExecutable }), ...(plannerExecutableProfile === null ? {} : { plannerExecutableProfile }), imageProvider, imageCost, ...(imageBestOf !== null && imageBestOf >= 2 ? { imageBestOf } : {}), ...(originalReference === 'enabled' ? { originalReference: true } : {}), model: stringArgument('--routine-model') ?? undefined,
     maxRepairCallsPerTask: boundedNumber('--model-repair-calls', 24, 24),
     maxConcurrentModelCalls: boundedNumber('--model-concurrency', 4, 8),
   };
@@ -76,6 +84,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
 export function createGeneralImageLauncherBackend(configuration: GeneralImageLauncherBackendConfiguration, environment: Readonly<{ OPENAI_API_KEY?: string; GEMINI_API_KEY?: string; GOOGLE_API_KEY?: string }>, workerId: string, fetcher?: typeof fetch): GeneralImageWorkerBackend {
   if (configuration.plannerProvider !== 'openai' && configuration.imageProvider === 'openai' && configuration.imageCost !== null) throw new Error('The OpenAI image service needs the OpenAI planner.');
   if (configuration.originalReference && (configuration.imageProvider !== 'gemini' || configuration.imageCost === null)) throw new Error('Original reference requires an admitted Gemini image service.');
+  if (configuration.imageBestOf !== undefined && (!Number.isSafeInteger(configuration.imageBestOf) || configuration.imageBestOf < 2 || configuration.imageBestOf > IMAGE_EDIT_BEST_OF_MAX_ARMS || configuration.imageProvider !== 'gemini' || configuration.imageCost === null || configuration.originalReference)) throw new Error('Best-of image edit requires an admitted Gemini image service.');
   const common = { workerId, fetcher, model: configuration.model, reasoningEffort: configuration.reasoningEffort, maxRepairCallsPerTask: configuration.maxRepairCallsPerTask, maxConcurrentModelCalls: configuration.maxConcurrentModelCalls };
   // One --routine-model value names the model for every CLI route; without it each provider keeps its own route defaults.
   const cliRoutes = configuration.model === undefined ? undefined : Object.fromEntries((['routine', 'repair', 'critic', 'expert-critic'] as const).map(route => [route, { model: configuration.model }])) as ClaudeCliRouteConfiguration & CodexCliRouteConfiguration;
@@ -91,12 +100,15 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   if (configuration.imageProvider !== 'gemini' || configuration.imageCost === null) return planner;
   const key = environment.GEMINI_API_KEY?.trim() || environment.GOOGLE_API_KEY?.trim() || '';
   const unavailableImageService = { status: async (): Promise<never> => { throw new Error('Gemini image service is unavailable.'); }, imageEdit: async (): Promise<never> => { throw new Error('Gemini image service is unavailable.'); } };
-  return createGeneralImageMixedBackend({
-    planner,
-    imageService: key
-      ? (configuration.originalReference
-        ? createGeminiOriginalReferenceImageService({ apiKey: key, maxCostMicrosPerCall: configuration.imageCost, fetcher })
-        : createGeminiFullFrameImageService({ apiKey: key, maxCostMicrosPerCall: configuration.imageCost, fetcher, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true }))
-      : unavailableImageService,
-  });
+  const geminiService = key
+    ? (configuration.originalReference
+      ? createGeminiOriginalReferenceImageService({ apiKey: key, maxCostMicrosPerCall: configuration.imageCost, fetcher })
+      : (() => {
+          const base = createGeminiFullFrameImageService({ apiKey: key, maxCostMicrosPerCall: configuration.imageCost, fetcher, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true });
+          return configuration.imageBestOf !== undefined
+            ? createImageEditBestOfService({ arm: base, arms: configuration.imageBestOf, ranker: createGeminiVariantRanker({ apiKey: key, fetcher }) })
+            : base;
+        })())
+    : unavailableImageService;
+  return createGeneralImageMixedBackend({ planner, imageService: geminiService });
 }

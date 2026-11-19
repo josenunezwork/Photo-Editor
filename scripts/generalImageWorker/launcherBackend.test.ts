@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './launcherBackend';
+import { geminiVariantRankerCeilingMicros } from './geminiVariantRanker';
 
 describe('General Image launcher recipient configuration', () => {
   it('preserves OpenAI defaults without enabling an image service', () => {
@@ -101,5 +102,34 @@ describe('General Image launcher recipient configuration', () => {
     const environment = { OPENAI_API_KEY: '', get GEMINI_API_KEY(): never { throw new Error('Unselected credential accessed.'); } };
     const backend = createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration([]), environment, 'worker-1');
     expect(await backend.status(new AbortController().signal)).toMatchObject({ provider: 'openai', providerReady: false, imageService: null });
+  });
+
+  it('keeps best-of-2 opt-in (default off) and wraps Gemini + ranker when --image-best-of 2 is given', async () => {
+    const defaultConfig = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000']);
+    expect(defaultConfig.imageBestOf).toBeUndefined();
+    const explicitOne = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-best-of', '1']);
+    expect(explicitOne.imageBestOf).toBeUndefined();
+
+    const optIn = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-best-of', '2']);
+    expect(optIn.imageBestOf).toBe(2);
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ models: [{ name: 'models/gemini-nano-banana-2.1' }] }), { status: 200 }));
+    const backend = createGeneralImageLauncherBackend({ ...optIn, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker-1', fetcher);
+    const status = await backend.status(new AbortController().signal);
+    expect(status.imageService).toEqual({
+      provider: 'gemini',
+      model: 'gemini-nano-banana-2.1',
+      maxCostMicrosPerCall: 2 * 1_500_000 + geminiVariantRankerCeilingMicros(),
+      executionRevision: 'gemini-image-jpeg-full-frame-auto-v4-best-of-2-ranked-v1',
+    });
+
+    for (const invalid of [
+      ['--image-best-of', '0'],
+      ['--image-best-of', '4'],
+      ['--image-best-of', '2'],
+      ['--image-cost-micros', '250000', '--image-best-of', '2'],
+      ['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-original-reference', 'enabled', '--image-best-of', '2'],
+    ]) {
+      expect(() => generalImageLauncherBackendConfiguration(invalid)).toThrow();
+    }
   });
 });

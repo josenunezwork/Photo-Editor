@@ -259,12 +259,28 @@ describe('image service line', () => {
       [['--image-cost-micros', 'lots'], 'not a per-request ceiling'],
       [['--image-cost-micros', '100000001'], 'not a per-request ceiling'],
       [['--image-provider', 'dalle', '--image-cost-micros', '250000'], 'not an image provider'],
+      [['--image-best-of', '2'], 'requires the Gemini image service'],
+      [['--image-cost-micros', '250000', '--image-best-of', '2'], 'requires the Gemini image service'],
+      [['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-best-of', '4'], 'image-best-of 4 is not valid'],
     ] as const) {
-      const check = await imageService(args, { environment: { OPENAI_API_KEY: 'present' } });
+      const check = await imageService(args, { environment: { OPENAI_API_KEY: 'present', GEMINI_API_KEY: 'present' } });
       expect(check, args.join(' ')).toMatchObject({ ok: false });
       expect(check?.detail, args.join(' ')).toContain(detail);
       expect(check?.fix).toBeTruthy();
     }
+  });
+
+  it('persists and checks optional --image-best-of 2 for Gemini while keeping it off by default', async () => {
+    expect(parseEngineSettings('{"image-best-of":2}')).toEqual({ 'image-best-of': '2' });
+    expect(engineSettingsFromArgs(['--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-best-of', '2'])).toEqual({
+      'image-provider': 'gemini', 'image-cost-micros': '1500000', 'image-best-of': '2',
+    });
+    const bestOf = await imageService(
+      ['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-best-of', '2'],
+      { environment: { GEMINI_API_KEY: 'AIzaSyFakeEnvKey123456' } },
+    );
+    expect(bestOf?.ok).toBe(true);
+    expect(bestOf?.detail).toContain('Best-of-2 opt-in enabled.');
   });
 });
 

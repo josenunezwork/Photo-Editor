@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageImageServiceDescriptor, type GeneralImagePixels, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { attachAdapterSettlementEvidence } from './paidImageCall';
 
 /**
  * Best-of-N image edit: one planned image-edit fans out to N differentiated renderings from a cheap image
@@ -690,4 +691,82 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
   // Usage and reservation describe one provider call, while the charge includes all arms and ranking.
   const { usage, reservedMicros, ...chosenResult } = chosen.result;
   return { ...chosenResult, summary, measurements, chargedMicros: charged, costStatus };
+}
+
+export interface ImageEditBestOfArmService {
+  status(signal: AbortSignal): Promise<GeneralImageImageServiceDescriptor>;
+  imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
+}
+
+export interface ImageEditBestOfServiceOptions {
+  readonly arm: ImageEditBestOfArmService;
+  readonly arms: number;
+  readonly ranker?: ImageEditBestOfRanker | null;
+  readonly rankTimeoutMs?: number;
+  readonly stragglers?: ImageEditBestOfStragglerMode;
+  readonly onReport?: (report: ImageEditBestOfReport) => void;
+}
+
+/**
+ * Wraps an admitted image service and optional vision ranker into a best-of-N service whose status ceiling covers all
+ * arms plus ranking. When a caller's remaining allowance covers `arms * armCeiling + rankerCeiling`, runs parallel
+ * best-of-N with ranking; when it only covers one arm, falls back cleanly to a single arm without exceeding the cap.
+ */
+export function createImageEditBestOfService(options: ImageEditBestOfServiceOptions): ImageEditBestOfArmService {
+  if (!Number.isSafeInteger(options.arms) || options.arms < 2 || options.arms > IMAGE_EDIT_BEST_OF_MAX_ARMS) {
+    throw new Error('Best-of image edit configuration is invalid.');
+  }
+  const ranker = options.ranker ?? null;
+  const rankCeilingMicros = ranker ? ranker.ceilingMicros : 0;
+  if (!Number.isSafeInteger(rankCeilingMicros) || rankCeilingMicros < 0) {
+    throw new Error('Best-of image edit configuration is invalid.');
+  }
+  const configuration: ImageEditBestOfUniformConfiguration = Object.freeze({ arms: options.arms, rankCeilingMicros });
+
+  async function resolveDescriptors(signal: AbortSignal): Promise<{ readonly arm: GeneralImageImageServiceDescriptor; readonly bundle: GeneralImageImageServiceDescriptor }> {
+    const arm = await options.arm.status(signal);
+    const bundle = imageEditBestOfDescriptor(arm, configuration);
+    return { arm, bundle };
+  }
+
+  return Object.freeze({
+    async status(signal: AbortSignal): Promise<GeneralImageImageServiceDescriptor> {
+      return (await resolveDescriptors(signal)).bundle;
+    },
+    async imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult> {
+      const { arm, bundle } = await resolveDescriptors(signal);
+      if (!Number.isSafeInteger(request.maxCostMicros) || request.maxCostMicros < arm.maxCostMicrosPerCall) {
+        throw new ImageServiceFailure('billing', 'notSent', `This image request needs at least ${String(arm.maxCostMicrosPerCall)} micro-dollars; the remaining allowance is ${String(request.maxCostMicros)}.`);
+      }
+      if (request.maxCostMicros < bundle.maxCostMicrosPerCall) {
+        return await options.arm.imageEdit({
+          ...request,
+          maxCostMicros: arm.maxCostMicrosPerCall,
+          ...(request.imageService ? { imageService: arm } : {}),
+        }, signal);
+      }
+      const result = await runImageEditBestOf({
+        request: {
+          ...request,
+          maxCostMicros: bundle.maxCostMicrosPerCall,
+          ...(request.imageService ? { imageService: bundle } : {}),
+        },
+        bundle,
+        arm,
+        configuration,
+        armImageEdit: (armRequest, armSignal) => options.arm.imageEdit(armRequest, armSignal),
+        ranker,
+        signal,
+        rankTimeoutMs: options.rankTimeoutMs,
+        stragglers: options.stragglers,
+        onReport: options.onReport,
+      });
+      return attachAdapterSettlementEvidence(result, {
+        quoteMicros: Math.min(bundle.maxCostMicrosPerCall, Math.max(1, result.chargedMicros)),
+        ...(result.costStatus === 'reported'
+          ? { reportedUsage: { chargedMicros: result.chargedMicros, costStatus: 'reported' as const } }
+          : {}),
+      });
+    },
+  });
 }
