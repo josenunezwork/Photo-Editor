@@ -28,7 +28,7 @@ import {
   type ScannedMarginTextMarks,
 } from './projectMethodReviewResolve';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { BUTTON, marginMarkPreviewStyle, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
@@ -365,11 +365,12 @@ export function ProjectMethodNeedCheckGroups({
                                 data-project-method-margin-mark-ambiguous="true"
                                 key={option.id}
                               >
-                                <span className="flex h-16 max-w-44 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
+                                <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
                                   <img
                                     alt={COPY.marginMarkCropAlt(index, option.photoCount)}
                                     className="max-h-full max-w-full object-contain"
                                     src={`data:image/png;base64,${option.mark.pngBase64}`}
+                                    style={marginMarkPreviewStyle(option.mark.width, option.mark.height, 200, 56)}
                                   />
                                 </span>
                                 <span className="grid gap-0.5 text-[11px] text-secondary">
@@ -402,11 +403,12 @@ export function ProjectMethodNeedCheckGroups({
                                   }}
                                   type="checkbox"
                                 />
-                                <span className="flex h-16 max-w-44 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
+                                <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
                                   <img
                                     alt={COPY.marginMarkCropAlt(index, option.photoCount)}
                                     className="max-h-full max-w-full object-contain"
                                     src={`data:image/png;base64,${option.mark.pngBase64}`}
+                                    style={marginMarkPreviewStyle(option.mark.width, option.mark.height, 200, 56)}
                                   />
                                 </span>
                                 <span className="whitespace-nowrap text-[11px] text-secondary">

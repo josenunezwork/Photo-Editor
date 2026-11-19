@@ -454,4 +454,57 @@ describe('ProjectMethodNeedCheckGroups', () => {
     const btn = marginGroup.getByRole<HTMLButtonElement>('button', { name: COPY.leaveOutTickedMarks(0) });
     expect(btn.disabled).toBe(true);
   });
+
+  it('enlarges small margin-mark crops to a readable size (min height 28 px, max 3x, nearest-neighbour off) on neutral ground', async () => {
+    const project = makeProject(['sm-1']);
+    const rows: ProjectMethodResultRow[] = [
+      row(0, 'sm-1', { failure: { failures: ['margin-text'] } }),
+    ];
+    const tinyPng = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAFklEQVR4nGNgGAWjYBSMglEwCkYBCAAAJAAAnjU8YQAAAABJRU5ErkJggg==';
+    const small62x8 = { pngBase64: tinyPng, sha256: '1'.repeat(64), width: 62, height: 8 };
+    const small60x12 = { pngBase64: tinyPng, sha256: '2'.repeat(64), width: 60, height: 12 };
+    const large240x162 = { pngBase64: tinyPng, sha256: '3'.repeat(64), width: 240, height: 162 };
+    const scanMarginMarks = vi.fn().mockResolvedValue({
+      overflow: false,
+      marks: [
+        { id: small62x8.sha256, photoCount: 1, mark: small62x8 },
+        { id: small60x12.sha256, photoCount: 1, mark: small60x12 },
+        { id: large240x162.sha256, photoCount: 1, mark: large240x162 },
+      ],
+      markIdsByOrdinal: new Map([[0, [small62x8.sha256, small60x12.sha256, large240x162.sha256]]]),
+    });
+
+    const { container } = render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-small-crop"
+        onLeaveOutMarginText={vi.fn()}
+        project={project}
+        rows={rows}
+        scanMarginMarks={scanMarginMarks}
+        terminal
+      />,
+    );
+
+    const marginGroup = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="margin-text"]')!);
+    const img1 = await marginGroup.findByAltText<HTMLImageElement>(COPY.marginMarkCropAlt(0, 1));
+    const img2 = marginGroup.getByAltText<HTMLImageElement>(COPY.marginMarkCropAlt(1, 1));
+    const img3 = marginGroup.getByAltText<HTMLImageElement>(COPY.marginMarkCropAlt(2, 1));
+
+    // 62x8: capped at 3x -> 186x24 px with smooth scaling (nearest-neighbour off).
+    expect(img1.style.height).toBe('24px');
+    expect(img1.style.width).toBe('186px');
+    expect(img1.style.imageRendering).toBe('auto');
+
+    // 60x12: enlarged to 28 px height (2.333x <= 3x) -> 140x28 px.
+    expect(img2.style.height).toBe('28px');
+    expect(img2.style.width).toBe('140px');
+    expect(img2.style.imageRendering).toBe('auto');
+
+    // 240x162: already tall, scaled down to fit box height without enlarging above 1x.
+    expect(parseFloat(img3.style.height)).toBeLessThanOrEqual(56);
+    expect(parseFloat(img3.style.height)).toBeGreaterThanOrEqual(28);
+    expect(img3.style.imageRendering).toBe('auto');
+  });
 });

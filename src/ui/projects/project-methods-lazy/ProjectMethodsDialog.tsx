@@ -51,7 +51,7 @@ import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './project
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
-import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
+import { BUTTON, marginMarkPreviewStyle, PRIMARY, SECTION } from './projectMethodsStyles';
 import { useProjectSampleSubjectChecks } from './useProjectSampleSubjectChecks';
 
 export interface ProjectMethodsDialogProps {
@@ -1371,11 +1371,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                           data-project-method-approved-margin-mark={mark.sha256}
                           key={mark.sha256}
                         >
-                          <span className="flex h-12 max-w-36 min-w-12 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
+                          <span className="flex h-12 max-w-52 min-w-12 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
                             <img
                               alt={COPY.approvedMarginMarkAlt(index, mark.width, mark.height)}
                               className="max-h-full max-w-full object-contain"
                               src={`data:image/png;base64,${mark.pngBase64}`}
+                              style={marginMarkPreviewStyle(mark.width, mark.height, 200, 40)}
                             />
                           </span>
                           {!latest.stale ? (

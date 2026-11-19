@@ -18,9 +18,10 @@ import { estimateStudioSweepField, sampleStudioSweepAt } from './plainBackground
  * On-device scope and limits: the finder handles shared corner logos learned from the input set, repeated
  * frame-relative overlays across at least three different product silhouettes, crimson horizontal overlay text,
  * clipped captions at the frame edge, and detached fragments in the rendered result. It does not detect one-off
- * promo text in arbitrary colours or angles, or grey captions that touch the product or its shadow; two touching
- * items also read as one product in `consolidateSubjectMatte`. The review step is the check for those, and an
- * engine-written capability is the planned route.
+ * promo text in arbitrary colours or angles, grey captions that touch the product or its shadow, or very pale
+ * near-white detached objects (such as RGB 245 on white) outside an approved mark; two touching items also read
+ * as one product in `consolidateSubjectMatte`. The review step is the check for those, and an engine-written
+ * capability is the planned route.
  */
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)

@@ -14,7 +14,7 @@ import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_ENLARGEMENT_DE
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { muchSmallerProjectMethodPhotos, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
+import { BUTTON, marginMarkPreviewStyle, PRIMARY, SECTION } from './projectMethodsStyles';
 
 interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' | 'onUseOnDevice'> {
   readonly settings: HandBuiltMethodSettings;
@@ -294,11 +294,12 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
                 data-project-method-approved-margin-mark={mark.sha256}
                 key={mark.sha256}
               >
-                <span className="flex h-12 max-w-36 min-w-12 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
+                <span className="flex h-12 max-w-52 min-w-12 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
                   <img
                     alt={COPY.approvedMarginMarkAlt(index, mark.width, mark.height)}
                     className="max-h-full max-w-full object-contain"
                     src={`data:image/png;base64,${mark.pngBase64}`}
+                    style={marginMarkPreviewStyle(mark.width, mark.height, 200, 40)}
                   />
                 </span>
                 <button
