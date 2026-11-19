@@ -5,17 +5,26 @@ import {
   CAPABILITY_MASK_DEFAULT_THRESHOLDS,
   CAPABILITY_MASK_MAX_CLEAR_LEAK,
   CAPABILITY_MASK_MAX_EMPTY_FALSE_POSITIVE_FRACTION,
+  CAPABILITY_MASK_MAX_EXTRA_OUTSIDE_COVER_RATIO,
   CAPABILITY_MASK_MIN_CLEAR_REQUIRED,
   CAPABILITY_MASK_MIN_COVER_REQUIRED,
   CAPABILITY_MASK_MIN_IOU,
+  CAPABILITY_MIN_HELD_OUT_PHOTOS,
+  CAPABILITY_NEAR_DUPLICATE_CORRELATION,
+  clusterPhotosIntoFamilies,
+  computeGrayscaleCorrelation96,
+  computePhotoGrayscaleThumbnail96,
   resampleRgba8Deterministic,
+  resolveMaskThresholdPolicy,
   scoreMaskAgainstExpected,
   scoreMaskClearRequired,
   scoreMaskCoverRequired,
   scoreMaskIoU,
   scoreMeasurementAgainstExpected,
   scoreVerdictAgainstExpected,
+  splitItemsByFamily,
   summarizeExpectedAnswer,
+  validateExpectedAnswer,
 } from './capabilityScoring';
 
 function makeBoxMask(
@@ -35,6 +44,25 @@ function makeBoxMask(
   return mask;
 }
 
+function makePatternRgba(width: number, height: number, seed: number): Uint8Array {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const p = (y * width + x) * 4;
+      let v = 240;
+      if (seed === 0 && x < width / 2) v = 40;
+      else if (seed === 1 && y < height / 2) v = 40;
+      else if (seed === 2 && ((x + y) % 8) < 4) v = 40;
+      else if (seed === 3 && x > width / 3 && y > height / 3) v = 50;
+      rgba[p] = v;
+      rgba[p + 1] = v;
+      rgba[p + 2] = v;
+      rgba[p + 3] = 255;
+    }
+  }
+  return rgba;
+}
+
 describe('capabilityScoring', () => {
   it('exports fixed named threshold constants consistently', () => {
     expect(CAPABILITY_MASK_MIN_COVER_REQUIRED).toBe(0.85);
@@ -42,11 +70,15 @@ describe('capabilityScoring', () => {
     expect(CAPABILITY_MASK_MAX_CLEAR_LEAK).toBeCloseTo(1 - CAPABILITY_MASK_MIN_CLEAR_REQUIRED, 10);
     expect(CAPABILITY_MASK_MIN_IOU).toBe(0.70);
     expect(CAPABILITY_MASK_MAX_EMPTY_FALSE_POSITIVE_FRACTION).toBe(0.001);
+    expect(CAPABILITY_MASK_MAX_EXTRA_OUTSIDE_COVER_RATIO).toBe(1.0);
+    expect(CAPABILITY_MIN_HELD_OUT_PHOTOS).toBe(3);
+    expect(CAPABILITY_NEAR_DUPLICATE_CORRELATION).toBe(0.90);
     expect(CAPABILITY_MASK_DEFAULT_THRESHOLDS).toEqual({
       minCoverRequired: CAPABILITY_MASK_MIN_COVER_REQUIRED,
       minClearRequired: CAPABILITY_MASK_MIN_CLEAR_REQUIRED,
       minIoU: CAPABILITY_MASK_MIN_IOU,
       maxEmptyFalsePositiveFraction: CAPABILITY_MASK_MAX_EMPTY_FALSE_POSITIVE_FRACTION,
+      maxExtraOutsideCoverRatio: CAPABILITY_MASK_MAX_EXTRA_OUTSIDE_COVER_RATIO,
     });
   });
 
@@ -130,6 +162,7 @@ describe('capabilityScoring', () => {
     const resOutOfBounds = scoreMaskAgainstExpected(zero, 20, 20, {
       kind: 'mask',
       mustCoverBoxes: [{ x: 15, y: 15, width: 10, height: 10 }],
+      mustStayClearBoxes: [{ x: 0, y: 0, width: 5, height: 5 }],
     });
     expect(resOutOfBounds.passed).toBe(false);
     expect(resOutOfBounds.failureReason).toBe('invalid-cover-box');
@@ -144,6 +177,78 @@ describe('capabilityScoring', () => {
     const resEmptyFail = scoreMaskAgainstExpected(noisy, 20, 20, { kind: 'mask', expectEmpty: true });
     expect(resEmptyFail.passed).toBe(false);
     expect(resEmptyFail.failureReason).toContain('expected-empty-mask');
+  });
+
+  it('refuses looser-than-default mask thresholds without a named policy, refuses positives without required coverage/clear regions, and caps extra mask area outside cover boxes', () => {
+    const zero = new Uint8Array(20 * 20);
+
+    // Looser threshold without named policy is refused.
+    const loosePolicy = resolveMaskThresholdPolicy({ maskThresholds: { minCoverRequired: 0 } });
+    expect(loosePolicy.ok).toBe(false);
+    const looseRes = scoreMaskAgainstExpected(
+      zero,
+      20,
+      20,
+      {
+        kind: 'mask',
+        mustCoverBoxes: [{ x: 10, y: 10, width: 4, height: 4 }],
+        mustStayClearBoxes: [{ x: 0, y: 0, width: 6, height: 6 }],
+      },
+      { minCoverRequired: 0 },
+    );
+    expect(looseRes.passed).toBe(false);
+    expect(looseRes.failureReason).toBe('invalid-thresholds');
+
+    // Explicit named policy is accepted and carries its policyName.
+    const namedPolicy = resolveMaskThresholdPolicy({
+      thresholdPolicy: { name: 'smoke-loose-v1', overrides: { minCoverRequired: 0.5 } },
+    });
+    expect(namedPolicy.ok).toBe(true);
+    if (namedPolicy.ok) {
+      expect(namedPolicy.policy.policyName).toBe('smoke-loose-v1');
+      expect(namedPolicy.policy.thresholds.minCoverRequired).toBe(0.5);
+    }
+
+    // Tighter thresholds without a named policy are allowed.
+    const tighterPolicy = resolveMaskThresholdPolicy({ maskThresholds: { minCoverRequired: 0.95 } });
+    expect(tighterPolicy.ok).toBe(true);
+
+    // Positive with no required coverage (only clear box, not expectEmpty) is refused as invalid.
+    expect(
+      validateExpectedAnswer(
+        { kind: 'mask', mustCoverBoxes: [], mustStayClearBoxes: [{ x: 0, y: 0, width: 6, height: 6 }] },
+        20,
+        20,
+      ),
+    ).toBe('positive-mask-missing-required-coverage');
+
+    // Positive with cover box but no clear box and no reference mask is refused as invalid.
+    expect(
+      validateExpectedAnswer(
+        { kind: 'mask', mustCoverBoxes: [{ x: 10, y: 10, width: 4, height: 4 }] },
+        20,
+        20,
+      ),
+    ).toBe('positive-mask-missing-clear-boxes');
+
+    // Sloppy mask covering the 4x4 cover box (16 px) plus 104 extra pixels outside it fails extra-area cap.
+    const sloppy = makeBoxMask(20, 20, 8, 8, 20, 18); // 120 px total, 16 inside cover, 104 extra > 16
+    const sloppyRes = scoreMaskAgainstExpected(sloppy, 20, 20, {
+      kind: 'mask',
+      mustCoverBoxes: [{ x: 10, y: 10, width: 4, height: 4 }],
+      mustStayClearBoxes: [{ x: 0, y: 0, width: 6, height: 6 }],
+    });
+    expect(sloppyRes.passed).toBe(false);
+    expect(sloppyRes.failureReason).toContain('extra-mask-area-outside-cover');
+
+    // Tight mask with <= cover area extra pixels passes.
+    const tight = makeBoxMask(20, 20, 10, 10, 14, 15); // 20 px total, 16 inside cover, 4 extra <= 16
+    const tightRes = scoreMaskAgainstExpected(tight, 20, 20, {
+      kind: 'mask',
+      mustCoverBoxes: [{ x: 10, y: 10, width: 4, height: 4 }],
+      mustStayClearBoxes: [{ x: 0, y: 0, width: 6, height: 6 }],
+    });
+    expect(tightRes.passed).toBe(true);
   });
 
   it('scores measurements and verdicts fail-closed', () => {
@@ -175,6 +280,73 @@ describe('capabilityScoring', () => {
       pass: false,
     });
     expect(vFail.passed).toBe(false);
+  });
+
+  it('projects expected answer boxes onto declared primitive fields only, stripping attached properties, getters, and typed arrays', () => {
+    const secretPixels = new Uint8Array([9, 8, 7, 6]);
+    let getterCalled = false;
+    const hostileBox = { x: 1, y: 2, width: 3, height: 4, rgba: secretPixels };
+    Object.defineProperty(hostileBox, 'hidden', { enumerable: false, value: secretPixels });
+    Object.defineProperty(hostileBox, 'trap', {
+      enumerable: true,
+      get() {
+        getterCalled = true;
+        return secretPixels;
+      },
+    });
+
+    const summary = summarizeExpectedAnswer(
+      {
+        kind: 'mask',
+        mustCoverBoxes: [hostileBox],
+        mustStayClearBoxes: [hostileBox],
+      },
+      20,
+      20,
+    );
+    expect(getterCalled).toBe(false);
+    expect(summary.kind).toBe('mask');
+    if (summary.kind === 'mask') {
+      const box = summary.mustCoverBoxes[0] as unknown as Record<string, unknown>;
+      expect(Object.getOwnPropertyNames(box).sort()).toEqual(['height', 'width', 'x', 'y']);
+      expect('rgba' in box).toBe(false);
+      expect('hidden' in box).toBe(false);
+      expect('trap' in box).toBe(false);
+    }
+  });
+
+  it('clusters near-duplicate photos into whole families and never splits a family across samples and held-out', () => {
+    const a1 = makePatternRgba(32, 32, 0);
+    const a2 = a1.slice();
+    a2[0] = 45; // near-identical copy of a1
+    const b = makePatternRgba(32, 32, 1);
+    const c = makePatternRgba(32, 32, 2);
+    const d = makePatternRgba(32, 32, 3);
+
+    const tA1 = computePhotoGrayscaleThumbnail96({ width: 32, height: 32, rgba: a1 });
+    const tA2 = computePhotoGrayscaleThumbnail96({ width: 32, height: 32, rgba: a2 });
+    const tB = computePhotoGrayscaleThumbnail96({ width: 32, height: 32, rgba: b });
+    expect(computeGrayscaleCorrelation96(tA1, tA2)).toBeGreaterThanOrEqual(CAPABILITY_NEAR_DUPLICATE_CORRELATION);
+    expect(computeGrayscaleCorrelation96(tA1, tB)).toBeLessThan(CAPABILITY_NEAR_DUPLICATE_CORRELATION);
+
+    const items = [
+      { photo: { id: '01-a1', width: 32, height: 32, rgba: a1 } },
+      { photo: { id: '02-b', width: 32, height: 32, rgba: b } },
+      { photo: { id: '03-c', width: 32, height: 32, rgba: c } },
+      { photo: { id: '04-d', width: 32, height: 32, rgba: d } },
+      { photo: { id: '05-a2', width: 32, height: 32, rgba: a2 } },
+    ];
+    const families = clusterPhotosIntoFamilies(items);
+    expect(families).toHaveLength(4);
+    expect(families[0]!.map((x) => x.photo.id)).toEqual(['01-a1', '05-a2']);
+
+    const split = splitItemsByFamily(items, { minHeldOut: 3 });
+    const sampleIds = new Set(split.samples.map((x) => x.photo.id));
+    const heldIds = new Set(split.heldOut.map((x) => x.photo.id));
+    // Whole family {01-a1, 05-a2} stays on the same side.
+    expect(sampleIds.has('01-a1')).toBe(sampleIds.has('05-a2'));
+    expect(heldIds.has('01-a1')).toBe(heldIds.has('05-a2'));
+    expect(split.heldOut.length).toBeGreaterThanOrEqual(3);
   });
 
   it('summarizes expected answers without including pixel arrays and resamples deterministically', () => {

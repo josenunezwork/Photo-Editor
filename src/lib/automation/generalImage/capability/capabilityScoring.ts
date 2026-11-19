@@ -1,23 +1,30 @@
 /**
- * Pure, deterministic scoring and raster-downsampling helpers for `project-capability-v1` authoring
- * and proof verification.
+ * Pure, deterministic scoring, field projection, near-duplicate screening, family splitting, and
+ * raster-downsampling helpers for `project-capability-v1` authoring and proof verification.
  *
  * Supports all three capability task kinds (`mask`, `measure`, `verdict`) with fixed named
- * threshold constants for mask evaluation (`coverRequired`, `clearRequired`, `iou`). Also provides
- * deterministic integer box-area downsampling for `256 x 256` set-reduction rasters and optional
- * opt-in sample thumbnails.
+ * threshold constants for mask evaluation (`coverRequired`, `clearRequired`, `iou`,
+ * `maxEmptyFalsePositiveFraction`, `maxExtraOutsideCoverRatio`). Thresholds looser than the
+ * exported defaults are refused unless an explicit named policy is supplied. Positive mask examples
+ * must carry either a non-empty reference mask (IoU floor applies) or both cover-required and
+ * clear-required boxes (with extra mask area outside cover boxes capped).
  *
  * Fail direction: wrong-size masks, non-binary exclusion masks, out-of-bounds or degenerate boxes,
- * non-finite measurements, or missing expectations always score as `{ passed: false }` with an
- * explicit failure reason, never as a pass.
+ * positives without required coverage/clear regions, looser-than-default thresholds without a named
+ * policy, non-finite measurements, or missing expectations always score as `{ passed: false }` or
+ * return `null` fail-closed.
  *
  * Pointer: `src/lib/automation/generalImage/capability/capabilityAuthoring.ts` and
- * `capabilityProof.ts` call these scorers during sample tuning, held-out verification, and proof
+ * `capabilityProof.ts` call these helpers during authoring, held-out verification, and proof
  * re-verification.
  */
+import { hasPortableCredentialOrToken } from '@/lib/automation/core/planningGoalSafety';
+
 import {
   CAPABILITY_HARD_CEILINGS,
   CAPABILITY_VERDICT_REASONS,
+  type CapabilityMeasurementSpec,
+  type CapabilityRegionBound,
   type CapabilityValidatedResult,
 } from './capabilityProtocol';
 
@@ -36,11 +43,27 @@ export const CAPABILITY_MASK_MIN_IOU = 0.70;
 /** Maximum allowed false-positive pixel fraction when a negative-control photo expects an empty mask. */
 export const CAPABILITY_MASK_MAX_EMPTY_FALSE_POSITIVE_FRACTION = 0.001;
 
+/**
+ * Maximum ratio of masked pixels outside `mustCoverBoxes` relative to the total cover-box area
+ * (`1.0` means extra masked pixels outside cover boxes must be `<=` the cover area).
+ */
+export const CAPABILITY_MASK_MAX_EXTRA_OUTSIDE_COVER_RATIO = 1.0;
+
+/** Minimum number of held-out photos (and minimum distinct non-look-alike held-out photos) required for a proof. */
+export const CAPABILITY_MIN_HELD_OUT_PHOTOS = 3;
+
+/** Edge size (px) of the deterministic grayscale thumbnail used for near-duplicate screening and family clustering. */
+export const CAPABILITY_NEAR_DUPLICATE_THUMB_EDGE = 96;
+
+/** Grayscale Pearson correlation cutoff (`>= 0.90` on 96 x 96 thumbnails) marking a held-out photo as a look-alike. */
+export const CAPABILITY_NEAR_DUPLICATE_CORRELATION = 0.90;
+
 export interface CapabilityMaskThresholds {
   readonly minCoverRequired: number;
   readonly minClearRequired: number;
   readonly minIoU: number;
   readonly maxEmptyFalsePositiveFraction: number;
+  readonly maxExtraOutsideCoverRatio: number;
 }
 
 export const CAPABILITY_MASK_DEFAULT_THRESHOLDS: CapabilityMaskThresholds = Object.freeze({
@@ -48,7 +71,19 @@ export const CAPABILITY_MASK_DEFAULT_THRESHOLDS: CapabilityMaskThresholds = Obje
   minClearRequired: CAPABILITY_MASK_MIN_CLEAR_REQUIRED,
   minIoU: CAPABILITY_MASK_MIN_IOU,
   maxEmptyFalsePositiveFraction: CAPABILITY_MASK_MAX_EMPTY_FALSE_POSITIVE_FRACTION,
+  maxExtraOutsideCoverRatio: CAPABILITY_MASK_MAX_EXTRA_OUTSIDE_COVER_RATIO,
 });
+
+/** Explicit named threshold policy required whenever any mask threshold is looser than the exported default. */
+export interface CapabilityThresholdPolicy {
+  readonly name: string;
+  readonly overrides: Partial<CapabilityMaskThresholds>;
+}
+
+export interface ResolvedMaskThresholdPolicy {
+  readonly policyName: string | null;
+  readonly thresholds: CapabilityMaskThresholds;
+}
 
 export interface CapabilityMaskBox {
   readonly x: number;
@@ -88,6 +123,8 @@ export type CapabilityExpectedAnswer =
   | CapabilityMaskExpectedAnswer
   | CapabilityMeasureExpectedAnswer
   | CapabilityVerdictExpectedAnswer;
+
+export type CapabilityExpectedPolarity = 'positive' | 'negative' | 'neutral';
 
 export interface MaskCoverScore {
   readonly coveredPixels: number;
@@ -166,6 +203,58 @@ export type CapabilityExpectedSummary =
       readonly allowedReasonCodes: readonly number[];
     };
 
+const OWN = Object.prototype.hasOwnProperty;
+
+function normalizeNumber(value: number): number {
+  return Object.is(value, -0) ? 0 : value;
+}
+
+/** Reads an own data property without ever invoking getters or walking prototypes. */
+function readOwnData(obj: unknown, key: string): { readonly present: boolean; readonly value: unknown } {
+  if (typeof obj !== 'object' || obj === null) {
+    return { present: false, value: undefined };
+  }
+  const desc = Object.getOwnPropertyDescriptor(obj, key);
+  if (!desc) return { present: false, value: undefined };
+  if (!OWN.call(desc, 'value')) return { present: false, value: undefined };
+  return { present: true, value: desc.value };
+}
+
+function readOwnNumber(obj: unknown, key: string): number | null {
+  const prop = readOwnData(obj, key);
+  if (!prop.present || typeof prop.value !== 'number' || !Number.isFinite(prop.value)) return null;
+  return normalizeNumber(prop.value);
+}
+
+function readOwnOptionalNumber(obj: unknown, key: string): { readonly ok: boolean; readonly value: number | undefined } {
+  if (typeof obj !== 'object' || obj === null) return { ok: false, value: undefined };
+  const desc = Object.getOwnPropertyDescriptor(obj, key);
+  if (!desc) return { ok: true, value: undefined };
+  if (!OWN.call(desc, 'value')) return { ok: false, value: undefined };
+  if (desc.value === undefined) return { ok: true, value: undefined };
+  if (typeof desc.value !== 'number' || !Number.isFinite(desc.value)) return { ok: false, value: undefined };
+  return { ok: true, value: normalizeNumber(desc.value) };
+}
+
+function readOwnString(obj: unknown, key: string): string | null {
+  const prop = readOwnData(obj, key);
+  if (!prop.present || typeof prop.value !== 'string') return null;
+  return String(prop.value);
+}
+
+function readOwnNumberArray(arr: unknown, maxLen: number): readonly number[] | null {
+  if (!Array.isArray(arr) || arr.length > maxLen) return null;
+  const out: number[] = [];
+  for (let i = 0; i < arr.length; i += 1) {
+    const desc = Object.getOwnPropertyDescriptor(arr, String(i));
+    if (!desc || !OWN.call(desc, 'value') || typeof desc.value !== 'number' || !Number.isFinite(desc.value)) {
+      return null;
+    }
+    out.push(normalizeNumber(desc.value));
+  }
+  return Object.freeze(out);
+}
+
 function roundScore(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.round(value * 1_000_000) / 1_000_000;
@@ -181,17 +270,185 @@ function validDimensions(width: number, height: number): boolean {
     && width * height <= CAPABILITY_HARD_CEILINGS.maxInputPixels;
 }
 
+/** Projects a box onto its four declared numeric fields, dropping extra properties and avoiding getters. */
+export function projectMaskBox(box: unknown): CapabilityMaskBox | null {
+  const x = readOwnNumber(box, 'x');
+  const y = readOwnNumber(box, 'y');
+  const width = readOwnNumber(box, 'width');
+  const height = readOwnNumber(box, 'height');
+  if (x === null || y === null || width === null || height === null) return null;
+  return Object.freeze({ x, y, width, height });
+}
+
+/** Projects a region bound onto its declared primitive fields only. */
+export function projectRegionBound(bound: unknown): CapabilityRegionBound | null {
+  const scope = readOwnString(bound, 'scope');
+  const maxChangedFraction = readOwnNumber(bound, 'maxChangedFraction');
+  if (
+    (scope !== 'corners' && scope !== 'border-band' && scope !== 'exterior-only' && scope !== 'full-frame')
+    || maxChangedFraction === null
+    || maxChangedFraction < CAPABILITY_HARD_CEILINGS.minChangedFraction
+    || maxChangedFraction > CAPABILITY_HARD_CEILINGS.maxChangedFraction
+  ) {
+    return null;
+  }
+  return Object.freeze({ scope, maxChangedFraction });
+}
+
+/** Projects a measurement spec onto its three declared numeric fields only. */
+export function projectMeasurementSpec(spec: unknown): CapabilityMeasurementSpec | null {
+  const count = readOwnNumber(spec, 'count');
+  const min = readOwnNumber(spec, 'min');
+  const max = readOwnNumber(spec, 'max');
+  if (
+    count === null
+    || !Number.isSafeInteger(count)
+    || count < 1
+    || count > CAPABILITY_HARD_CEILINGS.maxMeasurementCount
+    || min === null
+    || max === null
+    || min < -CAPABILITY_HARD_CEILINGS.maxMeasurementMagnitude
+    || max > CAPABILITY_HARD_CEILINGS.maxMeasurementMagnitude
+    || min > max
+  ) {
+    return null;
+  }
+  return Object.freeze({ count, min, max });
+}
+
 export function isValidMaskBox(box: CapabilityMaskBox, width: number, height: number): boolean {
-  return Number.isSafeInteger(box.x)
-    && Number.isSafeInteger(box.y)
-    && Number.isSafeInteger(box.width)
-    && Number.isSafeInteger(box.height)
-    && box.x >= 0
-    && box.y >= 0
-    && box.width >= 1
-    && box.height >= 1
-    && box.x + box.width <= width
-    && box.y + box.height <= height;
+  const projected = projectMaskBox(box);
+  if (!projected) return false;
+  return Number.isSafeInteger(projected.x)
+    && Number.isSafeInteger(projected.y)
+    && Number.isSafeInteger(projected.width)
+    && Number.isSafeInteger(projected.height)
+    && projected.x >= 0
+    && projected.y >= 0
+    && projected.width >= 1
+    && projected.height >= 1
+    && projected.x + projected.width <= width
+    && projected.y + projected.height <= height;
+}
+
+export function isValidThresholdPolicyName(value: unknown): value is string {
+  return typeof value === 'string'
+    && /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/.test(value)
+    && !hasPortableCredentialOrToken(value);
+}
+
+export function isMaskThresholdsAtLeastAsStrictAsDefault(thresholds: CapabilityMaskThresholds): boolean {
+  return thresholds.minCoverRequired >= CAPABILITY_MASK_MIN_COVER_REQUIRED
+    && thresholds.minClearRequired >= CAPABILITY_MASK_MIN_CLEAR_REQUIRED
+    && thresholds.minIoU >= CAPABILITY_MASK_MIN_IOU
+    && thresholds.maxEmptyFalsePositiveFraction <= CAPABILITY_MASK_MAX_EMPTY_FALSE_POSITIVE_FRACTION
+    && thresholds.maxExtraOutsideCoverRatio <= CAPABILITY_MASK_MAX_EXTRA_OUTSIDE_COVER_RATIO;
+}
+
+export function projectMaskThresholds(input: unknown): CapabilityMaskThresholds | null {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return null;
+  const minCoverRequired = readOwnNumber(input, 'minCoverRequired');
+  const minClearRequired = readOwnNumber(input, 'minClearRequired');
+  const minIoU = readOwnNumber(input, 'minIoU');
+  const maxEmptyFalsePositiveFraction = readOwnNumber(input, 'maxEmptyFalsePositiveFraction');
+  const maxExtraOutsideCoverRatio = readOwnNumber(input, 'maxExtraOutsideCoverRatio');
+  if (
+    minCoverRequired === null || minCoverRequired < 0 || minCoverRequired > 1
+    || minClearRequired === null || minClearRequired < 0 || minClearRequired > 1
+    || minIoU === null || minIoU < 0 || minIoU > 1
+    || maxEmptyFalsePositiveFraction === null
+    || maxEmptyFalsePositiveFraction < 0
+    || maxEmptyFalsePositiveFraction > 1
+    || maxExtraOutsideCoverRatio === null
+    || maxExtraOutsideCoverRatio < 0
+    || maxExtraOutsideCoverRatio > 100
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    minCoverRequired,
+    minClearRequired,
+    minIoU,
+    maxEmptyFalsePositiveFraction,
+    maxExtraOutsideCoverRatio,
+  });
+}
+
+function projectPartialMaskThresholds(overrides: unknown): CapabilityMaskThresholds | null {
+  if (overrides === undefined) return CAPABILITY_MASK_DEFAULT_THRESHOLDS;
+  if (typeof overrides !== 'object' || overrides === null || Array.isArray(overrides)) return null;
+  const cov = readOwnOptionalNumber(overrides, 'minCoverRequired');
+  const clr = readOwnOptionalNumber(overrides, 'minClearRequired');
+  const iou = readOwnOptionalNumber(overrides, 'minIoU');
+  const emp = readOwnOptionalNumber(overrides, 'maxEmptyFalsePositiveFraction');
+  const ext = readOwnOptionalNumber(overrides, 'maxExtraOutsideCoverRatio');
+  if (!cov.ok || !clr.ok || !iou.ok || !emp.ok || !ext.ok) return null;
+
+  return projectMaskThresholds({
+    minCoverRequired: cov.value ?? CAPABILITY_MASK_MIN_COVER_REQUIRED,
+    minClearRequired: clr.value ?? CAPABILITY_MASK_MIN_CLEAR_REQUIRED,
+    minIoU: iou.value ?? CAPABILITY_MASK_MIN_IOU,
+    maxEmptyFalsePositiveFraction: emp.value ?? CAPABILITY_MASK_MAX_EMPTY_FALSE_POSITIVE_FRACTION,
+    maxExtraOutsideCoverRatio: ext.value ?? CAPABILITY_MASK_MAX_EXTRA_OUTSIDE_COVER_RATIO,
+  });
+}
+
+/**
+ * Resolves effective mask thresholds and enforces that thresholds looser than the exported
+ * defaults are refused unless the caller supplies an explicit named `thresholdPolicy`.
+ */
+export function resolveMaskThresholdPolicy(input?: {
+  readonly maskThresholds?: Partial<CapabilityMaskThresholds>;
+  readonly thresholdPolicy?: CapabilityThresholdPolicy;
+}): { readonly ok: true; readonly policy: ResolvedMaskThresholdPolicy } | { readonly ok: false; readonly reason: string } {
+  const hasThresholds = input?.maskThresholds !== undefined;
+  const hasPolicy = input?.thresholdPolicy !== undefined;
+
+  if (hasThresholds && hasPolicy) {
+    return { ok: false, reason: 'conflicting-threshold-policy-and-overrides' };
+  }
+
+  if (hasPolicy) {
+    const rawPolicy = input!.thresholdPolicy;
+    const name = readOwnString(rawPolicy, 'name');
+    if (!isValidThresholdPolicyName(name)) {
+      return { ok: false, reason: 'invalid-threshold-policy-name' };
+    }
+    const rawOverrides = readOwnData(rawPolicy, 'overrides');
+    if (!rawOverrides.present || typeof rawOverrides.value !== 'object' || rawOverrides.value === null) {
+      return { ok: false, reason: 'invalid-threshold-policy-overrides' };
+    }
+    const thresholds = projectPartialMaskThresholds(rawOverrides.value);
+    if (!thresholds) {
+      return { ok: false, reason: 'invalid-mask-thresholds' };
+    }
+    return {
+      ok: true,
+      policy: Object.freeze({ policyName: name, thresholds }),
+    };
+  }
+
+  const thresholds = projectPartialMaskThresholds(input?.maskThresholds);
+  if (!thresholds) {
+    return { ok: false, reason: 'invalid-mask-thresholds' };
+  }
+  if (!isMaskThresholdsAtLeastAsStrictAsDefault(thresholds)) {
+    return { ok: false, reason: 'mask-thresholds-looser-than-default' };
+  }
+  return {
+    ok: true,
+    policy: Object.freeze({ policyName: null, thresholds }),
+  };
+}
+
+export function resolveMaskThresholds(
+  overrides?: Partial<CapabilityMaskThresholds>,
+  allowLooser = false,
+): CapabilityMaskThresholds | null {
+  const thresholds = projectPartialMaskThresholds(overrides);
+  if (!thresholds) return null;
+  if (!allowLooser && !isMaskThresholdsAtLeastAsStrictAsDefault(thresholds)) return null;
+  return thresholds;
 }
 
 function rasterizeBoxes(
@@ -201,8 +458,8 @@ function rasterizeBoxes(
 ): Uint8Array | null {
   const out = new Uint8Array(width * height);
   for (let i = 0; i < boxes.length; i += 1) {
-    const box = boxes[i]!;
-    if (!isValidMaskBox(box, width, height)) return null;
+    const box = projectMaskBox(boxes[i]);
+    if (!box || !isValidMaskBox(box, width, height)) return null;
     const xEnd = box.x + box.width;
     const yEnd = box.y + box.height;
     for (let y = box.y; y < yEnd; y += 1) {
@@ -232,6 +489,29 @@ function validateMaskArray(
     }
   }
   return null;
+}
+
+function countNonZeroBytes(buf: Uint8Array): number {
+  let count = 0;
+  for (let i = 0; i < buf.length; i += 1) {
+    if (buf[i]! > 0) count += 1;
+  }
+  return count;
+}
+
+/** Classifies an expected answer as positive, negative, or neutral (for measure tasks). */
+export function classifyExpectedPolarity(expected: CapabilityExpectedAnswer): CapabilityExpectedPolarity {
+  if (expected.kind === 'mask') {
+    if (expected.expectEmpty === true) return 'negative';
+    if (expected.referenceMask !== undefined) {
+      return countNonZeroBytes(expected.referenceMask) === 0 ? 'negative' : 'positive';
+    }
+    return 'positive';
+  }
+  if (expected.kind === 'verdict') {
+    return expected.pass ? 'positive' : 'negative';
+  }
+  return 'neutral';
 }
 
 /**
@@ -280,7 +560,8 @@ export function scoreMaskCoverRequired(
 
   let worstBoxFraction = 1;
   for (let b = 0; b < target.length; b += 1) {
-    const box = target[b]!;
+    const box = projectMaskBox(target[b]);
+    if (!box) return null;
     const area = box.width * box.height;
     let covered = 0;
     for (let y = box.y; y < box.y + box.height; y += 1) {
@@ -385,103 +666,126 @@ export function scoreMaskIoU(
   });
 }
 
-export function resolveMaskThresholds(
-  overrides?: Partial<CapabilityMaskThresholds>,
-): CapabilityMaskThresholds | null {
-  const minCoverRequired = overrides?.minCoverRequired ?? CAPABILITY_MASK_MIN_COVER_REQUIRED;
-  const minClearRequired = overrides?.minClearRequired ?? CAPABILITY_MASK_MIN_CLEAR_REQUIRED;
-  const minIoU = overrides?.minIoU ?? CAPABILITY_MASK_MIN_IOU;
-  const maxEmptyFalsePositiveFraction =
-    overrides?.maxEmptyFalsePositiveFraction ?? CAPABILITY_MASK_MAX_EMPTY_FALSE_POSITIVE_FRACTION;
-  if (
-    !Number.isFinite(minCoverRequired) || minCoverRequired < 0 || minCoverRequired > 1
-    || !Number.isFinite(minClearRequired) || minClearRequired < 0 || minClearRequired > 1
-    || !Number.isFinite(minIoU) || minIoU < 0 || minIoU > 1
-    || !Number.isFinite(maxEmptyFalsePositiveFraction)
-    || maxEmptyFalsePositiveFraction < 0
-    || maxEmptyFalsePositiveFraction > 1
-  ) {
-    return null;
-  }
-  return Object.freeze({
-    minCoverRequired,
-    minClearRequired,
-    minIoU,
-    maxEmptyFalsePositiveFraction,
-  });
-}
-
 export function validateExpectedAnswer(
   expected: CapabilityExpectedAnswer,
   width: number,
   height: number,
 ): string | null {
   if (!validDimensions(width, height)) return 'invalid-dimensions';
+  if (!expected || typeof expected !== 'object') return 'invalid-expectation';
+
   if (expected.kind === 'mask') {
     const hasRef = expected.referenceMask !== undefined;
-    const hasCover = (expected.mustCoverBoxes?.length ?? 0) > 0;
-    const hasClear = (expected.mustStayClearBoxes?.length ?? 0) > 0;
+    const hasCover = Array.isArray(expected.mustCoverBoxes) && expected.mustCoverBoxes.length > 0;
+    const hasClear = Array.isArray(expected.mustStayClearBoxes) && expected.mustStayClearBoxes.length > 0;
     const hasEmpty = expected.expectEmpty === true;
+
     if (!hasRef && !hasCover && !hasClear && !hasEmpty) {
       return 'missing-mask-expectation';
     }
+
+    let refPositives = 0;
     if (hasRef) {
       if (!(expected.referenceMask instanceof Uint8Array) || expected.referenceMask.length !== width * height) {
         return 'wrong-reference-mask-size';
       }
+      refPositives = countNonZeroBytes(expected.referenceMask);
     }
-    if (expected.mustCoverBoxes) {
-      for (const box of expected.mustCoverBoxes) {
-        if (!isValidMaskBox(box, width, height)) return 'invalid-cover-box';
+
+    if (expected.mustCoverBoxes !== undefined) {
+      if (!Array.isArray(expected.mustCoverBoxes)) return 'invalid-cover-box';
+      for (let i = 0; i < expected.mustCoverBoxes.length; i += 1) {
+        const box = projectMaskBox(expected.mustCoverBoxes[i]);
+        if (!box || !isValidMaskBox(box, width, height)) return 'invalid-cover-box';
       }
     }
-    if (expected.mustStayClearBoxes) {
-      for (const box of expected.mustStayClearBoxes) {
-        if (!isValidMaskBox(box, width, height)) return 'invalid-clear-box';
+
+    if (expected.mustStayClearBoxes !== undefined) {
+      if (!Array.isArray(expected.mustStayClearBoxes)) return 'invalid-clear-box';
+      for (let i = 0; i < expected.mustStayClearBoxes.length; i += 1) {
+        const box = projectMaskBox(expected.mustStayClearBoxes[i]);
+        if (!box || !isValidMaskBox(box, width, height)) return 'invalid-clear-box';
       }
+    }
+
+    if (hasEmpty) {
+      if (hasCover || refPositives > 0) {
+        return 'conflicting-empty-and-positive-mask-expectation';
+      }
+      return null;
+    }
+
+    // Negative control specified via an all-zero reference mask is valid unless conflicting cover boxes exist.
+    if (hasRef && refPositives === 0) {
+      if (hasCover) return 'conflicting-empty-and-positive-mask-expectation';
+      return null;
+    }
+
+    // Positive mask example: must carry either a non-empty reference mask (IoU floor applies)
+    // OR both cover-required AND clear-required boxes (with extra-area cap enforced during scoring).
+    if (hasRef && refPositives > 0) {
+      return null;
+    }
+    if (!hasCover) {
+      return 'positive-mask-missing-required-coverage';
+    }
+    if (!hasClear) {
+      return 'positive-mask-missing-clear-boxes';
     }
     return null;
   }
 
   if (expected.kind === 'measure') {
-    if (
-      expected.min.length === 0
-      || expected.min.length > CAPABILITY_HARD_CEILINGS.maxMeasurementCount
-      || expected.min.length !== expected.max.length
-    ) {
+    const minArr = readOwnNumberArray(expected.min, CAPABILITY_HARD_CEILINGS.maxMeasurementCount);
+    const maxArr = readOwnNumberArray(expected.max, CAPABILITY_HARD_CEILINGS.maxMeasurementCount);
+    if (!minArr || !maxArr || minArr.length === 0 || minArr.length !== maxArr.length) {
       return 'invalid-measurement-expectation';
     }
-    for (let i = 0; i < expected.min.length; i += 1) {
-      const lo = expected.min[i]!;
-      const hi = expected.max[i]!;
-      if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo > hi) {
+    for (let i = 0; i < minArr.length; i += 1) {
+      if (minArr[i]! > maxArr[i]!) {
         return 'invalid-measurement-bounds';
       }
     }
     return null;
   }
 
-  if (typeof expected.pass !== 'boolean') return 'invalid-verdict-expectation';
-  if (expected.allowedReasonCodes) {
-    for (const code of expected.allowedReasonCodes) {
-      if (!Number.isSafeInteger(code) || code < 0 || code >= CAPABILITY_VERDICT_REASONS.length) {
-        return 'invalid-verdict-reason-code';
+  if (expected.kind === 'verdict') {
+    if (typeof expected.pass !== 'boolean') return 'invalid-verdict-expectation';
+    if (expected.allowedReasonCodes !== undefined) {
+      const codes = readOwnNumberArray(expected.allowedReasonCodes, CAPABILITY_VERDICT_REASONS.length);
+      if (!codes) return 'invalid-verdict-reason-code';
+      for (let i = 0; i < codes.length; i += 1) {
+        const code = codes[i]!;
+        if (!Number.isSafeInteger(code) || code < 0 || code >= CAPABILITY_VERDICT_REASONS.length) {
+          return 'invalid-verdict-reason-code';
+        }
       }
     }
+    return null;
   }
-  return null;
+
+  return 'invalid-expectation';
+}
+
+function isResolvedPolicy(
+  value: Partial<CapabilityMaskThresholds> | ResolvedMaskThresholdPolicy | undefined,
+): value is ResolvedMaskThresholdPolicy {
+  return typeof value === 'object'
+    && value !== null
+    && OWN.call(value, 'policyName')
+    && OWN.call(value, 'thresholds');
 }
 
 /**
  * Evaluates a candidate mask against a reference mask, cover/clear boxes, or an empty-mask target.
- * Fails closed on any shape, value, or expectation error.
+ * Fails closed on any shape, value, threshold-policy, extra-area, or expectation error.
  */
 export function scoreMaskAgainstExpected(
   mask: Uint8Array,
   width: number,
   height: number,
   expected: CapabilityMaskExpectedAnswer,
-  thresholdsInput?: Partial<CapabilityMaskThresholds>,
+  thresholdsInput?: Partial<CapabilityMaskThresholds> | ResolvedMaskThresholdPolicy,
   binaryOnly = true,
 ): CapabilityMaskScore {
   const totalPixels = validDimensions(width, height) ? width * height : 0;
@@ -503,7 +807,13 @@ export function scoreMaskAgainstExpected(
   const expectedErr = validateExpectedAnswer(expected, width, height);
   if (expectedErr !== null) return fail(expectedErr);
 
-  const thresholds = resolveMaskThresholds(thresholdsInput);
+  let thresholds: CapabilityMaskThresholds | null;
+  if (isResolvedPolicy(thresholdsInput)) {
+    const allowLooser = thresholdsInput.policyName !== null && isValidThresholdPolicyName(thresholdsInput.policyName);
+    thresholds = resolveMaskThresholds(thresholdsInput.thresholds, allowLooser);
+  } else {
+    thresholds = resolveMaskThresholds(thresholdsInput, false);
+  }
   if (!thresholds) return fail('invalid-thresholds');
 
   let maskedPixels = 0;
@@ -570,6 +880,17 @@ export function scoreMaskAgainstExpected(
     coverRequired = Math.min(coverRequired, effectiveCover);
     if (effectiveCover < thresholds.minCoverRequired) {
       reasons.push(`cover-box-below-bar: ${effectiveCover} < ${thresholds.minCoverRequired}`);
+    }
+
+    // Cap extra masked area outside cover boxes so a sloppy over-broad mask cannot pass box-based scoring.
+    if (expected.referenceMask === undefined) {
+      const extraPixels = Math.max(0, maskedPixels - coverRes.coveredPixels);
+      const maxAllowedExtra = Math.floor(coverRes.requiredPixels * thresholds.maxExtraOutsideCoverRatio);
+      if (extraPixels > maxAllowedExtra) {
+        reasons.push(
+          `extra-mask-area-outside-cover: ${extraPixels} > ${maxAllowedExtra} (coverArea=${coverRes.requiredPixels})`,
+        );
+      }
     }
   }
 
@@ -705,7 +1026,7 @@ export function scoreValidatedResult(
   width: number,
   height: number,
   expected: CapabilityExpectedAnswer,
-  maskThresholds?: Partial<CapabilityMaskThresholds>,
+  maskThresholds?: Partial<CapabilityMaskThresholds> | ResolvedMaskThresholdPolicy,
 ): CapabilityPhotoScore {
   if (expected.kind === 'mask') {
     if (result.kind !== 'exclusion-mask' && result.kind !== 'subject-mask') {
@@ -757,7 +1078,10 @@ export function scoreValidatedResult(
   return scoreVerdictAgainstExpected(result, expected);
 }
 
-/** Summarizes an expected answer without leaking pixel arrays (safe for author requests). */
+/**
+ * Summarizes an expected answer by projecting strictly onto declared primitive fields so no
+ * caller-attached extra properties, getters, or typed arrays can ever reach an author request.
+ */
 export function summarizeExpectedAnswer(
   expected: CapabilityExpectedAnswer,
   width: number,
@@ -765,40 +1089,59 @@ export function summarizeExpectedAnswer(
 ): CapabilityExpectedSummary {
   if (expected.kind === 'mask') {
     let referencePositivePixels = 0;
-    if (expected.referenceMask) {
+    if (expected.referenceMask instanceof Uint8Array) {
       const limit = Math.min(expected.referenceMask.length, width * height);
       for (let i = 0; i < limit; i += 1) {
         if (expected.referenceMask[i]! > 0) referencePositivePixels += 1;
       }
     }
+    const mustCoverBoxes: CapabilityMaskBox[] = [];
+    if (Array.isArray(expected.mustCoverBoxes)) {
+      for (let i = 0; i < expected.mustCoverBoxes.length; i += 1) {
+        const projected = projectMaskBox(expected.mustCoverBoxes[i]);
+        if (projected) mustCoverBoxes.push(projected);
+      }
+    }
+    const mustStayClearBoxes: CapabilityMaskBox[] = [];
+    if (Array.isArray(expected.mustStayClearBoxes)) {
+      for (let i = 0; i < expected.mustStayClearBoxes.length; i += 1) {
+        const projected = projectMaskBox(expected.mustStayClearBoxes[i]);
+        if (projected) mustStayClearBoxes.push(projected);
+      }
+    }
     const mode = expected.referenceMask !== undefined
       ? 'reference-mask'
-      : expected.expectEmpty === true && (expected.mustCoverBoxes?.length ?? 0) === 0
+      : expected.expectEmpty === true && mustCoverBoxes.length === 0
         ? 'empty'
         : 'boxes';
     return Object.freeze({
       kind: 'mask',
       mode,
       referencePositivePixels,
-      mustCoverBoxes: Object.freeze((expected.mustCoverBoxes ?? []).map((b) => Object.freeze({ ...b }))),
-      mustStayClearBoxes: Object.freeze((expected.mustStayClearBoxes ?? []).map((b) => Object.freeze({ ...b }))),
+      mustCoverBoxes: Object.freeze(mustCoverBoxes),
+      mustStayClearBoxes: Object.freeze(mustStayClearBoxes),
       expectEmpty: expected.expectEmpty === true,
     });
   }
 
   if (expected.kind === 'measure') {
+    const min = readOwnNumberArray(expected.min, CAPABILITY_HARD_CEILINGS.maxMeasurementCount) ?? Object.freeze([]);
+    const max = readOwnNumberArray(expected.max, CAPABILITY_HARD_CEILINGS.maxMeasurementCount) ?? Object.freeze([]);
     return Object.freeze({
       kind: 'measure',
-      count: expected.min.length,
-      min: Object.freeze([...expected.min]),
-      max: Object.freeze([...expected.max]),
+      count: min.length,
+      min,
+      max,
     });
   }
 
+  const allowed = expected.allowedReasonCodes !== undefined
+    ? (readOwnNumberArray(expected.allowedReasonCodes, CAPABILITY_VERDICT_REASONS.length) ?? Object.freeze([]))
+    : Object.freeze([]);
   return Object.freeze({
     kind: 'verdict',
-    pass: expected.pass,
-    allowedReasonCodes: Object.freeze([...(expected.allowedReasonCodes ?? [])]),
+    pass: Boolean(expected.pass),
+    allowedReasonCodes: allowed,
   });
 }
 
@@ -876,5 +1219,249 @@ export function buildSampleThumbnailRgba8(
     width: dstWidth,
     height: dstHeight,
     rgba: resampleRgba8Deterministic(rgba, width, height, dstWidth, dstHeight),
+  });
+}
+
+/** Computes a deterministic 96 x 96 Rec.601 grayscale thumbnail for near-duplicate screening. */
+export function computePhotoGrayscaleThumbnail96(photo: {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+}): Float64Array {
+  const edge = CAPABILITY_NEAR_DUPLICATE_THUMB_EDGE;
+  const small = resampleRgba8Deterministic(photo.rgba, photo.width, photo.height, edge, edge);
+  const gray = new Float64Array(edge * edge);
+  for (let i = 0; i < gray.length; i += 1) {
+    const p = i * 4;
+    gray[i] = 0.299 * small[p]! + 0.587 * small[p + 1]! + 0.114 * small[p + 2]!;
+  }
+  return gray;
+}
+
+/** Computes Pearson correlation between two 96 x 96 grayscale thumbnails (`[-1, 1]`). */
+export function computeGrayscaleCorrelation96(a: Float64Array, b: Float64Array): number {
+  const n = a.length;
+  if (n === 0 || n !== b.length) return 0;
+  let meanA = 0;
+  let meanB = 0;
+  for (let i = 0; i < n; i += 1) {
+    meanA += a[i]!;
+    meanB += b[i]!;
+  }
+  meanA /= n;
+  meanB /= n;
+
+  let cov = 0;
+  let varA = 0;
+  let varB = 0;
+  for (let i = 0; i < n; i += 1) {
+    const da = a[i]! - meanA;
+    const db = b[i]! - meanB;
+    cov += da * db;
+    varA += da * da;
+    varB += db * db;
+  }
+
+  if (varA <= 1e-12 && varB <= 1e-12) {
+    return Math.abs(meanA - meanB) <= 1e-6 ? 1 : 0;
+  }
+  if (varA <= 1e-12 || varB <= 1e-12) return 0;
+  const corr = cov / Math.sqrt(varA * varB);
+  return Math.max(-1, Math.min(1, corr));
+}
+
+export function isNearDuplicatePhoto96(
+  thumbA: Float64Array,
+  thumbB: Float64Array,
+  threshold = CAPABILITY_NEAR_DUPLICATE_CORRELATION,
+): boolean {
+  return computeGrayscaleCorrelation96(thumbA, thumbB) >= threshold;
+}
+
+export interface FamilySplitPhotoItem {
+  readonly photo: {
+    readonly id: string;
+    readonly width: number;
+    readonly height: number;
+    readonly rgba: Uint8Array;
+  };
+  readonly photoDigest?: string;
+}
+
+/**
+ * Deterministically clusters photos into similarity families (single-linkage connected components
+ * where exact content-digest equality or 96 x 96 grayscale correlation >= `threshold` links two
+ * photos into the same family). Members within each family and families overall are sorted by id.
+ */
+export function clusterPhotosIntoFamilies<T extends FamilySplitPhotoItem>(
+  items: readonly T[],
+  threshold = CAPABILITY_NEAR_DUPLICATE_CORRELATION,
+): readonly (readonly T[])[] {
+  const sorted = [...items].sort((a, b) => (a.photo.id < b.photo.id ? -1 : a.photo.id > b.photo.id ? 1 : 0));
+  const n = sorted.length;
+  if (n === 0) return Object.freeze([]);
+
+  const thumbs = sorted.map((item) => computePhotoGrayscaleThumbnail96(item.photo));
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (x: number): number => {
+    let cur = x;
+    while (parent[cur] !== cur) {
+      parent[cur] = parent[parent[cur]!]!;
+      cur = parent[cur]!;
+    }
+    return cur;
+  };
+  const union = (a: number, b: number): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra === rb) return;
+    if (ra < rb) parent[rb] = ra;
+    else parent[ra] = rb;
+  };
+
+  for (let i = 0; i < n; i += 1) {
+    for (let j = i + 1; j < n; j += 1) {
+      const sameDigest = sorted[i]!.photoDigest !== undefined
+        && sorted[j]!.photoDigest !== undefined
+        && sorted[i]!.photoDigest === sorted[j]!.photoDigest;
+      if (sameDigest || isNearDuplicatePhoto96(thumbs[i]!, thumbs[j]!, threshold)) {
+        union(i, j);
+      }
+    }
+  }
+
+  const byRoot = new Map<number, T[]>();
+  for (let i = 0; i < n; i += 1) {
+    const r = find(i);
+    let group = byRoot.get(r);
+    if (!group) {
+      group = [];
+      byRoot.set(r, group);
+    }
+    group.push(sorted[i]!);
+  }
+
+  const families = Array.from(byRoot.values()).map((group) => Object.freeze(group));
+  families.sort((a, b) => (a[0]!.photo.id < b[0]!.photo.id ? -1 : a[0]!.photo.id > b[0]!.photo.id ? 1 : 0));
+  return Object.freeze(families);
+}
+
+/**
+ * Deterministically splits items into `samples` and `heldOut` by whole similarity family so no
+ * exact duplicate or near-duplicate family is ever split across samples and held-out.
+ * When `classifyPolarity` is supplied, positive and negative families are distributed across both
+ * sides when enough distinct families exist while honouring `minHeldOut` as closely as possible.
+ */
+export function splitItemsByFamily<T extends FamilySplitPhotoItem>(
+  items: readonly T[],
+  options?: {
+    readonly targetSampleCount?: number;
+    readonly minHeldOut?: number;
+    readonly threshold?: number;
+    readonly classifyPolarity?: (item: T) => CapabilityExpectedPolarity;
+  },
+): {
+  readonly samples: readonly T[];
+  readonly heldOut: readonly T[];
+  readonly families: readonly (readonly T[])[];
+} {
+  const families = clusterPhotosIntoFamilies(items, options?.threshold ?? CAPABILITY_NEAR_DUPLICATE_CORRELATION);
+  const total = items.length;
+  const minHeldOut = options?.minHeldOut ?? CAPABILITY_MIN_HELD_OUT_PHOTOS;
+  const targetSamples = options?.targetSampleCount ?? Math.max(1, Math.min(total - minHeldOut, Math.floor(total / 2)));
+
+  const classify = options?.classifyPolarity;
+  const sampleFamilies: Array<readonly T[]> = [];
+  const heldOutFamilies: Array<readonly T[]> = [];
+
+  if (!classify) {
+    let sampleCount = 0;
+    let remainingItems = total;
+    for (const fam of families) {
+      remainingItems -= fam.length;
+      if (sampleCount === 0 || (sampleCount < targetSamples && remainingItems >= minHeldOut)) {
+        sampleFamilies.push(fam);
+        sampleCount += fam.length;
+      } else {
+        heldOutFamilies.push(fam);
+      }
+    }
+  } else {
+    const posFamilies: Array<readonly T[]> = [];
+    const negFamilies: Array<readonly T[]> = [];
+    const neutralFamilies: Array<readonly T[]> = [];
+
+    for (const fam of families) {
+      let hasPos = false;
+      let hasNeg = false;
+      for (const item of fam) {
+        const p = classify(item);
+        if (p === 'positive') hasPos = true;
+        else if (p === 'negative') hasNeg = true;
+      }
+      if (hasPos) posFamilies.push(fam);
+      else if (hasNeg) negFamilies.push(fam);
+      else neutralFamilies.push(fam);
+    }
+
+    const sampleFraction = total > 0 ? Math.max(0.1, Math.min(0.9, targetSamples / total)) : 0.5;
+    const assignBucket = (bucket: readonly (readonly T[])[], ensureHeldOutMin: number): void => {
+      if (bucket.length === 0) return;
+      if (bucket.length === 1) {
+        sampleFamilies.push(bucket[0]!);
+        return;
+      }
+      const bucketItems = bucket.reduce((acc, f) => acc + f.length, 0);
+      const targetBucketSamples = Math.max(1, Math.round(bucketItems * sampleFraction));
+      let bucketSampleItems = 0;
+      let remainingFamilies = bucket.length;
+      let remainingItems = bucketItems;
+
+      for (const fam of bucket) {
+        remainingFamilies -= 1;
+        remainingItems -= fam.length;
+        const mustLeaveForHeldOut = remainingFamilies < ensureHeldOutMin;
+        if (!mustLeaveForHeldOut && (bucketSampleItems === 0 || bucketSampleItems < targetBucketSamples)) {
+          sampleFamilies.push(fam);
+          bucketSampleItems += fam.length;
+        } else {
+          heldOutFamilies.push(fam);
+        }
+      }
+      // Guarantee at least one family goes to held-out when bucket has >= 2 families.
+      if (ensureHeldOutMin > 0 && remainingItems === 0 && sampleFamilies.length > 1) {
+        const moved = sampleFamilies.pop();
+        if (moved) heldOutFamilies.push(moved);
+      }
+    };
+
+    // Split positive families first (reserving at least 1 positive family for held-out when >= 2 exist).
+    assignBucket(posFamilies, posFamilies.length >= 2 ? 1 : 0);
+    // Split negative-only families (reserving at least 1 negative family for held-out when >= 2 exist).
+    assignBucket(negFamilies, negFamilies.length >= 2 ? 1 : 0);
+    // Split any neutral families.
+    assignBucket(neutralFamilies, neutralFamilies.length >= 2 ? 1 : 0);
+
+    // If heldOut has fewer than minHeldOut items, move whole excess families from samples -> heldOut
+    // while keeping at least one sample family (and preserving positive/negative presence where possible).
+    let heldOutCount = heldOutFamilies.reduce((acc, f) => acc + f.length, 0);
+    while (heldOutCount < minHeldOut && sampleFamilies.length > 1) {
+      const moved = sampleFamilies.pop()!;
+      heldOutFamilies.push(moved);
+      heldOutCount += moved.length;
+    }
+  }
+
+  const samples = sampleFamilies
+    .flat()
+    .sort((a, b) => (a.photo.id < b.photo.id ? -1 : a.photo.id > b.photo.id ? 1 : 0));
+  const heldOut = heldOutFamilies
+    .flat()
+    .sort((a, b) => (a.photo.id < b.photo.id ? -1 : a.photo.id > b.photo.id ? 1 : 0));
+
+  return Object.freeze({
+    samples: Object.freeze(samples),
+    heldOut: Object.freeze(heldOut),
+    families,
   });
 }
