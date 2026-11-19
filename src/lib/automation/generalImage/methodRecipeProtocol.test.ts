@@ -84,7 +84,22 @@ describe('closed local method operations', () => {
       size: 0.22,
       inset: 0.02,
     };
-    for (const logos of [{ policy: 'keep' as const }, { policy: 'remove' as const }, { policy: 'replace' as const, mark }]) {
+    const markWithAxes = {
+      pngBase64: 'A'.repeat(64),
+      sha256: hash,
+      width: 120,
+      height: 40,
+      corner: 'bottom-right' as const,
+      size: 0.23,
+      insetX: 0.015,
+      insetY: 0.021,
+    };
+    for (const logos of [
+      { policy: 'keep' as const },
+      { policy: 'remove' as const },
+      { policy: 'replace' as const, mark },
+      { policy: 'replace' as const, mark: markWithAxes },
+    ]) {
       const candidate = { ...base, logos, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const };
       expect(validate(candidate), JSON.stringify(validate.errors)).toBe(true);
       expect(parseGeneralImageMethodRecipeArtifact(candidate, parameters)).toEqual(candidate);
@@ -99,6 +114,13 @@ describe('closed local method operations', () => {
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, size: 0.049 } } }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, size: 0.351 } } }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, inset: 0.16 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, insetX: -0.001 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, insetX: 0.16 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, insetY: -0.001 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, insetY: 0.16 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, insetZ: 0.02 } } }, parameters)).toBeNull();
+    expect(validate({ ...base, logos: { policy: 'replace', mark: { ...mark, insetX: 0.16 } } })).toBe(false);
+    expect(validate({ ...base, logos: { policy: 'replace', mark: { ...mark, insetY: -0.01 } } })).toBe(false);
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, width: 1025 } } }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, pngBase64: 'A'.repeat(43696) } } }, parameters)).toBeNull();
   });

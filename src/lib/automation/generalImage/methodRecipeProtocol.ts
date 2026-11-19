@@ -20,7 +20,7 @@ function validLogos(value: unknown): boolean {
   const logos = readExactDataRecord(value, { required: ['policy'], optional: ['mark'] });
   if (!logos || !oneOf(logos.policy, ['keep', 'remove', 'replace'])) return false;
   if (logos.policy !== 'replace') return !Object.hasOwn(logos, 'mark');
-  const mark = readExactDataRecord(logos.mark, { required: ['pngBase64', 'sha256', 'width', 'height', 'corner', 'size'], optional: ['inset'] });
+  const mark = readExactDataRecord(logos.mark, { required: ['pngBase64', 'sha256', 'width', 'height', 'corner', 'size'], optional: ['inset', 'insetX', 'insetY'] });
   if (!mark || typeof mark.pngBase64 !== 'string' || mark.pngBase64.length < 44 || mark.pngBase64.length > MARK_LIMIT.maxPngBase64Length
     || mark.pngBase64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(mark.pngBase64)) return false;
   const padding = mark.pngBase64.endsWith('==') ? 2 : mark.pngBase64.endsWith('=') ? 1 : 0;
@@ -28,7 +28,9 @@ function validLogos(value: unknown): boolean {
   return decodedBytes >= 33 && decodedBytes <= MARK_LIMIT.maxPngBytes && hash(mark.sha256)
     && integer(mark.width, MARK_LIMIT.maxDimension) && integer(mark.height, MARK_LIMIT.maxDimension)
     && oneOf(mark.corner, LOGO_CORNERS) && number(mark.size, MARK_LIMIT.minSizeFraction, MARK_LIMIT.maxSizeFraction)
-    && (mark.inset === undefined || number(mark.inset, 0, MARK_LIMIT.maxInsetFraction));
+    && (mark.inset === undefined || number(mark.inset, 0, MARK_LIMIT.maxInsetFraction))
+    && (mark.insetX === undefined || number(mark.insetX, 0, MARK_LIMIT.maxInsetFraction))
+    && (mark.insetY === undefined || number(mark.insetY, 0, MARK_LIMIT.maxInsetFraction));
 }
 /** Nouns that name people or animals: those subjects are never cut out as products. */
 const NON_PRODUCT_NOUN = /\b(person|people|persons|human|humans|man|men|woman|women|boy|boys|girl|girls|child|children|kid|kids|baby|babies|face|faces|portrait|model|models|selfie|dog|dogs|puppy|puppies|cat|cats|kitten|kittens|pet|pets|animal|animals|bird|birds|horse|horses)\b/i;

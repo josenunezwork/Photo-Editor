@@ -17,6 +17,7 @@ import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefini
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from './methodInvocation';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  resolveReplacementMarkInsets,
   type GeneralImageMethodNumberBinding,
   type GeneralImageMethodRecipeCheck,
   type GeneralImageMethodReplacementMark,
@@ -242,9 +243,12 @@ async function prepareReplacementLogoLayer(
   const placedWidth = Math.max(4, Math.round(target.width * spec.size));
   const placedHeight = Math.max(4, Math.round(placedWidth * (spec.height / spec.width)));
   if (placedWidth > Math.round(target.width * 0.40) || placedHeight > Math.round(target.height * 0.25)) return null;
-  const inset = Math.round(Math.min(target.width, target.height) * (spec.inset ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction));
-  const x = spec.corner.endsWith('right') ? target.width - inset - placedWidth : inset;
-  const y = spec.corner.startsWith('bottom') ? target.height - inset - placedHeight : inset;
+  const { insetX: insetXFraction, insetY: insetYFraction } = resolveReplacementMarkInsets(spec);
+  const shortEdge = Math.min(target.width, target.height);
+  const insetX = Math.round(shortEdge * insetXFraction);
+  const insetY = Math.round(shortEdge * insetYFraction);
+  const x = spec.corner.endsWith('right') ? target.width - insetX - placedWidth : insetX;
+  const y = spec.corner.startsWith('bottom') ? target.height - insetY - placedHeight : insetY;
   if (x < 0 || y < 0 || x + placedWidth > target.width || y + placedHeight > target.height) return null;
   const rgba = resampleStraightRgbaLinear(decoded.data, decoded.width, decoded.height, placedWidth, placedHeight);
   let visiblePixels = 0;

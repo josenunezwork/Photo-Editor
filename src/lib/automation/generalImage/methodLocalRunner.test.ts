@@ -832,6 +832,38 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     }
   });
 
+  it('places replacement logos with independent horizontal and vertical insets while keeping single-inset looks equal on both axes', async () => {
+    const clean = studioProductWithCornerMark({ width: 400, height: 400, productBox: { x: 110, y: 40, w: 180, h: 260 }, withMark: false });
+    const logoRgba = new Uint8Array(80 * 20 * 4);
+    for (let i = 0; i < 80 * 20; i++) logoRgba.set([24, 48, 96, 255], i * 4);
+    const asymmetric = await encodeReplacementMarkPng({
+      width: 80, height: 20, rgba: logoRgba, corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
+    });
+    const legacy = await encodeReplacementMarkPng({
+      width: 80, height: 20, rgba: logoRgba, corner: 'bottom-right', size: 0.23, inset: 0.02,
+    });
+    const base = await whiteMethod();
+    const targetProfile = { ...base.artifact.targetProfile, width: 1000, height: 1000 };
+    const asymMethod = { ...base, artifact: { ...base.artifact, targetProfile, logos: { policy: 'replace' as const, mark: asymmetric }, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const } };
+    const legacyMethod = { ...base, artifact: { ...base.artifact, targetProfile, logos: { policy: 'replace' as const, mark: legacy }, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const } };
+
+    const asymRes = await runLocalMethod(asymMethod, clean);
+    expect(asymRes.status).toBe('checks-passed');
+    if (asymRes.status === 'checks-passed') {
+      const box = asymRes.candidate.logo!.box;
+      expect(1000 - (box.x + box.width)).toBe(15);
+      expect(1000 - (box.y + box.height)).toBe(21);
+    }
+
+    const legacyRes = await runLocalMethod(legacyMethod, clean);
+    expect(legacyRes.status).toBe('checks-passed');
+    if (legacyRes.status === 'checks-passed') {
+      const box = legacyRes.candidate.logo!.box;
+      expect(1000 - (box.x + box.width)).toBe(20);
+      expect(1000 - (box.y + box.height)).toBe(20);
+    }
+  });
+
   // Pre-existing single-silhouette limit (also passes on main, not a regression): overlapping items that form one
   // connected foreground silhouette cannot be counted by classical connected-component checks alone.
   it.todo(

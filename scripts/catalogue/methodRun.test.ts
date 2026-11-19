@@ -667,3 +667,44 @@ it('writes a receipt and readable error instead of leaving a missing output dire
   expect(receipt.brandMarks).toMatchObject({ mode: 'auto', status: 'failed', error: 'learner crashed during preparation' });
   expect(receipt.rows.every(r => r.status === 'needs-check' && r.failures.includes('mark-check-failed'))).toBe(true);
 });
+
+it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the CLI', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-method-insets-'));
+  roots.push(root);
+  const input = join(root, 'in'), out = join(root, 'out');
+  await mkdir(input);
+  const w = 400, h = 400;
+  const rgba = new Uint8Array(w * h * 4).fill(255);
+  for (let y = 40; y < 300; y++) {
+    for (let x = 110; x < 290; x++) rgba.set([64, 82, 108, 255], (y * w + x) * 4);
+  }
+  await writeFile(join(input, 'locker.png'), encodeRgba8Png({ width: w, height: h, data: rgba }));
+
+  const logoRgba = new Uint8Array(80 * 20 * 4);
+  for (let i = 0; i < 80 * 20; i++) logoRgba.set([20, 42, 74, 255], i * 4);
+  const mark = await methodBrandMarksModule.encodeReplacementMarkPng({
+    width: 80, height: 20, rgba: logoRgba, corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
+  });
+
+  const baseMethod = await localMethodFixture();
+  const method = {
+    ...baseMethod,
+    artifact: {
+      ...baseMethod.artifact,
+      targetProfile: { ...baseMethod.artifact.targetProfile, width: 1000, height: 1000 },
+      logos: { policy: 'replace' as const, mark },
+      maxEnlargement: 1.25,
+      whenTooSmall: 'keep-size' as const,
+    },
+  };
+  const receipt = await runMethodFiles({ method, input, out, jobs: 1, execute: executeMethodWork, brandMarks: 'off' });
+  expect(receipt).toMatchObject({ count: 1, written: 1, needsCheck: 0 });
+  const outPng = await decodeRgba8Png(await readFile(join(out, '0001-locker.png-result.png')));
+  // At 1000x1000, 23% width = 230x58, insetX = 15 -> x=755..984, insetY = 21 -> y=921..978.
+  const insideLogo = (950 * 1000 + 980) * 4;
+  expect(Array.from(outPng.data.slice(insideLogo, insideLogo + 3))).toEqual([20, 42, 74]);
+  const rightMargin = (950 * 1000 + 990) * 4;
+  expect(Array.from(outPng.data.slice(rightMargin, rightMargin + 3))).toEqual([255, 255, 255]);
+  const bottomMargin = (985 * 1000 + 900) * 4;
+  expect(Array.from(outPng.data.slice(bottomMargin, bottomMargin + 3))).toEqual([255, 255, 255]);
+});

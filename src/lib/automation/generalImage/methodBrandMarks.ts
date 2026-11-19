@@ -153,11 +153,15 @@ export async function encodeReplacementMarkPng(input: {
   readonly corner?: GeneralImageMethodLogoCorner;
   readonly size?: number;
   readonly inset?: number;
+  readonly insetX?: number;
+  readonly insetY?: number;
 }): Promise<GeneralImageMethodReplacementMark> {
   const { width, height, rgba } = input;
   const corner = input.corner ?? 'bottom-right';
   const size = input.size ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultSizeFraction;
-  const inset = input.inset;
+  const { inset, insetX, insetY } = input;
+  const validInset = (v: number | undefined) =>
+    v === undefined || (Number.isFinite(v) && v >= 0 && v <= GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction);
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)
     || width < 1 || height < 1
     || width > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxDimension
@@ -169,7 +173,7 @@ export async function encodeReplacementMarkPng(input: {
     || !Number.isFinite(size)
     || size < GENERAL_IMAGE_METHOD_MARK_LIMITS.minSizeFraction
     || size > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxSizeFraction
-    || (inset !== undefined && (!Number.isFinite(inset) || inset < 0 || inset > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction))) {
+    || !validInset(inset) || !validInset(insetX) || !validInset(insetY)) {
     throw new Error('Replacement mark placement settings are out of range.');
   }
   let visible = 0;
@@ -188,6 +192,8 @@ export async function encodeReplacementMarkPng(input: {
     corner,
     size,
     ...(inset !== undefined ? { inset } : {}),
+    ...(insetX !== undefined ? { insetX } : {}),
+    ...(insetY !== undefined ? { insetY } : {}),
   };
 }
 
@@ -198,6 +204,8 @@ export async function extractBrandMarkTemplatePng(
     readonly corner?: GeneralImageMethodLogoCorner;
     readonly size?: number;
     readonly inset?: number;
+    readonly insetX?: number;
+    readonly insetY?: number;
   },
 ): Promise<GeneralImageMethodReplacementMark> {
   const { width, height } = BRAND_MARK_PATCH;
@@ -222,6 +230,8 @@ export async function extractBrandMarkTemplatePng(
     corner: options?.corner ?? template.corner,
     size: options?.size ?? clampedSize,
     ...(options?.inset !== undefined ? { inset: options.inset } : {}),
+    ...(options?.insetX !== undefined ? { insetX: options.insetX } : {}),
+    ...(options?.insetY !== undefined ? { insetY: options.insetY } : {}),
   });
 }
 

@@ -61,6 +61,8 @@ const replacementMarkSchema = {
     corner: enumeration('top-left', 'top-right', 'bottom-left', 'bottom-right'),
     size: { type: 'number', minimum: MARK.minSizeFraction, maximum: MARK.maxSizeFraction },
     inset: { type: 'number', minimum: 0, maximum: MARK.maxInsetFraction },
+    insetX: { type: 'number', minimum: 0, maximum: MARK.maxInsetFraction },
+    insetY: { type: 'number', minimum: 0, maximum: MARK.maxInsetFraction },
   },
 };
 const logosSchema = {

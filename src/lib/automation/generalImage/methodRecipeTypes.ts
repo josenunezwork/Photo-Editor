@@ -49,8 +49,22 @@ export interface GeneralImageMethodReplacementMark {
   readonly corner: GeneralImageMethodLogoCorner;
   /** Placed mark width as a share of the output width (`0.05..0.35`). */
   readonly size: number;
-  /** Corner inset as a share of `min(outputWidth, outputHeight)` (`0..0.15`, default `0.02`). */
+  /** Corner inset as a share of `min(outputWidth, outputHeight)` (`0..0.15`, default `0.02`); used for both axes unless `insetX`/`insetY` override them. */
   readonly inset?: number;
+  /** Horizontal corner inset as a share of `min(outputWidth, outputHeight)` (`0..0.15`). */
+  readonly insetX?: number;
+  /** Vertical corner inset as a share of `min(outputWidth, outputHeight)` (`0..0.15`). */
+  readonly insetY?: number;
+}
+/** Resolves horizontal and vertical corner inset fractions; a single legacy `inset` applies equally to both axes. */
+export function resolveReplacementMarkInsets(
+  mark: Pick<GeneralImageMethodReplacementMark, 'inset' | 'insetX' | 'insetY'>,
+): { readonly insetX: number; readonly insetY: number } {
+  const fallback = mark.inset ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction;
+  return {
+    insetX: mark.insetX ?? fallback,
+    insetY: mark.insetY ?? fallback,
+  };
 }
 export type GeneralImageMethodLogos =
   | Readonly<{ policy: 'keep' }>
