@@ -530,3 +530,110 @@ describe('CR9 — the library-version receipt is evidence with exact states', ()
   expect(decodeAutomationJobItem({ ...item, needsCheck: false })).toBeNull();
   expect(decodeAutomationJobItem({ ...item, status: 'succeeded', skipReason: null })).toBeNull();
  });
+
+describe('project-method-v1 replacement-logo metadata safety', () => {
+  const validPngBase64 = `iVBORw0KGgo${'A'.repeat(201)}`; // 212 chars, multiple of 4, bounded PNG header.
+  function projectMethodPlan(versionObj: Record<string, unknown>) {
+    const hash = 'a'.repeat(64);
+    return {
+      schemaVersion: 1,
+      kind: 'project-method-v1',
+      recipeId: 'method-1',
+      recipeVersion: '1',
+      recipeSnapshot: {
+        id: 'method-1',
+        name: 'Lockers 2026',
+        description: 'White background',
+        loop: 'product-cleanup',
+        tags: ['project-method'],
+        steps: [{ type: 'fit-to-window' }],
+      },
+      target: { kind: 'project', projectId: 'project-1', projectName: 'Lockers' },
+      parameters: {},
+      attachments: [{ kind: 'project-document', id: 'method:doc-1', projectId: 'project-1', documentRefId: 'doc-1', name: 'Locker 1' }],
+      steps: [
+        { id: 'run-batch', label: 'Prepare results', sideEffect: 'none' },
+        { id: 'record-report', label: 'Record report', sideEffect: 'none' },
+      ],
+      projectMethod: {
+        versionJson: JSON.stringify(versionObj),
+        proofJson: JSON.stringify({ trials: [] }),
+        projectCreatedAt: 1000,
+        targets: [{
+          documentRefId: 'doc-1',
+          headTileDocumentId: 'tile-1',
+          revisionAtAdd: 0,
+          versionCount: 0,
+          sourceJson: JSON.stringify({
+            id: 'doc-1',
+            sourceIdentity: 'doc-1',
+            revision: 'snapshot:tile-1:0',
+            originalByteDigest: hash,
+            pixelDigest: hash,
+            width: 320,
+            height: 320,
+            decoder: 'library-snapshot-composite-v1',
+            orientation: 1,
+            profile: 'srgb',
+            originalProfile: null,
+          }),
+        }],
+      },
+    };
+  }
+
+  function validVersion(overrides: { purpose?: string; pngBase64?: string } = {}) {
+    return {
+      methodId: 'method-1',
+      version: 1,
+      definition: {
+        schema: 'general-image-method-v6',
+        name: 'Lockers 2026',
+        purpose: overrides.purpose ?? 'White background, new logo, bottom right',
+        artifact: {
+          kind: 'recipe',
+          limits: { steps: 64, pixels: 268435456, bytes: 1073741824, memoryBytes: 8589934592, checks: 32, milliseconds: 1200000 },
+          logos: {
+            policy: 'replace',
+            mark: {
+              pngBase64: overrides.pngBase64 ?? validPngBase64,
+              sha256: 'b'.repeat(64),
+              width: 243,
+              height: 59,
+              corner: 'bottom-right',
+              size: 0.22,
+              inset: 0.02,
+            },
+          },
+        },
+      },
+    };
+  }
+
+  it('decodes a project-method plan and record carrying a bounded replacement-logo PNG', () => {
+    const plan = projectMethodPlan(validVersion());
+    const decodedPlan = decodeAutomationJobPlan(plan);
+    expect(decodedPlan?.kind).toBe('project-method-v1');
+
+    const record = {
+      ...attentionRecord('succeeded'),
+      plan,
+      batchSummary: {
+        total: 1, completed: 1, processed: 1, skipped: 0, exported: 0, nextOrdinal: 1,
+        activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe',
+      },
+      steps: [
+        { id: 'run-batch', label: 'Prepare results', sideEffect: 'none', status: 'succeeded', startedAt: 1, endedAt: 2, error: null },
+        { id: 'record-report', label: 'Record report', sideEffect: 'none', status: 'succeeded', startedAt: 2, endedAt: 3, error: null },
+      ],
+    };
+    expect(decodeAutomationJobRecord(record)?.plan.kind).toBe('project-method-v1');
+  });
+
+  it('fails closed on credentials in versionJson or non-PNG / oversized pngBase64 payloads', () => {
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ purpose: 'Bearer secret-token-123' })))).toBeNull();
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: 'Bearer secret-token-123' })))).toBeNull();
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: `/9j/4AAQ${'SkZJRgAB'.repeat(30)}` })))).toBeNull();
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: `iVBORw0KGgo${'A'.repeat(45000)}` })))).toBeNull();
+  });
+});

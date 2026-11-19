@@ -612,6 +612,49 @@ export function assertAutomationMetadataSafe(value: unknown, path = 'value'): vo
   }
 }
 
+const BOUNDED_REPLACEMENT_MARK_PNG_BASE64 = /^iVBORw0KGgo[A-Za-z0-9+/]{33,43681}={0,2}$/;
+
+/**
+ * Exempts only a strictly-bounded PNG `pngBase64` inside a `project-method-v1` look's `replace` mark from
+ * the generic opaque-payload check, while still inspecting every other field of `versionJson` for credentials
+ * and forbidden payloads. Any malformed, oversized, or non-PNG string stays unexempt and fails closed.
+ */
+function projectMethodMetadataForSafetyCheck(plan: AutomationJobPlan): unknown {
+  if (plan.kind !== PROJECT_METHOD_JOB_KIND || !plan.projectMethod) return plan;
+  const raw = plan.projectMethod.versionJson;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return plan;
+  }
+  if (!isObject(parsed)) return plan;
+  const def = parsed.definition;
+  if (!isObject(def) || def.schema !== 'general-image-method-v6') return plan;
+  const artifact = def.artifact;
+  if (!isObject(artifact) || !isObject(artifact.logos) || artifact.logos.policy !== 'replace') return plan;
+  const mark = artifact.logos.mark;
+  if (!isObject(mark) || typeof mark.pngBase64 !== 'string') return plan;
+  if (mark.pngBase64.length % 4 !== 0 || !BOUNDED_REPLACEMENT_MARK_PNG_BASE64.test(mark.pngBase64)) return plan;
+  const { pngBase64: _boundedLogoPng, ...markRest } = mark;
+  return {
+    ...plan,
+    projectMethod: {
+      ...plan.projectMethod,
+      versionJson: JSON.stringify({
+        ...parsed,
+        definition: {
+          ...def,
+          artifact: {
+            ...artifact,
+            logos: { ...artifact.logos, mark: markRest },
+          },
+        },
+      }),
+    },
+  };
+}
+
 /** Durable Jobs ledgers are stricter than portable planning metadata: any Bearer-labelled value is excluded. */
 export function assertDurableAutomationMetadataSafe(value: unknown, path = 'value'): void {
   assertAutomationMetadataSafe(value, path);
@@ -1109,7 +1152,7 @@ export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | nul
       || attachments.some((a, i) => a?.kind !== 'project-document' || a.projectId !== target.projectId || a.documentRefId !== projectMethod.targets[i]?.documentRefId)) return null;
   } else if (value.projectMethod !== undefined) return null;
   const decoded: AutomationJobPlan = { schemaVersion: 1, kind: value.kind as AutomationJobPlan['kind'], recipeId: value.recipeId, recipeVersion: value.recipeVersion, recipeSnapshot, target, parameters, ...(projectMethod ? { projectMethod } : {}), attachments: attachments as AutomationJobAttachmentMeta[], steps, ...(hasLookPresetSnapshots ? { lookPresetSnapshots: snapshots } : {}), ...(plannerProvenance ? { plannerProvenance: { ...plannerProvenance } } : {}), ...(projectMissionScope ? { projectMissionScope } : {}), ...(goalEnvelopeSnapshot ? { goalEnvelopeSnapshot, envelopeFingerprint: envelopeFingerprint!, envelopeProvenance: envelopeProvenance! } : {}), ...(creativeSeries ? { creativeSeries } : {}), ...(projectLookRollout ? { projectLookRollout, executionAuthority: 'none' as const } : {}) };
-  try { assertDurableAutomationMetadataSafe(decoded); } catch { return null; }
+  try { assertDurableAutomationMetadataSafe(projectMethodMetadataForSafetyCheck(decoded)); } catch { return null; }
   return decoded;
 }
 
@@ -1304,7 +1347,13 @@ export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord |
       || (status === 'paused' && steps[0]?.status !== 'pending')
       || (status === 'interrupted' && steps[0]?.status !== 'uncertain')) return null;
   }
-  try { assertDurableAutomationMetadataSafe(value); } catch { return null; }
+  try {
+    assertDurableAutomationMetadataSafe(
+      plan.kind === PROJECT_METHOD_JOB_KIND
+        ? { ...value, plan: projectMethodMetadataForSafetyCheck(plan) }
+        : value,
+    );
+  } catch { return null; }
   return { ...value, plan, attempts: attempts as AutomationJobAttempt[], steps: steps as AutomationJobStep[], artifacts: artifacts as AutomationJobArtifact[], control, lease, outcome, ...(batchSummary ? { batchSummary } : {}), ...(methodMarkLearning ? { methodMarkLearning } : {}) } as AutomationJobRecord;
 }
 
