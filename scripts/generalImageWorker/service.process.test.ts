@@ -352,7 +352,7 @@ describe('paired worker HTTP boundary', () => {
   const activeIds=['image-a','image-b','image-c','image-d'];
   for (const taskId of [...activeIds,'image-e','local']) expect((await call('turn',{...payload,taskId})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const image=(taskId:string)=>({version:GENERAL_IMAGE_PROTOCOL,taskId,intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
+  const image=(taskId:string)=>({version:GENERAL_IMAGE_PROTOCOL,taskId,intentEpoch:0,prompt:'Change',source,mask:null,editScope:{kind:'whole-photo',taskId,turnId:0,grantedBy:'user-click'},maxCostMicros:250000,imageService:payload.imageService});
   const releases:Array<()=>void>=[];
   vi.mocked(backend.imageEdit).mockImplementation(async (request,signal)=>new Promise((resolve,reject)=>{
    releases.push(()=>resolve({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'done',measurements:{},chargedMicros:250000,costStatus:'upper-bound'}));
@@ -380,7 +380,7 @@ describe('paired worker HTTP boundary', () => {
   const {call,backend}=await fixture();
   for(const taskId of ['one','two']) expect((await call('turn',{...payload,taskId,maxImageCostMicros:500000})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const image=(taskId:string)=>({version:GENERAL_IMAGE_PROTOCOL,taskId,intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
+  const image=(taskId:string)=>({version:GENERAL_IMAGE_PROTOCOL,taskId,intentEpoch:0,prompt:'Change',source,mask:null,editScope:{kind:'whole-photo',taskId,turnId:0,grantedBy:'user-click'},maxCostMicros:250000,imageService:payload.imageService});
   const running:Array<{taskId:string;release:()=>void}>=[]; let firstStarted!:()=>void, secondStarted!:()=>void, thirdStarted!:()=>void;
   const firstSignal=new Promise<void>(resolve=>{firstStarted=resolve;}); const secondSignal=new Promise<void>(resolve=>{secondStarted=resolve;}); const thirdSignal=new Promise<void>(resolve=>{thirdStarted=resolve;});
   vi.mocked(backend.imageEdit).mockImplementation(async (request,signal)=>new Promise((resolve,reject)=>{running.push({taskId:request.taskId,release:()=>resolve({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'done',measurements:{},chargedMicros:250000,costStatus:'upper-bound'})}); if(running.length===1) firstStarted(); if(running.length===2) secondStarted(); if(running.length===3) thirdStarted(); signal.addEventListener('abort',()=>reject(new Error('cancelled')),{once:true});}));
@@ -398,7 +398,7 @@ describe('paired worker HTTP boundary', () => {
   const {call,backend,runner}=await fixture();
   for(const taskId of ['image','local']) expect((await call('turn',{...payload,taskId,maxImageCostMicros:500000})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'image',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService};
+  const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'image',intentEpoch:0,prompt:'Change',source,mask:null,editScope:{kind:'whole-photo',taskId:'image',turnId:0,grantedBy:'user-click'},maxCostMicros:250000,imageService:payload.imageService};
   let startedImage!:()=>void,startedLocal!:()=>void,releaseLocal!:()=>void; const imageEntered=new Promise<void>(resolve=>{startedImage=resolve;}); const localEntered=new Promise<void>(resolve=>{startedLocal=resolve;}); const localWait=new Promise<void>(resolve=>{releaseLocal=resolve;});
   let imageAborted=false, localAborted=false;
   vi.mocked(backend.imageEdit).mockImplementationOnce(async (_request,signal)=>new Promise((_resolve,reject)=>{startedImage(); signal.addEventListener('abort',()=>{imageAborted=true; reject(new Error('cancelled'));},{once:true});}));
@@ -417,7 +417,7 @@ describe('paired worker HTTP boundary', () => {
   const activeIds=['a','b','c','d'];
   for(const taskId of [...activeIds,'e']) expect((await call('turn',{...payload,taskId})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const image=(taskId:string)=>({version:GENERAL_IMAGE_PROTOCOL,taskId,intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
+  const image=(taskId:string)=>({version:GENERAL_IMAGE_PROTOCOL,taskId,intentEpoch:0,prompt:'Change',source,mask:null,editScope:{kind:'whole-photo',taskId,turnId:0,grantedBy:'user-click'},maxCostMicros:250000,imageService:payload.imageService});
   let aborted=0;
   vi.mocked(backend.imageEdit).mockImplementation(async (_request,signal)=>new Promise((_resolve,reject)=>{
    signal.addEventListener('abort',()=>{aborted++; reject(new Error('cancelled'));},{once:true});
@@ -444,7 +444,7 @@ describe('paired worker HTTP boundary', () => {
   const {call,backend}=await fixture(); expect((await call('turn',payload)).status).toBe(200);
   vi.mocked(backend.imageEdit).mockRejectedValueOnce(new ImageServiceFailure('billing','sent'));
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const edit={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Edit',source,mask:null,maxCostMicros:250000,imageService:payload.imageService};
+  const edit={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Edit',source,mask:null,editScope:{kind:'whole-photo',taskId:'task',turnId:0,grantedBy:'user-click'},maxCostMicros:250000,imageService:payload.imageService};
   const failure=await call('image-edit',edit); expect(failure.status).toBe(422); expect(await failure.json()).toEqual({code:'image-service-failed',kind:'billing',dispatch:'sent'});
   expect((await call('image-edit',edit)).status).toBe(409);
   expect((await call('turn',payload)).status).toBe(200); expect(vi.mocked(backend.propose).mock.calls.at(-1)?.[0].imageServicesAllowed).toBe(false);
@@ -1049,7 +1049,7 @@ describe('paired worker HTTP boundary', () => {
   const {imageService: _ignored,...legacy}=payload;
   expect((await call('turn',legacy)).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  expect((await call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000})).status).toBe(200);
+  expect((await call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,editScope:{kind:'whole-photo',taskId:'task',turnId:0,grantedBy:'user-click'},maxCostMicros:250000})).status).toBe(200);
  });
  it('allows a matching Gemini image descriptor', async () => {
   const {call,backend}=await fixture();
@@ -1058,7 +1058,7 @@ describe('paired worker HTTP boundary', () => {
   vi.mocked(backend.status).mockResolvedValue({...original,imageService:selected});
   expect((await call('turn',{...payload,imageService:selected})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const edit={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:selected};
+  const edit={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,editScope:{kind:'whole-photo',taskId:'task',turnId:0,grantedBy:'user-click'},maxCostMicros:250000,imageService:selected};
   expect((await call('image-edit',edit)).status).toBe(200);
   expect(backend.imageEdit).toHaveBeenCalledTimes(1);
  });
@@ -1070,7 +1070,7 @@ describe('paired worker HTTP boundary', () => {
   const invocation: GeneralImageMethodInvocation={parameters:[{name:'fabric',value:'linen'}],referenceBindings:[]};
   const method={definition,invocation,contentDigest:await digestGeneralImageMethodDefinition(definition),invocationDigest:await digestGeneralImageMethodInvocation(invocation),serviceContextDigest:await digestGeneralImageImageServiceContext(descriptor)};
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const edit={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Use linen',source,mask:null,maxCostMicros:250000,imageService:descriptor,method};
+  const edit={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Use linen',source,mask:null,editScope:{kind:'whole-photo',taskId:'task',turnId:0,grantedBy:'user-click'},maxCostMicros:250000,imageService:descriptor,method};
   expect((await call('image-edit',{...edit,prompt:'Use silk'})).status).toBe(409);
   expect((await call('image-edit',{...edit,method:{...method,serviceContextDigest:'0'.repeat(64)}})).status).toBe(409);
   expect(backend.imageEdit).not.toHaveBeenCalled();
@@ -1085,7 +1085,7 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('turn',payload)).status).toBe(200);
   vi.mocked(backend.imageEdit).mockImplementationOnce(async request=>({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'Edited',measurements:{},chargedMicros:250000,costStatus:'upper-bound',method:{contentDigest:'a'.repeat(64),invocationDigest:'b'.repeat(64),serviceContextDigest:'c'.repeat(64)}}));
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const response=await call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
+  const response=await call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,editScope:{kind:'whole-photo',taskId:'task',turnId:0,grantedBy:'user-click'},maxCostMicros:250000,imageService:payload.imageService});
   expect(response.status).toBe(502);
  });
  it('discards a late image-service response after task cancellation', async () => {
@@ -1097,7 +1097,7 @@ describe('paired worker HTTP boundary', () => {
   const blocked=new Promise<void>(resolve=>{release=resolve;});
   vi.mocked(backend.imageEdit).mockImplementationOnce(async (request,signal)=>{signal.addEventListener('abort',aborted,{once:true});entered();await blocked;return {pixels:{width:1,height:1,rgbaBase64:request.source.rgbaBase64},summary:'Late',measurements:{},chargedMicros:250000,costStatus:'upper-bound'};});
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const result=call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
+  const result=call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,editScope:{kind:'whole-photo',taskId:'task',turnId:0,grantedBy:'user-click'},maxCostMicros:250000,imageService:payload.imageService});
   await started;
   const stopped=call('cancel',{taskId:'task'}); await cancelled; release();
   expect((await stopped).status).toBe(200);
@@ -1106,7 +1106,7 @@ describe('paired worker HTTP boundary', () => {
  it('reserves a complete external image allowance before a billed request', async () => {
   const {call,backend} = await fixture(); await call('turn',payload);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const edit={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'edit',source,mask:null,imageService:{provider:'fixture',model:'fixture',maxCostMicrosPerCall:250000,executionRevision:'fixture-v1'},maxCostMicros:249999};
+  const edit={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'edit',source,mask:null,editScope:{kind:'whole-photo',taskId:'task',turnId:0,grantedBy:'user-click'},imageService:{provider:'fixture',model:'fixture',maxCostMicrosPerCall:250000,executionRevision:'fixture-v1'},maxCostMicros:249999};
   expect((await call('image-edit',edit)).status).toBe(409);expect(backend.imageEdit).not.toHaveBeenCalled();
   await call('image-edit',{...edit,maxCostMicros:250000});
   expect((await call('image-edit',{...edit,maxCostMicros:250000})).status).toBe(409);expect(backend.imageEdit).toHaveBeenCalledTimes(1);
@@ -1224,7 +1224,7 @@ describe('paired worker HTTP boundary', () => {
 it('settles actual image spend, releases unused reservation, and refuses remaining allowance below a full ceiling', async () => {
  const {call,backend}=await fixture();
  expect((await call('turn',{...payload,maxImageCostMicros:300000})).status).toBe(200);
- const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Warm',source:{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='},mask:null,maxCostMicros:250000,imageService:payload.imageService};
+ const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Warm',source:{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='},mask:null,editScope:{kind:'whole-photo',taskId:'task',turnId:0,grantedBy:'user-click'},maxCostMicros:250000,imageService:payload.imageService};
  vi.mocked(backend.imageEdit).mockImplementation(async request=>({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'Edited',measurements:{},reservedMicros:250000,chargedMicros:50000,costStatus:'actual',usage:{textInputTokens:10,imageInputTokens:10,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:100}}));
  for(let i=0;i<2;i++){const response=await call('image-edit',image);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({chargedMicros:50000,costStatus:'actual',usage:{textInputTokens:10}});}
  expect((await call('image-edit',image)).status).toBe(409);
@@ -1234,7 +1234,7 @@ it('settles actual image spend, releases unused reservation, and refuses remaini
 it('retains a full ceiling without usage and blocks another dispatch when the remainder is too small', async () => {
  const {call,backend}=await fixture();
  expect((await call('turn',{...payload,maxImageCostMicros:300000})).status).toBe(200);
- const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Warm',source:{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='},mask:null,maxCostMicros:250000,imageService:payload.imageService};
+ const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Warm',source:{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='},mask:null,editScope:{kind:'whole-photo',taskId:'task',turnId:0,grantedBy:'user-click'},maxCostMicros:250000,imageService:payload.imageService};
  expect((await call('image-edit',image)).status).toBe(200);
  expect((await call('image-edit',image)).status).toBe(409);
  expect(backend.imageEdit).toHaveBeenCalledOnce();
@@ -1243,7 +1243,7 @@ it('retains a full ceiling without usage and blocks another dispatch when the re
 it('returns the true over-cap charge and fences further paid images despite a large run allowance', async () => {
  const {call,backend}=await fixture();
  expect((await call('turn',{...payload,maxImageCostMicros:1000000})).status).toBe(200);
- const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Warm',source:{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='},mask:null,maxCostMicros:250000,imageService:payload.imageService};
+ const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Warm',source:{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='},mask:null,editScope:{kind:'whole-photo',taskId:'task',turnId:0,grantedBy:'user-click'},maxCostMicros:250000,imageService:payload.imageService};
  vi.mocked(backend.imageEdit).mockImplementation(async request=>({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'Edited',measurements:{},reservedMicros:250000,chargedMicros:308925,costStatus:'actual',usage:{textInputTokens:500,imageInputTokens:1000,cachedTextInputTokens:100,cachedImageInputTokens:200,imageOutputTokens:10000}}));
  const response=await call('image-edit',image);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({chargedMicros:308925,costStatus:'actual'});
  expect((await call('image-edit',image)).status).toBe(409);

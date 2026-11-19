@@ -105,7 +105,7 @@ export class ImageVariantsBatch {
         if (!this.current() || !this.active || this.budget.imageBlocked) throw new ImageServiceFailure('input', 'notSent');
         release = await options.acquireImage(signal);
         if (!this.current() || !this.active || this.budget.imageBlocked || !await options.verifyCurrent(signal) || !this.current() || !this.active || this.budget.imageBlocked) throw new ImageServiceFailure('input', 'notSent');
-        const outbound: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: request.taskId, intentEpoch: request.intentEpoch, source: request.source, mask: request.mask, prompt: request.variants[arm.ordinal]!.prompt, maxCostMicros: request.maxCostMicrosPerCall, imageService: request.imageService };
+        const outbound: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: request.taskId, intentEpoch: request.intentEpoch, source: request.source, mask: request.mask, ...(request.editScope ? { editScope: request.editScope } : {}), prompt: request.variants[arm.ordinal]!.prompt, maxCostMicros: request.maxCostMicrosPerCall, imageService: request.imageService };
         dispatchedAt = Date.now();
         const raw = await options.imageEdit(outbound, signal);
         spend = raw ? parseGeneralImageImageReceipt(generalImageReceiptFromResult(raw)) : null;

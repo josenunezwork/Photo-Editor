@@ -49,6 +49,7 @@ export async function runEngineSmoke(): Promise<void> {
     if (turn?.proposal.kind !== 'image-edit' || turn.receipt?.taskId !== planner.taskId) throw new Error();
     const variants = {
       version: GENERAL_IMAGE_PROTOCOL, taskId: planner.taskId, intentEpoch: 0, requestId: 'smoke-request', humanSelection: true, source, mask: null,
+      editScope: { kind: 'whole-photo' as const, taskId: planner.taskId, turnId: 0, grantedBy: 'user-click' as const },
       variants: Array.from({ length: 3 }, () => ({ prompt: 'Warm it', explanation: 'Smoke replay' })), imageService: candidateFixtureService,
       maxCostMicrosPerCall: 100_000, reviewCeilingMicros: 210_000, selectorCeilingMicros: 21_000,
     };

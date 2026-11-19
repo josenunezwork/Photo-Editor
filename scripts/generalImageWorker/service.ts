@@ -1101,6 +1101,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const count=generated.variants.length;
         const capacity=imageVariantsCapacity(grant,policy,generated.maxCostMicrosPerCall,working.variantCandidateSlots(),generated.source.width,generated.source.height,generated.mask!==null,generated.humanSelection===true);
         if((count!==2&&count!==3&&!(generated.humanSelection&&count===1))||capacity.maxVariantsNow<count||!imageVariantsFitBounds({width:generated.source.width,height:generated.source.height,hasMask:generated.mask!==null,variants:count,availableCandidateSlots:capacity.candidateSlots})){send(response,409,{code:'image-variants-unavailable'},origin);return;}
+        // Last-door edit-scope guarantee: refuse unmasked variants without a valid task-bound user-click whole-photo flag before any reservation.
+        if(!isAdmittedImageEditScope({taskId:generated.taskId,intentEpoch:generated.intentEpoch,hasEffectiveMask:generated.mask!==null,editScope:generated.editScope})){send(response,422,{code:'image-service-failed',kind:'input',dispatch:'notSent',reason:'local-mask-required'},origin);return;}
         const pins=working.reserveVariantOutputs(count);
         if(!pins){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         const batchCurrent=()=>!closing&&liveGrant(input.taskId)===grant&&grant.intentEpoch===epoch&&grant.modelPolicy===policyIdentity&&JSON.stringify(grant.imageService)===imageIdentity&&grant.working===working&&!admittedRecord.revoked;
@@ -1578,16 +1580,24 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !grant.imageService || JSON.stringify(imageService) !== JSON.stringify(grant.imageService) || (parsed.imageService ? JSON.stringify(parsed.imageService) !== JSON.stringify(grant.imageService) : grant.imageService.provider !== 'openai') || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (!await validImageMethodExecution(parsed, imageService!,supportSetCap) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (!grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry)) { if(child) child.finish(); send(response,409,{code:'task-unavailable'},origin); return; }
+      // Last-door edit-scope guarantee for non-repair calls (ordinary, retries, current-photo, resumed tasks, methods, collection children):
+      // check before consuming working input or reserving budget/slots.
+      if (!parsed.repairInput && !isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: (targetMask ?? parsed.mask) !== null, editScope: parsed.editScope })) {
+        if (child) child.finish();
+        send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
+        return;
+      }
       const inputRegistry=grant.working;
       const currentInput=parsed.workingInput&&!child&&inputRegistry?await inputRegistry.consume(parsed,controller.signal):null;
       const repairInput=parsed.repairInput&&!child&&inputRegistry?await inputRegistry.consumeRepair(parsed,controller.signal):null;
       const consumedInput=repairInput??currentInput,currentPixels=consumedInput?.pixels??null;
       const effectiveMask=repairInput?repairInput.effectiveMask:targetMask??parsed.mask;
+      if(consumedInput&&inputRegistry)workingExecution={registry:inputRegistry,token:consumedInput.token};
       if (!isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: effectiveMask !== null, editScope: parsed.editScope })) {
+        if (child) child.finish();
         send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
         return;
       }
-      if(consumedInput&&inputRegistry)workingExecution={registry:inputRegistry,token:consumedInput.token};
       if ((parsed.workingInput||parsed.repairInput) && (!currentPixels || child || grant.working!==inputRegistry || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant)) { send(response,409,{code:'working-input-unavailable'},origin); return; }
       if (parsed.workingInput||parsed.repairInput) {
         const dispatchPolicy=await routingPolicy(controller.signal);

@@ -549,7 +549,7 @@ export function enforceServiceCandidatePixelLock(
   if (!sourceBytes || !candidateBytes || !maskBytes) {
     return { ok: false, reason: 'invalid-pixels', message: PIXEL_LOCK_COPY.outsideViolation };
   }
-  const featherPx = options.inwardFeatherPx ?? PIXEL_LOCK_INWARD_FEATHER_PX;
+  const featherPx = options.inwardFeatherPx ?? (source.width < 6 || source.height < 6 ? 0 : PIXEL_LOCK_INWARD_FEATHER_PX);
   const aligned = options.mutate === false
     ? { pixels: candidateBytes, shiftX: 0, shiftY: 0, reRegistered: false }
     : alignCandidateToSourceOutsideMask(sourceBytes, candidateBytes, maskBytes, source.width, source.height);

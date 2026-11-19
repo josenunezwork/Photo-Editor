@@ -8,6 +8,7 @@ import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalI
 import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputProtocol';
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION, type GeneralImageImageVariantOutcome } from '@/lib/automation/generalImage/imageVariantTypes';
+import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
 import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
 import { GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY, GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 
@@ -69,7 +70,7 @@ function fixture(script: { gate?: Gate; flag?: boolean; mask?: boolean; critic?:
     worker.finishImageVariants = vi.fn<NonNullable<GeneralImageWorkerPort['finishImageVariants']>>(async request => ({ ...request, finished: true }));
     worker.revokeImageVariants = vi.fn();
   }
-  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => 0, createTaskId: () => 'task-1', deliveryPolicy: { gate, ...(script.flag === false ? {} : { gateVetoesAccept: true }), ...(script.relaxed ? { relaxedAccept: true } : {}) } });
+  const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => 0, createTaskId: () => 'task-1', deliveryPolicy: { gate, ...(script.flag === false ? {} : { gateVetoesAccept: true }), ...(script.relaxed ? { relaxedAccept: true } : {}) } }));
   controllers.push(controller);
   controller.subscribe(() => {
     const view = controller.getSnapshot();

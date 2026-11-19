@@ -6,6 +6,7 @@ import { generalImageMinorFindingDelivery } from './generalImageDeadlineReserve'
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
 import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
 
 // Unreadable coverage pixels are simulated by the atlas returning no result, which the controller's coverage reader passes through.
@@ -36,7 +37,7 @@ async function run(summary: string, options: GeneralImageTaskControllerOptions =
     }),
     experiment: vi.fn(), imageEdit: vi.fn(async () => ({ pixels: blob(calls++), summary, measurements: {}, chargedMicros: 10, costStatus: 'reported' as const })), cancel: vi.fn(async () => undefined),
   };
-  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => clock, createTaskId: () => 'task-1', ...options });
+  const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => clock, createTaskId: () => 'task-1', ...options }));
   await controller.start({ goal: 'Clean the halo', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });
   return { controller, critics, worker };
 }

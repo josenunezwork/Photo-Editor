@@ -10,7 +10,9 @@ import {
   type GeneralImageProposal,
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
-import { createGeneralImageTaskController } from './generalImageTaskController';
+import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
+import { createGeneralImageTaskController as createRawGeneralImageTaskController } from './generalImageTaskController';
+const createGeneralImageTaskController: typeof createRawGeneralImageTaskController = (...args) => withSimulatedWholePhotoClick(createRawGeneralImageTaskController(...args));
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 
