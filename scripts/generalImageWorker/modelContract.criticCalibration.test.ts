@@ -304,6 +304,7 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     expect(removal.turnGuidance).toContain('Intent: erase and reconstruct.');
     expect(removal.turnGuidance).toContain('ghost outlines at 100%');
     expect(removal.turnGuidance).toContain('broken border specks');
+    expect(removal.turnGuidance).toContain('Flat-panel uniformity');
 
     const recolor = prepareGeneralImageModelContract(makeCriticRequest(recolorGoal));
     expect(recolor.turnGuidance).toContain('Intent: product recolour.');

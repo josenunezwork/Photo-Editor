@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImagePreview, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityEvidence, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
-import { GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GeneralImageCriticEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, generalImageAutoEvidenceRects, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageRectContains, generalImageCoveringRects, generalImageTargetCropEvidence, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, pairGeneralImageCriticInspection } from './generalImageCriticEvidence';
+import { GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GeneralImageCriticEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, generalImageAutoEvidenceRects, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageRectContains, generalImageCoveringRects, generalImageTargetCropEvidence, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, measureGeneralImageFlatPanelUniformity, pairGeneralImageCriticInspection } from './generalImageCriticEvidence';
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', width: 10, height: 10, rgbaBase64: '' };
 const pixels = { width: 10, height: 10, rgbaBase64: '' };
 const binding = { taskId: 'task', intentEpoch: 0, source, candidateId: 'candidate-1', pixels };
@@ -235,5 +235,55 @@ describe('per-target 100% critic crop evidence and change measurements', () => {
       ['source', 'source', 512, 512],
       ['candidate-1', 'candidate', 512, 512],
     ]);
+  });
+
+  it('flags uneven drop-shadow blotches inside a cleaned flat panel and reports variance vs surrounding panel in critic evidence', () => {
+    const width = 400, height = 400;
+    // White backdrop + smooth flat grey side panel (x=40..180, y=20..380) + brighter front face (x=180..360)
+    const src = solidRgba(width, height, 255, 255, 255, 255);
+    fillRect(src, width, 40, 20, 140, 360, 166, 166, 164, 255);
+    fillRect(src, width, 180, 20, 180, 360, 230, 230, 228, 255);
+    const mask = solidRgba(width, height, 0, 0, 0, 0);
+    // Cleaned mask crosses the middle of the flat grey side panel (x=70..150, y=90..300)
+    fillRect(mask, width, 70, 90, 80, 210, 255, 255, 255, 255);
+
+    // Blotchy candidate: faint uneven grey drop-shadow remnants inside the cleaned flat panel
+    const blotchy = new Uint8Array(src);
+    for (let y = 90; y < 300; y += 1) {
+      for (let x = 70; x < 150; x += 1) {
+        const wave = Math.sin((y - 90) / 14) * Math.cos((x - 70) / 12);
+        const drop = Math.round(3 + 3 * wave); // dips 0..6 luma darker with wavy blotch variance
+        const off = (y * width + x) * 4;
+        blotchy[off] = 166 - drop;
+        blotchy[off + 1] = 166 - drop;
+        blotchy[off + 2] = 164 - drop;
+      }
+    }
+
+    const srcPx = encodeGeneralImagePixels(width, height, src)!;
+    const blotchyPx = encodeGeneralImagePixels(width, height, blotchy)!;
+    const maskPx = encodeGeneralImagePixels(width, height, mask)!;
+
+    const panels = measureGeneralImageFlatPanelUniformity(blotchyPx, maskPx);
+    expect(panels.length).toBeGreaterThanOrEqual(1);
+    const flagged = panels.find(p => p.uneven);
+    expect(flagged).toBeDefined();
+    expect(flagged!.insideVariance).toBeGreaterThan(2.0);
+    expect(flagged!.surroundVariance).toBeLessThan(0.5);
+    expect(flagged!.varianceRatio).toBeGreaterThanOrEqual(4.0);
+    expect(flagged!.meanLumaShift).toBeLessThanOrEqual(-2.0);
+
+    const evidence = generalImageTargetCropEvidence(srcPx, blotchyPx, maskPx, 3);
+    expect(evidence).not.toBeNull();
+    expect(evidence!.flatPanelUniformity.some(p => p.uneven)).toBe(true);
+    const formatted = formatGeneralImageTargetCropEvidence(evidence!);
+    expect(formatted).toContain('Flat-panel uniformity');
+    expect(formatted).toContain('uneven');
+
+    // Clean uniform candidate on the exact same flat panel is NOT flagged as uneven.
+    const clean = new Uint8Array(src);
+    const cleanPx = encodeGeneralImagePixels(width, height, clean)!;
+    const cleanPanels = measureGeneralImageFlatPanelUniformity(cleanPx, maskPx);
+    expect(cleanPanels.every(p => !p.uneven)).toBe(true);
   });
 });
