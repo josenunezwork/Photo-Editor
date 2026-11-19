@@ -6,6 +6,7 @@ import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner
 import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './autoCorrectionRequest';
+import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { describeImageEngineFallback } from './imageEngineFallbackCopy';
 import {
@@ -60,6 +61,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   nearestRetouch: 'Ask can’t erase or retouch objects here; use Heal or Clone in the toolbar, or connect the image engine.',
   nearestTextFrame: 'Ask adjusts photo tone and colour; use the Text tool or Canvas Size in the menu for captions or borders.',
   nearestResize: 'Ask edits the look of the photo; use Image Size or Export in the File and Image menus to resize.',
+  nearestCompositeEngine: 'Matching elements to a scene, adding shadows or blending cut-out edges needs the image engine.',
   noSkyFound: 'I couldn’t find a sky in this photo; try “Only the background” or Mark Area.',
   noFaceFound: 'I couldn’t find a clear face here — drag once over the face on the photo, then ask again.',
   inspectedNone: 'Nothing is changed on the photo yet; try “Make it warmer” or “More contrast”.',
@@ -493,6 +495,7 @@ function nearestCapabilityCopy(wording: string): string | null {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   const engineFallback = describeImageEngineFallback(wording);
   if (engineFallback) return engineFallback;
+  if (isCompositeIntegrationRequestV1(wording)) return copy.nearestCompositeEngine;
   if (isStraightenRequestV1(wording)) return copy.noStraightenLine;
   if (/\b(?:crop|rotate|straighten|horizon|flip|aspect|square|16:9|4:5)\b/iu.test(wording)) return copy.nearestCrop;
   if (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wire|powerline|distraction|watermark)\b/iu.test(wording)) return copy.nearestRetouch;

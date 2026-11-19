@@ -189,6 +189,7 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
       : 'unsupported';
     const reply = describeCreativeAssignmentHintV1({
       conversation: emptyConversation,
+      requestText: words,
       unserved: clauses.map(clause => ({
         wording: clause.wording,
         support: clause.support,

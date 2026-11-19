@@ -139,6 +139,8 @@ describe('decideAskEnginePrompt', () => {
     expect(isGenerationOnlyRequest('Extend the photo to the right')).toBe(true);
     expect(isGenerationOnlyRequest('Add contrast')).toBe(false);
     expect(isGenerationOnlyRequest('Make it warmer')).toBe(false);
+    expect(isGenerationOnlyRequest('Match the two men and the lockers to the warehouse lighting and colour, add soft shadows on the floor under them, and soften the cut-out edges')).toBe(true);
+    expect(isGenerationOnlyRequest('Blend the cut-out edges of the lockers into the background')).toBe(true);
   });
 });
 

@@ -12,6 +12,7 @@ import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './autoCorrectionRequest';
+import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import {
   autoCorrection, isStudioLightBackground, linearToSrgbUnit, safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv, safeTemperaturePermille, safeTintPermille, solveSafeContrast, srgbByteToLinear, type PhotoStatistics,
@@ -278,7 +279,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   nouns: adjTable([
     ['shadows', 'shadows', 1], ['highlights', 'highlights', -1],
     ['temperature', 'temperature', 0], ['exposure', 'exposure', 0], ['brightness', 'brightness', 1], ['contrast', 'contrast', 1],
-    ['vibrance', 'vibrance', 1], ['saturation|colour|color|colours|colors', 'saturation', 1], ['clarity', 'clarity', 1], ['sharpness', 'sharpen', 1],
+    ['vibrance', 'vibrance', 1], ['saturation', 'saturation', 1], ['colour|color|colours|colors', 'saturation', 0], ['clarity', 'clarity', 1], ['sharpness', 'sharpen', 1],
   ]),
   increase: Object.freeze('more|increase|raise|boost|add|up|higher|stronger|extra'.split('|')),
   decrease: Object.freeze('less|decrease|reduce|lower|down|weaker|fewer'.split('|')),
@@ -1236,6 +1237,7 @@ export function readCreativeAssignmentTargetPartV1(wording: string): string | nu
 export type CreativeAssignmentAlreadySatisfiedKindV1 = 'bright' | 'dark' | 'contrast' | 'vivid';
 /** Classifies single-clause tone and colour requests that can report the photo already has that quality. */
 export function creativeAssignmentAlreadySatisfiedKindV1(text: string): CreativeAssignmentAlreadySatisfiedKindV1 | null {
+  if (isCompositeIntegrationRequestV1(text)) return null;
   const clauses = splitSubmission(text);
   if (clauses.length !== 1) return null;
   const wording = clauses[0]!;
@@ -1538,6 +1540,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
  * the same table the grammar does, so the reply can never name something the draft did not do.
  */
 export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ kind: 'recipe'; label: string } | { kind: 'look'; look: CreativeAssignmentLookV1 }> | null {
+  if (isCompositeIntegrationRequestV1(wording)) return null;
   const words = splitSubmission(wording);
   if (words.length === 2) {
     const ending = read(words[1]!).text.replace(/^(?:add |some |a )+/u, '');
@@ -1725,6 +1728,41 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     return interpretCreativeAssignmentV1({
       ...input, text: direction, graph: baseGraph, brief: { ...brief, clauses: baseClauses }, scope: { kind: 'whole-photo' },
     }, 'local');
+  }
+  if (isCompositeIntegrationRequestV1(input.text)) {
+    // Compositing requests (matching elements to a scene, adding shadows, or blending cut-out edges)
+    // require the image engine; never split them so an isolated noun becomes a whole-photo adjustment.
+    const wording = input.text.trim();
+    const clauseId = `intent-${attempt.intentRevision}-0`;
+    const clauses: CreativeAssignmentClauseV1[] = [
+      ...brief.clauses.filter(clause => clause.support !== 'already-satisfied'),
+      {
+        clauseId,
+        wording,
+        required: true,
+        acceptanceMethod: route === 'model' ? 'semantic-advisory' : 'mechanical',
+        operation: null,
+        scope: request.scope,
+        support: 'unsupported',
+        assessment: 'unserved',
+        dependsOn: [],
+        conflictsWith: [],
+      },
+    ];
+    const consolidatedClauses = consolidateCreativeAssignmentClausesV1({
+      clauses,
+      operations: [...graph.operations],
+      submittedIds: new Set([clauseId]),
+      syncCarriedExecutableToGraph: route === 'local',
+    });
+    const nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses: consolidatedClauses });
+    if (!nextBrief) return refuse('invalid-input');
+    return {
+      code: 'interpreted',
+      brief: nextBrief,
+      graph,
+      submittedClauseIds: Object.freeze([clauseId]),
+    };
   }
   const words = splitSubmission(route === 'local' ? readWholeFrameLook(input.text).text : input.text, route === 'local');
   // Wording that splits into nothing at all is not a request this grammar can read; it was never

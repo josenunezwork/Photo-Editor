@@ -1,0 +1,51 @@
+// On-device Ask adjusts global or masked tone and colour; compositing requests (matching elements to a scene,
+// adding contact/floor shadows, or blending/defringing cut-out edges) need the image engine and must never be
+// split so a single noun like "colour" turns into a whole-photo saturation slider.
+
+const COMPOSITE_MATCH_RE = new RegExp(
+  [
+    // Matching or harmonising named elements or their lighting/colour to a scene or background.
+    '\\b(?:match|matching)\\b[^.!?;]{0,120}\\b(?:to|with)\\s+(?:the\\s+|this\\s+|that\\s+)?(?:[\\w\'-]+\\s+){0,4}(?:lighting|light|colou?rs?|tone|tones|scene|room|hall|warehouse|studio|background|backdrop|environment|surroundings|ambient|floor|wall)\\b',
+    '\\b(?:match|matching)\\s+(?:the\\s+|this\\s+|these\\s+|those\\s+|their\\s+|its\\s+)?(?:[\\w\'-]+\\s+){0,5}(?:lighting|light|colou?rs?|tone|tones|brightness|white\\s+balance|temperature)\\s+(?:to|with)\\b',
+    '\\b(?:harmonise|harmonize|harmonising|harmonizing)\\b',
+    // Blending or integrating elements into a scene/background, or making a composite look real.
+    '\\b(?:blend|blending|integrate|integrating)\\b[^.!?;]{0,100}\\b(?:into|with)\\s+(?:the\\s+|this\\s+|that\\s+)?(?:[\\w\'-]+\\s+){0,3}(?:scene|photo|photograph|image|background|backdrop|room|hall|warehouse|environment|surroundings|lighting)\\b',
+    '\\b(?:composite|composited|photoshopped|pasted|cut[- ]?outs?)\\b[^.!?;]{0,120}\\b(?:real|realistic|natural|belong|match|blend|lighting|colou?rs?|shadows?|edges?)\\b',
+    '\\bmake\\s+(?:this|it|them|the\\s+composite|the\\s+photo|the\\s+photograph|the\\s+image)\\s+look\\s+like\\s+one\\s+(?:real\\s+|single\\s+)?(?:photo|photograph|image|shot|scene)\\b',
+  ].join('|'),
+  'iu',
+);
+
+const COMPOSITE_SHADOW_RE = new RegExp(
+  [
+    // Adding, casting, or painting new shadows (distinct from tone edits like "lift/deepen/soften the shadows").
+    '\\b(?:add|adding|create|creating|put|putting|paint|painting|draw|drawing|generate|generating|render|rendering|cast|casting|drop|dropping|give|giving)\\s+(?:(?:a|an|some|the|soft|subtle|natural|realistic|gentle|dark|floor|ground|contact|cast|drop)\\s+){0,3}shadows?\\b',
+    '\\b(?:contact|floor|ground)\\s+shadows?\\b',
+    '\\bshadows?\\s+(?:on\\s+the\\s+(?:floor|ground|table|surface|wall)|under(?:neath)?|beneath|behind)\\b',
+    '\\bground\\s+(?:the\\s+|these\\s+|those\\s+|every\\s+|all\\s+)?(?:[\\w\'-]+\\s+){0,3}(?:with\\s+shadows?|on\\s+the\\s+(?:floor|ground))\\b',
+  ].join('|'),
+  'iu',
+);
+
+const COMPOSITE_EDGE_RE = new RegExp(
+  [
+    // Blending, softening, feathering, or defringing cut-out/subject edges (never matches "darken the edges" vignette).
+    '\\b(?:soften|softening|blend|blending|feather|feathering|defringe|defringing|smooth|smoothing|clean(?:\\s+up)?|cleaning(?:\\s+up)?|fix|fixing|remove|removing|hide|hiding|melt|melting)\\s+(?:(?:the|their|its|all|any|those|these)\\s+)?(?:(?:hard|sharp|harsh|rough|jagged|pasted|cut[- ]?out|bright|white|dark|fringe[d]?|halo(?:ed)?|subject|object|locker|person|people|mask|alpha)\\s+)*edges?\\b',
+    '\\b(?:cut[- ]?out|pasted|jagged|fringe[d]?)\\s+edges?\\b',
+    '\\b(?:defringe|defringing|edge\\s+halos?|colou?r\\s+fring(?:e|ing))\\b',
+  ].join('|'),
+  'iu',
+);
+
+/**
+ * True when the request asks to composite or integrate elements into a scene — matching elements'
+ * lighting or colour to a scene, adding contact or floor shadows, or softening/blending cut-out edges.
+ */
+export function isCompositeIntegrationRequestV1(text: string): boolean {
+  if (typeof text !== 'string') return false;
+  const cleaned = text.trim().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ');
+  if (!cleaned || cleaned.length > 2000) return false;
+  return COMPOSITE_MATCH_RE.test(cleaned)
+    || COMPOSITE_SHADOW_RE.test(cleaned)
+    || COMPOSITE_EDGE_RE.test(cleaned);
+}
