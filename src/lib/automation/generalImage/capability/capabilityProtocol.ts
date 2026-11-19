@@ -549,8 +549,12 @@ function validStageOutputPair(stage: unknown, outputKind: unknown): stage is Cap
   return false;
 }
 
-/** Strict bounded parser for untrusted capability records. Returns a detached, frozen record or `null`. */
-export function parseCapabilityDefinition(value: unknown): CapabilityDefinition | null {
+const verifiedSavedEmptySelfTestDefs = new WeakSet<CapabilityDefinition>();
+
+function parseCapabilityDefinitionCore(
+  value: unknown,
+  allowEmptySelfTests: boolean,
+): CapabilityDefinition | null {
   try {
     canonicalStableJson(value, CAPABILITY_JSON_BUDGET);
   } catch {
@@ -668,7 +672,7 @@ export function parseCapabilityDefinition(value: unknown): CapabilityDefinition 
   }
 
   const rawSelfTests = readDenseDataArray(rec.selfTests, CAPABILITY_HARD_CEILINGS.maxSelfTests);
-  if (!rawSelfTests || rawSelfTests.length < 1) return null;
+  if (!rawSelfTests || (!allowEmptySelfTests && rawSelfTests.length < 1)) return null;
   const selfTests: CapabilitySelfTest[] = [];
   const names = new Set<string>();
   for (let i = 0; i < rawSelfTests.length; i += 1) {
@@ -714,6 +718,48 @@ export function parseCapabilityDefinition(value: unknown): CapabilityDefinition 
     ...withoutContentDigest,
     contentDigest: expectedContentDigest,
   });
+}
+
+/**
+ * Strict bounded parser for untrusted capability records. Returns a detached, frozen record or `null`.
+ * Standalone definitions always require at least one self-test; empty `selfTests` are accepted only
+ * for exact frozen definition objects minted by `verifyAndOpenSavedCapabilitySandbox` in the same
+ * verified call path.
+ */
+export function parseCapabilityDefinition(value: unknown): CapabilityDefinition | null {
+  const allowEmptySelfTests = typeof value === 'object'
+    && value !== null
+    && verifiedSavedEmptySelfTestDefs.has(value as CapabilityDefinition);
+  return parseCapabilityDefinitionCore(value, allowEmptySelfTests);
+}
+
+/**
+ * Internal seam used exclusively by `capabilityProof.ts` immediately after `verifyCapabilityProof`
+ * succeeds in the same call path, allowing an already-verified saved capability to open a sandbox
+ * without dummy placeholder self-tests. Guarded by `capabilityCompiler.policy.test.ts`.
+ */
+export function buildVerifiedSavedCapabilityDefinitionInternal(
+  input: CapabilityDefinitionInput,
+): CapabilityDefinition {
+  const sourceDigest = computeCapabilitySourceDigest({
+    runtime: input.runtime,
+    stdRevision: input.stdRevision,
+    source: input.source,
+    ...(input.setReducerSource !== undefined ? { setReducerSource: input.setReducerSource } : {}),
+  });
+  const withoutContentDigest: Omit<CapabilityDefinition, 'contentDigest'> = {
+    ...input,
+    sourceDigest,
+    selfTests: Object.freeze([]),
+  };
+  const contentDigest = computeCapabilityDigest(withoutContentDigest);
+  const candidate = { ...withoutContentDigest, contentDigest };
+  const validated = parseCapabilityDefinitionCore(candidate, true);
+  if (!validated) {
+    throw new Error(`Invalid verified capability definition '${input.capabilityId}'.`);
+  }
+  verifiedSavedEmptySelfTestDefs.add(validated);
+  return validated;
 }
 
 /** Bounds raw JSON byte size before calling `JSON.parse`, then runs `parseCapabilityDefinition`. */

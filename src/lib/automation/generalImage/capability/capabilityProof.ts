@@ -40,6 +40,7 @@ import {
 import { CapabilityCompileError, compileCapabilityUnit } from './capabilityCompiler';
 import {
   buildCapabilityDefinition,
+  buildVerifiedSavedCapabilityDefinitionInternal,
   CAPABILITY_HARD_CEILINGS,
   CAPABILITY_JSON_BUDGET,
   CAPABILITY_RUNTIME_ID,
@@ -211,8 +212,29 @@ export interface CapabilityProof {
 
 export type CapabilityProofInput = Omit<CapabilityProof, 'proofDigest'>;
 
+/**
+ * Non-authoritative display-only string carried on a saved capability for UI presentation.
+ * Excluded from `sourceDigest` and `proofDigest`, never read by `verifyCapabilityProof`, and
+ * credential-scanned and length-capped by `parseSavedCapability`.
+ */
+export type SavedCapabilityDisplayOnly<T extends string = string> = T & {
+  readonly __savedCapabilityDisplayOnly?: true;
+};
+
+export const SAVED_CAPABILITY_DISPLAY_LIMITS = Object.freeze({
+  maxCapabilityIdChars: 64,
+  maxNameChars: 60,
+  maxSentenceChars: 240,
+});
+
 export interface SavedCapability {
   readonly schema: typeof SAVED_CAPABILITY_SCHEMA;
+  /** Display-only identifier (outside `proofDigest`; never read by verification). */
+  readonly capabilityId?: SavedCapabilityDisplayOnly;
+  /** Display-only short label (<= 60 chars, outside `proofDigest`; never read by verification). */
+  readonly name?: SavedCapabilityDisplayOnly;
+  /** Display-only plain sentence (<= 240 chars, outside `proofDigest`; never read by verification). */
+  readonly sentence?: SavedCapabilityDisplayOnly;
   readonly source: string;
   readonly setReducerSource?: string;
   readonly sourceDigest: string;
@@ -963,6 +985,9 @@ export function finalizeCapabilityProof(input: CapabilityProofInput): Capability
 // ── 4. Saved record build and strict parse ────────────────────────────────────────
 
 export function buildSavedCapability(input: {
+  readonly capabilityId?: SavedCapabilityDisplayOnly;
+  readonly name?: SavedCapabilityDisplayOnly;
+  readonly sentence?: SavedCapabilityDisplayOnly;
   readonly source: string;
   readonly setReducerSource?: string;
   readonly proof: CapabilityProof;
@@ -975,6 +1000,9 @@ export function buildSavedCapability(input: {
   });
   const candidate: SavedCapability = Object.freeze({
     schema: SAVED_CAPABILITY_SCHEMA,
+    ...(input.capabilityId !== undefined ? { capabilityId: input.capabilityId } : {}),
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.sentence !== undefined ? { sentence: input.sentence } : {}),
     source: input.source,
     ...(input.setReducerSource !== undefined ? { setReducerSource: input.setReducerSource } : {}),
     sourceDigest,
@@ -998,6 +1026,9 @@ export function serializeSavedCapability(
   const includeTiming = options?.includeTiming === true;
   const plain: Record<string, unknown> = {
     schema: saved.schema,
+    ...(saved.capabilityId !== undefined ? { capabilityId: saved.capabilityId } : {}),
+    ...(saved.name !== undefined ? { name: saved.name } : {}),
+    ...(saved.sentence !== undefined ? { sentence: saved.sentence } : {}),
     source: saved.source,
     ...(saved.setReducerSource !== undefined ? { setReducerSource: saved.setReducerSource } : {}),
     sourceDigest: saved.sourceDigest,
@@ -1223,10 +1254,35 @@ function parseSavedCapabilityStructure(
 
   const rec = readExactDataRecord(value, {
     required: ['schema', 'source', 'sourceDigest', 'proof'],
-    optional: ['setReducerSource'],
+    optional: ['setReducerSource', 'capabilityId', 'name', 'sentence'],
   });
   if (!rec) return null;
   if (rec.schema !== SAVED_CAPABILITY_SCHEMA) return null;
+  let displayCapabilityId: SavedCapabilityDisplayOnly | undefined;
+  if (rec.capabilityId !== undefined) {
+    if (!isCapabilityId(rec.capabilityId) || containsCredentialShapedString(rec.capabilityId)) return null;
+    displayCapabilityId = rec.capabilityId;
+  }
+  let displayName: SavedCapabilityDisplayOnly | undefined;
+  if (rec.name !== undefined) {
+    if (
+      !isPlainSingleLine(rec.name, SAVED_CAPABILITY_DISPLAY_LIMITS.maxNameChars)
+      || containsCredentialShapedString(rec.name)
+    ) {
+      return null;
+    }
+    displayName = rec.name;
+  }
+  let displaySentence: SavedCapabilityDisplayOnly | undefined;
+  if (rec.sentence !== undefined) {
+    if (
+      !isPlainSingleLine(rec.sentence, SAVED_CAPABILITY_DISPLAY_LIMITS.maxSentenceChars)
+      || containsCredentialShapedString(rec.sentence)
+    ) {
+      return null;
+    }
+    displaySentence = rec.sentence;
+  }
   if (typeof rec.source !== 'string' || rec.source.trim().length === 0) return null;
   if (!isSha256Hex(rec.sourceDigest)) return null;
   if (rec.setReducerSource !== undefined && (typeof rec.setReducerSource !== 'string' || rec.setReducerSource.trim().length === 0)) {
@@ -1482,6 +1538,9 @@ function parseSavedCapabilityStructure(
 
   return Object.freeze({
     schema: rec.schema,
+    ...(displayCapabilityId !== undefined ? { capabilityId: displayCapabilityId } : {}),
+    ...(displayName !== undefined ? { name: displayName } : {}),
+    ...(displaySentence !== undefined ? { sentence: displaySentence } : {}),
     source: rec.source,
     ...(rec.setReducerSource !== undefined ? { setReducerSource: rec.setReducerSource } : {}),
     sourceDigest: rec.sourceDigest,
@@ -3017,5 +3076,105 @@ export async function verifyCapabilityProof(
     reasons: Object.freeze(reasons),
     details: Object.freeze(details),
     runtimeDigest: expectedRuntimeDigest,
+  });
+}
+
+export type VerifiedSavedCapabilityOpenResult<TSession extends CapabilitySandboxSession> =
+  | {
+      readonly status: 'valid';
+      readonly valid: true;
+      readonly verification: CapabilityProofVerificationResult;
+      readonly definition: CapabilityDefinition;
+      readonly session: TSession;
+    }
+  | {
+      readonly status: 'stale';
+      readonly valid: false;
+      readonly verification: CapabilityProofVerificationResult;
+      readonly definition: null;
+      readonly session: null;
+    };
+
+/**
+ * Verifies a saved capability proof against the caller's photos and task, and ONLY when
+ * verification passes in this same call path, constructs a verified `CapabilityDefinition` with
+ * empty `selfTests: []` (no dummy placeholder) and opens the sandbox session.
+ *
+ * Display-only fields (`saved.capabilityId`, `saved.name`, `saved.sentence`) are never consulted
+ * during verification or execution configuration; the caller's frozen task remains authoritative.
+ */
+export async function verifyAndOpenSavedCapabilitySandbox<
+  TSession extends CapabilitySandboxSession = CapabilitySandboxSession,
+>(
+  saved: unknown,
+  photos: CapabilityVerificationPhotoInput,
+  task: CapabilityVerificationTaskSpec,
+  options: Omit<CapabilityProofVerificationRuntimeOptions, 'openSandbox'> & {
+    readonly openSandbox: (definition: CapabilityDefinition) => TSession | Promise<TSession>;
+  },
+): Promise<VerifiedSavedCapabilityOpenResult<TSession>> {
+  const verification = await verifyCapabilityProof(saved, photos, task, options);
+  if (!verification.valid) {
+    return Object.freeze({
+      status: 'stale',
+      valid: false,
+      verification,
+      definition: null,
+      session: null,
+    });
+  }
+
+  const parsed = parseSavedCapability(saved);
+  const frozenTaskRes = freezeCapabilityTask(task, {
+    requireSentence: false,
+    runtimeLimits: options.limits,
+  });
+  if (!parsed || !frozenTaskRes.ok) {
+    return Object.freeze({
+      status: 'stale',
+      valid: false,
+      verification: Object.freeze({
+        status: 'stale',
+        valid: false,
+        reasons: Object.freeze(['invalid-saved-capability'] as const),
+        details: Object.freeze(['Saved capability or caller task changed during verified open.']),
+        runtimeDigest: verification.runtimeDigest,
+      }),
+      definition: null,
+      session: null,
+    });
+  }
+
+  const frozenTask = frozenTaskRes.task;
+  const inputKind: CapabilityInputKind = parsed.setReducerSource !== undefined
+    ? 'photo-and-set-summary'
+    : 'photo-rgba8';
+
+  const definition = buildVerifiedSavedCapabilityDefinitionInternal({
+    schema: PROJECT_CAPABILITY_SCHEMA,
+    capabilityId: frozenTask.capabilityId,
+    version: 1,
+    name: frozenTask.name,
+    description: frozenTask.sentence.slice(0, 160),
+    runtime: CAPABILITY_RUNTIME_ID,
+    stdRevision: parsed.proof.stdRevision,
+    stage: frozenTask.stage,
+    inputKind,
+    outputKind: frozenTask.outputKind,
+    ...(frozenTask.regionBound !== undefined ? { regionBound: frozenTask.regionBound } : {}),
+    ...(frozenTask.measurementSpec !== undefined ? { measurementSpec: frozenTask.measurementSpec } : {}),
+    limits: frozenTask.limits,
+    source: parsed.source,
+    ...(parsed.setReducerSource !== undefined ? { setReducerSource: parsed.setReducerSource } : {}),
+    selfTests: Object.freeze([]),
+  });
+
+  const session = await options.openSandbox(definition);
+  return Object.freeze({
+    status: 'valid',
+    valid: true,
+    verification,
+    definition,
+    session,
   });
 }

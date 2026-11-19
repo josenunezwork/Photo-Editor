@@ -693,14 +693,21 @@ describe('capability sandbox production vs test-only entry boundary guard', () =
   });
 
   it('keeps the Node and browser test-only source seams unreachable from production files and public option types', () => {
-    const guardedSeams: ReadonlyArray<{ readonly symbol: string; readonly ownerRel: string }> = [
+    const guardedSeams: ReadonlyArray<{ readonly symbol: string; readonly allowedRels: readonly string[] }> = [
       {
         symbol: 'openNodeCapabilitySandboxWithVmSourceForTestOnly',
-        ownerRel: 'scripts/catalogue/capabilityNodeSandbox.ts',
+        allowedRels: ['scripts/catalogue/capabilityNodeSandbox.ts'],
       },
       {
         symbol: 'openBrowserCapabilitySandboxWithWorkerSourceForTestOnly',
-        ownerRel: 'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts',
+        allowedRels: ['src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts'],
+      },
+      {
+        symbol: 'buildVerifiedSavedCapabilityDefinitionInternal',
+        allowedRels: [
+          'src/lib/automation/generalImage/capability/capabilityProtocol.ts',
+          'src/lib/automation/generalImage/capability/capabilityProof.ts',
+        ],
       },
     ];
     const prodFiles: string[] = [];
@@ -712,9 +719,9 @@ describe('capability sandbox production vs test-only entry boundary guard', () =
       const rel = relative(repoRoot, file).replaceAll('\\', '/');
       const content = readFileSync(file, 'utf8');
       for (const seam of guardedSeams) {
-        if (rel === seam.ownerRel) continue;
+        if (seam.allowedRels.includes(rel)) continue;
         if (content.includes(seam.symbol)) {
-          violations.push(`${rel} references internal test-only seam '${seam.symbol}'`);
+          violations.push(`${rel} references internal seam '${seam.symbol}'`);
         }
       }
     }

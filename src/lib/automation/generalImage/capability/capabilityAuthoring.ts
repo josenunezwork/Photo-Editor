@@ -267,6 +267,9 @@ function resolveAuthoringLoopOptions(limits?: CapabilityAuthoringLimits): {
 
 function buildResult(input: {
   readonly status: CapabilityAuthoringStatus;
+  readonly capabilityId?: string;
+  readonly name?: string;
+  readonly sentence?: string;
   readonly taskDigest: string;
   readonly taskKind: CapabilityTaskKind;
   readonly outputKind: CapabilityOutputKind;
@@ -331,6 +334,9 @@ function buildResult(input: {
   const proofBytes = encodeCapabilityProofBytes(proof);
   const saved = input.status === 'proven'
     ? buildSavedCapability({
+        ...(input.capabilityId !== undefined ? { capabilityId: input.capabilityId } : {}),
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.sentence !== undefined ? { sentence: input.sentence } : {}),
         source: input.source,
         ...(input.setReducerSource !== undefined ? { setReducerSource: input.setReducerSource } : {}),
         proof,
@@ -825,6 +831,9 @@ export async function authorCapability(
       });
       return buildResult({
         status: 'proven',
+        capabilityId: frozenTask.capabilityId,
+        name: frozenTask.name,
+        sentence: frozenTask.sentence,
         taskDigest: frozenPhotos.taskDigest,
         taskKind: frozenTask.kind,
         outputKind: frozenTask.outputKind,

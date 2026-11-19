@@ -15,7 +15,9 @@ import {
   MAX_SAVED_CAPABILITY_JSON_BYTES,
   parseSavedCapability,
   parseSavedCapabilityJson,
+  SAVED_CAPABILITY_DISPLAY_LIMITS,
   serializeSavedCapability,
+  verifyAndOpenSavedCapabilitySandbox,
   verifyCapabilityProof,
   type CapabilityNamedPhoto,
   type CapabilitySandboxFactory,
@@ -28,6 +30,7 @@ import {
   CapabilitySandboxError,
   classifyCapabilityRuntimeError,
   computeCapabilitySourceDigest,
+  parseCapabilityDefinition,
   sha256BytesSync,
   validateCapabilityOutput,
   type CapabilityDefinition,
@@ -899,13 +902,39 @@ describe('capabilityProof', () => {
     expect(refAuth.status).toBe('proven');
     const saved = refAuth.saved!;
 
-    // 1. Saved capability and proof MUST NOT carry duplicated display fields (taskSentence, capabilityId, name).
-    expect('capabilityId' in saved).toBe(false);
-    expect('name' in saved).toBe(false);
+    // 1. Saved capability carries display-only metadata (capabilityId, name, sentence) OUTSIDE proofDigest,
+    // never read by verification, credential-scanned & length-capped; proof still rejects duplicated taskSentence.
+    expect(typeof saved.capabilityId).toBe('string');
+    expect(typeof saved.name).toBe('string');
+    expect(saved.sentence).toBe(baseTask.sentence);
     expect('taskSentence' in saved.proof).toBe(false);
-    expect(parseSavedCapability({ ...saved, capabilityId: 'cap-spoof' })).toBeNull();
-    expect(parseSavedCapability({ ...saved, name: 'Spoofed Name' })).toBeNull();
     expect(parseSavedCapability({ ...saved, proof: { ...saved.proof, taskSentence: 'Spoofed sentence' } })).toBeNull();
+    // Changing display-only fields to valid non-credential strings leaves proofDigest/sourceDigest and verification valid.
+    const relabeled = {
+      ...saved,
+      capabilityId: 'cap-display-only-relabel',
+      name: 'Renamed Display Label',
+      sentence: 'Different display sentence outside the proof digest.',
+    };
+    const parsedRelabeled = parseSavedCapabilityJson(serializeSavedCapability(relabeled));
+    expect(parsedRelabeled?.capabilityId).toBe('cap-display-only-relabel');
+    expect(parsedRelabeled?.name).toBe('Renamed Display Label');
+    expect(parsedRelabeled?.sentence).toBe('Different display sentence outside the proof digest.');
+    expect(parsedRelabeled?.proof.proofDigest).toBe(saved.proof.proofDigest);
+    expect(parsedRelabeled?.sourceDigest).toBe(saved.sourceDigest);
+    const verifiedRelabeled = await verifyCapabilityProof(
+      parsedRelabeled!,
+      { samples: refSamples, heldOut: refHeldOut },
+      baseTask,
+      { openSandbox: baseSandbox },
+    );
+    expect(verifiedRelabeled.valid).toBe(true);
+    // Display-only fields are strictly credential-scanned and length-capped by the parser.
+    expect(parseSavedCapability({ ...saved, name: 'x'.repeat(SAVED_CAPABILITY_DISPLAY_LIMITS.maxNameChars + 1) })).toBeNull();
+    expect(parseSavedCapability({ ...saved, sentence: 'x'.repeat(SAVED_CAPABILITY_DISPLAY_LIMITS.maxSentenceChars + 1) })).toBeNull();
+    expect(parseSavedCapability({ ...saved, capabilityId: 'INVALID_UPPER_ID' })).toBeNull();
+    expect(parseSavedCapability({ ...saved, name: 'Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig' })).toBeNull();
+    expect(parseSavedCapability({ ...saved, sentence: 'Use key sk-proj-1234567890abcdefghijklmnop' })).toBeNull();
 
     // 2. Task limits are authoritative: permissive runtimeOptions.limits CANNOT loosen task.limits.maxCodeBytes: 1.
     const strictLimitTask = {
@@ -1112,5 +1141,51 @@ describe('capabilityProof', () => {
     expect(verifyV1.valid).toBe(false);
     expect(verifyV1.reasons).toContain('runtime-digest-mismatch');
     expect(verifyV1.reasons).not.toContain('source-digest-mismatch');
+  });
+
+  it('allows empty selfTests ONLY when opening a saved capability verified in the same call path, never for standalone or cloned definitions', async () => {
+    const { authored, task, samples, heldOut, openSandbox } = await authorProvenSampleFixture();
+    expect(authored.status).toBe('proven');
+    const saved = authored.saved!;
+    expect(saved.capabilityId).toBe(task.capabilityId);
+    expect(saved.name).toBe(task.name);
+    expect(saved.sentence).toBe(task.sentence);
+
+    const opened = await verifyAndOpenSavedCapabilitySandbox(
+      saved,
+      { samples, heldOut },
+      task,
+      { openSandbox },
+    );
+    expect(opened.status).toBe('valid');
+    expect(opened.valid).toBe(true);
+    if (!opened.valid) throw new Error('Expected verified open');
+    try {
+      expect(opened.definition.selfTests).toEqual([]);
+      const exec = await opened.session.executePhoto(samples[0]!.photo);
+      expect(exec.result.kind).toBe('exclusion-mask');
+      if (exec.result.kind === 'exclusion-mask') {
+        expect(exec.result.nonZeroPixels).toBeGreaterThan(0);
+      }
+
+      // Cloning or JSON-roundtripping the empty-selfTest definition MUST be refused by standalone parseCapabilityDefinition.
+      const cloned = JSON.parse(JSON.stringify(opened.definition)) as Record<string, unknown>;
+      expect(parseCapabilityDefinition(cloned)).toBeNull();
+      expect(parseCapabilityDefinition({ ...opened.definition })).toBeNull();
+    } finally {
+      await opened.session.close();
+    }
+
+    // Stale/tampered saved capability never opens a session.
+    const staleOpen = await verifyAndOpenSavedCapabilitySandbox(
+      saved,
+      { samples, heldOut },
+      task,
+      { openSandbox, expectedRuntimeDigest: 'f'.repeat(64) },
+    );
+    expect(staleOpen.status).toBe('stale');
+    expect(staleOpen.valid).toBe(false);
+    expect(staleOpen.definition).toBeNull();
+    expect(staleOpen.session).toBeNull();
   });
 });
