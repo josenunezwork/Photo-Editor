@@ -766,4 +766,10 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(res.status).toBe('needs-check');
     expect(res.receipt.failures).toEqual(['overlay-text']);
   });
+
+  // Pre-existing single-silhouette limit (also passes on main, not a regression): overlapping items that form one
+  // connected foreground silhouette cannot be counted by classical connected-component checks alone.
+  it.todo(
+    'refuses overlapping multi-item single silhouettes (open/luis-trenker-kosmetikartikel cosmetics group and open/northbridge-street-slip shoe pair) under a single-product look',
+  );
 });
