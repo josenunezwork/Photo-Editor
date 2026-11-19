@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GENERATIVE_DETAIL_RESTORATION_VERSION, generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
+import { GENERATIVE_DETAIL_RESTORATION_VERSION, classifyDetailRestorationIntent, generativePreservationMode, isNoSourceRestoreIntent, restoreGenerativeDetail } from './generativeDetailRestoration';
 
 const size = 256;
 const at = (x: number, y: number) => (y * size + x) * 4;
@@ -330,5 +330,46 @@ describe('intent-class and removed-target protection', () => {
     for (const offset of region((x, y) => x >= 92 && x < 164 && y >= 100 && y < 156)) {
       expect(sameRgb(result.pixels, cleanBronze, offset)).toBe(true);
     }
+  });
+
+  it('never reintroduces flat source cutout detail inside the target mask for interior-recess, glass, and relighting intents', () => {
+    const source = texture();
+    const mask = new Uint8Array(source.length);
+    for (let y = 48; y < 208; y++) for (let x = 48; x < 208; x++) mask[at(x, y) + 3] = 255;
+    // Candidate darkens and softens the recessed interior behind glass while keeping outside-mask drift to verify lock.
+    const candidate = soften(source);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const o = at(x, y);
+      if (mask[o + 3] > 0) {
+        candidate.set([Math.round(candidate[o]! * 0.62), Math.round(candidate[o + 1]! * 0.64), Math.round(candidate[o + 2]! * 0.68), 255], o);
+      } else {
+        candidate.set([Math.min(255, source[o]! + 14), source[o + 1]!, source[o + 2]!, 255], o);
+      }
+    }
+
+    const relightPrompts = [
+      "The things inside the lockers look pasted in. Make what you see through the locker glass look real. Don't change the people or the room.",
+      'LOCAL EDIT: Make the existing contents look like real objects sitting inside the lockers, viewed through clear glass. Rebuild their lighting with soft contact shadows where they meet the interior shelves, recessed side and back shading, and gradual ambient light falloff into each cubby. Add faint, angle-dependent glass reflections. Keep the people and room unchanged.',
+      'LOCAL EDIT: Make the contents visible through all locker windows look like real objects sitting inside recessed compartments. Replace the flat, pasted-in appearance with believable interior depth, ambient light falloff into the recesses, and soft contact shadows where items meet the shelves. Give the glazing subtle Fresnel reflections.',
+      'The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor, light that matches the warehouse.',
+    ];
+
+    expect(isNoSourceRestoreIntent('relight')).toBe(true);
+    for (const prompt of relightPrompts) {
+      expect(classifyDetailRestorationIntent(prompt)).toBe('relight');
+      const result = restoreGenerativeDetail(source, candidate, mask, size, size, generativePreservationMode(prompt), { prompt });
+      expect(result.measurements.detailSourceFraction).toBe(0);
+      expect(result.measurements.detailCandidateFraction).toBe(1);
+      for (const offset of region((x, y) => x >= 56 && x < 200 && y >= 56 && y < 200)) {
+        expect(sameRgb(result.pixels, candidate, offset)).toBe(true);
+      }
+      expect(exactShare(result.pixels, source, far)).toBe(1);
+    }
+
+    // Preservation clauses or unrelated structural edits must NOT be misclassified as relighting.
+    expect(classifyDetailRestorationIntent('Sharpen the wooden table. Do not change the lighting or glass behind it.')).toBe('structural');
+    expect(classifyDetailRestorationIntent('Sharpen the fabric without changing the lighting.')).toBe('structural');
+    expect(classifyDetailRestorationIntent('STRUCTURAL EDIT: Replace the background with a sunlit kitchen.')).toBe('structural');
+    expect(classifyDetailRestorationIntent('TONE EDIT: Add sunlight, keep branches fixed.')).toBe('tone');
   });
 });

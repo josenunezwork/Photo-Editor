@@ -31,7 +31,7 @@ function setup(maxModelCalls?: number) {
     imageEdit: vi.fn(async () => { throw new Error('No image service.'); }),
   };
   const canvas = { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) };
-  const controller = createGeneralImageTaskController(worker, canvas, { now: () => 0, ...(maxModelCalls === undefined ? {} : { maxModelCalls }) });
+  const controller = createGeneralImageTaskController(worker, canvas, { now: () => 0, maxFruitlessOnDeviceExperiments: null, ...(maxModelCalls === undefined ? {} : { maxModelCalls }) });
   controller.setPace('until-complete');
   const start = () => controller.start({ goal: 'Improve appearance', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 100_000_000 });
   return { controller, requests, start };

@@ -288,9 +288,10 @@ export function applyLocalDetailGuard(outcome: GeneralImageExperimentOutcome, in
  * Generative image-edit outputs (Gemini, OpenAI) after restoreGenerativeDetail: that pass keeps the model's pixels
  * wherever fine detail was strongly removed, treating removal as the edit. Damped-but-correlated texture (hair, leather,
  * fabric under a mild tone shift) is softening, not an edit, so the same guard re-injects it, except inside the target
- * mask for removal, uniform-fill, and recolour intents or where a pixel belongs to a removed target. `source` is the
- * request source; pixels outside the mask or alpha-zero were already restored to it and are never touched. Returns the
- * measurements the worker's 32-key bound leaves room for alongside carrier, frame-mapping, restoration and best-of keys.
+ * mask for removal, uniform-fill, recolour, and interior-recess/relighting intents or where a pixel belongs to a removed
+ * target. `source` is the request source; pixels outside the mask or alpha-zero were already restored to it and are
+ * never touched. Returns the measurements the worker's 32-key bound leaves room for alongside carrier, frame-mapping,
+ * restoration and best-of keys.
  */
 export function guardGenerativeDetail(source: Uint8Array, candidate: Uint8Array, width: number, height: number, options: Pick<LocalDetailGuardOptions, 'mask' | 'prompt' | 'intent'> = {}): Readonly<{ pixels: Uint8Array; fact: string; measurements: Readonly<Record<string, number>> }> {
   const guarded = guardLocalDetail(source, candidate, width, height, { ...options, optOutHint: false });

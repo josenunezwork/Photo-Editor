@@ -254,7 +254,8 @@ export function selectGeminiFullFramePlan(
     for (const candidateCanvas of candidates1K) {
       const candidateFocus = planGeminiFocusWindow(mask, width, height, candidateCanvas.width, candidateCanvas.height, fullFrame1K ?? undefined);
       if (!candidateFocus) continue;
-      const scale = Math.min(candidateFocus.mapping.scaleX, candidateFocus.mapping.scaleY);
+      const distortion = Math.max(candidateFocus.mapping.scaleX / candidateFocus.mapping.scaleY, candidateFocus.mapping.scaleY / candidateFocus.mapping.scaleX);
+      const scale = Math.min(candidateFocus.mapping.scaleX, candidateFocus.mapping.scaleY) / distortion;
       if (!best1K || scale > best1K.scale + 1e-6 || (Math.abs(scale - best1K.scale) <= 1e-6 && candidateCanvas.width * candidateCanvas.height < best1K.canvas.width * best1K.canvas.height)) {
         best1K = { canvas: candidateCanvas, focus: candidateFocus, scale };
       }

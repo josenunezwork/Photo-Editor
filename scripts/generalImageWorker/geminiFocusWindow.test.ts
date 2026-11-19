@@ -68,6 +68,29 @@ describe('Gemini focus window planning', () => {
     }
     expect(admitted).toBeGreaterThan(50);
   });
+
+  it('rejects focus windows that introduce severe anamorphic stretch or strip minimum context margin (T2 repair 2-rect regression)', () => {
+    // Exact T2-composite repair IE1 finding-scoped mask: two padded rects inside 1376x695 spanning x=147..776, y=173..646 (629x473).
+    const width = 1376, height = 695;
+    const mask = new Uint8Array(width * height * 4);
+    const fillRect = (x: number, y: number, w: number, h: number) => {
+      for (let py = y; py < y + h; py++) for (let px = x; px < x + w; px++) mask[(py * width + px) * 4 + 3] = 255;
+    };
+    fillRect(625, 580, 151, 66);
+    fillRect(147, 173, 76, 74);
+
+    // Portrait 3:4 (896x1200) and 4:5 (928x1152) carriers would stretch this landscape repair box by ~24% and crush left/right margins to 7 px.
+    expect(planGeminiFocusWindow(mask, width, height, 896, 1200, { width: 1376, height: 768 })).toBeNull();
+    expect(planGeminiFocusWindow(mask, width, height, 928, 1152, { width: 1376, height: 768 })).toBeNull();
+
+    // Landscape 3:2 (1264x848) fits with near-1:1 aspect ratio and full context margins on both axes.
+    const landscape = planGeminiFocusWindow(mask, width, height, 1264, 848, { width: 1376, height: 768 })!;
+    expect(landscape).not.toBeNull();
+    const distortion = Math.max(landscape.mapping.scaleX / landscape.mapping.scaleY, landscape.mapping.scaleY / landscape.mapping.scaleX);
+    expect(distortion).toBeLessThanOrEqual(GEMINI_FOCUS_WINDOW_LIMITS.maxAspectDistortion);
+    expect(landscape.x).toBeLessThanOrEqual(147 - GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels);
+    expect(landscape.x + landscape.width).toBeGreaterThanOrEqual(776 + GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels);
+  });
 });
 
 describe('Gemini focus window transport', () => {

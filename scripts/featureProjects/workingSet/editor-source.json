@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3418b3891630d7e595c6651b8d4040659bd41ffe",
-  "editorRevision": "3418b3891630d7e595c6651b8d4040659bd41ffe",
+  "qualifiedBase": "9a77e48323de78a7d10624418f8744ad6466cca2",
+  "editorRevision": "9a77e48323de78a7d10624418f8744ad6466cca2",
   "files": [
     {
       "path": "index.html",
@@ -1526,8 +1526,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiFrameMapping.ts",
-      "sha256": "3ec38b143ce9295704b47d4cecdb0e7130a8ac0b57891c59194f85fcdb0ab02e",
-      "bytes": 37692
+      "sha256": "bf3fb1f13c32e2be92c6217fdc514c5c24c8b46fe32ab011f897627963fafd9c",
+      "bytes": 38453
     },
     {
       "path": "scripts/generalImageWorker/geminiImageContext.ts",
@@ -1536,8 +1536,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiImageService.ts",
-      "sha256": "70259242ed288eda5468c61fab9cb5e71ea21c2ca59b75b25b0940ae993e02bb",
-      "bytes": 67552
+      "sha256": "3df7f5f48fc6309799202db4b0f3c38b4618c9e98815da29afca4e803d06b844",
+      "bytes": 67726
     },
     {
       "path": "scripts/generalImageWorker/geminiJpegDecode.ts",
@@ -1571,8 +1571,8 @@
     },
     {
       "path": "scripts/generalImageWorker/generativeDetailRestoration.ts",
-      "sha256": "fc3b59c4524c410dd3bd53b195ba4bb8e285d456568e5a2f9739b0f03b596fde",
-      "bytes": 34335
+      "sha256": "c447b9220ee00b5114845fef145465c3abae273288ee2a34c715604293f6e83d",
+      "bytes": 35590
     },
     {
       "path": "scripts/generalImageWorker/generativeDriftCorrection.ts",
@@ -1636,8 +1636,8 @@
     },
     {
       "path": "scripts/generalImageWorker/localDetailGuard.ts",
-      "sha256": "0ad12102242e80f2d3ecd3de238571aab45a55df00d38f43134b3b3bea9cea7a",
-      "bytes": 21097
+      "sha256": "fa60fd153fa80607a18ac7a48194c19a76e021442809f742565c8471f08b7f66",
+      "bytes": 21128
     },
     {
       "path": "scripts/generalImageWorker/marketplaceCutout.py",
@@ -1701,8 +1701,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "285b5655d29e82ce0486f2da477699a25ffbd1fa32c53315e2ec9746a1890e10",
-      "bytes": 196005
+      "sha256": "d70dc0b10c1c74fa6e7acc8a18e3381da6df1bf952f37ae50092dd64f84b11ba",
+      "bytes": 199572
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -1776,13 +1776,13 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "d9483206e24634231201e0a555b99accc0653514c9c9967c52f2c32f8f1158f2",
+      "sha256": "48a0dff994553f5b6ece2880f4b83ef875eb7eef0299a6dacfa1a3be18127f1e",
       "bytes": 6785
     },
     {
       "path": "scripts/generalImageWorker/pythonToolCatalog.ts",
-      "sha256": "d432ce7ff37069aa1ee3a8f55f759086c10e71edf1afbffa1ccfb1f5db835ab1",
-      "bytes": 42895
+      "sha256": "af82784a8c4c97a2f30b2d6cab775cce33442e8ed9b5dbc9ec15865dddd061d7",
+      "bytes": 43510
     },
     {
       "path": "scripts/generalImageWorker/pythonToolContext.ts",
@@ -1821,13 +1821,13 @@
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget.py",
-      "sha256": "769bc6e359fa7a4c63a12589a8f99987995b7efcd1cec6526c8a12b8463c66fa",
-      "bytes": 52953
+      "sha256": "3f9347310d6489548ff9bd72520634f72391929e6b91563f2225eaecceb99118",
+      "bytes": 58582
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget_test.py",
-      "sha256": "88ac2155f9896b30b5c59b25861a145b24d7f0346b68fdd30cf23a62caeab0d1",
-      "bytes": 41637
+      "sha256": "fe65451fd8320b425319aeaa552ace9c4ce18b21d8ac459fa8f60a17d42387d2",
+      "bytes": 46225
     },
     {
       "path": "scripts/generalImageWorker/refineMaskEdges.py",
@@ -1866,8 +1866,8 @@
     },
     {
       "path": "scripts/generalImageWorker/samMaskCleanup.ts",
-      "sha256": "e0af18b2442756b1d7c33b80a86875e6f234b43a15354b6887b0cf4ae9bd6f19",
-      "bytes": 16543
+      "sha256": "68276d222daf41e068050d4db59cbfa6798e002526981374495cc401d29318a9",
+      "bytes": 25783
     },
     {
       "path": "scripts/generalImageWorker/samRegionCheck.ts",
@@ -1881,8 +1881,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "b9a5de5e33d43fc49ea2de82c80097585d2fce170a5c6def358b0ca3b7d48f8d",
-      "bytes": 275247
+      "sha256": "6e05ca1bb55b3d652ba752c43281b49cae6e4648cc86adb2122b1e8abc81ecb6",
+      "bytes": 276774
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -2961,8 +2961,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "c656c8408582c566d8e159c9af0f4fa3086ed49b624683826c7e67af751e2565",
-      "bytes": 466990
+      "sha256": "c496c052688970ebb3bca165681bafaaa5fdb02f322cea021da3064d05c20000",
+      "bytes": 472486
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageVariants.ts",
