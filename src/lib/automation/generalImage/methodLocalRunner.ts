@@ -4,9 +4,9 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
 import { detectEdgeTextOrMarks, findRenderedDetachedIslands } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
-import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
+import type { LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
-import { frameSubjectOnBackground, parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
+import { frameSubjectOnBackground, parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { extractGroundedContactShadowAlpha8 } from '@/lib/selection/subjectMattePreparation';
 import { measureProductToneSample, toneAdjustmentToShaderControls } from '@/lib/marketplace/toneMatch';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
@@ -27,6 +27,8 @@ import {
   clearMarkFromAlpha,
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
+  localMethodProductBounds,
+  localMethodRenderedProductBounds,
   localMethodWorkingSource,
   methodRequiresSubject,
   STUDIO_GLASS_SUBJECT_ROUTE,
@@ -500,7 +502,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const maxMainPieces = subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour' ? 2 : 1;
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
-    const box = frame ? wholeProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };
+    const box = frame ? localMethodProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };
     if (!box) return refuse('empty-subject');
     const anchored = frame?.edgeClipped === 'anchor-flush' && (subject?.borderContact ?? 0) > METHOD_CLIPPED_CONTACT;
     const clippedEdges = anchored ? localMethodClippedEdges(mask, source) : undefined;
@@ -577,7 +579,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       return refuse('detached-ink-islands');
     }
 
-    const bounds = alphaBoundingBox(rendered.alpha, rendered, 0.12);
+    const bounds = localMethodRenderedProductBounds(rendered.alpha, rendered, 0.12);
     const values = new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
     const placement = bounds ? measureLocalMethodPlacement(bounds, target, margin, clippedEdges, framingOptions) : null;
     values.set('subject-position', placement?.positionError ?? null);

@@ -152,14 +152,15 @@ function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number
   const zone = markClearanceZone(mark, canvas);
   const isBottom = mark.y + mark.height / 2 >= canvas.height / 2;
   const isRight = mark.x + mark.width / 2 >= canvas.width / 2;
-  const candidates: NonNullable<ReturnType<typeof placeSubjectInBand>>[] = [];
+  let vPlaced: NonNullable<ReturnType<typeof placeSubjectInBand>> | null = null;
+  let hPlaced: NonNullable<ReturnType<typeof placeSubjectInBand>> | null = null;
   if (isBottom ? !clipped?.bottom : !clipped?.top) {
     const vBand: Rect = isBottom
       ? { x: fullBand.x, y: fullBand.y, width: fullBand.width, height: zone.top - fullBand.y }
       : { x: fullBand.x, y: zone.bottom, width: fullBand.width, height: fullBand.y + fullBand.height - zone.bottom };
     const placed = placeSubjectInBand(box, canvas, vBand, clipped, maxEnlargement, keepSize);
     if (placed && placed.transform.scale >= full.transform.scale * 0.75 && !overlapsMarkClearance(placed.transform.placedBox, mark, canvas)) {
-      candidates.push(placed);
+      vPlaced = placed;
     }
   }
   if (isRight ? !clipped?.right : !clipped?.left) {
@@ -168,12 +169,15 @@ function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number
       : { x: zone.right, y: fullBand.y, width: fullBand.x + fullBand.width - zone.right, height: fullBand.height };
     const placed = placeSubjectInBand(box, canvas, hBand, clipped, maxEnlargement, keepSize);
     if (placed && placed.transform.scale >= full.transform.scale * 0.75 && !overlapsMarkClearance(placed.transform.placedBox, mark, canvas)) {
-      candidates.push(placed);
+      hPlaced = placed;
     }
   }
-  if (!candidates.length) return full;
-  candidates.sort((a, b) => (b.transform.scale - a.transform.scale) || (b.band.width * b.band.height - a.band.width * a.band.height));
-  return candidates[0]!;
+  // Prefer vertical clearance (keeping horizontal centring) whenever it stays close in scale to a horizontal shift,
+  // so tall products lift slightly above a bottom logo instead of sliding off-centre.
+  if (vPlaced && hPlaced) {
+    return vPlaced.transform.scale >= hPlaced.transform.scale * 0.90 ? vPlaced : hPlaced;
+  }
+  return vPlaced ?? hPlaced ?? full;
 }
 
 export function planLocalMethodLayout(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions): LayoutTransform | null {

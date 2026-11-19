@@ -1,7 +1,12 @@
+import { existsSync } from 'node:fs';
+import { readFile, readdir } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import jpeg from 'jpeg-js';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
 import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, learnBrandMarks } from './methodBrandMarks';
 import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
+import { clearMarkFromAlpha, localMethodProductBounds, type ValidatedLocalMethodMark } from './methodLocalSubject';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import * as framing from './methodLocalFraming';
 import * as renderer from './methodLocalPixels';
@@ -543,7 +548,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const withStrayDot = studioProductWithCornerMark({
       width: 320,
       height: 320,
-      productBox: { x: 82, y: 40, w: 154, h: 200, rgb: [110, 122, 138] },
+      productBox: { x: 82, y: 30, w: 154, h: 210, rgb: [110, 122, 138] },
       withMark: false,
     });
     for (let k = 0; k < 4; k++) {
@@ -554,7 +559,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       }
     }
     const strayAlpha = new Uint8Array(320 * 320);
-    for (let y = 40; y < 240; y++) for (let x = 82; x < 236; x++) strayAlpha[y * 320 + x] = 255;
+    for (let y = 30; y < 240; y++) for (let x = 82; x < 236; x++) strayAlpha[y * 320 + x] = 255;
     for (let k = 0; k < 4; k++) {
       for (let y = 258; y < 262; y++) {
         for (let x = 110 + k * 24; x < 115 + k * 24; x++) strayAlpha[y * 320 + x] = 255;
@@ -863,6 +868,101 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(1000 - (box.y + box.height)).toBe(20);
     }
   });
+
+  it('clears detached rim specks in the mark fringe without touching connected product pixels and ignores noise specks in product bounds', async () => {
+    const w = 320, h = 320;
+    const alpha = new Uint8Array(w * h);
+    // Main product: 100x260 rectangle (26,000 px)
+    for (let y = 20; y < 280; y++) for (let x = 110; x < 210; x++) alpha[y * w + x] = 255;
+    // Thin attached handle extending above the product with soft alpha (90 >= 31)
+    for (let y = 10; y < 20; y++) alpha[y * w + 160] = 90;
+    // Soft bridge connecting the main product into the fringe box: must NEVER be cleared!
+    for (let x = 210; x <= 236; x++) alpha[275 * w + x] = 12;
+    alpha[275 * w + 237] = 180;
+    // Detached badge rim specks inside mark box (236..316, 288..316) + fringe: MUST be cleared!
+    alpha[286 * w + 318] = 250;
+    alpha[287 * w + 318] = 250;
+    alpha[317 * w + 240] = 240;
+    // Detached 2-px dust speck outside mark fringe: ignored by localMethodProductBounds
+    alpha[150 * w + 10] = 255;
+    alpha[150 * w + 11] = 255;
+
+    const mark: ValidatedLocalMethodMark = {
+      template: 'mark-1-bottom-right',
+      corner: 'bottom-right',
+      box: { x: 236, y: 288, width: 80, height: 28 },
+      ink: new Uint8Array(80 * 28).fill(255),
+      onPlainBackground: true,
+      hasUnexplainedInk: false,
+      fillRgb: [255, 255, 255],
+      cleanedRgba: null,
+    };
+    clearMarkFromAlpha(alpha, w, mark);
+    expect(alpha[286 * w + 318]).toBe(0);
+    expect(alpha[287 * w + 318]).toBe(0);
+    expect(alpha[317 * w + 240]).toBe(0);
+    // Connected pixels (even through alpha=12) stay intact!
+    expect(alpha[275 * w + 237]).toBe(180);
+    // Bounds include the main product + attached thin handle, exclude the 2-px detached dust speck at x=10.
+    const bounds = localMethodProductBounds(alpha, { width: w, height: h })!;
+    expect(bounds.x).toBe(110);
+    expect(bounds.y).toBe(10);
+    expect(bounds.x + bounds.width).toBe(210);
+
+    // Legitimately admitted second piece (>= 2% of main piece, e.g. 600 px) IS included in bounds.
+    for (let y = 100; y < 130; y++) for (let x = 20; x < 40; x++) alpha[y * w + x] = 255;
+    const pairBounds = localMethodProductBounds(alpha, { width: w, height: h })!;
+    expect(pairBounds.x).toBe(20);
+  });
+
+  it('centres reported locker photos horizontally after clearing the old badge without speck-induced left shift', async () => {
+    const lockersDir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers',
+    ].find(dir => existsSync(join(dir, '78-66165gy-u_f.jpg')) && existsSync(join(dir, '17-72024BL-U_f1.jpg')));
+    if (!lockersDir) return;
+    const decodeJpeg = async (file: string) => {
+      const dec = jpeg.decode(await readFile(join(lockersDir, file)), { useTArray: true, maxResolutionInMP: 100 });
+      return { width: dec.width, height: dec.height, rgba: new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength) };
+    };
+    const files = (await readdir(lockersDir)).filter(f => f.endsWith('.jpg')).sort();
+    const imgs = new Map<string, { width: number; height: number; rgba: Uint8Array }>();
+    // Learn from the locker catalogue (first 30 JPEGs + target photos include enough distinct witnesses).
+    const targets = ['10-54368TN-A_f.jpg', '17-72024BL-U_f1.jpg', '34-46368WF_f.jpg', '78-66165gy-u_f.jpg'];
+    for (const f of new Set([...files.slice(0, 25), ...targets])) imgs.set(f, await decodeJpeg(f));
+    const markSet = learnBrandMarks([...imgs.values()]);
+
+    const logoRgba = new Uint8Array(80 * 20 * 4);
+    for (let i = 0; i < 80 * 20; i++) logoRgba.set([24, 48, 96, 255], i * 4);
+    const replacementMark = await encodeReplacementMarkPng({
+      width: 80, height: 20, rgba: logoRgba, corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
+    });
+    const base = await whiteMethod();
+    for (const file of targets) {
+      const img = imgs.get(file)!;
+      const markEvidence = await buildLocalMethodMarkEvidence(img, markSet);
+      const method = {
+        ...base,
+        artifact: {
+          ...base.artifact,
+          targetProfile: { ...base.artifact.targetProfile, width: img.width, height: img.height },
+          helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.05 } : h),
+          logos: { policy: 'replace' as const, mark: replacementMark },
+          maxEnlargement: 1,
+          whenTooSmall: 'keep-size' as const,
+        },
+      };
+      const res = await runLocalMethod(method, {
+        ...img, identity: file, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb', markEvidence,
+      });
+      expect(res.status, file).toBe('checks-passed');
+      if (res.status === 'checks-passed') {
+        const pb = res.candidate.transform.placedBox;
+        const dx = (pb.left + pb.right) / 2 - img.width / 2;
+        expect(Math.abs(dx), `${file} horizontal offset`).toBeLessThanOrEqual(1);
+      }
+    }
+  }, 30_000);
 
   // Pre-existing single-silhouette limit (also passes on main, not a regression): overlapping items that form one
   // connected foreground silhouette cannot be counted by classical connected-component checks alone.
