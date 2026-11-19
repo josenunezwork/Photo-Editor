@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { candidateFixtureResult, candidateFixtureStatus, streamCandidateFixtureOutcomes } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
-import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, type GeneralImageImageVariantsResult } from '@/lib/automation/generalImage/imageVariantTypes';
+import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalImage/imageVariantTypes';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import {
   GENERAL_IMAGE_PAID_ENTRY_POINTS,
@@ -1863,13 +1863,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
           }));
           return candidateFixtureResult(request, outcomes);
         }),
-        selectImageVariants: vi.fn(async request => ({
-          version: GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION,
-          taskId: request.taskId,
-          intentEpoch: request.intentEpoch,
-          requestId: request.requestId,
-          selected: request.selected,
-        })),
+        selectImageVariants: vi.fn(),
         finishImageVariants: vi.fn(async request => ({ ...request, finished: true as const })),
         revokeImageVariants: vi.fn(async request => ({
           version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA,
@@ -1887,6 +1881,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
           taskId: request.taskId,
           turnId: request.turnId,
           grantedBy: 'user-click' as const,
+          expiresAt: Date.now() + 60_000,
         })),
         cancel: vi.fn(async () => undefined),
       };

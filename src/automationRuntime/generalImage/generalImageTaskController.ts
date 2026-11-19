@@ -731,7 +731,8 @@ export function createGeneralImageTaskController(
     key: string,
   ): Promise<GeneralImageSpendLedgerSnapshot | null> => {
     if (disposed || !worker.spendLedger) return null;
-    const run = (async (): Promise<GeneralImageSpendLedgerSnapshot | null> => {
+    let run: Promise<GeneralImageSpendLedgerSnapshot | null> | null = null;
+    run = (async (): Promise<GeneralImageSpendLedgerSnapshot | null> => {
       try {
         const response = await worker.spendLedger!(queryAssignmentId, new AbortController().signal);
         if (disposed) return null;
