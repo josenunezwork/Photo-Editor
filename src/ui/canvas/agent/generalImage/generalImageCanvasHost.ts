@@ -1344,7 +1344,10 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           );
           if (composite.outsideFeatherMaxDelta !== 0
             || measureOutsideFeatherMaxDelta(area.cropOriginalRgba, composite.compositedCropRgba, area.cropFeatherMask) !== 0) {
-            return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.keepOutsideViolation });
+            return Object.freeze({
+              status: 'invalid' as const,
+              ...(permissionMask !== undefined && permissionMask !== null ? { reason: PIXEL_LOCK_COPY.keepOutsideViolation } : {}),
+            });
           }
           if (composite.overlayLayerRgba !== null) {
             const sparseOverlayOk = await generalImageOverlayPixelsAreSparseAsync(composite.overlayLayerRgba, signal);
