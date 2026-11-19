@@ -37,6 +37,8 @@ import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from '@/lib/automation/
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
+import { beginAskAreaPendingRequest, cancelAskAreaPendingRequest, setAskAreaToolMode } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
@@ -931,6 +933,18 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     return () => generalImageConnection.setWorking(false);
   }, [view?.phase]);
   useEffect(() => { recordEngineEstimate(state.worker, view); }, [state.worker, view]);
+  useEffect(() => {
+    if (view?.phase === 'needs-input' && view.question?.needsArea && view.taskId) {
+      beginAskAreaPendingRequest({
+        key: `engine-area:${view.taskId}:${view.intentRevision}`,
+        text: view.goal,
+        prompt: view.question.text,
+        mode: 'point',
+      });
+      return () => cancelAskAreaPendingRequest();
+    }
+    return undefined;
+  }, [view?.phase, view?.question?.needsArea, view?.question?.text, view?.taskId, view?.intentRevision, view?.goal]);
   const expectedDurationLabel = expectedEngineDurationLabel(state.worker);
   const followups = generalImageFollowups(state.controller);
   const refiningResult = !!followups?.snapshot().count && !!view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase);
@@ -1028,6 +1042,21 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                   <h4 id={`${questionId}-heading`} className="text-[12px] font-medium text-primary">{COPY.question}</h4>
                   <p id={questionId} className="break-words text-[13px] leading-5 text-primary">{question.text}</p>
+                  {question.detail ? <p className="break-words text-[12px] leading-5 text-secondary">{question.detail}</p> : null}
+                  {question.needsArea ? (
+                    <div data-general-image-area-confirm="true" className="flex flex-wrap gap-2">
+                      <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending}
+                        onClick={() => {
+                          beginAskAreaPendingRequest({ key: `engine-area:${view.taskId}:${view.intentRevision}`, text: view.goal, prompt: question.text, mode: 'point' });
+                          setAskAreaToolMode('point');
+                        }}>{ASK_AREA_COPY.pointToolShort}</button>
+                      <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
+                        onClick={() => {
+                          beginAskAreaPendingRequest({ key: `engine-area:${view.taskId}:${view.intentRevision}`, text: view.goal, prompt: question.text, mode: 'brush' });
+                          setAskAreaToolMode('brush');
+                        }}>{ASK_AREA_COPY.brushToolShort}</button>
+                    </div>
+                  ) : null}
                   <label className={`${ASK_CONTROL_CLASS} focus-ring-within w-fit`}><span>{SETUP_COPY.addReference}</span><input type="file" accept="image/*" className="sr-only" disabled={view.transitionPending || starting || pairing || loadingAsset} onChange={event => void addFile('reference', event)} /></label>
                   {questionReferences?.taskId === view.taskId && questionReferences.revision === view.intentRevision && questionReferences.assets.length ? <div className="grid gap-1">
                     <p className="text-[11px] leading-4 text-secondary">{RECOVERY_COPY.referenceSharing}</p>

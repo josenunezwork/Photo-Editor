@@ -124,6 +124,8 @@ import {
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { releaseGeneralImagePixelStringCache } from '@/lib/automation/generalImage/pixelStringCache';
 import { clampServiceCandidateOutsideMask } from '@/lib/automation/generalImage/areaEdit';
+import { classifyGeneralImageRequestScope } from '@/lib/automation/generalImage/localRequestScope';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { generalImageModelCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { verifyProjectMethodEvidence } from '@/lib/automation/generalImage/methodLibrary';
@@ -233,7 +235,7 @@ function cloneView(view: GeneralImageTaskView): GeneralImageTaskView {
     observations: Object.freeze(view.observations.map(observation => Object.freeze('report' in observation
       ? { sequence: observation.sequence, report: Object.freeze({ summary: observation.report.summary, measurements: Object.freeze({ ...observation.report.measurements }) }) }
       : { sequence: observation.sequence, diagnostic: Object.freeze({ ...observation.diagnostic }) }))),
-    question: view.question === null ? null : Object.freeze({ text: view.question.text, options: Object.freeze([...view.question.options]) }),
+    question: view.question === null ? null : Object.freeze({ text: view.question.text, options: Object.freeze([...view.question.options]), ...(view.question.needsArea ? { needsArea: true } : {}), ...(view.question.detail ? { detail: view.question.detail } : {}) }),
     unmet: Object.freeze([...view.unmet]),
     requirements: Object.freeze(view.requirements.map(requirement => Object.freeze({ ...requirement }))),
     steps: Object.freeze(view.steps.map(step => Object.freeze({ ...step, requirementIds: Object.freeze([...step.requirementIds]) }))),
@@ -2945,6 +2947,25 @@ export function createGeneralImageTaskController(
           } else continuationReviews.reset();
         }
         if (proposal.reference && (!originalReferenceCapability() || requestRevision !== view.intentRevision || pendingDirection !== null)) { feedback = GENERAL_IMAGE_ORIGINAL_REFERENCE_COPY.unavailable; continue; }
+        // Never silently fall back to an unmasked whole-photo edit for a local/part-scoped request.
+        if (!usesCurrent && !usesRepair && pendingMethod === null && mask === null && proposal.targetRegionId === undefined) {
+          const scope = classifyGeneralImageRequestScope(view.goal, proposal.prompt, userDirections);
+          if (scope.scope === 'local') {
+            journal('question', PIXEL_LOCK_COPY.showAreaHeadline);
+            set({
+              phase: 'needs-input',
+              terminalReason: 'needs-input',
+              question: Object.freeze({
+                text: PIXEL_LOCK_COPY.showAreaHeadline,
+                detail: PIXEL_LOCK_COPY.showAreaBody,
+                options: Object.freeze([PIXEL_LOCK_COPY.showAreaWholePhotoOption]),
+                needsArea: true,
+              }),
+            });
+            running = false;
+            return;
+          }
+        }
         if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         const reserved = serviceCeiling;
         assignmentReserved += reserved; taskImageCeilings += reserved; taskImageCalls += 1;
