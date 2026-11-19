@@ -1,3 +1,5 @@
+import { inwardFeatherWeights, PIXEL_LOCK_INWARD_FEATHER_PX } from '@/lib/automation/generalImage/pixelLock';
+
 /** Generative re-rendering softens detail it was never asked to edit; source detail returns wherever no structural change is measured. */
 export const GENERATIVE_DETAIL_RESTORATION_VERSION = 2;
 export interface GenerativeDetailRestoration {
@@ -280,14 +282,16 @@ function transferTone(source: Uint8Array, candidate: Uint8Array, mask: Uint8Arra
   for (let i = 0; i < weights.length; i++) if (weights[i]) for (let c = 0; c < 3; c++) delta[i * 3 + c] /= weights[i]!;
   const field = smooth(smooth(delta, weights, 3, gw, gh), weights, 3, gw, gh);
   const output = new Uint8Array(source);
+  const featherWeights = mask !== null ? inwardFeatherWeights(mask, width, height, PIXEL_LOCK_INWARD_FEATHER_PX) : null;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const at = (y * width + x) * 4;
-    if (source[at + 3] === 0 || mask !== null && mask[at + 3] === 0) continue;
+    const pixel = y * width + x, at = pixel * 4;
+    const fw = featherWeights ? featherWeights[pixel]! : 1;
+    if (source[at + 3] === 0 || fw <= 0) continue;
     const gx = Math.max(0, Math.min(gw - 1, (x + 0.5) / cell - 0.5)), gy = Math.max(0, Math.min(gh - 1, (y + 0.5) / cell - 0.5));
     const x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = Math.min(gw - 1, x0 + 1), y1 = Math.min(gh - 1, y0 + 1), fx = gx - x0, fy = gy - y0;
     for (let c = 0; c < 3; c++) {
-      const lift = (1 - fy) * ((1 - fx) * field[(y0 * gw + x0) * 3 + c]! + fx * field[(y0 * gw + x1) * 3 + c]!)
-        + fy * ((1 - fx) * field[(y1 * gw + x0) * 3 + c]! + fx * field[(y1 * gw + x1) * 3 + c]!);
+      const lift = ((1 - fy) * ((1 - fx) * field[(y0 * gw + x0) * 3 + c]! + fx * field[(y0 * gw + x1) * 3 + c]!)
+        + fy * ((1 - fx) * field[(y1 * gw + x0) * 3 + c]! + fx * field[(y1 * gw + x1) * 3 + c]!)) * fw;
       output[at + c] = srgbByte(linear[source[at + c]!]! + lift);
     }
   }

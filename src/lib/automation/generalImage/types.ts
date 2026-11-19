@@ -368,10 +368,10 @@ export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariant
 export interface GeneralImageSourceBinding { readonly documentId: string; readonly revision: number; readonly generation: number }
 export interface GeneralImageCaptureOptions { readonly selection: 'ignore' | 'editable' | 'protected'; readonly areaMask?: Float32Array | null; readonly providerTarget?: AreaEditProviderTarget | null; readonly areaEdit?: boolean }
 export interface GeneralImageCapture { readonly binding: GeneralImageSourceBinding; readonly asset: GeneralImageAsset; readonly selectionMask?: GeneralImageAsset; readonly sourceKey: string | null; readonly areaEdit?: AreaEditCropPlan; readonly scaledPhoto?: WholePhotoScalePlan }
-export type GeneralImagePublication = Readonly<{ status: 'published'; historyEntryId: string; layerId: string; form: GeneralImagePublicationForm; binding: GeneralImageSourceBinding; sourceKey: string | null }> | Readonly<{ status: 'stale' | 'cancelled' | 'invalid' | 'unavailable' | 'failed' | 'uncertain' }>;
+export type GeneralImagePublication = Readonly<{ status: 'published'; historyEntryId: string; layerId: string; form: GeneralImagePublicationForm; binding: GeneralImageSourceBinding; sourceKey: string | null }> | Readonly<{ status: 'invalid'; reason?: string }> | Readonly<{ status: 'stale' | 'cancelled' | 'unavailable' | 'failed' | 'uncertain' }>;
 export interface GeneralImageCanvasPort {
   capture(signal: AbortSignal, options?: GeneralImageCaptureOptions): Promise<GeneralImageCapture | null>;
-  publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; form: GeneralImagePublicationForm; signal: AbortSignal }>): Promise<GeneralImagePublication>;
+  publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; form: GeneralImagePublicationForm; permissionMask?: GeneralImagePixels | null; signal: AbortSignal }>): Promise<GeneralImagePublication>;
   stageNativeAdjustmentStep?(input: GeneralImageNativeAdjustmentStageInput): Promise<GeneralImageStagedNativeAdjustmentStep | null>;
   stageComposition?(input: Readonly<{ binding: GeneralImageSourceBinding; source: GeneralImageAsset; plan: GeneralImageCompositionPlan; regions: readonly GeneralImageRegionResource[]; protectionMask: GeneralImageAsset | null; signal: AbortSignal }>): Promise<GeneralImageStagedComposition | GeneralImageCompositionRefusal | null>;
   publishComposition?(input: Readonly<{ stagedId: string; signal: AbortSignal }>): Promise<GeneralImagePublication>;

@@ -133,6 +133,155 @@ export function inwardFeatherWeights(
 }
 
 /**
+ * Evaluates the exact inward-only Euclidean distance feather weight for a single pixel `(x, y)`
+ * on an alpha8 permission mask without allocating a full-document float buffer.
+ * Strictly 0 wherever `maskAlpha8[y * width + x] === 0`; matches `inwardFeatherWeights` bit-for-bit.
+ */
+export function inwardFeatherWeightAt(
+  maskAlpha8: Uint8Array,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  featherPx: number = PIXEL_LOCK_INWARD_FEATHER_PX,
+): number {
+  if (maskAlpha8[y * width + x]! === 0) return 0;
+  if (featherPx <= 0) return 1;
+  const reach = featherPx + 1;
+  let minSq = reach * reach;
+  const y0 = Math.max(0, y - featherPx);
+  const y1 = Math.min(height - 1, y + featherPx);
+  const x0 = Math.max(0, x - featherPx);
+  const x1 = Math.min(width - 1, x + featherPx);
+  for (let ny = y0; ny <= y1; ny += 1) {
+    const dy = ny - y;
+    const dySq = dy * dy;
+    if (dySq >= minSq) continue;
+    const nRow = ny * width;
+    for (let nx = x0; nx <= x1; nx += 1) {
+      if (maskAlpha8[nRow + nx]! !== 0) continue;
+      const dx = nx - x;
+      const distSq = dx * dx + dySq;
+      if (distSq < minSq) minSq = distSq;
+    }
+  }
+  return minSq >= reach * reach ? 1 : Math.sqrt(minSq) / reach;
+}
+
+export interface MaskRegistrationAlignment {
+  readonly pixels: Uint8Array;
+  readonly shiftX: number;
+  readonly shiftY: number;
+  readonly reRegistered: boolean;
+}
+
+/**
+ * Detects a small global integer misregistration (up to `maxShiftPx`, default 2 px) on the raw
+ * model output by comparing pixels strictly outside the permission mask against `sourceRgba`.
+ * When a shift cuts total outside-mask RGB L1 error by more than 55%, re-registers the candidate
+ * back onto source coordinates so exterior content cannot cross inward over the mask boundary.
+ */
+export function alignCandidateToSourceOutsideMask(
+  sourceRgba: Uint8Array,
+  rawCandidateRgba: Uint8Array,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  maxShiftPx = 2,
+): MaskRegistrationAlignment {
+  const count = width * height;
+  const isRgba = mask.length === count * 4;
+  if (
+    !Number.isSafeInteger(width)
+    || !Number.isSafeInteger(height)
+    || width <= maxShiftPx * 2
+    || height <= maxShiftPx * 2
+    || sourceRgba.length !== count * 4
+    || rawCandidateRgba.length !== count * 4
+    || (!isRgba && mask.length !== count)
+    || !Number.isSafeInteger(maxShiftPx)
+    || maxShiftPx < 1
+  ) {
+    return { pixels: rawCandidateRgba, shiftX: 0, shiftY: 0, reRegistered: false };
+  }
+
+  let zeroSum = 0;
+  let zeroChangedPixels = 0;
+  let evaluatedOutside = 0;
+  for (let y = maxShiftPx; y < height - maxShiftPx; y += 1) {
+    const row = y * width;
+    for (let x = maxShiftPx; x < width - maxShiftPx; x += 1) {
+      const idx = row + x;
+      if (maskAlphaAt(mask, idx, isRgba) !== 0) continue;
+      const off = idx * 4;
+      if (sourceRgba[off + 3]! === 0) continue;
+      evaluatedOutside += 1;
+      const dr = Math.abs(rawCandidateRgba[off]! - sourceRgba[off]!);
+      const dg = Math.abs(rawCandidateRgba[off + 1]! - sourceRgba[off + 1]!);
+      const db = Math.abs(rawCandidateRgba[off + 2]! - sourceRgba[off + 2]!);
+      zeroSum += dr + dg + db;
+      if (Math.max(dr, dg, db) >= 8) zeroChangedPixels += 1;
+    }
+  }
+
+  if (evaluatedOutside < 16 || zeroChangedPixels < 8 || zeroSum === 0) {
+    return { pixels: rawCandidateRgba, shiftX: 0, shiftY: 0, reRegistered: false };
+  }
+
+  let bestDx = 0;
+  let bestDy = 0;
+  let bestSum = zeroSum;
+  for (let dy = -maxShiftPx; dy <= maxShiftPx; dy += 1) {
+    for (let dx = -maxShiftPx; dx <= maxShiftPx; dx += 1) {
+      if (dx === 0 && dy === 0) continue;
+      let sum = 0;
+      for (let y = maxShiftPx; y < height - maxShiftPx; y += 1) {
+        const srcRow = y * width;
+        const candRow = (y + dy) * width;
+        for (let x = maxShiftPx; x < width - maxShiftPx; x += 1) {
+          const idx = srcRow + x;
+          if (maskAlphaAt(mask, idx, isRgba) !== 0) continue;
+          const sOff = idx * 4;
+          if (sourceRgba[sOff + 3]! === 0) continue;
+          const cOff = (candRow + x + dx) * 4;
+          sum += Math.abs(rawCandidateRgba[cOff]! - sourceRgba[sOff]!)
+            + Math.abs(rawCandidateRgba[cOff + 1]! - sourceRgba[sOff + 1]!)
+            + Math.abs(rawCandidateRgba[cOff + 2]! - sourceRgba[sOff + 2]!);
+          if (sum >= bestSum) break;
+        }
+        if (sum >= bestSum) break;
+      }
+      if (sum < bestSum) {
+        bestSum = sum;
+        bestDx = dx;
+        bestDy = dy;
+      }
+    }
+  }
+
+  if ((bestDx === 0 && bestDy === 0) || bestSum >= zeroSum * 0.45) {
+    return { pixels: rawCandidateRgba, shiftX: 0, shiftY: 0, reRegistered: false };
+  }
+
+  const shifted = new Uint8Array(rawCandidateRgba.length);
+  for (let y = 0; y < height; y += 1) {
+    const sy = Math.max(0, Math.min(height - 1, y + bestDy));
+    const dstRow = y * width;
+    const srcRow = sy * width;
+    for (let x = 0; x < width; x += 1) {
+      const sx = Math.max(0, Math.min(width - 1, x + bestDx));
+      const dOff = (dstRow + x) * 4;
+      const sOff = (srcRow + sx) * 4;
+      shifted[dOff] = rawCandidateRgba[sOff]!;
+      shifted[dOff + 1] = rawCandidateRgba[sOff + 1]!;
+      shifted[dOff + 2] = rawCandidateRgba[sOff + 2]!;
+      shifted[dOff + 3] = rawCandidateRgba[sOff + 3]!;
+    }
+  }
+  return { pixels: shifted, shiftX: bestDx, shiftY: bestDy, reRegistered: true };
+}
+
+/**
  * Hard pre-offer guard: verifies every pixel where `featherWeights[i] <= 0` is bit-identical to `sourceRgba`.
  * Throws `GeneralImagePixelLockViolationError` on any non-zero byte difference outside the locked area.
  */
@@ -379,7 +528,10 @@ export function enforceServiceCandidatePixelLock(
     return { ok: false, reason: 'invalid-pixels', message: PIXEL_LOCK_COPY.outsideViolation };
   }
   const featherPx = options.inwardFeatherPx ?? PIXEL_LOCK_INWARD_FEATHER_PX;
-  const spill = detectBoundarySpillDiscontinuity(sourceBytes, candidateBytes, maskBytes, source.width, source.height);
+  const aligned = options.mutate === false
+    ? { pixels: candidateBytes, shiftX: 0, shiftY: 0, reRegistered: false }
+    : alignCandidateToSourceOutsideMask(sourceBytes, candidateBytes, maskBytes, source.width, source.height);
+  const spill = detectBoundarySpillDiscontinuity(sourceBytes, aligned.pixels, maskBytes, source.width, source.height);
   if (spill.rejected) {
     return { ok: false, reason: 'boundary-spill-rejected', message: spill.message ?? PIXEL_LOCK_COPY.boundarySpillRejected };
   }
@@ -420,7 +572,7 @@ export function enforceServiceCandidatePixelLock(
       },
     };
   }
-  const composite = compositeWithInwardMaskLock(sourceBytes, candidateBytes, maskBytes, source.width, source.height, featherPx);
+  const composite = compositeWithInwardMaskLock(sourceBytes, aligned.pixels, maskBytes, source.width, source.height, featherPx);
   const encoded = encodeGeneralImagePixels(source.width, source.height, composite.pixels);
   if (!encoded) {
     return { ok: false, reason: 'invalid-pixels', message: PIXEL_LOCK_COPY.outsideViolation };

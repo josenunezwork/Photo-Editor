@@ -3512,8 +3512,9 @@ export function createGeneralImageTaskController(
         let result: GeneralImagePublication;
         try {
           const composition = candidateCompositions.get(candidate.id);
+          const permissionMask = candidateEffectiveMasks.get(candidate.id) ?? maskAsset(input.assets);
           result = composition === undefined
-            ? await canvas.publish({ binding: input.binding, pixels: overlay ?? candidate.pixels, name: `General image step ${view.step}`, form, signal })
+            ? await canvas.publish({ binding: input.binding, pixels: overlay ?? candidate.pixels, name: `General image step ${view.step}`, form, ...(permissionMask ? { permissionMask } : {}), signal })
             : canvas.publishComposition === undefined
               ? { status: 'unavailable' }
               : await canvas.publishComposition({ stagedId: composition.stagedId, signal });
@@ -3543,8 +3544,12 @@ export function createGeneralImageTaskController(
         } else if (result.status === 'uncertain') { publicationUncertain = true; epoch += 1; releaseHeld(); set({ phase: 'failed', terminalReason: 'internal', holdPoint: null, error: 'Publication is uncertain and cannot be retried automatically.', notice: { kind: 'publication-uncertain', text: 'Publication is uncertain and cannot be retried automatically.' } }); journal('failure', 'Publication is uncertain.'); }
         else if (result.status === 'stale') { epoch += 1; releaseHeld(); set({ phase: 'failed', terminalReason: 'source-changed', holdPoint: null, error: 'The source changed before publication. Capture a new source before retrying.' }); }
         else if (keepEpoch === epoch && !disposed && !signal.aborted) {
+          const refusalReason = result.status === 'invalid' ? result.reason : undefined;
+          if (refusalReason) journal('failure', refusalReason, candidate.id);
           const waiter = held;
-          set(waiter !== null && waiter.epoch === keepEpoch ? { phase: 'held', holdPoint: waiter.point } : { phase: 'ready' });
+          set(waiter !== null && waiter.epoch === keepEpoch
+            ? { phase: 'held', holdPoint: waiter.point, ...(refusalReason ? { summary: refusalReason } : {}) }
+            : { phase: 'ready', ...(refusalReason ? { summary: refusalReason } : {}) });
         }
         return result;
       } catch { if (keepEpoch === epoch && !disposed) { epoch += 1; releaseHeld(); set({ phase: 'failed', terminalReason: 'internal', error: 'Publication failed.' }); journal('failure', 'Publication failed.'); } return { status: 'failed' }; }

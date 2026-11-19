@@ -4,7 +4,7 @@ import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFEREN
 import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type OriginalReferenceCall } from './originalReferenceBinding';
 import { prepareGeminiSelectedReference, geminiSelectedReferenceParts, type GeminiSelectedReferenceContext, type PreparedGeminiSelectedReference } from './geminiSelectedReferenceContext';
 import { GEMINI_PASTE_FEATHER_PIXELS, createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, pasteGeminiFocusWindow, geminiFocusWindowMeasurements, type GeminiFocusWindow } from './geminiFrameMapping';
-import { detectBoundarySpillDiscontinuity, inwardFeatherWeights, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
+import { alignCandidateToSourceOutsideMask, detectBoundarySpillDiscontinuity, inwardFeatherWeights, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
 import { correctGenerativeDrift } from './generativeDriftCorrection';
 import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
 import { parsePromptTargetBoxes, requestTargetRects, selectiveTargetBoxes } from './targetBoxes';
@@ -266,20 +266,25 @@ export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { p
     if (parsed.length) targetRects = parsed;
   }
   let drift: ReturnType<typeof correctGenerativeDrift> | null = null, restored: ReturnType<typeof restoreGenerativeDetail>;
+  let alignedPixels: Uint8Array | null = null;
   try {
     // Measurement only: applying the outside-mask fit under the mask raised interior error on saved carriers.
     drift = correctGenerativeDrift(target.source, frame, target.mask, target.width, target.height, { apply: false });
+    const registration = target.mask !== null
+      ? alignCandidateToSourceOutsideMask(target.source, drift.pixels, target.mask, target.width, target.height)
+      : { pixels: drift.pixels, shiftX: 0, shiftY: 0, reRegistered: false };
+    alignedPixels = registration.reRegistered ? registration.pixels : null;
     if (target.mask !== null) {
-      const spill = detectBoundarySpillDiscontinuity(target.source, drift.pixels, target.mask, target.width, target.height);
+      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, target.mask, target.width, target.height);
       if (spill.rejected) {
         throw new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected');
       }
     }
     // Every masked carrier (padded or full-frame) composites strictly inside the mask with a 2 px inward feather;
     // a focus window copies its crop unfeathered here and applies the 2 px inward feather once back on the native frame.
-    const pasted = pasteGeminiFullFrame(drift.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : GEMINI_PASTE_FEATHER_PIXELS);
+    const pasted = pasteGeminiFullFrame(registration.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : GEMINI_PASTE_FEATHER_PIXELS);
     restored = restoreGenerativeDetail(target.source, pasted, target.mask, target.width, target.height, generativePreservationMode(input.prompt ?? ''));
-  } finally { frame.fill(0); drift?.pixels.fill(0); }
+  } finally { frame.fill(0); drift?.pixels.fill(0); alignedPixels?.fill(0); }
   // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail.
   const guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height);
   input.checkpoint?.();

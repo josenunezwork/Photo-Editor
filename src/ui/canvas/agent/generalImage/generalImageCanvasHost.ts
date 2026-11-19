@@ -20,12 +20,16 @@ import {
   type AreaEditRect,
 } from '@/lib/automation/generalImage/areaEdit';
 import {
+  compositeLockedRegionStripsAsync,
   downsampleWholePhotoRgba,
   planWholePhotoScale,
   renderScaledPreviewWithPlan,
+  resamplePermissionMaskAlpha8,
+  verifyKeepCommittedPixels,
   wholePhotoDimensionsAreAdmissible,
   type WholePhotoScalePlan,
 } from '@/lib/automation/generalImage/wholePhotoScale';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import {
   compositeWholePhotoStripsAsync,
   downsampleWholePhotoStripsAsync,
@@ -98,6 +102,7 @@ type ScaledCaptureRecord = {
   readonly readOriginal: (rect: AreaEditRect) => Promise<Uint8Array | null>;
   readonly plan: WholePhotoScalePlan;
   readonly requestSourceRgba: Uint8Array;
+  readonly fullResSelectionMask: Uint8Array | null;
   previewBaseRgba: Uint8Array | null;
   readonly previewWidth: number;
   readonly previewHeight: number;
@@ -1162,11 +1167,15 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         }
 
         let selectionMask: ReturnType<typeof encodeGeneralImagePixels> = null;
+        let fullResSelectionMask: Uint8Array | null = null;
         if (selection) {
           const selectionWeights = new Float32Array(selection.data.length);
+          fullResSelectionMask = new Uint8Array(selection.data.length);
           for (let index = 0; index < selection.data.length; index += 1) {
             const coverage = Math.min(1, Math.max(0, selection.data[index] ?? 0));
-            selectionWeights[index] = selectionMode === 'protected' ? 1 - coverage : coverage;
+            const weight = selectionMode === 'protected' ? 1 - coverage : coverage;
+            selectionWeights[index] = weight;
+            if (weight > 0) fullResSelectionMask[index] = 255;
           }
           const maskRgba = encodeAreaRequestMaskRgba(
             selectionWeights,
@@ -1194,6 +1203,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             return current() ? bytes : null;
           },
           requestSourceRgba,
+          fullResSelectionMask,
           previewBaseRgba,
           previewWidth,
           previewHeight,
@@ -1251,7 +1261,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       }));
     },
     // ── 5. Full-Resolution Candidate Publication ──────────────────────────────
-    publish: async ({ binding, pixels, name, form, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
+    publish: async ({ binding, pixels, name, form, permissionMask, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal) || !generalImagePixelsAreAdmissible(pixels)) {
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
       }
@@ -1281,6 +1291,35 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           if (!sparseOk) return Object.freeze({ status: 'invalid' as const });
         }
 
+        // Resolve the approved full-resolution permission mask when a region/selection mask governs this candidate.
+        let documentPermissionMaskAlpha8: Uint8Array | null = null;
+        if (permissionMask !== undefined && permissionMask !== null) {
+          const decodedMask = decodeGeneralImagePixels(permissionMask);
+          const expectedMaskW = scaled ? scaled.plan.requestWidth : area ? area.plan.requestWidth : target.width;
+          const expectedMaskH = scaled ? scaled.plan.requestHeight : area ? area.plan.requestHeight : target.height;
+          const matchesDoc = permissionMask.width === target.width && permissionMask.height === target.height;
+          const matchesReq = permissionMask.width === expectedMaskW && permissionMask.height === expectedMaskH;
+          if (!decodedMask || (!matchesDoc && !matchesReq)) {
+            return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.keepOutsideViolation });
+          }
+          if (!area) {
+            documentPermissionMaskAlpha8 = resamplePermissionMaskAlpha8(
+              decodedMask,
+              permissionMask.width,
+              permissionMask.height,
+              target.width,
+              target.height,
+            );
+            if (scaled?.fullResSelectionMask && scaled.fullResSelectionMask.length === documentPermissionMaskAlpha8.length) {
+              for (let i = 0; i < documentPermissionMaskAlpha8.length; i += 1) {
+                if (scaled.fullResSelectionMask[i]! === 0) documentPermissionMaskAlpha8[i] = 0;
+              }
+            }
+          }
+        } else if (scaled?.fullResSelectionMask) {
+          documentPermissionMaskAlpha8 = scaled.fullResSelectionMask;
+        }
+
         let candidate: Uint8Array;
         let layerWidth: number;
         let layerHeight: number;
@@ -1305,7 +1344,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           );
           if (composite.outsideFeatherMaxDelta !== 0
             || measureOutsideFeatherMaxDelta(area.cropOriginalRgba, composite.compositedCropRgba, area.cropFeatherMask) !== 0) {
-            return Object.freeze({ status: 'invalid' as const });
+            return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.keepOutsideViolation });
           }
           if (composite.overlayLayerRgba !== null) {
             const sparseOverlayOk = await generalImageOverlayPixelsAreSparseAsync(composite.overlayLayerRgba, signal);
@@ -1362,65 +1401,85 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           }
           const denseCandidate = await denseAreaCandidateBytesAsync(decoded, scaled.requestSourceRgba, form, signal);
           if (!denseCandidate) return Object.freeze({ status: 'cancelled' as const });
-          const cachedPlan = scaledChangePlans.get(binding);
-          if (cachedPlan && cachedPlan.denseCandidate === null && cachedPlan.rgbaBase64 !== null) {
-            cachedPlan.denseCandidate = decodeGeneralImagePixels({
-              width: scaled.plan.requestWidth,
-              height: scaled.plan.requestHeight,
-              rgbaBase64: cachedPlan.rgbaBase64,
-            });
-          }
-          const precomputedPlan = cachedPlan?.denseCandidate && sameRgbaBytesFast(cachedPlan.denseCandidate, denseCandidate)
-            ? cachedPlan
-            : undefined;
           const readRectAsync = createDocumentRectReaderAsync(compositor, target, signal);
+          const readBoundsStrip = async (bounds: AreaEditRect, localStripY: number, stripHeight: number) => {
+            const live = useEditorStore.getState();
+            if (
+              !generalImageSignalIsLive(signal)
+              || live.document !== target
+              || live.resourceBridge !== initialBridge
+              || environment.compositor() !== compositor
+              || !sourceIsCurrent(capture, live, compositor, environment.generation())
+              || !generalImageBindingMatches(binding, live.document, environment.generation())
+            ) {
+              throw new Error('Source became stale during scaled publication.');
+            }
+            const stripData = await readRectAsync({
+              x: bounds.x,
+              y: bounds.y + localStripY,
+              width: bounds.width,
+              height: stripHeight,
+            });
+            const afterRead = useEditorStore.getState();
+            if (
+              !generalImageSignalIsLive(signal)
+              || afterRead.document !== target
+              || afterRead.resourceBridge !== initialBridge
+              || environment.compositor() !== compositor
+              || !sourceIsCurrent(capture, afterRead, compositor, environment.generation())
+              || !generalImageBindingMatches(binding, afterRead.document, environment.generation())
+            ) {
+              throw new Error('Source became stale during scaled publication.');
+            }
+            return stripData;
+          };
           let compositeResult: Awaited<ReturnType<typeof compositeWholePhotoStripsAsync>> = null;
           try {
-            compositeResult = await compositeWholePhotoStripsAsync({
-              documentWidth: target.width,
-              documentHeight: target.height,
-              requestWidth: pixels.width,
-              requestHeight: pixels.height,
-              workingSourceRgba: scaled.requestSourceRgba,
-              workingCandidateRgba: denseCandidate,
-              precomputedPlan,
-              transferStripBuffers: true,
-              onProgress: (completedStrips, totalStrips) => {
-                emitKeepProgress(0.08 + 0.72 * (completedStrips / Math.max(1, totalStrips)));
-              },
-              signal,
-              readBoundsStrip: async (bounds, localStripY, stripHeight) => {
-                const live = useEditorStore.getState();
-                if (
-                  !generalImageSignalIsLive(signal)
-                  || live.document !== target
-                  || live.resourceBridge !== initialBridge
-                  || environment.compositor() !== compositor
-                  || !sourceIsCurrent(capture, live, compositor, environment.generation())
-                  || !generalImageBindingMatches(binding, live.document, environment.generation())
-                ) {
-                  throw new Error('Source became stale during scaled publication.');
-                }
-                const stripData = await readRectAsync({
-                  x: bounds.x,
-                  y: bounds.y + localStripY,
-                  width: bounds.width,
-                  height: stripHeight,
+            if (documentPermissionMaskAlpha8 !== null) {
+              // Locked region Keep: composite strictly through the approved region mask at full resolution
+              // with a 2 px inward Euclidean feather; never rebuild permission from pixel differences.
+              compositeResult = await compositeLockedRegionStripsAsync({
+                documentWidth: target.width,
+                documentHeight: target.height,
+                requestWidth: pixels.width,
+                requestHeight: pixels.height,
+                workingSourceRgba: scaled.requestSourceRgba,
+                workingCandidateRgba: denseCandidate,
+                documentPermissionMaskAlpha8,
+                onProgress: (completedStrips, totalStrips) => {
+                  emitKeepProgress(0.08 + 0.72 * (completedStrips / Math.max(1, totalStrips)));
+                },
+                signal,
+                readBoundsStrip,
+              });
+            } else {
+              const cachedPlan = scaledChangePlans.get(binding);
+              if (cachedPlan && cachedPlan.denseCandidate === null && cachedPlan.rgbaBase64 !== null) {
+                cachedPlan.denseCandidate = decodeGeneralImagePixels({
+                  width: scaled.plan.requestWidth,
+                  height: scaled.plan.requestHeight,
+                  rgbaBase64: cachedPlan.rgbaBase64,
                 });
-                const afterRead = useEditorStore.getState();
-                if (
-                  !generalImageSignalIsLive(signal)
-                  || afterRead.document !== target
-                  || afterRead.resourceBridge !== initialBridge
-                  || environment.compositor() !== compositor
-                  || !sourceIsCurrent(capture, afterRead, compositor, environment.generation())
-                  || !generalImageBindingMatches(binding, afterRead.document, environment.generation())
-                ) {
-                  throw new Error('Source became stale during scaled publication.');
-                }
-                return stripData;
-              },
-            });
+              }
+              const precomputedPlan = cachedPlan?.denseCandidate && sameRgbaBytesFast(cachedPlan.denseCandidate, denseCandidate)
+                ? cachedPlan
+                : undefined;
+              compositeResult = await compositeWholePhotoStripsAsync({
+                documentWidth: target.width,
+                documentHeight: target.height,
+                requestWidth: pixels.width,
+                requestHeight: pixels.height,
+                workingSourceRgba: scaled.requestSourceRgba,
+                workingCandidateRgba: denseCandidate,
+                precomputedPlan,
+                transferStripBuffers: true,
+                onProgress: (completedStrips, totalStrips) => {
+                  emitKeepProgress(0.08 + 0.72 * (completedStrips / Math.max(1, totalStrips)));
+                },
+                signal,
+                readBoundsStrip,
+              });
+            }
           } catch {
             if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
             const live = useEditorStore.getState();
@@ -1436,10 +1495,16 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             return Object.freeze({ status: 'failed' as const });
           }
           if (!compositeResult) {
-            return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
+            return Object.freeze({
+              status: signal.aborted ? 'cancelled' as const : 'invalid' as const,
+              ...(!signal.aborted && documentPermissionMaskAlpha8 !== null ? { reason: PIXEL_LOCK_COPY.keepOutsideViolation } : {}),
+            });
           }
           if (compositeResult.outsideFeatherMaxDelta !== 0 || compositeResult.changedPixels <= 0) {
-            return Object.freeze({ status: 'invalid' as const });
+            return Object.freeze({
+              status: 'invalid' as const,
+              ...(documentPermissionMaskAlpha8 !== null ? { reason: PIXEL_LOCK_COPY.keepOutsideViolation } : {}),
+            });
           }
           if (
             compositeResult.form === 'overlay'
@@ -1458,11 +1523,47 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           layerHeight = compositeResult.bounds.height;
           layerOffset = { x: compositeResult.bounds.x, y: compositeResult.bounds.y };
           publishedForm = compositeResult.form;
+          if (documentPermissionMaskAlpha8 !== null && publishedForm === 'overlay') {
+            const verified = verifyKeepCommittedPixels({
+              committedRgba: candidate,
+              form: 'overlay',
+              bounds: { x: layerOffset.x, y: layerOffset.y, width: layerWidth, height: layerHeight },
+              documentWidth: target.width,
+              documentHeight: target.height,
+              documentPermissionMaskAlpha8,
+            });
+            if (!verified.ok) {
+              return Object.freeze({ status: 'invalid' as const, reason: verified.reason ?? PIXEL_LOCK_COPY.keepOutsideViolation });
+            }
+          }
         } else {
           if (pixels.width !== target.width || pixels.height !== target.height) return Object.freeze({ status: 'invalid' as const });
           candidate = decoded.slice();
           layerWidth = pixels.width;
           layerHeight = pixels.height;
+          if (documentPermissionMaskAlpha8 !== null) {
+            let currentDocRgba: Uint8Array | null = null;
+            if (publishedForm === 'replacement') {
+              try {
+                const readFullRectAsync = createDocumentRectReaderAsync(compositor, target, signal);
+                currentDocRgba = await readFullRectAsync({ x: 0, y: 0, width: target.width, height: target.height });
+              } catch {
+                return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'failed' as const });
+              }
+            }
+            const verified = verifyKeepCommittedPixels({
+              originalRgba: currentDocRgba,
+              committedRgba: candidate,
+              form: publishedForm,
+              bounds: { x: 0, y: 0, width: layerWidth, height: layerHeight },
+              documentWidth: target.width,
+              documentHeight: target.height,
+              documentPermissionMaskAlpha8,
+            });
+            if (!verified.ok) {
+              return Object.freeze({ status: 'invalid' as const, reason: verified.reason ?? PIXEL_LOCK_COPY.keepOutsideViolation });
+            }
+          }
         }
 
         if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
