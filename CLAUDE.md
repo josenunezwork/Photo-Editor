@@ -77,15 +77,18 @@ npm run gate
 
 `gate` (`scripts/gate.mjs`) checks mechanical pins first, then runs every static check,
 the units Vitest relates to the change plus mandatory repository/build/provider/admission/GPU
-guards, both browser suites, UI census and bundle budget. The comparison is the merge base with
+guards, both browser suites, UI census and the experience-tied bundle guard (`check-bundle-budget.ts
+--verify-baseline-pin` + `check-chunk-evaluation.ts`, verifying ceilings, per-change alarms against
+`GATE_BASE`, first-use per-chunk/closure caps, structural fences, and baseline pin freshness). The comparison is the merge base with
 `GATE_BASE` (default `origin/main`), including uncommitted and untracked files. Unknown bases,
 shared infrastructure edits and broad changes fall back to all units. Every independent step
 runs after a failure; a failed build skips the bundle check. `--fail-fast` restores early exit.
 The final line states the unit count, browser coverage and scope actually proved.
 
 Run `npm run pins` after changes that affect generated pins; review its per-pin diff before
-committing. It refreshes the source release pin, menu tree, chunk collision table and generated
-automation artifacts. Provider wire snapshots encode behavior and require deliberate review:
+committing. It refreshes the source release pin, menu tree, chunk collision table, bundle baseline
+(`scripts/bundle-baseline.json`, pruning consumed entries in `scripts/bundle-growth-allowances.json`)
+and generated automation artifacts. Provider wire snapshots encode behavior and require deliberate review:
 `npx vitest run src/lib/automation/agent/agentProviderTurn.test.ts -u`.
 
 Run `npm run gate:full` before a release tag; nightly also covers the complete corpus. The
