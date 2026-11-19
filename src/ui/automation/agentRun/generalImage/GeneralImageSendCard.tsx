@@ -64,6 +64,7 @@ export interface GeneralImageSendCardProps {
   readonly photoUrl: string | null;
   readonly maxModelCostMicros: number;
   readonly imageServiceDisclosure?: string | null;
+  readonly paidHoldSummary?: string | null;
   /** Structured marked-area data shown with the overlay so the person can inspect the count and adjust before sending. */
   readonly regionData?: GeneralImageSendCardRegionData | null;
   /** Optional marked-area summary shown with the overlay so the person can correct it before a paid send. */
@@ -84,7 +85,7 @@ export interface GeneralImageSendCardProps {
  * press that captures the photo shown here (ADR 0091). What Start discloses (ADR 0092) is in the card or under its
  * What Is Shared, in the form's own sentences; the full form is one step away under More Options.
  */
-export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, imageServiceDisclosure = null, regionData = null, regionSummary = null, regionOverlayUrl = null, onAdjustArea, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, imageServiceDisclosure = null, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, onAdjustArea, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady;
   const modelMissing = worker !== null && !worker.providerReady;
@@ -113,6 +114,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     {imageServiceDisclosure ? <p className="text-[12px] leading-5 text-primary">{imageServiceDisclosure}</p> : null}
     {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
     <div className="grid gap-1">
+      {paidHoldSummary ? <p data-general-image-paid-hold="send-card" className="text-[11px] leading-4 text-secondary">{paidHoldSummary}</p> : null}
       <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} aria-describedby={`${id}-with`} onClick={() => onSend(true)}>{sending ? COPY.sending : COPY.sendWithPhoto}</button>
       <p id={`${id}-with`} className="text-[11px] leading-4 text-secondary">{COPY.sendWithPhotoMeaning(connected ? worker.provider : COPY.providerFallback)}</p>
     </div>

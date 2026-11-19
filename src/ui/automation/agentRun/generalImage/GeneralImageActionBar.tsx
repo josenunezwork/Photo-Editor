@@ -44,7 +44,6 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
   const canSendDirection = direction.length > 0 && !composing && !fenced && !(view?.imageVariantsPending && RESULT_PHASES.has(phase));
   const continuationBlocked = continuation && Boolean(props.continuationDisabledReason);
   const canContinueNow = !fenced && !view?.imageVariantsPending && Boolean(view?.canContinue) && !continuationBlocked;
-  const directionActionClass = result ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
   const publishing = phase === 'publishing';
   const answering = phase === 'needs-input';
   const inputVisible = !freshTaskRequired && (answering || active || held || continuation || result);
@@ -54,6 +53,8 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
   // Try Again sits beside the sentence that says what it sends, as Start does, and is the primary action after a failure.
   const retry = view && generalImagePresentedPhase(view) === 'failed' && props.onRetry && props.retryDisclosure ? props.retryDisclosure : null;
   const canKeep = canKeepGeneralImageSelection(props);
+  // Keep one accent button in the panel at a time; continuation, stopped, failed, and keepable states keep the input button plain.
+  const directionActionClass = result || continuation || phase === 'failed' || canKeep ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;
   const directionLabel = active && view?.pendingDirection ? ACTION_COPY.replaceQueuedDirection : COPY.sendDirection;
   // One Stop control renders either among decisions or, while answering, beside the answer field.
@@ -132,6 +133,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     </div> : null}
 
     {phase === 'idle' || view === null ? <div className="grid gap-1">
+      {props.startHoldSummary ? <p data-general-image-paid-hold="start" className="text-[11px] leading-4 text-secondary">{props.startHoldSummary}</p> : null}
       {props.startDisabledReason ? <p className="text-[11px] leading-4 text-secondary">{props.startDisabledReason}</p> : null}
       <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={fenced || props.startDisabledReason !== null} onClick={props.onStart}>{COPY.start}</button>
     </div> : null}
@@ -139,11 +141,13 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     {view?.imageVariantsPending ? <p className="text-[11px] leading-4 text-secondary">{phase === 'stopped' || phase === 'expired' ? ACTION_COPY.variantsDraining : ACTION_COPY.variantsPending}</p> : null}
 
     {retry ? <div className="grid gap-1">
+      {props.retryHoldSummary ? <p data-general-image-paid-hold="retry" className="text-[11px] leading-4 text-secondary">{props.retryHoldSummary}</p> : null}
       <p className="break-words text-[11px] leading-4 text-secondary">{retry}</p>
       {props.startDisabledReason ? <p className="text-[11px] leading-4 text-secondary">{props.startDisabledReason}</p> : null}
     </div> : null}
 
     {continuationBlocked && phase !== 'stopped' ? <p data-general-image-continuation-blocked="true" className="text-[11px] leading-4 text-secondary">{props.continuationDisabledReason}</p> : null}
+    {continuation && view?.canContinue && props.continueHoldSummary && !continuationBlocked ? <p data-general-image-paid-hold="continue" className="text-[11px] leading-4 text-secondary">{props.continueHoldSummary}</p> : null}
 
     {hasDecisionActions ? <div className="flex flex-wrap gap-1">
       {retry ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || props.startDisabledReason !== null} onClick={props.onRetry}>{ACTION_COPY.tryAgain}</button> : null}

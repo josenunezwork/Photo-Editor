@@ -129,7 +129,7 @@ describe('image-service allowance and hold policy', () => {
     expect(localStorage.getItem(ENGINE_IMAGE_RECEIPT_STORAGE_KEY)).toBeTruthy();
     await setupConnectedGeminiPanel();
     fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
-    expect(screen.getByText(/Up to \$1\.50 is held for each image; you pay what the service reports \(about \$0\.05 so far\)\./)).toBeTruthy();
+    expect(screen.getByText(/Up to \$1\.50 is held for each image; you pay what the service reports \(about \$0\.047 so far\)\./)).toBeTruthy();
   });
 
   it('disables Start below the provider minimum hold ($1.49) and enables Start at the exact boundary ($1.50)', async () => {
@@ -157,7 +157,7 @@ describe('image-service allowance and hold policy', () => {
     expect(screen.getByText(/Up to \$1\.50 is held for each image;/)).toBeTruthy();
   });
 
-  it('disables continuation when remaining allowance falls below the minimum hold ($0.21 left of $2.00)', async () => {
+  it('disables continuation when remaining allowance falls below the minimum hold ($0.218 left of $2.00)', async () => {
     const task = await setupConnectedGeminiPanel();
     fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
@@ -172,11 +172,11 @@ describe('image-service allowance and hold policy', () => {
         terminalReason: 'stopped',
         canContinue: true,
         source: sourceAsset,
-        imageCostMicros: 1_781_323, // $2.00 - $1.781323 = $0.218677 -> $0.21 left
+        imageCostMicros: 1_781_323, // $2.00 - $1.781323 = $0.218677 -> $0.218 left
       });
     });
 
-    expect(screen.getByText('$0.21 left of $2.00; one image needs $1.50 held.')).toBeTruthy();
+    expect(screen.getByText('$0.218 left of $2.00; one image needs $1.50 held.')).toBeTruthy();
     const continueButton = screen.getByRole('button', { name: COPY.continueAssignment });
     expect(continueButton).toHaveProperty('disabled', true);
   });

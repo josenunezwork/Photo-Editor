@@ -33,6 +33,9 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   title: 'Engine',
   start: 'Start',
   startAgain: 'Start Again',
+  makeThreeOptions: 'Make 3 Options',
+  unconfirmedHoldsHeading: 'Unconfirmed holds',
+  clearUnconfirmedHold: (amount: string) => `I checked my provider account: clear this (${amount})`,
   nothingHeld: 'Nothing is held.',
   lastResult: 'Last result',
   holdAtNextStep: 'Pause', cancelHold: 'Cancel Pause', resume: 'Resume', resumeWithDirection: 'Resume With Direction', sendDirection: 'Send', withdraw: 'Withdraw', pairAgain: 'Pair Again', paceUntilAccepted: 'First accepted result', paceUntilComplete: 'All requirements', paceEachCandidate: 'Each result', compareSideBySide: 'Side by Side', compareSwipe: 'Swipe', compareToggle: 'Toggle', compareChanges: 'Changes', compareProtectedArea: 'Protected Area',
@@ -98,6 +101,11 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   taskAssetLimit: 'The photo, mask and reference images exceed the supported size or count.',
   decodeFailed: 'This image could not be decoded.',
 });
+
+export function generalImagePaidHoldSummary(count: 1 | 3, perImageMicros: number): string {
+  const hold = generalImageMoney(Math.max(0, count * perImageMicros));
+  return count === 3 ? `3 images · up to ${hold} held` : `1 image · up to ${hold} held`;
+}
 
 export function generalImageServiceHoldCopy(
   service: GeneralImageWorkerStatus['imageService'],
