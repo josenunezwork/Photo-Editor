@@ -120,3 +120,28 @@ it('replays a protected background edit in one planner turn', async () => {
   const center = (6 * 12 + 6) * 4;
   expect(pixels.subarray(center, center + 4)).toEqual(Buffer.from(rgba.subarray(center, center + 4)));
 });
+
+it('binds whole-photo grant strictly to the current turn in replay service', async () => {
+  service = createGeneralImageReplayService({ port, origin });
+  await service.listen();
+  const token = await connect();
+
+  // Turn 0: grant turn 0, verify turn-0 edit admitted.
+  expect((await call('turn', token, { ...planner, taskId: 'replay-turn-bound', intentEpoch: 0 })).status).toBe(200);
+  expect((await call('edit-scope/whole-photo', token, { version: GENERAL_IMAGE_PROTOCOL, taskId: 'replay-turn-bound', turnId: 0 })).status).toBe(200);
+  expect((await call('image-edit', token, {
+    version: GENERAL_IMAGE_PROTOCOL, taskId: 'replay-turn-bound', intentEpoch: 0, source, mask: null, prompt: 'Turn 0', maxCostMicros: 100_000, imageService: candidateFixtureService,
+  })).status).toBe(200);
+
+  // Advance to turn 1: turn-0 grant does NOT authorize turn 1, stale turn-0 grant request fails 409, fresh turn-1 grant authorizes turn 1.
+  expect((await call('turn', token, { ...planner, taskId: 'replay-turn-bound', intentEpoch: 1 })).status).toBe(200);
+  expect((await call('image-edit', token, {
+    version: GENERAL_IMAGE_PROTOCOL, taskId: 'replay-turn-bound', intentEpoch: 1, source, mask: null, prompt: 'Turn 1 ungranted', maxCostMicros: 100_000, imageService: candidateFixtureService,
+  })).status).toBe(422);
+  expect((await call('edit-scope/whole-photo', token, { version: GENERAL_IMAGE_PROTOCOL, taskId: 'replay-turn-bound', turnId: 0 })).status).toBe(409);
+  expect((await call('edit-scope/whole-photo', token, { version: GENERAL_IMAGE_PROTOCOL, taskId: 'replay-turn-bound', turnId: 2 })).status).toBe(409);
+  expect((await call('edit-scope/whole-photo', token, { version: GENERAL_IMAGE_PROTOCOL, taskId: 'replay-turn-bound', turnId: 1 })).status).toBe(200);
+  expect((await call('image-edit', token, {
+    version: GENERAL_IMAGE_PROTOCOL, taskId: 'replay-turn-bound', intentEpoch: 1, source, mask: null, prompt: 'Turn 1 granted', maxCostMicros: 100_000, imageService: candidateFixtureService,
+  })).status).toBe(200);
+});

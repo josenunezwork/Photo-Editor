@@ -505,7 +505,11 @@ export function createGeneralImageTaskController(
   let wholePhotoFlag: GeneralImageWholePhotoFlag | null = null;
   let pausedScopeReplay: Readonly<{ taskId: string; intentRevision: number; proposal: Extract<GeneralImageProposal, { kind: 'image-edit' | 'image-edit-variants' }>; request: GeneralImageModelRequest; retryOption?: number }> | null = null;
   const currentWholePhotoScope = (): Extract<GeneralImageEditScope, { kind: 'whole-photo' }> | null => (
-    wholePhotoFlag !== null && view.taskId !== null && wholePhotoFlag.taskId === view.taskId && wholePhotoFlag.grantedBy === 'user-click'
+    wholePhotoFlag !== null
+      && view.taskId !== null
+      && wholePhotoFlag.taskId === view.taskId
+      && wholePhotoFlag.turnId === view.intentRevision
+      && wholePhotoFlag.grantedBy === 'user-click'
       ? Object.freeze({ kind: 'whole-photo' as const, taskId: wholePhotoFlag.taskId, turnId: wholePhotoFlag.turnId, grantedBy: 'user-click' as const })
       : null
   );
@@ -819,11 +823,13 @@ export function createGeneralImageTaskController(
 
   const advanceIntent = () => {
     humanRetry = null;
+    wholePhotoFlag = null;
+    pausedScopeReplay = null;
     const intentEpoch = epoch;
     const revision = view.intentRevision + 1;
     retireDiagnostics();
     // Publishes the reset continuation flags before the intent moves; a subscriber may Stop here, hence the epoch check.
-    workingInputs.reset(); set({});
+    workingInputs.reset(); set(view.wholePhotoAuthorized ? { wholePhotoAuthorized: null } : {});
     if (disposed || epoch !== intentEpoch) return null;
     const reopened = Object.freeze(view.requirements.map(requirement => ['met', 'kept'].includes(requirement.status)
       ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
@@ -3946,15 +3952,18 @@ export function createGeneralImageTaskController(
           const requirements = Object.freeze(currentRequirements.map(requirement => requirement.status === 'met' ? Object.freeze({ ...requirement, status: 'kept' as const, step: publicationStep, basis: requirement.proof && requirement.proof.kind !== 'visual' ? 'host' as const : acceptedByHuman ? 'human' as const : 'model' as const }) : requirement));
           currentSourceKey = result.sourceKey;
           const stoppedAfterCommit = keepEpoch !== epoch || disposed || signal.aborted;
-          set({ phase: stoppedAfterCommit ? 'stopped' : 'published', terminalReason: stoppedAfterCommit ? 'stopped' : view.terminalReason ?? 'accepted', holdPoint: null, summary: candidate.reviewSummary, steps: Object.freeze([...view.steps, step]), requirements, canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('publish', publishedForm === 'overlay' ? 'The accepted candidate was published as an overlay; existing visibility was preserved.' : 'The accepted candidate was published as a replacement; existing roots stay hidden until Undo.', candidate.id, candidate.measurement); endDeadline();
+          wholePhotoFlag = null;
+          pausedScopeReplay = null;
+          set({ phase: stoppedAfterCommit ? 'stopped' : 'published', terminalReason: stoppedAfterCommit ? 'stopped' : view.terminalReason ?? 'accepted', holdPoint: null, ...(view.wholePhotoAuthorized ? { wholePhotoAuthorized: null } : {}), summary: candidate.reviewSummary, steps: Object.freeze([...view.steps, step]), requirements, canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('publish', publishedForm === 'overlay' ? 'The accepted candidate was published as an overlay; existing visibility was preserved.' : 'The accepted candidate was published as a replacement; existing roots stay hidden until Undo.', candidate.id, candidate.measurement); endDeadline();
           recordTask(stoppedAfterCommit ? 'stopped' : 'published', publicationStep);
           if (!stoppedAfterCommit) { epoch += 1; releaseHeld(); }
           candidateCompositions.delete(candidate.id);
           if (view.humanCandidates) {
             for (const other of view.candidates) if (other.id !== candidate.id) { workingInputs.forget(other.id); candidatePrograms.delete(other.id); candidateLedgerShapes.delete(other.id); candidateEffectiveMasks.delete(other.id); candidateTargetRects.delete(other.id); }
             set({ candidates: Object.freeze([candidate]), imageVariantsPending: false });
-            if (!stopReview) abortWorker();
           }
+          // Ordinary Keep retires the task and any worker-held whole-photo grant, not only the local app timer.
+          if (!stopReview) abortWorker();
         } else if (result.status === 'uncertain') { publicationUncertain = true; epoch += 1; releaseHeld(); set({ phase: 'failed', terminalReason: 'internal', holdPoint: null, error: 'Publication is uncertain and cannot be retried automatically.', notice: { kind: 'publication-uncertain', text: 'Publication is uncertain and cannot be retried automatically.' } }); journal('failure', 'Publication is uncertain.'); }
         else if (result.status === 'stale') { epoch += 1; releaseHeld(); set({ phase: 'failed', terminalReason: 'source-changed', holdPoint: null, error: 'The source changed before publication. Capture a new source before retrying.' }); }
         else if (keepEpoch === epoch && !disposed && !signal.aborted) {
@@ -4018,10 +4027,10 @@ export function createGeneralImageTaskController(
         transition?.abort.abort();
         criteriaReconciliation.clear();
         if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
-        workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); clearVariantRevoke(); abortWorker();
+        workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); clearVariantRevoke(); wholePhotoFlag = null; pausedScopeReplay = null; abortWorker();
         // Retained candidates still own their staged publication data until a new task or disposal.
         const candidates = Object.freeze(view.candidates.map(candidate => candidate.review === 'pending' ? Object.freeze({ ...candidate, review: 'unreviewed' as const, reviewSummary: QUALITY_COPY.stopped }) : candidate));
-        set({ phase: 'stopped', terminalReason: 'stopped', candidates, activeRequest: null, requirements: Object.freeze(view.requirements.map(requirement => requirement.proof && requirement.proof.kind !== 'visual' ? { ...requirement, status: 'open' as const, step: null, basis: null } : requirement)), question: null, activeRequirementIds: [], canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('failure', 'The task was stopped.', undefined, undefined, 'stop');
+        set({ phase: 'stopped', terminalReason: 'stopped', ...(view.wholePhotoAuthorized ? { wholePhotoAuthorized: null } : {}), candidates, activeRequest: null, requirements: Object.freeze(view.requirements.map(requirement => requirement.proof && requirement.proof.kind !== 'visual' ? { ...requirement, status: 'open' as const, step: null, basis: null } : requirement)), question: null, activeRequirementIds: [], canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('failure', 'The task was stopped.', undefined, undefined, 'stop');
         recordTask('stopped');
       } finally {
         stopTeardown = false;

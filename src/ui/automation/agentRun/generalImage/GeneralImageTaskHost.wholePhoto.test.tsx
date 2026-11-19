@@ -1,0 +1,305 @@
+// @vitest-environment jsdom
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { GENERAL_IMAGE_COPY } from './generalImageCopy';
+import { GeneralImageTaskHost } from './GeneralImageTaskHost';
+
+const REPO_ROOT = process.cwd();
+const SRC_ROOT = join(REPO_ROOT, 'src');
+
+function collectProdTsFiles(dir: string, out: string[] = []): string[] {
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    const stat = statSync(full);
+    if (stat.isDirectory()) {
+      if (relative(SRC_ROOT, full) === 'test') continue;
+      collectProdTsFiles(full, out);
+    } else if (/\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry) && !entry.endsWith('.d.ts')) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+const PAIRING_URI = `http://127.0.0.1:48732/#${'b'.repeat(64)}`;
+const SOURCE_RGBA = new Uint8Array([40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255, 130, 140, 150, 255]);
+const EDITED_RGBA = new Uint8Array([140, 150, 160, 255, 170, 180, 190, 255, 200, 210, 220, 255, 230, 240, 250, 255]);
+const SOURCE_PIXELS = encodeGeneralImagePixels(2, 2, SOURCE_RGBA)!;
+const EDITED_PIXELS = encodeGeneralImagePixels(2, 2, EDITED_RGBA)!;
+
+const WORKER_STATUS = {
+  version: GENERAL_IMAGE_PROTOCOL,
+  workerId: 'host-whole-photo-worker',
+  runtime: 'ready' as const,
+  provider: 'openai',
+  model: GENERAL_IMAGE_TEST_POLICY.routine.model,
+  providerReady: true,
+  modelRouting: GENERAL_IMAGE_TEST_POLICY,
+  modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true },
+  generativeReview: { version: 'general-image-generative-review-v1', executionRevision: 'direct-expert-generative-review-v1', ready: true },
+  imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', executionRevision: 'fixed', maxCostMicrosPerCall: 100_000 },
+};
+
+const jsonResponse = (value: unknown, status = 200) =>
+  new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+
+describe('GeneralImageTaskHost whole-photo button wiring, grant retirement, and single-caller boundary', () => {
+  beforeEach(() => {
+    if (typeof URL.createObjectURL !== 'function') {
+      vi.stubGlobal('URL', Object.assign(URL, {
+        createObjectURL: vi.fn(() => 'blob:test-preview'),
+        revokeObjectURL: vi.fn(),
+      }));
+    }
+    const baseLayer = createRasterLayer({ id: 'base', name: 'Background', width: 2, height: 2 });
+    useEditorStore.getState().setDocument(createDocument({
+      id: 'doc-whole-photo',
+      name: 'Photo',
+      width: 2,
+      height: 2,
+      layers: [baseLayer],
+      activeLayerId: 'base',
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('clicking the real whole-photo button inside the real GeneralImageTaskHost wrapper posts /v1/edit-scope/whole-photo for the current turn, runs the edit, and ordinary Keep retires the grant at the worker', async () => {
+    const grantCalls: Array<{ taskId: string; turnId: number }> = [];
+    const cancelCalls: string[] = [];
+    const imageEditCalls: Array<{ taskId: string; intentEpoch: number }> = [];
+    let turnStep = 0;
+
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/v1/status') return jsonResponse(WORKER_STATUS);
+      if (url.pathname === '/v1/delivery-gate/status') return jsonResponse({ code: 'not-found' }, 404);
+      if (url.pathname === '/v1/turn') {
+        const req = JSON.parse(String(init?.body)) as GeneralImageModelRequest;
+        if (req.role === 'planner') {
+          turnStep += 1;
+          return jsonResponse(generalImageTestTurn(req, {
+            kind: 'image-edit',
+            sourceAssetId: 'source',
+            maskAssetId: null,
+            prompt: 'Warm the photo.',
+            explanation: 'Warm the photo.',
+          }));
+        }
+        return jsonResponse(generalImageTestTurn(req, {
+          kind: 'critique',
+          verdict: 'accept',
+          summary: 'Whole photo warmed cleanly.',
+          issues: [],
+        }));
+      }
+      if (url.pathname === '/v1/edit-scope/whole-photo') {
+        const body = JSON.parse(String(init?.body)) as { version: string; taskId: string; turnId: number };
+        grantCalls.push({ taskId: body.taskId, turnId: body.turnId });
+        return jsonResponse({
+          version: body.version,
+          taskId: body.taskId,
+          turnId: body.turnId,
+          grantedBy: 'user-click',
+          expiresAt: Date.now() + 60_000,
+        });
+      }
+      if (url.pathname === '/v1/image-edit') {
+        const body = JSON.parse(String(init?.body)) as { taskId: string; intentEpoch: number };
+        imageEditCalls.push({ taskId: body.taskId, intentEpoch: body.intentEpoch });
+        return jsonResponse({
+          pixels: EDITED_PIXELS,
+          summary: 'Warmed whole photo.',
+          measurements: {},
+          chargedMicros: 100_000,
+          costStatus: 'upper-bound',
+        });
+      }
+      if (url.pathname === '/v1/cancel') {
+        const body = JSON.parse(String(init?.body)) as { taskId: string };
+        cancelCalls.push(body.taskId);
+        return jsonResponse({ cancelled: true });
+      }
+      throw new Error(`Unexpected fetch path: ${url.pathname}`);
+    });
+    vi.stubGlobal('fetch', fetcher);
+
+    const publish = vi.fn(async ({ binding, form }: { binding: { documentId: string; revision: number; generation: number }; form: 'overlay' | 'replacement' }) => ({
+      status: 'published' as const,
+      historyEntryId: 'hist-1',
+      layerId: 'layer-1',
+      form,
+      binding,
+      sourceKey: 'src-2',
+    }));
+    const actions = {
+      generalImage: {
+        capture: vi.fn(async () => ({
+          binding: { documentId: 'doc-whole-photo', revision: 1, generation: 1 },
+          sourceKey: 'src-1',
+          asset: { id: 'source', name: 'Photo', role: 'source' as const, ...SOURCE_PIXELS },
+        })),
+        publish,
+      },
+    } as unknown as CanvasActions;
+
+    render(
+      <GeneralImageTaskHost
+        initialGoal="Warm the photo"
+        revealAddress
+        projectId={null}
+        projects={[]}
+        actions={actions}
+        onClose={vi.fn()}
+      />,
+    );
+
+    // Connect using the real pairing address input and Connect button.
+    const addressInput = await screen.findByLabelText('Engine address', { selector: 'input' });
+    fireEvent.change(addressInput, { target: { value: PAIRING_URI } });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() => expect(fetcher.mock.calls.map(([u]) => String(u))).toContain('http://127.0.0.1:48732/v1/delivery-gate/status'));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    // Capture the current photo, enable image services, and start through the real UI.
+    fireEvent.click(await screen.findByRole('button', { name: /Use Current Photo/i }));
+    const allowImageToggle = await screen.findByRole('checkbox', { name: /image service/i });
+    if (!(allowImageToggle as HTMLInputElement).checked) {
+      fireEvent.click(allowImageToggle);
+    }
+    const startButton = await screen.findByRole('button', { name: /^(Start|Send)$/i });
+    await waitFor(() => expect((startButton as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(startButton);
+
+    // The unmasked image edit pauses with the visible whole-photo button; 0 grants and 0 image-edit calls so far.
+    const wholePhotoButton = await screen.findByRole('button', { name: PIXEL_LOCK_COPY.showAreaWholePhotoOption });
+    expect(grantCalls).toHaveLength(0);
+    expect(imageEditCalls).toHaveLength(0);
+    expect(turnStep).toBe(1);
+
+    // Click the REAL visible whole-photo button in the REAL GeneralImageTaskHost wrapper!
+    fireEvent.click(wholePhotoButton);
+
+    await waitFor(() => expect(grantCalls).toHaveLength(1));
+    expect(grantCalls[0]).toEqual({ taskId: expect.any(String), turnId: 0 });
+    await waitFor(() => expect(imageEditCalls).toHaveLength(1));
+    expect(imageEditCalls[0]).toEqual({ taskId: grantCalls[0]!.taskId, intentEpoch: 0 });
+
+    // Result arrives ready; clicking ordinary Keep retires the task & whole-photo grant at the worker.
+    const keepButton = await screen.findByRole('button', { name: GENERAL_IMAGE_COPY.keep });
+    fireEvent.click(keepButton);
+
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(cancelCalls).toContain(grantCalls[0]!.taskId));
+  });
+
+  it('boundary: same-origin app code is the app itself; exactly one production click-handler caller reaches authorizeWholePhoto and no planner, request body, restored state, retry, or effect reaches it', () => {
+    const authorizeCallers: string[] = [];
+    const routeCallers: string[] = [];
+
+    for (const file of collectProdTsFiles(SRC_ROOT)) {
+      const rel = relative(REPO_ROOT, file);
+      const text = readFileSync(file, 'utf8');
+      if (/\bauthorizeWholePhoto\s*(?:\?\.)?\(/.test(text)) {
+        authorizeCallers.push(rel);
+      }
+      if (/['"]\/?(?:v1\/)?edit-scope\/whole-photo['"]/.test(text)) {
+        routeCallers.push(rel);
+      }
+    }
+
+    // Exact production call chain:
+    // 1. UI click handler in GeneralImageTaskPanel.tsx -> controller.authorizeWholePhoto()
+    // 2. Transparent controller wrapper in generalImageFollowupController.ts -> active.authorizeWholePhoto()
+    // 3. Task controller method in generalImageTaskController.ts -> worker.authorizeWholePhoto()
+    // 4. Worker client transport in client.ts -> POST /v1/edit-scope/whole-photo
+    expect(authorizeCallers.sort()).toEqual([
+      'src/automationRuntime/generalImage/generalImageFollowupController.ts',
+      'src/automationRuntime/generalImage/generalImageTaskController.ts',
+      'src/lib/automation/generalImage/client.ts',
+      'src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx',
+    ]);
+    expect(routeCallers.sort()).toEqual([
+      'src/lib/automation/generalImage/client.ts',
+    ]);
+
+    // Verify GeneralImageTaskPanel.tsx invokes authorizeWholePhoto ONLY inside a button onClick handler, never in useEffect/restore/retry.
+    const panelText = readFileSync(join(REPO_ROOT, 'src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx'), 'utf8');
+    const panelMatches = [...panelText.matchAll(/authorizeWholePhoto/g)];
+    expect(panelMatches).toHaveLength(1);
+    expect(panelText).toMatch(/onClick=\{\(\) => void state\.controller\?\.authorizeWholePhoto\?\.\(\)\}/);
+  });
+
+  it('Stop and Discard retire the task and whole-photo grant at the worker via worker.cancel', async () => {
+    const { createGeneralImageFollowupController, generalImageFollowups } = await import('@/automationRuntime/generalImage/generalImageFollowupController');
+    const { createGeneralImageTaskController } = await import('@/automationRuntime/generalImage/generalImageTaskController');
+
+    const runStopOrDiscard = async (action: 'stop' | 'discard') => {
+      const cancelCalls: string[] = [];
+      const grantCalls: Array<{ taskId: string; turnId: number }> = [];
+      const worker = {
+        status: vi.fn().mockResolvedValue(WORKER_STATUS),
+        propose: vi.fn()
+          .mockImplementationOnce(async (req: GeneralImageModelRequest) => generalImageTestTurn(req, {
+            kind: 'image-edit', sourceAssetId: 'source', maskAssetId: null, prompt: 'Warm it.', explanation: 'Warm it.',
+          }))
+          .mockImplementationOnce(async (req: GeneralImageModelRequest) => generalImageTestTurn(req, {
+            kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [],
+          })),
+        experiment: vi.fn(),
+        imageEdit: vi.fn().mockResolvedValue({
+          pixels: EDITED_PIXELS, summary: 'Warmed.', measurements: {}, chargedMicros: 100_000, costStatus: 'upper-bound' as const,
+        }),
+        authorizeWholePhoto: vi.fn(async (req: { version: typeof GENERAL_IMAGE_PROTOCOL; taskId: string; turnId: number }) => {
+          grantCalls.push({ taskId: req.taskId, turnId: req.turnId });
+          return { version: req.version, taskId: req.taskId, turnId: req.turnId, grantedBy: 'user-click' as const, expiresAt: Date.now() + 60_000 };
+        }),
+        cancel: vi.fn(async (taskId: string) => { cancelCalls.push(taskId); }),
+      };
+      const canvas = { capture: vi.fn(), publish: vi.fn() };
+      const controller = createGeneralImageFollowupController(
+        () => createGeneralImageTaskController(worker, canvas, {
+          createTaskId: () => `task-${action}`,
+          createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
+        }),
+        canvas,
+      );
+      await controller.start({
+        goal: 'Warm it.',
+        assets: [{ id: 'source', name: 'Photo', role: 'source', ...SOURCE_PIXELS }],
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: null,
+        sharePreviews: true,
+        maxImageCostMicros: 500_000,
+        maxModelCostMicros: 500_000,
+      });
+      await controller.authorizeWholePhoto!();
+      expect(grantCalls).toEqual([{ taskId: `task-${action}`, turnId: 0 }]);
+      expect(cancelCalls).toEqual([]);
+      if (action === 'stop') {
+        controller.stop();
+      } else {
+        generalImageFollowups(controller)!.discard();
+      }
+      await waitFor(() => expect(cancelCalls).toEqual([`task-${action}`]));
+      controller.dispose();
+    };
+
+    await runStopOrDiscard('stop');
+    await runStopOrDiscard('discard');
+  });
+});

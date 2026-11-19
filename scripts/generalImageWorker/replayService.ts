@@ -170,10 +170,12 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
         await replyPacketOrJson(200, result); return;
       }
       if (path === '/v1/edit-scope/whole-photo') {
+        // Security boundary mirrors the real worker: same-origin paired app code is the app itself; boundary is one
+        // production click-handler caller and zero planner/body/restore/retry/effect reachability. Bound to exact current turn.
         const parsed = parseGeneralImageWholePhotoGrantRequest(body);
         const task = parsed ? tasks.get(parsed.taskId) : undefined;
         if (!parsed) { reply(400, { code: 'invalid-request' }); return; }
-        if (!task || task.cancelled || parsed.turnId > task.planner.intentEpoch) { reply(409, { code: 'task-unavailable' }); return; }
+        if (!task || task.cancelled || parsed.turnId !== task.planner.intentEpoch) { reply(409, { code: 'task-unavailable' }); return; }
         task.wholePhotoGrant = Object.freeze({ turnId: parsed.turnId, expiresAt: task.expires });
         reply(200, { version: parsed.version, taskId: parsed.taskId, turnId: parsed.turnId, grantedBy: 'user-click', expiresAt: task.expires });
         return;
@@ -185,7 +187,12 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
         const effective = task.chain?.targetRegionId && task.registry?.matchesAssets([parsed.source, ...(parsed.mask ? [parsed.mask] : [])])
           ? task.registry.getEffectiveMask(task.chain.targetRegionId) : null;
         if (task.chain && !effective) { reply(409, { code: 'task-unavailable' }); return; }
-        const hasWorkerWholePhotoGrant = Boolean(task.wholePhotoGrant && task.wholePhotoGrant.turnId <= parsed.intentEpoch && task.wholePhotoGrant.expiresAt > Date.now());
+        const hasWorkerWholePhotoGrant = Boolean(
+          task.wholePhotoGrant
+          && task.wholePhotoGrant.turnId === parsed.intentEpoch
+          && task.wholePhotoGrant.turnId === task.planner.intentEpoch
+          && task.wholePhotoGrant.expiresAt > Date.now(),
+        );
         if (!isAdmittedImageEditScope({
           taskId: parsed.taskId,
           intentEpoch: parsed.intentEpoch,
@@ -208,7 +215,12 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
         const parsed = parseGeneralImageImageVariantsRequest(body), task = parsed ? tasks.get(parsed.taskId) : undefined;
         if (!parsed || !task || task.cancelled || !parsed.humanSelection || parsed.intentEpoch !== task.planner.intentEpoch) { reply(409, { code: 'task-unavailable' }); return; }
         if (task.expires <= Date.now()) { reply(409, { code: 'task-cancelled' }); return; }
-        const hasWorkerWholePhotoGrant = Boolean(task.wholePhotoGrant && task.wholePhotoGrant.turnId <= parsed.intentEpoch && task.wholePhotoGrant.expiresAt > Date.now());
+        const hasWorkerWholePhotoGrant = Boolean(
+          task.wholePhotoGrant
+          && task.wholePhotoGrant.turnId === parsed.intentEpoch
+          && task.wholePhotoGrant.turnId === task.planner.intentEpoch
+          && task.wholePhotoGrant.expiresAt > Date.now(),
+        );
         if (!isAdmittedImageEditScope({
           taskId: parsed.taskId,
           intentEpoch: parsed.intentEpoch,

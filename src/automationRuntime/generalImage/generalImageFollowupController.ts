@@ -298,6 +298,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         return { status: 'uncertain' };
       } finally { publishing = false; publishAbort = null; if (!disposed && ticket === generation) emit(); }
     },
+    authorizeWholePhoto: () => active.authorizeWholePhoto?.() ?? Promise.resolve(),
     retryFailedOption: option => active.retryFailedOption?.(option) ?? Promise.resolve(),
     tryThreeMore: () => active.tryThreeMore?.() ?? Promise.resolve(),
     answer: (text, references) => {

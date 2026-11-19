@@ -277,7 +277,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       && nowMs < entry.expiresAt
       && nowMs < grant.expires
       && entry.turnId >= 0
-      && entry.turnId <= intentEpoch
+      && entry.turnId === intentEpoch
+      && grant.intentEpoch === intentEpoch
     );
   };
   /** Adds an id, first forgetting the oldest remembered id that no live grant still uses. */
@@ -1040,11 +1041,16 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       if (child && !['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/method/region-prepare','/v1/collection/repair/propose','/v1/collection/repair/execute'].includes(path)) { send(response, 403, { code: 'task-unavailable' }, origin); return; }
       if (path === '/v1/edit-scope/whole-photo') {
+        // Security boundary: same-origin code carrying pairing credentials is the app itself; the worker cannot
+        // distinguish a click from same-origin app code. The boundary we hold is (a) exactly one production caller in
+        // the app (the whole-photo button click handler, enforced by source scan) and (b) nothing the planner, a
+        // request body, restored state, a retry, or an effect can do reaches this route. Each grant is bound strictly
+        // to the active (taskId, current intentEpoch) and cleared on epoch change, retirement, expiry, or restart.
         const parsed = parseGeneralImageWholePhotoGrantRequest(value);
         if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
         const grant = liveGrant(parsed.taskId);
-        const currentEpoch = grant?.intentEpoch ?? 0;
-        if (!grant || child || !ordinaryTaskIds.has(parsed.taskId) || parsed.turnId > currentEpoch) {
+        const currentEpoch = grant?.intentEpoch ?? null;
+        if (!grant || child || !ordinaryTaskIds.has(parsed.taskId) || currentEpoch === null || parsed.turnId !== currentEpoch) {
           send(response, 409, { code: 'task-unavailable' }, origin);
           return;
         }
