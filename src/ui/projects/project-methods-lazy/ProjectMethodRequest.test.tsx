@@ -271,3 +271,23 @@ it('ignores a pending logo file decode that finishes after the person chose Keep
   view.rerender(<Request firstSample={sampleV2} initialSettings={latest} markSet={detectedMarkSet} onSettingsCapture={next => { latest = next; }} />);
   await waitFor(() => expect(loadSampleSpy.mock.calls.length).toBeGreaterThan(callsAfterV1));
 });
+
+it('shows the minimum-3-photos note on Remove and Replace when fewer than 3 photos are in scope', () => {
+  const twoPhotos: readonly Size[] = [{ width: 1000, height: 1000 }, { width: 1000, height: 1000 }];
+  const view = render(
+    <Request
+      initialSettings={{ logos: { policy: 'remove' } }}
+      markSet={{ photos: 2, distinctPhotos: 2, templates: [] }}
+      sizeScope={twoPhotos}
+    />,
+  );
+  const group = within(view.getByRole('group', { name: COPY.logoSectionTitle }));
+  const note = group.getByText(COPY.reviewNoSharedLogoLearned);
+  expect(note.textContent).toBe('Logos can be removed or replaced only when at least 3 photos share the same logo.');
+  const removeRadio = group.getByRole('radio', { name: COPY.logoRemove });
+  const replaceRadio = group.getByRole('radio', { name: COPY.logoReplace });
+  const keepRadio = group.getByRole('radio', { name: COPY.logoKeep });
+  expect(removeRadio.getAttribute('aria-describedby')).toBe(note.id);
+  expect(replaceRadio.getAttribute('aria-describedby')).toBe(note.id);
+  expect(keepRadio.getAttribute('aria-describedby')).toBeNull();
+});

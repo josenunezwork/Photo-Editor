@@ -363,6 +363,8 @@ export interface LocalMethodMarkEvidence {
     readonly boxes?: readonly LocalMethodMarkBox[];
   } | null;
   readonly notCheckedReason?: LocalMethodMarkNotCheckedReason;
+  /** Whether the run's brand-mark learner learned at least one shared template for this set. */
+  readonly setLearnedLogos?: boolean;
 }
 export interface ValidatedLocalMethodMark {
   readonly template: string;
@@ -384,6 +386,7 @@ export type ValidatedLocalMethodMarkEvidence =
       readonly mark: ValidatedLocalMethodMark | null;
       readonly replacementMarkDiffers?: boolean;
       readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
+      readonly setLearnedLogos?: boolean;
     };
 
 const MARK_CORNERS: readonly GeneralImageMethodLogoCorner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
@@ -528,7 +531,9 @@ export function validateLocalMethodMarkEvidence(
     suppliedKinds: readonly OverlayTextKind[] | null,
     suppliedBoxes: readonly LocalMethodMarkBox[] | null,
     markNotCheckedReason?: LocalMethodMarkNotCheckedReason,
+    setLearnedLogos?: boolean,
   ): ValidatedLocalMethodMarkEvidence => {
+    const learnedField = setLearnedLogos !== undefined ? { setLearnedLogos } : {};
     if (replacementMark) {
       const matched = matchReplacementMarkOnSource(source, replacementMark);
       if (matched?.status === 'differs') {
@@ -541,6 +546,8 @@ export function validateLocalMethodMarkEvidence(
           ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, outsideDetected, matched.box, source),
           mark: null,
           replacementMarkDiffers: true,
+          ...(markNotCheckedReason ? { markNotCheckedReason } : {}),
+          ...learnedField,
         };
       }
       if (matched?.status === 'matched') {
@@ -568,6 +575,8 @@ export function validateLocalMethodMarkEvidence(
               fillRgb,
               cleanedRgba,
             },
+            ...(markNotCheckedReason ? { markNotCheckedReason } : {}),
+            ...learnedField,
           };
         }
         const detected = detectOverlayText(source, null);
@@ -584,6 +593,8 @@ export function validateLocalMethodMarkEvidence(
             fillRgb: matched.backgroundRgb,
             cleanedRgba: null,
           },
+          ...(markNotCheckedReason ? { markNotCheckedReason } : {}),
+          ...learnedField,
         };
       }
     }
@@ -593,6 +604,7 @@ export function validateLocalMethodMarkEvidence(
       ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detected, null, source),
       mark: null,
       ...(markNotCheckedReason ? { markNotCheckedReason } : {}),
+      ...learnedField,
     };
   };
 
@@ -637,10 +649,18 @@ export function validateLocalMethodMarkEvidence(
     if (raw.notCheckedReason !== 'too-few-photos') return { ok: false, reason: 'invalid-mark-evidence' };
     markNotCheckedReason = raw.notCheckedReason;
   }
-  if (raw.mark === undefined || raw.mark === null) {
-    return matchExistingReplacement(suppliedOverlay, suppliedKinds, suppliedBoxes, markNotCheckedReason);
+  let setLearnedLogos: boolean | undefined;
+  if (raw.setLearnedLogos !== undefined) {
+    if (typeof raw.setLearnedLogos !== 'boolean') return { ok: false, reason: 'invalid-mark-evidence' };
+    setLearnedLogos = raw.setLearnedLogos;
   }
-  if (markNotCheckedReason !== undefined) return { ok: false, reason: 'invalid-mark-evidence' };
+  if (markNotCheckedReason !== undefined && setLearnedLogos === true) {
+    return { ok: false, reason: 'invalid-mark-evidence' };
+  }
+  if (raw.mark === undefined || raw.mark === null) {
+    return matchExistingReplacement(suppliedOverlay, suppliedKinds, suppliedBoxes, markNotCheckedReason, setLearnedLogos);
+  }
+  if (markNotCheckedReason !== undefined || setLearnedLogos === false) return { ok: false, reason: 'invalid-mark-evidence' };
   const m = raw.mark;
   if (typeof m !== 'object' || typeof m.template !== 'string' || m.template.length < 1 || m.template.length > 80
     || !MARK_CORNERS.includes(m.corner) || typeof m.onPlainBackground !== 'boolean'
@@ -690,6 +710,7 @@ export function validateLocalMethodMarkEvidence(
         fillRgb: verified.backgroundRgb,
         cleanedRgba: null,
       },
+      setLearnedLogos: true,
     };
   }
 
@@ -722,6 +743,7 @@ export function validateLocalMethodMarkEvidence(
       fillRgb,
       cleanedRgba,
     },
+    setLearnedLogos: true,
   };
 }
 

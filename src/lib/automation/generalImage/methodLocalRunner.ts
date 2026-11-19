@@ -476,6 +476,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     }
     if (artifact.logos?.policy === 'replace' && !replacementLogo) return refuse('invalid-replacement-mark');
     const verifiedPlainMark = validatedMark.mark?.onPlainBackground ? validatedMark.mark : null;
+    // Remove and replace require the run to have learned at least one shared logo from the set.
+    if ((logosPolicy === 'remove' || logosPolicy === 'replace') && validatedMark.setLearnedLogos === false) {
+      return refuse('logo-uncertain');
+    }
     const markCleared = verifiedPlainMark !== null && (logosPolicy === 'remove' || logosPolicy === 'replace');
     const keptMarkBox = logosPolicy === 'keep' && verifiedPlainMark ? keptMarkTargetBox(verifiedPlainMark, source, target) : null;
     if (logosPolicy === 'keep' && verifiedPlainMark && !keptMarkBox) return refuse('mark-overlap');
@@ -507,6 +511,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       if (!cleared.ok) return refuse(cleared.reason);
     }
     if ((logosPolicy === 'remove' || logosPolicy === 'replace') && !verifiedPlainMark) {
+      // Corner-emptiness excuses a non-matching photo only when the set actually learned at least one shared logo.
+      if (validatedMark.setLearnedLogos !== true) return refuse('logo-uncertain');
       const corners = checkSourceCornerZonesEmpty(source, mask);
       if (!corners.empty) return refuse('logo-uncertain');
     }

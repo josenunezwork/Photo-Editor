@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
+  BRAND_MARK_RULES,
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -85,6 +86,15 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const [editingCustomSize, setEditingCustomSize] = useState(false);
   const hasDetectedMark = (markSet?.templates.length ?? 0) > 0;
   const hasExplicitLogoPolicy = settings.logos !== undefined && settings.logos.policy !== 'keep';
+  const scopePhotoCount = sizeScope !== undefined
+    ? sizeScope.length
+    : markSet && markSet.photos > 0
+      ? (markSet.distinctPhotos ?? markSet.photos)
+      : engineProps.project.documents.length > 0
+        ? engineProps.project.documents.length
+        : undefined;
+  const tooFewPhotosForLogos = (scopePhotoCount !== undefined && scopePhotoCount < BRAND_MARK_RULES.minimumWitnesses)
+    || (markSet !== null && markSet !== undefined && markSet.photos > 0 && (markSet.distinctPhotos ?? markSet.photos) < BRAND_MARK_RULES.minimumWitnesses);
   const [logoSectionOpened, setLogoSectionOpened] = useState(hasExplicitLogoPolicy);
   const [replaceOpen, setReplaceOpen] = useState(settings.logos?.policy === 'replace');
   const [logoErrorId, setLogoErrorId] = useState<string | undefined>(undefined);
@@ -250,6 +260,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           onReplaceOpenChange={setReplaceOpen}
           replaceOpen={replaceOpen}
           targetSize={sizeIssue ? HAND_BUILT_DEFAULTS.size : size}
+          tooFewPhotos={tooFewPhotosForLogos}
           whenTooSmall={whenTooSmall}
         />
       ) : null}

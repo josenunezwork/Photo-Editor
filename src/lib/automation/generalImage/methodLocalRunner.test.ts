@@ -870,7 +870,13 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
   });
 
   it('places replacement logos with independent horizontal and vertical insets while keeping single-inset looks equal on both axes', async () => {
+    const learnedSet = learnBrandMarks([0, 1, 2].map(i => studioProductWithCornerMark({
+      width: 240, height: 240,
+      productBox: { x: 40 + i * 14, y: 24 + i * 8, w: 120, h: 160, rgb: [60 + i * 35, 80, 120 - i * 20] },
+      withMark: true,
+    })));
     const clean = studioProductWithCornerMark({ width: 600, height: 600, productBox: { x: 160, y: 60, w: 280, h: 460 }, withMark: false });
+    const cleanEvidence = await buildLocalMethodMarkEvidence(clean, learnedSet);
     const logoRgba = new Uint8Array(80 * 20 * 4);
     for (let i = 0; i < 80 * 20; i++) logoRgba.set([24, 48, 96, 255], i * 4);
     const asymmetric = await encodeReplacementMarkPng({
@@ -884,7 +890,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const asymMethod = { ...base, artifact: { ...base.artifact, targetProfile, logos: { policy: 'replace' as const, mark: asymmetric }, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const } };
     const legacyMethod = { ...base, artifact: { ...base.artifact, targetProfile, logos: { policy: 'replace' as const, mark: legacy }, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const } };
 
-    const asymRes = await runLocalMethod(asymMethod, clean);
+    const asymRes = await runLocalMethod(asymMethod, { ...clean, markEvidence: cleanEvidence });
     expect(asymRes.status).toBe('checks-passed');
     if (asymRes.status === 'checks-passed') {
       const box = asymRes.candidate.logo!.box;
@@ -892,7 +898,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(1000 - (box.y + box.height)).toBe(21);
     }
 
-    const legacyRes = await runLocalMethod(legacyMethod, clean);
+    const legacyRes = await runLocalMethod(legacyMethod, { ...clean, markEvidence: cleanEvidence });
     expect(legacyRes.status).toBe('checks-passed');
     if (legacyRes.status === 'checks-passed') {
       const box = legacyRes.candidate.logo!.box;
@@ -1178,8 +1184,9 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(centerX).toBeLessThan(150);
     }
 
-    // Under logos: replace on an UNMARKED photo (no verified mark cleared), main's scale-first band still applies.
-    const resReplaceUnmarked = await runLocalMethod(mk({ policy: 'replace', mark: replacementMark }), unmarkedTall);
+    // Under logos: replace on an UNMARKED photo from a set that learned a logo, main's scale-first band still applies.
+    const unmarkedEvidence = await buildLocalMethodMarkEvidence(unmarkedTall, markSet);
+    const resReplaceUnmarked = await runLocalMethod(mk({ policy: 'replace', mark: replacementMark }), { ...unmarkedTall, markEvidence: unmarkedEvidence });
     expect(resReplaceUnmarked.status).toBe('checks-passed');
     if (resReplaceUnmarked.status === 'checks-passed') {
       const centerX = (resReplaceUnmarked.candidate.transform.placedBox.left + resReplaceUnmarked.candidate.transform.placedBox.right) / 2;
@@ -1651,26 +1658,41 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     }
   }, 30_000);
 
-  it('holds remove/replace without a matched learned mark unless all four corner zones are demonstrably empty, and preserves too-few-photos', async () => {
-    // Reviewer's case: two distinct photos (too few to learn -> zero templates), one with a corner badge touching
-    // the product and one clean product photo with empty corners.
-    const touchingBadge = studioProductWithCornerMark({
-      width: 240,
-      height: 240,
-      productBox: { x: 40, y: 30, w: 152, h: 192, rgb: [72, 92, 118] },
-      withMark: true,
-    });
+  it('holds every remove/replace photo as logo-uncertain when the set learned zero shared logos, and applies corner-emptiness only when at least one logo was learned', async () => {
+    // Reviewer's exact two-photo construction: white 240x240 with product at (55, 24) size 123x188
+    // overlapped on its lower-right edge by a two-tone purple badge at (172, 183) size 31x27,
+    // paired with a clean 240x240 product photo (zero learned templates, distinctPhotos = 2).
+    const makePurpleBadgePhoto = (): LocalMethodSource => {
+      const w = 240, h = 240;
+      const rgba = new Uint8Array(w * h * 4).fill(255);
+      for (let y = 24; y < 24 + 188; y++) {
+        for (let x = 55; x < 55 + 123; x++) {
+          rgba.set([76, 94, 118, 255], (y * w + x) * 4);
+        }
+      }
+      for (let y = 183; y < 183 + 27; y++) {
+        for (let x = 172; x < 172 + 31; x++) {
+          const inner = x >= 176 && x < 199 && y >= 187 && y < 206;
+          rgba.set(inner ? [146, 72, 182, 255] : [88, 34, 128, 255], (y * w + x) * 4);
+        }
+      }
+      return {
+        width: w, height: h, rgba,
+        identity: 'reviewer-purple-badge', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      };
+    };
+    const purpleBadge = makePurpleBadgePhoto();
     const cleanEmpty = studioProductWithCornerMark({
       width: 240,
       height: 240,
       productBox: { x: 48, y: 40, w: 144, h: 160, rgb: [130, 82, 68] },
       withMark: false,
     });
-    const smallSet = learnBrandMarks([touchingBadge, cleanEmpty]);
+    const smallSet = learnBrandMarks([purpleBadge, cleanEmpty]);
     expect(smallSet.templates).toHaveLength(0);
     expect(smallSet.distinctPhotos).toBe(2);
 
-    const badgeEvidence = await buildLocalMethodMarkEvidence(touchingBadge, smallSet);
+    const badgeEvidence = await buildLocalMethodMarkEvidence(purpleBadge, smallSet);
     const cleanEvidence = await buildLocalMethodMarkEvidence(cleanEmpty, smallSet);
     expect(badgeEvidence?.notCheckedReason).toBe('too-few-photos');
     expect(cleanEvidence?.notCheckedReason).toBe('too-few-photos');
@@ -1686,50 +1708,77 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const removeMethod = { ...base, artifact: { ...base.artifact, logos: { policy: 'remove' as const }, maxEnlargement: 1.25 } };
     const keepMethod = { ...base, artifact: { ...base.artifact, logos: { policy: 'keep' as const }, maxEnlargement: 1.25 } };
 
-    // Reviewer's case under replace: held with logo-uncertain, never Ready with both logos, and too-few-photos carried.
-    const replaceBadge = await runLocalMethod(replaceMethod, { ...touchingBadge, markEvidence: badgeEvidence });
-    expect(replaceBadge.status).toBe('needs-check');
-    expect(replaceBadge.receipt.failures).toEqual(['logo-uncertain']);
-    expect(replaceBadge.receipt.markNotCheckedReason).toBe('too-few-photos');
+    // Two-photo construction: BOTH the overlapping-badge photo AND the clean empty-corner photo are held
+    // as logo-uncertain under BOTH remove and replace, carrying too-few-photos.
+    for (const [label, photo, ev] of [
+      ['purple-badge', purpleBadge, badgeEvidence],
+      ['clean-empty', cleanEmpty, cleanEvidence],
+    ] as const) {
+      const replaceRes = await runLocalMethod(replaceMethod, { ...photo, markEvidence: ev });
+      expect(replaceRes.status, `${label} replace`).toBe('needs-check');
+      expect(replaceRes.receipt.failures, `${label} replace failures`).toEqual(['logo-uncertain']);
+      expect(replaceRes.receipt.markNotCheckedReason, `${label} replace reason`).toBe('too-few-photos');
 
-    // Same touching-badge photo under remove: held with logo-uncertain and too-few-photos carried.
-    const removeBadge = await runLocalMethod(removeMethod, { ...touchingBadge, markEvidence: badgeEvidence });
-    expect(removeBadge.status).toBe('needs-check');
-    expect(removeBadge.receipt.failures).toEqual(['logo-uncertain']);
-    expect(removeBadge.receipt.markNotCheckedReason).toBe('too-few-photos');
-
-    // Keep policy is unaffected.
-    const keepBadge = await runLocalMethod(keepMethod, { ...touchingBadge, markEvidence: badgeEvidence });
-    expect(keepBadge.status).toBe('checks-passed');
-    if (keepBadge.status === 'checks-passed') {
-      expect(keepBadge.receipt.derived?.markAction).toBe('not-checked');
-      expect(keepBadge.receipt.derived?.markNotCheckedReason).toBe('too-few-photos');
+      const removeRes = await runLocalMethod(removeMethod, { ...photo, markEvidence: ev });
+      expect(removeRes.status, `${label} remove`).toBe('needs-check');
+      expect(removeRes.receipt.failures, `${label} remove failures`).toEqual(['logo-uncertain']);
+      expect(removeRes.receipt.markNotCheckedReason, `${label} remove reason`).toBe('too-few-photos');
     }
 
-    // Clean product photo with empty corners under replace with zero templates: still Ready, and too-few-photos is NOT dropped.
-    const replaceClean = await runLocalMethod(replaceMethod, { ...cleanEmpty, markEvidence: cleanEvidence });
-    expect(replaceClean.status).toBe('checks-passed');
-    if (replaceClean.status === 'checks-passed') {
-      expect(replaceClean.receipt.derived?.markAction).toBe('replaced');
-      expect(replaceClean.receipt.derived?.markNotCheckedReason).toBe('too-few-photos');
-      expect(replaceClean.receipt.markNotCheckedReason).toBe('too-few-photos');
+    // Even a 3-photo set that learned zero shared logos holds every photo under remove and replace.
+    const cleanThird = studioProductWithCornerMark({
+      width: 240,
+      height: 240,
+      productBox: { x: 60, y: 36, w: 120, h: 168, rgb: [54, 122, 82] },
+      withMark: false,
+    });
+    const zeroTemplatesThreePhotos = learnBrandMarks([purpleBadge, cleanEmpty, cleanThird]);
+    expect(zeroTemplatesThreePhotos.templates).toHaveLength(0);
+    expect(zeroTemplatesThreePhotos.distinctPhotos).toBe(3);
+    const cleanZeroEvidence = await buildLocalMethodMarkEvidence(cleanEmpty, zeroTemplatesThreePhotos);
+    expect((await runLocalMethod(removeMethod, { ...cleanEmpty, markEvidence: cleanZeroEvidence })).receipt.failures).toEqual(['logo-uncertain']);
+    expect((await runLocalMethod(replaceMethod, { ...cleanEmpty, markEvidence: cleanZeroEvidence })).receipt.failures).toEqual(['logo-uncertain']);
+
+    // Keep policy is unaffected when fewer than 3 photos are in scope.
+    const keepClean = await runLocalMethod(keepMethod, { ...cleanEmpty, markEvidence: cleanEvidence });
+    expect(keepClean.status).toBe('checks-passed');
+    if (keepClean.status === 'checks-passed') {
+      expect(keepClean.receipt.derived?.markAction).toBe('not-checked');
+      expect(keepClean.receipt.derived?.markNotCheckedReason).toBe('too-few-photos');
     }
 
-    // Clean product photo with empty corners under remove with zero templates: Ready, carrying too-few-photos.
-    const removeClean = await runLocalMethod(removeMethod, { ...cleanEmpty, markEvidence: cleanEvidence });
-    expect(removeClean.status).toBe('checks-passed');
-    if (removeClean.status === 'checks-passed') {
-      expect(removeClean.receipt.derived?.markAction).toBe('not-checked');
-      expect(removeClean.receipt.derived?.markNotCheckedReason).toBe('too-few-photos');
+    // When the set DID learn at least one shared logo, a photo that matched none uses the corner-emptiness shortcut:
+    // clean empty corners and a solid corner-entering product pass Ready; occupied corner ink still holds as logo-uncertain.
+    const learnedSet = learnBrandMarks([
+      studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 44, y: 24, w: 152, h: 168 }, withMark: true }),
+      studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 80, y: 50, w: 80, h: 100, rgb: [130, 60, 50] }, withMark: true }),
+      studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 48, y: 70, w: 130, h: 70, rgb: [40, 110, 75] }, withMark: true }),
+    ]);
+    expect(learnedSet.templates).toHaveLength(1);
+
+    const replaceCleanLearned = await runLocalMethod(replaceMethod, {
+      ...cleanEmpty,
+      markEvidence: await buildLocalMethodMarkEvidence(cleanEmpty, learnedSet),
+    });
+    expect(replaceCleanLearned.status).toBe('checks-passed');
+    if (replaceCleanLearned.status === 'checks-passed') {
+      expect(replaceCleanLearned.receipt.derived?.markAction).toBe('replaced');
     }
 
-    // Non-product ink sitting inside a corner zone (outside an admitted product matte) -> held as logo-uncertain.
+    const removeCleanLearned = await runLocalMethod(removeMethod, {
+      ...cleanEmpty,
+      markEvidence: await buildLocalMethodMarkEvidence(cleanEmpty, learnedSet),
+    });
+    expect(removeCleanLearned.status).toBe('checks-passed');
+
+    // Non-product ink sitting inside a corner zone (outside an admitted product matte) -> still held as logo-uncertain.
     const withCornerInk = studioProductWithCornerMark({
       width: 240,
       height: 240,
       productBox: { x: 48, y: 40, w: 144, h: 160, rgb: [130, 82, 68] },
-      withMark: true,
+      withMark: false,
     });
+    for (let y = 12; y < 30; y++) for (let x = 12; x < 42; x++) withCornerInk.rgba.set([120, 40, 150, 255], (y * 240 + x) * 4);
     const admittedAlpha = new Uint8Array(240 * 240);
     for (let y = 40; y < 200; y++) for (let x = 48; x < 192; x++) admittedAlpha[y * 240 + x] = 255;
     const cornerInkRes = await runLocalMethod(replaceMethod, {
@@ -1741,12 +1790,12 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
         alpha: admittedAlpha,
         confidence: 0.99,
       },
-      markEvidence: await buildLocalMethodMarkEvidence(withCornerInk, smallSet),
+      markEvidence: await buildLocalMethodMarkEvidence(withCornerInk, learnedSet),
     });
     expect(cornerInkRes.status).toBe('needs-check');
     expect(cornerInkRes.receipt.failures).toEqual(['logo-uncertain']);
 
-    // Solid rectangular product entering a corner zone with no badge and no thin attachment -> still Ready.
+    // Solid rectangular product entering a corner zone with no badge -> still Ready when the set learned a logo.
     const wideClean = studioProductWithCornerMark({
       width: 240,
       height: 240,
@@ -1755,7 +1804,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     });
     const replaceWideClean = await runLocalMethod(replaceMethod, {
       ...wideClean,
-      markEvidence: await buildLocalMethodMarkEvidence(wideClean, smallSet),
+      markEvidence: await buildLocalMethodMarkEvidence(wideClean, learnedSet),
     });
     expect(replaceWideClean.status).toBe('checks-passed');
   });

@@ -272,9 +272,13 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         if (!witness || methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
         else {
           let markEvidence: LocalMethodSource['markEvidence'];
-          if (learnedMarkSet) {
+          const effectiveMarkSet = learnedMarkSet
+            ?? (ports.learnBrandMarks && version.definition.schema === 'general-image-method-v6'
+              ? { photos: 0, distinctPhotos: 0, templates: [] }
+              : null);
+          if (effectiveMarkSet) {
             try {
-              markEvidence = await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest);
+              markEvidence = await buildLocalMethodMarkEvidence(source, effectiveMarkSet, witness.pixelDigest);
             } catch (error) {
               guard.assertActive();
               evidenceError = formatMarkCheckError(error);

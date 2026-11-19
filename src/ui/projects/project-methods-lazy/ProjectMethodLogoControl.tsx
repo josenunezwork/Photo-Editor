@@ -42,6 +42,7 @@ export interface ProjectMethodLogoControlProps {
   readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
   readonly disabled: boolean;
   readonly markSet?: BrandMarkSet | null;
+  readonly tooFewPhotos?: boolean;
   readonly firstSample?: LibraryDocumentRef;
   readonly replaceOpen: boolean;
   readonly onReplaceOpenChange: (open: boolean) => void;
@@ -58,6 +59,7 @@ export function ProjectMethodLogoControl({
   whenTooSmall,
   disabled,
   markSet,
+  tooFewPhotos = false,
   firstSample,
   replaceOpen,
   onReplaceOpenChange,
@@ -66,6 +68,7 @@ export function ProjectMethodLogoControl({
 }: ProjectMethodLogoControlProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const errorId = useId();
+  const tooFewNoteId = useId();
   const [savedMark, setSavedMark] = useState<GeneralImageMethodReplacementMark | null>(
     logos?.policy === 'replace' ? logos.mark : null,
   );
@@ -236,6 +239,7 @@ export function ProjectMethodLogoControl({
         </label>
         <label className="flex items-center gap-1.5">
           <input
+            aria-describedby={tooFewPhotos ? tooFewNoteId : undefined}
             checked={effectivePolicy === 'remove'}
             disabled={disabled}
             name="project-method-logos"
@@ -246,6 +250,7 @@ export function ProjectMethodLogoControl({
         </label>
         <label className="flex items-center gap-1.5">
           <input
+            aria-describedby={tooFewPhotos ? tooFewNoteId : undefined}
             checked={effectivePolicy === 'replace'}
             disabled={disabled}
             name="project-method-logos"
@@ -258,6 +263,11 @@ export function ProjectMethodLogoControl({
           {COPY.logoReplace}
         </label>
       </div>
+      {tooFewPhotos ? (
+        <p className="text-[11px] text-secondary" data-project-method-logo-too-few="true" id={tooFewNoteId}>
+          {COPY.reviewNoSharedLogoLearned}
+        </p>
+      ) : null}
 
       <input
         accept="image/png,image/jpeg,image/webp"

@@ -158,6 +158,7 @@ export async function buildLocalMethodMarkEvidence(
     overlayText: overlayText
       ? { confidence: overlayText.confidence, kinds: overlayText.kinds, boxes: overlayText.boxes }
       : null,
+    setLearnedLogos: markSet.templates.length > 0,
     ...(notCheckedReason ? { notCheckedReason } : {}),
   };
 }

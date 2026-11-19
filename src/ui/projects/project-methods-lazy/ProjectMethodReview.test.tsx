@@ -757,6 +757,7 @@ it('says once at the top when a remove or replace run learned no shared logo, an
   renderReview();
   const notices = await screen.findAllByText(COPY.reviewNoSharedLogoLearned);
   expect(notices).toHaveLength(1);
+  expect(notices[0]?.textContent).toBe('Logos can be removed or replaced only when at least 3 photos share the same logo.');
 
   // 2) Remove look with NONE_MARK_SET_DIGEST -> shows sentence once at the top without even needing stored JSON.
   cleanup();
