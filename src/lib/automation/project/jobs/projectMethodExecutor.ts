@@ -1,4 +1,4 @@
-import { sha256Text } from '@/lib/automation/core/digest';
+import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import {
   buildLocalMethodMarkEvidence,
   deserializeBrandMarkSet,
@@ -7,9 +7,10 @@ import {
 } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { MAX_PROJECT_METHOD_TARGETS, projectMethodSource } from './projectMethodTypes';
+import { isValidImportedSnapshotProvenance, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
-import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
 import type { AutomationJobFence, AutomationJobRecord } from './types';
@@ -94,27 +95,121 @@ function resolveMarkLearningDocuments(
   return selected;
 }
 
+async function storedPhotoContentIdentity(
+  doc: LibraryDocumentRef,
+  targetWitness?: MethodSampleWitness,
+) {
+  const head = projectPhotoHead(doc);
+  const provenance = isValidImportedSnapshotProvenance(doc.importedSnapshot) ? doc.importedSnapshot : null;
+  const witness = targetWitness
+    ? {
+        sourceIdentity: targetWitness.sourceIdentity,
+        revision: targetWitness.revision,
+        originalByteDigest: targetWitness.originalByteDigest,
+        pixelDigest: targetWitness.pixelDigest,
+        width: targetWitness.width,
+        height: targetWitness.height,
+      }
+    : null;
+  if (doc.source.kind === 'handle') {
+    let handleReadable = false;
+    let handleByteDigest: string | null = null;
+    let handleByteLength: number | null = null;
+    const handle = doc.source.handle;
+    if (handle && typeof handle.getFile === 'function') {
+      try {
+        const permission = typeof handle.queryPermission === 'function'
+          ? await handle.queryPermission({ mode: 'read' })
+          : 'granted';
+        if (permission === 'granted') {
+          const file = await handle.getFile();
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          handleByteDigest = await sha256Bytes(bytes);
+          handleByteLength = bytes.byteLength;
+          handleReadable = true;
+        }
+      } catch {
+        // Handle unreadable without prompt; fall back to stored provenance or target witness.
+      }
+    }
+    return {
+      id: doc.id,
+      sourceKind: 'handle' as const,
+      handleReadable,
+      handleByteDigest,
+      handleByteLength,
+      revisionAtAdd: head?.revisionAtAdd ?? null,
+      versionCount: doc.versions?.length ?? 0,
+      replacedTileDocumentId: doc.replacedSource?.tileDocumentId ?? null,
+      sourceByteHash: doc.sourceByteHash ?? null,
+      width: doc.width,
+      height: doc.height,
+      witness,
+    };
+  }
+  if (doc.source.kind === 'snapshot') {
+    return {
+      id: doc.id,
+      sourceKind: 'snapshot' as const,
+      tileDocumentId: head?.tileDocumentId ?? doc.source.tileDocumentId,
+      revisionAtAdd: head?.revisionAtAdd ?? null,
+      versionCount: doc.versions?.length ?? 0,
+      replacedTileDocumentId: doc.replacedSource?.tileDocumentId ?? null,
+      sourceByteHash: doc.sourceByteHash ?? null,
+      importedSnapshot: provenance
+        ? {
+            tileDocumentId: provenance.tileDocumentId,
+            revision: provenance.revision,
+            sourceByteHash: provenance.sourceByteHash,
+            byteLength: provenance.byteLength,
+            compositeHash: provenance.compositeHash,
+          }
+        : null,
+      width: doc.width,
+      height: doc.height,
+      witness,
+    };
+  }
+  return {
+    id: doc.id,
+    sourceKind: 'placeholder' as const,
+    sourceByteHash: doc.sourceByteHash ?? null,
+    width: doc.width,
+    height: doc.height,
+    witness,
+  };
+}
+
+/**
+ * Order-independent digest over each photo's stored content identity (snapshot head/provenance, handle file bytes,
+ * and target source witnesses) rather than filenames or display thumbnails. Hashes one file at a time so peak memory
+ * stays flat and digests each sorted entry so 256-photo projects remain well within `methodJobJson`'s budget.
+ */
 async function computePhotoSetDigest(
   projectId: string,
   scope: Awaited<ReturnType<typeof readProjectMethodPlan>>['scope'],
   learningDocs: readonly LibraryDocumentRef[],
 ): Promise<string> {
-  const learningDocuments = await Promise.all(learningDocs.map(async doc => ({
-    id: doc.id,
-    tileDocumentId: doc.source.kind === 'snapshot' ? doc.source.tileDocumentId : null,
-    handleName: doc.source.kind === 'handle' ? doc.source.handle.name : null,
-    revisionAtAdd: doc.revisionAtAdd ?? null,
-    versionCount: doc.versions?.length ?? 0,
-    replacedTileDocumentId: doc.replacedSource?.tileDocumentId ?? null,
-    width: doc.width,
-    height: doc.height,
-    // Hash thumbnail data URLs before canonicalizing so 99–256 photo projects stay within methodJobJson's string budget.
-    thumbnailDigest: doc.thumbnail ? await sha256Text(doc.thumbnail) : null,
-  })));
+  const targetById = new Map<string, MethodSampleWitness>();
+  const targetDigests: string[] = [];
+  for (const target of scope.targets) {
+    const witness = projectMethodSource(target);
+    targetById.set(target.documentRefId, witness);
+    targetDigests.push(await sha256Text(methodJobJson({ id: target.documentRefId, source: witness })));
+  }
+  targetDigests.sort();
+
+  const learningDigests: string[] = [];
+  for (const doc of learningDocs) {
+    const identity = await storedPhotoContentIdentity(doc, targetById.get(doc.id));
+    learningDigests.push(await sha256Text(methodJobJson(identity)));
+  }
+  learningDigests.sort();
+
   return sha256Text(methodJobJson({
     projectId,
-    targets: scope.targets.map(t => ({ id: t.documentRefId, source: projectMethodSource(t) })),
-    learningDocuments,
+    targets: targetDigests,
+    learningDocuments: learningDigests,
   }));
 }
 export async function runProjectMethodJob(job: AutomationJobRecord, fence: AutomationJobFence, database: AutomationJobsDatabase,

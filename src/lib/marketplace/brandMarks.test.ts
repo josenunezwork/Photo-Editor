@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import jpeg from 'jpeg-js';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import {
   BRAND_MARK_RULES,
   checkSourceCornerZonesEmpty,
@@ -1258,4 +1259,156 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       expect(mbSet.templates[0]!.members).toBe(41);
     }
   }, 45_000);
+
+  it('recognises the look’s own placed replacement logo at every width 5%..35% across 800, 1000, 1200, and 1600 px outputs', async () => {
+    const resamplePlaced = (src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array => {
+      if (sw === dw && sh === dh) return src.slice();
+      const out = new Uint8Array(dw * dh * 4);
+      const scaleX = sw / dw, scaleY = sh / dh;
+      const supportX = Math.max(1, scaleX), supportY = Math.max(1, scaleY);
+      for (let dy = 0; dy < dh; dy++) {
+        const cy = (dy + 0.5) * scaleY - 0.5;
+        const y0 = Math.max(0, Math.floor(cy - supportY)), y1 = Math.min(sh - 1, Math.ceil(cy + supportY));
+        for (let dx = 0; dx < dw; dx++) {
+          const cx = (dx + 0.5) * scaleX - 0.5;
+          const x0 = Math.max(0, Math.floor(cx - supportX)), x1 = Math.min(sw - 1, Math.ceil(cx + supportX));
+          let wSum = 0, pr = 0, pg = 0, pb = 0, pa = 0;
+          for (let sy = y0; sy <= y1; sy++) {
+            const wy = Math.max(0, 1 - Math.abs(sy - cy) / supportY);
+            if (wy <= 0) continue;
+            for (let sx = x0; sx <= x1; sx++) {
+              const wx = Math.max(0, 1 - Math.abs(sx - cx) / supportX);
+              const w = wx * wy;
+              if (w <= 0) continue;
+              const p = (sy * sw + sx) * 4;
+              const a = src[p + 3]! / 255;
+              wSum += w;
+              pa += w * a;
+              if (a > 0) {
+                pr += w * a * srgbToLinearChannel(src[p]! / 255);
+                pg += w * a * srgbToLinearChannel(src[p + 1]! / 255);
+                pb += w * a * srgbToLinearChannel(src[p + 2]! / 255);
+              }
+            }
+          }
+          const o = (dy * dw + dx) * 4;
+          const alpha = wSum > 0 ? Math.max(0, Math.min(1, pa / wSum)) : 0;
+          const aByte = Math.round(alpha * 255);
+          if (aByte === 0 || pa <= 1e-7) continue;
+          out[o] = Math.round(linearToSrgbChannel(pr / pa) * 255);
+          out[o + 1] = Math.round(linearToSrgbChannel(pg / pa) * 255);
+          out[o + 2] = Math.round(linearToSrgbChannel(pb / pa) * 255);
+          out[o + 3] = aByte;
+        }
+      }
+      return out;
+    };
+
+    const placeLogo = (
+      logo: { width: number; height: number; rgba: Uint8Array },
+      dim: number,
+      size: number,
+      insetX = 0.03,
+      insetY = 0.03,
+    ): { photo: BrandMarkRaster; ox: number; oy: number; placedW: number; placedH: number } => {
+      const placedW = Math.max(4, Math.round(dim * size));
+      const placedH = Math.max(4, Math.round(placedW * (logo.height / logo.width)));
+      const ix = Math.round(dim * insetX), iy = Math.round(dim * insetY);
+      const ox = dim - ix - placedW, oy = dim - iy - placedH;
+      const resampled = resamplePlaced(logo.rgba, logo.width, logo.height, placedW, placedH);
+      const photo = canvas(dim, dim);
+      paintRect(photo, Math.round(dim * 0.24), Math.round(dim * 0.08), Math.round(dim * 0.42), Math.round(dim * 0.74), [62, 68, 76]);
+      for (let y = 0; y < placedH; y++) {
+        for (let x = 0; x < placedW; x++) {
+          const sp = (y * placedW + x) * 4;
+          const a = resampled[sp + 3]! / 255;
+          if (a === 0) continue;
+          const dp = ((oy + y) * dim + (ox + x)) * 4;
+          for (let c = 0; c < 3; c++) {
+            photo.rgba[dp + c] = Math.round(
+              linearToSrgbChannel(srgbToLinearChannel(resampled[sp + c]! / 255) * a + 1 * (1 - a)) * 255,
+            );
+          }
+          photo.rgba[dp + 3] = 255;
+        }
+      }
+      return { photo, ox, oy, placedW, placedH };
+    };
+
+    // Padded 243x59 wordmark matching the aspect ratio and outer whitespace of a real shop logo.
+    const synthW = 243, synthH = 59;
+    const synthRgba = new Uint8Array(synthW * synthH * 4).fill(255);
+    const fillSynth = (x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) => {
+      for (let y = y0; y < y0 + rh; y++) for (let x = x0; x < x0 + rw; x++) {
+        synthRgba.set([rgb[0], rgb[1], rgb[2], 255], (y * synthW + x) * 4);
+      }
+    };
+    for (let k = 0; k < 7; k++) fillSynth(8 + k * 33, 7, 23, 25, [34, 56, 86]);
+    fillSynth(8, 36, synthW - 16, 4, [34, 56, 86]);
+    for (let k = 0; k < 16; k++) fillSynth(8 + k * 14, 44, 10, 9, [145, 148, 152]);
+
+    const logos: Array<{ name: string; width: number; height: number; rgba: Uint8Array }> = [
+      { name: 'synthetic-padded-243x59', width: synthW, height: synthH, rgba: synthRgba },
+    ];
+    const refDir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/reference',
+    ].find(dir => existsSync(join(dir, 'lockers-logo-2026-crop.png')) && existsSync(join(dir, 'lockers-logo-2026-transparent.png')));
+    if (refDir) {
+      for (const file of ['lockers-logo-2026-crop.png', 'lockers-logo-2026-transparent.png']) {
+        const dec = await decodePngPixels(new Uint8Array(await readFile(join(refDir, file))));
+        logos.push({ name: file, width: dec.width, height: dec.height, rgba: dec.data });
+      }
+    }
+
+    for (const logo of logos) {
+      for (const dim of [800, 1000, 1200, 1600]) {
+        const misses: string[] = [];
+        for (let pct = 5; pct <= 35; pct++) {
+          const size = pct / 100;
+          const { photo } = placeLogo(logo, dim, size);
+          const hit = matchReplacementMarkOnSource(photo, {
+            width: logo.width,
+            height: logo.height,
+            rgba: logo.rgba,
+            corner: 'bottom-right',
+            size,
+            insetX: 0.03,
+            insetY: 0.03,
+          });
+          if (hit?.status !== 'matched' || !hit.onPlainBackground || hit.hasUnexplainedInk) {
+            misses.push(`${pct}%:${hit?.status ?? 'null'}`);
+          }
+        }
+        expect(misses, `${logo.name} at ${dim}px`).toEqual([]);
+      }
+
+      // At default 22% / 1000px, recoloured and altered-lettering variants must still be refused as 'differs'.
+      const { photo: at22, ox, oy, placedW, placedH } = placeLogo(logo, 1000, 0.22);
+      const recoloured = { width: at22.width, height: at22.height, rgba: at22.rgba.slice() };
+      for (let y = oy; y < oy + placedH; y++) {
+        for (let x = ox; x < ox + placedW; x++) {
+          const p = (y * 1000 + x) * 4;
+          const r = recoloured.rgba[p]!, g = recoloured.rgba[p + 1]!, b = recoloured.rgba[p + 2]!;
+          if (255 - Math.min(r, g, b) > 20 && b > r + 4) {
+            const d = 255 - Math.min(r, g, b);
+            recoloured.rgba[p] = Math.min(255, Math.round(255 - d * 0.25));
+            recoloured.rgba[p + 1] = Math.max(0, Math.round(255 - d * 0.92));
+            recoloured.rgba[p + 2] = Math.max(0, Math.round(255 - d * 0.85));
+          }
+        }
+      }
+      expect(matchReplacementMarkOnSource(recoloured, {
+        width: logo.width, height: logo.height, rgba: logo.rgba,
+        corner: 'bottom-right', size: 0.22, insetX: 0.03, insetY: 0.03,
+      })?.status, `${logo.name} recoloured`).toBe('differs');
+
+      const altered = { width: at22.width, height: at22.height, rgba: at22.rgba.slice() };
+      paintRect(altered, ox + Math.round(placedW * 0.35), oy + Math.round(placedH * 0.12), Math.round(placedW * 0.10), Math.round(placedH * 0.45), [255, 255, 255]);
+      expect(matchReplacementMarkOnSource(altered, {
+        width: logo.width, height: logo.height, rgba: logo.rgba,
+        corner: 'bottom-right', size: 0.22, insetX: 0.03, insetY: 0.03,
+      })?.status, `${logo.name} altered`).toBe('differs');
+    }
+  }, 60_000);
 });

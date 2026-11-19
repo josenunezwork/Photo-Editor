@@ -337,21 +337,24 @@ it('renders a crop and photo count for every learned template including second s
   const group = within(view.getByRole('group', { name: COPY.logoSectionTitle }));
   const banner = document.querySelector('[data-project-method-brand-marks="found"]') as HTMLElement | null;
   expect(banner).not.toBeNull();
-  const chips = banner!.querySelectorAll('[data-project-method-brand-mark-template]');
-  expect(chips).toHaveLength(learnedTwoBand.templates.length);
+  const rows = banner!.querySelectorAll('[data-project-method-brand-mark-template]');
+  expect(rows).toHaveLength(learnedTwoBand.templates.length);
   for (let i = 0; i < learnedTwoBand.templates.length; i++) {
     const tmpl = learnedTwoBand.templates[i]!;
-    expect(chips[i]?.getAttribute('data-project-method-brand-mark-template')).toBe(tmpl.id);
-    expect(chips[i]?.textContent).toContain(COPY.detectedLogoTemplateCount(tmpl.members));
+    expect(rows[i]?.getAttribute('data-project-method-brand-mark-template')).toBe(tmpl.id);
+    expect(rows[i]?.textContent).toBe(COPY.detectedLogoCount(tmpl.members));
   }
   expect(within(banner!).getAllByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toHaveLength(learnedTwoBand.templates.length);
-  const affectedCount = Math.min(learnedTwoBand.photos, learnedTwoBand.templates.reduce((sum, item) => sum + item.members, 0));
-  expect(banner!.textContent).toContain(COPY.detectedLogosCount(affectedCount));
 
   fireEvent.click(group.getByRole('radio', { name: COPY.logoRemove }));
-  expect(banner!.textContent).toContain(COPY.detectedLogosWillRemove(affectedCount));
-  expect(banner!.textContent).toContain(`These will be removed from ${affectedCount} photos.`);
+  for (let i = 0; i < learnedTwoBand.templates.length; i++) {
+    const tmpl = learnedTwoBand.templates[i]!;
+    expect(rows[i]?.textContent).toBe(COPY.detectedLogoWillRemove(tmpl.members));
+  }
 
   fireEvent.click(group.getByRole('radio', { name: COPY.logoReplace }));
-  expect(banner!.textContent).toContain(`These will be removed from ${affectedCount} photos.`);
+  for (let i = 0; i < learnedTwoBand.templates.length; i++) {
+    const tmpl = learnedTwoBand.templates[i]!;
+    expect(rows[i]?.textContent).toBe(COPY.detectedLogoWillRemove(tmpl.members));
+  }
 });

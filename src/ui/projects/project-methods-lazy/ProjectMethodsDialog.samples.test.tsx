@@ -568,12 +568,12 @@ it('shows the detected logo crop on Samples, reports fewer than 3 different phot
     expect(el).not.toBeNull();
     return el!;
   });
-  const templateChips = multiBanner.querySelectorAll('[data-project-method-brand-mark-template]');
-  expect(templateChips).toHaveLength(2);
-  expect(templateChips[0]?.getAttribute('data-project-method-brand-mark-template')).toBe('mark-1-bottom-right');
-  expect(templateChips[0]?.textContent).toContain('7 photos');
-  expect(templateChips[1]?.getAttribute('data-project-method-brand-mark-template')).toBe('mark-2-bottom-right');
-  expect(templateChips[1]?.textContent).toContain('3 photos');
+  const templateRows = multiBanner.querySelectorAll('[data-project-method-brand-mark-template]');
+  expect(templateRows).toHaveLength(2);
+  expect(templateRows[0]?.getAttribute('data-project-method-brand-mark-template')).toBe('mark-1-bottom-right');
+  expect(templateRows[0]?.textContent).toBe(COPY.detectedLogoCount(7, COPY.detectedLogoScopeProject(7)));
+  expect(templateRows[1]?.getAttribute('data-project-method-brand-mark-template')).toBe('mark-2-bottom-right');
+  expect(templateRows[1]?.textContent).toBe(COPY.detectedLogoCount(3, COPY.detectedLogoScopeProject(7)));
   expect(within(multiBanner as HTMLElement).getAllByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toHaveLength(2);
 
   cleanup();
@@ -601,6 +601,93 @@ it('shows the detected logo crop on Samples, reports fewer than 3 different phot
   fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
   await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
   expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.logos).toEqual({ policy: 'keep' });
+});
+
+it('counts what the person sees on Samples with one sentence and crop per learned logo for both Use one size for all and real selections', async () => {
+  stubPickerChecks();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  const makeTemplate = (id: string, members: number, corner: 'bottom-right' | 'bottom-left' = 'bottom-right') => ({
+    id,
+    corner,
+    witnesses: members,
+    members,
+    patchRgba: new Uint8Array(96 * 32 * 4),
+    patchInk: new Uint8Array(96 * 32),
+    scaleAnchors: [{ widthFraction: 0.22, heightFraction: 0.06, insetXFraction: 0.02, insetYFraction: 0.02, count: members }],
+    sample: { width: 48, height: 14, rgba: new Uint8Array(48 * 14 * 4).fill(255) },
+  });
+
+  // Case 1: 86 square (47 at 1000x1000 + 39 at 420x420) + 13 other-shaped photos, nothing selected -> "Use one size for all".
+  const mixedDocs = [
+    ...Array.from({ length: 47 }, (_, i) => ({
+      id: `sq-big-${i}`, title: `Big ${i}`, width: 1000, height: 1000, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `sq-big-${i}` },
+    })),
+    ...Array.from({ length: 39 }, (_, i) => ({
+      id: `sq-small-${i}`, title: `Small ${i}`, width: 420, height: 420, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAc', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `sq-small-${i}` },
+    })),
+    ...Array.from({ length: 13 }, (_, i) => ({
+      id: `wide-${i}`, title: `Room ${i}`, width: 1600, height: 1000, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `wide-${i}` },
+    })),
+  ];
+  mocks.learnBrandMarks.mockResolvedValueOnce({
+    photos: 86,
+    distinctPhotos: 86,
+    templates: [
+      makeTemplate('mark-1-bottom-right', 63, 'bottom-right'),
+      makeTemplate('mark-2-bottom-left', 23, 'bottom-left'),
+    ],
+  });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: mixedDocs }} selectedIds={[]} /></TooltipProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForAll }));
+  const oneSizeBanner = await waitFor(() => {
+    const el = document.querySelector('[data-project-method-brand-marks="found"]');
+    expect(el).not.toBeNull();
+    return el as HTMLElement;
+  });
+  // Neither the Samples scope line nor the detected-logos list claims anything was "selected".
+  expect(screen.getByText((content) => content.includes(COPY.samplesHelp)).textContent).not.toMatch(/selected/i);
+  expect(oneSizeBanner.textContent).not.toMatch(/selected/i);
+  const oneSizeRows = oneSizeBanner.querySelectorAll('[data-project-method-brand-mark-template]');
+  expect(oneSizeRows).toHaveLength(2);
+  expect(within(oneSizeRows[0] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
+  expect(oneSizeRows[0]?.textContent).toBe(COPY.detectedLogoCount(63, COPY.detectedLogoScopeThese(86)));
+  expect(oneSizeRows[0]?.textContent).toBe('63 of these 86 photos carry this logo.');
+  expect(within(oneSizeRows[1] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom left') })).toBeTruthy();
+  expect(oneSizeRows[1]?.textContent).toBe(COPY.detectedLogoCount(23, COPY.detectedLogoScopeThese(86)));
+  expect(oneSizeRows[1]?.textContent).toBe('23 of these 86 photos carry this logo.');
+
+  // Case 2: real user selection (12 selected photos out of 20 uniform photos).
+  cleanup();
+  const uniformDocs = Array.from({ length: 20 }, (_, i) => ({
+    id: `u-${i}`, title: `Locker ${i}`, width: 1000, height: 1000, layerCount: 1,
+    thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `u-${i}` },
+  }));
+  mocks.learnBrandMarks.mockResolvedValueOnce({
+    photos: 12,
+    distinctPhotos: 12,
+    templates: [
+      makeTemplate('mark-1-bottom-right', 9, 'bottom-right'),
+      makeTemplate('mark-2-bottom-right', 3, 'bottom-right'),
+    ],
+  });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: uniformDocs }} selectedIds={uniformDocs.slice(0, 12).map(d => d.id)} /></TooltipProvider>);
+  const selectionBanner = await waitFor(() => {
+    const el = document.querySelector('[data-project-method-brand-marks="found"]');
+    expect(el).not.toBeNull();
+    return el as HTMLElement;
+  });
+  const selectionRows = selectionBanner.querySelectorAll('[data-project-method-brand-mark-template]');
+  expect(selectionRows).toHaveLength(2);
+  expect(within(selectionRows[0] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
+  expect(selectionRows[0]?.textContent).toBe(COPY.detectedLogoCount(9, COPY.detectedLogoScopeSelection(12)));
+  expect(selectionRows[0]?.textContent).toBe('9 of the 12 selected photos carry this logo.');
+  expect(within(selectionRows[1] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
+  expect(selectionRows[1]?.textContent).toBe(COPY.detectedLogoCount(3, COPY.detectedLogoScopeSelection(12)));
+  expect(selectionRows[1]?.textContent).toBe('3 of the 12 selected photos carry this logo.');
 });
 
 it('names the logo policy in words on the saved look row', async () => {

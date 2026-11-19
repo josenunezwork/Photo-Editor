@@ -8,7 +8,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { bytesToBase64 } from './pixels';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
-import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, learnBrandMarks } from './methodBrandMarks';
+import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, findBrandMark, learnBrandMarks } from './methodBrandMarks';
 import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
 import { clearMarkFromAlpha, decodeReplacementMarkSpec, type ValidatedLocalMethodMark } from './methodLocalSubject';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
@@ -1043,7 +1043,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       const res = await runLocalMethod(replaceMethod, source);
       expect(res.status).toBe('checks-passed');
       if (res.status === 'checks-passed') {
-        expect(res.receipt.derived?.markAction).toBe('replaced');
+        expect(res.receipt.derived?.markAction).toBe('kept');
         expect(res.candidate.logo).toBeDefined();
         // Corner logo excluded from product matte so product stays centred and logo is placed once.
         expect(res.candidate.mask[(oy + 10) * w + (ox + 15)]).toBe(0);
@@ -1083,7 +1083,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       const refRes = await runLocalMethod(refMethod, { ...refSource, markEvidence: refEv });
       expect(refRes.status).toBe('checks-passed');
       if (refRes.status === 'checks-passed') {
-        expect(refRes.receipt.derived?.markAction).toBe('replaced');
+        expect(refRes.receipt.derived?.markAction).toBe('kept');
         const lb = refRes.candidate.logo!.box;
         expect(1000 - (lb.x + lb.width)).toBe(15);
         expect(1000 - (lb.y + lb.height)).toBe(21);
@@ -1591,7 +1591,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     });
     expect(jpg70Run.status).toBe('checks-passed');
     if (jpg70Run.status === 'checks-passed') {
-      expect(jpg70Run.receipt.derived?.markAction).toBe('replaced');
+      expect(jpg70Run.receipt.derived?.markAction).toBe('kept');
     }
 
     // 5. Real owner reference photo when on disk: JPEG Q70 still Ready; crimson & altered lettering -> logo-differs.
@@ -1873,6 +1873,190 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       decodeSpy.mockRestore();
     }
   });
+
+  it('re-running a 22% replace-logo look on its own outputs keeps the logo unchanged with markAction kept', async () => {
+    const base = await whiteMethod();
+    const refDir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/reference',
+    ].find(dir => existsSync(join(dir, 'lockers-logo-2026-crop.png')));
+    const lockers1000Dir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers-1000'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000',
+    ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
+
+    // Synthetic 5-product round-trip at default 22% / 1000px (always runs).
+    const synthLogoW = 243, synthLogoH = 59;
+    const synthLogo = new Uint8Array(synthLogoW * synthLogoH * 4).fill(255);
+    const paintBox = (buf: Uint8Array, bw: number, x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) => {
+      for (let y = y0; y < y0 + rh; y++) for (let x = x0; x < x0 + rw; x++) {
+        buf.set([rgb[0], rgb[1], rgb[2], 255], (y * bw + x) * 4);
+      }
+    };
+    for (let k = 0; k < 7; k++) paintBox(synthLogo, synthLogoW, 8 + k * 33, 7, 23, 25, [34, 56, 86]);
+    paintBox(synthLogo, synthLogoW, 8, 36, synthLogoW - 16, 4, [34, 56, 86]);
+    for (let k = 0; k < 16; k++) paintBox(synthLogo, synthLogoW, 8 + k * 14, 44, 10, 9, [145, 148, 152]);
+    const synthMark = await encodeReplacementMarkPng({
+      width: synthLogoW, height: synthLogoH, rgba: synthLogo,
+      corner: 'bottom-right', size: 0.22, insetX: 0.02, insetY: 0.02,
+    });
+    const synthMethod = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+        helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.1 } : h),
+        logos: { policy: 'replace' as const, mark: synthMark },
+        maxEnlargement: 1.25,
+        whenTooSmall: 'needs-check' as const,
+      },
+    };
+    const synthShapes = [
+      { x: 310, y: 80, w: 320, h: 760, rgb: [55, 78, 108] as const },
+      { x: 180, y: 120, w: 540, h: 720, rgb: [92, 68, 56] as const },
+      { x: 240, y: 160, w: 460, h: 640, rgb: [48, 96, 74] as const },
+      { x: 360, y: 70, w: 220, h: 800, rgb: [110, 82, 118] as const },
+      { x: 140, y: 200, w: 680, h: 520, rgb: [72, 76, 84] as const },
+    ];
+    const synthInputs: LocalMethodSource[] = synthShapes.map((shape, i) => {
+      const rgba = new Uint8Array(1000 * 1000 * 4).fill(255);
+      paintBox(rgba, 1000, shape.x, shape.y, shape.w, shape.h, shape.rgb);
+      // Paint a consistent 144x48 old badge in the bottom-right corner across all 5 photos.
+      const bx = 1000 - 24 - 144, by = 1000 - 24 - 48;
+      paintBox(rgba, 1000, bx, by, 144, 48, [18, 86, 152]);
+      for (let k = 0; k < 5; k++) paintBox(rgba, 1000, bx + 12 + k * 25, by + 12, 16, 24, [255, 255, 255]);
+      return {
+        width: 1000,
+        height: 1000,
+        rgba,
+        identity: `synth-reapply-${i}`,
+        revision: '1',
+        decoder: 'test-srgb',
+        orientation: 1,
+        profile: 'srgb',
+      };
+    });
+    const synthOldSet = learnBrandMarks(synthInputs);
+    expect(synthOldSet.templates.length).toBeGreaterThanOrEqual(1);
+    const synthOutputs: Array<{ rgba: Uint8Array; logoBox: { x: number; y: number; width: number; height: number } }> = [];
+    for (const src of synthInputs) {
+      const ev = await buildLocalMethodMarkEvidence(src, synthOldSet);
+      const first = await runLocalMethod(synthMethod, { ...src, markEvidence: ev });
+      expect(first.status, `first run ${src.identity}: ${first.receipt.failures.join(',')}`).toBe('checks-passed');
+      if (first.status === 'checks-passed') {
+        expect(first.receipt.derived?.markAction).toBe('replaced');
+        synthOutputs.push({ rgba: first.candidate.preview.rgba.slice(), logoBox: first.candidate.logo!.box });
+      }
+    }
+    const synthRerunSet = learnBrandMarks(synthOutputs.map(o => ({ width: 1000, height: 1000, rgba: o.rgba })));
+    for (const [i, out] of synthOutputs.entries()) {
+      const src: LocalMethodSource = {
+        width: 1000, height: 1000, rgba: out.rgba,
+        identity: `synth-reapply-out-${i}`, revision: '2', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      };
+      for (const markSet of [synthOldSet, synthRerunSet]) {
+        const ev = await buildLocalMethodMarkEvidence(src, markSet);
+        const rerun = await runLocalMethod(synthMethod, { ...src, markEvidence: ev });
+        expect(rerun.status).toBe('checks-passed');
+        if (rerun.status === 'checks-passed') {
+          expect(rerun.receipt.derived?.markAction).toBe('kept');
+          const { x, y, width, height } = out.logoBox;
+          let maxDiff = 0;
+          for (let ly = y; ly < y + height; ly++) {
+            for (let lx = x; lx < x + width; lx++) {
+              const p = (ly * 1000 + lx) * 4;
+              for (let c = 0; c < 3; c++) {
+                maxDiff = Math.max(maxDiff, Math.abs(rerun.candidate.preview.rgba[p + c]! - out.rgba[p + c]!));
+              }
+            }
+          }
+          expect(maxDiff).toBe(0);
+        }
+      }
+    }
+
+    // Real 5-locker round-trip at default 22% / 1000px when SMB fixtures are present on disk.
+    if (refDir && lockers1000Dir) {
+      const cropPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-logo-2026-crop.png'))));
+      const realMark = await encodeReplacementMarkPng({
+        width: cropPng.width, height: cropPng.height, rgba: cropPng.data,
+        corner: 'bottom-right', size: 0.22, insetX: 0.02, insetY: 0.02,
+      });
+      const realMethod = {
+        ...base,
+        artifact: {
+          ...base.artifact,
+          targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+          helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.1 } : h),
+          logos: { policy: 'replace' as const, mark: realMark },
+          maxEnlargement: 1.25,
+          whenTooSmall: 'needs-check' as const,
+        },
+      };
+      const names = [
+        '01-61362GY-A_f1.jpg',
+        '02-62362TN-A_f.jpg',
+        '03-63362BL-A_f1.jpg',
+        '05-66362GY-A_f.jpg',
+        '06-66016TN-A_f.jpg',
+      ];
+      const realInputs: LocalMethodSource[] = await Promise.all(names.map(async name => {
+        const dec = jpeg.decode(await readFile(join(lockers1000Dir, name)), { useTArray: true, formatAsRGBA: true });
+        return {
+          width: dec.width,
+          height: dec.height,
+          rgba: new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength),
+          identity: `locker-${name}`,
+          revision: '1',
+          decoder: 'test-srgb',
+          orientation: 1,
+          profile: 'srgb',
+        };
+      }));
+      const realOldSet = learnBrandMarks(realInputs);
+      expect(realOldSet.templates.length).toBeGreaterThanOrEqual(1);
+      const firstOutputs: Array<{ name: string; rgba: Uint8Array; logoBox: { x: number; y: number; width: number; height: number } }> = [];
+      for (const [i, src] of realInputs.entries()) {
+        const ev = await buildLocalMethodMarkEvidence(src, realOldSet);
+        const first = await runLocalMethod(realMethod, { ...src, markEvidence: ev });
+        expect(first.status, `first run ${names[i]}`).toBe('checks-passed');
+        if (first.status === 'checks-passed') {
+          expect(first.receipt.derived?.markAction).toBe('replaced');
+          firstOutputs.push({ name: names[i]!, rgba: first.candidate.preview.rgba.slice(), logoBox: first.candidate.logo!.box });
+        }
+      }
+      const rerunSet = learnBrandMarks(firstOutputs.map(o => ({ width: 1000, height: 1000, rgba: o.rgba })));
+      for (const out of firstOutputs) {
+        const src: LocalMethodSource = {
+          width: 1000, height: 1000, rgba: out.rgba,
+          identity: `locker-rerun-${out.name}`, revision: '2', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+        };
+        for (const [label, markSet] of [['old-set', realOldSet], ['rerun-set', rerunSet]] as const) {
+          const ev = await buildLocalMethodMarkEvidence(src, markSet);
+          const rerun = await runLocalMethod(realMethod, { ...src, markEvidence: ev });
+          expect(rerun.status, `${out.name} (${label})`).toBe('checks-passed');
+          if (rerun.status === 'checks-passed') {
+            expect(rerun.receipt.derived?.markAction, `${out.name} (${label})`).toBe('kept');
+            // Logo pixels unchanged and no second logo drawn in any other corner.
+            const { x, y, width, height } = out.logoBox;
+            let maxDiff = 0;
+            for (let ly = y; ly < y + height; ly++) {
+              for (let lx = x; lx < x + width; lx++) {
+                const p = (ly * 1000 + lx) * 4;
+                for (let c = 0; c < 3; c++) {
+                  maxDiff = Math.max(maxDiff, Math.abs(rerun.candidate.preview.rgba[p + c]! - out.rgba[p + c]!));
+                }
+              }
+            }
+            expect(maxDiff, `${out.name} (${label}) logo pixels`).toBe(0);
+            expect(rerun.candidate.logo?.box).toEqual(out.logoBox);
+            // Old badge absent in every corner.
+            expect(findBrandMark({ width: 1000, height: 1000, rgba: rerun.candidate.preview.rgba }, realOldSet)).toBeNull();
+          }
+        }
+      }
+    }
+  }, 60_000);
 
   // Pre-existing single-silhouette limit (also passes on main, not a regression): overlapping items that form one
   // connected foreground silhouette cannot be counted by classical connected-component checks alone.
