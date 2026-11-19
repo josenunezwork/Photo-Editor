@@ -171,4 +171,16 @@ describe('worker delivery identity gate', () => {
     expect(ev.pass).toBe(false);
     expect(ev.targetInstanceIds).toEqual([]);
   });
+
+  it('admits close-up portrait person masks above the product maxArea limit and catches local person damage even when covered by target alpha', async () => {
+    const portraitMask = square(56, 4, 4); // 3136 / 4096 = 76.6% > product maxArea 0.6
+    const f = fixture(text => text === 'person' ? [mask(portraitMask)] : []);
+    const p = await f.cache.prepare(request(), signal);
+    expect(p.instances).toHaveLength(1);
+    expect(p.instances[0]!.kind).toBe('person');
+    const fullTarget = Buffer.from(portraitMask).toString('base64');
+    const ev = measured(f.evaluate(p, pixels([20, 180, 40], portraitMask), fullTarget));
+    expect(ev.pass).toBe(false);
+    expect(ev.failures).toContain('person-identity');
+  });
 });

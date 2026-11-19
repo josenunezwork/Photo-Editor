@@ -1756,7 +1756,8 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
   const e = identityErodeRadius(W, H), unmeasured: Partial<Record<IdentityGateCheck, string>> = {};
   const isTarget = (instance: IdentityInstance) => instance.role === 'target';
   const productsAll = instances.filter(instance => instance.kind === 'product');
-  const protectedPeopleInstances = instances.filter(instance => instance.kind === 'person' && !isTarget(instance));
+  // A detected person is never exempted by role: 'target' or any covering edit mask.
+  const protectedPeopleInstances = instances.filter(instance => instance.kind === 'person');
   const protectedPeopleMasks = protectedPeopleInstances.map(instance => instance.mask);
   const regionOf = (masks: readonly Uint8Array[]) => { const union = unionMask(masks, N); return union && union.some(Boolean) ? erode(union, W, H, e) : null; };
   const hueRegion = regionOf(productsAll.filter(instance => !isTarget(instance)).map(instance => instance.mask));
@@ -1784,8 +1785,8 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
     if (peopleRegion) {
       people = regionMetrics(frame, peopleRegion);
       if (people) {
-        const allPersonMasks = instances.filter(instance => instance.kind === 'person').map(instance => instance.mask);
-        const targetMasks = instances.filter(isTarget).map(instance => instance.mask);
+        const allPersonMasks = protectedPeopleInstances.map(instance => instance.mask);
+        const targetMasks = productsAll.filter(isTarget).map(instance => instance.mask);
         if (input.targetMask) targetMasks.push(input.targetMask);
         const evalRes = evaluatePeopleWithSurroundings(
           source, candidate, frame, Lc, protectedPeopleInstances, allPersonMasks, targetMasks, e, thresholds,

@@ -850,4 +850,19 @@ describe('identity gate', () => {
       expect(rimRes.failures).toEqual([]);
     }
   });
+
+  it('never exempts a detected person even when marked role target or covered by a target mask', async () => {
+    const s = await scene();
+    const res = evaluateIdentityGate({
+      source: s.source,
+      candidate: await s.cand('person-swap'),
+      width: W,
+      height: H,
+      instances: [{ kind: 'person', mask: s.person, id: 'person-0', role: 'target' }],
+      targetMask: s.person,
+    });
+    expect(res.pass).toBe(false);
+    expect(res.failures).toContain('person-identity');
+    expect(res.measured).toContain('person-identity');
+  });
 });

@@ -8,7 +8,7 @@ import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, SAM31_MAX_TEXT_
 import { IDENTITY_GATE_VERSION, evaluateIdentityGate, type IdentityInstance } from './identityGate';
 
 export interface DeliveryGateSegmenter { segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; readonly failed?: boolean }
-export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5e-4, minPersonPx: 32, maxArea: 0.6, dedupeIou: 0.85, maxPerKind: Object.freeze({ product: 12, person: 4 }) });
+export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5e-4, minPersonPx: 32, maxArea: 0.6, maxPersonArea: 1.0, dedupeIou: 0.85, maxPerKind: Object.freeze({ product: 12, person: 4 }) });
 export class DeliveryGateUnavailableError extends Error {
   constructor() { super('The local identity check is unavailable.'); this.name = 'DeliveryGateUnavailableError'; }
 }
@@ -57,6 +57,9 @@ export class GeneralImageDeliveryGateCache {
       try {
         const instances: Instance[] = [];
         const { width, height, rgbaBase64 } = request.source;
+        // Person detection runs on the source image independently of product prompts and plan target masks.
+        // Edits outside every detected instance are outside the person check's scope (handled by collateral checks
+        // when collateral regions are supplied, not here).
         for (const kind of ['product', 'person'] as const) {
           const admitted: Mask[] = [];
           for (const text of kind === 'product' ? products : ['person']) {
@@ -79,7 +82,8 @@ export class GeneralImageDeliveryGateCache {
               const minRequiredArea = kind === 'person'
                 ? Math.min(DELIVERY_GATE_ADMISSION.minArea * mask.length, DELIVERY_GATE_ADMISSION.minPersonPx)
                 : DELIVERY_GATE_ADMISSION.minArea * mask.length;
-              if (m.score < DELIVERY_GATE_ADMISSION.minScore || area < minRequiredArea || area > DELIVERY_GATE_ADMISSION.maxArea * mask.length) continue;
+              const maxAllowedArea = (kind === 'person' ? DELIVERY_GATE_ADMISSION.maxPersonArea : DELIVERY_GATE_ADMISSION.maxArea) * mask.length;
+              if (m.score < DELIVERY_GATE_ADMISSION.minScore || area < minRequiredArea || area > maxAllowedArea) continue;
               admitted.push({ mask, area, score: m.score });
             }
           }
