@@ -11,6 +11,54 @@ import type { ImageReservationLedger, ImageReservationRecord } from './imageRese
 export const DEFAULT_PAID_IMAGE_PROVIDER_TIMEOUT_MS = 300_000;
 export { MAX_SANE_IMAGE_CHARGE_MICROS };
 
+/** Splits a total request quote across `count` images, placing any remainder micros on the earliest images. */
+export function splitQuoteMicros(totalQuoteMicros: number, count: number): readonly number[] {
+  const n = Math.max(1, Math.floor(count));
+  const base = Math.floor(totalQuoteMicros / n);
+  const rem = totalQuoteMicros % n;
+  return Object.freeze(Array.from({ length: n }, (_, ordinal) => base + (ordinal < rem ? 1 : 0)));
+}
+
+/**
+ * Adapter-reported settlement facts attached out-of-band so wire objects stay schema-clean.
+ * Adapters report only what they saw (valid reported usage or none, plus whether raw usage was invalid)
+ * along with the request's trusted pricing quote; the single runner settle function decides the ledger figure.
+ */
+export interface AdapterSettlementEvidence {
+  readonly quoteMicros: number;
+  readonly reportedUsage?: Readonly<{
+    chargedMicros: number;
+    costStatus: 'actual' | 'reported';
+    usage?: GeneralImageImageUsage;
+  }>;
+  readonly invalidUsageFlag?: boolean;
+  readonly usageStatus?: 'unavailable';
+}
+
+const singleSettlementEvidence = new WeakMap<object, AdapterSettlementEvidence>();
+const batchSettlementEvidence = new WeakMap<object, readonly AdapterSettlementEvidence[]>();
+
+export function attachAdapterSettlementEvidence<T extends object>(target: T, evidence: AdapterSettlementEvidence): T {
+  singleSettlementEvidence.set(target, Object.freeze({ ...evidence }));
+  return target;
+}
+
+export function getAdapterSettlementEvidence(target: unknown): AdapterSettlementEvidence | null {
+  return target !== null && typeof target === 'object' ? singleSettlementEvidence.get(target) ?? null : null;
+}
+
+export function attachAdapterBatchSettlementEvidence<T extends object>(
+  target: T,
+  evidences: readonly AdapterSettlementEvidence[],
+): T {
+  batchSettlementEvidence.set(target, Object.freeze(evidences.map(item => Object.freeze({ ...item }))));
+  return target;
+}
+
+export function getAdapterBatchSettlementEvidence(target: unknown): readonly AdapterSettlementEvidence[] | null {
+  return target !== null && typeof target === 'object' ? batchSettlementEvidence.get(target) ?? null : null;
+}
+
 export type PaidImageCallOutcome =
   | Readonly<{
       kind: 'ok';
@@ -102,17 +150,30 @@ interface ValidatedBoundarySettlement {
 }
 
 /**
- * Validates every receipt figure at the shared runner boundary before any ledger mutation.
- * Any non-finite, negative, non-integer, or beyond-cap micros (or malformed usage object) is treated as
- * "no usable usage", settled at the request's pricing figure, labeled estimated, and flagged for Details.
+ * Single settlement resolver for every adapter and runner path.
+ * Takes `{ reportedUsage | none, quote }` (plus reserved hold ceiling as last-resort fallback when no quote was supplied),
+ * validates every usage field at the runner boundary, and settles any missing or invalid usage at the trusted quote,
+ * never silently falling back to the hold.
  */
-function validateBoundaryReceipt(
-  rawReceipt: unknown,
-  reservedMicros: number,
-  pricingMicros: number | undefined,
-  fromFailure: boolean,
-): ValidatedBoundarySettlement {
-  const fallbackMicros = resolvePricingFallback(reservedMicros, pricingMicros);
+export function resolvePaidImageSettlement(input: Readonly<{
+  reported:
+    | Readonly<{ kind: 'reportedUsage'; receipt: unknown; fromFailure: boolean }>
+    | Readonly<{ kind: 'none'; invalidUsageFlag?: boolean; usageStatus?: 'unavailable' }>;
+  quoteMicros?: number;
+  reservedMicros: number;
+}>): ValidatedBoundarySettlement {
+  const { reported, quoteMicros, reservedMicros } = input;
+  const fallbackMicros = resolvePricingFallback(reservedMicros, quoteMicros);
+  if (reported.kind === 'none') {
+    return {
+      chargedMicros: fallbackMicros,
+      costStatus: 'upper-bound',
+      estimated: true,
+      invalidUsageFlag: reported.invalidUsageFlag === true,
+      ...(reported.usageStatus === 'unavailable' ? { usageStatus: 'unavailable' } : {}),
+    };
+  }
+  const { receipt: rawReceipt, fromFailure } = reported;
   if (rawReceipt === undefined || rawReceipt === null) {
     return {
       chargedMicros: fallbackMicros,
@@ -169,7 +230,6 @@ function validateBoundaryReceipt(
   }
 
   if (rawCostStatus === 'actual') {
-    // On successful image results, actual usage requires token breakdown; failure receipts may carry verified actual micros.
     if (!fromFailure && !parsedUsage) {
       return {
         chargedMicros: fallbackMicros,
@@ -205,7 +265,7 @@ function validateBoundaryReceipt(
     };
   }
 
-  // costStatus === 'upper-bound': settle at the request's pricing figure (never exceeding the hold), labeled estimated.
+  // costStatus === 'upper-bound': prefer the trusted request quote over any hold-sized receipt figure.
   if (rawCharged > reservedMicros) {
     return {
       chargedMicros: fallbackMicros,
@@ -215,12 +275,59 @@ function validateBoundaryReceipt(
       ...(rawUsageStatus === 'unavailable' ? { usageStatus: 'unavailable' } : {}),
     };
   }
+  const settledUpperBound = isSaneMicros(quoteMicros) && quoteMicros > 0 && quoteMicros <= reservedMicros
+    ? quoteMicros
+    : rawCharged;
   return {
-    chargedMicros: rawCharged,
+    chargedMicros: settledUpperBound,
     costStatus: 'upper-bound',
     estimated: true,
     invalidUsageFlag: false,
     ...(rawUsageStatus === 'unavailable' ? { usageStatus: 'unavailable' } : {}),
+  };
+}
+
+function buildSettlementInput(
+  evidence: AdapterSettlementEvidence | null,
+  rawReceipt: unknown,
+  reservedMicros: number,
+  pricingMicros: number | undefined,
+  fromFailure: boolean,
+): Parameters<typeof resolvePaidImageSettlement>[0] {
+  const quoteMicros = evidence?.quoteMicros ?? pricingMicros;
+  if (evidence) {
+    if (evidence.reportedUsage) {
+      return {
+        reported: {
+          kind: 'reportedUsage',
+          receipt: { ...evidence.reportedUsage, reservedMicros },
+          fromFailure,
+        },
+        quoteMicros,
+        reservedMicros,
+      };
+    }
+    return {
+      reported: {
+        kind: 'none',
+        invalidUsageFlag: evidence.invalidUsageFlag,
+        usageStatus: evidence.usageStatus,
+      },
+      quoteMicros,
+      reservedMicros,
+    };
+  }
+  if (rawReceipt !== undefined && rawReceipt !== null) {
+    return {
+      reported: { kind: 'reportedUsage', receipt: rawReceipt, fromFailure },
+      quoteMicros,
+      reservedMicros,
+    };
+  }
+  return {
+    reported: { kind: 'none' },
+    quoteMicros,
+    reservedMicros,
   };
 }
 
@@ -253,7 +360,10 @@ export function createPaidImageCallRunner(
     callbacks?: PaidImageCallCallbacks,
   ): Promise<PaidImageCallOutcome> {
     const ledger = getLedger();
-    const validated = validateBoundaryReceipt(rawResult, reservedMicros, pricingMicros, false);
+    const evidence = getAdapterSettlementEvidence(rawResult);
+    const validated = resolvePaidImageSettlement(
+      buildSettlementInput(evidence, rawResult, reservedMicros, pricingMicros, false),
+    );
     const receipt: GeneralImageImageReceipt = Object.freeze({
       chargedMicros: validated.chargedMicros,
       costStatus: validated.costStatus,
@@ -294,11 +404,20 @@ export function createPaidImageCallRunner(
     failure: ImageServiceFailure,
     overrideReceipt?: GeneralImageImageReceipt,
     callbacks?: PaidImageCallCallbacks,
+    overrideEvidence?: AdapterSettlementEvidence | null,
   ): Promise<PaidImageCallOutcome> {
     const ledger = getLedger();
+    const evidence = overrideEvidence !== undefined ? overrideEvidence : getAdapterSettlementEvidence(failure);
     const failureReceipt = overrideReceipt ?? failure.receipt;
-    if (failureReceipt !== undefined) {
-      const validated = validateBoundaryReceipt(failureReceipt, reservedMicros, pricingMicros, true);
+    if (failure.dispatch === 'notSent' && failureReceipt === undefined && !evidence?.reportedUsage) {
+      await ledger.release(reservationId);
+      callbacks?.onNotSent?.();
+      return Object.freeze({ kind: 'notSent', reservationId, failure });
+    }
+    if (failureReceipt !== undefined || evidence !== null || failure.dispatch === 'sent') {
+      const validated = resolvePaidImageSettlement(
+        buildSettlementInput(evidence, failureReceipt, reservedMicros, pricingMicros, true),
+      );
       const receipt: GeneralImageImageReceipt = Object.freeze({
         chargedMicros: validated.chargedMicros,
         costStatus: validated.costStatus,
@@ -329,30 +448,6 @@ export function createPaidImageCallRunner(
         estimated: validated.estimated,
         ...(validated.invalidUsageFlag ? { invalidUsageFlag: true } : {}),
       });
-    }
-    if (failure.dispatch === 'notSent') {
-      await ledger.release(reservationId);
-      callbacks?.onNotSent?.();
-      return Object.freeze({ kind: 'notSent', reservationId, failure });
-    }
-    if (failure.dispatch === 'sent') {
-      const fallbackMicros = resolvePricingFallback(reservedMicros, pricingMicros);
-      const receipt: GeneralImageImageReceipt = Object.freeze({
-        chargedMicros: fallbackMicros,
-        costStatus: 'upper-bound' as const,
-        reservedMicros,
-      });
-      const record = await ledger.settle(
-        reservationId,
-        {
-          chargedMicros: fallbackMicros,
-          costStatus: 'upper-bound',
-          estimated: true,
-        },
-        assignmentId,
-      );
-      await callbacks?.onSettled?.(receipt, record);
-      return Object.freeze({ kind: 'failed-settled', reservationId, failure, receipt, record, estimated: true });
     }
     // Upstream call never returned a reply (connection lost or provider request timeout):
     // mark unconfirmed and keep the held amount counted against the allowance.
@@ -456,8 +551,8 @@ export function createPaidImageCallRunner(
               resolvedByUpstream = true;
               clearTimeout(timer);
               const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'unknown');
-              // If timeout already marked unconfirmed and the error carries no receipt, keep unconfirmed without duplicating callbacks.
-              if (settledByTimeout && !failure.receipt) return;
+              // Only skip after timeout when the error is an unconfirmed network/abort outcome with no definite reply.
+              if (settledByTimeout && failure.dispatch === 'unknown' && !failure.receipt && !getAdapterSettlementEvidence(failure)) return;
               const outcome = await settleFromFailure(reservationId, assignmentId, reservedMicros, pricingMicros, failure, undefined, callbacks);
               if (!settledByTimeout) resolve(outcome);
             },
@@ -544,12 +639,22 @@ export function createPaidImageCallRunner(
               resolvedByUpstream = true;
               clearTimeout(timer);
               const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'unknown');
-              if (settledByTimeout && !failure.receipt && !failure.receipts) return;
+              const batchEvidence = getAdapterBatchSettlementEvidence(failure);
+              if (settledByTimeout && failure.dispatch === 'unknown' && !failure.receipt && !failure.receipts && !batchEvidence) return;
               const outcomes = await Promise.all(reservationIds.map((reservationId, ordinal) =>
-                settleFromFailure(reservationId, assignmentId, reservedMicrosPerCall, pricingMicrosPerCall, failure, failure.receipts?.[ordinal], {
-                  onOverCap: receipt => callbacks?.onOverCap?.(ordinal, receipt),
-                  onNotSent: () => callbacks?.onNotSent?.(ordinal),
-                }),
+                settleFromFailure(
+                  reservationId,
+                  assignmentId,
+                  reservedMicrosPerCall,
+                  pricingMicrosPerCall,
+                  failure,
+                  failure.receipts?.[ordinal],
+                  {
+                    onOverCap: receipt => callbacks?.onOverCap?.(ordinal, receipt),
+                    onNotSent: () => callbacks?.onNotSent?.(ordinal),
+                  },
+                  batchEvidence ? (batchEvidence[ordinal] ?? null) : undefined,
+                ),
               ));
               if (!settledByTimeout) resolve(Object.freeze(outcomes));
             },

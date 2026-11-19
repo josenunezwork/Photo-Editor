@@ -11,6 +11,12 @@ import { prepareGeneralImageModelContract, validateGeneralImageModelProposal, ge
 import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
 import { guardGenerativeDetail } from './localDetailGuard';
 import { ImageServiceFailure, imageFailureForStatus } from './imageServiceFailure';
+import {
+  attachAdapterBatchSettlementEvidence,
+  attachAdapterSettlementEvidence,
+  splitQuoteMicros,
+  type AdapterSettlementEvidence,
+} from './paidImageCall';
 /**
  * Node-only model and optional image-edit broker for the General Image worker.
  * It translates bounded task data into provider requests; it never publishes a
@@ -401,14 +407,36 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     const reservedMicros = Math.min(configuredCap, request.maxCostMicros);
     if (Math.ceil(totalBound / count) > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', `This image request needs at least ${String(Math.ceil(totalBound / count))} micro-dollars per image (${String(totalBound)} total); the remaining per-image allowance is ${String(Math.min(configuredCap, request.maxCostMicros))}.`, undefined, 'allowance-insufficient');
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+    const quotes = splitQuoteMicros(totalBound, count);
     let usage: ReturnType<typeof openAIImageUsage> = null;
     let actual: number | null = null;
-    let receipts: readonly GeneralImageImageReceipt[] = Array.from({ length: count }, () => ({ chargedMicros: reservedMicros, costStatus: 'upper-bound', reservedMicros }));
+    let invalidUsage = false;
+    let receipts: readonly GeneralImageImageReceipt[] = quotes.map(quote => ({ chargedMicros: quote, costStatus: 'upper-bound', reservedMicros }));
+    const buildEvidences = (): readonly AdapterSettlementEvidence[] =>
+      quotes.map((quoteMicros, ordinal) => ({
+        quoteMicros,
+        ...(actual !== null && usage !== null
+          ? {
+              reportedUsage: {
+                chargedMicros: Math.floor(actual / count) + (ordinal < actual % count ? 1 : 0),
+                costStatus: 'actual' as const,
+                usage,
+              },
+            }
+          : { invalidUsageFlag: invalidUsage }),
+      }));
     const receiveUsage = (value: unknown, partialImages: number): void => {
+      const sawUsage = value !== undefined;
       usage = openAIImageUsage(value, { width: geometry.width, height: geometry.height, count, partialImages, model: String(form.get('model')) });
       actual = usage ? openAIImageActualCost(String(form.get('model')), usage) : null;
+      invalidUsage = sawUsage && actual === null;
       if (actual !== null && actual > reservedMicros * count) overCapTasks.add(request.taskId);
-      receipts = Array.from({ length: count }, (_, ordinal) => ({ chargedMicros: actual === null ? reservedMicros : Math.floor(actual / count) + (ordinal < actual % count ? 1 : 0), costStatus: actual === null ? 'upper-bound' : 'actual', reservedMicros, ...(actual !== null && usage ? { usage } : {}) }));
+      receipts = quotes.map((quote, ordinal) => ({
+        chargedMicros: actual === null ? quote : Math.floor(actual / count) + (ordinal < actual % count ? 1 : 0),
+        costStatus: actual === null ? 'upper-bound' : 'actual',
+        reservedMicros,
+        ...(actual !== null && usage ? { usage } : {}),
+      }));
     };
     const upstreamAbort = new AbortController();
     const upstreamTimer = setTimeout(() => upstreamAbort.abort(), 300_000);
@@ -423,10 +451,11 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const rawErrUsage = isRecord(errPayload) ? (errPayload.usage ?? (isRecord(errPayload.error) ? errPayload.error.usage : undefined)) : undefined;
       if (rawErrUsage !== undefined) receiveUsage(rawErrUsage, streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0);
       const baseFailure = imageFailureForStatus(response.status);
-      if (actual !== null) {
-        throw new ImageServiceFailure(baseFailure.kind, 'sent', baseFailure.message, undefined, undefined, receipts[0], receipts);
-      }
-      throw baseFailure;
+      const evidences = buildEvidences();
+      const failure = new ImageServiceFailure(baseFailure.kind, 'sent', baseFailure.message, undefined, undefined, receipts[0], receipts);
+      attachAdapterSettlementEvidence(failure, evidences[0]!);
+      attachAdapterBatchSettlementEvidence(failure, evidences);
+      throw failure;
     }
     try {
       let rawImages: readonly (Uint8Array | null)[];
@@ -506,8 +535,13 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
           : null);
       }
       if (signal.aborted) {
-        throw new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipts[0], receipts);
+        const evidences = buildEvidences();
+        const failure = new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipts[0], receipts);
+        attachAdapterSettlementEvidence(failure, evidences[0]!);
+        attachAdapterBatchSettlementEvidence(failure, evidences);
+        throw failure;
       }
+      const evidences = buildEvidences();
       return await Promise.all(rawImages.map(async (imageBytes, ordinal): Promise<GeneralImageServiceResult> => {
         if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
         const decoded = await decodePngPixels(imageBytes);
@@ -516,16 +550,21 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         const guarded = guardGenerativeDetail(sourcePixels, restored.pixels, request.source.width, request.source.height);
         const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, guarded.pixels);
         if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
-        return {
+        const result: GeneralImageServiceResult = {
           pixels,
           summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements: { ...restored.measurements, ...guarded.measurements }, ...receipts[ordinal]!,
           // Native n results share request-level usage; cost is allocated evenly with the remainder in the first arms.
           ...(usage && actual !== null ? { usage, measurements: { ...restored.measurements, ...guarded.measurements, usageRequestImages: count, usageRequestCostMicros: actual } } : {}),
         };
+        return attachAdapterSettlementEvidence(result, evidences[ordinal]!);
       }));
     } catch (error) {
       const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('invalid', 'sent');
-      throw new ImageServiceFailure(failure.kind, failure.dispatch, failure.message, failure.diagnostic, failure.reason, receipts[0], receipts);
+      const evidences = buildEvidences();
+      const wrapped = new ImageServiceFailure(failure.kind, failure.dispatch, failure.message, failure.diagnostic, failure.reason, receipts[0], receipts);
+      attachAdapterSettlementEvidence(wrapped, evidences[0]!);
+      attachAdapterBatchSettlementEvidence(wrapped, evidences);
+      throw wrapped;
     } finally {
       clearTimeout(upstreamTimer);
     }
