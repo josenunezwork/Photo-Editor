@@ -108,7 +108,6 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     bound.pixelDigest,
     source.markEvidence,
     decodedReplacementMark,
-    leaveOutMarginText ? { allowLeaveOutNeighborAlignment: true } : undefined,
   );
   if (!validatedMark.ok) {
     return {

@@ -10,6 +10,7 @@ import {
   buildLocalMethodMarkEvidence,
   createBrandMarkLearner,
   encodeReplacementMarkPng,
+  findAndCleanDetachedMarginText,
   serializeBrandMarkSet,
   type BrandMarkRaster,
 } from './methodBrandMarks';
@@ -247,7 +248,7 @@ describe.skipIf(!SMB_ROOT)('R3 real-catalogue parity when marginText is absent o
     await verifySetParity('lockers-99', lockers, await loadReplacementMark());
   }, 180_000);
 
-  it('keeps exact main parity on the 99 lockers with larger files substituted, and resolves fitted-vs-full-size alignment inside leave-out only', async () => {
+  it('keeps exact main parity on the 99 lockers with larger files substituted, and resolves fitted-vs-full-size alignment universally across check and leave-out', async () => {
     const root = SMB_ROOT!;
     const upgraded = existsSync(join(root, 'lockers-1000'))
       ? await readDirRasters(join(root, 'lockers'), join(root, 'lockers-1000'))
@@ -255,13 +256,18 @@ describe.skipIf(!SMB_ROOT)('R3 real-catalogue parity when marginText is absent o
     const replacementMark = await loadReplacementMark();
     await verifySetParity('lockers-99-upgraded', upgraded, replacementMark);
 
-    // Leave-out path solves the 1-px fitted-vs-full-size alignment disagreement on designer lockers without altering global rasters.
+    // Universal ±1 px alignment solves the 768 px fitted-vs-full-size shift identically on caption-free check and leave-out (13 of 13).
     const fitLearner = createBrandMarkLearner();
     for (const item of upgraded) {
       const fit = downsamplePixelBuffer({ width: item.raster.width, height: item.raster.height, data: item.raster.rgba }, BRAND_MARK_LEARN_MAX_EDGE);
       fitLearner.add({ width: fit.width, height: fit.height, rgba: fit.data });
     }
     const fitSet = fitLearner.finish();
+    const replaceCheck = await buildLook({
+      width: 1000, height: 1000, margin: 0.05, maxEnlargement: 1.25,
+      logos: { policy: 'replace', mark: replacementMark },
+      marginText: 'check',
+    });
     const replaceLeaveOut = await buildLook({
       width: 1000, height: 1000, margin: 0.05, maxEnlargement: 1.25,
       logos: { policy: 'replace', mark: replacementMark },
@@ -270,6 +276,16 @@ describe.skipIf(!SMB_ROOT)('R3 real-catalogue parity when marginText is absent o
     const designerTargets = upgraded.filter(x => /^(64|8[0-9]|9[01])-/.test(x.name));
     expect(designerTargets).toHaveLength(13);
     for (const item of designerTargets) {
+      const cleaned = findAndCleanDetachedMarginText(item.raster);
+      expect(cleaned.found && cleaned.cleanedRgba).toBeTruthy();
+      const captionFree: LocalMethodSource = {
+        width: item.raster.width, height: item.raster.height, rgba: cleaned.cleanedRgba!,
+        identity: `${item.name}-caption-free`, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      };
+      const captionFreeEvidence = await buildLocalMethodMarkEvidence(captionFree, fitSet);
+      const captionFreeRes = await runLocalMethod(replaceCheck, { ...captionFree, markEvidence: captionFreeEvidence });
+      expect(captionFreeRes.status, `${item.name} caption-free under check`).toBe('checks-passed');
+
       const base: LocalMethodSource = {
         width: item.raster.width, height: item.raster.height, rgba: item.raster.rgba,
         identity: item.name, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',

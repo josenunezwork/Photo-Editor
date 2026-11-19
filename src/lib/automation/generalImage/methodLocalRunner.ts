@@ -472,7 +472,6 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       pixelDigest,
       markEvidenceSnapshot,
       decodedReplacementMark,
-      leaveOutMarginText ? { allowLeaveOutNeighborAlignment: true } : undefined,
     );
     if (!validatedMark.ok) return refuse(validatedMark.reason);
     if (validatedMark.markNotCheckedReason) {

@@ -174,6 +174,11 @@ export const BRAND_MARK_RULES = Object.freeze({
   plainRing: 0.65, plainFrame: 0.55,
   /** A gap to other ink at or below this many pixels (adjacent or overlapping, with no background pixel between) counts as touching. */
   touchingGap: 1,
+  /**
+   * Maximum per-axis document-pixel offset searched when verifying a learned logo template on a full-size source.
+   * A template learned at 768 px cannot locate itself more precisely than ±1 px at full size; shifts of 2 px or more stay held.
+   */
+  alignmentSearchRadiusPx: 1,
 });
 
 // ── 2. Corner Windows and Patch Comparison ───────────────────────────────────
@@ -1824,10 +1829,11 @@ function photoPixelMatchesTemplateColor(
 }
 
 /**
- * Re-verifies a candidate mark against its `96 × 32` template patch directly on `image.rgba` within a ±2 px photo-side
- * shift search and derives the exact pixels explained by the template's derived ink and colour. Unmasked product
- * connected components are never cleared: any overlap with a product component marks `touchesProduct` true, and any
- * unexplained dark ink inside `alignedBox` or connected to the mark sets `hasUnexplainedInk` true and blocks clearing.
+ * Re-verifies a candidate mark against its `96 × 32` template patch directly on `image.rgba` within a bounded
+ * ±`BRAND_MARK_RULES.alignmentSearchRadiusPx` (±1 px) document-size shift search and derives the exact pixels
+ * explained by the template's derived ink and colour. Unmasked product connected components are never cleared:
+ * any overlap with a product component marks `touchesProduct` true, and any unexplained dark ink inside
+ * `alignedBox` or connected to the mark sets `hasUnexplainedInk` true and blocks clearing.
  */
 export function verifyBrandMarkTemplateOnSource(
   image: BrandMarkRaster,
@@ -1837,16 +1843,9 @@ export function verifyBrandMarkTemplateOnSource(
     readonly templatePatchRgba: Uint8Array;
     readonly templatePatchInk: Uint8Array;
   },
-  options?: {
-    /**
-     * Leave-out-only fallback for a 1-px push-binning shift between a 768 px fitted learning composite and full-size
-     * verification: when the primary alignment matches with unexplained ink (and does not touch the product), also
-     * test immediate ±1 px neighbors that still satisfy match correlation and difference.
-     */
-    readonly allowCleanNeighborAlignment?: boolean;
-  },
 ): VerifiedBrandMarkTemplate | { readonly matched: false } {
   const R = BRAND_MARK_RULES;
+  const searchRadius = R.alignmentSearchRadiusPx;
   const { width, height, rgba } = image;
   const { corner, templateBox: rawBox, templatePatchRgba, templatePatchInk } = input;
   if (!CORNERS.includes(corner) || width < 64 || height < 64 || rgba.length !== width * height * 4
@@ -1867,14 +1866,15 @@ export function verifyBrandMarkTemplateOnSource(
   if (!patchCheck.ok) return { matched: false };
   const { patchBg, derivedInk } = patchCheck;
 
-  // Photo-side shift search stays strictly within ±2 px so a shifted template cannot slide onto adjacent hardware.
-  // Require a meaningful correlation gain (> 0.01) before moving off rawBox so a tight corner box stays aligned.
+  // Photo-side shift search stays strictly within ±searchRadius (±1 px) of rawBox so a template learned at 768 px
+  // can settle by 1 px at full size while any shift of 2 px or more remains held. Require a meaningful correlation
+  // gain (> 0.01) before moving off rawBox so a tight corner box stays aligned.
   let bestDx = 0, bestDy = 0;
   const scaledTemplate = prepareTemplateForBoxSize(templatePatchRgba, rawBox.width, rawBox.height);
   let agreement = patchAgreementForBox(templatePatchRgba, image, rawBox, scaledTemplate);
   const zeroCorrelation = agreement.correlation;
-  for (let dy = -2; dy <= 2; dy++) {
-    for (let dx = -2; dx <= 2; dx++) {
+  for (let dy = -searchRadius; dy <= searchRadius; dy++) {
+    for (let dx = -searchRadius; dx <= searchRadius; dx++) {
       if (!dx && !dy) continue;
       const sx = rawBox.x + dx, sy = rawBox.y + dy;
       if (sx < 0 || sy < 0 || sx + rawBox.width > width || sy + rawBox.height > height) continue;
@@ -2195,16 +2195,16 @@ export function verifyBrandMarkTemplateOnSource(
 
   const primaryBox: BrandMarkBox = { x: rawBox.x + bestDx, y: rawBox.y + bestDy, width: rawBox.width, height: rawBox.height };
   const primary = verifyAtBox(primaryBox, agreement);
-  if (!options?.allowCleanNeighborAlignment || !primary.matched || !primary.hasUnexplainedInk || primary.touchesProduct) {
+  if (!primary.matched || !primary.hasUnexplainedInk || primary.touchesProduct) {
     return primary;
   }
 
+  // Universal ±1 px clean-alignment search: a template learned at 768 px can land 1 px off at full size.
+  // Every offset candidate stays strictly within ±searchRadius of rawBox and faces the same strict unexplained-ink check.
   const neighbors: { box: BrandMarkBox; agreement: { readonly correlation: number; readonly difference: number } }[] = [];
-  for (let ddy = -1; ddy <= 1; ddy++) {
-    for (let ddx = -1; ddx <= 1; ddx++) {
-      if (!ddx && !ddy) continue;
-      const ndx = bestDx + ddx, ndy = bestDy + ddy;
-      if (Math.abs(ndx) > 2 || Math.abs(ndy) > 2) continue;
+  for (let ndy = -searchRadius; ndy <= searchRadius; ndy++) {
+    for (let ndx = -searchRadius; ndx <= searchRadius; ndx++) {
+      if (ndx === bestDx && ndy === bestDy) continue;
       const nx = rawBox.x + ndx, ny = rawBox.y + ndy;
       if (nx < 0 || ny < 0 || nx + rawBox.width > width || ny + rawBox.height > height) continue;
       const nBox: BrandMarkBox = { x: nx, y: ny, width: rawBox.width, height: rawBox.height };

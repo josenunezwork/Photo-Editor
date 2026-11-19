@@ -18,6 +18,7 @@ import {
   findRepeatedOverlay,
   learnBrandMarks,
   matchReplacementMarkOnSource,
+  verifyBrandMarkTemplateOnSource,
   type BrandMarkRaster,
 } from './brandMarks';
 
@@ -1638,5 +1639,121 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     }
     const res = findAndCleanDetachedMarginText(hugeCaption);
     expect(res.found).toBe(false);
+  });
+});
+
+describe('universal bounded logo alignment search', () => {
+  const paintCornerLogo = (
+    image: BrandMarkRaster,
+    x0: number,
+    y0: number,
+    primaryRgb: readonly [number, number, number] = [28, 64, 124],
+    secondaryRgb: readonly [number, number, number] = [68, 76, 88],
+    letterVariant = false,
+  ) => {
+    paintRect(image, x0, y0, 12, 24, primaryRgb);
+    paintRect(image, x0 + 18, y0 + 2, 14, 4, primaryRgb);
+    paintRect(image, x0 + 18, y0 + 10, 10, 4, primaryRgb);
+    paintRect(image, x0 + 18, y0 + 18, 14, 4, primaryRgb);
+    if (letterVariant) {
+      paintRect(image, x0 + 40, y0 + 2, 4, 20, secondaryRgb);
+      paintRect(image, x0 + 40, y0 + 2, 24, 4, secondaryRgb);
+      paintRect(image, x0 + 60, y0 + 2, 4, 20, secondaryRgb);
+    } else {
+      paintRect(image, x0 + 40, y0 + 4, 26, 4, secondaryRgb);
+      paintRect(image, x0 + 50, y0 + 4, 4, 18, secondaryRgb);
+      paintRect(image, x0 + 72, y0 + 4, 12, 18, secondaryRgb);
+    }
+  };
+
+  const learnLogo = () => {
+    const photos = [0, 1, 2].map(i => {
+      const img = canvas(400, 400);
+      paintRect(img, 80 + i * 14, 50 + i * 10, 160, 220, [90 + i * 25, 108, 124]);
+      paintCornerLogo(img, 296, 356);
+      return img;
+    });
+    return learnBrandMarks(photos);
+  };
+
+  it('exposes the ±1 px alignment search radius and resolves 1-px offset universally while rejecting 2-px shift, second logo, foreign patch, recoloured, and re-lettered marks', () => {
+    expect(BRAND_MARK_RULES.alignmentSearchRadiusPx).toBe(1);
+    const set = learnLogo();
+    const tmpl = set.templates[0]!;
+    expect(tmpl).toBeDefined();
+
+    // Base photo with exact logo placement
+    const basePhoto = canvas(400, 400);
+    paintRect(basePhoto, 92, 60, 160, 220, [102, 118, 130]);
+    paintCornerLogo(basePhoto, 296, 356);
+    const exactHit = findBrandMark(basePhoto, set);
+    expect(exactHit).not.toBeNull();
+    expect(exactHit!.onPlainBackground).toBe(true);
+    const baseBox = exactHit!.templateBox;
+
+    // 1) A 1-px offset templateBox matches cleanly on ALL paths (no leave-out option needed).
+    const shifted1 = verifyBrandMarkTemplateOnSource(basePhoto, {
+      corner: tmpl.corner,
+      templateBox: { ...baseBox, x: baseBox.x + 1 },
+      templatePatchRgba: tmpl.patchRgba,
+      templatePatchInk: tmpl.patchInk,
+    });
+    expect(shifted1.matched).toBe(true);
+    if (shifted1.matched) {
+      expect(shifted1.onPlainBackground).toBe(true);
+      expect(shifted1.hasUnexplainedInk).toBe(false);
+    }
+
+    // 2) A logo shifted by 2 px or more from templateBox stays held (unmatched or unexplained ink).
+    for (const shift of [2, -2, 3]) {
+      const shifted2 = verifyBrandMarkTemplateOnSource(basePhoto, {
+        corner: tmpl.corner,
+        templateBox: { ...baseBox, x: baseBox.x + shift },
+        templatePatchRgba: tmpl.patchRgba,
+        templatePatchInk: tmpl.patchInk,
+      });
+      if (shifted2.matched) {
+        expect(shifted2.onPlainBackground, `shift ${shift} must not clear`).toBe(false);
+        expect(shifted2.hasUnexplainedInk, `shift ${shift} must keep unexplained ink`).toBe(true);
+      }
+    }
+
+    // 3) A second logo placed beside the learned logo in the corner -> held.
+    const withSecondLogo = canvas(400, 400);
+    paintRect(withSecondLogo, 92, 60, 160, 220, [102, 118, 130]);
+    paintCornerLogo(withSecondLogo, 296, 356);
+    paintRect(withSecondLogo, 274, 360, 16, 16, [150, 32, 36]);
+    const secondHit = verifyBrandMarkTemplateOnSource(withSecondLogo, {
+      corner: tmpl.corner,
+      templateBox: { x: baseBox.x - 16, y: baseBox.y, width: baseBox.width + 16, height: baseBox.height },
+      templatePatchRgba: tmpl.patchRgba,
+      templatePatchInk: tmpl.patchInk,
+    });
+    if (secondHit.matched) expect(secondHit.onPlainBackground).toBe(false);
+
+    // 4) A foreign patch inside the old logo -> held.
+    const withForeignPatch = canvas(400, 400);
+    paintRect(withForeignPatch, 92, 60, 160, 220, [102, 118, 130]);
+    paintCornerLogo(withForeignPatch, 296, 356);
+    paintRect(withForeignPatch, 330, 368, 6, 6, [180, 36, 36]);
+    const patchHit = findBrandMark(withForeignPatch, set);
+    if (patchHit) {
+      expect(patchHit.onPlainBackground).toBe(false);
+      expect(patchHit.hasUnexplainedInk).toBe(true);
+    }
+
+    // 5) A recoloured logo -> held.
+    const recoloured = canvas(400, 400);
+    paintRect(recoloured, 92, 60, 160, 220, [102, 118, 130]);
+    paintCornerLogo(recoloured, 296, 356, [180, 28, 36], [160, 40, 40]);
+    const recolourHit = findBrandMark(recoloured, set);
+    if (recolourHit) expect(recolourHit.onPlainBackground).toBe(false);
+
+    // 6) A re-lettered logo -> held.
+    const relettered = canvas(400, 400);
+    paintRect(relettered, 92, 60, 160, 220, [102, 118, 130]);
+    paintCornerLogo(relettered, 296, 356, [28, 64, 124], [68, 76, 88], true);
+    const reletterHit = findBrandMark(relettered, set);
+    if (reletterHit) expect(reletterHit.onPlainBackground).toBe(false);
   });
 });
